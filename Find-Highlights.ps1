@@ -1,0 +1,377 @@
+# Highlight finder for full stream recordings.
+#
+# How it picks:
+#   1. Loudness   - moments where the sound jumps well above what is normal for that part of the stream.
+#   2. Words      - (optional) Whisper listens to the loudest candidates and scores reactions and how much is said.
+#   3. Your picks - any moment you clipped live with F7 / F8 / F9 during this recording is always included.
+#   4. Your taste - clips you delete count against, clips you move into Highlights\Posted count for, and the
+#                   weights of loudness / reactions / talking shift towards what you keep.
+#
+#   .\Find-Highlights.ps1 -Path "C:\Users\You\Videos\2026-11-19 00-55-03.mp4"
+#   .\Find-Highlights.ps1 -Path <recording> -Count 12 -Seconds 60
+#   .\Find-Highlights.ps1 -Path <recording> -AnalyzeOnly      (just list the moments, cut nothing)
+#
+# Output: Videos\Highlights\<recording name>\  (clips, highlights.txt, and a Formatted folder)
+param(
+    [Parameter(Mandatory = $true)][string]$Path,
+    [int]$Count = 0,            # how many highlights to keep (0 = use Settings, default 8)
+    [int]$Seconds = 0,          # length of each clip (0 = use Settings, default 45)
+    [int]$LeadIn = 30,          # seconds of build-up before the loudest moment
+    [int]$MinGap = 120,         # minimum seconds between two highlights
+    [switch]$AnalyzeOnly,
+    [switch]$CandidatesOnly,    # just list the moments that would be put in front of Claude, and why each was nominated
+    [switch]$NoFormat
+)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Common.ps1')
+$LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
+function Write-Log([string]$msg) {
+    try { Add-Content -Path $LogFile -Value ("{0}  [highlights] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) -Encoding utf8 } catch { Add-SilentError $_ }
+}
+
+trap { Write-Log "FAILED finding highlights in $([IO.Path]::GetFileName($Path)): $($_.Exception.Message)"; break }
+$rec = Get-Item $Path
+$settings = Get-ClipSettings
+if ($Count -le 0) { $Count = [int]$settings.highlightCount }
+if ($Seconds -le 0) { $Seconds = [int]$settings.highlightSeconds }
+$LeadIn = [Math]::Min($LeadIn, [int]($Seconds * 2 / 3))
+$ffmpeg = Get-ClipFfmpeg
+if (-not $ffmpeg) { throw 'ffmpeg not found' }
+$hlRoot = Join-Path $rec.DirectoryName 'Highlights'
+$ledgerFile = Join-Path $hlRoot 'ledger.json'
+$tasteFile = Join-Path $PSScriptRoot 'taste.json'
+$picksFile = Join-Path $PSScriptRoot 'picks.csv'
+
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.IO;
+public static class HighlightFinder {
+    // Per-second loudness (dB) from mono 16-bit PCM.
+    public static double[] Loudness(string rawPath, int rate) {
+        var list = new List<double>(); byte[] buf = new byte[rate * 2];
+        using (var fs = File.OpenRead(rawPath)) {
+            int n;
+            while ((n = fs.Read(buf, 0, buf.Length)) > 0) {
+                int samples = n / 2; if (samples < rate / 2) break; double sum = 0;
+                for (int i = 0; i < samples; i++) { short s = (short)(buf[2 * i] | (buf[2 * i + 1] << 8)); sum += (double)s * s; }
+                double rms = Math.Sqrt(sum / samples) / 32768.0;
+                list.Add(rms < 0.0003 ? -70.0 : 20.0 * Math.Log10(rms));
+            }
+        }
+        return list.ToArray();
+    }
+    // Score = how far each moment rises above the typical level of the surrounding ten minutes.
+    public static double[] Score(double[] db) {
+        int n = db.Length; double[] baseline = new double[n]; double[] score = new double[n];
+        // Quiet stretches (setup, menus, silence) must not make ordinary sound look like a highlight,
+        // so the baseline never drops far below the typical level of the whole recording.
+        double[] all = (double[])db.Clone(); Array.Sort(all); double floor = all[n / 2] - 6.0;
+        for (int t = 0; t < n; t += 15) {
+            int a = Math.Max(0, t - 300), b = Math.Min(n, t + 300); double[] w = new double[b - a]; Array.Copy(db, a, w, 0, b - a); Array.Sort(w);
+            double med = Math.Max(w[w.Length / 2], floor); for (int k = t; k < Math.Min(n, t + 15); k++) baseline[k] = med;
+        }
+        for (int t = 0; t < n; t++) {
+            double sum = 0; int c = 0; double peak = -100;
+            for (int k = Math.Max(0, t - 6); k <= Math.Min(n - 1, t + 6); k++) { sum += db[k] - baseline[k]; c++; }
+            for (int k = Math.Max(0, t - 2); k <= Math.Min(n - 1, t + 2); k++) peak = Math.Max(peak, db[k] - baseline[k]);
+            score[t] = sum / c + 0.5 * peak;
+        }
+        return score;
+    }
+    public static List<int> Pick(double[] score, int count, int minGap, int edge) {
+        var picks = new List<int>(); bool[] blocked = new bool[score.Length];
+        while (picks.Count < count) {
+            int best = -1; double bv = 1.0;   // must be at least a little above normal
+            for (int t = edge; t < score.Length - edge; t++) if (!blocked[t] && score[t] > bv) { bv = score[t]; best = t; }
+            if (best < 0) break; picks.Add(best);
+            for (int k = Math.Max(0, best - minGap); k <= Math.Min(score.Length - 1, best + minGap); k++) blocked[k] = true;
+        }
+        return picks;
+    }
+}
+'@
+
+function Format-Time([double]$sec) { [TimeSpan]::FromSeconds([Math]::Max(0, $sec)).ToString('h\:mm\:ss') }
+function Get-ZScores([double[]]$v) {
+    if ($v.Count -eq 0) { return @() }
+    $mean = ($v | Measure-Object -Average).Average
+    $sd = [Math]::Sqrt((($v | ForEach-Object { ($_ - $mean) * ($_ - $mean) }) | Measure-Object -Average).Average)
+    if ($sd -lt 1e-6) { return @($v | ForEach-Object { 0.0 }) }
+    return @($v | ForEach-Object { ($_ - $mean) / $sd })
+}
+
+# ---------- Your taste: learn from clips you deleted or posted ----------
+function Read-Ledger {
+    if (Test-Path $ledgerFile) { try { return @((Get-Content $ledgerFile -Raw | ConvertFrom-Json) | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { if (-not $_.PSObject.Properties['label']) { $_ | Add-Member -NotePropertyName label -NotePropertyValue $null }; $_ }) } catch { return @() } }
+    return @()
+}
+function Write-Ledger($entries) { New-Item -ItemType Directory -Force $hlRoot | Out-Null; [IO.File]::WriteAllText($ledgerFile, (ConvertTo-Json @($entries) -Depth 4)) }
+
+function Update-Taste {
+    $taste = [ordered]@{ loud = 1.0; reactions = 0.6; talk = 0.3; kept = 0; deleted = 0; learned = $false }
+    $ledger = Read-Ledger
+    if ($ledger.Count -eq 0) { return [pscustomobject]$taste }
+    $posted = Join-Path $hlRoot 'Posted'
+    $postedNames = @(); if (Test-Path $posted) { $postedNames = @(Get-ChildItem $posted -File -Recurse | ForEach-Object BaseName) }
+    $changed = $false
+    foreach ($e in $ledger) {
+        if ($e.label) { continue }
+        $base = [IO.Path]::GetFileNameWithoutExtension($e.clip)
+        $clipPath = Join-Path $hlRoot $e.clip
+        $folder = Split-Path $clipPath
+        if ($postedNames | Where-Object { $_.StartsWith($base) }) { $e.label = 'kept'; $changed = $true; continue }
+        $left = @(); if (Test-Path $folder) { $left = @(Get-ChildItem $folder -File -Recurse -Filter '*.mp4' | Where-Object { $_.BaseName.StartsWith($base) }) }
+        if ($left.Count -eq 0) { $e.label = 'deleted'; $changed = $true }
+    }
+    if ($changed) { Write-Ledger $ledger }
+    $kept = @($ledger | Where-Object { $_.label -eq 'kept' }); $del = @($ledger | Where-Object { $_.label -eq 'deleted' })
+    $taste.kept = $kept.Count; $taste.deleted = $del.Count
+    # Needs a few of each before it means anything.
+    if ($kept.Count -ge 5 -and $del.Count -ge 5) {
+        $base = @{ loud = 1.0; reactions = 0.6; talk = 0.3 }
+        foreach ($f in 'loud', 'reactions', 'talk') {
+            $all = @(($kept + $del) | ForEach-Object { [double]$_.$f })
+            $mean = ($all | Measure-Object -Average).Average
+            $sd = [Math]::Sqrt((($all | ForEach-Object { ($_ - $mean) * ($_ - $mean) }) | Measure-Object -Average).Average)
+            if ($sd -lt 1e-6) { continue }
+            $d = ((($kept | ForEach-Object { [double]$_.$f }) | Measure-Object -Average).Average - (($del | ForEach-Object { [double]$_.$f }) | Measure-Object -Average).Average) / $sd
+            $taste[$f] = [Math]::Round([Math]::Max(0.2 * $base[$f], [Math]::Min(2.5 * $base[$f], $base[$f] * (1 + 0.5 * $d))), 2)
+        }
+        $taste.learned = $true
+    }
+    [IO.File]::WriteAllText($tasteFile, ([pscustomobject]$taste | ConvertTo-Json))
+    return [pscustomobject]$taste
+}
+
+# ---------- 1. Listen to the whole recording (audio only, so this is quick) ----------
+$raw = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
+try {
+    $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-i', $rec.FullName, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $raw)
+    if ($r.ExitCode -ne 0) { throw "could not read the audio: $($r.Error)" }
+    $db = [HighlightFinder]::Loudness($raw, 8000)
+} finally { if (Test-Path $raw) { Remove-Item $raw -Force } }
+if ($db.Length -lt 120) { throw 'Recording is too short to analyse.' }
+$score = [HighlightFinder]::Score($db)
+
+$taste = Update-Taste
+$useWords = [bool]$settings.smartPicks -and (Test-CaptionSupport)
+
+# ---------- Claude Opus picks and trims, when an API key is set ----------
+. (Join-Path $PSScriptRoot 'Claude-Picker.ps1')
+$aiPicks = $null
+if ($settings.aiPicks -and ((Get-AnthropicKey) -or (Get-ClaudeCliStatus).LoggedIn)) {   # an API key, or the Claude login connected in Clip Studio
+    $aiCands = @(foreach ($t in [HighlightFinder]::Pick($score, [Math]::Min(15, [Math]::Max($Count * 2, 10)), 90, 20)) { [pscustomobject]@{ PeakSec = $t; Why = 'loud' } })
+    # Loudness alone misses funny quiet moments. Two more ways a moment gets nominated:
+    #   talk - the voices pick up (the sound in the range of speech rises above its own normal level), whatever the overall volume
+    #   mic  - your own microphone spikes (a shout, a laugh), on recordings that keep the mic on its own audio track
+    # Claude still judges every one of them; this only decides what it gets to look at.
+    function Get-BandScore([string[]]$pick) {
+        $rawB = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
+        try {
+            $rB = Invoke-ClipFfmpeg $ffmpeg (@('-hide_banner', '-loglevel', 'error', '-y', '-i', $rec.FullName, '-vn') + $pick + @('-ac', '1', '-ar', '8000', '-f', 's16le', $rawB))
+            if ($rB.ExitCode -ne 0) { return $null }
+            $dbB = [HighlightFinder]::Loudness($rawB, 8000); if ($dbB.Length -lt 120) { return $null }
+            return , ([HighlightFinder]::Score($dbB))
+        } catch { return $null } finally { if (Test-Path $rawB) { Remove-Item $rawB -Force } }
+    }
+    $extra = @()
+    try {
+        $sources = @()
+        if ((Get-AudioTrackCount $rec.FullName) -ge 3) { $sources += , @('mic', @('-map', '0:a:1')) }
+        $sources += , @('talk', @('-map', '0:a:0', '-af', 'highpass=f=300,lowpass=f=3400'))
+        foreach ($src in $sources) {
+            $sc = Get-BandScore $src[1]; if ($null -eq $sc) { continue }
+            foreach ($t in [HighlightFinder]::Pick($sc, 10, 90, 20)) {
+                if ($t -ge $db.Length) { continue }
+                if (@($aiCands + $extra | Where-Object { [Math]::Abs($_.PeakSec - $t) -lt 75 })) { continue }      # already nominated
+                if (@($extra | Where-Object { $_.Why -eq $src[0] }).Count -ge 5) { break }
+                $extra += [pscustomobject]@{ PeakSec = $t; Why = $src[0]; Rise = [Math]::Round($sc[$t], 1) }
+            }
+        }
+    } catch { Write-Log "$($rec.Name): the extra ways of nominating moments failed ($($_.Exception.Message)); using loudness only" }
+    $loudN = $aiCands.Count; $aiCands = @($aiCands) + @($extra)
+    Write-Log "$($rec.Name): $($aiCands.Count) moments nominated for Claude: $loudN by loudness, $(@($extra | Where-Object Why -eq 'talk').Count) because the talking picked up, $(@($extra | Where-Object Why -eq 'mic').Count) from your mic"
+    if ($CandidatesOnly) {
+        $aiCands | Sort-Object PeakSec | Select-Object @{ n = 'At'; e = { Format-Time $_.PeakSec } }, @{ n = 'NominatedBy'; e = { switch ($_.Why) { 'talk' { 'talking picked up' } 'mic' { 'your mic spiked' } default { 'loudness' } } } }, @{ n = 'Loudness'; e = { [Math]::Round($score[$_.PeakSec], 1) } }
+        return
+    }
+    if ($aiCands) { $aiPicks = Invoke-ClaudePicker $rec.FullName $aiCands $db.Length $LogFile }
+    if ($null -ne $aiPicks) { $useWords = $false }
+}
+
+# ---------- 2. Candidates by loudness, then re-rank by what was said ----------
+$pool = if ($useWords) { $Count + 4 } else { $Count }
+$cands = @(foreach ($t in [HighlightFinder]::Pick($score, $pool, $MinGap, 20)) {
+    $start = [Math]::Max(0, [Math]::Min($t - $LeadIn, $db.Length - $Seconds))
+    [pscustomobject]@{ PeakSec = $t; StartSec = [int]$start; Length = $Seconds; Loud = [Math]::Round($score[$t], 1); Reactions = 0; Talk = 0.0; Text = ''; Source = 'bot'; Final = 0.0; Context = $false }
+})
+
+# Context: a clip should open where a thought starts and close where one ends, with the build-up included,
+# instead of being a fixed window around the loudest second.
+function Get-ContextBounds($segs, [int]$peak) {
+    if (-not $segs -or $segs.Count -lt 2) { return $null }
+    $starts = @()
+    for ($i = 0; $i -lt $segs.Count; $i++) {
+        $sg = $segs[$i]
+        if ($sg.Start -lt $peak - 45 -or $sg.Start -gt $peak - 12) { continue }
+        $opens = ($i -eq 0) -or ($segs[$i - 1].Text -match '[.!?]["'']?$') -or (($sg.Start - $segs[$i - 1].End) -ge 1.0)
+        if ($opens) { $starts += $sg.Start }
+    }
+    if (-not $starts) { return $null }
+    # Of the places a thought starts, take the one nearest to 25 seconds of build-up.
+    $start = $starts | Sort-Object { [Math]::Abs($_ - ($peak - 25)) } | Select-Object -First 1
+    $end = $peak + 15
+    for ($i = 0; $i -lt $segs.Count; $i++) {
+        $sg = $segs[$i]
+        if ($sg.End -lt $peak + 6) { continue }
+        if ($sg.End -gt $peak + 30) { break }
+        $closes = ($i -eq $segs.Count - 1) -or ($sg.Text -match '[.!?]["'']?$') -or (($segs[$i + 1].Start - $sg.End) -ge 1.0)
+        if ($closes) { $end = $sg.End + 0.6; break }
+    }
+    $start = [Math]::Max(0, $start - 0.3)
+    return [pscustomobject]@{ Start = [int][Math]::Floor($start); Length = [int][Math]::Ceiling([Math]::Max(20, [Math]::Min($Seconds + 25, $end - $start))) }
+}
+
+if ($useWords -and $cands.Count) {
+    $reactionRx = [regex]"(?i)\b(no way|oh my (god|gosh)|omg|what the|holy|let'?s go+|wtf|bro+|dude|damn|crazy|insane|oh no+|shit|fuck\w*|lmao|ha ?ha+|clip (that|it)|did you see|are you (kidding|serious)|i'?m dead|yo+)\b"
+    # "Moments to include" from Settings: its meaningful words count as extra reactions when they are said.
+    $focusRx = $null
+    $focusWords = @(([string]$settings.focus).ToLower() -split '[^a-z0-9'']+' | Where-Object { $_.Length -ge 4 -and $_ -notin 'moments', 'where', 'when', 'with', 'that', 'this', 'from', 'what', 'have', 'they', 'them', 'into', 'loud', 'loudly', 'clip', 'clips', 'skip', 'include', 'react', 'reacts', 'reaction', 'reactions', 'quiet', 'while', 'about', 'something', 'anything', 'funny', 'best', 'most', 'more', 'like', 'really', 'very', 'there', 'their', 'every', 'everything' } | Select-Object -Unique)
+    if ($focusWords) {
+        # match the word and simple endings: chase -> chases, chased, chasing
+        $focusRx = [regex]("(?i)\b(" + (($focusWords | ForEach-Object { [regex]::Escape(($_ -replace '(es|ed|ing|s)$', '')) }) -join '|') + ")\w*")
+        Write-Log "moments to include: listening for $($focusWords -join ', ')"
+    }
+    foreach ($c in $cands) {
+        # Listen to a wider stretch than the clip itself: a minute before the loudest moment and half a minute after.
+        $winStart = [int][Math]::Max(0, $c.PeakSec - 60); $winLen = [int][Math]::Min($db.Length - $winStart, 90)
+        $segs = @(Get-SpeechSegments $rec.FullName $winStart $winLen)
+        $text = (($segs | ForEach-Object Text) -join ' ').Trim()
+        $words = @($text -split '\s+' | Where-Object { $_ -match '[A-Za-z]' }).Count
+        $c.Text = $text
+        $c.Reactions = $reactionRx.Matches($text).Count + ([regex]::Matches($text, '!')).Count
+        if ($focusRx) { $c.Reactions += 2 * $focusRx.Matches($text).Count }
+        # kept for the "why it was picked" note: what was said right around the loudest moment, and what matched
+        $near = (($segs | Where-Object { $_.End -ge $c.PeakSec - 6 -and $_.Start -le $c.PeakSec + 8 } | ForEach-Object Text) -join ' ').Trim()
+        $c | Add-Member -NotePropertyName Said -NotePropertyValue $near -Force
+        $c | Add-Member -NotePropertyName ReactionWords -NotePropertyValue (@($reactionRx.Matches($text) | ForEach-Object { $_.Value.ToLower() } | Select-Object -Unique) -join ', ') -Force
+        $c | Add-Member -NotePropertyName FocusWords -NotePropertyValue $(if ($focusRx) { @($focusRx.Matches($text) | ForEach-Object { $_.Value.ToLower() } | Select-Object -Unique) -join ', ' } else { '' }) -Force
+        $c.Talk = [Math]::Round($words / [double][Math]::Max(1, $winLen), 2)
+        $b = Get-ContextBounds $segs $c.PeakSec
+        if ($b) { $c.StartSec = [int][Math]::Min($b.Start, [Math]::Max(0, $db.Length - $b.Length)); $c.Length = $b.Length; $c.Context = $true }
+    }
+}
+if ($cands.Count) {
+    $zl = Get-ZScores ([double[]]@($cands | ForEach-Object Loud)); $zr = Get-ZScores ([double[]]@($cands | ForEach-Object Reactions)); $zt = Get-ZScores ([double[]]@($cands | ForEach-Object Talk))
+    for ($i = 0; $i -lt $cands.Count; $i++) {
+        $cands[$i].Final = if ($useWords) { [Math]::Round($taste.loud * $zl[$i] + $taste.reactions * $zr[$i] + $taste.talk * $zt[$i], 2) } else { $cands[$i].Loud }
+    }
+}
+$chosen = @($cands | Sort-Object Final -Descending | Select-Object -First $Count)
+if ($null -ne $aiPicks) {
+    $chosen = @($aiPicks | Select-Object -First $Count | ForEach-Object {
+        [pscustomobject]@{ PeakSec = $_.PeakSec; StartSec = $_.StartSec; Length = $_.Length; Loud = [Math]::Round($score[[Math]::Min($score.Length - 1, $_.PeakSec)], 1); Reactions = 0; Talk = 0.0; Text = ''
+                           Source = 'opus'; Final = [double]$_.Score; Context = $true; Title = $_.Title; Reason = $_.Reason; Hook = $_.Hook; PayoffWhat = $_.PayoffWhat }
+    })
+}
+
+# ---------- 3. Moments you clipped live are always in ----------
+$yourPicks = @(); $botAlsoFound = 0
+$recStart = $null
+try { $recStart = [DateTime]::ParseExact($rec.BaseName.Substring(0, 19), 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture) } catch { Add-SilentError $_ }
+if ($recStart -and (Test-Path $picksFile)) {
+    foreach ($line in Get-Content $picksFile) {
+        $parts = $line -split ','
+        $when = [DateTime]::MinValue
+        if (-not [DateTime]::TryParse($parts[0], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$when)) { continue }
+        $offset = ($when - $recStart).TotalSeconds
+        if ($offset -lt 10 -or $offset -gt $db.Length + 15) { continue }
+        $start = [int][Math]::Max(0, [Math]::Min($offset - $Seconds, $db.Length - $Seconds))
+        if ($yourPicks | Where-Object { [Math]::Abs($_.StartSec - $start) -lt 30 }) { continue }
+        $peak = [int][Math]::Min($db.Length - 1, [Math]::Max(0, $offset - 10))
+        if ($cands | Where-Object { [Math]::Abs($_.PeakSec - $peak) -le 60 }) { $botAlsoFound++ }
+        $yourPicks += [pscustomobject]@{ PeakSec = $peak; StartSec = $start; Length = $Seconds; Loud = [Math]::Round($score[$peak], 1); Reactions = 0; Talk = 0.0; Text = ''; Source = 'you'; Final = 999.0; Context = $false }
+    }
+    # A bot pick that overlaps one of yours is the same moment: keep yours.
+    $chosen = @($chosen | Where-Object { $c = $_; -not ($yourPicks | Where-Object { [Math]::Abs($_.StartSec - $c.StartSec) -lt $Seconds }) })
+}
+$highlights = @($yourPicks) + @($chosen)
+$rank = 0; foreach ($h in $highlights) { $rank++; $h | Add-Member -NotePropertyName Rank -NotePropertyValue $rank -Force }
+if (-not $highlights) { Write-Log "no highlights found in $($rec.Name)"; 'No stand-out moments found.'; return }
+
+if ($AnalyzeOnly) {
+    $highlights | Select-Object Rank, Source, @{ n = 'Start'; e = { Format-Time $_.StartSec } }, Length, @{ n = 'Loudest'; e = { Format-Time $_.PeakSec } }, @{ n = 'FitsSpeech'; e = { $_.Context } }, Loud, Reactions, Talk, Final, @{ n = 'Heard'; e = { if ($_.Text.Length -gt 60) { $_.Text.Substring(0, 60) + '...' } else { $_.Text } } }
+    "Weights: loudness $($taste.loud), reactions $($taste.reactions), talking $($taste.talk)$(if ($taste.learned) { ' (learned from your kept and deleted clips)' } else { ' (defaults)' }). Words used: $useWords."
+    return
+}
+
+# ---------- 4. Cut the clips (no re-encode, so no quality loss) ----------
+$outDir = Join-Path $hlRoot $rec.BaseName
+# Running again on the same recording replaces what this script made for it before.
+if (Test-Path $outDir) {
+    Get-ChildItem $outDir -File -Filter "$($rec.BaseName) highlight *.mp4" | Remove-Item -Force
+    foreach ($sub in 'Formatted', 'Vertical', 'CapCut') { $p = Join-Path $outDir $sub; if (Test-Path $p) { Remove-Item $p -Recurse -Force } }
+    Write-Ledger @(Read-Ledger | Where-Object { -not ($_.recording -eq $rec.Name -and -not $_.label) })
+}
+New-Item -ItemType Directory -Force $outDir | Out-Null
+$lines = @("Highlights from $($rec.Name)", "Found $(Get-Date -Format 'yyyy-MM-dd HH:mm')", '',
+           "Picked by: $(if ($null -ne $aiPicks) { "Claude Opus ($($aiPicks.Count) moments worth keeping)" } else { "loudness$(if ($useWords) { ' + what was said' })" })$(if ($yourPicks) { " + $($yourPicks.Count) of your own live clips" })",
+           "Weights: loudness $($taste.loud), reactions $($taste.reactions), talking $($taste.talk)$(if ($taste.learned) { " (learned from $($taste.kept) posted and $($taste.deleted) deleted clips)" } else { " (defaults; $($taste.kept) posted and $($taste.deleted) deleted so far, needs 5 of each to start learning)" })")
+if ($yourPicks) { $lines += "Of your $($yourPicks.Count) live clips, the bot would have found $botAlsoFound on its own." }
+$lines += @('', 'Rank  Who  Starts at  Loud   Reactions  File')
+$clips = @(); $ledger = @(Read-Ledger); $script:titles = @()
+foreach ($h in ($highlights | Sort-Object StartSec)) {
+    $name = "{0} highlight {1:00} at {2}.mp4" -f $rec.BaseName, $h.Rank, ((Format-Time $h.StartSec) -replace ':', '-')
+    $out = Join-Path $outDir $name
+    $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', "$($h.StartSec)", '-i', $rec.FullName, '-t', "$($h.Length)", '-map', '0', '-c', 'copy', '-movflags', '+faststart', $out)
+    if ($r.ExitCode -ne 0) { Write-Log "cut failed for $name : $($r.Error)"; continue }
+    $clips += [pscustomobject]@{ Path = $out; Peak = [Math]::Max(0, $h.PeakSec - $h.StartSec) }
+    $lines += "{0,-5} {1,-4} {2,-10} {3,-6} {4,-10} {5}" -f $h.Rank, $h.Source, (Format-Time $h.StartSec), $h.Loud, $h.Reactions, $name
+    # Why it was picked, and what the tool thinks the hook and the payoff are. Shown in Clip Review and kept in clips.json.
+    $peakIn = [Math]::Max(0, $h.PeakSec - $h.StartSec); $peakAt = [TimeSpan]::FromSeconds($peakIn).ToString('m\:ss')
+    $said = if ($h.PSObject.Properties['Said'] -and $h.Said) { ([string]$h.Said) } else { '' }
+    if ($said.Length -gt 110) { $said = $said.Substring(0, 110).TrimEnd() + '...' }
+    $title = if ($h.PSObject.Properties['Title']) { [string]$h.Title } else { '' }
+    if ($h.Source -eq 'opus') {
+        $why = [string]$h.Reason; $hookNote = [string]$h.Hook; $payNote = "$([string]$h.PayoffWhat) ($peakAt into the clip)"
+    } elseif ($h.Source -eq 'you') {
+        $why = 'You clipped this moment live with a hotkey, so it is always included.'
+        $hookNote = 'Not worked out. You saw this one happen, so say what it is in Review.'
+        $payNote = "About $peakAt into the clip, shortly before you pressed the hotkey."
+    } else {
+        $why = "The sound jumped well above normal for that part of the stream (loudness score $($h.Loud))."
+        if ($h.PSObject.Properties['ReactionWords'] -and $h.ReactionWords) { $why += " Reaction words heard around it: $($h.ReactionWords)." }
+        if ($h.PSObject.Properties['FocusWords'] -and $h.FocusWords) { $why += " It matched your `"moments to include`": $($h.FocusWords)." }
+        if (-not $useWords) { $why += ' What was said was not checked.' }
+        $hookNote = if ($said) { "Guess, from what was said at the big moment: `"$said`"" } else { 'None found: nothing was said at the big moment. Give it a headline in Review.' }
+        $payNote = "The loudest moment, $peakAt into the clip. The tool heard it but has not seen what happens on screen."
+    }
+    $lines += "      Why:    $why"; $lines += '      Hook:   ' + $(if ($title) { '"' + $title + '" - ' } else { '' }) + $hookNote; $lines += "      Payoff: $payNote"
+    $script:titles += [pscustomobject]@{ clip = [IO.Path]::GetFileNameWithoutExtension($name); title = $title; reason = $(if ($h.PSObject.Properties['Reason']) { [string]$h.Reason } else { '' }); score = $h.Final
+                                         why = $why; hookNote = $hookNote; payoffNote = $payNote; payoff = $peakIn; source = $h.Source; loud = $h.Loud }
+    $ledger += [pscustomobject]@{ clip = (Join-Path $rec.BaseName $name); recording = $rec.Name; startSec = $h.StartSec; loud = $h.Loud; reactions = $h.Reactions; talk = $h.Talk; source = $h.Source; created = (Get-Date -Format 's'); label = $null }
+}
+$lines | Set-Content -Path (Join-Path $outDir 'highlights.txt') -Encoding utf8
+if ($script:titles) { [IO.File]::WriteAllText((Join-Path $outDir 'clips.json'), (ConvertTo-Json @($script:titles) -Depth 3), (New-Object Text.UTF8Encoding($false))) }
+Write-Ledger $ledger
+Write-Log "$($rec.Name): cut $($clips.Count) highlight clips ($($yourPicks.Count) from your live clips, words used: $useWords)"
+
+# ---------- 5. Formatted versions and the gallery page ----------
+if (-not $NoFormat) {
+    $converter = Join-Path $PSScriptRoot 'Convert-Clip.ps1'; $storyMaker = Join-Path $PSScriptRoot 'Make-Story.ps1'
+    # With two or more formats turned on in Settings, each moment gets ONE finished clip that uses them together
+    # (a Story mix), not one clip per format. The found clip itself is always kept as the original.
+    $rawSet = $null; try { $rawSet = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json } catch { Add-SilentError $_ }
+    $on = @(); foreach ($pair in @(@('hook', 'layoutHook'), @('gameplay', 'layoutGameplay'), @('story', 'layoutStory'), @('fill', 'layoutFill'), @('fit', 'layoutFit'))) { if ($rawSet -and $rawSet.($pair[1]) -eq $true) { $on += $pair[0] } }
+    $invF = [Globalization.CultureInfo]::InvariantCulture
+    foreach ($c in $clips) {
+        if ($on.Count -ge 2 -and (Test-Path $storyMaker)) {
+            $p = Start-Process powershell.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$storyMaker`" -Path `"$($c.Path)`" -Formats `"$($on -join ',')`" -PeakOffset $(([double]$c.Peak).ToString('0.0', $invF)) -Quiet"
+            if ($p.ExitCode -ne 0) { Write-Log "$([IO.Path]::GetFileName($c.Path)): the mixed clip could not be made (see the lines above)" }
+        } else { & $converter -Path $c.Path -PeakOffset $c.Peak -Quiet }
+    }
+    if ($on.Count -ge 2) { Write-Log "$($rec.Name): made one mixed clip per moment from $($on -join ', ')" }
+}
+& (Join-Path $PSScriptRoot 'New-Gallery.ps1') | Out-Null
+Write-Log "$($rec.Name): highlights done"
+"Done: $($clips.Count) highlights in $outDir"

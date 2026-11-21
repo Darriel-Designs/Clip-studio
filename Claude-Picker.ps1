@@ -1,0 +1,219 @@
+# Uses Claude Opus to judge highlight candidates: it reads what was said and looks at still frames,
+# throws out moments where nothing happens (plain driving, menus, music), and decides where each kept
+# clip should start (the setup) and end (after the payoff and reaction).
+#
+# Needs an Anthropic API key in the ANTHROPIC_API_KEY environment variable (user or machine level).
+# Dot-source this file, then call Invoke-ClaudePicker.
+
+$script:ClaudeModel = 'claude-opus-5-5'
+
+function Get-AnthropicKey {
+    foreach ($scope in 'Process', 'User', 'Machine') {
+        $k = [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', $scope)
+        if ($k) { return $k.Trim() }
+    }
+    return $null
+}
+
+function Get-FrameBase64([string]$ffmpeg, [string]$file, [double]$atSec) {
+    $tmp = Join-Path $env:TEMP ("frame-{0}.jpg" -f [Guid]::NewGuid().ToString('N'))
+    try {
+        $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([Math]::Max(0, $atSec)).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture), '-i', $file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', $tmp)
+        if ($r.ExitCode -ne 0 -or -not (Test-Path $tmp)) { return $null }
+        return [Convert]::ToBase64String([IO.File]::ReadAllBytes($tmp))
+    } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+}
+
+# $candidates: objects with PeakSec (seconds into the recording). Returns a list of
+#   @{ PeakSec; StartSec; Length; PayoffSec; Score; Title; Reason }  for the moments worth keeping, best first,
+# or $null if Claude could not be used (the caller then falls back to the loudness picker).
+function Invoke-ClaudePicker([string]$recording, $candidates, [double]$recordingLength, [string]$logFile) {
+    function Log([string]$m) { try { Add-Content -Path $logFile -Value ("{0}  [claude] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch {} }
+    # Two ways to reach Claude: an API key if one is saved, otherwise the Claude command-line tool signed in with
+    # the user's own Claude account (no key, no separate bill).
+    $key = Get-AnthropicKey; $cli = $null
+    if (-not $key) { $st = Get-ClaudeCliStatus; if ($st.LoggedIn) { $cli = $st.Exe } }
+    if (-not $key -and -not $cli) { Log 'no API key saved and no Claude login connected; using the loudness picker instead'; return $null }
+    $cliDir = $null; $md = New-Object Text.StringBuilder
+    if ($cli) { $cliDir = Join-Path $env:TEMP ("clip-claude-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null }
+    if (-not (Test-CaptionSupport)) { Log 'Whisper is not installed; using the loudness picker instead'; return $null }
+    $ffmpeg = Get-ClipFfmpeg
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+
+    # 1. Gather what Claude needs for each candidate: a timed transcript and five still frames.
+    $content = New-Object Collections.Generic.List[object]
+    $content.Add(@{ type = 'text'; text = "Recording: $([IO.Path]::GetFileName($recording)), $([TimeSpan]::FromSeconds($recordingLength).ToString('h\:mm\:ss')) long. $($candidates.Count) candidate moments follow." })
+    # "Moments to include" from Settings: what the streamer wants more of.
+    $focus = ''; try { $focus = ([string](Get-ClipSettings).focus).Trim() } catch {}
+    if ($focus) { $content.Add(@{ type = 'text'; text = "The streamer asked for these kinds of moments in particular: `"$focus`". Prefer candidates that match this and score them higher, and write titles with it in mind. Still reject moments where nothing happens." }) }
+    $windows = @{}
+    $n = 0
+    foreach ($c in $candidates) {
+        $n++
+        $ws = [int][Math]::Max(0, $c.PeakSec - 60); $wl = [int][Math]::Min($recordingLength - $ws, 90)
+        $windows[$n] = @{ Start = $ws; Length = $wl; Peak = $c.PeakSec }
+        $at0 = ($c.PeakSec - $ws).ToString('0', $inv)
+        $whyLine = switch ([string]$c.Why) {
+            'talk' { "Nominated because the talking picked up, not because it was loud. The voices peak at $at0 s. Judge it on what is said." }
+            'mic'  { "Nominated because the streamer's own microphone spiked at $at0 s (a shout, a laugh, a reaction), even though the overall sound was not loud." }
+            default { "The audio is loudest at $at0 s." }
+        }
+        $segs = @(Get-SpeechSegments $recording $ws $wl)
+        $lines = if ($segs) { ($segs | ForEach-Object { '[{0,5:0.0}-{1,5:0.0}] {2}' -f ($_.Start - $ws), ($_.End - $ws), $_.Text }) -join "`n" } else { '(no speech)' }
+        $content.Add(@{ type = 'text'; text = "=== Candidate $n ===`nWindow: $wl seconds, starting at $([TimeSpan]::FromSeconds($ws).ToString('h\:mm\:ss')) in the recording. $whyLine`nTranscript (seconds from window start):`n$lines`nFrames:" })
+        if ($cli) {
+            # For the command-line route everything goes into a folder: one notes file, and one picture per candidate
+            # holding its stills side by side, each stamped with its second in the window.
+            $tagN = '{0:00}' -f $n; $k = 0
+            foreach ($t in -40, -20, -5, 3, 15) {
+                $at = $c.PeakSec + $t
+                if ($at -lt $ws -or $at -gt $ws + $wl) { continue }
+                $k++
+                $label = "$(($at - $ws).ToString('0', $inv)) s"
+                $vf = "scale=640:-2,drawtext=fontfile='C\:/Windows/Fonts/arialbd.ttf':text='$label':x=12:y=10:fontsize=34:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=8"
+                [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([Math]::Max(0, $at)).ToString('0.0', $inv), '-i', $recording, '-frames:v', '1', '-update', '1', '-vf', $vf, '-q:v', '4', (Join-Path $cliDir "c$($tagN)_$k.jpg")))
+            }
+            if ($k -gt 0) {
+                [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-start_number', '1', '-i', (Join-Path $cliDir "c$($tagN)_%d.jpg"), '-vf', 'tile=3x2', '-frames:v', '1', '-update', '1', '-q:v', '4', (Join-Path $cliDir "c$tagN.jpg")))
+                Get-ChildItem $cliDir -Filter "c$($tagN)_*.jpg" | Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+            [void]$md.AppendLine("## Candidate $n"); [void]$md.AppendLine("Window: $wl seconds, starting at $([TimeSpan]::FromSeconds($ws).ToString('h\:mm\:ss')) in the recording. $whyLine")
+            [void]$md.AppendLine("Stills: c$tagN.jpg (a grid of frames from this window, each stamped with its second)."); [void]$md.AppendLine('Transcript (seconds from window start):'); [void]$md.AppendLine($lines); [void]$md.AppendLine('')
+            continue
+        }
+        foreach ($t in -40, -20, -5, 3, 15) {
+            $at = $c.PeakSec + $t
+            if ($at -lt $ws -or $at -gt $ws + $wl) { continue }
+            $b64 = Get-FrameBase64 $ffmpeg $recording $at
+            if ($b64) {
+                $content.Add(@{ type = 'text'; text = "Candidate $n at $(($at - $ws).ToString('0', $inv)) s:" })
+                $content.Add(@{ type = 'image'; source = @{ type = 'base64'; media_type = 'image/jpeg'; data = $b64 } })
+            }
+        }
+    }
+
+    $system = @'
+You are the short-form editor for a GTA 6 streamer. From a long stream recording you get candidate moments, each with a timed transcript and still frames. Most were nominated because the audio got loud; some because the talking picked up or the streamer's own microphone spiked while the overall sound stayed ordinary. Each candidate says which. A quiet moment can be the better clip: a dry line, a roast, a slow realisation. Decide which ones make a clip a viewer would watch to the end on TikTok or YouTube Shorts, and where each clip should start and end.
+
+Keep a moment only if something actually happens: a chase, crash, shootout, death or arrest, a funny or surprising exchange, a strong reaction from the streamer, or a mission beat with a clear payoff. Reject plain driving with nothing going on, menus, loading screens, idle talk, and moments where the loudness is just music, sirens or engine noise.
+
+What the words mean (the streamer uses them this way, so do you):
+- hook: the first 1 to 3 seconds. The reason to keep watching. It raises a question and never shows the outcome.
+- bridge: the build-up between hook and payoff. Only what a viewer needs to understand what is about to happen.
+- re-hook: a short line just before the payoff, for a viewer about to leave: something is coming.
+- payoff: the event that answers the hook. It comes late, in the last third of the clip. Nothing important happens after it.
+- resolution: the few seconds of reaction or aftermath after the payoff. Then the clip ends.
+A moment with no hook or no payoff is not a clip: set keep to false. A payoff a few seconds into the clip is wrong by definition, because the viewer has to be hooked first and then wait for it.
+
+Things to know:
+- The transcript is a single audio track: the streamer's voice and the game characters' dialogue are mixed together and not labelled. Use context to tell them apart. The streamer's webcam is in the frames (right side), so you can judge their reaction from it.
+- Times are seconds from the start of that candidate's window.
+- start: as late as possible while a viewer can still follow what happens, at the start of a sentence, never mid-sentence. The first two seconds should already be interesting. end: just after the payoff or the reaction lands. Most clips should be 10 to 35 seconds; go up to 60 only if the whole stretch keeps escalating.
+- payoff: the second of the main event; the edit cuts to full-screen gameplay around it. It must be at least 8 seconds after start (so there is a bridge) and in the last third of the clip. end is 3 to 7 seconds after payoff.
+- title: a short hook for the clip, under 60 characters, written like a TikTok caption.
+- hook: one plain sentence saying what grabs a viewer in the first two seconds of this clip, or what would if the clip opened on it.
+- payoff_what: one plain sentence saying what the payoff is: the thing that happens that makes the clip worth watching to the end. For a clip you reject, say what is missing.
+- score: 1 to 10, how likely a viewer is to watch the clip to the end.
+
+Return every candidate, with keep set to false for the ones to throw out.
+'@
+    # Research on what is going viral right now, kept in a file so it can be refreshed without touching code.
+    $briefFile = Join-Path $PSScriptRoot 'viral-brief.txt'
+    if (Test-Path $briefFile) { $system += "`n`n" + [IO.File]::ReadAllText($briefFile, [Text.Encoding]::UTF8) }
+    $house = ''; try { $house = Get-HouseRulesText } catch { }
+    if ($house) { $system += "`n`n" + $house }
+    $schema = @{
+        type = 'object'; additionalProperties = $false; required = @('clips')
+        properties = @{ clips = @{ type = 'array'; items = @{
+            type = 'object'; additionalProperties = $false
+            required = @('candidate', 'keep', 'score', 'start', 'end', 'payoff', 'title', 'reason', 'hook', 'payoff_what')
+            properties = @{
+                candidate = @{ type = 'integer' }; keep = @{ type = 'boolean' }; score = @{ type = 'integer' }
+                start = @{ type = 'number' }; end = @{ type = 'number' }; payoff = @{ type = 'number' }
+                title = @{ type = 'string' }; reason = @{ type = 'string' }; hook = @{ type = 'string' }; payoff_what = @{ type = 'string' }
+            } } } }
+    }
+    $result = $null
+    if ($cli) {
+        # ----- Route 2: the Claude command-line tool, using the signed-in Claude account -----
+        try {
+            $utf8 = New-Object Text.UTF8Encoding($false)
+            $head = "Recording: $([IO.Path]::GetFileName($recording)), $([TimeSpan]::FromSeconds($recordingLength).ToString('h\:mm\:ss')) long. $($candidates.Count) candidate moments follow.`n"
+            if ($focus) { $head += "`nThe streamer asked for these kinds of moments in particular: `"$focus`". Prefer candidates that match this and score them higher, and write titles with it in mind. Still reject moments where nothing happens.`n" }
+            [IO.File]::WriteAllText((Join-Path $cliDir 'candidates.md'), ($head + "`n" + $md.ToString()), $utf8)
+            [IO.File]::WriteAllText((Join-Path $cliDir 'brief.md'), (Convert-BriefForContent $system), $utf8)
+            if ($env:CLIP_CLAUDE_DRYRUN) { Log "dry run (command-line route): files written to $cliDir"; return $null }
+            $prompt = 'Read candidates.md in the current folder. Then use the Read tool to look at every picture it names (c01.jpg, c02.jpg and so on): each is a grid of stills from one candidate, stamped with the second. Then give your answer for every candidate, following your instructions.'
+            $cliArgs = @('-p', $prompt, '--output-format', 'json', '--json-schema', ($schema | ConvertTo-Json -Depth 30 -Compress), '--system-prompt-file', (Join-Path $cliDir 'brief.md'), '--tools', 'Read', '--allowedTools', 'Read', '--no-session-persistence')
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $r = Invoke-ClaudeCli $cli $cliArgs $cliDir 900
+            if ($r.TimedOut) { Log 'Claude (your login) did not answer within 15 minutes; using the loudness picker instead'; return $null }
+            $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch {}
+            if (-not $j) { Log "Claude (your login) gave no readable answer (exit $($r.ExitCode)): $(([string]$r.Err + ' ' + [string]$r.Out).Trim().Substring(0, [Math]::Min(300, ([string]$r.Err + ' ' + [string]$r.Out).Trim().Length))); using the loudness picker instead"; return $null }
+            if ($j.is_error) { Log "Claude (your login) could not do it: $([string]$j.result); using the loudness picker instead"; return $null }
+            Log ("{0}: judged by Claude through your Claude login in {1:N0}s ({2} steps). No API charge; it counts toward your plan's usage." -f ([IO.Path]::GetFileName($recording)), $sw.Elapsed.TotalSeconds, $j.num_turns)
+            if ($j.structured_output) { $result = $j.structured_output }
+            else { $txt = ([string]$j.result).Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', ''; try { $result = $txt | ConvertFrom-Json } catch { Log "could not read Claude's answer: $($_.Exception.Message)"; return $null } }
+            if (-not $result -or -not $result.clips) { Log "Claude's answer had no clips list; using the loudness picker instead"; return $null }
+        } finally { if (-not $env:CLIP_CLAUDE_DRYRUN) { Remove-Item $cliDir -Recurse -Force -ErrorAction SilentlyContinue } }
+    }
+    if (-not $cli) {
+    # ----- Route 1: the API, with a saved key -----
+    $body = @{
+        model = $script:ClaudeModel
+        max_tokens = 16000
+        thinking = @{ type = 'adaptive' }
+        output_config = @{ effort = 'high'; format = @{ type = 'json_schema'; schema = $schema } }
+        fallbacks = 'default'
+        system = $system
+        messages = @(@{ role = 'user'; content = $content.ToArray() })
+    }
+    $json = $body | ConvertTo-Json -Depth 30 -Compress
+    # For testing: write the request to a file instead of sending it.
+    if ($env:CLIP_CLAUDE_DRYRUN) { [IO.File]::WriteAllText($env:CLIP_CLAUDE_DRYRUN, $json, (New-Object Text.UTF8Encoding($false))); Log "dry run: request written to $($env:CLIP_CLAUDE_DRYRUN)"; return $null }
+
+    # 2. Send it.
+    Add-Type -AssemblyName System.Net.Http
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $client = New-Object System.Net.Http.HttpClient
+    $client.Timeout = [TimeSpan]::FromMinutes(10)
+    try {
+        $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, 'https://api.anthropic.com/v1/messages')
+        [void]$req.Headers.TryAddWithoutValidation('x-api-key', $key)
+        [void]$req.Headers.TryAddWithoutValidation('anthropic-version', '2026-10-21')
+        [void]$req.Headers.TryAddWithoutValidation('anthropic-beta', 'server-side-fallback-2026-07-01')
+        $req.Content = New-Object System.Net.Http.StringContent($json, [Text.Encoding]::UTF8, 'application/json')
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $resp = $client.SendAsync($req).GetAwaiter().GetResult()
+        $text = [Text.Encoding]::UTF8.GetString($resp.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())
+        if (-not $resp.IsSuccessStatusCode) {
+            $detail = try { ($text | ConvertFrom-Json).error.message } catch { $text.Substring(0, [Math]::Min(300, $text.Length)) }
+            Log "API error $([int]$resp.StatusCode): $detail"; return $null
+        }
+    } catch { Log "request failed: $($_.Exception.Message)"; return $null } finally { $client.Dispose() }
+
+    $msg = $text | ConvertFrom-Json
+    $u = $msg.usage
+    $cost = ([double]$u.input_tokens * 4 + [double]$u.output_tokens * 20) / 1000000
+    Log ("{0}: {1} in {2:N0}s, {3} input + {4} output tokens, about `${5:N2}" -f ([IO.Path]::GetFileName($recording)), $msg.model, $sw.Elapsed.TotalSeconds, $u.input_tokens, $u.output_tokens, $cost)
+    if ($msg.stop_reason -eq 'refusal') { Log 'Claude declined this request; using the loudness picker instead'; return $null }
+    if ($msg.stop_reason -eq 'max_tokens') { Log 'answer was cut off; using the loudness picker instead'; return $null }
+    $answer = ($msg.content | Where-Object { $_.type -eq 'text' } | Select-Object -First 1).text
+    try { $result = $answer | ConvertFrom-Json } catch { Log "could not read the answer: $($_.Exception.Message)"; return $null }
+    }
+
+    # 3. Turn the answer into clip times in the recording.
+    $picked = foreach ($c in $result.clips) {
+        $w = $windows[[int]$c.candidate]
+        if (-not $w) { continue }
+        Log ("candidate {0} at {1}: {2} (score {3}) {4} - {5}" -f $c.candidate, [TimeSpan]::FromSeconds($w.Peak).ToString('h\:mm\:ss'), $(if ($c.keep) { 'KEEP' } else { 'skip' }), $c.score, $c.title, $c.reason)
+        if (-not $c.keep) { continue }
+        $s = [Math]::Max(0, [Math]::Min([double]$c.start, $w.Length - 5)); $e = [Math]::Min([double]$w.Length, [Math]::Max([double]$c.end, $s + 8))
+        if ($e - $s -gt 75) { $s = $e - 75 }
+        $p = [Math]::Min($e, [Math]::Max($s, [double]$c.payoff))
+        [pscustomobject]@{ PeakSec = [int]($w.Start + $p); StartSec = [int][Math]::Floor($w.Start + $s); Length = [int][Math]::Ceiling($e - $s); PayoffSec = $w.Start + $p
+                           Score = [int]$c.score; Title = [string]$c.title; Reason = [string]$c.reason; Hook = [string]$c.hook; PayoffWhat = [string]$c.payoff_what }
+    }
+    # The comma keeps an empty list as a list, so "Claude kept nothing" is not mistaken for "Claude failed".
+    return ,@($picked | Sort-Object Score -Descending)
+}

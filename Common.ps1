@@ -1,0 +1,496 @@
+# Shared helpers for the clip scripts: settings, tool paths, running ffmpeg.
+
+$script:ClipRoot = $PSScriptRoot
+$script:ToolsDir = Join-Path $PSScriptRoot 'tools'
+$script:SettingsFile = Join-Path $PSScriptRoot 'settings.json'
+$script:WhisperModelRel = 'models/ggml-small.en.bin'
+
+function Get-ClipSettings {
+    # blur / crop are the old names for the Fit / Fill layouts; kept so older scripts keep working.
+    $s = [ordered]@{ blur = $true; crop = $true; captions = $true; highlightCount = 8; highlightSeconds = 45
+                     smartPicks = $true; aiPicks = $true; editKit = $true; ratio = '9:16'; layoutFill = $null; layoutFit = $null; layoutGameplay = $false; layoutStory = $false; fitCrop = 'original'
+                     focus = ''; captionStyle = 'classic'; hook = $true; hookText = ''   # moments to favour; caption look (Caption-Styles.ps1); headline on formatted clips
+                     cam = [pscustomobject]@{ x = 0; y = 0; w = 0; h = 0 } }
+    if (Test-Path $script:SettingsFile) {
+        try {
+            $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json
+            foreach ($k in @($s.Keys)) { if ($null -ne $j.$k) { $s[$k] = $j.$k } }
+        } catch {}
+    }
+    if ($null -eq $s.layoutFill) { $s.layoutFill = [bool]$s.crop }
+    if ($null -eq $s.layoutFit) { $s.layoutFit = [bool]$s.blur }
+    return [pscustomobject]$s
+}
+
+# Asks Streamlabs where the facecam sits in the current scene. Returns x/y/w/h in a 1920x1080 picture, or $null.
+function Get-FacecamFromStreamlabs {
+    function Invoke-SlobsCall([string]$resource, [string]$method, [string]$argsJson = '[]') {
+        $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', 'slobs', [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
+        try {
+            $pipe.Connect(2000); $w = New-Object IO.StreamWriter($pipe); $r = New-Object IO.StreamReader($pipe)
+            $w.WriteLine('{"jsonrpc":"2.0","id":1,"method":"' + $method + '","params":{"resource":"' + $resource + '","args":' + $argsJson + '}}'); $w.Flush()
+            $t = $r.ReadLineAsync(); if ($t.Wait(8000)) { return ($t.Result | ConvertFrom-Json).result }
+        } finally { $pipe.Dispose() }
+    }
+    try {
+        $scene = Invoke-SlobsCall 'ScenesService' 'activeScene'
+        $canvasW = 1920.0; $canvasH = 1080.0
+        $best = $null; $bestArea = 0
+        foreach ($n in $scene.nodes) {
+            if (-not $n.visible -or $n.display -eq 'vertical') { continue }
+            $src = Invoke-SlobsCall 'SourcesService' 'getSource' ("[`"$($n.sourceId)`"]")
+            if (-not $src -or $src.width -le 0 -or $src.type -notin 'dshow_input', 'browser_source', 'ffmpeg_source', 'ndi_source') { continue }
+            $c = $n.transform.crop
+            $w = ($src.width - $c.left - $c.right) * $n.transform.scale.x; $h = ($src.height - $c.top - $c.bottom) * $n.transform.scale.y
+            $x = [Math]::Max(0, $n.transform.position.x); $y = [Math]::Max(0, $n.transform.position.y)
+            $w = [Math]::Min($w, $canvasW - $x); $h = [Math]::Min($h, $canvasH - $y)
+            $area = $w * $h
+            # The facecam is the biggest video source that is clearly smaller than the whole picture.
+            if ($area -gt $bestArea -and $area -lt 0.5 * $canvasW * $canvasH -and $w -gt 40 -and $h -gt 40) { $bestArea = $area; $best = [pscustomobject]@{ x = [int]$x; y = [int]$y; w = [int]$w; h = [int]$h } }
+        }
+        return $best
+    } catch { return $null }
+}
+
+# Saves a text file so that it is never left half-written: the new text goes to a side file first and is swapped in
+# as one step. If another part of the app has the file open for a moment, it tries again a few times.
+function Save-TextSafe([string]$Path, [string]$Text) {
+    $enc = New-Object Text.UTF8Encoding($false); $tmp = "$Path.$PID.tmp"; $last = $null
+    for ($i = 0; $i -lt 8; $i++) {
+        try {
+            [IO.File]::WriteAllText($tmp, $Text, $enc)
+            if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) } else { [IO.File]::Move($tmp, $Path) }
+            return
+        } catch { $last = $_; Start-Sleep -Milliseconds (40 * ($i + 1)) }
+    }
+    try { [IO.File]::Delete($tmp) } catch { }
+    throw "Could not save $(Split-Path $Path -Leaf): $($last.Exception.Message)"
+}
+# ---------- errors that used to vanish ----------
+# Many steps are allowed to fail quietly (a missing thumbnail must not stop a clip). They are still written down,
+# in errors.log next to the scripts, so a problem can be traced. Each different error is noted once per run.
+$script:SilentSeen = @{}
+function Add-SilentError($err) {
+    try {
+        $inv = $err.InvocationInfo; $key = "$($inv.ScriptName)|$($inv.ScriptLineNumber)|$($err.Exception.Message)"
+        if ($script:SilentSeen.ContainsKey($key) -or $script:SilentSeen.Count -ge 60) { return }
+        $script:SilentSeen[$key] = 1
+        $log = Join-Path $PSScriptRoot 'errors.log'
+        if ((Test-Path $log) -and (Get-Item $log).Length -gt 1MB) { Move-Item $log ($log + '.old') -Force }
+        Add-Content -Path $log -Encoding utf8 -Value ("{0}  {1}:{2}  {3}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $(if ($inv.ScriptName) { Split-Path $inv.ScriptName -Leaf } else { '?' }), $inv.ScriptLineNumber, (([string]$err.Exception.Message) -replace '\s+', ' '))
+    } catch { }
+}
+
+# ---------- what the creator makes ----------
+# Set on the Home tab. "kind" is gameplay, reaction, talk or other; "topic" is the game, show or subject (for example GTA 6).
+# The briefs given to Claude were first written for a GTA 6 streamer; these two settings retarget them.
+function Get-ContentKind { $k = ''; try { $k = [string](Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).contentKind } catch { }; if ('gameplay', 'reaction', 'talk', 'other' -notcontains $k) { $k = 'gameplay' }; return $k }
+function Get-ContentTopic { $t = $null; try { $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json; if ($j.PSObject.Properties['topic']) { $t = ([string]$j.topic).Trim() } } catch { }; if ($null -eq $t) { $t = 'GTA 6' }; return $t }
+function Get-ContentTag { $t = ((Get-ContentTopic) -replace '[^A-Za-z0-9]', '').ToLower(); if ($t) { return "#$t" } else { return '' } }
+function Convert-BriefForContent([string]$brief) {
+    $kind = Get-ContentKind; $topic = Get-ContentTopic
+    if ($topic -and $topic -ne 'GTA 6') { $brief = $brief -replace 'GTA 6', $topic -replace '#gta6', (Get-ContentTag) }
+    elseif (-not $topic) { $brief = $brief -replace 'a GTA 6 streamer', 'a creator' -replace 'GTA 6 ', '' }
+    $about = switch ($kind) {
+        'reaction' { "IMPORTANT, this overrides anything below that assumes gameplay: this creator makes REACTION videos. They watch a video, clip, show or stream and react on camera. A good moment is a strong, readable reaction (shock, laughter, disbelief, a sharp take) together with the thing being reacted to. The creator's face and words carry the clip; what is on screen is the setup. Do not judge moments by game events, and do not write headlines as if the creator did the thing on screen: they are reacting to it." }
+        'talk'     { "IMPORTANT, this overrides anything below that assumes gameplay: this creator mostly TALKS to camera (stories, opinions, answering viewers). A good moment is one complete thought: a hook, a short build and a punchline, a strong claim or an honest admission. What is said matters far more than what is on screen. Do not judge moments by game events." }
+        'other'    { "IMPORTANT: this creator's videos vary and may not be gameplay at all. Judge each moment on its own: does something happen that a stranger would understand and care about within a few seconds? Ignore any guidance below that only makes sense for a game." }
+        default      { '' }
+    }
+    if ($about) { $brief = $about + "`n`n" + $brief }
+    return $brief
+}
+function Save-ClipSettings($settings) {
+    $json = $settings | ConvertTo-Json
+    Save-TextSafe $script:SettingsFile $json
+}
+
+# The full ffmpeg build (captions + Whisper) if installed, otherwise the one Streamlabs ships.
+function Get-FullFfmpeg {
+    $ff = Get-ChildItem (Join-Path $script:ToolsDir 'ffmpeg') -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($ff) { return $ff.FullName }
+    return $null
+}
+function Get-ClipFfmpeg {
+    $full = Get-FullFfmpeg
+    if ($full) { return $full }
+    $bundled = 'C:\Program Files\Streamlabs OBS\resources\app.asar.unpacked\node_modules\obs-studio-node\ffmpeg.exe'
+    if (Test-Path $bundled) { return $bundled }
+    $cmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    return $null
+}
+function Get-BundledFfmpeg {
+    $bundled = 'C:\Program Files\Streamlabs OBS\resources\app.asar.unpacked\node_modules\obs-studio-node\ffmpeg.exe'
+    if (Test-Path $bundled) { return $bundled }
+    return $null
+}
+# Whether this ffmpeg can use the graphics card's encoder with the installed NVIDIA driver.
+function Test-Nvenc([string]$exe) {
+    $r = Invoke-ClipFfmpeg $exe @('-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=s=256x256:r=30:d=0.2', '-c:v', 'h264_nvenc', '-f', 'null', '-')
+    return ($r.ExitCode -eq 0)
+}
+function Test-CaptionSupport {
+    return [bool]((Get-FullFfmpeg) -and (Test-Path (Join-Path $script:ToolsDir $script:WhisperModelRel)))
+}
+
+function Invoke-ClipFfmpeg([string]$exe, [string[]]$ffArgs, [string]$priority = 'BelowNormal', [string]$workDir = $null) {
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $exe
+    $psi.Arguments = ($ffArgs | ForEach-Object { if ($_ -match '[\s;\[\]&]') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true
+    if ($workDir) { $psi.WorkingDirectory = $workDir }
+    $p = [Diagnostics.Process]::Start($psi)
+    try { $p.PriorityClass = $priority } catch {}
+    $err = $p.StandardError.ReadToEnd(); $p.WaitForExit()
+    return [pscustomobject]@{ ExitCode = $p.ExitCode; Error = $err }
+}
+
+# Returns what Whisper hears in one stretch of a recording as timed pieces: Start / End (seconds into the
+# recording) and Text. Sound descriptions like [MUSIC] are dropped.
+# Recordings made with separate audio tracks carry: 1 = everything (what the stream heard), 2 = your mic, 3 = the game, 4 = alerts.
+# Clips cut from them keep all the tracks. Older recordings have just the one mixed track.
+function Get-AudioTrackCount([string]$file) {
+    try { $ff = Get-ClipFfmpeg; if (-not $ff) { return 0 }; return @(& (Join-Path (Split-Path $ff) 'ffprobe.exe') -v error -select_streams a -show_entries stream=index -of csv=p=0 $file).Count } catch { return 0 }
+}
+# Which audio stream to listen to for "me", "game" or "both". Falls back to the mix when the file has no separate tracks.
+function Get-AudioTrackIndex([string]$file, [string]$who) {
+    $want = switch (([string]$who).ToLower()) { 'me' { 1 } 'game' { 2 } default { 0 } }
+    if ($want -eq 0) { return 0 }
+    if ((Get-AudioTrackCount $file) -gt $want) { return $want }
+    return 0
+}
+function Get-SpeechSegments([string]$file, [int]$startSec, [int]$lengthSec, [string]$who = 'both') {
+    if (-not (Test-CaptionSupport)) { return @() }
+    $trk = Get-AudioTrackIndex $file $who
+    $work = Join-Path $script:ToolsDir 'work'
+    New-Item -ItemType Directory -Force $work | Out-Null
+    $rel = "work/$([Guid]::NewGuid().ToString('N')).srt"
+    $af = "aresample=16000,whisper=model=$($script:WhisperModelRel):language=en:queue=10:destination=$($rel):format=srt:use_gpu=false"
+    $r = Invoke-ClipFfmpeg (Get-FullFfmpeg) @('-hide_banner', '-loglevel', 'error', '-y', '-ss', "$startSec", '-t', "$lengthSec", '-i', $file, '-map', "0:a:$trk", '-vn', '-af', $af, '-f', 'null', '-') 'BelowNormal' $script:ToolsDir
+    $path = Join-Path $script:ToolsDir $rel
+    try {
+        if ($r.ExitCode -ne 0 -or -not (Test-Path $path)) { return @() }
+        $segs = @()
+        foreach ($b in (([IO.File]::ReadAllText($path) -replace "`r", '') -split "`n\s*`n")) {
+            $lines = @($b.Trim() -split "`n")
+            $ti = -1; for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '-->') { $ti = $i; break } }
+            if ($ti -lt 0) { continue }
+            if ($lines[$ti] -notmatch '(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)') { continue }
+            $a = [int]$Matches[1] * 3600 + [int]$Matches[2] * 60 + [int]$Matches[3] + [int]$Matches[4] / 1000.0
+            $e = [int]$Matches[5] * 3600 + [int]$Matches[6] * 60 + [int]$Matches[7] + [int]$Matches[8] / 1000.0
+            $text = ((($lines[($ti + 1)..($lines.Count)] | Where-Object { $_ }) -join ' ') -replace '\[[^\]]*\]', ' ' -replace '\([^)]*\)', ' ' -replace '\*[^*]*\*', ' ' -replace '\s+', ' ').Trim()
+            if (-not $text -or $text -notmatch '[A-Za-z0-9]') { continue }
+            $segs += [pscustomobject]@{ Start = $startSec + $a; End = $startSec + $e; Text = $text }
+        }
+        return $segs
+    } finally { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+}
+
+# Returns the words Whisper hears in one stretch of a recording (sound descriptions removed).
+function Get-SpeechText([string]$file, [int]$startSec, [int]$lengthSec) {
+    if (-not (Test-CaptionSupport)) { return '' }
+    $work = Join-Path $script:ToolsDir 'work'
+    New-Item -ItemType Directory -Force $work | Out-Null
+    $rel = "work/$([Guid]::NewGuid().ToString('N')).txt"
+    $af = "aresample=16000,whisper=model=$($script:WhisperModelRel):language=en:queue=10:destination=$($rel):format=text:use_gpu=false"
+    $r = Invoke-ClipFfmpeg (Get-FullFfmpeg) @('-hide_banner', '-loglevel', 'error', '-y', '-ss', "$startSec", '-t', "$lengthSec", '-i', $file, '-vn', '-af', $af, '-f', 'null', '-') 'BelowNormal' $script:ToolsDir
+    $path = Join-Path $script:ToolsDir $rel
+    try {
+        if ($r.ExitCode -ne 0 -or -not (Test-Path $path)) { return '' }
+        $text = [IO.File]::ReadAllText($path)
+        return (($text -replace '\[[^\]]*\]', ' ' -replace '\([^)]*\)', ' ' -replace '\*[^*]*\*', ' ' -replace '\s+', ' ').Trim())
+    } finally { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+}
+
+# Transcribes a clip with Whisper and returns the path (relative to the tools folder) of a cleaned
+# subtitle file, or $null if nothing was said.
+function New-ClipCaptions([string]$clipPath, [string]$who = 'both') {
+    if (-not (Test-CaptionSupport)) { return $null }
+    $trk = Get-AudioTrackIndex $clipPath $who
+    $work = Join-Path $script:ToolsDir 'work'
+    New-Item -ItemType Directory -Force $work | Out-Null
+    $id = [Guid]::NewGuid().ToString('N')
+    $rawRel = "work/$id.raw.srt"; $cleanRel = "work/$id.srt"
+    $af = "aresample=16000,whisper=model=$($script:WhisperModelRel):language=en:queue=6:destination=$($rawRel):format=srt:max_len=22:use_gpu=false"
+    $r = Invoke-ClipFfmpeg (Get-FullFfmpeg) @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clipPath, '-map', "0:a:$trk", '-vn', '-af', $af, '-f', 'null', '-') 'Idle' $script:ToolsDir
+    $rawPath = Join-Path $script:ToolsDir $rawRel
+    if ($r.ExitCode -ne 0 -or -not (Test-Path $rawPath)) { return $null }
+    try {
+        $blocks = ([IO.File]::ReadAllText($rawPath) -replace "`r", '') -split "`n\s*`n"
+        $out = New-Object Collections.Generic.List[string]; $n = 0
+        foreach ($b in $blocks) {
+            $lines = @($b.Trim() -split "`n")
+            $ti = -1; for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '-->') { $ti = $i; break } }
+            if ($ti -lt 0) { continue }
+            $text = (($lines[($ti + 1)..($lines.Count)] | Where-Object { $_ }) -join ' ').Trim()
+            # Drop sound descriptions like [MUSIC] or (radio chatter): only real words become captions.
+            $text = ($text -replace '\[[^\]]*\]', '' -replace '\([^)]*\)', '' -replace '\*[^*]*\*', '').Trim()
+            if (-not $text -or $text -notmatch '[A-Za-z0-9]') { continue }
+            $n++; $out.Add("$n"); $out.Add($lines[$ti]); $out.Add($text); $out.Add('')
+        }
+        if ($n -eq 0) { return $null }
+        [IO.File]::WriteAllText((Join-Path $script:ToolsDir $cleanRel), ($out -join "`n"))
+        return $cleanRel
+    } finally { Remove-Item $rawPath -Force -ErrorAction SilentlyContinue }
+}
+
+# ---------- Claude without an API key ----------
+# The Claude Code command-line tool ships inside the Claude desktop app. Signed in once with your Claude account
+# ("claude auth login"), scripts can ask Claude things through your subscription instead of a paid API key.
+function Get-ClaudeCli {
+    $found = @(Get-Item (Join-Path $env:LOCALAPPDATA 'Claude-Data\*\claude-code\*\*\claude.exe') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+    if ($found) { return $found[0].FullName }
+    $p = Join-Path $env:USERPROFILE '.local\bin\claude.exe'; if (Test-Path $p) { return $p }
+    $g = Get-Command claude -ErrorAction SilentlyContinue; if ($g) { return $g.Source }
+    return $null
+}
+# Runs the tool hidden, with a clean set of Claude settings so it uses its own sign-in, and returns what it printed.
+function Invoke-ClaudeCli([string]$exe, [string[]]$cliArgs, [string]$workDir = $null, [int]$timeoutSec = 600) {
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $exe
+    $psi.Arguments = ($cliArgs | ForEach-Object { if ($_ -match '[\s"]' -or $_ -eq '') { '"' + (($_ -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' } else { $_ } }) -join ' '
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    try { $psi.StandardOutputEncoding = [Text.Encoding]::UTF8; $psi.StandardErrorEncoding = [Text.Encoding]::UTF8 } catch {}
+    if ($workDir) { $psi.WorkingDirectory = $workDir }
+    foreach ($k in @($psi.EnvironmentVariables.Keys)) { if ($k -match '^(CLAUDE|ANTHROPIC)') { $psi.EnvironmentVariables.Remove($k) } }
+    $p = [Diagnostics.Process]::Start($psi)
+    try {
+        $p.StandardInput.Close()
+        $outTask = $p.StandardOutput.ReadToEndAsync(); $errTask = $p.StandardError.ReadToEndAsync()
+        $timedOut = -not $p.WaitForExit($timeoutSec * 1000)
+        if ($timedOut) { try { $p.Kill() } catch {} }
+        [void]$outTask.Wait(5000); [void]$errTask.Wait(5000)
+        return [pscustomobject]@{ ExitCode = $(if ($timedOut) { -1 } else { $p.ExitCode }); Out = [string]$outTask.Result; Err = [string]$errTask.Result; TimedOut = $timedOut }
+    } finally { $p.Dispose() }
+}
+function Get-ClaudeCliStatus {
+    $exe = Get-ClaudeCli
+    if (-not $exe) { return [pscustomobject]@{ Installed = $false; LoggedIn = $false; Exe = $null; Method = 'none' } }
+    $loggedIn = $false; $method = 'none'
+    try { $r = Invoke-ClaudeCli $exe @('auth', 'status') $null 30; $j = $r.Out | ConvertFrom-Json; $loggedIn = [bool]$j.loggedIn; $method = [string]$j.authMethod } catch {}
+    return [pscustomobject]@{ Installed = $true; LoggedIn = $loggedIn; Exe = $exe; Method = $method }
+}
+
+# Makes a project that was just written into CapCut's project folder show up in CapCut.
+# CapCut only reads its project list when it starts, so: start it, or if it is already open, close it
+# the normal way (it saves on its own) and start it again. Returns a line to show the user.
+function Show-InCapCut {
+    $exe = Join-Path $env:LOCALAPPDATA 'CapCut\Apps\CapCut.exe'
+    if (-not (Test-Path $exe)) { return 'CapCut is not installed, so only the separate pieces were saved.' }
+    $running = @(Get-Process CapCut -ErrorAction SilentlyContinue)
+    if ($running) {
+        foreach ($p in $running) { try { if ($p.MainWindowHandle -ne [IntPtr]::Zero) { [void]$p.CloseMainWindow() } } catch { } }
+        $until = (Get-Date).AddSeconds(12)
+        while ((Get-Date) -lt $until -and @(Get-Process CapCut -ErrorAction SilentlyContinue).Count) { Start-Sleep -Milliseconds 400 }
+        if (@(Get-Process CapCut -ErrorAction SilentlyContinue).Count) { return 'The project is ready, but CapCut is busy and did not close. Close CapCut and open it again; the project is first in the list.' }
+    }
+    try { Start-Process $exe } catch { return "The project is ready, but CapCut could not be started: $($_.Exception.Message)" }
+    return 'CapCut is opening. The project is first in the list: click it to edit.'
+}
+
+# ---------- learning: the streamer's standing rules, and ideas for the app itself ----------
+# house-rules.txt: one rule per line, in plain words. Every Claude step (picking clips, chat, ask for changes) is told to follow them.
+# app-ideas.txt: things the app could not do or should do better, noted as they come up. Read when the app is next worked on.
+$script:FeedbackDir = Join-Path $PSScriptRoot 'Feedback'
+$script:RulesFile = Join-Path $script:FeedbackDir 'house-rules.txt'
+$script:IdeasFile = Join-Path $script:FeedbackDir 'app-ideas.txt'
+function Initialize-Feedback {
+    New-Item -ItemType Directory -Force $script:FeedbackDir | Out-Null
+    if (-not (Test-Path $script:RulesFile)) { [IO.File]::WriteAllText($script:RulesFile, "# Your standing rules for clips. One rule per line, in plain words. Lines starting with # are ignored.`r`n# Claude follows these when it picks clips, chats about a clip and makes changes. Edit or delete lines freely.`r`n", (New-Object Text.UTF8Encoding($false))) }
+    if (-not (Test-Path $script:IdeasFile)) { [IO.File]::WriteAllText($script:IdeasFile, "# Ideas for making Clip Studio better, noted as they come up (date, where it came from, the idea).`r`n", (New-Object Text.UTF8Encoding($false))) }
+}
+function Get-HouseRules {
+    if (-not (Test-Path $script:RulesFile)) { return @() }
+    return @(Get-Content $script:RulesFile -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^#' })
+}
+function Get-HouseRulesText {
+    $r = @(Get-HouseRules); if (-not $r) { return '' }
+    return "The streamer's standing rules. They wrote or approved these, so follow them unless they say otherwise right now:`n" + (($r | ForEach-Object { "- $_" }) -join "`n")
+}
+function Add-HouseRule([string]$rule) {
+    $rule = (($rule -replace '\s+', ' ').Trim()).Trim('"'); if (-not $rule -or $rule.Length -gt 300) { return $false }
+    Initialize-Feedback
+    if (@(Get-HouseRules | Where-Object { $_ -ieq $rule })) { return $false }
+    Add-Content -Path $script:RulesFile -Value $rule -Encoding UTF8; return $true
+}
+function Get-AppIdeas { if (-not (Test-Path $script:IdeasFile)) { return @() }; return @(Get-Content $script:IdeasFile -Encoding UTF8 | Where-Object { $_.Trim() -and $_ -notmatch '^#' }) }
+function Add-AppIdea([string]$idea, [string]$source = 'app') {
+    $idea = ($idea -replace '\s+', ' ').Trim(); if (-not $idea) { return $false }
+    Initialize-Feedback
+    $short = $idea.Substring(0, [Math]::Min(500, $idea.Length))
+    if (@(Get-AppIdeas | Where-Object { $_.EndsWith($short) })) { return $false }
+    Add-Content -Path $script:IdeasFile -Value ("{0}  [{1}]  {2}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $source, $short) -Encoding UTF8; return $true
+}
+
+# ---------- your socials: handles kept in one place, shown as a tag on made clips ----------
+$script:SocialsFile = Join-Path $PSScriptRoot 'socials.json'
+if ($env:CLIP_SOCIALS_FILE) { $script:SocialsFile = $env:CLIP_SOCIALS_FILE }   # lets a test use its own file
+$script:SocialPlatforms = 'TikTok', 'Instagram', 'YouTube', 'Twitch', 'Kick', 'X'
+function Get-Socials {
+    $o = [ordered]@{ show = 'end'; seconds = 4; position = 'bottom'; lead = 'Follow'; other = ''; handles = [ordered]@{} }
+    foreach ($p in $script:SocialPlatforms) { $o.handles[$p] = '' }
+    if (Test-Path $script:SocialsFile) {
+        try {
+            $j = Get-Content $script:SocialsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($k in 'show', 'position', 'lead', 'other') { if ($j.PSObject.Properties[$k]) { $o[$k] = [string]$j.$k } }
+            if ($j.PSObject.Properties['seconds']) { $o.seconds = [Math]::Min(15, [Math]::Max(2, [int]$j.seconds)) }
+            if ($j.handles) { foreach ($p in $script:SocialPlatforms) { if ($j.handles.PSObject.Properties[$p]) { $o.handles[$p] = [string]$j.handles.$p } } }
+        } catch { }
+    }
+    return $o
+}
+function Save-Socials($o) { Save-TextSafe $script:SocialsFile ($o | ConvertTo-Json -Depth 4) }
+# The line burned onto a clip, or '' when the tag is off or nothing is filled in.
+function Get-SocialTag($o, [switch]$EvenIfOff) {
+    if (-not $o) { $o = Get-Socials }
+    if (-not $EvenIfOff -and [string]$o.show -eq 'off') { return '' }
+    $bits = @(); foreach ($p in $script:SocialPlatforms) { $h = ([string]$o.handles[$p]).Trim(); if ($h) { $bits += "$p $h" } }
+    $other = ([string]$o.other).Trim(); if ($other) { $bits += $other }
+    if (-not $bits) { return '' }
+    $lead = ([string]$o.lead).Trim()
+    return $(if ($lead) { "${lead}:  " } else { '' }) + ($bits -join ('  ' + [char]0x2022 + '  '))
+}
+
+# ---------- socials: the logos ----------
+# Each logo is a simple one-colour drawing in a 100 x 100 box, written as subtitle drawing commands
+# (m = move, l = line, b = curve). Holes are drawn the other way round. These are hand-made likenesses, not official artwork.
+function Get-LogoRound([double]$x0, [double]$y0, [double]$x1, [double]$y1, [double]$r, [switch]$Hole) {
+    $k = 0.5523 * $r; $f = { param($v) [string][int][Math]::Round($v) }
+    if (-not $Hole) {
+        return "m $(& $f ($x0+$r)) $(& $f $y0) l $(& $f ($x1-$r)) $(& $f $y0) b $(& $f ($x1-$r+$k)) $(& $f $y0) $(& $f $x1) $(& $f ($y0+$r-$k)) $(& $f $x1) $(& $f ($y0+$r)) l $(& $f $x1) $(& $f ($y1-$r)) b $(& $f $x1) $(& $f ($y1-$r+$k)) $(& $f ($x1-$r+$k)) $(& $f $y1) $(& $f ($x1-$r)) $(& $f $y1) l $(& $f ($x0+$r)) $(& $f $y1) b $(& $f ($x0+$r-$k)) $(& $f $y1) $(& $f $x0) $(& $f ($y1-$r+$k)) $(& $f $x0) $(& $f ($y1-$r)) l $(& $f $x0) $(& $f ($y0+$r)) b $(& $f $x0) $(& $f ($y0+$r-$k)) $(& $f ($x0+$r-$k)) $(& $f $y0) $(& $f ($x0+$r)) $(& $f $y0)"
+    }
+    return "m $(& $f ($x0+$r)) $(& $f $y0) b $(& $f ($x0+$r-$k)) $(& $f $y0) $(& $f $x0) $(& $f ($y0+$r-$k)) $(& $f $x0) $(& $f ($y0+$r)) l $(& $f $x0) $(& $f ($y1-$r)) b $(& $f $x0) $(& $f ($y1-$r+$k)) $(& $f ($x0+$r-$k)) $(& $f $y1) $(& $f ($x0+$r)) $(& $f $y1) l $(& $f ($x1-$r)) $(& $f $y1) b $(& $f ($x1-$r+$k)) $(& $f $y1) $(& $f $x1) $(& $f ($y1-$r+$k)) $(& $f $x1) $(& $f ($y1-$r)) l $(& $f $x1) $(& $f ($y0+$r)) b $(& $f $x1) $(& $f ($y0+$r-$k)) $(& $f ($x1-$r+$k)) $(& $f $y0) $(& $f ($x1-$r)) $(& $f $y0) l $(& $f ($x0+$r)) $(& $f $y0)"
+}
+function Get-LogoDisc([double]$cx, [double]$cy, [double]$r, [switch]$Hole) { return Get-LogoRound ($cx - $r) ($cy - $r) ($cx + $r) ($cy + $r) $r -Hole:$Hole }
+function Get-LogoPoly([int[]]$pts, [switch]$Hole) {
+    $pairs = @(); for ($i = 0; $i -lt $pts.Count; $i += 2) { $pairs += , @($pts[$i], $pts[$i + 1]) }
+    if ($Hole) { [array]::Reverse($pairs) }
+    return "m $($pairs[0][0]) $($pairs[0][1]) l " + ((@($pairs | Select-Object -Skip 1) + , $pairs[0] | ForEach-Object { "$($_[0]) $($_[1])" }) -join ' ')
+}
+function Get-SocialLogo([string]$platform) {
+    switch ($platform) {
+        'YouTube'   { return (Get-LogoRound 0 15 100 85 22) + ' ' + (Get-LogoPoly @(40, 33, 68, 50, 40, 67) -Hole) }
+        'Twitch'    { return (Get-LogoPoly @(12, 6, 94, 6, 94, 58, 70, 82, 52, 82, 36, 96, 36, 82, 12, 82)) + ' ' + (Get-LogoPoly @(44, 24, 54, 24, 54, 50, 44, 50) -Hole) + ' ' + (Get-LogoPoly @(66, 24, 76, 24, 76, 50, 66, 50) -Hole) }
+        'X'         { return (Get-LogoPoly @(8, 8, 32, 8, 92, 92, 68, 92)) + ' ' + (Get-LogoPoly @(80, 8, 92, 8, 58, 48, 52, 40)) + ' ' + (Get-LogoPoly @(42, 52, 48, 60, 20, 92, 8, 92)) }
+        'Kick'      { return Get-LogoPoly @(10, 5, 40, 5, 40, 30, 50, 30, 50, 18, 60, 18, 60, 5, 92, 5, 92, 32, 80, 32, 80, 42, 68, 42, 68, 58, 80, 58, 80, 68, 92, 68, 92, 95, 60, 95, 60, 82, 50, 82, 50, 70, 40, 70, 40, 95, 10, 95) }
+        'Instagram' { return (Get-LogoRound 5 5 95 95 26) + ' ' + (Get-LogoRound 15 15 85 85 18 -Hole) + ' ' + (Get-LogoDisc 50 50 24) + ' ' + (Get-LogoDisc 50 50 14 -Hole) + ' ' + (Get-LogoDisc 73 27 6) }
+        'TikTok'    { return (Get-LogoDisc 36 70 24) + ' ' + (Get-LogoDisc 36 70 11 -Hole) + ' ' + (Get-LogoPoly @(47, 6, 60, 6, 60, 70, 47, 70)) + ' ' + (Get-LogoPoly @(60, 6, 65, 6, 71, 22, 90, 30, 90, 45, 73, 41, 60, 30)) }
+    }
+    return ''
+}
+# The filled-in socials, in order: Platform, Handle, Logo (drawing commands, '' if there is none).
+function Get-SocialParts($o) {
+    if (-not $o) { $o = Get-Socials }
+    $list = @(); foreach ($p in $script:SocialPlatforms) { $h = ([string]$o.handles[$p]).Trim(); if ($h) { $list += [pscustomobject]@{ Platform = $p; Handle = $h; Logo = (Get-SocialLogo $p) } } }
+    return $list
+}
+# The tag as one ready-made subtitle line: lead words, then logo + handle for each, then the extra line.
+function Get-SocialTagAss($o) {
+    if (-not $o) { $o = Get-Socials }
+    if ([string]$o.show -eq 'off') { return '' }
+    $clean = { param($t) ((([string]$t) -replace '[{}\\]', '') -replace '\s+', ' ').Trim() }
+    # Platforms that share one handle are shown as their logos side by side with the handle once, and the text is
+    # sized so the whole tag stays on ONE line: two lines ran into the captions and the game's own subtitles.
+    $groups = @(); foreach ($x in @(Get-SocialParts $o)) { $h = & $clean $x.Handle; $g = $groups | Where-Object { $_.Handle -ieq $h } | Select-Object -First 1; if ($g) { $g.Logos += $x.Logo } else { $groups += [pscustomobject]@{ Handle = $h; Logos = @($x.Logo) } } }
+    $other = & $clean $o.other; $lead = & $clean $o.lead
+    if (-not $groups -and -not $other) { return '' }
+    $chars = $(if ($lead) { $lead.Length + 2 } else { 0 }) + $(if ($other) { $other.Length + 3 } else { 0 })
+    foreach ($g in $groups) { $chars += $g.Handle.Length + 1.6 * $g.Logos.Count + 3 }
+    $fs = [int][Math]::Max(26, [Math]::Min(44, [Math]::Floor(900 / ([Math]::Max(1, $chars) * 0.44)))); $ls = [int]($fs * 1.1)
+    $bits = @(); foreach ($g in $groups) { $bits += (($g.Logos | ForEach-Object { "{\fscx$ls\fscy$ls\p1}$($_){\p0\fscx100\fscy100}" }) -join '\h') + "\h\h$($g.Handle)" }
+    if ($other) { $bits += $other }
+    return "{\q2\fs$fs}" + $(if ($lead) { "$lead\h\h" } else { '' }) + ($bits -join '\h\h\h')
+}
+
+# Puts one finished clip into CapCut exactly as it was made, and returns a line to show the user.
+function Send-ClipToCapCut([string]$file, [string]$name) {
+    if (-not (Test-Path (Join-Path $env:LOCALAPPDATA 'CapCut\User Data\Projects\com.lveditor.draft'))) { return 'CapCut is not installed on this PC, so nothing was sent.' }
+    $out = & (Join-Path $PSScriptRoot 'New-CapCutDraft.ps1') -ClipFile $file -Name $name
+    return "Sent to CapCut as it is, with everything on it. " + (Show-InCapCut)
+}
+
+# ---------- which made clips you have watched ----------
+# A made clip counts as watched once you press Play on it in Clip Studio. Making it again makes it new again.
+$script:SeenFile = Join-Path $PSScriptRoot 'seen-clips.json'
+function Get-MadeClipFiles {
+    return @(Get-ChildItem (Join-Path ([Environment]::GetFolderPath('MyVideos')) 'Highlights') -Recurse -File -Filter '*.mp4' -ErrorAction SilentlyContinue |
+        Where-Object { $_.DirectoryName -match '\\Formatted$' -and $_.BaseName -match ' (hook|gameplay|story|fill|fit|mix|alt|captioned) \d+x\d+$' })
+}
+function Get-SeenMap {
+    $map = @{}
+    if (Test-Path $script:SeenFile) { try { $j = Get-Content $script:SeenFile -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($p in $j.PSObject.Properties) { $map[$p.Name] = [string]$p.Value } } catch { } }
+    else {
+        # first time: everything made before this feature existed counts as already watched, so only new clips light up
+        foreach ($f in (Get-MadeClipFiles)) { $map[$f.FullName.ToLower()] = [string]$f.LastWriteTimeUtc.Ticks }
+        Save-SeenMap $map
+    }
+    return $map
+}
+function Save-SeenMap($map) { try { [IO.File]::WriteAllText($script:SeenFile, ($map | ConvertTo-Json), (New-Object Text.UTF8Encoding($false))) } catch { } }
+function Test-ClipSeen($file, $map = $null) { if (-not $map) { $map = Get-SeenMap }; return ([string]$map[$file.FullName.ToLower()] -eq [string]$file.LastWriteTimeUtc.Ticks) }
+function Set-ClipSeen($file) { $map = Get-SeenMap; $k = $file.FullName.ToLower(); $v = [string]$file.LastWriteTimeUtc.Ticks; if ([string]$map[$k] -ne $v) { $map[$k] = $v; Save-SeenMap $map } }
+function Get-UnseenMadeCount { $map = Get-SeenMap; return @(Get-MadeClipFiles | Where-Object { -not (Test-ClipSeen $_ $map) }).Count }
+
+# ---------- keep the streamer in the middle of the camera picture ----------
+# The camera is cut from the stream picture with a box saved in Settings. Where the streamer sits changes from
+# stream to stream, so for each clip the box is moved to sit around their face. This only FINDS a face (the
+# detector built into Windows); it does not recognise who it is, and nothing leaves this PC.
+$script:FaceDetector = $null; $script:FaceAsTask = $null
+function Find-FacesInImage([string]$path) {
+    if (-not $script:FaceDetector) {
+        Add-Type -AssemblyName System.Runtime.WindowsRuntime
+        $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+        $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
+        $null = [Windows.Media.FaceAnalysis.FaceDetector, Windows.Media.FaceAnalysis, ContentType = WindowsRuntime]
+        $script:FaceAsTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+        $t0 = $script:FaceAsTask.MakeGenericMethod([Windows.Media.FaceAnalysis.FaceDetector]).Invoke($null, @([Windows.Media.FaceAnalysis.FaceDetector]::CreateAsync())); [void]$t0.Wait(20000); $script:FaceDetector = $t0.Result
+    }
+    $wait = { param($op, [Type]$t) $task = $script:FaceAsTask.MakeGenericMethod($t).Invoke($null, @($op)); [void]$task.Wait(20000); $task.Result }
+    $file = & $wait ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+    $stream = & $wait ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    try {
+        $decoder = & $wait ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $bmp = & $wait ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+        $gray = [Windows.Graphics.Imaging.SoftwareBitmap]::Convert($bmp, [Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8)
+        return @((& $wait ($script:FaceDetector.DetectFacesAsync($gray)) ([System.Collections.Generic.IList[Windows.Media.FaceAnalysis.DetectedFace]])) | ForEach-Object { $_.FaceBox })
+    } finally { $stream.Dispose() }
+}
+# Returns the camera box (x, y, w, h on a 1920x1080 picture) moved so the face sits in the middle, or $null
+# when no face was found often enough (then the saved box is used as it is). The answer is remembered per clip.
+function Get-FaceCentredCam([string]$clipFile, $cam) {
+    try {
+        if (-not $cam -or [int]$cam.w -le 20 -or [int]$cam.h -le 20) { return $null }
+        $item = Get-Item -LiteralPath $clipFile
+        $cacheDir = Join-Path $env:TEMP 'clip-review\facebox'; New-Item -ItemType Directory -Force $cacheDir | Out-Null
+        $cache = Join-Path $cacheDir ("{0}-{1}-{2}_{3}_{4}_{5}.json" -f ($item.BaseName -replace '[^\w\- ]', '_'), $item.LastWriteTimeUtc.Ticks, [int]$cam.x, [int]$cam.y, [int]$cam.w, [int]$cam.h)
+        if (Test-Path $cache) { $j = Get-Content $cache -Raw | ConvertFrom-Json; if ($j.found) { return [pscustomobject]@{ x = [int]$j.x; y = [int]$j.y; w = [int]$j.w; h = [int]$j.h } }; return $null }
+        $ff = Get-ClipFfmpeg; $inv = [Globalization.CultureInfo]::InvariantCulture
+        $dur = 0.0; try { $dur = [double]::Parse((& (Join-Path (Split-Path $ff) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clipFile | Select-Object -First 1), $inv) } catch { }
+        if ($dur -le 1) { return $null }
+        # look in a zone around the saved box, blown up three times: faces this small are missed at normal size, and it keeps game characters out
+        $zx = [Math]::Max(0, [int]$cam.x - [int]$cam.w); $zy = [Math]::Max(0, [int]$cam.y - [int]($cam.h * 0.6))
+        $zw = [Math]::Min(1920 - $zx, [int]$cam.w * 3); $zh = [Math]::Min(1080 - $zy, [int]($cam.h * 2.2))
+        $bx = $cam.x + $cam.w / 2.0; $by = $cam.y + $cam.h / 2.0; $xs = @(); $ys = @()
+        $shot = Join-Path $cacheDir ("frame-" + [Guid]::NewGuid().ToString('N') + '.jpg')
+        try {
+            foreach ($frac in 0.1, 0.3, 0.5, 0.7, 0.9) {
+                [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ($dur * $frac).ToString('0.##', $inv), '-i', $clipFile, '-frames:v', '1', '-update', '1', '-vf', "scale=1920:1080,crop=$($zw):$($zh):$($zx):$($zy),scale=iw*3:ih*3:flags=lanczos", '-q:v', '2', $shot) 'Normal')
+                if (-not (Test-Path $shot)) { continue }
+                $best = $null; $bestD = [double]::MaxValue
+                foreach ($f in @(Find-FacesInImage $shot)) { $fx = $zx + ($f.X + $f.Width / 2.0) / 3.0; $fy = $zy + ($f.Y + $f.Height / 2.0) / 3.0; $dd = [Math]::Abs($fx - $bx) + [Math]::Abs($fy - $by); if ($dd -lt $bestD -and [Math]::Abs($fx - $bx) -le $cam.w * 1.3 -and [Math]::Abs($fy - $by) -le $cam.h * 1.1) { $bestD = $dd; $best = @($fx, $fy) } }
+                if ($best) { $xs += $best[0]; $ys += $best[1] }
+                Remove-Item $shot -Force -ErrorAction SilentlyContinue
+            }
+        } finally { Remove-Item $shot -Force -ErrorAction SilentlyContinue }
+        if ($xs.Count -lt 2) { [IO.File]::WriteAllText($cache, '{"found":false}'); return $null }
+        $mx = ($xs | Sort-Object)[[int][Math]::Floor($xs.Count / 2)]; $my = ($ys | Sort-Object)[[int][Math]::Floor($ys.Count / 2)]
+        $nx = [int][Math]::Max(0, [Math]::Min(1920 - $cam.w, $mx - $cam.w / 2.0)); $ny = [int][Math]::Max(0, [Math]::Min(1080 - $cam.h, $my - $cam.h * 0.42))      # face a little above the middle, for headroom
+        # Only move when the face is clearly off. When the camera is a framed box on the stream, a small move would just show a sliver of the game at one edge.
+        if ([Math]::Abs($nx - $cam.x) -lt $cam.w * 0.10) { $nx = [int]$cam.x }
+        if ([Math]::Abs($ny - $cam.y) -lt $cam.h * 0.18) { $ny = [int]$cam.y }
+        [IO.File]::WriteAllText($cache, (@{ found = $true; x = $nx; y = $ny; w = [int]$cam.w; h = [int]$cam.h; frames = $xs.Count } | ConvertTo-Json -Compress))
+        return [pscustomobject]@{ x = $nx; y = $ny; w = [int]$cam.w; h = [int]$cam.h }
+    } catch { return $null }
+}

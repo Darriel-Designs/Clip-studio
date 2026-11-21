@@ -1,0 +1,682 @@
+# Turns one clip into the formats chosen in Settings (tray icon > Settings):
+#   Shape:    9:16, 16:9, 1:1 or 4:5
+#   Layouts:  fill     - gameplay zoomed to fill the frame, sides cut off
+#             fit      - whole picture in the middle, blurred copy filling the rest
+#             gameplay - facecam on top, gameplay underneath
+#   Captions: spoken words burned in (Whisper)
+# Output goes to a "Formatted" folder next to the clip, named "<clip> <layout> <shape>.mp4".
+# Runs at low priority, one clip at a time.
+param([Parameter(Mandatory = $true)][string]$Path, [switch]$Quiet,
+      [double]$PeakOffset = -1,   # seconds into the clip where the big moment is (used by the Story cut)
+      [string]$PreviewDir,        # instead of converting: draw one still of every layout into this folder (used by Settings)
+      [double]$PreviewAt = -1,    # which second of the clip the preview stills come from (-1 = a third of the way in)
+      [string]$SettingsOverride)  # read settings from this file instead of settings.json (lets Settings preview unsaved choices)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'Caption-Styles.ps1')
+. (Join-Path $PSScriptRoot 'Hook-Cover.ps1')
+if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $script:SettingsFile = $SettingsOverride }
+$LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
+function Write-Log([string]$msg) {
+    try { Add-Content -Path $LogFile -Value ("{0}  [format] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) -Encoding utf8 } catch { Add-SilentError $_ }
+}
+function Show-Tip([string]$text, [bool]$isError = $false) {
+    if ($Quiet) { return }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $n = New-Object Windows.Forms.NotifyIcon
+        $n.Icon = [Drawing.SystemIcons]::Application; $n.Visible = $true
+        $icon = if ($isError) { [Windows.Forms.ToolTipIcon]::Error } else { [Windows.Forms.ToolTipIcon]::Info }
+        $n.ShowBalloonTip(4000, 'Clip formats', $text, $icon)
+        Start-Sleep -Seconds 5; $n.Visible = $false; $n.Dispose()
+    } catch { Add-SilentError $_ }
+}
+function Even([double]$x) { return [int]([Math]::Floor($x / 2) * 2) }
+
+$s = Get-ClipSettings
+$soc = $null; $socialText = ''; $socialRaw = ''; try { $soc = Get-Socials; $socialText = Get-SocialTag $soc; $socialRaw = Get-SocialTagAss $soc } catch { Add-SilentError $_ }
+# one boxed line for the subtitle file: the socials tag, for the last few seconds or the whole clip
+function Get-SocialCue([double]$length) {
+    if (-not $socialText -or $length -le 0) { return $null }
+    $from = if ([string]$soc.show -eq 'whole') { 0.0 } else { [Math]::Max(0.0, $length - [double]$soc.seconds) }
+    return [pscustomobject]@{ Start = $from; End = $length; Text = $socialText; Align = $(if ([string]$soc.position -eq 'top') { 8 } else { 2 }); MarginV = $(if ($H -gt $W) { if ([string]$soc.position -eq 'top') { [int]($H * 0.075) } else { [int]($H * 0.185) } } else { 44 }); Style = 'Social'; Raw = $socialRaw }      # vertical: clear of TikTok's own caption and buttons, and just under the spoken captions
+}
+# Settings that Get-ClipSettings may not know about yet are read straight from the file.
+foreach ($k in 'layoutHook', 'rehookText', 'hookTease', 'bridgeSeconds', 'resolutionSeconds', 'ending', 'captionFrom', 'layoutMix', 'mixVariant', 'mixLayouts', 'mixHook', 'faceCentre', 'clipStart', 'clipEnd', 'autoBrighten') { if (-not $s.PSObject.Properties[$k]) { $v = $null; try { $v = (Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).$k } catch { Add-SilentError $_ }; $s | Add-Member -NotePropertyName $k -NotePropertyValue $v -Force } }
+if ($PreviewDir) { $s.layoutFill = $true; $s.layoutFit = $true; $s.layoutGameplay = $true; $s.layoutStory = $true; $s.layoutHook = $true; $PeakOffset = 0 }   # a preview shows every layout
+$ffmpeg = Get-ClipFfmpeg
+# ---------- dark footage: lift the game picture, leave the camera alone ----------
+# The clip's average brightness is measured once (a frame every 2 seconds, shrunk small). Night scenes that would be
+# unreadable on a phone get a gamma lift; normal footage is not touched. "autoBrighten": false in settings.json turns it off.
+$script:liftGamma = $null
+function Get-LiftGamma {
+    if ($null -ne $script:liftGamma) { return $script:liftGamma }
+    $script:liftGamma = 1.0
+    if ($s.PSObject.Properties['autoBrighten'] -and $s.autoBrighten -eq $false) { return 1.0 }
+    $raw = Join-Path $env:TEMP ("clip-luma-" + [Guid]::NewGuid().ToString('N') + '.raw')
+    try {
+        $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-an', '-vf', 'fps=1/2,scale=32:18,format=gray', '-f', 'rawvideo', $raw) 'Idle' $ToolsDir
+        if ($r.ExitCode -eq 0 -and (Test-Path $raw)) {
+            $bytes = [IO.File]::ReadAllBytes($raw)
+            if ($bytes.Length -gt 0) {
+                $sum = 0L; foreach ($b in $bytes) { $sum += $b }; $avg = $sum / $bytes.Length
+                if ($avg -lt 62) { $script:liftGamma = [Math]::Round([Math]::Min(1.5, 1.0 + (62 - $avg) / 62 * 0.75), 2); Write-Log ("{0}: dark footage (average brightness {1:N0} of 255), so the game picture is brightened (gamma {2})" -f $clip.Name, $avg, $script:liftGamma) }
+            }
+        }
+    } catch { Write-Log "$($clip.Name): could not measure brightness: $($_.Exception.Message)" } finally { Remove-Item $raw -Force -ErrorAction SilentlyContinue }
+    return $script:liftGamma
+}
+# Rewrites a filter graph so everything that read the picture ([0:v]) reads the brightened one instead.
+function Add-Brighten([string]$graph) {
+    $g = Get-LiftGamma; if ($g -le 1.0) { return $graph }
+    $n = ([regex]::Matches($graph, '\[0:v\]')).Count; if ($n -eq 0) { return $graph }
+    $gs = $g.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture)
+    $c = $s.cam; $pre = ''
+    if ($c -and [int]$c.w -gt 0 -and [int]$c.h -gt 0) { $pre = "[0:v]split[lfa][lfb];[lfa]eq=gamma=$($gs):saturation=1.06[lfc];[lfb]crop=$([int]$c.w):$([int]$c.h):$([int]$c.x):$([int]$c.y)[lfd];[lfc][lfd]overlay=$([int]$c.x):$([int]$c.y)" }
+    else { $pre = "[0:v]eq=gamma=$($gs):saturation=1.06" }
+    if ($n -eq 1) { return "$pre[lsrc];" + $graph.Replace('[0:v]', '[lsrc]') }
+    $script:lfi = 0; $body = [regex]::Replace($graph, '\[0:v\]', { param($m) $script:lfi++; "[lsrc$($script:lfi)]" })
+    return "$pre,split=$n" + ((1..$n | ForEach-Object { "[lsrc$_]" }) -join '') + ';' + $body
+}
+if (-not $ffmpeg) { Write-Log 'ffmpeg not found'; exit 1 }
+if (-not (Test-Path $Path)) { Write-Log "clip not found: $Path"; exit 1 }
+$clip = Get-Item $Path
+
+$shapes = @{ '9:16' = @(1080, 1920); '16:9' = @(1920, 1080); '1:1' = @(1080, 1080); '4:5' = @(1080, 1350) }
+$ratio = if ($shapes.ContainsKey([string]$s.ratio)) { [string]$s.ratio } else { '9:16' }
+$W = $shapes[$ratio][0]; $H = $shapes[$ratio][1]
+$tag = $ratio -replace ':', 'x'
+
+# Source size.
+$probe = & (Join-Path (Split-Path $ffmpeg) 'ffprobe.exe') -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 $clip.FullName
+$sw, $sh = ($probe | Select-Object -First 1) -split ',' | ForEach-Object { [int]$_ }
+if (-not $sw -or -not $sh) { Write-Log "could not read the size of $($clip.Name)"; exit 1 }
+
+# Each job: a filter chain that ends on the finished picture, plus where captions go
+# (Align 2 = bottom centre, 6 = top centre; Margin in output pixels from that edge).
+$jobs = @()
+if ($ratio -eq '16:9') {
+    # Widescreen stays widescreen: the only thing to add is captions.
+    if ($s.captions) { $jobs += @{ Name = 'captioned'; Filter = "[0:v]scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = 70; HookAlign = 8; HookMargin = 70 } }
+} else {
+    if ($s.layoutFill) {
+        $cw = Even ([Math]::Min($sw, $sh * $W / $H)); $ch = Even ([Math]::Min($sh, $sw * $H / $W))
+        $jobs += @{ Name = 'fill'; Filter = "[0:v]crop=$($cw):$($ch),scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = [int]($H * 0.23); HookAlign = 8; HookMargin = [int]($H * 0.11) }
+    }
+    if ($s.layoutFit) {
+        $r = switch ([string]$s.fitCrop) { '4:3' { 4 / 3 } '1:1' { 1.0 } default { $sw / $sh } }
+        $fcw = Even ([Math]::Min($sw, $sh * $r))
+        $fh = [Math]::Min($H, (Even ($W * $sh / $fcw)))
+        $bandBottom = ($H + $fh) / 2
+        $below = $H - $bandBottom
+        $cap = if ($below -ge 260) { @{ Align = 6; Margin = [int]($bandBottom + 36) } } else { @{ Align = 2; Margin = [int]($H * 0.12) } }
+        $bw = Even ($W / 4); $bh = Even ($H / 4)
+        $jobs += @{ Name = 'fit'; Filter = "[0:v]split[a][b];[a]scale=$($bw):$($bh):force_original_aspect_ratio=increase,crop=$($bw):$($bh),gblur=sigma=8,scale=$($W):$($H):flags=bilinear[bg];[b]crop=$($fcw):$($sh),scale=$($W):$($H):force_original_aspect_ratio=decrease:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1"; Align = $cap.Align; Margin = $cap.Margin
+                    HookAlign = 8; HookMargin = [int]$(if (($H - $fh) / 2 -ge 240) { [Math]::Max(60, ($H - $fh) / 4 - 50) } else { $H * 0.11 }) }   # headline sits in the blurred band above the picture when there is room
+    }
+    # Camera-on-top geometry, shared by the Gameplay and Story layouts.
+    $cam = $s.cam
+    # move the camera box so the streamer's face is in the middle for this clip ("faceCentre": false in settings.json turns this off)
+    if ($cam -and -not ($s.PSObject.Properties['faceCentre'] -and $s.faceCentre -eq $false)) {
+        $fc = Get-FaceCentredCam $clip.FullName $cam
+        if ($fc) { if (-not $PreviewDir -and ($fc.x -ne [int]$cam.x -or $fc.y -ne [int]$cam.y)) { Write-Log "$($clip.Name): camera centred on the face (moved $([int]($fc.x - $cam.x)) across, $([int]($fc.y - $cam.y)) down)" }; $cam = $fc }
+        elseif (-not $PreviewDir) { Write-Log "$($clip.Name): no face found for centring, so the saved camera box is used" }
+    }
+    $camOk = $cam -and [int]$cam.w -gt 20 -and [int]$cam.h -gt 20
+    if ($camOk) {
+        # Facecam area is stored for a 1920x1080 picture; scale it to this clip.
+        $k = $sw / 1920.0
+        $cx = Even ([Math]::Max(0, $cam.x * $k)); $cy = Even ([Math]::Max(0, $cam.y * $k))
+        $cwid = Even ([Math]::Min($sw - $cx, $cam.w * $k)); $chei = Even ([Math]::Min($sh - $cy, $cam.h * $k))
+        $th = Even ($W * $chei / $cwid)
+        $maxTop = Even ($H * 0.42)
+        if ($th -gt $maxTop) { $newH = Even ($cwid * $maxTop / $W); $cy += Even (($chei - $newH) / 2); $chei = $newH; $th = $maxTop }
+        $bh = $H - $th
+        $gw = Even ([Math]::Min($sw, $sh * $W / $bh)); $gh = Even ([Math]::Min($sh, $sw * $bh / $W))
+    }
+    function Get-CamTopChain([string]$in, [string]$x) {
+        return "[$in]split[c$x][g$x];[c$x]crop=$($cwid):$($chei):$($cx):$($cy),scale=$($W):$($th):flags=lanczos[top$x];[g$x]crop=$($gw):$($gh),scale=$($W):$($bh):flags=lanczos[bot$x];[top$x][bot$x]vstack,setsar=1"
+    }
+    if ($s.layoutGameplay) {
+        if ($camOk) { $jobs += @{ Name = 'gameplay'; Filter = (Get-CamTopChain '0:v' ''); Align = 6; Margin = [int]($th + 30); HookAlign = 2; HookMargin = [int]($H - $th + 28) } }   # headline sits just above the line between camera and gameplay
+        else { Write-Log 'Gameplay layout is on but no facecam area is set (Settings > Detect from Streamlabs); skipped that layout' }
+    }
+    # Story cut: camera on top for the build-up, full-screen gameplay around the big moment, camera back for the reaction.
+    if ($s.layoutStory) {
+        if (-not $camOk) { Write-Log 'Story cut is on but no facecam area is set; skipped that layout' }
+        elseif ($PeakOffset -lt 0) { Write-Log "Story cut skipped for $($clip.Name): it needs to know where the big moment is, which only automatic highlights have" }
+        else {
+            $inv0 = [Globalization.CultureInfo]::InvariantCulture
+            $a = [Math]::Max(0, $PeakOffset - 3); $b = $PeakOffset + 6
+            $fw = Even ([Math]::Min($sw, $sh * $W / $H)); $fhh = Even ([Math]::Min($sh, $sw * $H / $W))
+            $jobs += @{ Name = 'story'; Filter = "[0:v]split[s1][s2];$(Get-CamTopChain 's1' 'x')[lay1];[s2]crop=$($fw):$($fhh),scale=$($W):$($H):flags=lanczos,setsar=1[lay2];[lay1][lay2]overlay=enable='between(t,$($a.ToString('0.0', $inv0)),$($b.ToString('0.0', $inv0)))'"; Align = 2; Margin = [int]($H * 0.23); HookAlign = 2; HookMargin = [int]($H - $th + 28) }
+        }
+    }
+    # Hook cut: hook (headline over the seconds just before the payoff, cut off before it lands), bridge (the build-up),
+    # re-hook line, the payoff full screen, a short resolution, then a hard cut. The payoff is never shown early.
+    if ($s.layoutHook) {
+        if (-not $camOk) { Write-Log 'Hook cut is on but no facecam area is set; skipped that layout' }
+        elseif ($PeakOffset -lt 0) { Write-Log "Hook cut skipped for $($clip.Name): it needs to know where the payoff is, which only automatic highlights have" }
+        else {
+            $hfw = Even ([Math]::Min($sw, $sh * $W / $H)); $hfh = Even ([Math]::Min($sh, $sw * $H / $W))
+            # Filter here is the opening shot (used for the Settings preview); the real cut is built in the convert loop.
+            $jobs += @{ Name = 'hook'; Complex = $true; Filter = "[0:v]crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = [int]($H * 0.23); HookAlign = 8; HookMargin = [int]($H * 0.11) }
+        }
+    }
+    # Story mix: ONE clip that switches between the chosen layouts as the story needs (camera on top, full-screen game,
+    # the whole picture with blurred bars). The shot list comes from clips.json; "alt" is the alternate version of it.
+    if ($s.layoutMix) {
+        $hfw = Even ([Math]::Min($sw, $sh * $W / $H)); $hfh = Even ([Math]::Min($sh, $sw * $H / $W))
+        $jobs += @{ Name = $(if ([string]$s.mixVariant -eq 'alt') { 'alt' } else { 'mix' }); Complex = $true; Mix = $true; Filter = "[0:v]crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = [int]($H * 0.23); HookAlign = 8; HookMargin = [int]($H * 0.11) }
+    }
+}
+# ---------- Preview: one still of every layout, with sample captions and headline ----------
+if ($PreviewDir) {
+    $invP = [Globalization.CultureInfo]::InvariantCulture
+    New-Item -ItemType Directory -Force $PreviewDir | Out-Null
+    Get-ChildItem $PreviewDir -Include *.png, preview.json -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    $full = Get-FullFfmpeg; $pf = if ($full) { $full } else { $ffmpeg }
+    $dur = 0.0
+    try { $dur = [double]::Parse((& (Join-Path (Split-Path $ffmpeg) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $invP) } catch { Add-SilentError $_ }
+    $at = if ($PreviewAt -ge 0) { $PreviewAt } else { $dur / 3 }
+    if ($dur -gt 2) { $at = $at % ($dur - 1) }
+    $atS = $at.ToString('0.00', $invP)
+    $work = Join-Path $ToolsDir 'work'; New-Item -ItemType Directory -Force $work | Out-Null
+    $images = @()
+    # The untouched frame, with the facecam area outlined.
+    $box = ''
+    $pc = $s.cam
+    if ($pc -and [int]$pc.w -gt 20 -and [int]$pc.h -gt 20) { $pk = $sw / 1920.0; $box = "drawbox=x=$([int]($pc.x * $pk)):y=$([int]($pc.y * $pk)):w=$([int]($pc.w * $pk)):h=$([int]($pc.h * $pk)):color=0x30D158:t=8," }
+    $r = Invoke-ClipFfmpeg $pf @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $atS, '-i', $clip.FullName, '-frames:v', '1', '-vf', "$($box)scale=960:-2", (Join-Path $PreviewDir 'source.png')) 'BelowNormal' $ToolsDir
+    if ($r.ExitCode -eq 0) { $images += 'source' }
+    foreach ($job in $jobs) {
+        $filter = $job.Filter; $assRel = $null
+        if ($full -and ($s.captions -or $s.hook)) {
+            $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"
+            $sample = if ($s.captions -and -not $job.Complex) { @([pscustomobject]@{ Start = 0; End = 5; Text = 'This is how your captions look' }) } else { @() }   # the Hook cut opens with the headline only
+            $sampleHook = if ($s.hook) { if ($s.hookText) { [string]$s.hookText } else { 'Your headline goes here' } } else { $null }
+            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $sample -Style ([string]$s.captionStyle) -W $W -H $H -Align $(if ($job.Align -eq 6) { 8 } else { 2 }) -MarginV ([int]$job.Margin) -Hook $sampleHook -HookAlign ([int]$job.HookAlign) -HookMarginV ([int]$job.HookMargin) -NoFade
+            $filter += ",subtitles=f=$assRel"
+        }
+        $filter += ',scale=540:-2[v]'
+        $r = Invoke-ClipFfmpeg $pf @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $atS, '-i', $clip.FullName, '-filter_complex', $filter, '-map', '[v]', '-frames:v', '1', (Join-Path $PreviewDir "$($job.Name).png")) 'BelowNormal' $ToolsDir
+        if ($assRel) { Remove-Item (Join-Path $ToolsDir $assRel) -Force -ErrorAction SilentlyContinue }
+        if ($r.ExitCode -eq 0) { $images += $job.Name } else { Write-Log "preview of $($job.Name) failed: $($r.Error)" }
+    }
+    [IO.File]::WriteAllText((Join-Path $PreviewDir 'preview.json'), ([pscustomobject]@{ clip = $clip.Name; at = [Math]::Round($at, 1); duration = [Math]::Round($dur, 1); ratio = $ratio; images = $images; captions = [bool]$full } | ConvertTo-Json))
+    exit 0
+}
+
+if (-not $jobs -and -not $s.editKit) { Write-Log "nothing to make for $($clip.Name) with the current settings"; exit 0 }
+
+$outDir = Join-Path $clip.DirectoryName 'Formatted'
+if ($jobs) { New-Item -ItemType Directory -Force $outDir | Out-Null }
+$videoEnc = @('-c:v', 'h264_nvenc', '-preset', 'p5', '-rc', 'vbr', '-cq', '21', '-b:v', '0', '-maxrate', '20M', '-bufsize', '40M', '-pix_fmt', 'yuv420p')
+$encode = $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart')
+
+# One conversion at a time across all clips.
+$mutex = New-Object Threading.Mutex($false, 'StreamClipVerticalQueue')
+[void]$mutex.WaitOne()
+$srtRel = $null; $hasOwn = $false
+try {
+    if ($s.captions) {
+        if (Test-CaptionSupport) {
+            $sw2 = [Diagnostics.Stopwatch]::StartNew()
+            # whose words become captions: the setting handed in, else what is noted with the clip, else everyone (the mixed track)
+            $capFrom = 'me'; $capAsked = $false      # by default only your own words are captioned: the game shows its own subtitles
+            if ($s.PSObject.Properties['captionFrom'] -and [string]$s.captionFrom) { $capFrom = [string]$s.captionFrom; $capAsked = $true }
+            else { try { $tfF = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfF) { $tF = @((Get-Content $tfF -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tF -and $tF.captionFrom) { $capFrom = [string]$tF.captionFrom; $capAsked = $true } } } catch { Add-SilentError $_ } }
+            if ($capAsked -and $capFrom -ne 'both' -and (Get-AudioTrackIndex $clip.FullName $capFrom) -eq 0) { Write-Log "$($clip.Name): captions asked for from '$capFrom' but this clip has one mixed audio track, so everyone is captioned" }
+            # Caption lines edited in the clip editor are used as they are; otherwise the clip is listened to afresh.
+            $ownCues = @(); try { $tfO = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfO) { $tO = @((Get-Content $tfO -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tO -and $tO.PSObject.Properties['captionCues'] -and $null -ne $tO.captionCues) { $ownCues = @($tO.captionCues | ForEach-Object { $_ } | Where-Object { $_ -and ([string]$_.text).Trim() -and [double]$_.end -gt [double]$_.start }) ; $hasOwn = $true } } } catch { Add-SilentError $_ }
+            if ($hasOwn) {
+                if ($ownCues) {
+                    New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
+                    $srtRel = "work/$([Guid]::NewGuid().ToString('N')).srt"; $n0 = 0
+                    $tc = { param([double]$x) $ts = [TimeSpan]::FromSeconds([Math]::Max(0.0, $x)); '{0:00}:{1:00}:{2:00},{3:000}' -f [int]$ts.TotalHours, $ts.Minutes, $ts.Seconds, $ts.Milliseconds }
+                    $sbO = New-Object Text.StringBuilder
+                    foreach ($oc in ($ownCues | Sort-Object { [double]$_.start })) { $n0++; [void]$sbO.Append("$n0`n$(& $tc ([double]$oc.start)) --> $(& $tc ([double]$oc.end))`n$((([string]$oc.text) -replace '\s+', ' ').Trim())`n`n") }
+                    [IO.File]::WriteAllText((Join-Path $ToolsDir $srtRel), $sbO.ToString())
+                }
+                Write-Log ("{0}: captions from your edited lines ({1})" -f $clip.Name, $ownCues.Count)
+            } else {
+            $srtRel = New-ClipCaptions $clip.FullName $capFrom
+            if (-not $srtRel -and -not $capAsked -and $capFrom -ne 'both') { $srtRel = New-ClipCaptions $clip.FullName 'both'; if ($srtRel) { Write-Log "$($clip.Name): nothing was heard on your mic track, so the captions come from everything that was said" } }
+            Write-Log ("{0}: captions {1} ({2:N0}s)" -f $clip.Name, $(if ($srtRel) { 'transcribed' } else { 'none (no speech found)' }), $sw2.Elapsed.TotalSeconds)
+            }
+        } else { Write-Log 'captions are on but the caption tools are missing; converting without captions' }
+    }
+    if ($ratio -eq '16:9' -and -not $srtRel) { Write-Log "$($clip.Name): widescreen with no speech to caption, nothing to make"; return }
+
+    # Captions need the full ffmpeg build; without captions the one Streamlabs ships is enough.
+    # Use the graphics card's encoder when this ffmpeg supports the installed driver, otherwise the processor.
+    # Headline for the first seconds: the clip's title if it has one, else the text from Settings, else what was said at the big moment.
+    $cues = @(); if ($srtRel) { $cues = @(Read-Srt (Join-Path $ToolsDir $srtRel)) }
+    # Words the streamer corrected for this clip (kept in clips.json) replace what was heard.
+    try {
+        $tfC = Join-Path $clip.DirectoryName 'clips.json'
+        if ($cues -and (Test-Path $tfC)) {
+            $tC = @((Get-Content $tfC -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1
+            foreach ($fx in @($tC.captionFixes | ForEach-Object { $_ })) {
+                if (-not $fx -or -not [string]$fx.from) { continue }
+                $pat = [regex]::Escape([string]$fx.from); if ([string]$fx.from -match '^\w') { $pat = '\b' + $pat }; if ([string]$fx.from -match '\w$') { $pat = $pat + '\b' }
+                $to = ([string]$fx.to) -replace '\$', '$$$$'
+                foreach ($cu in $cues) { $cu.Text = [regex]::Replace([string]$cu.Text, $pat, $to, 'IgnoreCase') }
+            }
+        }
+    } catch { Write-Log "caption fixes skipped for $($clip.Name): $($_.Exception.Message)" }
+    $hookText = $null
+    if ($s.hook -and (Get-FullFfmpeg)) {
+        $tf = Join-Path $clip.DirectoryName 'clips.json'
+        if (Test-Path $tf) { try { $t = @((Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($t -and $t.title) { $hookText = [string]$t.title } } catch { Add-SilentError $_ } }
+        if (-not $hookText -and $s.hookText) { $hookText = [string]$s.hookText }
+        if (-not $hookText) { $hookText = Get-SpokenHook $cues $PeakOffset }
+        if ($hookText) { Write-Log "$($clip.Name): headline `"$hookText`"" }
+    }
+    $assFiles = @()
+# The headline is drawn once as a picture (the hook cover) and laid over each version. No picture: the plain box is used.
+$cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand; $cover = New-HookCover $hookText $W (Join-Path $ToolsDir 'work') $brand } catch { Add-SilentError $_ }; if ($cover) { $cover.Rel = 'work/' + (Split-Path $cover.Path -Leaf); $assFiles += $cover.Rel } else { Write-Log "$($clip.Name): the hook cover could not be drawn, so the plain headline box is used" } }
+    if (-not $srtRel -and -not $hookText -and -not $socialText) { $b = Get-BundledFfmpeg; if ($b) { $ffmpeg = $b } }
+    if (-not (Test-Nvenc $ffmpeg)) { $videoEnc = @('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'); $encode = $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart') }
+
+    # Caption text size is set in units of 1/288 of the picture height; keep it about 64 px tall.
+    $u = 288.0 / $H
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $done = @(); $skipped = @()
+    # Ending effect: asked for through the settings handed in, else whatever is noted with the clip.
+    $ending = ''
+    if ($s.PSObject.Properties['ending'] -and [string]$s.ending) { $ending = [string]$s.ending }
+    else { try { $tfE = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfE) { $tE = @((Get-Content $tfE -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tE -and $tE.ending) { $ending = [string]$tE.ending } } } catch { Add-SilentError $_ } }
+    if ($PreviewDir) { $ending = '' }
+    # Punch-in zooms asked for on this clip (kept in clips.json). Times are seconds into the source highlight, like the payoff.
+    $zooms = @()
+    if (-not $PreviewDir) { try { $tfZ = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfZ) { $tZ = @((Get-Content $tfZ -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; $zooms = @($tZ.zooms | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.at }) } } catch { Add-SilentError $_ } }
+    # One zoom as a piece of the picture: Start/End on the finished clip's clock, how far in, and which part of the frame.
+    function New-ZoomItem([double]$start, [double]$end, $z, [bool]$camTop) {
+        $amt = [Math]::Min(2.5, [Math]::Max(1.05, [double]$z.amount)); if ([double]$z.amount -le 0) { $amt = 1.3 }
+        $tg = [string]$z.target; $x = 0; $y = 0; $w = $W; $h = $H
+        if ($camTop -and $tg -eq 'face') { $h = Even $th } elseif ($camTop -and $tg -ne 'all') { $y = Even $th; $h = $H - $y }
+        return [pscustomobject]@{ Start = $start; End = $end; Amount = $amt; X = $x; Y = $y; W = $w; H = $h }
+    }
+    # Filter text that takes the stream labelled $in and zooms the chosen part smoothly in and out. Captions are added after it, so they stay still.
+    function Get-ZoomGraph([string]$in, $items) {
+        $g = ''; $cur = $in; $i = 0; $fz = { param([double]$v) $v.ToString('0.###', $inv) }
+        foreach ($it in @($items)) {
+            $a = & $fz $it.Start; $b = & $fz $it.End
+            $zexp = "(1+$(& $fz ($it.Amount - 1))*min(1,max(0,(t-$a)/0.18))*min(1,max(0,($b-t)/0.22)))"
+            $g += "[$cur]split[zb$i][zr$i];[zr$i]crop=$($it.W):$($it.H):$($it.X):$($it.Y),split[rb$i][rs$i];" +
+                  "[rs$i]scale=w='trunc($($it.W)*$zexp/2)*2':h='trunc($($it.H)*$zexp/2)*2':eval=frame:flags=bilinear[rz$i];" +
+                  "[rb$i][rz$i]overlay=x='(W-w)/2':y='(H-h)/2'[rc$i];[zb$i][rc$i]overlay=$($it.X):$($it.Y):enable='between(t,$a,$b)'"
+            $i++; if ($i -lt @($items).Count) { $g += "[zo$i];"; $cur = "zo$i" }
+        }
+        return $g
+    }
+    # An exact start and end, in seconds of the found clip, when one was asked for (settings handed in, else kept with the clip).
+    # They win over the automatic start (counted back from the payoff and nudged to a sentence) and the automatic end.
+    $exactStart = $null; $exactEnd = $null
+    $metaX = $null; if (-not $PreviewDir) { try { $tfX = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfX) { $metaX = @((Get-Content $tfX -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 } } catch { Add-SilentError $_ } }
+    # Sets $exactStart / $exactEnd for one layout: the setting handed in for this run, else what is kept for that version of the clip.
+    function Set-ExactCut([string]$layoutName) {
+        $script:exactStart = $null; $script:exactEnd = $null
+        if ($PreviewDir) { return }
+        foreach ($pairX in @(@('clipStart', 'exactStart'), @('clipEnd', 'exactEnd'))) {
+            $vX = $null; $keyX = "$($pairX[0])_$layoutName"
+            if ($s.PSObject.Properties[$pairX[0]] -and $null -ne $s.($pairX[0]) -and [string]$s.($pairX[0]) -ne '') { $vX = [double]$s.($pairX[0]) }
+            elseif ($metaX -and $metaX.PSObject.Properties[$keyX] -and $null -ne $metaX.$keyX) { $vX = [double]$metaX.$keyX }
+            if ($null -ne $vX -and $vX -ge 0) { Set-Variable -Scope Script -Name $pairX[1] -Value $vX }
+        }
+    }
+    # How a finished clip lines up with the found clip: it shows found-clip seconds s0..e, after an opening of T0 seconds.
+    # Sections cut out of one version of the clip (kept in clips.json as cuts_<layout>): from / to, in seconds of the found clip.
+    function Get-ClipCuts([string]$layoutName) {
+        if ($PreviewDir -or -not $metaX) { return @() }
+        return @($metaX."cuts_$layoutName" | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.from -and [double]$_.to - [double]$_.from -ge 0.2 } | Sort-Object { [double]$_.from })
+    }
+    # Removes time ranges (seconds of the finished clip) from a finished clip, picture and sound together.
+    function Remove-ClipSections([string]$file, $ranges) {
+        $rs = @($ranges | Where-Object { $_ -and $_[1] - $_[0] -ge 0.2 }); if (-not $rs) { return $false }
+        $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }
+        $aud = [bool](& (Join-Path (Split-Path $full) 'ffprobe.exe') -v error -select_streams a -show_entries stream=index -of csv=p=0 $file | Select-Object -First 1)
+        $ex = ($rs | ForEach-Object { "between(t,$(([double]$_[0]).ToString('0.###', $inv)),$(([double]$_[1]).ToString('0.###', $inv)))" }) -join '+'
+        $g = "[0:v]select='not($ex)',setpts=N/FRAME_RATE/TB[v]"; $mp = @('-map', '[v]')
+        if ($aud) { $g += ";[0:a:0]aselect='not($ex)',asetpts=N/SR/TB[a]"; $mp += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k') }
+        $tmpOut = [IO.Path]::Combine((Split-Path $file), ('~cut ' + [Guid]::NewGuid().ToString('N') + '.mp4'))
+        $r = Invoke-ClipFfmpeg $full (@('-hide_banner', '-loglevel', 'error', '-y', '-i', $file, '-filter_complex', $g) + $mp + $videoEnc + @('-movflags', '+faststart', $tmpOut)) 'Idle' $ToolsDir
+        if ($r.ExitCode -eq 0 -and (Test-Path $tmpOut) -and (Get-Item $tmpOut).Length -gt 0) { Move-Item -LiteralPath $tmpOut -Destination $file -Force; Write-Log "$(Split-Path $file -Leaf): $($rs.Count) section(s) cut out"; return $true }
+        Remove-Item $tmpOut -Force -ErrorAction SilentlyContinue; Write-Log "FAILED cutting sections from $(Split-Path $file -Leaf): exit $($r.ExitCode): $($r.Error)"; return $false
+    }
+    # Where a second of the finished clip ends up once ranges are removed ($null if it was inside one).
+    function Get-TimeAfterCuts([double]$t, $ranges) { $gone = 0.0; foreach ($rg in @($ranges)) { if ($t -ge $rg[1]) { $gone += $rg[1] - $rg[0] } elseif ($t -gt $rg[0]) { return $null } }; return $t - $gone }
+    function Save-ClipMap([string]$layoutName, [double]$s0v, [double]$ev, [double]$t0v, $cutList = @()) {
+        try { $tfm = Join-Path $clip.DirectoryName 'clips.json'; $allm = @(); if (Test-Path $tfm) { $allm = @((Get-Content $tfm -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) }
+              $em = $allm | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if (-not $em) { $em = [pscustomobject]@{ clip = $clip.BaseName }; $allm += $em }
+              $em | Add-Member -NotePropertyName "map_$layoutName" -NotePropertyValue ([pscustomobject]@{ s0 = [Math]::Round($s0v, 3); e = [Math]::Round($ev, 3); T0 = [Math]::Round($t0v, 3); cuts = @($cutList) }) -Force
+              Save-TextSafe $tfm (ConvertTo-Json @($allm) -Depth 6) } catch { Add-SilentError $_ }
+    }
+    # Sounds added in the clip editor (kept in clips.json): a file from tools\sounds, a moment in the source clip, and how loud.
+    $sounds = @()
+    if (-not $PreviewDir) { try { $tfS = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfS) { $tS = @((Get-Content $tfS -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; $sounds = @($tS.sounds | ForEach-Object { $_ } | Where-Object { $_ -and ($null -ne $_.at -or $null -ne $_.atClip) -and [string]$_.file }) } } catch { Add-SilentError $_ } }
+    # Mixes sounds into a finished clip. $items: At (seconds into the finished clip), File, Volume. The picture is copied untouched.
+    function Add-ClipSounds([string]$file, $items) {
+        $use = @($items | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path (Join-Path $ToolsDir 'sounds') ([string]$_.File))) }); if (-not $use) { return }
+        $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }; $probe = Join-Path (Split-Path $full) 'ffprobe.exe'
+        $aud = [bool](& $probe -v error -select_streams a -show_entries stream=index -of csv=p=0 $file | Select-Object -First 1)
+        $len = 0.0; try { $len = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $file | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+        $in = @('-i', $file); $g = if ($aud) { '[0:a:0]aresample=48000,aformat=channel_layouts=stereo[m0];' } else { "anullsrc=r=48000:cl=stereo,atrim=0:$($len.ToString('0.###', $inv))[m0];" }
+        $labels = '[m0]'; $k = 0
+        foreach ($it in $use) { $k++; $in += @('-i', (Join-Path (Join-Path $ToolsDir 'sounds') ([string]$it.File)))
+            $vol = [Math]::Min(2.0, [Math]::Max(0.05, [double]$it.Volume)); if ([double]$it.Volume -le 0) { $vol = 0.8 }
+            $g += "[$($k):a:0]aresample=48000,aformat=channel_layouts=stereo,volume=$($vol.ToString('0.##', $inv)),adelay=$([int]([Math]::Max(0.0, [double]$it.At) * 1000)):all=1[s$k];"; $labels += "[s$k]" }
+        $g += "$($labels)amix=inputs=$($k + 1):duration=first:normalize=0[a]"
+        $tmpOut = [IO.Path]::Combine((Split-Path $file), ('~sound ' + [Guid]::NewGuid().ToString('N') + '.mp4'))
+        $r = Invoke-ClipFfmpeg $full (@('-hide_banner', '-loglevel', 'error', '-y') + $in + @('-filter_complex', $g, '-map', '0:v:0', '-c:v', 'copy', '-map', '[a]', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', $tmpOut)) 'Idle' $ToolsDir
+        if ($r.ExitCode -eq 0 -and (Test-Path $tmpOut) -and (Get-Item $tmpOut).Length -gt 0) { Move-Item -LiteralPath $tmpOut -Destination $file -Force; Write-Log "$(Split-Path $file -Leaf): $($use.Count) sound(s) added" }
+        else { Remove-Item $tmpOut -Force -ErrorAction SilentlyContinue; Write-Log "FAILED adding sounds to $(Split-Path $file -Leaf): exit $($r.ExitCode): $($r.Error)" }
+    }
+    # GTA-style ending: the last frame freezes and turns grey, a dark band and red WASTED come up, with a low hit sound.
+    function Add-WastedEnding([string]$file) {
+        $full = Get-FullFfmpeg; if (-not $full) { Write-Log "WASTED ending skipped for $(Split-Path $file -Leaf): it needs the full ffmpeg"; return }
+        $probe = Join-Path (Split-Path $full) 'ffprobe.exe'
+        $len = 0.0; try { $len = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $file | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+        if ($len -le 1) { return }
+        $aud = [bool](& $probe -v error -select_streams a -show_entries stream=index -of csv=p=0 $file | Select-Object -First 1)
+        $hold = 2.8; $f3 = { param([double]$x) $x.ToString('0.000', $inv) }
+        # Your own sound: a file named wasted (mp3, wav, m4a or ogg) in tools\sounds replaces the built-in hit.
+        $snd = $null; try { $snd = Get-ChildItem (Join-Path $ToolsDir 'sounds') -File -ErrorAction Stop | Where-Object { $_.BaseName -eq 'wasted' -and $_.Extension -match '^\.(mp3|wav|m4a|ogg)$' } | Select-Object -First 1 } catch { Add-SilentError $_ }
+        if ($snd -and $aud) { try { $sd = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $snd.FullName | Select-Object -First 1), $inv); $hold = [Math]::Min(6.0, [Math]::Max(2.8, $sd + 0.2)) } catch { Add-SilentError $_ } } else { $snd = $null }
+        New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
+        $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"
+        # GTA's own lettering is the Pricedown font (free from its maker, Typodermic; the licence is kept next to it). Without the file, Impact is used.
+        $hasPd = Test-Path (Join-Path $ToolsDir 'fonts\Pricedown Bl.otf')
+        $wFont = if ($hasPd) { 'Pricedown Black' } else { 'Impact' }; $wSize = if ($hasPd) { 0.125 } else { 0.105 }; $wSpace = if ($hasPd) { 3 } else { 6 }
+        $bandH = [int]($H * 0.15); $bandY = [int](($H - $bandH) / 2)
+        $ass = @('[Script Info]', 'ScriptType: v4.00+', "PlayResX: $W", "PlayResY: $H", 'ScaledBorderAndShadow: yes', '', '[V4+ Styles]',
+                 'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+                 "Style: Wasted,$wFont,$([int]($H * $wSize)),&H002020D8,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,$wSpace,0,1,7,3,5,20,20,0,1",
+                 'Style: Band,Arial,20,&H00000000,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1', '', '[Events]',
+                 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+                 "Dialogue: 0,$(ConvertTo-AssTime ($len + 0.25)),$(ConvertTo-AssTime ($len + $hold)),Band,,0,0,0,,{\pos(0,$bandY)\1a&H50&\fad(200,0)\p1}m 0 0 l $W 0 $W $bandH 0 $bandH{\p0}",
+                 "Dialogue: 1,$(ConvertTo-AssTime ($len + 0.35)),$(ConvertTo-AssTime ($len + $hold)),Wasted,,0,0,0,,{\fad(180,0)\fscx125\fscy125\t(0,260,\fscx100\fscy100)}WASTED")
+        [IO.File]::WriteAllLines((Join-Path $ToolsDir $assRel), $ass, (New-Object Text.UTF8Encoding($false)))
+        $tmpOut = [IO.Path]::Combine((Split-Path $file), ('~ending ' + [Guid]::NewGuid().ToString('N') + '.mp4'))
+        $g = "gte(t,$(& $f3 $len))"
+        $filter = "[0:v]tpad=stop_mode=clone:stop_duration=$(& $f3 $hold),hue=s=0:enable='$g',eq=contrast=1.12:brightness=-0.07:enable='$g',subtitles=f=$assRel$(if ($hasPd) { ':fontsdir=fonts' })[v]"
+        $maps = @('-map', '[v]')
+        if ($aud) {
+            $filter += ";[0:a]aresample=48000,aformat=channel_layouts=stereo,apad=pad_dur=$(& $f3 $hold)[a0];$(if ($snd) { "[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:$(& $f3 $hold)" } else { "aevalsrc='0.75*sin(2*PI*(72-16*t)*t)*exp(-2.2*t)|0.75*sin(2*PI*(72-16*t)*t)*exp(-2.2*t)':d=$(& $f3 $hold):s=48000" }),adelay=$([int]($len * 1000)):all=1[hit];[a0][hit]amix=inputs=2:duration=first:normalize=0[a]"
+            $maps += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k')
+        }
+        $r = Invoke-ClipFfmpeg $full (@('-hide_banner', '-loglevel', 'error', '-y', '-i', $file) + $(if ($snd) { @('-i', $snd.FullName) } else { @() }) + @('-filter_complex', $filter) + $maps + $videoEnc + @('-movflags', '+faststart', $tmpOut)) 'Idle' $ToolsDir
+        Remove-Item (Join-Path $ToolsDir $assRel) -Force -ErrorAction SilentlyContinue
+        if ($r.ExitCode -eq 0 -and (Test-Path $tmpOut) -and (Get-Item $tmpOut).Length -gt 0) { Move-Item -LiteralPath $tmpOut -Destination $file -Force; Write-Log "$(Split-Path $file -Leaf): WASTED ending added ($([Math]::Round($hold, 1)) s)" }
+        else { Remove-Item $tmpOut -Force -ErrorAction SilentlyContinue; Write-Log "FAILED WASTED ending for $(Split-Path $file -Leaf): exit $($r.ExitCode): $($r.Error)" }
+    }
+    foreach ($job in $jobs) {
+        Set-ExactCut ([string]$job.Name); $exactStart = $script:exactStart; $exactEnd = $script:exactEnd
+        $out = Join-Path $outDir ("{0} {1} {2}.mp4" -f $clip.BaseName, $job.Name, $tag)
+        $filter = $job.Filter
+        if ($job.Complex) {
+            # ----- Hook cut: hook > bridge > re-hook > payoff > resolution -----
+            # What the words mean here, in Clip Review and in the brief given to Claude:
+            #   hook       - the first 1 to 3 seconds: the reason to keep watching. It raises a question and never shows the outcome.
+            #   bridge     - the build-up between hook and payoff: only what is needed to understand what is about to happen.
+            #   re-hook    - a line just before the payoff, for a viewer who is about to leave: something is coming.
+            #   payoff     - the event that answers the hook. It comes late; nothing important happens after it.
+            #   resolution - the few seconds of reaction or aftermath after the payoff. Then the clip ends.
+            # Rules: the payoff is never shown early, it lands in the last part of the clip, and the clip ends within
+            # a few seconds of it. No hook line or no room to build up to the payoff means it is not a clip.
+            $p = [double]$PeakOffset
+            $clipDur = 0.0
+            try { $clipDur = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+            $hasAudio = [bool](& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -select_streams a:0 -show_entries stream=index -of csv=p=0 $clip.FullName)
+            $isMix = [bool]$job.Mix; $useHook = (-not $isMix) -or [bool]$s.mixHook
+            $mixMeta = $null
+            if ($isMix) { try { $tfM = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfM) { $mixMeta = @((Get-Content $tfM -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 } } catch { Add-SilentError $_ } }
+            if ($useHook -and $isMix -and (-not $hookText -or $p -lt 8 -or $clipDur -lt 12 -or $p -gt $clipDur - 2.5)) { $useHook = $false; Write-Log "$($clip.Name): the Hook structure does not fit this clip (no headline, or the payoff is too early or too late), so the mix shows the whole clip" }
+            $why = $null
+            if (-not $useHook) { $why = $null }
+            elseif (-not $hookText) { $why = 'no hook line (no title, no headline text in Settings, and nothing said around the payoff)' }
+            elseif ($p -lt 8) { $why = "the payoff is only $([int]$p) seconds into the clip, which leaves no room to build up to it. The viewer has to be hooked first and wait for it" }
+            elseif ($clipDur -lt 12 -or $p -gt $clipDur - 2.5) { $why = 'the payoff is too close to the end to show any resolution' }
+            if ($why) { Write-Log "$($clip.Name): NOT A CLIP for the Hook cut - $why"; $skipped += $job.Name; continue }
+
+            # Hook picture: the two seconds leading up to the payoff, cut off a second before it lands, so it teases
+            # without giving the outcome away. With "hookTease": false in settings.json the clip opens on the bridge instead.
+            $tease = $useHook -and -not ($s.PSObject.Properties['hookTease'] -and $s.hookTease -eq $false)
+            $co1 = $p - 1.0; $co0 = [Math]::Max(0.0, $co1 - 2.2); $T0 = if ($tease) { $co1 - $co0 } else { 0.0 }
+            # Bridge: start where a thought starts, about 14 seconds before the payoff.
+            # "Ask for changes" can set how long the build-up and the resolution are (bridgeSeconds, resolutionSeconds).
+            $B = 14.0; if ($s.bridgeSeconds) { $B = [Math]::Min(45.0, [Math]::Max(5.0, [double]$s.bridgeSeconds)) }
+            $R = 6.0; if ($s.resolutionSeconds) { $R = [Math]::Min(15.0, [Math]::Max(2.5, [double]$s.resolutionSeconds)) }
+            $s0 = [Math]::Max(0.0, $p - $B)
+            $starts = @()
+            for ($i = 0; $i -lt $cues.Count; $i++) {
+                $c = $cues[$i]
+                if ($c.Start -lt $p - $B - 6 -or $c.Start -gt [Math]::Min($p - 4, $p - $B + 6)) { continue }
+                if ($i -eq 0 -or $cues[$i - 1].Text -match '[.!?]["'']?$' -or ($c.Start - $cues[$i - 1].End) -ge 0.6) { $starts += [double]$c.Start }
+            }
+            if ($starts) { $s0 = [Math]::Max(0.0, ($starts | Sort-Object { [Math]::Abs($_ - ($p - $B)) } | Select-Object -First 1) - 0.25) }
+            if ($null -ne $exactStart) { $s0 = [Math]::Max(0.0, [Math]::Min($exactStart, $p - 2)) }          # asked for by the second: no nudging
+            $payA = [Math]::Max($s0 + 2, $p - 1.5); $payB = [Math]::Min($clipDur, $p + 3.5)                  # the payoff is shown full screen
+            # Resolution: a few seconds of reaction, ending when a sentence ends if one does. Then the clip stops.
+            $e = [Math]::Min($clipDur, $p + $R)
+            $endCue = $cues | Where-Object { $_.End -ge [Math]::Max($p + 2.5, $p + $R - 3) -and $_.End -le $p + $R + 1 -and $_.Text -match '[.!?]["'']?$' } | Select-Object -First 1
+            if ($endCue) { $e = [Math]::Min($clipDur, [double]$endCue.End + 0.3) }
+            # The payoff has to land in the last part of the clip (at least 60% of the way through).
+            $maxEnd = $s0 + ($T0 + $p - $s0) / 0.6 - $T0
+            if ($e -gt $maxEnd) { $e = [Math]::Max($p + 2.5, $maxEnd) }
+            if ($null -ne $exactEnd) { $e = [Math]::Max($p + 1, [Math]::Min($clipDur, $exactEnd)) }
+            if (-not $useHook) { $s0 = $(if ($null -ne $exactStart) { [Math]::Min($exactStart, [Math]::Max(0.0, $clipDur - 3)) } else { 0.0 }); $e = $(if ($null -ne $exactEnd) { [Math]::Max($s0 + 3, [Math]::Min($clipDur, $exactEnd)) } else { $clipDur }); $payA = [Math]::Max(0.0, $p - 1.5); $payB = [Math]::Min($clipDur, $p + 3.5) }      # the whole clip, start to end
+            $f = { param([double]$x) $x.ToString('0.000', $inv) }
+
+            # Captions move with the bridge; the headline is the hook; the re-hook ends just before the payoff.
+            $shifted = @(foreach ($c in $cues) { if ($c.End -gt $s0 + 0.1 -and $c.Start -lt $e - 0.1) { [pscustomobject]@{ Start = [Math]::Max($c.Start, $s0) - $s0 + $T0; End = [Math]::Min($c.End, $e) - $s0 + $T0; Text = $c.Text } } })
+            $extra = @()
+            if ($tease) { $extra += [pscustomobject]@{ Start = $T0 + 0.1; End = $T0 + 1.7; Text = 'a few seconds earlier'; Align = 8; MarginV = $(if ($camOk) { [int]($th + 26) } else { [int]($H * 0.075) }); Style = 'Note' } }
+            # Re-hook: only a line written for this clip is shown. The stock 'Wait for it...' on every clip reads as filler, so it is left off.
+            $rehook = ([string]$s.rehookText).Trim()
+            try { $tfR = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfR) { $tR = @((Get-Content $tfR -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tR -and ([string]$tR.rehook).Trim()) { $rehook = ([string]$tR.rehook).Trim() } } } catch { Add-SilentError $_ }
+            if ($rehook -match '^\s*wait for it[\s.!]*$') { $rehook = '' }
+            $rs = [Math]::Max($s0 + 2.2, $p - 4.6); $re = $p - 1.2
+            if ($rehook -and $useHook -and $re - $rs -ge 1.2) { $extra += [pscustomobject]@{ Start = $rs - $s0 + $T0; End = $re - $s0 + $T0; Text = $rehook; Align = 2; MarginV = [int]($H - $th + 28); Style = 'ReHook' } }
+            $sc = Get-SocialCue ($T0 + $e - $s0); if ($sc) { $extra += $sc }
+            $hookSeconds = if ($tease) { $T0 } else { 3.2 }
+            $hookAlign = if ($tease -or -not $camOk) { 8 } else { 2 }; $hookMargin = if ($tease -or -not $camOk) { [int]$job.HookMargin } else { [int]($H - $th + 28) }
+            New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
+            $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
+            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$job.Margin) -Hook $(if ($cover) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra
+
+            $full = "crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"
+            $body = "trim=start=$(& $f $s0):end=$(& $f $e),setpts=PTS-STARTPTS"
+            $maps = @('-map', '[v]')
+            # Which layouts this cut uses and when. The Hook cut: camera on top, full screen around the payoff.
+            # A Story mix: the layouts ticked for it, switched by the shot list (times in seconds into the source clip).
+            $palette = if ($isMix) { @($s.mixLayouts | ForEach-Object { [string]$_ }) } else { @('gameplay', 'fill') }
+            if (-not $camOk) { $palette = @($palette | Where-Object { $_ -ne 'gameplay' }) }
+            $order = @('gameplay', 'fill', 'fit' | Where-Object { $palette -contains $_ }); if (-not $order) { $order = @('fill') }
+            $baseL = $order[0]; $wins = @{}; foreach ($l in $order) { $wins[$l] = @() }
+            $shotList = @(); if ($isMix -and $mixMeta) { $shotList = @($(if ($job.Name -eq 'alt') { $mixMeta.altShots } else { $mixMeta.shots }) | ForEach-Object { $_ } | Where-Object { $_ -and $order -contains [string]$_.layout -and [double]$_.to -gt [double]$_.from }) }
+            if ($shotList) { foreach ($shot in $shotList) { $wa = [Math]::Max($s0, [double]$shot.from); $wb = [Math]::Min($e, [double]$shot.to); if ($wb - $wa -ge 0.3 -and [string]$shot.layout -ne $baseL) { $wins[[string]$shot.layout] += , @($wa, $wb) } } }
+            elseif ($baseL -eq 'gameplay' -and $order -contains 'fill') { $wins['fill'] += , @($payA, $payB) }
+            $layers = @($baseL) + @($order | Where-Object { $_ -ne $baseL -and $wins[$_].Count })
+            function Get-LayoutAt([double]$t) { for ($q = $layers.Count - 1; $q -ge 1; $q--) { foreach ($w in $wins[$layers[$q]]) { if ($t -ge $w[0] -and $t -lt $w[1]) { return $layers[$q] } } }; return $baseL }
+            $mr = switch ([string]$s.fitCrop) { '4:3' { 4 / 3 } '1:1' { 1.0 } default { $sw / $sh } }; $mfw = Even ([Math]::Min($sw, $sh * $mr)); $mbw = Even ($W / 4); $mbh = Even ($H / 4)
+            $filter = "[0:v]split=$($layers.Count + $(if ($tease) { 1 } else { 0 }))$(if ($tease) { '[vo]' })$((0..($layers.Count - 1) | ForEach-Object { "[vb$_]" }) -join '');"
+            if ($tease) { $filter += "[vo]trim=start=$(& $f $co0):end=$(& $f $co1),setpts=PTS-STARTPTS,$full[open];" }
+            for ($k = 0; $k -lt $layers.Count; $k++) {
+                switch ($layers[$k]) {
+                    'gameplay' { $filter += "[vb$k]$body[b$k];$(Get-CamTopChain "b$k" "m$k")[lay$k];" }
+                    'fit'      { $filter += "[vb$k]$body,split[fa$k][fb$k];[fa$k]scale=$($mbw):$($mbh):force_original_aspect_ratio=increase,crop=$($mbw):$($mbh),gblur=sigma=8,scale=$($W):$($H):flags=bilinear[fg$k];[fb$k]crop=$($mfw):$($sh),scale=$($W):$($H):force_original_aspect_ratio=decrease:flags=lanczos[ff$k];[fg$k][ff$k]overlay=(W-w)/2:(H-h)/2,setsar=1[lay$k];" }
+                    default    { $filter += "[vb$k]$body,$full[lay$k];" }
+                }
+            }
+            $comp = '[lay0]'
+            if ($layers.Count -eq 1) { $filter += '[lay0]null' }
+            for ($k = 1; $k -lt $layers.Count; $k++) {
+                $en = ($wins[$layers[$k]] | ForEach-Object { "between(t,$(& $f ($_[0] - $s0)),$(& $f ($_[1] - $s0)))" }) -join '+'
+                $filter += "$comp[lay$k]overlay=enable='$en'"
+                if ($k -lt $layers.Count - 1) { $filter += "[cmp$k];"; $comp = "[cmp$k]" }
+            }
+            if ($tease) {
+                $filter += ",fade=t=in:st=0:d=0.25:color=white[body];[open][body]concat=n=2:v=1:a=0,subtitles=f=$assRel[v]"
+                if ($hasAudio) {
+                    $filter += ";[0:a]asplit[ao][ab];[ao]atrim=start=$(& $f $co0):end=$(& $f $co1),asetpts=PTS-STARTPTS,afade=t=out:st=$(& $f ($T0 - 0.15)):d=0.15[oa];" +
+                               "[ab]atrim=start=$(& $f $s0):end=$(& $f $e),asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.12[ba];[oa][ba]concat=n=2:v=0:a=1[a]"
+                }
+            } else {
+                $filter += ",subtitles=f=$assRel[v]"
+                if ($hasAudio) { $filter += ";[0:a]atrim=start=$(& $f $s0):end=$(& $f $e),asetpts=PTS-STARTPTS[a]" }
+            }
+            $zi = @(foreach ($z in $zooms) {
+                $za = [double]$z.at; if ($za -lt $s0 -or $za -ge $e - 0.3) { continue }
+                $zs = $T0 + $za - $s0; $ze = [Math]::Min($T0 + $e - $s0, $zs + [Math]::Min(8.0, [Math]::Max(0.4, [double]$z.seconds)))
+                New-ZoomItem $zs $ze $z ((Get-LayoutAt $za) -eq 'gameplay')
+            })
+            if ($zi) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", "[zin];" + (Get-ZoomGraph 'zin' $zi) + ",subtitles=f=$assRel[v]"); Write-Log "$($clip.Name): $($zi.Count) zoom(s) in the Hook cut" }
+            if ($hasAudio) { $maps += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k') }
+            if ($cover) { $filter = Add-HookCoverToGraph $filter $cover.Rel $cover.Height $H 0 $hookSeconds $hookAlign $(if ($hookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { $hookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) }
+        $filter = Add-Brighten $filter
+            $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-filter_complex', $filter) + $maps + $videoEnc + @('-movflags', '+faststart', $out)
+            $sw2 = [Diagnostics.Stopwatch]::StartNew()
+            $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
+            if ($r.ExitCode -eq 0 -and (Test-Path $out) -and (Get-Item $out).Length -gt 0) {
+                $done += $job.Name
+                # sections cut out of this version: only what lies inside the part shown, and never so much that under 3 seconds are left
+                $cutSrc = @(); $cutFin = @(); $left = $e - $s0
+                foreach ($cc in (Get-ClipCuts $job.Name)) { $ca = [Math]::Max($s0, [double]$cc.from); $cb = [Math]::Min($e, [double]$cc.to); if ($cb - $ca -ge 0.2 -and $left - ($cb - $ca) -ge 3) { $left -= ($cb - $ca); $cutSrc += [pscustomobject]@{ from = [Math]::Round($ca, 3); to = [Math]::Round($cb, 3) }; $cutFin += , @(($T0 + $ca - $s0), ($T0 + $cb - $s0)) } }
+                if ($cutFin -and -not (Remove-ClipSections $out $cutFin)) { $cutSrc = @(); $cutFin = @() }
+                Save-ClipMap $job.Name $s0 $e $T0 $cutSrc
+                # a sound is pinned to a moment in the found clip ("at"), or, in the opening tease, to a second of the finished clip ("atClip")
+                if ($sounds) { Add-ClipSounds $out @($sounds | ForEach-Object { if ($null -ne $_.atClip) { [pscustomobject]@{ At = [double]$_.atClip; File = [string]$_.file; Volume = [double]$_.volume } } elseif ([double]$_.at -ge $s0 -and [double]$_.at -lt $e - 0.1) { $ta = Get-TimeAfterCuts ($T0 + [double]$_.at - $s0) $cutFin; if ($null -ne $ta) { [pscustomobject]@{ At = $ta; File = [string]$_.file; Volume = [double]$_.volume } } } }) }
+                if ($ending -eq 'wasted') { Add-WastedEnding $out }
+                $total = $T0 + $e - $s0; $payAt = $T0 + $p - $s0
+                if ($isMix) {
+                    $names = @{ gameplay = 'camera on top'; fill = 'full screen'; fit = 'whole picture' }; $marks = @($s0) + @($layers | Select-Object -Skip 1 | ForEach-Object { $wins[$_] | ForEach-Object { $_[0]; $_[1] } }) + @($e) | Sort-Object -Unique
+                    $parts = @(); for ($q = 0; $q -lt $marks.Count - 1; $q++) { $la = Get-LayoutAt (($marks[$q] + $marks[$q + 1]) / 2); $ta = $T0 + $marks[$q] - $s0; if ($parts -and $parts[-1].L -eq $la) { continue }; $parts += [pscustomobject]@{ L = $la; T = $ta } }
+                    $txt = "$(if ($useHook) { 'Hook structure. ' } else { 'The whole clip. ' })" + (($parts | ForEach-Object { "$($names[$_.L]) from 0:$('{0:00}' -f [int]$_.T)" }) -join ', ') + ", ends 0:$('{0:00}' -f [int]$total)"
+                    Write-Log ("{0} -> {1} ({2:N0}s): {3}" -f $clip.Name, (Split-Path $out -Leaf), $sw2.Elapsed.TotalSeconds, $txt)
+                    try { $tf3 = Join-Path $clip.DirectoryName 'clips.json'; $all3 = @((Get-Content $tf3 -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }); $e3 = $all3 | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1
+                          if ($e3) { $e3 | Add-Member -NotePropertyName $(if ($job.Name -eq 'alt') { 'structureAlt' } else { 'structureMix' }) -NotePropertyValue $txt -Force; Save-TextSafe $tf3 (ConvertTo-Json @($all3) -Depth 6) } } catch { Add-SilentError $_ }
+                    continue
+                }
+                Write-Log ("{0} -> {1} ({2:N0}s): {3:N1}s long. Hook 0-{4:N1}s, bridge {5:N1}s, payoff at {6:N1}s ({7:P0} of the way in), resolution {8:N1}s, re-hook `"{9}`"" -f $clip.Name, (Split-Path $out -Leaf), $sw2.Elapsed.TotalSeconds, $total, $hookSeconds, ($p - $s0), $payAt, ($payAt / $total), ($e - $p), $rehook)
+                # keep the structure with the clip so Review can show it
+                try {
+                    $tf2 = Join-Path $clip.DirectoryName 'clips.json'; $all2 = @(); if (Test-Path $tf2) { $all2 = @((Get-Content $tf2 -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) }
+                    $e2 = $all2 | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1
+                    if (-not $e2) { $e2 = [pscustomobject]@{ clip = $clip.BaseName }; $all2 += $e2 }
+                    $e2 | Add-Member -NotePropertyName structure -NotePropertyValue ("Hook 0:00-0:{0:00}, bridge to 0:{1:00}, payoff at 0:{1:00}, ends 0:{2:00}" -f [int]$hookSeconds, [int]$payAt, [int]$total) -Force
+                    Save-TextSafe $tf2 (ConvertTo-Json @($all2) -Depth 5)
+                } catch { Add-SilentError $_ }
+            } else {
+                if (Test-Path $out) { Remove-Item $out -Force }
+                Write-Log ("FAILED {0} for {1}: exit {2}: {3}" -f $job.Name, $clip.Name, $r.ExitCode, $r.Error)
+            }
+            continue
+        }
+        if ($zooms) {
+            $camTop = @('gameplay', 'story') -contains [string]$job.Name
+            $zi = @(foreach ($z in $zooms) {
+                $za = [Math]::Max(0.0, [double]$z.at)
+                $full = ([string]$job.Name -eq 'story' -and $PeakOffset -ge 0 -and $za -ge ($PeakOffset - 3) -and $za -lt ($PeakOffset + 6))
+                New-ZoomItem $za ($za + [Math]::Min(8.0, [Math]::Max(0.4, [double]$z.seconds))) $z ($camTop -and -not $full)
+            })
+            if ($zi) { $filter = $filter + '[zin];' + (Get-ZoomGraph 'zin' $zi) }
+        }
+        $cutA = if ($null -ne $exactStart) { $exactStart } else { 0.0 }; $cutB = $null
+        $lenAll = 0.0; try { $lenAll = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+        if ($lenAll -gt 0) { $cutA = [Math]::Min($cutA, [Math]::Max(0.0, $lenAll - 3)); if ($null -ne $exactEnd -and $exactEnd -lt $lenAll - 0.2) { $cutB = [Math]::Max($cutA + 3, $exactEnd) } }
+        $trimmed = ($cutA -gt 0.05 -or $null -ne $cutB); $shownEnd = $(if ($null -ne $cutB) { $cutB } else { $lenAll })
+        $extra2 = @()
+        if ($trimmed -and $hookText -and -not $cover) { $extra2 += [pscustomobject]@{ Start = $cutA; End = $cutA + 3.5; Text = $hookText; Align = [int]$job.HookAlign; MarginV = [int]$job.HookMargin; Style = 'Hook' } }      # the headline follows the new start
+        if ($socialText) {
+            $len2 = 0.0; try { $len2 = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+            $sc = Get-SocialCue $(if ($trimmed -and $shownEnd -gt 0) { $shownEnd } else { $len2 }); if ($sc) { $extra2 += $sc }
+        }
+        if ($srtRel -or $hookText -or $extra2) {
+            # Captions in the chosen style plus the headline, as one subtitle file sized for this layout.
+            New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
+            $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
+            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $cues -Style ([string]$s.captionStyle) -W $W -H $H -Align $(if ($job.Align -eq 6) { 8 } else { 2 }) -MarginV ([int]$job.Margin) -Hook $(if ($trimmed -or $cover) { $null } else { $hookText }) -HookAlign ([int]$job.HookAlign) -HookMarginV ([int]$job.HookMargin) -Extra $extra2
+            $filter += ",subtitles=f=$assRel"
+        }
+        $filter += '[v]'
+        if ($cover) { $filter = Add-HookCoverToGraph $filter $cover.Rel $cover.Height $H $cutA ($cutA + 3.5) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) }
+        $filter = Add-Brighten $filter
+        $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-filter_complex', $filter, '-map', '[v]', '-map', '0:a:0?') + $encode + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($out)
+        $sw2 = [Diagnostics.Stopwatch]::StartNew()
+        $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
+        if ($r.ExitCode -eq 0 -and (Test-Path $out) -and (Get-Item $out).Length -gt 0) {
+            $done += $job.Name
+            $lenP = 0.0; try { $lenP = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+            $endP = $(if ($null -ne $cutB) { $cutB } else { $lenP }); $cutSrc = @(); $cutFin = @(); $left = $endP - $cutA
+            foreach ($cc in (Get-ClipCuts $job.Name)) { $ca = [Math]::Max($cutA, [double]$cc.from); $cb = [Math]::Min($endP, [double]$cc.to); if ($cb - $ca -ge 0.2 -and $left - ($cb - $ca) -ge 3) { $left -= ($cb - $ca); $cutSrc += [pscustomobject]@{ from = [Math]::Round($ca, 3); to = [Math]::Round($cb, 3) }; $cutFin += , @(($ca - $cutA), ($cb - $cutA)) } }
+            if ($cutFin -and -not (Remove-ClipSections $out $cutFin)) { $cutSrc = @(); $cutFin = @() }
+            Save-ClipMap $job.Name $cutA $endP 0 $cutSrc
+            if ($sounds) { Add-ClipSounds $out @($sounds | ForEach-Object { if ($null -ne $_.atClip) { [pscustomobject]@{ At = [double]$_.atClip; File = [string]$_.file; Volume = [double]$_.volume } } elseif ([double]$_.at -ge $cutA -and [double]$_.at -lt $endP) { $ta = Get-TimeAfterCuts ([double]$_.at - $cutA) $cutFin; if ($null -ne $ta) { [pscustomobject]@{ At = $ta; File = [string]$_.file; Volume = [double]$_.volume } } } }) }
+            if ($ending -eq 'wasted') { Add-WastedEnding $out }
+            Write-Log ("{0} -> {1} ({2:N0}s)" -f $clip.Name, (Split-Path $out -Leaf), $sw2.Elapsed.TotalSeconds)
+        } else {
+            if (Test-Path $out) { Remove-Item $out -Force }
+            Write-Log ("FAILED {0} for {1}: exit {2}: {3}" -f $job.Name, $clip.Name, $r.ExitCode, $r.Error)
+        }
+    }
+    # CapCut edit kit: the same clip as separate pieces, so each can be moved, resized and restyled in an editor.
+    if ($s.editKit) {
+        $kitDir = Join-Path (Join-Path $clip.DirectoryName 'CapCut') $clip.BaseName
+        New-Item -ItemType Directory -Force $kitDir | Out-Null
+        $made = @()
+        if ($srtRel) { Copy-Item (Join-Path $ToolsDir $srtRel) (Join-Path $kitDir 'captions.srt') -Force; $made += 'captions.srt' }
+        $kc = $s.cam; $hasCam = $kc -and [int]$kc.w -gt 20 -and [int]$kc.h -gt 20
+        $gameFilter = $null
+        if ($hasCam) {
+            $k = $sw / 1920.0
+            $kx = Even ([Math]::Max(0, $kc.x * $k)); $ky = Even ([Math]::Max(0, $kc.y * $k))
+            $kw = Even ([Math]::Min($sw - $kx, $kc.w * $k)); $kh = Even ([Math]::Min($sh - $ky, $kc.h * $k))
+            # Camera on its own (no sound, so the audio is not doubled when both pieces are on the timeline).
+            $r = Invoke-ClipFfmpeg $ffmpeg (@('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-an', '-vf', "crop=$($kw):$($kh):$($kx):$($ky),scale=iw*2:ih*2:flags=lanczos") + $videoEnc + @('-movflags', '+faststart', (Join-Path $kitDir 'camera.mp4'))) 'Idle' $ToolsDir
+            if ($r.ExitCode -eq 0) { $made += 'camera.mp4' } else { Write-Log "FAILED kit camera for $($clip.Name): $($r.Error)" }
+            # Gameplay without the camera box: everything to the side of it, when the camera sits at an edge.
+            if ($kx + $kw -ge $sw - 8 -and $kx -gt $sw * 0.4) { $gameFilter = "crop=$($kx):$($sh):0:0" }
+            elseif ($kx -le 8 -and $kw -lt $sw * 0.6) { $gameFilter = "crop=$(Even ($sw - $kw)):$($sh):$($kw):0" }
+        }
+        # separate sound pieces, when the clip carries them
+        if ((Get-AudioTrackCount $clip.FullName) -ge 3) {
+            foreach ($pair in @(@(1, 'voice.m4a'), @(2, 'game audio.m4a'))) {
+                $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-map', "0:a:$($pair[0])", '-vn', '-c:a', 'copy', (Join-Path $kitDir $pair[1])) 'Idle' $ToolsDir
+                if ($r.ExitCode -eq 0) { $made += $pair[1] }
+            }
+        }
+        $gameOut = Join-Path $kitDir 'gameplay.mp4'
+        if ($gameFilter) {
+            $r = Invoke-ClipFfmpeg $ffmpeg (@('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-vf', $gameFilter) + $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart', $gameOut)) 'Idle' $ToolsDir
+            if ($r.ExitCode -eq 0) { $made += 'gameplay.mp4' } else { Write-Log "FAILED kit gameplay for $($clip.Name): $($r.Error)" }
+        } else { Copy-Item $clip.FullName $gameOut -Force; $made += 'gameplay.mp4' }
+        @('CapCut edit kit',
+          '',
+          'gameplay.mp4  - the game picture with the sound. Put this on the main track.',
+          'camera.mp4    - your camera on its own, no sound. Put it on a track above and drag it where you want.',
+          'voice.m4a / game audio.m4a - your mic and the game sound on their own, when the recording has separate audio tracks. Mute the sound on gameplay.mp4 and use these to mix them yourself.',
+          'captions.srt  - the spoken words with timings. In CapCut: Captions > Import caption file.',
+          '',
+          'All three start at the same moment, so line them up at the start of the timeline and they stay in sync.') | Set-Content -Path (Join-Path $kitDir 'How to use.txt') -Encoding utf8
+        Write-Log ("{0}: edit kit ({1})" -f $clip.Name, ($made -join ', '))
+        # And a ready-made CapCut project from the kit, when CapCut is installed.
+        if (Test-Path (Join-Path $env:LOCALAPPDATA 'CapCut\User Data\Projects\com.lveditor.draft')) {
+            try {
+                $draftName = $clip.BaseName
+                $tf = Join-Path $clip.DirectoryName 'clips.json'
+                if (Test-Path $tf) { $t = @((Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($t -and ([string]$t.title).Trim()) { $draftName = "$(([string]$t.title).Trim()) - $($clip.BaseName -replace ' highlight \d+ at .*$', '')" } }
+                $out = & (Join-Path $PSScriptRoot 'New-CapCutDraft.ps1') -KitPath $kitDir -Name $draftName
+                Write-Log ("{0}: {1}" -f $clip.Name, ($out | Select-Object -First 1))
+            } catch { Write-Log "FAILED CapCut project for $($clip.Name): $($_.Exception.Message)" }
+        }
+    }
+    if ($done.Count + $skipped.Count -eq $jobs.Count) { Show-Tip ("Formatted versions ready: {0}" -f $clip.BaseName) }
+    else { Show-Tip ("Formatting had a problem for {0}. See ClipHotkeys.log." -f $clip.Name) $true }
+} finally {
+    if ($srtRel) { Remove-Item (Join-Path $ToolsDir $srtRel) -Force -ErrorAction SilentlyContinue }
+    foreach ($a in @($assFiles)) { if ($a) { Remove-Item (Join-Path $ToolsDir $a) -Force -ErrorAction SilentlyContinue } }
+    $mutex.ReleaseMutex()
+}

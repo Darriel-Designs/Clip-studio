@@ -1,0 +1,23 @@
+{
+    "captions":  true,
+    "highlightCount":  8,
+    "highlightSeconds":  45,
+    "smartPicks":  true,
+    "aiPicks":  true,
+    "editKit":  false,
+    "ratio":  "9:16",
+    "layoutFill":  false,
+    "layoutFit":  false,
+    "layoutGameplay":  true,
+    "layoutStory":  true,
+    "layoutHook":  true,
+    "fitCrop":  "original",
+    "focus":  "",
+    "captionStyle":  "word",
+    "hook":  true,
+    "hookText":  "",
+    "rehookText":  "",
+    "splitAfterStream":  "ask",
+    "contentKind":  "gameplay",
+    "topic":  ""
+}

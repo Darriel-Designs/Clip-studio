@@ -1,0 +1,24 @@
+# Clip Studio: what is NOT kept in the shared project
+
+# big downloaded tools, working files, pictures made on the fly
+tools/
+_old/
+
+# yours, not everyone's: settings, handles, look, rules, notes
+settings.json
+socials.json
+brand.json
+Feedback/
+viral-brief.txt
+
+# logs and state that change all the time
+*.log
+*.log.old
+*.tmp
+postdrafts.json
+postqueue.json
+seen-clips.json
+taste.json
+picks.csv
+posted-log.csv
+Splitter/state.json
