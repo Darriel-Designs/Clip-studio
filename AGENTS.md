@@ -3,6 +3,8 @@
 This file is for an AI coding assistant (any of them) or a person picking up this project cold.
 Read it before changing anything. `CLAUDE.md` points here.
 
+`SHIP-CHECKLIST.md` is the working list of what is left before the app can be given to anyone: start there for what to do next.
+
 ## What this is
 
 Clip Studio turns long recordings into short vertical clips on the creator's own Windows PC.
