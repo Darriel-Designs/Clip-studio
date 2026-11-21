@@ -283,10 +283,12 @@ $xaml = @"
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Claude" Style="{StaticResource Head}" Margin="4,18,0,7"/>
+          <TextBlock Text="AI" Style="{StaticResource Head}" Margin="4,18,0,7"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
-              <TextBlock x:Name="KeyStatus" Text="" TextWrapping="Wrap" Margin="0,0,0,8"/>
+              <TextBlock x:Name="SeatSummary" Text="" TextWrapping="Wrap" Margin="0,0,0,8"/>
+              <Button x:Name="SeatsButton" Style="{StaticResource Pill}" Content="Choose the pilot and co-pilot" Margin="0,0,0,10" ToolTip="Pick which AI does the work, and an optional second AI that backs it up or checks it. Claude, OpenAI, Gemini, or a free model on this PC."/>
+              <TextBlock x:Name="KeyStatus" Text="" TextWrapping="Wrap" Margin="0,0,0,8" Style="{StaticResource Sub}"/>
               <Button x:Name="ConnectButton" Style="{StaticResource Blue}" Content="Connect with my Claude login" ToolTip="Signs the Claude tool on this PC in to your Claude account, in your browser. No API key needed."/>
               <TextBlock x:Name="KeyToggle" Text="Use an API key instead" Style="{StaticResource Sub}" Margin="2,10,0,0" Cursor="Hand" TextDecorations="Underline" Visibility="Collapsed"/>
               <StackPanel x:Name="KeyMore">
@@ -517,7 +519,7 @@ function Test-RecordingBusy($file) {
 })
 # ---------- pages: Review and Settings load inside this window ----------
 $script:pages = @{ home = (N 'HomePage') }; $script:mods = @{}; $script:curPage = 'home'
-$pageFiles = @{ review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1' }
+$pageFiles = @{ review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1' }
 $navNames = 'NavHome', 'NavReview', 'NavMade', 'NavPost', 'NavBrand', 'NavSocials', 'NavSettings'
 # Green light on the Post tab while clips are waiting in Highlights\Posted.
 function Update-MadeDot {
@@ -558,10 +560,15 @@ function Show-Page([string]$name) {
     $script:curPage = $name
     foreach ($n in $navNames) { (N $n).IsChecked = ((N $n).Tag -eq $name) }
     if ($script:mods.ContainsKey($name)) { try { & $script:mods[$name] { Enter-Page } } catch { Write-Log "page $name : $($_.Exception.Message)" } }
-    if ($name -eq 'home') { Refresh-Recs -Force; Update-Buttons }
+    if ($name -eq 'home') { Refresh-Recs -Force; Update-Buttons; try { Show-Seats } catch { } }
 }
 foreach ($n in $navNames) { (N $n).Add_Click({ param($src, $e) Show-Page ([string]$src.Tag) }) }
 (N 'ReviewButton').Add_Click({ Show-Page 'review' })
+(N 'SeatsButton').Add_Click({ Show-Page 'ai' })
+function Show-Seats {
+    $s = $null; try { $s = Get-AiSeats } catch { }
+    (N 'SeatSummary').Text = if ($s) { "Pilot: $($s.pilot.name). Co-pilot: $(if ($s.copilot) { "$($s.copilot.name), $(if ($s.role -eq 'check') { 'checking the pilot' } else { 'as backup' })" } else { 'nobody' })." } else { 'Pilot: Claude. Co-pilot: nobody.' }
+}
 (N 'MadeButton').Add_Click({ Show-Page 'library' })
 (N 'SettingsButton').Add_Click({ Show-Page 'settings' })
 (N 'MinButton').Add_Click({ $win.WindowState = 'Minimized' })
@@ -665,7 +672,7 @@ $win.Add_Closed({
 Refresh-Recs -Force; Update-Buttons; Refresh-Status; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-MadeDot } catch { Add-SilentError $_ }
 try { Initialize-Feedback } catch { Add-SilentError $_ }; Show-Learning
 try { $script:cli = Get-ClaudeCliStatus } catch { Add-SilentError $_ }
-Show-KeyStatus
+Show-KeyStatus; try { Show-Seats } catch { }
 
 if ($Preview) {
     if ($Page -and $Page.ToLower() -ne 'home') { Show-Page $Page.ToLower(); "page shown: $($script:curPage); loaded: $(($script:mods.Keys) -join ',')" }

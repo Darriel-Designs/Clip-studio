@@ -101,7 +101,7 @@ function Convert-BriefForContent([string]$brief) {
     return $brief
 }
 function Save-ClipSettings($settings) {
-    $json = $settings | ConvertTo-Json
+    $json = $settings | ConvertTo-Json -Depth 6
     Save-TextSafe $script:SettingsFile $json
 }
 
@@ -273,6 +273,130 @@ function Get-ClaudeCliStatus {
     return [pscustomobject]@{ Installed = $true; LoggedIn = $loggedIn; Exe = $exe; Method = $method }
 }
 
+# ---------- the AI seats: a pilot and an optional co-pilot ----------
+# Any AI can drive Clip Studio. Settings hold two seats (settings.json, "ai"):
+#   pilot    does the work: judges moments, plans the edit, writes, chats.
+#   copilot  a second, different AI. Its role is "backup" (steps in when the pilot fails) or "check"
+#            (reads the pilot's answer against the same material and corrects it if it is clearly wrong).
+# A seat is one of:
+#   claude-login  the Claude tool signed in on this PC (no key)
+#   anthropic     Claude with an API key (ANTHROPIC_API_KEY)
+#   other         any service that speaks the common "chat completions" format: OpenAI, Google Gemini,
+#                 OpenRouter, or a free model running on this PC (Ollama, LM Studio). Needs an address and a model name.
+# Keys are kept in the Windows user settings, typed on the AI page; they are never written to a file here.
+# With no "ai" in settings the app behaves as it always did: an Anthropic key if one is saved, else the Claude login.
+function Get-AiSeats {
+    $ai = $null; try { $ai = (Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).ai } catch { }
+    if (-not $ai -or -not $ai.pilot -or -not [string]$ai.pilot.kind) { return $null }
+    $norm = { param($s, [string]$envName)
+        $k = [string]$s.kind; if ('claude-login', 'anthropic', 'other' -notcontains $k) { return $null }
+        $label = switch ($k) { 'claude-login' { 'Claude (your login)' } 'anthropic' { 'Claude (API key)' } default { $m = [string]$s.model; if ($m) { $m } else { 'another AI' } } }
+        [pscustomobject]@{ kind = $k; base = ([string]$s.base).Trim().TrimEnd('/'); model = ([string]$s.model).Trim(); keyEnv = $envName; name = $label } }
+    $pilot = & $norm $ai.pilot 'CLIPSTUDIO_PILOT_KEY'; if (-not $pilot) { return $null }
+    $co = $null; if ($ai.copilot) { $co = & $norm $ai.copilot 'CLIPSTUDIO_COPILOT_KEY' }
+    return [pscustomobject]@{ pilot = $pilot; copilot = $co; role = $(if ([string]$ai.copilotRole -eq 'check') { 'check' } else { 'backup' }) }
+}
+function Get-AiSeatKey($seat) {
+    $name = if ($seat.kind -eq 'anthropic') { 'ANTHROPIC_API_KEY' } else { [string]$seat.keyEnv }
+    foreach ($scope in 'Process', 'User', 'Machine') { $k = [Environment]::GetEnvironmentVariable($name, $scope); if ($k) { return $k.Trim() } }
+    return $null
+}
+# Asked first by every AI feature. A real key means "call Claude directly"; 'gateway' means "send it through
+# Invoke-AiMessages"; nothing means "use the Claude login on this PC".
+function Get-AnthropicKey {
+    $seats = Get-AiSeats
+    if (-not $seats) { foreach ($scope in 'Process', 'User', 'Machine') { $k = [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', $scope); if ($k) { return $k.Trim() } }; return $null }
+    if ($seats.copilot) { return 'gateway' }
+    switch ($seats.pilot.kind) { 'claude-login' { return $null } 'anthropic' { $k = Get-AiSeatKey $seats.pilot; if ($k) { return $k } else { return $null } } default { return 'gateway' } }
+}
+function Write-AiLog([string]$m) { try { if (Get-Command Write-Log -ErrorAction SilentlyContinue) { Write-Log $m } } catch { } }
+# The text of one message, whatever shape its content has.
+function Get-AiText($content) { if ($content -is [string]) { return $content }; return ((@($content) | Where-Object { $_.type -eq 'text' } | ForEach-Object { [string]$_.text }) -join "`n") }
+# The same conversation in the "chat completions" shape the other services use.
+function ConvertTo-ChatMessages([string]$system, $messages) {
+    $out = @(); if ($system) { $out += @{ role = 'system'; content = $system } }
+    foreach ($m in @($messages)) {
+        if ($m.content -is [string]) { $out += @{ role = [string]$m.role; content = [string]$m.content }; continue }
+        $parts = @(foreach ($b in @($m.content)) {
+            if ($b.type -eq 'text') { @{ type = 'text'; text = [string]$b.text } }
+            elseif ($b.type -eq 'image' -and $b.source.data) { @{ type = 'image_url'; image_url = @{ url = "data:$([string]$b.source.media_type);base64,$([string]$b.source.data)" } } }
+        })
+        $out += @{ role = [string]$m.role; content = $parts }
+    }
+    return $out
+}
+# Asks one seat. Returns the answer as text, or throws with a plain reason.
+function Invoke-AiSeat($seat, [string]$system, $messages, [int]$timeoutSec = 240) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    switch ($seat.kind) {
+        'other' {
+            if (-not $seat.base -or -not $seat.model) { throw "$($seat.name) has no address or model name set (AI page)" }
+            $headers = @{}; $k = Get-AiSeatKey $seat; if ($k) { $headers['Authorization'] = "Bearer $k" }
+            $body = @{ model = $seat.model; messages = @(ConvertTo-ChatMessages $system $messages) } | ConvertTo-Json -Depth 20 -Compress
+            $r = Invoke-RestMethod -Method Post -Uri "$($seat.base)/chat/completions" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec $timeoutSec
+            $c = $r.choices[0].message.content
+            $text = if ($c -is [string]) { $c } else { (@($c) | ForEach-Object { [string]$_.text }) -join '' }
+            if (-not ([string]$text).Trim()) { throw "$($seat.name) gave an empty answer" }
+            return [string]$text
+        }
+        'anthropic' {
+            $k = Get-AiSeatKey $seat; if (-not $k) { throw 'no Claude API key is saved' }
+            $body = @{ model = $(if ($seat.model) { $seat.model } else { $script:ClaudeModel }); max_tokens = 16000; system = $system; messages = @($messages) } | ConvertTo-Json -Depth 20 -Compress
+            $r = Invoke-RestMethod -Method Post -Uri 'https://api.anthropic.com/v1/messages' -Headers @{ 'x-api-key' = $k; 'anthropic-version' = '2023-06-01' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec $timeoutSec
+            if ([string]$r.stop_reason -eq 'refusal') { throw 'Claude declined this request' }
+            return (Get-AiText $r.content)
+        }
+        default {      # claude-login: the request goes into a folder as files, and the Claude tool reads them
+            $st = Get-ClaudeCliStatus; if (-not $st.LoggedIn) { throw 'the Claude tool is not signed in on this PC' }
+            $work = Join-Path $env:TEMP ("clip-ai-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
+            try {
+                $utf8 = New-Object Text.UTF8Encoding($false); $sb = New-Object Text.StringBuilder; $imgs = @()
+                foreach ($m in @($messages)) {
+                    if (@($messages).Count -gt 1) { [void]$sb.AppendLine("## $(if ([string]$m.role -eq 'assistant') { 'The first editor answered' } else { 'Request' })") }
+                    [void]$sb.AppendLine((Get-AiText $m.content)); [void]$sb.AppendLine('')
+                    if ($m.content -isnot [string]) { foreach ($b in @($m.content)) { if ($b.type -eq 'image' -and $b.source.data) { $f = "image$($imgs.Count + 1).jpg"; [IO.File]::WriteAllBytes((Join-Path $work $f), [Convert]::FromBase64String([string]$b.source.data)); $imgs += $f } } }
+                }
+                [IO.File]::WriteAllText((Join-Path $work 'request.md'), $sb.ToString(), $utf8); [IO.File]::WriteAllText((Join-Path $work 'brief.md'), $system, $utf8)
+                $prompt = "Read request.md$(if ($imgs) { ' and ' + ($imgs -join ', ') }) in the current folder with the Read tool, then answer exactly as your instructions say."
+                $common = @('--output-format', 'json', '--system-prompt-file', (Join-Path $work 'brief.md'), '--tools', 'Read', '--allowedTools', 'Read', '--no-session-persistence')
+                $r = Invoke-ClaudeCli $st.Exe (@('-p', $prompt, '--model', 'opus') + $common) $work $timeoutSec
+                $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch { }
+                if (-not $j -or $j.is_error) { $r = Invoke-ClaudeCli $st.Exe (@('-p', $prompt) + $common) $work $timeoutSec; $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch { } }
+                if (-not $j -or $j.is_error) { throw "the Claude tool did not answer ($(([string]$r.Err).Trim()))" }
+                return [string]$j.result
+            } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+}
+function Test-AiJson([string]$t) { $t = $t.Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', ''; try { [void]($t | ConvertFrom-Json); return $true } catch { return $false } }
+# The one door every AI feature goes through when seats are set. Takes the request the way the features
+# already build it for Claude, and returns an answer in the shape they already read (content[0].text).
+function Invoke-AiMessages([string]$bodyJson, [int]$timeoutSec = 240) {
+    $seats = Get-AiSeats; if (-not $seats) { throw 'No AI is chosen. Choose one on the AI page.' }
+    $b = $bodyJson | ConvertFrom-Json
+    $system = [string]$b.system; $messages = @($b.messages)
+    $schema = $null; try { $schema = $b.output_config.format.schema } catch { }
+    if ($schema) { $system += "`n`nAnswer with JSON only, no other words, matching this JSON schema exactly:`n" + ($schema | ConvertTo-Json -Depth 30 -Compress) }
+    $text = $null; $by = $seats.pilot.name
+    try { $text = Invoke-AiSeat $seats.pilot $system $messages $timeoutSec }
+    catch {
+        if (-not $seats.copilot) { throw "$($seats.pilot.name) could not do it: $($_.Exception.Message)" }
+        Write-AiLog "the pilot ($($seats.pilot.name)) could not do it ($($_.Exception.Message)); the co-pilot ($($seats.copilot.name)) is taking over"
+        try { $text = Invoke-AiSeat $seats.copilot $system $messages $timeoutSec; $by = "$($seats.copilot.name), standing in for the pilot" }
+        catch { throw "Neither AI could do it. Pilot and co-pilot both failed; the co-pilot said: $($_.Exception.Message)" }
+        return [pscustomobject]@{ content = @([pscustomobject]@{ type = 'text'; text = [string]$text }); stop_reason = 'end_turn'; model = $by }
+    }
+    if ($seats.copilot -and $seats.role -eq 'check') {
+        try {
+            $ask = 'You are the second editor. Above is the request and the first editor''s answer. Check the answer against the instructions and the material. If it is right, repeat it exactly. If something is clearly wrong (a wrong time, a claim the material does not support, a broken format, a rule ignored), give the corrected answer in exactly the same format. Do not change things that are only a matter of taste. Reply with the final answer only.'
+            $second = Invoke-AiSeat $seats.copilot $system (@($messages) + @(@{ role = 'assistant'; content = [string]$text }, @{ role = 'user'; content = $ask })) $timeoutSec
+            $ok = ([string]$second).Trim() -and (-not (Test-AiJson $text) -or (Test-AiJson $second))
+            if ($ok) { $changed = (([string]$second).Trim() -ne ([string]$text).Trim()); Write-AiLog "the co-pilot ($($seats.copilot.name)) checked the pilot's answer: $(if ($changed) { 'corrected it' } else { 'agreed' })"; $text = $second; $by = "$($seats.pilot.name), checked by $($seats.copilot.name)" }
+            else { Write-AiLog "the co-pilot's check could not be used, so the pilot's answer stands" }
+        } catch { Write-AiLog "the co-pilot could not check it ($($_.Exception.Message)), so the pilot's answer stands" }
+    }
+    return [pscustomobject]@{ content = @([pscustomobject]@{ type = 'text'; text = [string]$text }); stop_reason = 'end_turn'; model = $by }
+}
 # Makes a project that was just written into CapCut's project folder show up in CapCut.
 # CapCut only reads its project list when it starts, so: start it, or if it is already open, close it
 # the normal way (it saves on its own) and start it again. Returns a line to show the user.

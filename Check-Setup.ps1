@@ -21,7 +21,9 @@ Add-Item 'Graphics card for fast encoding' ($nv -and $gpu -match 'NVIDIA') 'nice
 Add-Item 'Microsoft Edge (draws the hook cover and colour emoji)' ([bool](Get-EdgePath)) 'should' 'Found.' 'Missing. Clips use the plain headline box and emoji stay black and white.'
 $cli = Try-Get { Get-ClaudeCliStatus }
 $key = [bool]([Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User'))
-Add-Item 'Claude (judges moments, writes headlines, chats)' ([bool]($key -or ($cli -and $cli.LoggedIn))) 'should' $(if ($key) { 'Connected with an API key.' } else { 'Connected with your Claude login.' }) $(if ($cli -and $cli.Installed) { 'Not connected. Connect on the Home tab. Until then clips are picked by loudness and speech.' } else { 'The Claude tool was not found on this PC. Only an API key will work.' })
+$seats = Try-Get { Get-AiSeats }
+if ($seats) { Add-Item 'AI (judges moments, writes headlines, chats)' $true 'should' "Pilot: $($seats.pilot.name). Co-pilot: $(if ($seats.copilot) { $seats.copilot.name } else { 'nobody' }). Use Test this seat on the AI page to check they answer." '' }
+else { Add-Item 'Claude (judges moments, writes headlines, chats)' ([bool]($key -or ($cli -and $cli.LoggedIn))) 'should' $(if ($key) { 'Connected with an API key.' } else { 'Connected with your Claude login.' }) $(if ($cli -and $cli.Installed) { 'Not connected. Connect on the Home tab. Until then clips are picked by loudness and speech.' } else { 'The Claude tool was not found on this PC. Only an API key will work.' }) }
 $slobs = (Test-Path "$env:ProgramFiles\Streamlabs OBS") -or (Test-Path (Join-Path $env:APPDATA 'slobs-client'))
 Add-Item 'Streamlabs Desktop' $slobs 'should' 'Found.' 'Not found. The F7 and F8 hotkeys and the after-stream steps need it. Recordings from other programs can still be processed from Home.'
 $ini = Join-Path $env:APPDATA 'slobs-client\basic.ini'; $tracks = 0; $adv = $false

@@ -253,7 +253,7 @@ You cannot watch the video. You have the form as it stands, a transcript of the 
             $i++
         }
         $body = @{ model = $script:ClaudeModel; max_tokens = 8000; system = "$system`n`n$context"; messages = $msgs } | ConvertTo-Json -Depth 12
-        $resp = Invoke-RestMethod -Method Post -Uri 'https://api.anthropic.com/v1/messages' -Headers @{ 'x-api-key' = $key; 'anthropic-version' = '2023-06-01' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 240
+        $resp = $(if ($key -eq 'gateway') { Invoke-AiMessages $body 240 } else { Invoke-RestMethod -Method Post -Uri 'https://api.anthropic.com/v1/messages' -Headers @{ 'x-api-key' = $key; 'anthropic-version' = '2023-06-01' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 240 })
         if ([string]$resp.stop_reason -eq 'refusal') { Finish $false '' '' 'Claude declined to answer that one. Try asking it another way.' }
         $reply = ((@($resp.content) | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join '').Trim()
     }

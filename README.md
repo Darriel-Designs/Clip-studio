@@ -10,7 +10,7 @@ Windows 10 or 11. Free and open source (MIT licence).
 
 ## What it does
 
-- **Finds the moments.** Listens for when things get loud or the talking picks up, then Claude judges
+- **Finds the moments.** Listens for when things get loud or the talking picks up, then your AI judges
   each one and keeps only the ones where something actually happens.
 - **Makes the clip.** Vertical 9:16, your camera and the picture arranged shot by shot, captions burned in,
   dark footage brightened.
@@ -36,10 +36,21 @@ Windows 10 or 11. Free and open source (MIT licence).
 | | Needed for |
 |---|---|
 | Windows 10 or 11 | everything |
-| A Claude account (Claude Code signed in) or an Anthropic API key | judging moments, headlines, chat. Without it, moments are picked by loudness and speech only. |
+| An AI: Claude, OpenAI, Gemini, or a free model on your PC | judging moments, headlines, chat. Without one, moments are picked by loudness and speech only. |
 | Microsoft Edge (comes with Windows) | drawing the headline cover and colour emoji |
 | Streamlabs Desktop | the live hotkeys and the automatic step after each stream. Recordings from anything else can still be processed from Home. |
 | An NVIDIA graphics card | faster clip making. Without one it still works, more slowly. |
+
+## Choose your AI
+
+Clip Studio has two seats, set from **Choose the pilot and co-pilot** on the Home tab.
+
+- **Pilot** does the work: judges moments, plans the edit, writes headlines, chats with you.
+- **Co-pilot** is optional and meant to be a different AI. It either steps in when the pilot fails, or checks the pilot's work.
+
+Either seat can be Claude (through its login on your PC, or an API key), OpenAI, Google Gemini, a free model
+running on your own PC, or any service that speaks the same format. The model must be able to look at pictures.
+Two features still need Claude: captions for the Post tab, and AI free hand.
 
 ## Send feedback
 

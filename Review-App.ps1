@@ -106,7 +106,7 @@ Write for a reader who is not a programmer: plain words, no jargon. For each ide
         $body = @{ model = $script:ClaudeModel; max_tokens = 16000
                    system = $system + "`n`nAnswer with JSON only, with exactly these keys: summary (string), working_well (list of strings), ideas (list of objects with title, what_changes, evidence, size which is small, medium or large), suggested_rules (list of strings)."
                    messages = @(@{ role = 'user'; content = $evidence }) } | ConvertTo-Json -Depth 10
-        $resp = Invoke-RestMethod -Method Post -Uri 'https://api.anthropic.com/v1/messages' -Headers @{ 'x-api-key' = $key; 'anthropic-version' = '2023-06-01' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 400
+        $resp = $(if ($key -eq 'gateway') { Invoke-AiMessages $body 400 } else { Invoke-RestMethod -Method Post -Uri 'https://api.anthropic.com/v1/messages' -Headers @{ 'x-api-key' = $key; 'anthropic-version' = '2023-06-01' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 400 })
         if ([string]$resp.stop_reason -eq 'refusal') { Finish $false 'Claude declined to do the review. Try again later.' }
         $txt = ((@($resp.content) | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join '').Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', ''
         $out = $txt | ConvertFrom-Json

@@ -343,7 +343,7 @@ foreach ($n in 'FAll', 'FNew', 'FSaved') { (N $n).Add_Click({ Refresh-List -Forc
 # ---------- ask for changes ----------
 $script:chg = $null
 function Set-AskHint {
-    $ok = $false; $ok = [bool]([Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User') -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'Machine'))
+    $ok = $false; $ok = [bool](Get-AnthropicKey)
     if (-not $ok) { try { $ok = [bool](Get-ClaudeCliStatus).LoggedIn } catch { Add-SilentError $_ } }
     (N 'AskHint').Text = if ($ok) { 'Say it your own way: "make the headline about the cop", "start a bit earlier", "yellow captions". Claude works out the change and the clip is made again.' }
                          else { 'Claude is not connected, so keep it simple: "headline: ...", "re-hook: ...", "yellow captions", "no captions", "shorter", "start 5 seconds earlier", "payoff 2 seconds later", "end sooner". Connect Claude on the Home tab to ask in your own words.' }

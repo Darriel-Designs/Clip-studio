@@ -7,13 +7,7 @@
 
 $script:ClaudeModel = 'claude-opus-5-5'
 
-function Get-AnthropicKey {
-    foreach ($scope in 'Process', 'User', 'Machine') {
-        $k = [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', $scope)
-        if ($k) { return $k.Trim() }
-    }
-    return $null
-}
+# Get-AnthropicKey now lives in Common.ps1, with the AI seats.
 
 function Get-FrameBase64([string]$ffmpeg, [string]$file, [double]$atSec) {
     $tmp = Join-Path $env:TEMP ("frame-{0}.jpg" -f [Guid]::NewGuid().ToString('N'))
@@ -172,6 +166,18 @@ Return every candidate, with keep set to false for the ones to throw out.
     # For testing: write the request to a file instead of sending it.
     if ($env:CLIP_CLAUDE_DRYRUN) { [IO.File]::WriteAllText($env:CLIP_CLAUDE_DRYRUN, $json, (New-Object Text.UTF8Encoding($false))); Log "dry run: request written to $($env:CLIP_CLAUDE_DRYRUN)"; return $null }
 
+    # Other AIs, or a pilot with a co-pilot: the request goes through the shared gateway instead.
+    $viaGateway = ($key -eq 'gateway')
+    if ($viaGateway) {
+        try {
+            $sw = [Diagnostics.Stopwatch]::StartNew(); $gw = Invoke-AiMessages $json 900
+            $answer = ([string]$gw.content[0].text).Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', ''
+            $result = $answer | ConvertFrom-Json
+            Log ("{0}: judged by {1} in {2:N0}s" -f ([IO.Path]::GetFileName($recording)), $gw.model, $sw.Elapsed.TotalSeconds)
+            if (-not $result -or -not $result.clips) { Log 'the answer had no clips list; using the loudness picker instead'; return $null }
+        } catch { Log "the AI could not judge this recording ($($_.Exception.Message)); using the loudness picker instead"; return $null }
+    }
+    if (-not $viaGateway) {
     # 2. Send it.
     Add-Type -AssemblyName System.Net.Http
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -200,6 +206,7 @@ Return every candidate, with keep set to false for the ones to throw out.
     if ($msg.stop_reason -eq 'max_tokens') { Log 'answer was cut off; using the loudness picker instead'; return $null }
     $answer = ($msg.content | Where-Object { $_.type -eq 'text' } | Select-Object -First 1).text
     try { $result = $answer | ConvertFrom-Json } catch { Log "could not read the answer: $($_.Exception.Message)"; return $null }
+    }
     }
 
     # 3. Turn the answer into clip times in the recording.

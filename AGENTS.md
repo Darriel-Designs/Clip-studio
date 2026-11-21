@@ -1,0 +1,121 @@
+# Handover for whoever builds Clip Studio next
+
+This file is for an AI coding assistant (any of them) or a person picking up this project cold.
+Read it before changing anything. `CLAUDE.md` points here.
+
+## What this is
+
+Clip Studio turns long recordings into short vertical clips on the creator's own Windows PC.
+It finds moments, lets the creator review them, makes captioned 9:16 clips in the creator's brand look,
+and queues them to post. It is plain Windows PowerShell 5.1 scripts with WPF windows. There is no build step.
+
+The person who owns it is a streamer, not a programmer. Everything shown on screen is written in plain
+words: no file names, no tool names, no jargon. Keep it that way.
+
+## How to check your work (do this every time)
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Run-Tests.ps1
+```
+
+All checks must pass. They parse every script, check every script is ASCII, and test the pure logic
+(captions, hook cover, socials tag, safe saving, the AI seats against a stand-in server).
+
+To see a page without opening the app (writes a PNG, touches nothing):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File Clip-Home.ps1 -Preview out.png -Page home
+```
+
+Pages: `home review library post brand socials settings editor ai`.
+
+To make a test clip, copy a found clip and its `clips.json` into a scratch folder and run `Convert-Clip.ps1`
+on the copy with `-SettingsOverride`. Never test on the creator's real clips: output goes next to the input.
+
+## Rules that will bite you
+
+1. **ASCII only in every `.ps1`.** PowerShell 5.1 reads a file without a byte-order mark as the local
+   code page, so any other character breaks the script or shows as garbage. Write others as codes
+   (`[char]0x2022`, `[char]::ConvertFromUtf32(0x1F480)`). The tests enforce this.
+2. **Files are CRLF, UTF-8 without a byte-order mark.** When replacing text in a file, match its line endings.
+3. **PowerShell 5.1, not 7.** No `&&`, `||`, ternary, `??`. `ConvertFrom-Json` returns objects, not hashtables,
+   and a one-item array collapses: read lists as `@(... | ForEach-Object { $_ })`.
+4. **Save shared files with `Save-TextSafe`** (Common.ps1). Several processes write `clips.json` and
+   `settings.json`; a direct write can leave them half-written. `Save-ClipSettings` already uses it.
+5. **Nothing fails silently.** An empty `catch` is not allowed: show the problem in plain words, or call
+   `Add-SilentError $_`, which notes it in `errors.log`.
+6. **One trailing comment can break a one-line statement.** Many lines here are long one-liners; a `#`
+   comment added in the middle swallows the rest of the line, braces included.
+7. **`[IO.File]::Replace(tmp, path, $null)` fails** in PowerShell: pass `[NullString]::Value`.
+8. **Run ffmpeg with the `tools` folder as the working directory and relative paths** for subtitle files and
+   overlay pictures. Absolute Windows paths need escaping ffmpeg gets wrong.
+9. **Do not put `|` in an unquoted ffmpeg argument** passed through `Invoke-ClipFfmpeg`.
+
+## How it fits together
+
+| Part | Files |
+|---|---|
+| Background part: tray icon, F7/F8 hotkeys, runs steps after a stream | `ClipHotkeys.ps1`, `After-Stream.ps1` |
+| The window. Each tab is a page loaded as its own module; a page exports `Enter-Page`, `Leave-Page`, `Close-Page` and sets `$script:PageContent` | `Clip-Home.ps1` (shell and Home), `Clip-Review.ps1` (Found clips), `Clip-Library.ps1` (Made clips), `Post-Queue.ps1`, `Clip-Brand.ps1`, `Clip-Socials.ps1`, `Clip-Settings.glass.ps1`, `Clip-Editor.ps1`, `Clip-Ai.ps1` |
+| Finding moments | `Find-Highlights.ps1` nominates by loudness and speech; `Claude-Picker.ps1` has the AI judge them |
+| Making a clip | `Convert-Clip.ps1` (the clip maker: layouts, captions, cover, socials, brightening, endings), `Make-Story.ps1` (AI plans the shots for a mixed clip), `Caption-Styles.ps1`, `Hook-Cover.ps1` (brand pack, headline cover, colour emoji) |
+| Changing a clip | `Change-Clip.ps1` (a request in words, with undo), `Chat-Clip.ps1`, `Make-AiCut.ps1`, `Make-FreeCut.ps1`, `Get-ClipCues.ps1` |
+| Posting | `Draft-Post.ps1` (caption and hashtags), `TikTok-Autopilot.ps1` (drives a browser; risky, see README) |
+| Shared | `Common.ps1`: settings, safe saving, ffmpeg, speech, socials, the AI seats, content type |
+| Sharing | `Install.ps1`, `Check-Setup.ps1`, `Update-App.ps1`, `Send-Feedback.ps1`, `Publish-Update.ps1`, `Save-Snapshot.ps1` |
+
+Pages talk to workers by starting a hidden PowerShell process and polling for a result file in `%TEMP%`.
+Navigation between pages uses small drop files in `%TEMP%` (`clipstudio-nav.txt` and friends).
+
+### Where things are kept
+
+- `settings.json`, `socials.json`, `brand.json`: the creator's own. Not in the shared project.
+- `Videos\Highlights\<recording>\clips.json`: one entry per found clip (title, story, payoff second, shots,
+  re-hook line, caption fixes, zooms, sounds, and a map from clip time to source time).
+- `Videos\Highlights\<recording>\Formatted\`: finished clips, named `<clip> <layout> <shape>.mp4`.
+  Layouts: `gameplay` (camera on top), `fill` (full screen), `fit` (whole picture), `hook`, `story`, `mix`, `alt`.
+- `Videos\Highlights\Posted\`: clips saved as ready to post.
+- `tools\`: ffmpeg, the speech model, cached pictures. Downloaded by `Install.ps1`, never committed.
+- `ClipHotkeys.log`: what happened, in plain words. `errors.log`: quiet failures.
+
+### The AI seats
+
+Any AI can drive the app. `settings.json` holds `ai.pilot`, `ai.copilot` and `ai.copilotRole`
+(`backup` or `check`). A seat is `claude-login` (the Claude tool signed in on the PC), `anthropic`
+(API key) or `other` (any service with a chat-completions address: OpenAI, Gemini, Ollama and so on).
+
+Every AI feature starts with `$key = Get-AnthropicKey`:
+- a real key: call Anthropic directly;
+- `'gateway'`: send the request through `Invoke-AiMessages` (Common.ps1), which handles both seats;
+- nothing: use the Claude tool with the feature's own file-based request.
+
+`Draft-Post.ps1` and `Make-FreeCut.ps1` only know the Claude tool so far. Moving them onto the gateway is open work.
+
+## How the creator wants things done
+
+- Work back from what the viewer sees. A profile page shows frame one of each video cropped to the middle 3:4;
+  the feed gives one second. Text stays clear of TikTok's own buttons and caption.
+- One blue button per page: the next thing to do. No stock Windows controls.
+- Never caption what the picture already captions. No stock lines such as "wait for it".
+- Say plainly what was tested and what was not. A render or a script check is not a click-through.
+- Commit after each round of changes so it can be rolled back on its own. `Publish-Update.ps1` does the
+  checks, the version number, the commit and the push in one go.
+
+## Open work
+
+Roughly in order of value.
+
+1. **Prove it on a PC that is not the owner's.** Copy only the shared files to an empty folder, run
+   `Install.ps1`, open every page. Remove what breaks: a fixed Streamlabs location, a 1080p picture, a camera
+   box in one corner, English only.
+2. **Make `Make-FreeCut.ps1` safe for strangers.** It runs ffmpeg arguments the AI writes, guarded by a list
+   of banned words. Switch to a list of allowed operations.
+3. **Put TikTok auto-posting behind a switch that is off by default.**
+4. **Move `Draft-Post.ps1` and `Make-FreeCut.ps1` onto the AI gateway.**
+5. **Stop two processes overwriting each other's changes to `clips.json`.** Saves are atomic, but
+   read-change-write is not locked. One `Update-ClipMeta` helper under a named mutex would do it.
+6. **Shared helpers.** `Write-Log`, `Read-Meta` and the chat panel are copied between pages.
+7. A new caption design; styled checkboxes on Post; the Settings preview still draws the old headline box.
+8. Untested on real material: mic-only captions (needs a recording with separate sound tracks), reaction and
+   talking videos, the installer's downloads, publishing and updating through a real shared project.
+9. Nobody has clicked through the running app end to end since the big rounds of changes.

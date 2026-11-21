@@ -183,7 +183,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
                 $how = 'your API key'
                 $body = @{ model = $script:ClaudeModel; max_tokens = 1200; system = $system + "`n`nThe JSON must have exactly these keys: headline, rehook, caption_style, captions, payoff, start_second, end_second, bridge_seconds, resolution_seconds, extend_start_seconds, open_on_tease, layout, ending, caption_from, caption_fixes (a list of objects with from and to, or null), cuts (a list of objects with from and to, or null), zooms (a list of objects with at, seconds, amount, target, or null), shots (a list of objects with from, to, layout, or null), summary, cannot."
                            messages = @(@{ role = 'user'; content = $request }) } | ConvertTo-Json -Depth 10
-                $resp = Invoke-RestMethod -Method Post -Uri 'https://api.anthropic.com/v1/messages' -Headers @{ 'x-api-key' = $key; 'anthropic-version' = '2023-06-01' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 180
+                $resp = $(if ($key -eq 'gateway') { Invoke-AiMessages $body 180 } else { Invoke-RestMethod -Method Post -Uri 'https://api.anthropic.com/v1/messages' -Headers @{ 'x-api-key' = $key; 'anthropic-version' = '2023-06-01' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 180 })
                 $txt = ((@($resp.content) | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join '').Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', ''
                 $plan = $txt | ConvertFrom-Json
             }

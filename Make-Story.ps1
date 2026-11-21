@@ -96,7 +96,7 @@ You cannot watch the video. You have the transcript with times, the reason the m
                     $content = @(); if ($hasSheet) { $content += @{ type = 'image'; source = @{ type = 'base64'; media_type = 'image/jpeg'; data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($sheet)) } } }
                     $content += @{ type = 'text'; text = $request }
                     $body = @{ model = $script:ClaudeModel; max_tokens = 8000; system = $system + "`n`nAnswer with JSON only: an object with shots (list of objects with from, to, layout), note (string), rehook (string) and alternate (null, or an object with why and shots)."; messages = @(@{ role = 'user'; content = $content }) } | ConvertTo-Json -Depth 12
-                    $resp = Invoke-RestMethod -Method Post -Uri 'https://api.anthropic.com/v1/messages' -Headers @{ 'x-api-key' = $key; 'anthropic-version' = '2023-06-01' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 240
+                    $resp = $(if ($key -eq 'gateway') { Invoke-AiMessages $body 240 } else { Invoke-RestMethod -Method Post -Uri 'https://api.anthropic.com/v1/messages' -Headers @{ 'x-api-key' = $key; 'anthropic-version' = '2023-06-01' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 240 })
                     if ([string]$resp.stop_reason -ne 'refusal') { $plan = (((@($resp.content) | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join '').Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', '') | ConvertFrom-Json }
                     $how = 'Claude Opus (your API key)'
                 }
