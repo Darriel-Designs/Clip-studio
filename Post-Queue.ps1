@@ -19,8 +19,8 @@ $doneDir = Join-Path $postedDir 'TikTok'
 $prefsFile = Join-Path $PSScriptRoot 'postqueue.json'
 $historyFile = Join-Path $PSScriptRoot 'posted-log.csv'
 $draftsFile = Join-Path $PSScriptRoot 'postdrafts.json'
-$prefs = [pscustomobject]@{ always = (Get-ContentTag); autoOpen = $true; sound = $true; soundDb = -40 }
-if (Test-Path $prefsFile) { try { $p = Get-Content $prefsFile -Raw -Encoding UTF8 | ConvertFrom-Json; if ($p.always -ne $null) { $prefs.always = [string]$p.always }; if ($p.autoOpen -ne $null) { $prefs.autoOpen = [bool]$p.autoOpen }; if ($p.sound -ne $null) { $prefs.sound = [bool]$p.sound }; if ($p.soundDb -ne $null) { $prefs.soundDb = [int]$p.soundDb } } catch { Add-SilentError $_ } }
+$prefs = [pscustomobject]@{ always = (Get-ContentTag); autoOpen = $true; sound = $true; soundDb = -40; autoPost = $false }      # autoPost is off unless you turn it on: it drives a signed-in browser, which TikTok does not allow for
+if (Test-Path $prefsFile) { try { $p = Get-Content $prefsFile -Raw -Encoding UTF8 | ConvertFrom-Json; if ($p.always -ne $null) { $prefs.always = [string]$p.always }; if ($p.autoOpen -ne $null) { $prefs.autoOpen = [bool]$p.autoOpen }; if ($p.sound -ne $null) { $prefs.sound = [bool]$p.sound }; if ($p.autoPost -ne $null) { $prefs.autoPost = [bool]$p.autoPost }; if ($p.soundDb -ne $null) { $prefs.soundDb = [int]$p.soundDb } } catch { Add-SilentError $_ } }
 
 # One Post queue window at a time: if it's already open, it refreshes by itself, so a second launch just stops.
 if (-not $Preview -and -not $Embedded) {
@@ -49,6 +49,19 @@ $xaml = @"
     </Style>
     <Style x:Key="Blue" TargetType="Button" BasedOn="{StaticResource Btn}">
       <Setter Property="Background" Value="#FF0A84FF"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#FF0A84FF"/>
+    </Style>
+    <Style x:Key="Sw" TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+        <StackPanel Orientation="Horizontal" Background="Transparent">
+          <Grid Width="34" Height="20" VerticalAlignment="Center" Margin="0,0,8,0">
+            <Border x:Name="track" CornerRadius="10" Background="#33FFFFFF"/>
+            <Border x:Name="thumb" Width="16" Height="16" CornerRadius="8" Background="White" HorizontalAlignment="Left" Margin="2,0,2,0"/>
+          </Grid>
+          <ContentPresenter VerticalAlignment="Center"/>
+        </StackPanel>
+        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="#FF30D158"/><Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
     </Style>
   </Window.Resources>
   <Grid x:Name="Root">
@@ -107,8 +120,9 @@ $xaml = @"
       <Button x:Name="ShowButton" Style="{StaticResource Btn}" Content="Show file" DockPanel.Dock="Left"/>
       <Button x:Name="DoneButton" Style="{StaticResource Btn}" Content="Mark posted" DockPanel.Dock="Left" ToolTip="Moves the file to Highlights\Posted\TikTok so it leaves the queue."/>
       <Button x:Name="WindowButton" Style="{StaticResource Btn}" Content="TikTok window" DockPanel.Dock="Left" ToolTip="Opens Clip Studio's own TikTok window, where posting happens. Sign in there once."/>
-      <CheckBox x:Name="SoundOn" Content="Add a GTA sound at 1%" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="Posting adds a sound from TikTok's For You suggestions (a GTA one when there is one), turned down to 1% (-40 dB) so it isn't heard."/>
-      <CheckBox x:Name="AutoOpen" Content="Open by itself when a clip is saved" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="When a new clip lands in Highlights\Posted, this window opens on its own (after your stream if you're live)."/>
+      <CheckBox x:Name="SoundOn" Style="{StaticResource Sw}" Content="Quiet trending sound" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="Posting adds a sound from TikTok's For You suggestions (a GTA one when there is one), turned down to 1% (-40 dB) so it isn't heard."/>
+      <CheckBox x:Name="AutoPost" Style="{StaticResource Sw}" Content="Post for me" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="Off: Post copies the caption, opens TikTok and shows you the file to drag in. On: Clip Studio drives its own signed-in TikTok window and posts for you. TikTok does not allow posting this way, so it could put your account at risk. Your choice."/>
+      <CheckBox x:Name="AutoOpen" Style="{StaticResource Sw}" Content="Open when a clip is saved" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="When a new clip lands in Highlights\Posted, this window opens on its own (after your stream if you're live)."/>
     </DockPanel>
   </Grid>
   </Grid>
@@ -169,6 +183,7 @@ function Do-Post {
     Save-Prefs
     $ap = Join-Path $PSScriptRoot 'TikTok-Autopilot.ps1'
     $caption = Get-CaptionText
+    if (-not $prefs.autoPost) { Do-ManualPost ''; return }      # the default: you post it yourself
     if (-not (Test-Path $ap)) { Do-ManualPost 'The autopilot is missing.'; return }
     $res = Join-Path $env:TEMP ("clip-post-" + [Guid]::NewGuid().ToString('N') + '.json')
     $capFile = $res -replace '\.json$', '.job'
@@ -201,7 +216,7 @@ function Check-Posting {
     }
 }
 function Save-Prefs {
-    $prefs.always = (N 'Tags').Text.Trim(); $prefs.autoOpen = [bool](N 'AutoOpen').IsChecked; $prefs.sound = [bool](N 'SoundOn').IsChecked
+    $prefs.always = (N 'Tags').Text.Trim(); $prefs.autoOpen = [bool](N 'AutoOpen').IsChecked; $prefs.sound = [bool](N 'SoundOn').IsChecked; $prefs.autoPost = [bool](N 'AutoPost').IsChecked
     try { [IO.File]::WriteAllText($prefsFile, ($prefs | ConvertTo-Json), (New-Object Text.UTF8Encoding($false))) } catch { Add-SilentError $_ }
 }
 function Set-Status([string]$t) { (N 'Status').Text = $t }
@@ -303,6 +318,10 @@ $media.Add_MediaEnded({ $media.Position = [TimeSpan]::Zero; $media.Play() })
 $win.Add_Closing({ Save-Prefs; try { $media.Stop(); $media.Close() } catch { Add-SilentError $_ } })
 (N 'AutoOpen').IsChecked = [bool]$prefs.autoOpen
 (N 'SoundOn').IsChecked = [bool]$prefs.sound
+(N 'AutoPost').IsChecked = [bool]$prefs.autoPost
+function Show-AutoParts { $on = [bool](N 'AutoPost').IsChecked; (N 'SoundOn').Visibility = if ($on) { 'Visible' } else { 'Collapsed' }; (N 'WindowButton').Visibility = if ($on) { 'Visible' } else { 'Collapsed' } }
+Show-AutoParts
+(N 'AutoPost').Add_Click({ Save-Prefs; Show-AutoParts; Set-Status $(if ((N 'AutoPost').IsChecked) { 'Post for me is on. Clip Studio will post through its own TikTok window. TikTok does not allow this, so it is at your own risk.' } else { 'Post for me is off. Post copies the caption and opens TikTok for you to finish.' }) })
 (N 'SoundOn').Add_Click({ Save-Prefs })
 (N 'AutoOpen').Add_Click({ Save-Prefs; Set-Status $(if ((N 'AutoOpen').IsChecked) { 'This window will open by itself when a clip is saved.' } else { 'Open it from the tray menu: Post queue (TikTok).' }) })
 

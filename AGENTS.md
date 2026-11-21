@@ -89,7 +89,7 @@ Every AI feature starts with `$key = Get-AnthropicKey`:
 - `'gateway'`: send the request through `Invoke-AiMessages` (Common.ps1), which handles both seats;
 - nothing: use the Claude tool with the feature's own file-based request.
 
-`Draft-Post.ps1` and `Make-FreeCut.ps1` only know the Claude tool so far. Moving them onto the gateway is open work.
+`Make-FreeCut.ps1` only knows the Claude tool so far (it needs an AI that can work in a folder of files).
 
 ## How the creator wants things done
 
@@ -105,17 +105,19 @@ Every AI feature starts with `$key = Get-AnthropicKey`:
 
 Roughly in order of value.
 
-1. **Prove it on a PC that is not the owner's.** Copy only the shared files to an empty folder, run
-   `Install.ps1`, open every page. Remove what breaks: a fixed Streamlabs location, a 1080p picture, a camera
-   box in one corner, English only.
-2. **Make `Make-FreeCut.ps1` safe for strangers.** It runs ffmpeg arguments the AI writes, guarded by a list
-   of banned words. Switch to a list of allowed operations.
-3. **Put TikTok auto-posting behind a switch that is off by default.**
-4. **Move `Draft-Post.ps1` and `Make-FreeCut.ps1` onto the AI gateway.**
-5. **Stop two processes overwriting each other's changes to `clips.json`.** Saves are atomic, but
-   read-change-write is not locked. One `Update-ClipMeta` helper under a named mutex would do it.
-6. **Shared helpers.** `Write-Log`, `Read-Meta` and the chat panel are copied between pages.
-7. A new caption design; styled checkboxes on Post; the Settings preview still draws the old headline box.
-8. Untested on real material: mic-only captions (needs a recording with separate sound tracks), reaction and
-   talking videos, the installer's downloads, publishing and updating through a real shared project.
-9. Nobody has clicked through the running app end to end since the big rounds of changes.
+1. **Prove it on a second PC.** The shared files were copied to an empty folder on the owner's PC, the installer
+   run and every page opened without error, but that copy still saw the owner's Windows, Streamlabs and videos.
+   A real second machine has not been tried. Expect trouble where there is no Streamlabs, no camera box, or a
+   picture that is not 16:9.
+2. **Untested on real material:** mic-only captions (needs a recording with separate sound tracks), reaction and
+   talking videos, any AI service other than Claude, publishing and updating through a real shared project.
+3. **Nobody has clicked through the running app end to end** since the big rounds of changes. Renders and
+   scripted checks only.
+4. **Shared helpers.** `Write-Log`, `Read-Meta` and the chat panel are copied between pages.
+5. **`Make-AiCut.ps1` and `Make-FreeCut.ps1`** still write their notes directly instead of through `Update-ClipMeta`.
+6. A new caption design. A page in Settings for the language (`language` in settings.json works, with no control yet).
+7. The remaining stock controls, and status lines that have not been checked at their longest wording.
+
+Done and worth knowing about: AI free hand runs only allowed operations (`Test-FfmpegStepSafe`); TikTok
+auto-posting is off unless switched on (`autoPost` in postqueue.json); clip notes are changed through
+`Update-ClipMeta`, one writer at a time.

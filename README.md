@@ -50,7 +50,7 @@ Clip Studio has two seats, set from **Choose the pilot and co-pilot** on the Hom
 
 Either seat can be Claude (through its login on your PC, or an API key), OpenAI, Google Gemini, a free model
 running on your own PC, or any service that speaks the same format. The model must be able to look at pictures.
-Two features still need Claude: captions for the Post tab, and AI free hand.
+One feature still needs Claude: AI free hand.
 
 ## Send feedback
 

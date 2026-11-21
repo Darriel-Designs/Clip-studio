@@ -81,7 +81,7 @@ The folder:
 
 Rules for the commands:
 - Each step is the argument list for one ffmpeg run, one argument per list item, exactly as ffmpeg should receive it. No shell: no quotes around arguments, no pipes, no variables. Do not include the word ffmpeg. "-hide_banner -y -nostdin" is added for you.
-- Use only relative file names in this folder (source.mp4, fonts/..., sounds/..., and files your earlier steps made). Never an absolute path, a drive letter, ".." or a network address: such a step is refused.
+- Use only relative file names in this folder (source.mp4, fonts/..., sounds/..., and files your earlier steps made). Never an absolute path, a drive letter, ".." or an address of any kind. Use ordinary editing options and filters only: a step with an option or filter that is not on the allowed list is refused, and you are told which one.
 - Intermediate files are fine (part1.mp4, held.png). The last step must write final.mp4.
 - final.mp4 must be 1080x1920, 30 or 60 frames a second, H.264 video (libx264 -preset veryfast -crf 19 -pix_fmt yuv420p, or h264_nvenc) with AAC audio, and normally 10 to 45 seconds. Sound and picture must stay in sync: whatever you do to the video's timing, do the same to the audio.
 - Inside a filter, a file name must not contain a colon or a backslash, which is another reason to keep names simple and relative. You cannot create text files, so on-screen text goes straight into drawtext: keep it simple, escape : % and \ in it, and avoid apostrophes and commas in on-screen text altogether (reword instead).
@@ -124,7 +124,7 @@ Also return:
         $n = 0
         foreach ($s in $steps) { $n++
             $a = @($s.args | ForEach-Object { [string]$_ }); if ($a.Count -and $a[0] -match '^(ffmpeg|ffmpeg\.exe)$') { $a = @($a | Select-Object -Skip 1) }
-            foreach ($x in $a) { if ($x -match '(?i)(^|[=:,''\s])[a-z]:[\\/]' -or $x -match '^\s*[\\/]' -or $x -match '(^|=)\\\\[^\\]' -or $x -match '\.\.[\\/]' -or $x -match '(?i)\b(https?|ftp|tcp|udp|rtmp|rtsp|srt|pipe|file)://?') { return "Step $n was refused because an argument names something outside the work folder: $x. Use only relative file names in the folder." } }
+            $why = Test-FfmpegStepSafe $a; if ($why) { return "Step $n was refused: $why. Use only ordinary editing options and plain file names in the folder." }
             $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $ffmpeg; $psi.WorkingDirectory = $work
             $psi.Arguments = ((@('-hide_banner', '-y', '-nostdin') + $a) | ForEach-Object { if ($_ -match '[\s"]' -or $_ -eq '') { '"' + (($_ -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' } else { $_ } }) -join ' '
             $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true

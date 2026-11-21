@@ -20,10 +20,7 @@ function Read-Meta([string]$dir) {
     return @()
 }
 function Set-Meta([string]$dir, [string]$base, [hashtable]$values) {
-    $all = @(Read-Meta $dir); $e = $all | Where-Object { $_.clip -eq $base } | Select-Object -First 1
-    if (-not $e) { $e = [pscustomobject]@{ clip = $base }; $all += $e }
-    foreach ($k in $values.Keys) { $e | Add-Member -NotePropertyName $k -NotePropertyValue $values[$k] -Force }
-    [IO.File]::WriteAllText((Join-Path $dir 'clips.json'), (ConvertTo-Json @($all) -Depth 5), (New-Object Text.UTF8Encoding($false)))
+    Update-ClipMeta (Join-Path $dir 'clips.json') $base $values
 }
 function Get-SavedName($m) {
     $t = ([string]$m.Title) -replace '[\\/:*?"<>|]', ''

@@ -116,7 +116,7 @@ $(Get-SeatCard 'C' 'Co-pilot' 'A second, different AI beside the pilot. Leave it
         <StackPanel>
           <Button x:Name="SaveButton" Style="{StaticResource Blue}" Content="Save the seats" Width="190" HorizontalAlignment="Left"/>
           <TextBlock x:Name="StatusText" Style="{StaticResource Sub}" Margin="4,10,4,0" Text=""/>
-          <TextBlock Style="{StaticResource Sub}" Margin="4,12,4,0" Text="Two things still need Claude through the login on this PC, whoever is in the seats: the captions written for the Post tab, and AI free hand. Everything else follows the seats."/>
+          <TextBlock Style="{StaticResource Sub}" Margin="4,12,4,0" Text="One thing still needs Claude through the login on this PC, whoever is in the seats: AI free hand. Everything else follows the seats."/>
         </StackPanel>
         <StackPanel Grid.Column="2" x:Name="RolePanel">
           <TextBlock Text="What the co-pilot does" Style="{StaticResource Head}"/>

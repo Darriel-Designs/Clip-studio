@@ -21,10 +21,7 @@ try {
     $base = $clip.BaseName; $dir = $clip.DirectoryName; $metaFile = Join-Path $dir 'clips.json'
     function Read-All { if (Test-Path $metaFile) { try { return @((Get-Content $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
     function Save-Meta([hashtable]$values) {
-        $all = @(Read-All); $e = $all | Where-Object { $_.clip -eq $base } | Select-Object -First 1
-        if (-not $e) { $e = [pscustomobject]@{ clip = $base }; $all += $e }
-        foreach ($k in $values.Keys) { $e | Add-Member -NotePropertyName $k -NotePropertyValue $values[$k] -Force }
-        Save-TextSafe $metaFile (ConvertTo-Json @($all) -Depth 6)
+        Update-ClipMeta $metaFile $base $values
     }
     $meta = Read-All | Where-Object { $_.clip -eq $base } | Select-Object -First 1
     function M([string]$k) { if ($meta -and $meta.PSObject.Properties[$k]) { return $meta.$k }; return $null }

@@ -47,8 +47,9 @@ try {
         try { foreach ($e in @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })) { if ($e.title -and ([string]$e.title).Trim() -eq $title) { $meta = $e } } } catch { Add-SilentError $_ }
     }
 
+    $viaGw = $false; try { $viaGw = ((Get-AnthropicKey) -eq 'gateway') } catch { Add-SilentError $_ }      # another AI, or a pilot with a co-pilot
     $cli = Get-ClaudeCli
-    if (-not $cli) { Save-Draft $key (Get-Fallback 'Claude is not available on this PC, so this is a plain caption.'); Write-Log "$key : no Claude, plain caption"; return }
+    if (-not $cli -and -not $viaGw) { Save-Draft $key (Get-Fallback 'Claude is not available on this PC, so this is a plain caption.'); Write-Log "$key : no Claude, plain caption"; return }
 
     $work = Join-Path $env:TEMP ("clip-draft-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
     try {
@@ -103,6 +104,19 @@ When you are missing context that would make the post clearly better or keep it 
         $prompt = 'Read request.md in the current folder, look at each still it names with the Read tool, then write the post following your instructions. note: one short sentence on why this caption should work.'
         $common = @('--output-format', 'json', '--json-schema', ($schema | ConvertTo-Json -Depth 10 -Compress), '--system-prompt-file', (Join-Path $work 'brief.md'), '--tools', 'Read', '--allowedTools', 'Read', '--no-session-persistence')
         $sw = [Diagnostics.Stopwatch]::StartNew()
+        $o = $null
+        if ($viaGw) {
+            try {
+                $content = @(); foreach ($sf in (Get-ChildItem $work -Filter 's?.jpg' | Sort-Object Name)) { $content += @{ type = 'image'; source = @{ type = 'base64'; media_type = 'image/jpeg'; data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($sf.FullName)) } } }
+                $content += @{ type = 'text'; text = ($req.ToString() + "`nThe stills are attached in order (s1 first). note: one short sentence on why this caption should work.") }
+                $gwBody = @{ system = (Convert-BriefForContent $brief); output_config = @{ format = @{ type = 'json_schema'; schema = $schema } }; messages = @(@{ role = 'user'; content = $content }) } | ConvertTo-Json -Depth 20 -Compress
+                $gw = Invoke-AiMessages $gwBody 300
+                $o = (([string]$gw.content[0].text).Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', '') | ConvertFrom-Json
+            } catch {
+                Save-Draft $key (Get-Fallback "The AI could not draft it ($(([string]$_.Exception.Message).Substring(0, [Math]::Min(120, ([string]$_.Exception.Message).Length)))), so this is a plain caption.")
+                Write-Log "$key : the AI failed: $($_.Exception.Message)"; return
+            }
+        } else {
         $r = Invoke-ClaudeCli $cli (@('-p', $prompt, '--model', 'opus') + $common) $work 300
         $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch { Add-SilentError $_ }
         if (-not $j -or $j.is_error) { $r = Invoke-ClaudeCli $cli (@('-p', $prompt) + $common) $work 300; $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch { Add-SilentError $_ } }
@@ -113,6 +127,7 @@ When you are missing context that would make the post clearly better or keep it 
         }
         $o = $j.structured_output
         if (-not $o) { $txt = ([string]$j.result).Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', ''; $o = $txt | ConvertFrom-Json }
+        }
 
         $tags = New-Object Collections.Generic.List[string]
         foreach ($t in @($alwaysTags) + @($o.hashtags)) {

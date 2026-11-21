@@ -32,10 +32,7 @@ function Read-Meta([string]$dir) {
 }
 function Get-ClipMeta($clip) { return (Read-Meta $clip.Dir | Where-Object { $_.clip -eq $clip.Base } | Select-Object -First 1) }
 function Set-ClipMeta($clip, [hashtable]$values) {
-    $all = @(Read-Meta $clip.Dir); $e = $all | Where-Object { $_.clip -eq $clip.Base } | Select-Object -First 1
-    if (-not $e) { $e = [pscustomobject]@{ clip = $clip.Base }; $all += $e }
-    foreach ($k in $values.Keys) { $e | Add-Member -NotePropertyName $k -NotePropertyValue $values[$k] -Force }
-    [IO.File]::WriteAllText((Join-Path $clip.Dir 'clips.json'), (ConvertTo-Json @($all) -Depth 4), (New-Object Text.UTF8Encoding($false)))
+    Update-ClipMeta (Join-Path $clip.Dir 'clips.json') $clip.Base $values
 }
 function Get-MadeFiles($clip) {
     $made = [ordered]@{}

@@ -4,8 +4,9 @@
 # (Start menu, and Startup so the hotkeys work after a restart).
 #   -Yes         answer yes to every question
 #   -NoDownload  skip the downloads (set up shortcuts and settings only)
+#   -NoShortcuts add no shortcuts
 # ASCII-only source.
-param([switch]$Yes, [switch]$NoDownload)
+param([switch]$Yes, [switch]$NoDownload, [switch]$NoShortcuts)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -44,7 +45,8 @@ elseif (Ask 'Download the speech model (Whisper small, English, about 465 MB, fr
 if (-not (Test-Path (Join-Path $root 'settings.json'))) { Copy-Item (Join-Path $root 'settings.example.json') (Join-Path $root 'settings.json'); Say '[ready] Settings created from the example.' } else { Say '[ready] Settings: yours are kept.' }
 
 # 4. shortcuts
-if (Ask 'Add Clip Studio to the Start menu, and start its background part with Windows (needed for the hotkeys)?') {
+if ($NoShortcuts) { Say '[skip ] Shortcuts: not added.' }
+elseif (Ask 'Add Clip Studio to the Start menu, and start its background part with Windows (needed for the hotkeys)?') {
     $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'; $ico = Join-Path $root 'Splitter\ClipSplitter.ico'
     $sh = New-Object -ComObject WScript.Shell
     foreach ($pair in @(@((Join-Path ([Environment]::GetFolderPath('Programs')) 'Clip Studio.lnk'), 'Clip-Home.ps1'), @((Join-Path ([Environment]::GetFolderPath('Startup')) 'Clip Studio.lnk'), 'ClipHotkeys.ps1'))) {
@@ -57,5 +59,5 @@ if (Ask 'Add Clip Studio to the Start menu, and start its background part with W
 Say ''; Say 'What is ready on this PC:'; Say ''
 try { & (Join-Path $root 'Check-Setup.ps1') } catch { Say "The setup check could not run: $($_.Exception.Message)" }
 Say ''
-Say 'Next: open Clip Studio from the Start menu. On Home, connect Claude, choose what you make, then design your look on the Brand tab.'
+Say 'Next: open Clip Studio from the Start menu. On Home, choose your AI and what you make, then design your look on the Brand tab.'
 Say 'Not included, because their licences do not allow sharing: the GTA-style lettering for the WASTED ending. Put your own font file in tools\fonts if you want that ending.'

@@ -66,6 +66,22 @@ function Save-TextSafe([string]$Path, [string]$Text) {
     try { [IO.File]::Delete($tmp) } catch { }
     throw "Could not save $(Split-Path $Path -Leaf): $($last.Exception.Message)"
 }
+# ---------- the notes kept with each found clip (clips.json) ----------
+# Several parts of the app change these notes at the same moment (the window, the clip maker, the AI editors).
+# Every change goes through here: one at a time, the newest version is read first, and only the named fields are
+# changed. So nobody can overwrite what someone else just saved. A value of $null removes the field.
+function Update-ClipMeta([string]$MetaFile, [string]$ClipBase, [hashtable]$Values, [switch]$OnlyIfExists) {
+    $mx = New-Object Threading.Mutex($false, 'ClipStudioClipNotes'); $got = $false
+    try {
+        try { $got = $mx.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $got = $true }      # the last holder was killed: the lock is ours
+        $all = @(); if ([IO.File]::Exists($MetaFile)) { try { $all = @((Get-Content -LiteralPath $MetaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { $all = @() } }
+        $e = $all | Where-Object { $_.clip -eq $ClipBase } | Select-Object -First 1
+        if (-not $e) { if ($OnlyIfExists) { return }; $e = [pscustomobject]@{ clip = $ClipBase }; $all += $e }
+        foreach ($k in @($Values.Keys)) { if ($null -eq $Values[$k]) { $e.PSObject.Properties.Remove([string]$k) } else { $e | Add-Member -NotePropertyName ([string]$k) -NotePropertyValue $Values[$k] -Force } }
+        Save-TextSafe $MetaFile (ConvertTo-Json @($all) -Depth 8)
+    } finally { if ($got) { try { $mx.ReleaseMutex() } catch { } }; $mx.Dispose() }
+}
+
 # ---------- errors that used to vanish ----------
 # Many steps are allowed to fail quietly (a missing thumbnail must not stop a clip). They are still written down,
 # in errors.log next to the scripts, so a problem can be traced. Each different error is noted once per run.
@@ -80,6 +96,12 @@ function Add-SilentError($err) {
         Add-Content -Path $log -Encoding utf8 -Value ("{0}  {1}:{2}  {3}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $(if ($inv.ScriptName) { Split-Path $inv.ScriptName -Leaf } else { '?' }), $inv.ScriptLineNumber, (([string]$err.Exception.Message) -replace '\s+', ' '))
     } catch { }
 }
+
+# ---------- the language spoken ----------
+# "language" in settings.json: en (the default), another two-letter code such as es or fr, or auto.
+# Anything but English needs the all-languages speech model (tools\models\ggml-small.bin) next to the English one.
+function Get-SpeechLang { $l = ''; try { $l = ([string](Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).language).Trim().ToLower() } catch { }; if ($l -notmatch '^([a-z]{2,3}|auto)$') { $l = 'en' }; return $l }
+function Get-SpeechModelRel { if ((Get-SpeechLang) -ne 'en' -and (Test-Path (Join-Path $script:ToolsDir 'models/ggml-small.bin'))) { return 'models/ggml-small.bin' }; return $script:WhisperModelRel }
 
 # ---------- what the creator makes ----------
 # Set on the Home tab. "kind" is gameplay, reaction, talk or other; "topic" is the game, show or subject (for example GTA 6).
@@ -166,7 +188,7 @@ function Get-SpeechSegments([string]$file, [int]$startSec, [int]$lengthSec, [str
     $work = Join-Path $script:ToolsDir 'work'
     New-Item -ItemType Directory -Force $work | Out-Null
     $rel = "work/$([Guid]::NewGuid().ToString('N')).srt"
-    $af = "aresample=16000,whisper=model=$($script:WhisperModelRel):language=en:queue=10:destination=$($rel):format=srt:use_gpu=false"
+    $af = "aresample=16000,whisper=model=$(Get-SpeechModelRel):language=$(Get-SpeechLang):queue=10:destination=$($rel):format=srt:use_gpu=false"
     $r = Invoke-ClipFfmpeg (Get-FullFfmpeg) @('-hide_banner', '-loglevel', 'error', '-y', '-ss', "$startSec", '-t', "$lengthSec", '-i', $file, '-map', "0:a:$trk", '-vn', '-af', $af, '-f', 'null', '-') 'BelowNormal' $script:ToolsDir
     $path = Join-Path $script:ToolsDir $rel
     try {
@@ -193,7 +215,7 @@ function Get-SpeechText([string]$file, [int]$startSec, [int]$lengthSec) {
     $work = Join-Path $script:ToolsDir 'work'
     New-Item -ItemType Directory -Force $work | Out-Null
     $rel = "work/$([Guid]::NewGuid().ToString('N')).txt"
-    $af = "aresample=16000,whisper=model=$($script:WhisperModelRel):language=en:queue=10:destination=$($rel):format=text:use_gpu=false"
+    $af = "aresample=16000,whisper=model=$(Get-SpeechModelRel):language=$(Get-SpeechLang):queue=10:destination=$($rel):format=text:use_gpu=false"
     $r = Invoke-ClipFfmpeg (Get-FullFfmpeg) @('-hide_banner', '-loglevel', 'error', '-y', '-ss', "$startSec", '-t', "$lengthSec", '-i', $file, '-vn', '-af', $af, '-f', 'null', '-') 'BelowNormal' $script:ToolsDir
     $path = Join-Path $script:ToolsDir $rel
     try {
@@ -212,7 +234,7 @@ function New-ClipCaptions([string]$clipPath, [string]$who = 'both') {
     New-Item -ItemType Directory -Force $work | Out-Null
     $id = [Guid]::NewGuid().ToString('N')
     $rawRel = "work/$id.raw.srt"; $cleanRel = "work/$id.srt"
-    $af = "aresample=16000,whisper=model=$($script:WhisperModelRel):language=en:queue=6:destination=$($rawRel):format=srt:max_len=22:use_gpu=false"
+    $af = "aresample=16000,whisper=model=$(Get-SpeechModelRel):language=$(Get-SpeechLang):queue=6:destination=$($rawRel):format=srt:max_len=22:use_gpu=false"
     $r = Invoke-ClipFfmpeg (Get-FullFfmpeg) @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clipPath, '-map', "0:a:$trk", '-vn', '-af', $af, '-f', 'null', '-') 'Idle' $script:ToolsDir
     $rawPath = Join-Path $script:ToolsDir $rawRel
     if ($r.ExitCode -ne 0 -or -not (Test-Path $rawPath)) { return $null }
@@ -273,6 +295,48 @@ function Get-ClaudeCliStatus {
     return [pscustomobject]@{ Installed = $true; LoggedIn = $loggedIn; Exe = $exe; Method = $method }
 }
 
+# ---------- running editing commands an AI wrote (AI free hand) ----------
+# The AI gives argument lists for the video tool. Before one is run it must pass this check, which works from
+# what is ALLOWED, not from a list of bad words: only known options, only plain file names inside the work
+# folder, no addresses of any kind, and no filter that loads a plug-in, talks to the network or writes its own files.
+# Returns $null when the step is safe to run, otherwise the reason in plain words.
+$script:FfOptValue = @('-i', '-ss', '-sseof', '-t', '-to', '-vf', '-af', '-filter_complex', '-filter:v', '-filter:a', '-map', '-c', '-c:v', '-c:a', '-codec', '-codec:v', '-codec:a', '-vcodec', '-acodec',
+    '-preset', '-crf', '-cq', '-qp', '-b:v', '-b:a', '-maxrate', '-bufsize', '-pix_fmt', '-r', '-s', '-ar', '-ac', '-frames:v', '-vframes', '-movflags', '-loop', '-f', '-update', '-q:v', '-q:a', '-qscale:v', '-g',
+    '-tune', '-profile:v', '-level', '-rc', '-fps_mode', '-vsync', '-async', '-itsoffset', '-stream_loop', '-avoid_negative_ts', '-threads', '-filter_threads', '-bf', '-aspect', '-sws_flags',
+    '-max_muxing_queue_size', '-fflags', '-start_number', '-framerate', '-video_size', '-pixel_format', '-shortest_buf_duration', '-af_threads', '-ab', '-vb', '-rc-lookahead', '-spatial-aq', '-temporal-aq', '-color_range', '-colorspace', '-color_primaries', '-color_trc')
+$script:FfOptFlag = @('-y', '-n', '-hide_banner', '-nostdin', '-shortest', '-an', '-vn', '-sn', '-dn', '-copyts', '-start_at_zero', '-accurate_seek', '-noaccurate_seek', '-nostats')
+$script:FfFormats = @('lavfi', 'mp4', 'mov', 'matroska', 'image2', 'wav', 'mp3', 'srt', 'ass', 'concat')
+function Test-FfmpegFileName([string]$name) { return ($name -match '^[A-Za-z0-9_][A-Za-z0-9_ ./-]*\.(mp4|mov|mkv|png|jpg|jpeg|wav|m4a|mp3|aac|ogg|srt|ass|txt)$' -and $name -notmatch '\.\.' -and $name -notmatch '//' ) }
+function Test-FfmpegFilterText([string]$f) {
+    if ($f -match '://' -or $f -match '(?i)(^|[=:,''\s\[;])[a-z]:[\\/]' -or $f -match '\\\\' -and $f -match '(^|=)\\\\[^\\]' -or $f -match '\.\.[\\/]') { return 'it names something outside the work folder' }
+    if ($f -match '(?i)(^|[,;\]\s])(zmq|azmq|frei0r|frei0r_src|ladspa|lv2|ocv|sendcmd|asendcmd|dnn_[a-z]+|sr|derain|libplacebo|openclsrc|vidstabdetect|vidstabtransform|acrossfade_file|tee)\s*(=|,|;|\[|$)') { return "it uses a filter that is not allowed ($($Matches[2]))" }
+    if ($f -match '(?i)\b(textfile|stats_file|logfile|file_name|commands_file)\s*=') { return "it uses a filter setting that reads or writes its own file ($($Matches[1]))" }
+    foreach ($m in [regex]::Matches($f, '(?i)\bfontfile\s*=\s*''?([^:,''\]]+)')) { if ($m.Groups[1].Value -notmatch '^fonts/[A-Za-z0-9_ .-]+\.(ttf|otf)$') { return "a font must come from the fonts folder (fontfile=fonts/NAME), not $($m.Groups[1].Value)" } }
+    foreach ($m in [regex]::Matches($f, '(?i)(^|[,;\]])\s*(movie|amovie|subtitles|ass|lut3d)\s*=\s*(?:filename=|f=)?''?([^:,''\]\[;]+)')) { if (-not (Test-FfmpegFileName $m.Groups[3].Value.Trim())) { return "the $($m.Groups[2].Value) filter must name a plain file in the work folder, not $($m.Groups[3].Value)" } }
+    return $null
+}
+function Test-FfmpegStepSafe([string[]]$a) {
+    $lavfi = $false
+    for ($i = 0; $i -lt $a.Count; $i++) {
+        $x = [string]$a[$i]
+        if ($x.StartsWith('-') -and $x -notmatch '^-\d') {
+            $opt = $x -replace ':(\d+|[vas]:\d+)$', ''      # -c:v:0 and -filter:a:1 count as -c:v and -filter:a
+            if ($script:FfOptFlag -contains $opt) { continue }
+            if ($script:FfOptValue -notcontains $opt) { return "the option $x is not on the allowed list" }
+            if ($i + 1 -ge $a.Count) { return "the option $x has no value" }
+            $v = [string]$a[++$i]
+            switch -Regex ($opt) {
+                '^-f$' { if ($script:FfFormats -notcontains $v) { return "the format $v is not on the allowed list" }; $lavfi = ($v -eq 'lavfi') }
+                '^-i$' { if ($lavfi) { $why = Test-FfmpegFilterText $v; if ($why) { return "an input was refused: $why" }; $lavfi = $false } elseif (-not (Test-FfmpegFileName $v)) { return "an input must be a plain file name in the work folder, not $v" } }
+                '^(-vf|-af|-filter_complex|-filter:v|-filter:a)$' { $why = Test-FfmpegFilterText $v; if ($why) { return "a filter was refused: $why" } }
+                default { if ($v -match '://' -or $v -match '[\\]' -or $v -match '^[A-Za-z]:' -or $v -match '\.\.') { return "the value of $x is not allowed: $v" } }
+            }
+            continue
+        }
+        if (-not (Test-FfmpegFileName $x)) { return "an output must be a plain file name in the work folder, not $x" }      # anything that is not an option is a file to write
+    }
+    return $null
+}
 # ---------- the AI seats: a pilot and an optional co-pilot ----------
 # Any AI can drive Clip Studio. Settings hold two seats (settings.json, "ai"):
 #   pilot    does the work: judges moments, plans the edit, writes, chats.

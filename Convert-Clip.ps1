@@ -190,15 +190,19 @@ if ($PreviewDir) {
     if ($pc -and [int]$pc.w -gt 20 -and [int]$pc.h -gt 20) { $pk = $sw / 1920.0; $box = "drawbox=x=$([int]($pc.x * $pk)):y=$([int]($pc.y * $pk)):w=$([int]($pc.w * $pk)):h=$([int]($pc.h * $pk)):color=0x30D158:t=8," }
     $r = Invoke-ClipFfmpeg $pf @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $atS, '-i', $clip.FullName, '-frames:v', '1', '-vf', "$($box)scale=960:-2", (Join-Path $PreviewDir 'source.png')) 'BelowNormal' $ToolsDir
     if ($r.ExitCode -eq 0) { $images += 'source' }
+    # The headline is shown the way clips really get it: the hook cover in your brand look.
+    $pvBrand = $null; $pvCover = $null
+    if ($full -and $s.hook) { try { $pvBrand = Get-Brand; $pvCover = New-HookCover $(if ($s.hookText) { [string]$s.hookText } else { 'Your HEADLINE goes here' }) $W $work $pvBrand; if ($pvCover) { $pvCover.Rel = 'work/' + (Split-Path $pvCover.Path -Leaf) } } catch { Add-SilentError $_ } }
     foreach ($job in $jobs) {
         $filter = $job.Filter; $assRel = $null
         if ($full -and ($s.captions -or $s.hook)) {
             $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"
             $sample = if ($s.captions -and -not $job.Complex) { @([pscustomobject]@{ Start = 0; End = 5; Text = 'This is how your captions look' }) } else { @() }   # the Hook cut opens with the headline only
-            $sampleHook = if ($s.hook) { if ($s.hookText) { [string]$s.hookText } else { 'Your headline goes here' } } else { $null }
+            $sampleHook = if ($pvCover) { $null } elseif ($s.hook) { if ($s.hookText) { [string]$s.hookText } else { 'Your headline goes here' } } else { $null }
             New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $sample -Style ([string]$s.captionStyle) -W $W -H $H -Align $(if ($job.Align -eq 6) { 8 } else { 2 }) -MarginV ([int]$job.Margin) -Hook $sampleHook -HookAlign ([int]$job.HookAlign) -HookMarginV ([int]$job.HookMargin) -NoFade
             $filter += ",subtitles=f=$assRel"
         }
+        if ($pvCover) { $pa = [int]$job.HookAlign; $withCover = Add-HookCoverToGraph ($filter + '[v]') $pvCover.Rel $pvCover.Height $H 0 5 $pa $(if ($pa -eq 8) { Get-HookCoverMargin $H $pvBrand } else { [int]$job.HookMargin }) -OnFirstFrame; if ($withCover.EndsWith('[v]') -and $withCover -ne ($filter + '[v]')) { $filter = $withCover.Substring(0, $withCover.Length - 3) } }
         $filter += ',scale=540:-2[v]'
         $r = Invoke-ClipFfmpeg $pf @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $atS, '-i', $clip.FullName, '-filter_complex', $filter, '-map', '[v]', '-frames:v', '1', (Join-Path $PreviewDir "$($job.Name).png")) 'BelowNormal' $ToolsDir
         if ($assRel) { Remove-Item (Join-Path $ToolsDir $assRel) -Force -ErrorAction SilentlyContinue }
@@ -349,10 +353,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     # Where a second of the finished clip ends up once ranges are removed ($null if it was inside one).
     function Get-TimeAfterCuts([double]$t, $ranges) { $gone = 0.0; foreach ($rg in @($ranges)) { if ($t -ge $rg[1]) { $gone += $rg[1] - $rg[0] } elseif ($t -gt $rg[0]) { return $null } }; return $t - $gone }
     function Save-ClipMap([string]$layoutName, [double]$s0v, [double]$ev, [double]$t0v, $cutList = @()) {
-        try { $tfm = Join-Path $clip.DirectoryName 'clips.json'; $allm = @(); if (Test-Path $tfm) { $allm = @((Get-Content $tfm -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) }
-              $em = $allm | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if (-not $em) { $em = [pscustomobject]@{ clip = $clip.BaseName }; $allm += $em }
-              $em | Add-Member -NotePropertyName "map_$layoutName" -NotePropertyValue ([pscustomobject]@{ s0 = [Math]::Round($s0v, 3); e = [Math]::Round($ev, 3); T0 = [Math]::Round($t0v, 3); cuts = @($cutList) }) -Force
-              Save-TextSafe $tfm (ConvertTo-Json @($allm) -Depth 6) } catch { Add-SilentError $_ }
+        try { Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "map_$layoutName" = ([pscustomobject]@{ s0 = [Math]::Round($s0v, 3); e = [Math]::Round($ev, 3); T0 = [Math]::Round($t0v, 3); cuts = @($cutList) }) } } catch { Add-SilentError $_ }
     }
     # Sounds added in the clip editor (kept in clips.json): a file from tools\sounds, a moment in the source clip, and how loud.
     $sounds = @()
@@ -556,18 +557,13 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                     $parts = @(); for ($q = 0; $q -lt $marks.Count - 1; $q++) { $la = Get-LayoutAt (($marks[$q] + $marks[$q + 1]) / 2); $ta = $T0 + $marks[$q] - $s0; if ($parts -and $parts[-1].L -eq $la) { continue }; $parts += [pscustomobject]@{ L = $la; T = $ta } }
                     $txt = "$(if ($useHook) { 'Hook structure. ' } else { 'The whole clip. ' })" + (($parts | ForEach-Object { "$($names[$_.L]) from 0:$('{0:00}' -f [int]$_.T)" }) -join ', ') + ", ends 0:$('{0:00}' -f [int]$total)"
                     Write-Log ("{0} -> {1} ({2:N0}s): {3}" -f $clip.Name, (Split-Path $out -Leaf), $sw2.Elapsed.TotalSeconds, $txt)
-                    try { $tf3 = Join-Path $clip.DirectoryName 'clips.json'; $all3 = @((Get-Content $tf3 -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }); $e3 = $all3 | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1
-                          if ($e3) { $e3 | Add-Member -NotePropertyName $(if ($job.Name -eq 'alt') { 'structureAlt' } else { 'structureMix' }) -NotePropertyValue $txt -Force; Save-TextSafe $tf3 (ConvertTo-Json @($all3) -Depth 6) } } catch { Add-SilentError $_ }
+                    try { Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ $(if ($job.Name -eq 'alt') { 'structureAlt' } else { 'structureMix' }) = $txt } -OnlyIfExists } catch { Add-SilentError $_ }
                     continue
                 }
                 Write-Log ("{0} -> {1} ({2:N0}s): {3:N1}s long. Hook 0-{4:N1}s, bridge {5:N1}s, payoff at {6:N1}s ({7:P0} of the way in), resolution {8:N1}s, re-hook `"{9}`"" -f $clip.Name, (Split-Path $out -Leaf), $sw2.Elapsed.TotalSeconds, $total, $hookSeconds, ($p - $s0), $payAt, ($payAt / $total), ($e - $p), $rehook)
                 # keep the structure with the clip so Review can show it
                 try {
-                    $tf2 = Join-Path $clip.DirectoryName 'clips.json'; $all2 = @(); if (Test-Path $tf2) { $all2 = @((Get-Content $tf2 -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) }
-                    $e2 = $all2 | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1
-                    if (-not $e2) { $e2 = [pscustomobject]@{ clip = $clip.BaseName }; $all2 += $e2 }
-                    $e2 | Add-Member -NotePropertyName structure -NotePropertyValue ("Hook 0:00-0:{0:00}, bridge to 0:{1:00}, payoff at 0:{1:00}, ends 0:{2:00}" -f [int]$hookSeconds, [int]$payAt, [int]$total) -Force
-                    Save-TextSafe $tf2 (ConvertTo-Json @($all2) -Depth 5)
+                    Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ structure = ("Hook 0:00-0:{0:00}, bridge to 0:{1:00}, payoff at 0:{1:00}, ends 0:{2:00}" -f [int]$hookSeconds, [int]$payAt, [int]$total) }
                 } catch { Add-SilentError $_ }
             } else {
                 if (Test-Path $out) { Remove-Item $out -Force }
