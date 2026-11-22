@@ -46,6 +46,8 @@ function Get-ClipTheme([string]$Skin) {
     }
     $c.Accent = $a.Accent; $c.AccentHover = $a.AccentHover; $c.AccentText = $a.AccentText; $c.Focus = $a.Focus
     $c.Light = $light; $c.Skin = $Skin.ToLower()
+    # A stage is the dark surface a clip or a cover is shown on. It is dark in both modes, so it has its own text colours.
+    $c.StageText = '#FFF4F4F6'; $c.StageSub = '#FFA3A3AD'; $c.StageChip = '#FF1D1D23'
     # Typefaces. Text is the cut made for small sizes; Display is for 20 px and up; Brand is the wordmark.
     # Each falls back to the next name when a PC does not have it.
     $c.Font = 'Segoe UI Variable Text, Segoe UI'; $c.FontDisplay = 'Segoe UI Variable Display, Segoe UI'; $c.FontBrand = 'Archivo Black, Segoe UI Variable Display, Segoe UI'
@@ -125,6 +127,19 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
       <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="$($c.Text)"/></Trigger>
       <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.SegOn)"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+</Style>
+"@
+    # Pick: one choice among a few that each need a picture (a kit, a cover template, a type pair). A card that lights when chosen.
+    $s.Pick = @"
+<Style x:Key="Pick" TargetType="RadioButton">
+  <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/><Setter Property="Padding" Value="8"/><Setter Property="Margin" Value="0,0,8,8"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Border x:Name="b" CornerRadius="12" Background="$($c.Track)" BorderBrush="$($c.Hair)" BorderThickness="1.5" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sec)"/></Trigger>
+      <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="b" Property="BorderBrush" Value="$($c.Accent)"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>

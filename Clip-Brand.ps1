@@ -1,5 +1,10 @@
-# Brand: the creator's look for every clip. One place to design the hook cover (the headline on the first frame),
-# judged the way a viewer meets it: in the feed on a phone, and on the profile page next to the other videos.
+# Brand: your page, as a stranger sees it. The picture on the left is a profile with nine of your covers and the
+# newest one in the feed; everything on the right is the brand those covers are made from:
+#   Kits      a palette, a type pair and a cover template that go together, to start from in one click
+#   Identity  the name, the handle, a logo or a monogram
+#   Colour    three colours only: an accent, an ink and a paper, each checked for reading
+#   Type      a headline face and a supporting face, chosen as a pair
+#   Cover     the template every clip's cover is laid out in, the series it belongs to, how the picture is treated
 # Saved to brand.json next to the scripts; the clip maker reads it for every clip it makes.
 # ASCII-only source; glyphs are character codes.
 param([string]$Preview, [switch]$Embedded)
@@ -11,9 +16,19 @@ $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [brand] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
 
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
+# (The swatches below are not the app's colours: they are colours a creator can pick for their own brand.)
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
-$palette = '#FFFFFF', '#0B0B0D', '#FFE600', '#FF2D2D', '#FF8A00', '#2EE66B', '#19E3FF', '#8B5CFF'
+$swatches = @{
+    accent = '#FFD400', '#FF5A1F', '#C8201A', '#E8336D', '#8B5CFF', '#2F6BFF', '#B8F04A', '#D9B45B'
+    ink    = '#0B0B0F', '#141210', '#0A1A2F', '#1A0B2E', '#10231C', '#2A0F12'
+    paper  = '#FFFFFF', '#F5F3EE', '#F4EFE6', '#FFF7F0', '#F2F0E6', '#EAF2FF'
+}
+$roles = @(@('accent', 'Accent', 'The one colour that is yours: punch words, the series strip, the rule. Use it sparingly and it gets noticed.'),
+           @('ink', 'Ink', 'The dark: the shade behind the words, and the words on a paper card.'),
+           @('paper', 'Paper', 'The light: the headline on a shade, and the card itself.'))
+$tabs = @(@('kits', 'Kits'), @('identity', 'Identity'), @('colour', 'Colour'), @('type', 'Type'), @('cover', 'Cover'), @('more', 'More'))
+$pairNames = @(Get-BrandPairNames)
 
 # One labelled row with a segmented choice: $opts is tag=label pairs.
 function Get-SegRow([string]$label, [string]$group, [string[]]$opts, [string]$tip = '') {
@@ -26,19 +41,57 @@ function Get-SegRow([string]$label, [string]$group, [string[]]$opts, [string]$ti
             </Grid>
 "@
 }
-function Get-ColourRow([string]$label, [string]$key, [string]$tip) {
+function Get-ColourRow([string]$key, [string]$label, [string]$tip) {
     return @"
-            <Grid Margin="0,0,0,8" ToolTip="$tip">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="*"/><ColumnDefinition Width="76"/></Grid.ColumnDefinitions>
+            <Grid Margin="0,0,0,12" ToolTip="$tip">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="64"/><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/></Grid.ColumnDefinitions>
               <TextBlock Text="$label" VerticalAlignment="Center"/>
               <WrapPanel x:Name="Sw_$key" Grid.Column="1" VerticalAlignment="Center"/>
-              <Border Grid.Column="2" CornerRadius="8" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="28">
-                <TextBox x:Name="Hex_$key" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="6,0" MaxLength="7" FontSize="12.5" ToolTip="Any colour as a code, for example #FFE600."/>
-              </Border>
+              <TextBox x:Name="Hex_$key" Grid.Column="2" Style="{StaticResource Txt}" MaxLength="7" FontSize="12" TextWrapping="NoWrap" VerticalContentAlignment="Center" ToolTip="Any colour as a code, for example #FFD400."/>
             </Grid>
 "@
 }
-$fontRadios = ($script:BrandFonts | ForEach-Object { "<RadioButton x:Name=`"font_$($_ -replace '[^A-Za-z0-9]', '')`" GroupName=`"font`" Tag=`"$_`" Style=`"{StaticResource Seg}`"><TextBlock Text=`"$($_ -replace ' Heavy| Black', '')`" FontFamily=`"$_`" FontSize=`"13`"/></RadioButton>" }) -join ''
+# A cover template as a small diagram in the given colours: the picture, what the template does to it, where the words go.
+function Get-ThumbXaml([string]$tpl, [string]$acc, [string]$inkc, [string]$pap) {
+    $ik = $inkc.TrimStart('#'); $onAcc = Get-ReadableOn $acc $inkc $pap
+    $bar = { param($x, $y, $wd, $col) "<Rectangle Canvas.Left='$x' Canvas.Top='$y' Width='$wd' Height='5' RadiusX='1' RadiusY='1' Fill='$col'/>" }
+    $pic = "<Rectangle Width='60' Height='80' Fill='$($c.SwitchOff)'/><Ellipse Canvas.Left='21' Canvas.Top='17' Width='18' Height='18' Fill='$($c.Faint)'/><Ellipse Canvas.Left='9' Canvas.Top='46' Width='42' Height='52' Fill='$($c.Faint)' Opacity='0.6'/>"
+    $low = "<Rectangle Width='60' Height='80'><Rectangle.Fill><LinearGradientBrush StartPoint='0,0.3' EndPoint='0,1'><GradientStop Color='#00$ik' Offset='0'/><GradientStop Color='#F0$ik' Offset='0.8'/></LinearGradientBrush></Rectangle.Fill></Rectangle>"
+    $x = switch ($tpl) {
+        'marquee'  { $pic + $low + "<Rectangle Canvas.Left='6' Canvas.Top='49' Width='10' Height='2' Fill='$acc'/>" + (& $bar 6 55 38 $pap) + (& $bar 6 62 44 $pap) + (& $bar 6 69 26 $acc) }
+        'masthead' { $pic + $low + "<Rectangle Width='60' Height='8' Fill='$acc'/><Rectangle Canvas.Left='5' Canvas.Top='3' Width='14' Height='2' Fill='$onAcc'/><Rectangle Canvas.Left='49' Canvas.Top='2' Width='6' Height='4' Fill='$onAcc'/>" + (& $bar 6 55 38 $pap) + (& $bar 6 62 44 $pap) + (& $bar 6 69 26 $acc) }
+        'card'     { $pic + "<Rectangle Canvas.Left='4' Canvas.Top='49' Width='52' Height='25' Fill='$pap'/><Rectangle Canvas.Left='4' Canvas.Top='72' Width='52' Height='2' Fill='$acc'/><Rectangle Canvas.Left='8' Canvas.Top='46' Width='15' Height='6' Fill='$acc'/>" + (& $bar 9 56 36 $inkc) + (& $bar 9 63 26 $inkc) }
+        'keyline'  { $pic + $low + "<Rectangle Canvas.Left='3' Canvas.Top='3' Width='54' Height='74' Stroke='$pap' StrokeThickness='1'/><Rectangle Canvas.Left='22' Canvas.Top='1' Width='16' Height='5' Fill='$acc'/>" + (& $bar 12 55 36 $pap) + (& $bar 16 62 28 $pap) + "<Rectangle Canvas.Left='27' Canvas.Top='71' Width='6' Height='2' Fill='$acc'/>" }
+        'wash'     { $tx = if ((Get-ColourLum $acc) -gt 0.45) { $inkc } else { $pap }; $pic + "<Rectangle Width='60' Height='80' Fill='$acc' Opacity='0.72'/><Rectangle Canvas.Left='22' Canvas.Top='44' Width='16' Height='6' Stroke='$tx' StrokeThickness='1' RadiusX='3' RadiusY='3'/>" + (& $bar 10 54 40 $tx) + (& $bar 14 61 32 $tx) + (& $bar 18 68 24 $tx) }
+        'spine'    { $pic + $low + "<Rectangle Width='7' Height='80' Fill='$acc'/><Rectangle Canvas.Left='2.5' Canvas.Top='30' Width='2' Height='20' Fill='$onAcc'/>" + (& $bar 12 55 34 $pap) + (& $bar 12 62 40 $pap) + (& $bar 12 69 24 $acc) }
+        default    { $pic + "<Rectangle Canvas.Left='9' Canvas.Top='13' Width='42' Height='9' RadiusX='2' RadiusY='2' Fill='$pap'/><Rectangle Canvas.Left='14' Canvas.Top='23' Width='32' Height='9' RadiusX='2' RadiusY='2' Fill='$pap'/><Rectangle Canvas.Left='30' Canvas.Top='25' Width='13' Height='5' Fill='$acc'/>" + (& $bar 13 15 34 $inkc) + (& $bar 17 25 11 $inkc) }
+    }
+    return "<Border xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' CornerRadius='4' ClipToBounds='True'><Viewbox><Canvas Width='60' Height='80' ClipToBounds='True'>$x</Canvas></Viewbox></Border>"
+}
+# How a pair is shown in the app's own window (the covers themselves are drawn by Edge).
+function Get-PairFontXaml([string]$key) {
+    $p = $script:BrandTypePairs[$key]
+    $head = switch ([string]$p.head) { 'Inter' { "FontFamily='$($c.Font)' FontWeight='Bold'" } 'Bahnschrift' { "FontFamily='Bahnschrift Condensed, Bahnschrift' FontWeight='Bold'" } 'Anton' { "FontFamily='Anton, Impact'" } default { "FontFamily='$($p.head), Arial Black' FontWeight='Black'" } }
+    if ([string]$p.head -eq 'Archivo Black') { $head = "FontFamily='Archivo Black, Arial Black'" }
+    $sub = if ([string]$p.sub -eq 'Georgia') { "FontFamily='Georgia' FontStyle='Italic' FontSize='13'" } else { "FontFamily='$($c.Font)' FontWeight='SemiBold' FontSize='11'" }
+    return @{ Head = $head; Sub = $sub; Caps = [bool]$p.caps; SubCaps = ([string]$p.sub -ne 'Georgia') }
+}
+$esc = { param($t) [Security.SecurityElement]::Escape([string]$t) }
+
+$tabRadios = ($tabs | ForEach-Object { "<RadioButton x:Name=`"TabBtn_$($_[0])`" GroupName=`"tab`" Tag=`"$($_[0])`" Content=`"$($_[1])`" Style=`"{StaticResource Seg}`" Padding=`"4,7`"/>" }) -join ''
+$kitCards = ($script:BrandKits.Keys | ForEach-Object {
+    $k = $script:BrandKits[$_]; $dots = ('accent', 'ink', 'paper' | ForEach-Object { "<Border Width='14' Height='14' CornerRadius='7' Margin='0,0,4,0' Background='$($k[$_])' BorderBrush='$($c.SecBorder)' BorderThickness='1'/>" }) -join ''
+    "<RadioButton x:Name=`"Kit_$_`" GroupName=`"kit`" Tag=`"$_`" Style=`"{StaticResource Pick}`" ToolTip=`"$(& $esc "$($k.label): $($script:BrandTypePairs[$k.pair].label) type on the $($script:CoverTemplates[$k.template].label) cover. Your name, handle and series stay as they are.")`"><StackPanel Orientation=`"Horizontal`"><ContentControl x:Name=`"KitTh_$_`" Width=`"48`" Height=`"64`" VerticalAlignment=`"Top`" Focusable=`"False`"/><StackPanel Margin=`"10,0,0,0`" Width=`"104`"><TextBlock Text=`"$(& $esc $k.label)`" FontSize=`"13`" FontWeight=`"SemiBold`"/><TextBlock Text=`"$(& $esc $k.says)`" Style=`"{StaticResource Sub}`" Margin=`"0,2,0,6`"/><StackPanel Orientation=`"Horizontal`">$dots</StackPanel></StackPanel></StackPanel></RadioButton>"
+}) -join ''
+$tplCards = ($script:CoverTemplates.Keys | ForEach-Object {
+    $t = $script:CoverTemplates[$_]
+    "<RadioButton x:Name=`"Tpl_$_`" GroupName=`"template`" Tag=`"$_`" Style=`"{StaticResource Pick}`" Padding=`"6`" ToolTip=`"$(& $esc $t.says)`"><StackPanel><ContentControl x:Name=`"Th_$_`" Width=`"60`" Height=`"80`" HorizontalAlignment=`"Center`" Focusable=`"False`"/><TextBlock Text=`"$(& $esc $t.label)`" FontSize=`"12`" HorizontalAlignment=`"Center`" Margin=`"0,4,0,0`"/></StackPanel></RadioButton>"
+}) -join ''
+$pairCards = ($pairNames | ForEach-Object {
+    $p = $script:BrandTypePairs[$_]; $f = Get-PairFontXaml $_
+    $h = if ($f.Caps) { 'THE HEADLINE' } else { 'The headline' }; $l = if ($f.SubCaps) { 'SERIES LABEL' } else { 'Series label' }
+    "<RadioButton x:Name=`"Pair_$_`" GroupName=`"pair`" Tag=`"$_`" Style=`"{StaticResource Pick}`" Padding=`"12,6`" Margin=`"0,0,0,6`" ToolTip=`"$(& $esc "$($p.head) with $($p.sub). $($p.says)")`"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width=`"*`"/><ColumnDefinition Width=`"Auto`"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text=`"$h`" FontSize=`"20`" $($f.Head)/><TextBlock Text=`"$l`" $($f.Sub) Foreground=`"$($c.Sub)`" Margin=`"0,2,0,0`"/></StackPanel><StackPanel Grid.Column=`"1`" VerticalAlignment=`"Center`"><TextBlock Text=`"$(& $esc $p.label)`" FontSize=`"13`" FontWeight=`"SemiBold`" HorizontalAlignment=`"Right`"/><TextBlock Text=`"$(& $esc "$($p.head) + $($p.sub)")`" Style=`"{StaticResource Sub}`" HorizontalAlignment=`"Right`"/></StackPanel></Grid></RadioButton>"
+}) -join ''
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -51,72 +104,121 @@ $(Get-ClipThemeXaml $c)
   <Grid x:Name="Root" Margin="30">
     <Border CornerRadius="30"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Top)" Offset="0"/><GradientStop Color="$($c.Bottom)" Offset="1"/></LinearGradientBrush></Border.Background></Border>
     <Grid x:Name="Page" Width="1130" Margin="26,20,26,22" HorizontalAlignment="Center" VerticalAlignment="Top">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="388"/><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="700"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 
-      <StackPanel Grid.Column="0">
-        <TextBlock Text="Start from a look" Style="{StaticResource Head}"/>
-        <UniformGrid x:Name="Presets" Rows="1" Margin="0,0,0,14"/>
+      <Grid Grid.ColumnSpan="3" Margin="4,0,0,16">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel>
+          <TextBlock Text="Brand" Style="{StaticResource Title}"/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,2,0,0" Text="Your page, as a stranger sees it. Every cover takes its colour, lettering and layout from here."/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock x:Name="StatusText" Style="{StaticResource Sub}" VerticalAlignment="Center" TextAlignment="Right" MaxWidth="330" Margin="0,0,16,0" Text=""/>
+          <Button x:Name="ResetButton" Tag="&#xE7A7;" Style="{StaticResource Pill}" Content="Undo changes" Width="148" Margin="0,0,8,0" ToolTip="Back to the brand as it was last saved."/>
+          <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Blue}" Content="Save brand" Width="148" ToolTip="Every clip made from now on gets this brand."/>
+        </StackPanel>
+      </Grid>
 
-        <TextBlock Text="Colours" Style="{StaticResource Head}"/>
-        <Border Style="{StaticResource Group}" Margin="0,0,0,14">
-          <StackPanel>
-$(Get-ColourRow 'Block' 'block' 'The block behind the words. With the Outline shape this is the edge round the letters.')
-$(Get-ColourRow 'Words' 'text' 'The headline itself.')
-$(Get-ColourRow 'Highlight' 'highlight' 'The punch words: anything in CAPITALS or between *stars* in a title.')
-          </StackPanel>
-        </Border>
-
-        <TextBlock Text="Lettering and shape" Style="{StaticResource Head}"/>
-        <Border Style="{StaticResource Group}" Margin="0,0,0,14">
-          <StackPanel>
-            <Border CornerRadius="11" Background="$($c.Track)" Padding="3" Margin="0,0,0,8"><UniformGrid Columns="3">$fontRadios</UniformGrid></Border>
-$(Get-SegRow 'Size' 'size' @('M=Medium', 'L=Large', 'XL=Huge'))
-$(Get-SegRow 'Letters' 'caps' @('no=As typed', 'yes=ALL CAPS'))
-$(Get-SegRow 'Shape' 'shape' @('blocks=Blocks', 'card=Card', 'outline=Outline') 'Blocks: a block behind each line. Card: one card with a coloured edge. Outline: big edged letters with no block.')
-$(Get-SegRow 'Corners' 'round' @('0=Square', '26=Soft', '50=Round'))
-$(Get-SegRow 'Tilt' 'tilt' @('-3=Left', '0=Straight', '3=Right'))
-          </StackPanel>
-        </Border>
-
-        <TextBlock Text="Emoji and placement" Style="{StaticResource Head}"/>
-        <Border Style="{StaticResource Group}">
-          <StackPanel>
-$(Get-SegRow 'Emoji' 'emoji' @('sticker=Sticker', 'plain=Plain') 'Sticker: bigger, tilted, richer colour with a dark cartoon edge. Plain: the standard emoji in line with the words.')
-$(Get-SegRow 'Sits' 'position' @('top=Top', 'upper=Upper', 'middle=Middle') 'Upper is inside the part of the video your profile page shows. Top gets cut off there.')
-$(Get-SegRow 'You' 'camPlace' @('band=Box', 'left=Left', 'centre=Middle', 'right=Right') 'Where you go when your camera was recorded on its own (Home, Record my camera on its own): cut out of your green screen and placed over the full picture. Box keeps the old camera box on top. Not shown in the preview.')
-$(Get-SegRow 'Your size' 'camSize' @('S=Small', 'M=Medium', 'L=Large'))
-$(Get-SegRow 'Appears' 'firstFrame' @('yes=On frame one', 'no=Drops in') 'On frame one: the cover is there on the very first frame, which is the picture your profile page shows. Drops in: it slides in a moment after the video starts, so the page shows the bare video.')
-          </StackPanel>
-        </Border>
-      </StackPanel>
-
-      <StackPanel Grid.Column="2">
-        <TextBlock Text="How it looks: in the feed, and on your page" Style="{StaticResource Head}"/>
-        <Border CornerRadius="16" Background="$($c.Stage)" Padding="14" Height="492">
+      <StackPanel Grid.Row="1" Grid.Column="0">
+        <Border CornerRadius="16" Background="$($c.Stage)" Padding="15,16" Height="640">
           <Grid>
             <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
-            <TextBlock x:Name="PreviewNote" Foreground="#A6FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Text="Drawing the preview..."/>
+            <TextBlock x:Name="PreviewNote" Foreground="$($c.StageSub)" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Text="Drawing your page..."/>
+            <ContentControl x:Name="StageEmpty" Focusable="False" Visibility="Collapsed"/>
           </Grid>
         </Border>
-        <Grid Margin="0,12,0,0">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
-          <StackPanel>
-            <TextBlock Text="Try a headline" Style="{StaticResource Head}"/>
-            <Border CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="34">
-              <TextBox x:Name="SampleBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" MaxLength="90" ToolTip="Type any headline to see it on the phone. CAPITALS or *stars* mark the punch words."/>
-            </Border>
-            <TextBlock Style="{StaticResource Sub}" Margin="4,8,0,0" Text="Put the punch words in CAPITALS, or between *stars*, and they get the highlight colour."/>
-            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-              <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Blue}" Content="Save this look" Width="170"/>
-              <Button x:Name="ResetButton" Tag="&#xE7A7;" Style="{StaticResource Pill}" Content="Undo changes" Width="140" Margin="10,0,0,0"/>
-            </StackPanel>
-            <TextBlock x:Name="StatusText" Style="{StaticResource Sub}" Margin="4,10,4,0" Text=""/>
-          </StackPanel>
-          <StackPanel Grid.Column="2">
-            <TextBlock Text="Page check" Style="{StaticResource Head}"/>
-            <Border Style="{StaticResource Group}" Padding="14,12,14,8"><StackPanel x:Name="Checks"/></Border>
-          </StackPanel>
+        <Grid Margin="0,12,0,0" ToolTip="Type any headline to see it on the newest cover. CAPITALS or *stars* mark the punch words. Start with #12 to give it a number, or [Name] to put it in another series.">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="Try a headline" VerticalAlignment="Center" Margin="4,0,0,0"/>
+          <TextBox x:Name="SampleBox" Grid.Column="1" Style="{StaticResource Txt}" TextWrapping="NoWrap" VerticalContentAlignment="Center" MaxLength="110"/>
         </Grid>
+        <TextBlock Style="{StaticResource Sub}" Margin="120,8,0,0" Text="Words in CAPITALS, or between *stars*, are the punch words and get the accent."/>
+      </StackPanel>
+
+      <StackPanel Grid.Row="1" Grid.Column="2">
+        <Border CornerRadius="11" Background="$($c.Track)" Padding="3" Margin="0,0,0,8"><UniformGrid Rows="1">$tabRadios</UniformGrid></Border>
+        <Border Style="{StaticResource Group}" Padding="16,16,16,8" Height="440">
+          <Grid>
+            <StackPanel x:Name="Tab_kits">
+              <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,12" Text="Start from a brand that already works, then make it yours. A kit sets the colours, the lettering and the cover."/>
+              <UniformGrid Columns="2" Margin="0,0,-8,0">$kitCards</UniformGrid>
+            </StackPanel>
+
+            <StackPanel x:Name="Tab_identity" Visibility="Collapsed">
+              <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,12" Text="Who the page belongs to. The name and handle are shown on the page preview; the mark can sign every cover."/>
+              <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="Name" VerticalAlignment="Center"/><TextBox x:Name="NameBox" Grid.Column="1" Style="{StaticResource Txt}" TextWrapping="NoWrap" VerticalContentAlignment="Center" MaxLength="40" ToolTip="The name of the page or the show, as you want it read."/></Grid>
+              <Grid Margin="0,0,0,16"><Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="Handle" VerticalAlignment="Center"/><TextBox x:Name="HandleBox" Grid.Column="1" Style="{StaticResource Txt}" TextWrapping="NoWrap" VerticalContentAlignment="Center" MaxLength="30" ToolTip="Your handle without the @."/></Grid>
+              <Border Style="{StaticResource Hair}" Margin="0,0,0,16"/>
+              <Grid Margin="0,0,0,16">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="Mark" VerticalAlignment="Center"/>
+                <Border x:Name="MarkDisc" Grid.Column="1" Width="56" Height="56" CornerRadius="28" Background="$($c.Sec)"><Grid><TextBlock x:Name="MarkText" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="22"/><Ellipse x:Name="MarkLogo" Width="56" Height="56" Visibility="Collapsed"/></Grid></Border>
+                <StackPanel Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center">
+                  <TextBlock x:Name="MarkNote" Style="{StaticResource Sub}" Text=""/>
+                  <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="LogoButton" Tag="&#xE8B9;" Style="{StaticResource PillS}" Content="Choose a logo" Width="132"/>
+                    <Button x:Name="LogoClear" Style="{StaticResource PillS}" Content="Use letters" Width="96" Margin="8,0,0,0" Visibility="Collapsed"/>
+                  </StackPanel>
+                </StackPanel>
+              </Grid>
+              <CheckBox x:Name="MarkOn" Style="{StaticResource Switch}" ToolTip="Puts your logo or monogram in the same corner of every cover."><TextBlock Text="Put the mark on every cover"/></CheckBox>
+              <CheckBox x:Name="SignOn" Style="{StaticResource Switch}" Margin="0,4,0,0" ToolTip="When a cover has no series name, its small label shows your handle instead."><TextBlock Text="No series? Label covers with your handle"/></CheckBox>
+            </StackPanel>
+
+            <StackPanel x:Name="Tab_colour" Visibility="Collapsed">
+              <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,12" Text="Three colours, and no more. A page looks like one brand when the same three turn up on every cover."/>
+$(($roles | ForEach-Object { Get-ColourRow $_[0] $_[1] $_[2] }) -join "`n")
+              <Border Style="{StaticResource Hair}" Margin="0,4,0,12"/>
+              <StackPanel x:Name="PaletteChecks"/>
+            </StackPanel>
+
+            <StackPanel x:Name="Tab_type" Visibility="Collapsed">
+              <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8" Focusable="False"><StackPanel>$pairCards</StackPanel></ScrollViewer>
+$(Get-SegRow 'Size' 'size' @('M=Medium', 'L=Large', 'XL=Huge') 'The biggest the headline may be. Long headlines step down by themselves so they stay inside the cover.')
+$(Get-SegRow 'Letters' 'caps' @('no=As typed', 'yes=ALL CAPS'))
+            </StackPanel>
+
+            <StackPanel x:Name="Tab_cover" Visibility="Collapsed">
+              <UniformGrid Columns="4" Margin="0,0,-8,0">$tplCards</UniformGrid>
+              <StackPanel x:Name="TemplateOptions" Margin="0,4,0,0">
+                <Grid Margin="0,0,0,8" ToolTip="A series name on every cover makes a run of clips read as a set. One headline can go in another series by starting it with [Name].">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="Series" VerticalAlignment="Center"/>
+                  <CheckBox x:Name="SeriesOn" Grid.Column="1" Style="{StaticResource Sw}" VerticalAlignment="Center"/>
+                  <TextBox x:Name="SeriesBox" Grid.Column="2" Style="{StaticResource Txt}" TextWrapping="NoWrap" VerticalContentAlignment="Center" MaxLength="24"/>
+                </Grid>
+                <Grid Margin="0,0,0,8" ToolTip="Count up: each new headline gets the next number, and keeps it when the clip is made again. A headline can carry its own by starting with #12.">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="56"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="Number" VerticalAlignment="Center"/>
+                  <Border Grid.Column="1" CornerRadius="11" Background="$($c.Track)" Padding="3"><UniformGrid Rows="1"><RadioButton x:Name="numbering_1" GroupName="numbering" Tag="off" Content="Off" Style="{StaticResource Seg}"/><RadioButton x:Name="numbering_2" GroupName="numbering" Tag="auto" Content="Count up" Style="{StaticResource Seg}"/></UniformGrid></Border>
+                  <TextBlock Grid.Column="2" Text="next" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,8,0"/>
+                  <TextBox x:Name="NextBox" Grid.Column="3" Style="{StaticResource Num}"/>
+                </Grid>
+$(Get-SegRow 'Picture' 'treat' @('auto=Default', 'none=Clean', 'scrim=Shade', 'tint=Tint') 'What the cover does to the picture behind the words. Default is what the template was designed with. Clean leaves it alone. Shade darkens it in your ink. Tint washes it in your accent.')
+              </StackPanel>
+              <StackPanel x:Name="ClassicOptions" Margin="0,4,0,0" Visibility="Collapsed">
+$(Get-SegRow 'Shape' 'shape' @('blocks=Blocks', 'card=Card', 'outline=Outline') 'Blocks: a block behind each line. Card: one card with a coloured edge. Outline: big edged letters with no block.')
+$(Get-SegRow 'Sits' 'position' @('top=Top', 'upper=Upper', 'middle=Middle') 'Upper is inside the part of the video your profile page shows. Top gets cut off there.')
+$(Get-SegRow 'Tilt' 'tilt' @('-3=Left', '0=Straight', '3=Right'))
+              </StackPanel>
+$(Get-SegRow 'Corners' 'round' @('0=Square', '26=Soft', '50=Round'))
+            </StackPanel>
+
+            <StackPanel x:Name="Tab_more" Visibility="Collapsed">
+              <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,12" Text="The rest of how a clip opens."/>
+$(Get-SegRow 'Appears' 'firstFrame' @('yes=On frame one', 'no=Drops in') 'On frame one: the cover is there on the very first frame, which is the picture your profile page shows. Drops in: it arrives a moment after the video starts, so the page shows the bare video.')
+$(Get-SegRow 'Emoji' 'emoji' @('sticker=Sticker', 'plain=Plain') 'Sticker: bigger, tilted, richer colour with a dark cartoon edge. Plain: the standard emoji in line with the words.')
+$(Get-SegRow 'You' 'camPlace' @('band=Box', 'left=Left', 'centre=Middle', 'right=Right') 'Where you go when your camera was recorded on its own (Home, Record my camera on its own): cut out of your green screen and placed over the full picture. Box keeps the old camera box on top. Not shown in the preview.')
+$(Get-SegRow 'Your size' 'camSize' @('S=Small', 'M=Medium', 'L=Large'))
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <TextBlock Text="Page check" Style="{StaticResource Head}" Margin="4,16,0,8"/>
+        <Border Style="{StaticResource Group}" Padding="16,12,16,4"><StackPanel x:Name="Checks"/></Border>
       </StackPanel>
     </Grid>
   </Grid>
@@ -128,13 +230,10 @@ function N([string]$name) { return $win.FindName($name) }
 $bc = New-Object Windows.Media.BrushConverter
 $script:b = Get-Brand; $script:loading = $false; $script:dirty = $false
 $script:samples = $null; $script:pv = $null; $script:pvWanted = $false; $script:pvDir = Join-Path $env:TEMP 'clip-brand-preview'
-$segGroups = 'size', 'caps', 'shape', 'round', 'tilt', 'emoji', 'position', 'firstFrame', 'font', 'camPlace', 'camSize'
+$segGroups = 'size', 'caps', 'shape', 'round', 'tilt', 'emoji', 'position', 'firstFrame', 'camPlace', 'camSize', 'treat', 'numbering'
 function Get-Radios([string]$group) { $out = @(); $stack = New-Object Collections.Stack; $stack.Push((N 'Page')); while ($stack.Count) { $e = $stack.Pop(); if ($e -is [Windows.Controls.RadioButton]) { if ($e.GroupName -eq $group) { $out += $e }; continue }; foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren($e)) { if ($ch -is [Windows.DependencyObject]) { $stack.Push($ch) } } }; return $out }
 $script:radios = @{}
-
-function Get-Lum([string]$hex) { $v = 0..2 | ForEach-Object { $x = [Convert]::ToInt32($hex.Substring(1 + 2 * $_, 2), 16) / 255.0; if ($x -le 0.03928) { $x / 12.92 } else { [Math]::Pow(($x + 0.055) / 1.055, 2.4) } }; return 0.2126 * $v[0] + 0.7152 * $v[1] + 0.0722 * $v[2] }
-function Get-Distance([string]$a, [string]$bb) { $d = 0; 0..2 | ForEach-Object { $x = [Convert]::ToInt32($a.Substring(1 + 2 * $_, 2), 16) - [Convert]::ToInt32($bb.Substring(1 + 2 * $_, 2), 16); $d += $x * $x }; return [Math]::Sqrt($d) }
-function Get-Contrast([string]$a, [string]$bb) { $l1 = Get-Lum $a; $l2 = Get-Lum $bb; if ($l1 -lt $l2) { $l1, $l2 = $l2, $l1 }; return ($l1 + 0.05) / ($l2 + 0.05) }
+function Read-Xaml([string]$x) { return [Windows.Markup.XamlReader]::Parse($x) }
 
 # ---------- form <-> brand ----------
 function Set-Value([string]$group, $value) {
@@ -144,53 +243,79 @@ function Set-Value([string]$group, $value) {
     foreach ($r in $rs) { $r.IsChecked = ($r -eq $hit) }
 }
 function Show-Swatches {
-    foreach ($k in 'block', 'text', 'highlight') {
-        $panel = N "Sw_$k"
-        foreach ($el in $panel.Children) { $on = ([string]$el.Tag -ieq [string]$script:b[$k]); $el.BorderBrush = $bc.ConvertFromString($(if ($on) { $c.Accent } else { $c.SecBorder })); $el.BorderThickness = New-Object Windows.Thickness $(if ($on) { 3 } else { 1 }) }
+    foreach ($k in 'accent', 'ink', 'paper') {
+        foreach ($el in (N "Sw_$k").Children) { $on = ([string]$el.Tag -ieq [string]$script:b[$k]); $el.BorderBrush = $bc.ConvertFromString($(if ($on) { $c.Accent } else { $c.SecBorder })); $el.BorderThickness = New-Object Windows.Thickness $(if ($on) { 3 } else { 1 }) }
         if (-not (N "Hex_$k").IsKeyboardFocused) { (N "Hex_$k").Text = [string]$script:b[$k] }
     }
 }
-function Show-Form {
-    $script:loading = $true
-    foreach ($g in 'size', 'shape', 'round', 'tilt', 'emoji', 'position', 'font', 'camPlace', 'camSize') { Set-Value $g $script:b[$g] }
-    Set-Value 'caps' ([bool]$script:b.caps); Set-Value 'firstFrame' ([bool]$script:b.firstFrame)
-    Show-Swatches
-    $script:loading = $false
+function Add-CheckRow($panel, [bool]$ok, [string]$text, [double]$width) {
+    $row = New-Object Windows.Controls.StackPanel; $row.Orientation = 'Horizontal'; $row.Margin = New-Object Windows.Thickness 0, 0, 0, 8
+    $dot = New-Object Windows.Shapes.Ellipse; $dot.Width = 8; $dot.Height = 8; $dot.Margin = New-Object Windows.Thickness 0, 5, 8, 0; $dot.VerticalAlignment = 'Top'; $dot.Fill = $bc.ConvertFromString($(if ($ok) { $c.Good } else { $c.Warn }))
+    $tb = New-Object Windows.Controls.TextBlock; $tb.Text = $text; $tb.TextWrapping = 'Wrap'; $tb.Width = $width; $tb.FontSize = 12; $tb.LineHeight = 17; if (-not $ok) { $tb.FontWeight = 'SemiBold' }
+    [void]$row.Children.Add($dot); [void]$row.Children.Add($tb); [void]$panel.Children.Add($row)
+}
+function Get-GridTitles {
+    $t = @($script:samples | ForEach-Object { [string]$_.Title }); $s = ([string](N 'SampleBox').Text).Trim()
+    if ($s -and $t.Count) { $t[0] = $s } elseif ($s) { $t = @($s) }
+    return $t
 }
 function Show-Checks {
-    $p = N 'Checks'; $p.Children.Clear(); $b = $script:b
-    $items = @()
-    if ([string]$b.shape -eq 'outline') { $cr = Get-Contrast $b.text $b.block; $items += , @(($cr -ge 4.5), 'Words stand out from their edge', 'The words and their edge are too close in colour to read') }
-    else { $cr = Get-Contrast $b.text $b.block; $items += , @(($cr -ge 4.5), 'Easy to read at a glance', 'Words and block are too close in colour to read fast') }
-    $hc = if ([string]$b.shape -eq 'outline') { Get-Distance $b.highlight $b.text } else { Get-Distance $b.highlight $b.block }      # how different the colours are, hue included
-    $items += , @(($hc -ge 90), 'The punch words pop', 'The highlight is too close to the rest, so nothing pops')
-    $items += , @(([string]$b.position -ne 'top'), 'Fully visible on your profile page', 'Top gets cut off on your profile page: use Upper')
-    $items += , @(([bool]$b.firstFrame), 'Your page shows the cover, so it looks like a set', 'Drops in: your page shows bare video frames, not covers')
-    $items += , @(([string]$b.size -ne 'M'), 'Big enough to read in the first second', 'Medium is small on a phone: Large reads faster')
-    foreach ($it in $items) {
-        $row = New-Object Windows.Controls.StackPanel; $row.Orientation = 'Horizontal'; $row.Margin = New-Object Windows.Thickness 0, 0, 0, 7
-        $dot = New-Object Windows.Shapes.Ellipse; $dot.Width = 9; $dot.Height = 9; $dot.Margin = New-Object Windows.Thickness 0, 5, 9, 0; $dot.VerticalAlignment = 'Top'; $dot.Fill = $bc.ConvertFromString($(if ($it[0]) { $c.Good } else { $c.Warn }))
-        $tb = New-Object Windows.Controls.TextBlock; $tb.Text = $(if ($it[0]) { $it[1] } else { $it[2] }); $tb.TextWrapping = 'Wrap'; $tb.Width = 246; $tb.FontSize = 12.5; if (-not $it[0]) { $tb.FontWeight = 'SemiBold' }
-        [void]$row.Children.Add($dot); [void]$row.Children.Add($tb); [void]$p.Children.Add($row)
-    }
+    $p = N 'Checks'; $p.Children.Clear()
+    foreach ($it in (Test-BrandCohesion $script:b (Get-GridTitles) $script:b.recent)) { Add-CheckRow $p ([bool]$it.Ok) $(if ($it.Ok) { $it.Good } else { $it.Bad }) 342 }
+    $q = N 'PaletteChecks'; $q.Children.Clear()
+    foreach ($it in (Test-BrandPalette $script:b)) { Add-CheckRow $q ([bool]$it.Ok) $(if ($it.Ok) { $it.Good } else { $it.Bad }) 342 }
 }
-function Update-Look {      # something changed: note it, redo the checks, ask for a fresh preview
-    Show-Swatches; Show-Checks
+function Show-Thumbs {
+    foreach ($t in $script:CoverTemplates.Keys) { try { (N "Th_$t").Content = Read-Xaml (Get-ThumbXaml $t ([string]$script:b.accent) ([string]$script:b.ink) ([string]$script:b.paper)) } catch { Add-SilentError $_ } }
+}
+function Show-Mark {
+    $mono = Get-BrandMonogram ([string]$script:b.name) ([string]$script:b.handle); $logo = [string]$script:b.logo; $hasLogo = ($logo -and (Test-Path -LiteralPath $logo))
+    $disc = N 'MarkDisc'; $txt = N 'MarkText'; $img = N 'MarkLogo'
+    if ($hasLogo) {
+        try { $bi = New-Object Windows.Media.Imaging.BitmapImage; $bi.BeginInit(); $bi.CacheOption = 'OnLoad'; $bi.DecodePixelWidth = 168; $bi.UriSource = New-Object Uri $logo; $bi.EndInit(); $bi.Freeze(); $ib = New-Object Windows.Media.ImageBrush $bi; $ib.Stretch = 'UniformToFill'; $img.Fill = $ib; $img.Visibility = 'Visible'; $txt.Text = '' } catch { $hasLogo = $false }
+    }
+    if (-not $hasLogo) {
+        $img.Visibility = 'Collapsed'; $txt.Text = $mono
+        if ($mono) { $disc.Background = $bc.ConvertFromString([string]$script:b.accent); $txt.Foreground = $bc.ConvertFromString((Get-ReadableOn ([string]$script:b.accent) ([string]$script:b.ink) ([string]$script:b.paper))) } else { $disc.Background = $bc.ConvertFromString($c.Sec) }
+        $pk = [string]$script:b.pair; if ($pk -and $script:BrandTypePairs.Contains($pk)) { try { $tmp = Read-Xaml "<TextBlock xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' $((Get-PairFontXaml $pk).Head)/>"; $txt.FontFamily = $tmp.FontFamily; $txt.FontWeight = $tmp.FontWeight } catch { Add-SilentError $_ } }
+    }
+    (N 'LogoClear').Visibility = if ($hasLogo) { 'Visible' } else { 'Collapsed' }
+    (N 'MarkNote').Text = if ($hasLogo) { 'Your logo. Keep the file where it is: the covers read it from there.' } elseif ($mono) { 'A monogram made from your name, in your accent. Or use a logo: a square picture works best.' } else { 'Type a name and you get a monogram. Or use a logo: a square picture works best.' }
+}
+function Show-Form {
+    $script:loading = $true
+    foreach ($g in 'size', 'shape', 'round', 'tilt', 'emoji', 'position', 'camPlace', 'camSize', 'treat', 'numbering') { Set-Value $g $script:b[$g] }
+    Set-Value 'caps' ([bool]$script:b.caps); Set-Value 'firstFrame' ([bool]$script:b.firstFrame)
+    foreach ($k in $script:BrandKits.Keys) { (N "Kit_$k").IsChecked = ([string]$script:b.kit -eq $k) }
+    foreach ($k in $script:CoverTemplates.Keys) { (N "Tpl_$k").IsChecked = ([string]$script:b.template -eq $k) }
+    foreach ($k in $pairNames) { (N "Pair_$k").IsChecked = ([string]$script:b.pair -eq $k) }
+    foreach ($pr in @(@('NameBox', 'name'), @('HandleBox', 'handle'), @('SeriesBox', 'series'))) { if (-not (N $pr[0]).IsKeyboardFocused) { (N $pr[0]).Text = [string]$script:b[$pr[1]] } }
+    if (-not (N 'NextBox').IsKeyboardFocused) { (N 'NextBox').Text = [string]$script:b.nextNumber }
+    (N 'SeriesOn').IsChecked = [bool]$script:b.seriesOn; (N 'MarkOn').IsChecked = [bool]$script:b.markOn; (N 'SignOn').IsChecked = [bool]$script:b.sign
+    $classic = ([string]$script:b.template -eq 'classic')
+    (N 'ClassicOptions').Visibility = if ($classic) { 'Visible' } else { 'Collapsed' }; (N 'TemplateOptions').Visibility = if ($classic) { 'Collapsed' } else { 'Visible' }
+    (N 'SeriesBox').IsEnabled = [bool]$script:b.seriesOn; (N 'NextBox').IsEnabled = ([string]$script:b.numbering -eq 'auto')
+    Show-Swatches; Show-Thumbs; Show-Mark
+    $script:loading = $false
+}
+function Update-Look {      # something changed: show it, redo the checks, ask for a fresh picture of the page
+    Show-Form; Show-Checks
     if (-not $script:loading) { $script:dirty = $true; (N 'StatusText').Text = 'Not saved yet.' }
     $script:pvWanted = $true
 }
 function Set-Colour([string]$key, [string]$hex) {
     if ($hex -notmatch '^#[0-9A-Fa-f]{6}$') { return }
-    $script:b[$key] = $hex.ToUpper()
-    if ($key -eq 'highlight') { $script:b.highlightText = if ([string]$script:b.shape -eq 'outline') { $hex.ToUpper() } elseif ((Get-Lum $hex) -gt 0.4) { '#0B0B0D' } else { '#FFFFFF' } }
-    $script:b.preset = 'custom'; Update-Look
+    $script:b = Set-BrandPaletteColour $script:b $key $hex; Update-Look
+}
+function Show-Tab([string]$name) {
+    foreach ($t in $tabs) { (N "Tab_$($t[0])").Visibility = if ($t[0] -eq $name) { 'Visible' } else { 'Collapsed' }; (N "TabBtn_$($t[0])").IsChecked = ($t[0] -eq $name) }
 }
 
-# ---------- build the swatches and the look chips ----------
-foreach ($k in 'block', 'text', 'highlight') {
-    $panel = N "Sw_$k"
-    foreach ($hex in $palette) {
-        $sw = New-Object Windows.Controls.Border; $sw.Width = 20; $sw.Height = 20; $sw.CornerRadius = New-Object Windows.CornerRadius 10; $sw.Margin = New-Object Windows.Thickness 0, 0, 3, 0
+# ---------- build the swatches and wire the controls ----------
+foreach ($role in $roles) {
+    $k = $role[0]; $panel = N "Sw_$k"
+    foreach ($hex in $swatches[$k]) {
+        $sw = New-Object Windows.Controls.Border; $sw.Width = 22; $sw.Height = 22; $sw.CornerRadius = New-Object Windows.CornerRadius 11; $sw.Margin = New-Object Windows.Thickness 0, 0, 4, 0
         $sw.Background = $bc.ConvertFromString($hex); $sw.Cursor = [Windows.Input.Cursors]::Hand; $sw.Tag = $hex; $sw.ToolTip = $hex; $sw.Name = "s_$k"
         $sw.Add_MouseLeftButtonUp({ param($src, $e) Set-Colour ($src.Name -replace '^s_', '') ([string]$src.Tag) })
         [void]$panel.Children.Add($sw)
@@ -198,80 +323,104 @@ foreach ($k in 'block', 'text', 'highlight') {
     (N "Hex_$k").Tag = $k
     (N "Hex_$k").Add_TextChanged({ param($src, $e) if (-not $script:loading -and $src.IsKeyboardFocused) { $t = ([string]$src.Text).Trim(); if ($t -match '^[0-9A-Fa-f]{6}$') { $t = "#$t" }; if ($t -match '^#[0-9A-Fa-f]{6}$' -and $t -ine [string]$script:b[[string]$src.Tag]) { Set-Colour ([string]$src.Tag) $t } } })
 }
-foreach ($name in $script:BrandPresets.Keys) {
-    $pr = $script:BrandPresets[$name]
-    $chip = New-Object Windows.Controls.Border; $chip.CornerRadius = New-Object Windows.CornerRadius 12; $chip.Height = 58; $chip.Margin = New-Object Windows.Thickness 0, 0, 6, 0; $chip.Cursor = [Windows.Input.Cursors]::Hand
-    $chip.Background = $bc.ConvertFromString('#FF26262B'); $chip.BorderBrush = $bc.ConvertFromString($c.SecBorder); $chip.BorderThickness = New-Object Windows.Thickness 1; $chip.Tag = $name; $chip.ToolTip = "Start from the $($pr.label) look. You can change anything after."
-    $sp = New-Object Windows.Controls.StackPanel; $sp.VerticalAlignment = 'Center'
-    $tag = New-Object Windows.Controls.Border; $tag.CornerRadius = New-Object Windows.CornerRadius 6; $tag.HorizontalAlignment = 'Center'; $tag.Padding = New-Object Windows.Thickness 7, 1, 7, 2
-    $aa = New-Object Windows.Controls.TextBlock; $aa.FontFamily = 'Segoe UI Black'; $aa.FontSize = 14
-    if ($pr.shape -eq 'outline') { $tag.Background = [Windows.Media.Brushes]::Transparent; $aa.Inlines.Add((New-Object Windows.Documents.Run 'Aa ')); $r2 = New-Object Windows.Documents.Run 'Aa'; $r2.Foreground = $bc.ConvertFromString($pr.highlight); $aa.Inlines.Add($r2); $aa.Foreground = $bc.ConvertFromString($pr.text) }
-    else { $tag.Background = $bc.ConvertFromString($pr.block); $aa.Inlines.Add((New-Object Windows.Documents.Run 'Aa ')); $r2 = New-Object Windows.Documents.Run 'Aa'; $r2.Foreground = $bc.ConvertFromString($pr.highlightText); $r2.Background = $bc.ConvertFromString($pr.highlight); $aa.Inlines.Add($r2); $aa.Foreground = $bc.ConvertFromString($pr.text) }
-    $tag.Child = $aa
-    $lb = New-Object Windows.Controls.TextBlock; $lb.Text = $pr.label; $lb.FontSize = 11.5; $lb.HorizontalAlignment = 'Center'; $lb.Margin = New-Object Windows.Thickness 0, 5, 0, 0; $lb.Foreground = $bc.ConvertFromString('#C8FFFFFF')
-    [void]$sp.Children.Add($tag); [void]$sp.Children.Add($lb); $chip.Child = $sp
-    $chip.Add_MouseLeftButtonUp({ param($src, $e) $pr2 = $script:BrandPresets[[string]$src.Tag]; foreach ($k in 'shape', 'block', 'text', 'highlight', 'highlightText') { $script:b[$k] = $pr2[$k] }; $script:b.preset = [string]$src.Tag; Show-Form; Update-Look })
-    [void](N 'Presets').Children.Add($chip)
+foreach ($k in $script:BrandKits.Keys) {
+    $kit = $script:BrandKits[$k]; try { (N "KitTh_$k").Content = Read-Xaml (Get-ThumbXaml ([string]$kit.template) ([string]$kit.accent) ([string]$kit.ink) ([string]$kit.paper)) } catch { Add-SilentError $_ }
+    (N "Kit_$k").Add_Click({ param($src, $e) $script:b = Set-BrandKit $script:b ([string]$src.Tag); Update-Look })
 }
+foreach ($k in $script:CoverTemplates.Keys) {
+    (N "Tpl_$k").Add_Click({ param($src, $e) $script:b.template = [string]$src.Tag; $script:b.kit = ''; $script:b = Sync-BrandLegacy $script:b; Update-Look })
+}
+foreach ($k in $pairNames) { (N "Pair_$k").Add_Click({ param($src, $e) $script:b = Set-BrandPair $script:b ([string]$src.Tag); Update-Look }) }
+foreach ($t in $tabs) { (N "TabBtn_$($t[0])").Add_Click({ param($src, $e) Show-Tab ([string]$src.Tag) }) }
 foreach ($g in $segGroups) {
     $script:radios[$g] = @(Get-Radios $g)
     foreach ($r in $script:radios[$g]) {
         $r.Add_Click({ param($src, $e)
             $g2 = [string]$src.GroupName; $v = [string]$src.Tag
             switch ($g2) { 'caps' { $script:b.caps = ($v -eq 'yes') } 'firstFrame' { $script:b.firstFrame = ($v -eq 'yes') } 'round' { $script:b.round = [int]$v } 'tilt' { $script:b.tilt = [double]$v } default { $script:b[$g2] = $v } }
-            if ($g2 -eq 'shape') { $script:b.highlightText = if ($v -eq 'outline') { [string]$script:b.highlight } elseif ((Get-Lum $script:b.highlight) -gt 0.4) { '#0B0B0D' } else { '#FFFFFF' } }
+            if ($g2 -eq 'shape') { $script:b.highlightText = if ($v -eq 'outline') { [string]$script:b.highlight } else { Get-ReadableOn ([string]$script:b.highlight) ([string]$script:b.ink) ([string]$script:b.paper) } }
+            if ('treat', 'caps', 'round' -contains $g2) { $script:b.kit = '' }
             Update-Look })
     }
 }
-(N 'SampleBox').Add_TextChanged({ if (-not $script:loading) { $script:pvWanted = $true } })
+foreach ($pr in @(@('NameBox', 'name'), @('HandleBox', 'handle'), @('SeriesBox', 'series'))) {
+    (N $pr[0]).Tag = $pr[1]
+    (N $pr[0]).Add_TextChanged({ param($src, $e) if (-not $script:loading -and $src.IsKeyboardFocused) { $v = ([string]$src.Text).Trim(); if ([string]$src.Tag -eq 'handle') { $v = $v.TrimStart('@') }; $script:b[[string]$src.Tag] = $v; Update-Look } })
+}
+(N 'NextBox').Add_TextChanged({ param($src, $e) if (-not $script:loading -and $src.IsKeyboardFocused) { $n = 0; if ([int]::TryParse(([string]$src.Text).Trim(), [ref]$n) -and $n -ge 1) { $script:b.nextNumber = $n; $script:b.nextNumberSet = $true; Update-Look } } })
+(N 'SeriesOn').Add_Click({ $script:b.seriesOn = [bool](N 'SeriesOn').IsChecked; Update-Look; if ($script:b.seriesOn) { [void](N 'SeriesBox').Focus() } })
+(N 'MarkOn').Add_Click({ $script:b.markOn = [bool](N 'MarkOn').IsChecked; Update-Look })
+(N 'SignOn').Add_Click({ $script:b.sign = [bool](N 'SignOn').IsChecked; Update-Look })
+(N 'LogoButton').Add_Click({
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog; $dlg.Title = 'Choose your logo'; $dlg.Filter = 'Pictures|*.png;*.jpg;*.jpeg;*.webp;*.bmp'
+    if ($dlg.ShowDialog()) { $script:b.logo = [string]$dlg.FileName; Update-Look }
+})
+(N 'LogoClear').Add_Click({ $script:b.logo = ''; Update-Look })
+(N 'SampleBox').Add_TextChanged({ if (-not $script:loading) { Show-Checks; $script:pvWanted = $true } })
 (N 'SaveButton').Add_Click({ Save-Look })
-(N 'ResetButton').Add_Click({ $script:b = Get-Brand; Show-Form; Show-Checks; $script:dirty = $false; (N 'StatusText').Text = 'Back to the saved look.'; $script:pvWanted = $true })
+(N 'ResetButton').Add_Click({ $script:b = Get-Brand; Show-Form; Show-Checks; $script:dirty = $false; (N 'StatusText').Text = 'Back to the saved brand.'; $script:pvWanted = $true })
 function Save-Look {
-    Save-Brand $script:b; $script:dirty = $false
-    Write-Log "brand saved ($($script:b.preset), $($script:b.shape), $($script:b.font), cover $($script:b.position)$(if ($script:b.firstFrame) { ', on frame one' }))"
-    (N 'StatusText').Text = 'Saved. Every clip made from now on gets this look. To put it on a clip you already made, make that clip again.'
+    Save-Brand $script:b; $script:b = Get-Brand; $script:dirty = $false
+    Write-Log "brand saved ($($script:b.template) cover, $(if ($script:b.pair) { $script:b.pair } else { $script:b.font }) type, accent $($script:b.accent)$(if ($script:b.seriesOn) { ', in a series' })$(if ($script:b.firstFrame) { ', on frame one' }))"
+    (N 'StatusText').Text = 'Saved. Every clip made from now on gets this brand. To put it on a clip you already made, make that clip again.'
 }
 
-# ---------- preview: drawn in the background, shown when ready ----------
+# ---------- the picture of the page: drawn in the background, shown when ready ----------
 function Show-PreviewFile([string]$png) {
-    try { $bi = New-Object Windows.Media.Imaging.BitmapImage; $bi.BeginInit(); $bi.CacheOption = 'OnLoad'; $bi.UriSource = New-Object Uri $png; $bi.EndInit(); $bi.Freeze(); (N 'PreviewImage').Source = $bi; (N 'PreviewNote').Text = '' } catch { (N 'PreviewNote').Text = 'The preview could not be shown.' }
+    try { $bi = New-Object Windows.Media.Imaging.BitmapImage; $bi.BeginInit(); $bi.CacheOption = 'OnLoad'; $bi.UriSource = New-Object Uri $png; $bi.EndInit(); $bi.Freeze(); (N 'PreviewImage').Source = $bi; (N 'PreviewNote').Text = ''; (N 'StageEmpty').Visibility = 'Collapsed' } catch { Show-StageEmpty }
 }
+# No picture could be drawn (Edge is not on this PC): say so on the stage, in its own colours.
+function Show-StageEmpty {
+    if ((N 'PreviewImage').Source) { return }
+    try {
+        $cs = $c.Clone(); $cs.Text = $c.StageText; $cs.Sub = $c.StageSub; $cs.Sec = $c.StageChip
+        (N 'StageEmpty').Content = Read-Xaml (Get-ClipEmptyXaml $cs 'E8B9' 'Your page cannot be drawn on this PC' 'The picture is drawn with Microsoft Edge, which was not found. Your brand is still saved, and clips get the plain headline box.')
+        (N 'StageEmpty').Visibility = 'Visible'; (N 'PreviewNote').Text = ''
+    } catch { (N 'PreviewNote').Text = 'Your page could not be drawn.' }
+}
+function Get-Samples { if (-not $script:samples) { $script:samples = Get-BrandSamples 9 }; return $script:samples }
 $pvTimer = New-Object Windows.Threading.DispatcherTimer; $pvTimer.Interval = [TimeSpan]::FromMilliseconds(220)
 $pvTimer.Add_Tick({
     if ($script:pv) {
         if ($script:pv.Proc -and -not $script:pv.Proc.HasExited -and ((Get-Date) - $script:pv.Started).TotalSeconds -lt 25) { return }
-        if (Test-Path $script:pv.Png) { Show-PreviewFile $script:pv.Png } elseif (-not (N 'PreviewImage').Source) { (N 'PreviewNote').Text = 'The preview needs Microsoft Edge, which was not found. Clips will use the plain headline box.' }
+        if (Test-Path $script:pv.Png) { Show-PreviewFile $script:pv.Png } else { Show-StageEmpty }
         Remove-Item $script:pv.Png, $script:pv.Html -Force -ErrorAction SilentlyContinue; $script:pv = $null
     }
     if (-not $script:pvWanted) { return }
     $script:pvWanted = $false
-    if (-not $script:samples) { $script:samples = Get-BrandSamples 7 }
     New-Item -ItemType Directory -Force $script:pvDir | Out-Null
     $png = Join-Path $script:pvDir ([Guid]::NewGuid().ToString('N') + '.png')
-    try { $script:pv = New-BrandPreview $script:b $png $script:samples ([string](N 'SampleBox').Text).Trim() -NoWait; $script:pv.Started = Get-Date } catch { $script:pv = $null }
+    try { $script:pv = New-BrandPreview $script:b $png (Get-Samples) ([string](N 'SampleBox').Text).Trim() -NoWait; $script:pv.Started = Get-Date } catch { $script:pv = $null; Add-SilentError $_ }
 })
+# Draws the picture now and waits for it: for a page that is being drawn to a file rather than shown.
+function Show-PreviewNow {
+    New-Item -ItemType Directory -Force $script:pvDir | Out-Null
+    $png = Join-Path $script:pvDir ([Guid]::NewGuid().ToString('N') + '.png')
+    try { if (New-BrandPreview $script:b $png (Get-Samples) '') { Show-PreviewFile $png } else { Show-StageEmpty } } catch { Add-SilentError $_; Show-StageEmpty }
+    Remove-Item $png -Force -ErrorAction SilentlyContinue
+}
 
-Show-Form; Show-Checks; (N 'StatusText').Text = ''
+[void](Get-Samples)
+$firstTab = [string]$env:CLIPSTUDIO_BRAND_TAB; if (-not (@($tabs | ForEach-Object { $_[0] }) -contains $firstTab)) { $firstTab = if (Test-Path $script:BrandFile) { 'cover' } else { 'kits' } }
+Show-Form; Show-Checks; Show-Tab $firstTab; (N 'StatusText').Text = ''
+$drawNow = [bool](@([Environment]::GetCommandLineArgs()) -contains '-Preview')      # the window is being drawn to a file
 
 if ($Embedded) {
     $root = N 'Root'; $page = N 'Page'; $root.Children.Remove($page); $page.Margin = New-Object Windows.Thickness 0
     $script:PageContent = $page
-    function Enter-Page { if (-not $script:dirty) { $script:b = Get-Brand; Show-Form; Show-Checks }; $script:pvWanted = $true; $pvTimer.Start() }
-    function Leave-Page { $pvTimer.Stop(); if ($script:dirty) { Save-Look } }      # leaving the tab keeps the look you designed
+    function Enter-Page { if (-not $script:dirty) { $script:b = Get-Brand; Show-Form; Show-Checks }; if ($drawNow) { Show-PreviewNow; return }; $script:pvWanted = $true; $pvTimer.Start() }
+    function Leave-Page { $pvTimer.Stop(); if ($script:dirty) { Save-Look } }      # leaving the tab keeps the brand you designed
     function Close-Page { $pvTimer.Stop(); if ($script:dirty) { try { Save-Look } catch { Add-SilentError $_ } } }
     return
 }
 if ($Preview) {
-    New-Item -ItemType Directory -Force $script:pvDir | Out-Null
-    $png = Join-Path $script:pvDir ([Guid]::NewGuid().ToString('N') + '.png')
-    if (New-BrandPreview $script:b $png (Get-BrandSamples 7) '') { Show-PreviewFile $png }
+    Show-PreviewNow
     $root = $win.Content
     $root.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $sz = $root.DesiredSize
     $root.Arrange([Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)); $root.UpdateLayout()
     $rtb = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$sz.Width), ([int]$sz.Height), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32); $rtb.Render($root)
     $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder; $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($rtb))
     $fs = [IO.File]::Create($Preview); try { $enc.Save($fs) } finally { $fs.Close() }
-    Remove-Item $png -Force -ErrorAction SilentlyContinue
     return
 }
 (N 'Root').Add_MouseLeftButtonDown({ param($src, $e) if ($e.OriginalSource -isnot [Windows.Controls.Primitives.TextBoxBase]) { try { $win.DragMove() } catch { Add-SilentError $_ } } })
