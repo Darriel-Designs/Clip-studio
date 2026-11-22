@@ -27,6 +27,7 @@
 #       bySound              what naming it by its sound gave (title, artist), or why that was not done
 #       parts[]              each stretch it played: start, end (seconds into the recording), from, to (the song's own
 #                            clock at those moments, when a player clock was read), how, by
+#       length               how long the whole song is, in seconds, as the player says (its clock plus the time left), or null
 #       soundAgrees          of the seconds a player clock says it played, the share where music was also heard
 #       player, lyrics       where the player's labels and the lyric lines sit in the frame (x, y, w, h as parts of 1), or null
 #       lyricsSeen[]         lyric lines read off the screen while it played: at (seconds), lines
@@ -46,10 +47,12 @@
 #   people on camera                 the face finder built into Windows 10 and 11
 #   words with a time each           Python with helpers\understand.py and an ear already on the PC (see helpers\requirements.txt)
 #   words as timed phrases           the app's own speech model (tools\models), when Python or its ear is missing
-#   naming a song by its sound       Python with the shazamio package, and the internet. A short piece of the SONG is sent
-#                                    to Shazam: the only thing that leaves the PC, and "songBySound": false in settings.json turns it off.
+#   naming a song by its sound       OFF unless it is turned on ("songBySound": true in settings.json). It needs Python with
+#                                    the shazamio package, and the internet: a 15 second piece of each SONG is sent to Shazam,
+#                                    the only thing this stage ever sends off the PC. While it is off, a song's title comes
+#                                    from the player on screen only, and nothing is sent anywhere.
 # Settings (settings.json, all optional): "understand": "off" turns the whole stage off; "understandWords": "off" skips
-# the words; "understandScreen": false skips reading the screen and counting faces; "songBySound": false; "pythonPath".
+# the words; "understandScreen": false skips reading the screen and counting faces; "songBySound": true (see above); "pythonPath".
 # ASCII-only source.
 param([string]$UnderstandThis, [switch]$UnderstandAgain, [string]$UnderstandSettings)
 
@@ -110,7 +113,7 @@ namespace ClipStudio { public static class SongFinder {
 }
 
 function Get-UnderstandSettings {
-    $o = [ordered]@{ understand = 'auto'; understandWords = 'auto'; understandScreen = $true; songBySound = $true; pythonPath = '' }
+    $o = [ordered]@{ understand = 'auto'; understandWords = 'auto'; understandScreen = $true; songBySound = $false; pythonPath = '' }      # naming a song by its sound sends a piece of it to Shazam, so it is off until asked for
     try { $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json; foreach ($k in @($o.Keys)) { if ($j.PSObject.Properties[$k] -and $null -ne $j.$k) { $o[$k] = $j.$k } } } catch { Add-SilentError $_ }
     return [pscustomobject]$o
 }
@@ -373,9 +376,17 @@ function Get-UnderstandingSupportText {
     if (-not $s.sound) { $miss += 'the video tool is missing, so nothing can be understood' }
     if (-not $s.screen) { $miss += 'the text reader built into Windows is not available, so the player on screen is not read' }
     if (-not $s.wordTimes) { $miss += $(if ($s.phrases) { "words come as timed phrases, not one by one ($($s.pythonSays); a speech ear for Python is not on this PC)" } else { "words are not heard at all ($($s.pythonSays), and the app's speech model is missing)" }) }
-    if (-not $s.songBySound) { $miss += 'songs are not named by their sound (that needs Python with the shazamio package)' }
-    $good = "Ready: when a song plays (by sound), the player read off the screen, people on camera, words one by one ($($s.ears))$(if ($s.songBySound) { ', songs named by their sound' })."
-    return [pscustomobject]@{ Ok = (-not $miss); Good = $good; Bad = "Works in part. Not on this PC: $($miss -join '; '). See helpers\requirements.txt." }
+    # naming a song by its sound is the one thing that sends anything off the PC, so what it is set to is always said
+    $on = ((Get-UnderstandSettings).songBySound -eq $true)
+    if ($on -and -not $s.songBySound) { $miss += 'naming songs by their sound is switched on, but it cannot run (that needs Python with the shazamio package)' }
+    $shazam = Get-SongBySoundText $on
+    $good = "Ready: when a song plays (by sound), the player read off the screen, people on camera, words one by one ($($s.ears)). $shazam"
+    return [pscustomobject]@{ Ok = (-not $miss); Good = $good; Bad = "Works in part. Not on this PC: $($miss -join '; '). See helpers\requirements.txt. $shazam"; SongBySoundOn = $on }
+}
+# What "name the song by its sound" is set to, and what it sends, in plain words. The setup check and the log say this.
+function Get-SongBySoundText([bool]$on) {
+    if ($on) { return 'Naming a song by its sound is ON: a 15 second piece of each song is sent to Shazam over the internet ("songBySound": false in settings.json turns it off).' }
+    return 'Naming a song by its sound is OFF: a song''s title comes from the player on screen only, and nothing is sent off this PC. Turning it on ("songBySound": true in settings.json) sends a 15 second piece of each song to Shazam over the internet.'
 }
 
 # ---------- the words ----------
@@ -470,7 +481,7 @@ function Compare-SongNames([string]$a, [string]$b) { $x = ConvertTo-PlainKey $a;
 function Add-SongNamesBySound([string]$file, $songs, $set, $notes) {
     foreach ($s in $songs) { $s.bySound = [pscustomobject]@{ title = ''; artist = ''; note = '' } }
     if (-not @($songs).Count) { return 'no song was found, so there was nothing to name' }
-    if ($set.songBySound -eq $false) { foreach ($s in $songs) { $s.bySound.note = 'not asked: switched off in settings' }; return 'switched off in settings ("songBySound": false)' }
+    if ($set.songBySound -ne $true) { foreach ($s in $songs) { $s.bySound.note = 'not asked: naming a song by its sound is switched off' }; return 'switched off, as it is unless you turn it on: titles come from the player on screen only, and nothing was sent off this PC. Turning it on ("songBySound": true in settings.json) sends a 15 second piece of each song to Shazam.' }
     if (-not (Get-UnderstandPython)) { foreach ($s in $songs) { $s.bySound.note = 'not asked: Python was not found' }; return 'not done: Python (or helpers\understand.py) was not found on this PC' }
     $ff = Get-ClipFfmpeg; $dir = Join-Path $env:TEMP ("understand-id-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $dir | Out-Null
     try {
@@ -554,7 +565,7 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
 
     # 3. the songs: from the player's clock where there is one, and from the sound for anything the clock does not cover
     $songs = New-Object Collections.ArrayList
-    $newSong = { [pscustomobject][ordered]@{ id = 0; title = ''; artist = ''; album = ''; titleHow = ''; titleBy = ''; titleDoubt = ''; onScreen = [pscustomobject]@{ titleLine = ''; artistLine = '' }; bySound = $null; parts = @(); soundAgrees = $null; player = $null; lyrics = $null; lyricsSeen = @() } }
+    $newSong = { [pscustomobject][ordered]@{ id = 0; title = ''; artist = ''; album = ''; titleHow = ''; titleBy = ''; titleDoubt = ''; onScreen = [pscustomobject]@{ titleLine = ''; artistLine = '' }; bySound = $null; parts = @(); length = $null; soundAgrees = $null; player = $null; lyrics = $null; lyricsSeen = @() } }
     if ($clock) {
         $played = @(Get-PlayedParts $clock.Looks)
         foreach ($p in $played) {
@@ -568,6 +579,8 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
         foreach ($s in $songs) {
             $mine = @($clock.Looks | Where-Object { $t = $_.T; @($s.parts | Where-Object { $t -ge $_.start - 0.5 -and $t -le $_.end + 0.5 }).Count })
             $s.player = Get-BoxAround (@($mine | ForEach-Object { $_.Labels }) + @($mine | ForEach-Object { $_.ClockLine }))
+            # how long the whole song is: the clock plus the time left, as most looks read it (the progress line in a clip needs it)
+            $tk = ConvertTo-PlainKey $s.onScreen.titleLine; if ($tk -and $clock.Totals[$tk]) { $s.length = [int](@($clock.Totals[$tk]) | Group-Object | Sort-Object Count -Descending | Select-Object -First 1).Name }
             # lyric lines: the text that changes while the song plays, outside the player's own labels and clock
             $seen = @(); $lyricLines = @()
             foreach ($k in $mine) {
@@ -617,8 +630,121 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
     }
     Write-UnderstandingFile $file $u
     $names = @($songs | ForEach-Object { if ($_.title) { "`"$($_.title)`"$(if ($_.artist) { " by $($_.artist)" })" } else { 'a song it could not name' } }) -join ', '
-    Write-UnderstandLog "$($facts.name): understood in $([int]$sw.Elapsed.TotalSeconds)s. $(@($songs).Count) song(s)$(if ($names) { ": $names" }). $(@($talk).Count) stretch(es) of talk. People on camera: $(if ($null -eq $people.count) { 'not looked for' } else { $people.count }). Words: $(if ($nW) { "$nW, each timed" } elseif ($nP) { "$nP timed phrases" } else { 'not heard' })."
+    Write-UnderstandLog "$($facts.name): understood in $([int]$sw.Elapsed.TotalSeconds)s. $(@($songs).Count) song(s)$(if ($names) { ": $names" }). $(@($talk).Count) stretch(es) of talk. People on camera: $(if ($null -eq $people.count) { 'not looked for' } else { $people.count }). Words: $(if ($nW) { "$nW, each timed" } elseif ($nP) { "$nP timed phrases" } else { 'not heard' }). $(Get-SongBySoundText ($set.songBySound -eq $true))"
     return (Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json)
+}
+
+# ---------- the lyric lines of one stretch, read closely ----------
+# The first pass looks at the screen every ten seconds, which says where the lyric lines sit but not which line is
+# being sung when. This reads that part of the picture a few times a second over one stretch (of the recording, or of
+# a clip cut from it) and returns the lines in the order they were sung, each with the time it was the line being sung.
+# A lyric view shows the line being sung brighter than the lines waiting under it; that is how the line is told. When
+# every line is as bright as the next, which one is being sung cannot be told and no line is returned for that look.
+if (-not ('ClipStudio.LineLight' -as [type])) {
+    Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
+namespace ClipStudio { public static class LineLight {
+  // For each box (x, y, w, h in pixels, one after another): the brightness (0 to 255) that only a tenth of its pixels
+  // are above. That is the brightness of the lettering, not of what is behind it.
+  public static double[] Of(string path, int[] boxes) {
+    using (Bitmap bmp = new Bitmap(path)) {
+      BitmapData d = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+      try {
+        int n = boxes.Length / 4; double[] o = new double[n]; byte[] row = new byte[d.Stride];
+        for (int i = 0; i < n; i++) {
+          int x0 = Math.Max(0, boxes[i * 4]), y0 = Math.Max(0, boxes[i * 4 + 1]); int x1 = Math.Min(bmp.Width, x0 + boxes[i * 4 + 2]), y1 = Math.Min(bmp.Height, y0 + boxes[i * 4 + 3]);
+          int[] hist = new int[256]; int c = 0;
+          for (int y = y0; y < y1; y++) { Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), row, 0, d.Stride); for (int x = x0; x < x1; x++) { int p = x * 3; hist[(row[p] * 114 + row[p + 1] * 587 + row[p + 2] * 299) / 1000]++; c++; } }
+          int need = Math.Max(1, c / 10), acc = 0, v = 255; for (; v > 0; v--) { acc += hist[v]; if (acc >= need) break; }
+          o[i] = c > 0 ? v : 0;
+        }
+        return o;
+      } finally { bmp.UnlockBits(d); }
+    }
+  }
+} }
+'@
+}
+function Test-SameLyricLine([string]$a, [string]$b) {
+    $x = ConvertTo-PlainKey $a; $y = ConvertTo-PlainKey $b; if (-not $x -or -not $y) { return $false }; if ($x -eq $y) { return $true }
+    $tx = @($x -split ' '); $ty = @($y -split ' '); $hit = @($tx | Where-Object { $ty -contains $_ }).Count
+    return ($hit / [double][Math]::Min($tx.Count, $ty.Count) -ge 0.75 -and [Math]::Abs($tx.Count - $ty.Count) -le 2)
+}
+# One look at the lyric view: which line is being sung (Current), the line waiting under it (Next), every line read (All).
+# $lines: what Read-ImageText gave, each with Light (its brightness) added. Current is '' when it cannot be told.
+function Read-LyricLook($lines) {
+    # the credits a player shows when the words run out ("Written by ...") are not a line of the song
+    $ls = @($lines | Where-Object { $_ -and ([string]$_.Text) -match '[A-Za-z]{2}' -and ([string]$_.Text) -notmatch '^\s*(written|produced|composed|performed|lyrics|music)\s+by\b' } | Sort-Object Y)
+    $o = [pscustomobject]@{ Current = ''; Next = ''; All = @($ls | ForEach-Object { [string]$_.Text }) }
+    if (-not $ls) { return $o }
+    # the rows of one long line sit closer together than two lines do
+    $wraps = { param($a, $b) (($b.Y - $a.Y) -lt 1.75 * [Math]::Max($a.H, $b.H)) }      # measured on Apple Music: rows of one line 1.3 to 1.5 letter heights apart, two lines 2.0
+    if ($ls.Count -eq 1) { $o.Current = [string]$ls[0].Text; return $o }
+    $top = ($ls | Measure-Object Light -Maximum).Maximum; $bi = 0; for ($i = 0; $i -lt $ls.Count; $i++) { if ($ls[$i].Light -eq $top) { $bi = $i; break } }
+    $isBright = { param($l) ($l.Light -ge 0.86 * $top) }
+    if (@($ls | Where-Object { & $isBright $_ }).Count -eq $ls.Count) {
+        # all as bright as each other: it is one line only when every row wraps onto the next
+        $one = $true; for ($i = 1; $i -lt $ls.Count; $i++) { if (-not (& $wraps $ls[$i - 1] $ls[$i])) { $one = $false } }
+        if ($one) { $o.Current = (@($ls | ForEach-Object { [string]$_.Text }) -join ' ') }
+        return $o
+    }
+    $a = $bi; $b = $bi
+    while ($a -gt 0 -and (& $isBright $ls[$a - 1]) -and (& $wraps $ls[$a - 1] $ls[$a])) { $a-- }
+    while ($b + 1 -lt $ls.Count -and (& $isBright $ls[$b + 1]) -and (& $wraps $ls[$b] $ls[$b + 1])) { $b++ }
+    $o.Current = (@($ls[$a..$b] | ForEach-Object { [string]$_.Text }) -join ' ')
+    if ($b + 1 -lt $ls.Count) { $n = $b + 1; $m = $n; while ($m + 1 -lt $ls.Count -and (& $wraps $ls[$m] $ls[$m + 1]) -and [Math]::Abs($ls[$m + 1].Light - $ls[$n].Light) -le 0.12 * $top) { $m++ }; $o.Next = (@($ls[$n..$m] | ForEach-Object { [string]$_.Text }) -join ' ') }
+    return $o
+}
+# Looks (T, Current, Next) in time order -> the lines as sung: s, e (seconds), text, next. A line counts once it was
+# read in two looks; its words are the reading seen most often.
+function ConvertTo-LyricLines($looks, [double]$step) {
+    $groups = New-Object Collections.ArrayList; $cur = $null
+    foreach ($k in @($looks | Sort-Object T)) {
+        if (-not [string]$k.Current) { continue }
+        if ($cur -and (Test-SameLyricLine $cur.Key ([string]$k.Current)) -and ($k.T - $cur.Last) -le [Math]::Max(2.5, 3 * $step)) { $cur.Last = [double]$k.T; [void]$cur.Texts.Add([string]$k.Current); if ([string]$k.Next) { [void]$cur.Nexts.Add([string]$k.Next) } }
+        else { $cur = [pscustomobject]@{ Key = [string]$k.Current; First = [double]$k.T; Last = [double]$k.T; Texts = (New-Object Collections.ArrayList); Nexts = (New-Object Collections.ArrayList) }; [void]$cur.Texts.Add([string]$k.Current); if ([string]$k.Next) { [void]$cur.Nexts.Add([string]$k.Next) }; [void]$groups.Add($cur) }
+    }
+    $pick = { param($list) if (-not $list.Count) { return '' }; return [string](@($list | Group-Object | Sort-Object @{ e = { $_.Count }; Descending = $true }, @{ e = { $_.Name.Length }; Descending = $true })[0].Name) }
+    $out = @()
+    foreach ($g in $groups) { if ($g.Texts.Count -lt 2) { continue }; $out += [pscustomobject]@{ s = [Math]::Round([Math]::Max(0.0, $g.First - $step / 2), 2); e = [Math]::Round($g.Last + $step / 2, 2); text = (& $pick $g.Texts); next = (& $pick $g.Nexts) } }
+    for ($i = 0; $i -lt $out.Count - 1; $i++) { if ($out[$i + 1].s - $out[$i].e -lt 1.0) { $out[$i].e = $out[$i + 1].s } }
+    return @($out)
+}
+# Reads the lyric view of $file from $from for $length seconds. $box: where the lyric lines sit (x, y, w, h as parts
+# of 1; the understanding's song.lyrics). Returns lines[], words[] (every word seen there), looks; $null when the
+# screen cannot be read on this PC.
+function Get-LyricTimeline([string]$file, $box, [double]$from, [double]$length, [double]$perSecond = 2.0) {
+    if (-not $box -or $length -lt 0.5) { return $null }
+    $reader = $null; try { $reader = Get-ScreenReader } catch { Add-SilentError $_ }; if (-not $reader) { return $null }
+    $ff = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ff) 'ffprobe.exe'; $sw = 0; $sh = 0
+    try { $wh = [string](& $probe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x $file | Select-Object -First 1); if ($wh -match '^(\d+)x(\d+)') { $sw = [int]$Matches[1]; $sh = [int]$Matches[2] } } catch { Add-SilentError $_ }
+    if (-not $sw -or -not $sh) { return $null }
+    # a little wider and taller than where lines were seen: a line can be longer than any seen so far
+    $x0 = [Math]::Max(0.0, [double]$box.x - 0.02); $y0 = [Math]::Max(0.0, [double]$box.y - 0.06); $x1 = [Math]::Min(1.0, [double]$box.x + [double]$box.w + 0.06); $y1 = [Math]::Min(1.0, [double]$box.y + [double]$box.h + 0.06)
+    $cw = [int]([Math]::Floor(($x1 - $x0) * $sw / 2) * 2); $ch = [int]([Math]::Floor(($y1 - $y0) * $sh / 2) * 2); $cx = [int]($x0 * $sw); $cy = [int]($y0 * $sh); if ($cw -lt 40 -or $ch -lt 20) { return $null }
+    $vf = "crop=$($cw):$($ch):$($cx):$($cy),fps=$($perSecond.ToString('0.###', $script:Inv))"; if ($sw -lt 2560) { $vf += ',scale=iw*2:ih*2:flags=lanczos' }
+    $dir = Join-Path $env:TEMP ("understand-lyrics-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $dir | Out-Null
+    try {
+        $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $from.ToString('0.###', $script:Inv), '-t', $length.ToString('0.###', $script:Inv), '-i', $file, '-an', '-vf', $vf, '-q:v', '2', (Join-Path $dir 'l%05d.jpg')) 'BelowNormal'
+        $shots = @(Get-ChildItem -LiteralPath $dir -Filter 'l*.jpg' | Sort-Object Name); if (-not $shots) { return $null }
+        Add-Type -AssemblyName System.Drawing
+        $looks = @(); $words = @{}; $i = 0
+        foreach ($shot in $shots) {
+            $t = $from + $i / $perSecond; $i++
+            $lines = @(); try { $lines = @(Read-ImageText $shot.FullName) } catch { Add-SilentError $_ }
+            $lines = @($lines | Where-Object { $_.Text -notmatch '^-?\s?\d{1,2}[:.]\d{2}$' -and $_.H -gt 0 })
+            if ($lines) {
+                $img = [Drawing.Image]::FromFile($shot.FullName); $iw = $img.Width; $ih = $img.Height; $img.Dispose()
+                $boxes = New-Object 'Collections.Generic.List[int]'; foreach ($l in $lines) { $boxes.Add([int]($l.X * $iw)); $boxes.Add([int]($l.Y * $ih)); $boxes.Add([int][Math]::Max(1, $l.W * $iw)); $boxes.Add([int][Math]::Max(1, $l.H * $ih)) }
+                $light = [ClipStudio.LineLight]::Of($shot.FullName, $boxes.ToArray())
+                for ($q = 0; $q -lt $lines.Count; $q++) { $lines[$q] | Add-Member -NotePropertyName Light -NotePropertyValue ([double]$light[$q]) -Force }
+            }
+            $look = Read-LyricLook $lines
+            foreach ($txt in @($look.All)) { foreach ($w in @((ConvertTo-PlainKey $txt) -split ' ' | Where-Object { $_.Length -ge 2 })) { $words[$w] = 1 } }
+            $looks += [pscustomobject]@{ T = $t; Current = $look.Current; Next = $look.Next }
+        }
+        return [pscustomobject]@{ lines = @(ConvertTo-LyricLines $looks (1.0 / $perSecond)); words = @($words.Keys | Sort-Object); looks = $looks.Count }
+    } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 # ---------- what the moment finder asks ----------

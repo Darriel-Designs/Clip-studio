@@ -85,7 +85,7 @@ try {
 
     $cur = [ordered]@{
         headline           = [string](Pick (M 'title') '')
-        rehook             = [string](Pick (M 'rehook') (Pick $settingsRaw.rehookText 'Wait for it...'))
+        rehook             = [string](Pick (M 'rehook') (Pick $settingsRaw.rehookText ''))
         caption_style      = [string](Pick (M 'captionStyle') (Pick $settingsRaw.captionStyle 'classic'))
         captions           = [bool](Pick (M 'captions') $settingsRaw.captions)
         payoff_second      = [double](Pick (M 'payoff') 30.0)

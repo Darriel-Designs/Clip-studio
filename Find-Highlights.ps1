@@ -402,6 +402,10 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
     $entry = [pscustomobject]@{ clip = [IO.Path]::GetFileNameWithoutExtension($name); title = $title; reason = $(if ($h.PSObject.Properties['Reason']) { [string]$h.Reason } else { '' }); score = $h.Final
                                 why = $why; hookNote = $hookNote; payoffNote = $payNote; payoff = $peakIn; source = $h.Source; loud = $h.Loud }
     if ($und) { $entry | Add-Member -NotePropertyName song -NotePropertyValue $songNote }      # only on a recording that was understood first (Reactions)
+    # where the clip sits in the recording (the clip maker lines the understood words, the song's clock and the lyric lines up with it),
+    # and whether it still needs a headline: one is only ever written (by the AI, or typed in Found clips), never taken from what was heard
+    $entry | Add-Member -NotePropertyName recStart -NotePropertyValue ([double]$h.StartSec); $entry | Add-Member -NotePropertyName recLength -NotePropertyValue ([double]$h.Length)
+    $entry | Add-Member -NotePropertyName needsHeadline -NotePropertyValue (-not ([string]$title).Trim())
     $script:titles += $entry
     $ledger += [pscustomobject]@{ clip = (Join-Path $rec.BaseName $name); recording = $rec.Name; startSec = $h.StartSec; loud = $h.Loud; reactions = $h.Reactions; talk = $h.Talk; source = $h.Source; created = (Get-Date -Format 's'); label = $null }
 }

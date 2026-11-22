@@ -313,7 +313,7 @@ if (-not $ffT -or -not (Test-Path $probeT)) {
 # a "song" with a drawn player, talk. AI is off, nothing is listened to for words and nothing is sent anywhere.
 # Not covered here: hearing words (a made-up recording has no speech), naming a song by its sound (needs the internet
 # and a real song), counting real faces (a made-up picture has none). Those were tried by hand on a real recording.
-. (Join-Path $root 'Understand-Recording.ps1'); . (Join-Path $root 'Claude-Picker.ps1')
+. (Join-Path $root 'Understand-Recording.ps1'); . (Join-Path $root 'Claude-Picker.ps1'); . (Join-Path $root 'Reaction-Layers.ps1')
 $script:skipNotes = @()
 function Skip([string]$what) { $script:skipNotes += $what; Write-Output "  SKIPPED  $what" }
 function Line([string]$text, [double]$x, [double]$y, [double]$w = 0.06, [double]$h = 0.02) { return [pscustomobject]@{ Text = $text; X = $x; Y = $y; W = $w; H = $h } }
@@ -391,6 +391,123 @@ Check 'both routes to the AI (the Claude login and the API) are given that one b
     Equal (([regex]::Matches($t, '\$system = Get-PickerBrief')).Count) 1; if ($t -match '\$system = @''') { throw 'a brief is still typed into the judge itself' }
     if ($t -notmatch "'brief\.md'\), \`$system, \`$utf8\)") { throw 'the Claude-login route does not write that brief' }; if ($t -notmatch '(?m)^\s*system = \$system\r?$') { throw 'the API route does not send that brief' } }
 
+# Steps 5 to 8 of the clip plan, for clips from a Reactions recording: captions from the creator's own words only, the
+# music player bar (lyric lines as read off the screen, the song's name, its clock), and a headline that was written.
+# Made-up understandings first (no tools needed). The clip maker itself was run by hand on a real recording; here a
+# frame of the made-up reaction clip is drawn with the bar on it, further down.
+function Copy-TestU { return ($script:uU | ConvertTo-Json -Depth 9 | ConvertFrom-Json) }
+function New-TestRx([double]$start, [double]$len, $u = $script:uU) { return [pscustomobject]@{ U = $u; Start = $start; Length = $len; Song = @($u.songs)[0]; Meta = $null; Songs = @($u.songs) } }
+function New-SungWords([double]$at, [string]$text) { $o = @(); foreach ($x in ($text -split ' ')) { $o += [pscustomobject]@{ s = $at; e = $at + 0.3; w = $x; song = 1 }; $at += 0.35 }; return $o }
+$noLyrics = [pscustomobject]@{ lines = @(); words = @(); how = ''; note = 'none were read' }
+Write-Output 'Reactions clips, step 5: captions from the creator''s own words only:'
+Check 'captions take only the words said while no song plays' { $w = @(Get-CreatorWords $script:uU 0 150); Equal $w.Count 10; Equal (@($w | ForEach-Object { $_.w }) -join ' ') 'hello there friends that was good what a great song.'; Equal (@($w | Where-Object { $_.how -ne 'measured' }).Count) 0 }
+Check 'a clip with none of the creator''s own words gets NO captions, never the song''s words' { $r = Get-ReactionCaptions (New-TestRx 45 25) $noLyrics 12; Equal @($r.Cues).Count 0; if ($r.Said -notmatch 'never shown as captions') { throw $r.Said } }
+Check 'from the microphone''s own track every word is the creator''s, song or no song' { $u = Copy-TestU; $u.transcript.track = 'mic'; $w = @(Get-CreatorWords $u 45 75); Equal $w.Count 9; Equal (@($w | Where-Object { $_.how -ne 'measured' }).Count) 0 }
+$bagT = @('la', 'love', 'is', 'here', 'forever', 'tonight', 'heart', 'you', 'and', 'mine')
+$script:overU = Copy-TestU; $script:overU.transcript.words = @(New-SungWords 40.0 'forever harts tonight okay bright') + @(New-SungWords 50.0 'wow that sounds completely different honestly') + @(New-SungWords 60.0 'la la forevr shines alone bright')
+Check 'talk over the song is captioned only when the lyric lines on screen show it is not the song (and it is marked as a guess)' { $w = @(Get-CreatorWords $script:overU 35 75 $bagT); Equal (@($w | ForEach-Object { $_.w }) -join ' ') 'wow that sounds completely different honestly'; Equal (@($w | Where-Object { $_.how -ne 'guessed' }).Count) 0 }
+Check 'a breath with one word of the song in it is left out whole, however many other words were misheard' { $w = @(Get-CreatorWords $script:overU 35 49 $bagT); Equal $w.Count 0 }
+Check 'a word heard nearly right (forevr for forever) still counts as the song''s' { $w = @(Get-CreatorWords $script:overU 59 75 $bagT); Equal $w.Count 0; Equal (Get-EditDistance 'lavin' 'living') 2 }
+Check 'with no lyric lines read off the screen, nothing said over the song is captioned' { Equal @(Get-CreatorWords $script:overU 35 75 @()).Count 0; Equal @(Get-CreatorWords $script:overU 35 75 $bagT $false).Count 0 }
+Check 'timed phrases with no single words: only the trusted ones are used, never one heard under the song' { $u = Copy-TestU; $u.transcript.words = @(); $w = @(Get-CreatorWords $u 0 150); Equal (@($w | ForEach-Object { $_.w }) -join ' ') 'hello there friends that was good what a great song.'; Equal $w[0].how 'estimated' }
+Check 'the understanding heard no words at all: the clip is listened to afresh and only lines said while no song plays are kept' {
+    $u = Copy-TestU; $u.transcript.words = @(); $u.transcript.phrases = @(); $heard = { @([pscustomobject]@{ Start = 2.0; End = 4.0; Text = 'a lyric of the song' }, [pscustomobject]@{ Start = 16.0; End = 18.0; Text = 'that was good' }) }
+    $r = Get-ReactionCaptions (New-TestRx 60 30 $u) $noLyrics 12 $heard; Equal @($r.Cues).Count 1; Equal $r.Cues[0].Text 'that was good'; if ($r.Said -notmatch '1 heard under the song were left out') { throw $r.Said }
+    $r2 = Get-ReactionCaptions (New-TestRx 60 30 $u) $noLyrics 12; Equal @($r2.Cues).Count 0 }
+Check 'caption lines are short, break at a pause or the end of a sentence, and keep each word''s own time' {
+    $ws = @(@(10.0, 'Wow.'), @(10.4, 'That'), @(10.7, 'was'), @(11.0, 'outstanding'), @(13.0, 'yes') | ForEach-Object { [pscustomobject]@{ s = $_[0]; e = $_[0] + 0.3; w = $_[1]; how = 'measured' } })
+    $c = @(ConvertTo-CaptionCues $ws 8 20 11); Equal $c.Count 3; Equal "$($c[0].Text)|$($c[1].Text)|$($c[2].Text)" 'Wow.|That was outstanding|yes'
+    Equal ([Math]::Round($c[1].Start, 2)) 2.4; Equal @($c[1].Words).Count 3; Equal ([Math]::Round($c[1].Words[2].S, 2)) 3; if ($c[1].End -gt $c[2].Start + 0.001) { throw 'a line runs into the next' }; if ($c[1].End -lt 3.3) { throw 'a line ends before its last word does' } }
+Check 'on a tall clip nothing may sit in the top 250, the bottom 400 or under the right-hand rail from 940 across' { $z = Get-ClipSafeZone 1080 1920; Equal "$($z.Top) $($z.Bottom) $(1080 - $z.Right)" '250 400 940' }
+Check 'captions are about 80 pixels tall unless Small or Large is chosen, kept with the brand look or the settings' {
+    $oldB = $script:BrandFile; $oldS = $script:SettingsFile
+    try {
+        $script:BrandFile = Join-Path $tmp 'no-brand.json'; $script:SettingsFile = Join-Path $tmp 'no-settings.json'; Equal (Get-CaptionSizeName) 'M'; Equal (Get-CaptionLetterHeight 1920) 80
+        [IO.File]::WriteAllText($script:SettingsFile, '{"captionSize":"S"}'); Equal (Get-CaptionLetterHeight 1920) 64
+        [IO.File]::WriteAllText($script:BrandFile, '{"captionSize":"Large"}'); Equal (Get-CaptionSizeName) 'L'; Equal (Get-CaptionLetterHeight 1920) 96; Equal (Get-CaptionLetterHeight 1080) 54
+    } finally { $script:BrandFile = $oldB; $script:SettingsFile = $oldS }
+    $fs = Get-CapFontSize 'Arial Black' 80; if ($fs -lt 135 -or $fs -gt 180) { throw "a font size of $fs for 80 pixel letters" }; if ((Get-CaptionLineChars 1080 1920 80) -lt 9) { throw 'too few letters fit on a line' } }
+Check 'a caption file made the old way (gameplay) is written as it always was' {
+    $ass = Join-Path $tmp 'old.ass'; New-AssFile -OutPath $ass -Cues @([pscustomobject]@{ Start = 1; End = 2; Text = 'hi there' }) -W 1080 -H 1920 -MarginV 441; $t = [IO.File]::ReadAllText($ass)
+    if ($t -notmatch '(?m)^Style: Cap,[^,]+,64,&H00FFFFFF,.*,1,8,0,2,70,70,441,1\r?$') { throw 'the caption style changed' }; if ($t -match 'Style: (Note|Bar)') { throw 'a style that does not belong is in it' }; if ($t -notmatch '(?m)^Dialogue: 0,0:00:01.00,0:00:02.00,Cap,,0,0,0,,hi there\r?$') { throw 'the caption line changed' } }
+Check 'a Reactions caption file has the bigger letters and stays clear of the rail' {
+    $ass = Join-Path $tmp 'rx.ass'; New-AssFile -OutPath $ass -Cues @([pscustomobject]@{ Start = 1; End = 2; Text = 'hi' }) -W 1080 -H 1920 -MarginV 441 -CapSize 157 -MarginL 70 -MarginR 140; $t = [IO.File]::ReadAllText($ass)
+    if ($t -notmatch '(?m)^Style: Cap,[^,]+,157,.*,1,20,0,2,70,140,441,1\r?$') { throw 'size, edge or margins are not as asked' } }
+Check 'the Word look lights each word when it is really said' {
+    $ass = Join-Path $tmp 'w.ass'; $cue = [pscustomobject]@{ Start = 0.0; End = 2.0; Text = 'one two'; Words = @([pscustomobject]@{ S = 0.0; E = 0.3; W = 'one' }, [pscustomobject]@{ S = 1.5; E = 1.9; W = 'two' }) }
+    New-AssFile -OutPath $ass -Cues @($cue) -Style 'word' -W 1080 -H 1920; $t = [IO.File]::ReadAllText($ass)
+    if ($t -notmatch 'Dialogue: 0,0:00:00.00,0:00:01.50,Cap' -or $t -notmatch 'Dialogue: 0,0:00:01.50,0:00:02.00,Cap') { throw 'the words are not lit at their own times' }
+    $cue.Words = $null; New-AssFile -OutPath $ass -Cues @($cue) -Style 'word' -W 1080 -H 1920; if ([IO.File]::ReadAllText($ass) -notmatch 'Dialogue: 0,0:00:00.00,0:00:01.00,Cap') { throw 'without word times the share by length is gone' } }
+
+Write-Output 'Reactions clips, steps 6 and 7: the music player bar (lyric lines, the song''s name, its clock):'
+$script:barU = Copy-TestU; $script:barU.songs[0] | Add-Member -NotePropertyName length -NotePropertyValue 60 -Force
+$lyT = [pscustomobject]@{ lines = @([pscustomobject]@{ s = 2.0; e = 6.0; text = 'la la love is here'; next = 'and you are too' }, [pscustomobject]@{ s = 20.0; e = 24.0; text = 'never sung now'; next = '' }); words = @('la', 'love'); how = 'read'; note = '' }
+$segT = @(@{ Out = 0.0; Src = 0.0; Len = 30.0 }); $script:barT = $null
+Check 'the song''s clock in a clip: running while it plays, standing where it stopped after' {
+    $sp = @(Get-SongSpansInClip @($script:barU.songs)[0] 100 30); Equal $sp.Count 2; Equal "$($sp[0].Playing) $($sp[0].A)-$($sp[0].B) $($sp[0].PosA)-$($sp[0].PosB)" 'True 0-13 45-58'; Equal "$($sp[1].Playing) $($sp[1].A)-$($sp[1].B) $($sp[1].PosA)-$($sp[1].PosB)" 'False 13-30 58-58'
+    $sp = @(Get-SongSpansInClip @($script:barU.songs)[0] 20 30); Equal "$($sp[0].Playing) $($sp[0].B) $($sp[0].PosA)" 'False 15 0'; Equal "$($sp[1].Playing) $($sp[1].PosB)" 'True 15'; Equal (Format-SongClock 133.9) '2:13' }
+Check 'the card names the song and the artist for the whole clip' {
+    $script:barT = New-SongBar (New-TestRx 100 30 $script:barU) $lyT 1080 1920 $segT; $t = $script:barT.Events -join "`n"
+    if ($t -notmatch '(?m)^Dialogue: 5,0:00:00.00,0:00:30.00,BarTitle,.*Test Song$') { throw 'the title is not on for the whole clip' }; if ($t -notmatch '(?m)^Dialogue: 5,0:00:00.00,0:00:30.00,BarArtist,.*Some Artist . The Album$') { throw 'the artist line is not on for the whole clip' } }
+Check 'the progress line follows the song''s own clock, and stands still, marked as paused, once the song stops' {
+    $t = $script:barT.Events -join "`n"; if ($t -notmatch '(?m)^Dialogue: 5,0:00:00.00,0:00:01.00,BarClock,.*\}0:45$' -or $t -notmatch '(?m)^Dialogue: 5,0:00:12.00,0:00:13.00,BarClock,.*\}0:57$') { throw 'the clock does not run with the song' }
+    if ($t -notmatch '(?m)^Dialogue: 5,0:00:13.00,0:00:30.00,BarClock,.*\}0:58$') { throw 'the clock does not stand at 0:58 after the song stops' }
+    if (@($script:barT.Events | Where-Object { $_ -match '^Dialogue: 5,0:00:00.00,0:00:13.00,BarShape.*\\t\(\\clip' }).Count -ne 1) { throw 'the line does not grow while the song plays' }
+    if (@($script:barT.Events | Where-Object { $_ -match '^Dialogue: 5,0:00:13.00,0:00:30.00,BarShape.*\\clip' -and $_ -notmatch '\\t\(' }).Count -ne 1) { throw 'the line does not stand still after it' } }
+Check 'a lyric line shows only while the song plays, with the next line dim, and only lines that were read' {
+    $t = $script:barT.Events -join "`n"; if ($t -notmatch '(?m)^Dialogue: 5,0:00:02.00,0:00:06.00,BarLyric,.*la la love is here$') { throw 'the line read off the screen is not shown at its time' }; if ($t -notmatch '(?m)^Dialogue: 5,0:00:02.00,0:00:06.00,BarNext,.*and you are too$') { throw 'the next line is not under it' }
+    if ($t -match 'never sung now') { throw 'a lyric line is shown while the song is not playing' }; Equal $script:barT.LyricEvents 1; if (($script:barT.Styles -join "`n") -notmatch 'Style: BarLyric,[^,]+,\d+,[^,]+,[^,]+,[^,]+,[^,]+,0,-1,') { throw 'lyrics are not in their own italic style' }; if ($t -match ',Cap,') { throw 'a lyric is written in the caption style' } }
+Check 'with no lyric lines read, the bar still shows the title, the artist and the progress, and no lyric' { $b = New-SongBar (New-TestRx 100 30 $script:barU) $noLyrics 1080 1920 $segT; $t = $b.Events -join "`n"; Equal $b.LyricEvents 0; if ($t -match 'BarLyric|BarNext') { throw 'a lyric row is drawn' }; if ($t -notmatch 'BarTitle,.*Test Song' -or $t -notmatch 'BarClock') { throw 'the name or the clock is gone' }; if ($b.Said -notmatch 'no lyric line is shown') { throw $b.Said }; if ($b.Box.H -ge $script:barT.Box.H) { throw 'the bar keeps room for lyric rows it does not have' } }
+Check 'a clip of the talk after the song still carries the song''s name, paused where it stopped' { $b = New-SongBar (New-TestRx 130 10 $script:barU) $lyT 1080 1920 @(@{ Out = 0.0; Src = 0.0; Len = 10.0 }); $t = $b.Events -join "`n"; if ($t -notmatch '(?m)^Dialogue: 5,0:00:00.00,0:00:10.00,BarTitle,.*Test Song$') { throw 'the name is gone' }; if ($t -notmatch '(?m)^Dialogue: 5,0:00:00.00,0:00:10.00,BarClock,.*\}0:58$') { throw 'it is not paused at 0:58' }; if ($t -match 'BarLyric') { throw 'a lyric is shown with no song playing' } }
+Check 'a song the understanding could not name gets no card at all: a name is never guessed' { $u = Copy-TestU; $u.songs[0].title = ''; if ($null -ne (New-SongBar (New-TestRx 100 30 $u) $lyT 1080 1920 $segT)) { throw 'a card was drawn' }; $rxN = New-TestRx 100 30; $rxN.Song = $null; if ($null -ne (New-SongBar $rxN $lyT 1080 1920 $segT)) { throw 'a card was drawn with no song' } }
+Check 'without the song''s length there is a clock but no made-up progress line' { $b = New-SongBar (New-TestRx 100 30) $noLyrics 1080 1920 $segT; if (($b.Events -join "`n") -match '\\t\(\\clip') { throw 'a progress line was drawn' }; if ($b.Said -notmatch 'no progress line') { throw $b.Said } }
+Check 'the bar sits inside the safe areas, and the captions go above it' { $x = $script:barT.Box; if ($x.Y -lt 250 -or $x.Y + $x.H -gt 1520 -or $x.X + $x.W -gt 940 -or $x.X -lt 40) { throw "the bar is at $($x.X),$($x.Y) and $($x.W) by $($x.H)" }; if ((Get-SongBarBlend $script:barT) -notmatch '^,split=3\[sbb1\]\[sbb2\]\[sbb4\];\[sbb2\]crop=\d+:\d+:\d+:\d+,gblur.*enable=''between\(t,2\.000,6\.000\)''$') { throw 'the picture behind it is not softened' }; Equal (Get-SongBarBlend $null) '' }
+Check 'the bar is as tall as the name and the progress line need, and opens for the lyric rows only while a line is showing' {
+    $p = @($script:barT.Events | Where-Object { $_ -match '^Dialogue: 3,' }); Equal $p.Count 3; if ($p[0] -notmatch '^Dialogue: 3,0:00:00.00,0:00:02.00,' -or $p[1] -notmatch '^Dialogue: 3,0:00:02.00,0:00:06.00,' -or $p[2] -notmatch '^Dialogue: 3,0:00:06.00,0:00:30.00,') { throw 'the pane does not open and close with the lyric line' }
+    if ($p[0] -ne ($p[2] -replace '0:00:06.00,0:00:30.00', '0:00:00.00,0:00:02.00') -or $p[1].Length -le 10 -or $p[1] -eq ($p[0] -replace '0:00:00.00,0:00:02.00', '0:00:02.00,0:00:06.00')) { throw 'the open pane is the same as the closed one' } }
+Check 'in a cut that opens on a later moment, the bar follows what is on screen' { $b = New-SongBar (New-TestRx 100 30 $script:barU) $lyT 1080 1920 @(@{ Out = 0.0; Src = 10.0; Len = 2.0 }, @{ Out = 2.0; Src = 0.0; Len = 13.0 }); $t = $b.Events -join "`n"; if ($t -notmatch '(?m)^Dialogue: 5,0:00:04.00,0:00:08.00,BarLyric,.*la la love is here$') { throw 'the lyric did not move with the cut' }; if ($t -notmatch '(?m)^Dialogue: 5,0:00:00.00,0:00:01.00,BarClock,.*\}0:55$') { throw 'the opening does not show the clock of the moment it shows' } }
+Check 'which line is being sung is told by its brightness, and a long line on two rows is read as one' {
+    function LL([string]$t, [double]$y, [double]$light) { return [pscustomobject]@{ Text = $t; X = 0.1; Y = $y; W = 0.5; H = 0.05; Light = $light } }
+    $k = Read-LyricLook @((LL 'Life is worth living again' 0.30 240), (LL 'Relationship on a ski slope' 0.40 150), (LL 'Avalanche coming down' 0.50 110), (LL 'slow' 0.565 110)); Equal $k.Current 'Life is worth living again'; Equal $k.Next 'Relationship on a ski slope'
+    $k = Read-LyricLook @((LL 'Oh, show your grace' 0.20 231), (LL 'Had a couple dollars and a' 0.30 232), (LL 'quarter tank of gas' 0.365 232), (LL 'With a long journey ahead' 0.47 134)); Equal $k.Current 'Had a couple dollars and a quarter tank of gas'; Equal $k.Next 'With a long journey ahead'
+    $k = Read-LyricLook @((LL 'one line' 0.30 200), (LL 'another line' 0.40 200), (LL 'a third line' 0.50 198)); Equal $k.Current ''
+    $k = Read-LyricLook @((LL 'Written By: Some Body, Some One' 0.30 240)); Equal $k.Current ''; Equal (Read-LyricLook @((LL 'the only line' 0.30 180))).Current 'the only line' }
+Check 'the lines come out in the order they were sung, each with its time; a reading seen once is dropped' {
+    $looks = @(@(0.0, 'A line here'), @(0.5, 'A line here'), @(1.0, 'A line hene'), @(1.5, 'Another line now'), @(2.0, 'Another line now'), @(2.5, 'blip') | ForEach-Object { [pscustomobject]@{ T = $_[0]; Current = $_[1]; Next = 'what comes next' } })
+    $l = @(ConvertTo-LyricLines $looks 0.5); Equal $l.Count 2; Equal "$($l[0].text) $($l[0].s)-$($l[0].e)" 'A line here 0-1.25'; Equal "$($l[1].text) $($l[1].s)-$($l[1].e) $($l[1].next)" 'Another line now 1.25-2.25 what comes next' }
+Check 'where a found clip sits in the recording is kept with it, or read from its name; a clip with no understanding beside it is not a Reactions clip' {
+    Equal (Get-ClipRecStart ([pscustomobject]@{ recStart = 63.0 }) 'x highlight 01 at 0-04-08') 63; Equal (Get-ClipRecStart $null '2026-09-02 15-21-53 highlight 01 at 0-04-08') 248; Equal (Get-ClipRecStart $null '2026-09-02 15-21-53 highlight 01 at 1-00-05') 3605; if ($null -ne (Get-ClipRecStart $null 'my own clip')) { throw 'a start was made up' }
+    $d = Join-Path $tmp 'plain'; New-Item -ItemType Directory -Force $d | Out-Null; $f = Join-Path $d 'r highlight 01 at 0-01-00.mp4'; [IO.File]::WriteAllText($f, 'x'); if ($null -ne (Get-ReactionContext (Get-Item $f) 30)) { throw 'a gameplay clip was taken for a Reactions clip' } }
+
+Write-Output 'Reactions clips, step 8: a written headline, always:'
+Check 'the title written for the clip comes first, then the text the creator typed' { Equal (Select-ClipHeadline 'The final chorus got him' 'typed text').Text 'The final chorus got him'; $h = Select-ClipHeadline '' 'My own words here'; Equal $h.Text 'My own words here'; if ($h.Why -notmatch 'you typed') { throw $h.Why } }
+Check 'with neither there is NO headline: one is never made from what was heard' { $h = Select-ClipHeadline '' ''; Equal $h.Text ''; if ($h.Why -notmatch 'no title was written') { throw $h.Why }
+    foreach ($f in 'Convert-Clip.ps1', 'Caption-Styles.ps1', 'Reaction-Layers.ps1') { if ([IO.File]::ReadAllText((Join-Path $root $f)) -match 'Get-SpokenHook') { throw "$f still knows the headline made from what was said" } } }
+Check 'a headline cut off with dots is refused' { foreach ($t in 'I did not expect that type of...', 'So this is what he meant..', ('He said' + [char]0x2026)) { if (-not (Get-HeadlineProblem $t)) { throw "accepted: $t" } }; Equal (Select-ClipHeadline 'Okay I was I did not expect...' '').Text ''; Equal (Get-HeadlineProblem 'Mr. Dough got him') '' }
+Check 'a line of the song, or the song''s own title, is refused as a headline; a claim about it is not' {
+    $ly = @('Life is worth living again', 'Said it ain''t ever over'); if ((Get-HeadlineProblem 'LIFE IS WORTH LIVING AGAIN!' $ly) -notmatch 'line of the song') { throw 'a lyric passed' }; if ((Get-HeadlineProblem 'Life Is Worth Living' @() 'Life Is Worth Living') -notmatch 'line of the song') { throw 'the song title passed' }
+    Equal (Get-HeadlineProblem 'The final chorus got him' $ly 'Life Is Worth Living') ''; Equal (Select-ClipHeadline 'Said it aint ever over' 'Bieber caught them off guard' $ly).Text 'Bieber caught them off guard' }
+Check 'the clip maker asks for the headline that way, and marks a clip that has none' { $t = [IO.File]::ReadAllText((Join-Path $root 'Convert-Clip.ps1')); if ($t -notmatch 'Select-ClipHeadline \$hookText') { throw 'the headline is not chosen by Select-ClipHeadline' }; if ($t -notmatch 'needsHeadline = \$\(if \(\$hookText\) \{ \$null \} else \{ \$true \}\)') { throw 'a clip with no headline is not marked' }
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Find-Highlights.ps1')); if ($t -notmatch 'NotePropertyName needsHeadline') { throw 'a found clip is not marked when it has no title' }; if ([IO.File]::ReadAllText((Join-Path $root 'Clip-Review.ps1')) -notmatch 'NEEDS A HEADLINE') { throw 'Found clips does not say so' } }
+Check 'no "Wait for it..." is filled in anywhere any more, and the small note style is gone' { foreach ($f in 'Clip-Review.ps1', 'Change-Clip.ps1', 'Chat-Clip.ps1', 'Clip-Settings.glass.ps1') { if ([IO.File]::ReadAllText((Join-Path $root $f)) -match '''Wait for it') { throw "$f still fills it in" } }; if ([IO.File]::ReadAllText((Join-Path $root 'Caption-Styles.ps1')) -match 'Style: Note|''Note''') { throw 'the Note style is still there' } }
+Check 'the Reactions judge is told how to write the headline: three to six words, a claim, never a lyric, never cut off' {
+    foreach ($w in 'three to six words', 'one specific claim a viewer could argue with', 'never a line of the song', 'never ends in dots', 'leave the title empty') { if ($script:briefROwn -notmatch [regex]::Escape($w)) { throw "missing: $w" } }
+    if ($script:briefROwn -match 'written like a TikTok caption') { throw 'the old instruction is still there' }; if ($script:briefG -notmatch 'title: a short hook for the clip, under 60 characters') { throw 'the gameplay brief changed' } }
+
+Write-Output 'Naming a song by its sound (it sends a piece of the song to Shazam) is off unless it is turned on:'
+$realSetS = $script:SettingsFile
+try {
+    $script:SettingsFile = Join-Path $tmp 'shazam.json'; [IO.File]::WriteAllText($script:SettingsFile, '{"contentKind":"reaction"}')
+    Check 'with nothing said in the settings it is OFF' { Equal (Get-UnderstandSettings).songBySound 'False' }
+    Check 'switched off, nothing is asked of Shazam, and the understanding says so and what turning it on would send' { $s = New-TestSong; $said = Add-SongNamesBySound 'no-such-file.mp4' @($s) (Get-UnderstandSettings) $null; if ($said -notmatch 'switched off' -or $said -notmatch 'nothing was sent off this PC' -or $said -notmatch 'sends a 15 second piece of each song to Shazam') { throw $said }; Equal $s.bySound.title ''; if ($s.bySound.note -notmatch 'switched off') { throw $s.bySound.note }
+        Set-SongNames @($s); Equal $s.title 'Test Song'; Equal $s.titleHow 'read' }
+    Check 'the setup check and the log say in plain words that it is off and what turning it on sends' { $t = Get-SongBySoundText $false; if ($t -notmatch 'is OFF' -or $t -notmatch 'nothing is sent off this PC' -or $t -notmatch '"songBySound": true' -or $t -notmatch '15 second piece of each song to Shazam') { throw $t }
+        $src = [IO.File]::ReadAllText((Join-Path $root 'Understand-Recording.ps1')); if ($src -notmatch 'Good = \$good' -or $src -notmatch '\$good = "Ready:[^\r\n]*\$shazam"' -or $src -notmatch 'Bad = "Works in part[^\r\n]*\$shazam"') { throw 'the setup check line does not carry it' }; if ($src -notmatch 'Write-UnderstandLog "[^\r\n]*Get-SongBySoundText') { throw 'the log line does not carry it' }
+        if ([IO.File]::ReadAllText((Join-Path $root 'Check-Setup.ps1')) -notmatch 'Add-Item ''Understanding a recording[^\r\n]*\$und\.Good \$und\.Bad') { throw 'the setup check does not show that line' } }
+    [IO.File]::WriteAllText($script:SettingsFile, '{"contentKind":"reaction","songBySound":true}')
+    Check 'it stays a setting: turned on, it is on, and the words say what is sent' { Equal (Get-UnderstandSettings).songBySound 'True'; $t = Get-SongBySoundText $true; if ($t -notmatch 'is ON' -or $t -notmatch 'sent to Shazam') { throw $t } }
+} finally { $script:SettingsFile = $realSetS }
+
 Write-Output 'Step 8, the two removals:'
 Check 'the opening tease no longer carries the "a few seconds earlier" stamp' { $t = [IO.File]::ReadAllText((Join-Path $root 'Convert-Clip.ps1')); if ($t -match '(?i)a few seconds earlier') { throw 'the stamp is still written' }; if ($t -match "Style = 'Note'") { throw 'a small note is still put on the clip' } }
 Check 'Settings no longer fills in "Wait for it..." as the line before the payoff' { $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Settings.glass.ps1')); if ($t -match '(?i)wait for it') { throw 'the stock line is still offered' }; if ($t -notmatch "\(N 'RehookText'\)\.Text = \[string\]\`$s\.rehookText\r?\n") { throw 'the box is not filled from the saved line alone' } }
@@ -413,6 +530,7 @@ else {
             $font = "fontfile='C\:/Windows/Fonts/arialbd.ttf'"
             $draw = "drawtext=$($font):text='Test Song':x=700:y=520:fontsize=28:fontcolor=white,drawtext=$($font):text='Some Artist - The Album':x=700:y=560:fontsize=24:fontcolor=white," +
                     "drawtext=$($font):text='%{eif\:floor(clip(t-45\,0\,55)/60)\:d}\:%{eif\:mod(floor(clip(t-45\,0\,55))\,60)\:d\:2}':x=640:y=612:fontsize=24:fontcolor=white," +
+                    "drawtext=$($font):text='-%{eif\:floor((55-clip(t-45\,0\,55))/60)\:d}\:%{eif\:mod(floor(55-clip(t-45\,0\,55))\,60)\:d\:2}':x=1000:y=612:fontsize=24:fontcolor=white," +
                     "drawtext=$($font):text='the first line we sing':x=640:y=300:fontsize=44:fontcolor=white:enable='between(t,45,72)',drawtext=$($font):text='then another line comes':x=640:y=300:fontsize=44:fontcolor=white:enable='between(t,72,100)'"
             $sound = "aevalsrc='if(between(t,45,100),0.2*sin(2*PI*220*t)+0.2*sin(2*PI*330*t)+0.1*sin(2*PI*110*t),(random(0)*2-1)*0.3*if(lt(mod(t,0.6),0.35),1,0.02))':s=48000:d=150"
             Run-Ff @('-f', 'lavfi', '-i', 'color=c=0x202428:s=1280x720:r=10:d=150', '-f', 'lavfi', '-i', $sound, '-vf', $draw, '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '10', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-ac', '2', $urRec); if ((Get-Item $urRec).Length -lt 100000) { throw 'the recording is too small to be real' } }
@@ -437,6 +555,28 @@ else {
         $foundU = @(Get-FoundClipFiles)
         Check 'the found clip opens while the song still plays and runs on into the reaction (the song stops at 1:40)' { Equal $foundU.Count 1; if ($foundU[0].BaseName -notmatch ' highlight 01 at 0-01-(\d\d)$') { throw "named $($foundU[0].Name)" }; $at = 60 + [int]$Matches[1]; if ($at -gt 98 -or $at -lt 88 -or $at + 12 -lt 104) { throw "it starts at $at s and is 12 seconds long" } }
         Check 'the found clip records which song it belongs to, and when the song plays in it' { $e = @((Get-Content (Join-Path $foundU[0].DirectoryName 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })[0]; if (-not $e.PSObject.Properties['song'] -or -not $e.song) { throw 'no song is recorded' }; Equal $e.song.id 1; Equal $e.song.relation 'plays in the clip'; Equal $e.song.inClipFrom 0; if ($e.song.inClipTo -lt 2 -or $e.song.inClipTo -gt 10) { throw "the song is said to play until $($e.song.inClipTo) s of the clip" }; if ([Math]::Abs($e.song.end - 100) -gt 3) { throw "the song is said to stop at $($e.song.end)" }; if ($e.why -notmatch 'understood first') { throw "why: $($e.why)" } }
+        Check 'the found clip says where it sits in the recording, and that it still needs a headline (no AI wrote one)' { $e = @((Get-Content (Join-Path $foundU[0].DirectoryName 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })[0]; if ($foundU[0].BaseName -notmatch ' at 0-01-(\d\d)$') { throw 'no time in the name' }; Equal $e.recStart (60 + [int]$Matches[1]); Equal $e.recLength 12; Equal $e.needsHeadline 'True' }
+        if (-not (Get-ScreenReader) -or -not (Get-FullFfmpeg)) { Skip 'reading the lyric line off the made-up reaction clip and drawing the player bar onto a frame of it: that needs the text reader built into Windows and the full video tool' }
+        else {
+            $script:rxU = $null; $script:lyU = $null
+            Check 'the song''s whole length is read from the player (its clock plus the time left)' { $s = @(Get-UnderstoodSongs $script:u2)[0]; if ($null -eq $s.length -or [Math]::Abs($s.length - 55) -gt 1) { throw "length read: $($s.length)" } }
+            Check 'the clip maker knows a Reactions clip by the understanding beside it, and which song it is about' { $len = [double]::Parse((& $probeT -v error -show_entries format=duration -of csv=p=0 $foundU[0].FullName | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture); $script:rxU = Get-ReactionContext $foundU[0] $len; if (-not $script:rxU) { throw 'it was not taken for a Reactions clip' }; Equal $script:rxU.Song.title 'Test Song'; if ($script:rxU.Start -lt 88 -or $script:rxU.Start -gt 98) { throw "it is said to start at $($script:rxU.Start)" } }
+            Check 'the lyric line is read off the clip''s own picture, only for as long as the song plays, and kept with the clip' {
+                $script:lyU = Get-ClipLyrics $script:rxU $foundU[0]; $l = @($script:lyU.lines); Equal $l.Count 1; Equal $l[0].text 'then another line comes'; $stop = 100 - $script:rxU.Start
+                if ($l[0].s -gt 0.6 -or [Math]::Abs($l[0].e - $stop) -gt 2.5) { throw "the line is said to show from $($l[0].s) to $($l[0].e); the song stops $stop seconds into the clip" }
+                $e = @((Get-Content (Join-Path $foundU[0].DirectoryName 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })[0]; Equal @($e.lyrics.lines)[0].text 'then another line comes'; Equal $e.lyrics.how 'read' }
+            Check 'nothing of the creator''s own was heard in it, so it gets no captions (the song is never captioned)' { $r = Get-ReactionCaptions $script:rxU $script:lyU 12; Equal @($r.Cues).Count 0 }
+            Check 'the player bar is burned onto a frame of that clip, inside its box and nowhere else' {
+                $bar = New-SongBar $script:rxU $script:lyU 1080 1920 @(@{ Out = 0.0; Src = 0.0; Len = $script:rxU.Length }); if (-not $bar) { throw 'no bar was made' }; if ($bar.Said -notmatch 'with a progress line on the song''s own clock; 1 lyric line') { throw $bar.Said }
+                New-AssFile -OutPath (Join-Path $ur 'bar.ass') -Cues @() -W 1080 -H 1920 -RawStyles $bar.Styles -RawEvents $bar.Events
+                foreach ($pair in @(@('plain.png', 'scale=1080:1920'), @('bar.png', "scale=1080:1920$(Get-SongBarBlend $bar),subtitles=f=bar.ass"))) { $r = Invoke-ClipFfmpeg (Get-FullFfmpeg) @('-hide_banner', '-loglevel', 'error', '-y', '-ss', '1', '-i', $foundU[0].FullName, '-frames:v', '1', '-vf', $pair[1], $pair[0]) 'Normal' $ur; if ($r.ExitCode -ne 0) { throw "the frame could not be drawn: $(([string]$r.Error).Trim())" } }
+                Add-Type -AssemblyName System.Drawing; $a = New-Object Drawing.Bitmap (Join-Path $ur 'plain.png'); $b = New-Object Drawing.Bitmap (Join-Path $ur 'bar.png')
+                try { $in = 0; $inAll = 0; $out = 0; $x = $bar.Box
+                    for ($py = 4; $py -lt 1920; $py += 8) { for ($px = 4; $px -lt 1080; $px += 8) { $ca = $a.GetPixel($px, $py); $cb = $b.GetPixel($px, $py); $d = [Math]::Abs([int]$ca.R - $cb.R) + [Math]::Abs([int]$ca.G - $cb.G) + [Math]::Abs([int]$ca.B - $cb.B)
+                        $inside = ($px -ge $x.X - 4 -and $px -le $x.X + $x.W + 4 -and $py -ge $x.Y - 4 -and $py -le $x.Y + $x.H + 4); if ($inside) { $inAll++; if ($d -gt 24) { $in++ } } elseif ($d -gt 24) { $out++ } } }
+                    if ($in -lt 0.03 * $inAll) { throw "only $in of $inAll places inside the bar's box changed: the bar is not on the frame" }; if ($out -gt 0) { throw "$out places outside the bar's box changed" }
+                } finally { $a.Dispose(); $b.Dispose() } }
+        }
         Check 'when the understanding is switched off the finder falls back to loudness, and the log says so plainly' {
             $o = Run-Script 'Find-Highlights.ps1' @('-Path', $urRec, '-SettingsOverride', $urSetOff, '-NoFormat'); if ($o -notmatch 'Done: 1 highlights') { throw "it said: $o" }
             $notes = [IO.File]::ReadAllText((Join-Path (Split-Path $undFile -Parent) 'highlights.txt')); if ($notes -notmatch 'Picked by: loudness\s*\n') { throw 'the notes do not say loudness' }

@@ -8,7 +8,7 @@ $script:CaptionStyles = [ordered]@{
     yellow  = 'Yellow'       # yellow, thick black outline
     boxed   = 'Boxed'        # white on a black box
     pop     = 'Pop'          # big capitals that pop in
-    word    = 'Word'         # the word being said lights up (timing is estimated)
+    word    = 'Word'         # the word being said lights up (at its real time when the line carries its words' times, else estimated)
     glow    = 'Glow'         # white with a soft coloured glow
 }
 
@@ -34,20 +34,9 @@ function ConvertTo-AssTime([double]$sec) {
 }
 function ConvertTo-AssText([string]$t) { return (($t -replace '\\', '') -replace '\{', '(' -replace '\}', ')' -replace "`r?`n", ' ').Trim() }
 
-# A short headline from what was said around the big moment, for clips that have no title.
-function Get-SpokenHook($cues, [double]$peak) {
-    if (-not $cues -or $peak -lt 0) { return $null }
-    $near = @($cues | Where-Object { $_.End -ge $peak - 6 -and $_.Start -le $peak + 6 })
-    if (-not $near) { return $null }
-    $text = (($near | ForEach-Object Text) -join ' ').Trim()
-    # Prefer one whole sentence; otherwise the first few words.
-    $sentences = @([regex]::Matches($text, '[^.!?]+[.!?]+') | ForEach-Object { $_.Value.Trim() } | Where-Object { ($_ -split '\s+').Count -ge 2 })
-    $pick = $sentences | Sort-Object { -([regex]::Matches($_, '!').Count) }, { [Math]::Abs($_.Length - 28) } | Select-Object -First 1
-    if (-not $pick) { $pick = $text }
-    $words = @($pick -split '\s+'); if ($words.Count -gt 8) { $pick = ($words[0..7] -join ' ') + '...' }
-    if (($pick -split '\s+').Count -lt 2 -or $pick.Length -gt 60) { return $null }
-    return $pick
-}
+# A headline is never made from what was heard (it used to be: the first words said at the big moment, cut off with
+# dots). A clip gets the title written for it, or the text the creator typed, or no headline: Select-ClipHeadline in
+# Reaction-Layers.ps1.
 
 # Writes the .ass file. $Align / $HookAlign use the number-pad layout: 2 = bottom centre, 8 = top centre.
 # $Hook is $null or a text shown for the first $HookSeconds.
@@ -55,7 +44,12 @@ function New-AssFile {
     param([string]$OutPath, $Cues, [string]$Style = 'classic', [int]$W, [int]$H, [int]$Align = 2, [int]$MarginV = 100,
           [string]$Hook, [int]$HookAlign = 8, [int]$HookMarginV = 180, [double]$HookSeconds = 3.5,
           [switch]$NoFade,   # for preview stills, which are taken at the first instant
-          $Extra)            # more boxed lines: objects with Start, End, Text, Align (number-pad), MarginV and Style ('Hook' = white box, 'ReHook' = yellow box)
+          $Extra,            # more boxed lines: objects with Start, End, Text, Align (number-pad), MarginV and Style ('Hook' = white box, 'ReHook' = yellow box)
+          [int]$CapSize = 0,                        # the caption font size for the Classic look (0 = the size each look always had); the other looks keep their proportion to it
+          [int]$MarginL = 70, [int]$MarginR = 70,   # how far captions stay from the left and right edges
+          $RawStyles, $RawEvents)                   # ready-made style and event lines put in as they are (the music player bar of a Reactions clip)
+    # A caption line may carry its words with their own times (Words: S, E, W in the same clock as Start and End).
+    # The Word look then lights each word when it is really said, not by a share of the line.
     if (-not $script:CaptionStyles.Contains($Style)) { $Style = 'classic' }
     # Colours are &HAABBGGRR.
     $cap = switch ($Style) {
@@ -69,32 +63,33 @@ function New-AssFile {
     # Captions and boxes use the lettering chosen on the Brand page, so the whole clip is in one voice.
     $bf = 'Arial Black'; try { if (Get-Command Get-Brand -ErrorAction SilentlyContinue) { $bn = ([string](Get-Brand).font -replace '[,{}\\]', '').Trim(); if ($bn) { $bf = $bn } } } catch { Add-SilentError $_ }
     if ($bf -ne 'Arial Black') { $cap = $cap -replace '^(Arial Black|Impact)', $bf }
+    if ($CapSize -gt 0) { $cf = $cap -split ','; $k = $CapSize / 64.0; $cf[1] = [string][int][Math]::Round([double]$cf[1] * $k); $cf[15] = [string][int][Math]::Round([double]$cf[15] * $k); $cap = $cf -join ',' }      # bigger letters, and their edge with them
     $sb = New-Object Text.StringBuilder
     [void]$sb.AppendLine('[Script Info]'); [void]$sb.AppendLine('ScriptType: v4.00+')
     [void]$sb.AppendLine("PlayResX: $W"); [void]$sb.AppendLine("PlayResY: $H")
     [void]$sb.AppendLine('WrapStyle: 0'); [void]$sb.AppendLine('ScaledBorderAndShadow: yes'); [void]$sb.AppendLine('')
     [void]$sb.AppendLine('[V4+ Styles]')
     [void]$sb.AppendLine('Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding')
-    [void]$sb.AppendLine("Style: Cap,$cap,$Align,70,70,$MarginV,1")
+    [void]$sb.AppendLine("Style: Cap,$cap,$Align,$MarginL,$MarginR,$MarginV,1")
     # Headline: black words on a white box.
     # Sized to be read on a phone in the first second: big, centred, two lines at most for a normal title.
     [void]$sb.AppendLine("Style: Hook,Arial Black,72,&H00101010,&H000000FF,&H00FFFFFF,&H00000000,0,0,0,0,100,100,0,0,3,20,0,$HookAlign,90,90,$HookMarginV,1")
-    # Small note (for example "a few seconds earlier"): the old, smaller white box.
-    [void]$sb.AppendLine("Style: Note,Arial Black,46,&H00101010,&H000000FF,&H00FFFFFF,&H00000000,0,0,0,0,100,100,0,0,3,14,0,8,110,110,60,1")
     # Re-hook: black words on a yellow box.
     [void]$sb.AppendLine("Style: ReHook,Arial Black,54,&H00101010,&H000000FF,&H0000E6FF,&H00000000,0,0,0,0,100,100,0,0,3,16,0,2,110,110,300,1")
     # Socials tag: small white words with a dark edge.
     [void]$sb.AppendLine("Style: Social,Arial Black,38,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,5,2,2,70,70,44,1")
+    foreach ($rs in @($RawStyles)) { if ($rs) { [void]$sb.AppendLine([string]$rs) } }
     [void]$sb.AppendLine(''); [void]$sb.AppendLine('[Events]')
     [void]$sb.AppendLine('Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text')
     foreach ($x in @($Extra)) {
         if (-not $x -or -not ($x.Text -or $x.Raw)) { continue }
-        $st = if ($x.Style -eq 'ReHook') { 'ReHook' } elseif ($x.Style -eq 'Social') { 'Social' } elseif ($x.Style -eq 'Note') { 'Note' } else { 'Hook' }
+        $st = if ($x.Style -eq 'ReHook') { 'ReHook' } elseif ($x.Style -eq 'Social') { 'Social' } else { 'Hook' }
         [void]$sb.AppendLine("Dialogue: 2,$(ConvertTo-AssTime ([double]$x.Start)),$(ConvertTo-AssTime ([double]$x.End)),$st,,0,0,$([int]$x.MarginV),,{\an$([int]$x.Align)$(if ($NoFade) { '' } else { if ($st -eq 'Social') { '\fad(160,0)' } else { '\fad(120,180)' } })}$(if ($x.Raw) { [string]$x.Raw } else { ConvertTo-AssText ([string]$x.Text) })")
     }
     if ($Hook) {
         [void]$sb.AppendLine("Dialogue: 1,$(ConvertTo-AssTime 0),$(ConvertTo-AssTime $HookSeconds),Hook,,0,0,0,,$(if ($NoFade) { '' } else { '{\fad(120,280)}' })$(ConvertTo-AssText $Hook)")
     }
+    foreach ($re in @($RawEvents)) { if ($re) { [void]$sb.AppendLine([string]$re) } }
     foreach ($c in @($Cues)) {
         $text = ConvertTo-AssText $c.Text
         if (-not $text) { continue }
@@ -110,9 +105,11 @@ function New-AssFile {
                 # Whisper gives phrase timings, not word timings, so each word gets a share of the phrase by its length.
                 $words = @($text -split ' ' | Where-Object { $_ })
                 $total = ($words | ForEach-Object { $_.Length + 1 } | Measure-Object -Sum).Sum
+                # the line's own word times, when it has them and they are for these very words
+                $own = $null; if ($c.PSObject.Properties['Words'] -and $c.Words) { $ow = @($c.Words | ForEach-Object { $_ }); if ($ow.Count -eq $words.Count) { $own = $ow } }
                 $t = $a
                 for ($i = 0; $i -lt $words.Count; $i++) {
-                    $t2 = if ($i -eq $words.Count - 1) { $e } else { $t + ($e - $a) * ($words[$i].Length + 1) / $total }
+                    $t2 = if ($i -eq $words.Count - 1) { $e } elseif ($own) { [Math]::Min($e, [Math]::Max($t + 0.04, [double]$own[$i + 1].S)) } else { $t + ($e - $a) * ($words[$i].Length + 1) / $total }
                     $parts = for ($k = 0; $k -lt $words.Count; $k++) { if ($k -eq $i) { '{\c&H0000E6FF&}' + $words[$k] + '{\c&H00FFFFFF&}' } else { $words[$k] } }
                     [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $t),$(ConvertTo-AssTime $t2),Cap,,0,0,0,,$($parts -join ' ')")
                     $t = $t2

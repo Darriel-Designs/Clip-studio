@@ -345,13 +345,13 @@ function Select-Clip($clip) {
     $meta = Get-ClipMeta $clip
     (N 'TitleBox').Text = if ($meta) { [string]$meta.title } else { '' }
     (N 'StoryBox').Text = if ($meta -and $meta.story) { [string]$meta.story } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { '' }
-    (N 'RehookBox').Text = if ($meta -and $meta.rehook) { [string]$meta.rehook } elseif ([string]$s.rehookText) { [string]$s.rehookText } else { 'Wait for it...' }
+    (N 'RehookBox').Text = if ($meta -and $meta.rehook) { [string]$meta.rehook } elseif ([string]$s.rehookText) { [string]$s.rehookText } else { '' }
     $script:payoff = if ($meta -and $null -ne $meta.payoff) { [double]$meta.payoff } else { 30.0 }
     $chosen = if ($meta -and $meta.formats) { @($meta.formats) } else { @($Layouts.Keys | Where-Object { [bool]$s.($LayoutKey[$_]) }) }
     foreach ($l in $Layouts.Keys) { (N "Fmt_$l").IsChecked = ($chosen -contains $l) }
     (N 'InfoText').Text = "Found in the $($clip.Rec) stream at $($clip.At), ranked $($clip.Rank) by the tool."
     (N 'WhyText').Text = if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'No note was kept for this clip. It was found before the tool started recording its reasons.' }
-    (N 'HookNote').Text = if ($meta -and $meta.hookNote) { [string]$meta.hookNote } else { 'Not recorded.' }
+    (N 'HookNote').Text = $(if ($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim()) { 'NEEDS A HEADLINE: none was written for this clip, so none is put on it. Type one in the box below. ' } else { '' }) + $(if ($meta -and $meta.hookNote) { [string]$meta.hookNote } else { 'Not recorded.' })
     (N 'PayoffNote').Text = if ($meta -and $meta.payoffNote) { [string]$meta.payoffNote } else { "Assumed to be $(Fmt $script:payoff) into the clip. Mark it yourself with Payoff is here." }
     (N 'WatchHead').Text = 'Watch: Raw clip'
     $script:solo = $false; $script:hasTracks = ((Get-AudioTrackCount $clip.Path) -ge 3)

@@ -69,7 +69,7 @@ on the copy with `-SettingsOverride`. Never test on the creator's real clips: ou
 | The window. Each tab is a page loaded as its own module; a page exports `Enter-Page`, `Leave-Page`, `Close-Page` and sets `$script:PageContent` | `Clip-Home.ps1` (shell and Home), `Clip-Review.ps1` (Found clips), `Clip-Library.ps1` (Made clips), `Post-Queue.ps1`, `Clip-Brand.ps1`, `Clip-Socials.ps1`, `Clip-Settings.glass.ps1`, `Clip-Editor.ps1`, `Clip-Ai.ps1` |
 | Understanding a recording first (Reactions) | `Understand-Recording.ps1` (when a song plays, which song, who is on camera, what is said), with `helpers\understand.py` for the parts PowerShell cannot do |
 | Finding moments | `Find-Highlights.ps1` nominates by loudness and speech, or for Reactions from the understanding; `Claude-Picker.ps1` has the AI judge them |
-| Making a clip | `Convert-Clip.ps1` (the clip maker: layouts, captions, cover, socials, brightening, endings), `Make-Story.ps1` (AI plans the shots for a mixed clip), `Caption-Styles.ps1`, `Hook-Cover.ps1` (brand pack, headline cover, colour emoji) |
+| Making a clip | `Convert-Clip.ps1` (the clip maker: layouts, captions, cover, socials, brightening, endings), `Make-Story.ps1` (AI plans the shots for a mixed clip), `Caption-Styles.ps1`, `Hook-Cover.ps1` (brand pack, headline cover, colour emoji), `Reaction-Layers.ps1` (what a Reactions clip carries: captions from the creator's own words, the music player bar, the written headline) |
 | Changing a clip | `Change-Clip.ps1` (a request in words, with undo), `Chat-Clip.ps1`, `Make-AiCut.ps1`, `Make-FreeCut.ps1`, `Get-ClipCues.ps1` |
 | Posting | `Draft-Post.ps1` (caption and hashtags), `TikTok-Autopilot.ps1` (drives a browser; risky, see README) |
 | Camera on its own | `Cam-Setup.ps1` (Streamlabs scene and Virtual Webcam), `Cam-Record.ps1` (the recorder) |
@@ -100,8 +100,9 @@ or `guessed`. What could not be found is left empty: a song title is never made 
 
 - **When a song plays**: by sound (music never drops for seconds on end; talk has gaps), and, when a media player is on
   screen, from the player's own clock read every ten seconds with the text reader built into Windows.
-- **Which song**: the title and artist line read above the player's clock, and/or named by its sound through the helper.
-  When the two disagree the title is left empty and both are kept.
+- **Which song**: the title and artist line read above the player's clock. Naming it by its sound as well (through the
+  helper) is OFF unless it is turned on, because that is the one thing that sends anything off the PC (see below).
+  When both are used and they disagree the title is left empty and both are kept.
 - **Words**: one by one with times through `helpers\understand.py` when Python and a speech ear are on the PC, else as timed
   phrases from the app's own speech model. Words heard while a song plays are marked with it and are never trusted as the
   creator's own (`trusted: false`), unless the recording keeps the microphone on its own sound track.
@@ -114,7 +115,35 @@ or `guessed`. What could not be found is left empty: a song title is never made 
 
 `helpers\understand.py` is the one place Python is used. It is optional, it never downloads anything, and
 `helpers\requirements.txt` lists what it can use. Naming a song by its sound sends a 15 second piece of the song to
-Shazam: `"songBySound": false` in settings.json turns that off. Not built yet: who is speaking when (the file says so).
+Shazam, so it is OFF by default: only `"songBySound": true` in settings.json turns it on, and the setup check and the log
+say in plain words which it is and what it sends. Not built yet: who is speaking when (the file says so).
+
+### What a clip from a Reactions recording carries
+
+`Convert-Clip.ps1` treats a found clip as a Reactions clip when `understanding.json` sits beside it, and then takes the
+words on the clip from that file, never from listening to the clip afresh (`Reaction-Layers.ps1`). A clip with no
+understanding beside it (gameplay) is made as it always was.
+
+- **Captions are the creator's own words only** (`Get-CreatorWords`): every word from the microphone's own track, or on a
+  mixed track every word said while no song plays. Words under the song are the song's until shown otherwise: a whole
+  breath of them is captioned only when it has three telling words and not one word of the lyric lines read off the
+  screen (marked `guessed`; `"captionOverSong": "off"` stops it). Nothing of the creator's own in a clip means NO
+  captions, never "everything that was said". Each word is lit at its own time when the understanding has word times.
+- **Captions are big and clear of the buttons**: capital letters about 80 px tall on a 1920-tall clip
+  (`"captionSize": "S"`, `"M"` or `"L"` in brand.json or settings.json; the Brand page has no control for it yet), and
+  nothing in the top 250 px, the bottom 400 px or right of 940 px on a 1080-wide clip (`Get-ClipSafeZone`).
+- **The music player bar** (`New-SongBar`): the song's title and artist for the whole clip, a progress line on the song's
+  own clock (from the player's clock in the understanding; it stands still, marked paused, while the song is stopped),
+  and, only while the song plays, the lyric line being sung with the next line dim. Lyric lines are READ OFF THE SCREEN
+  (`Get-LyricTimeline` in Understand-Recording.ps1 reads the lyric view twice a second; the brighter line is the one
+  being sung) and kept with the clip (`lyrics` in clips.json). Nothing is fetched. No line read: no lyric shown. A song
+  with no title in the understanding gets no bar: a name is never guessed.
+- **The headline is one that was written** (`Select-ClipHeadline`): the clip's title (the AI's, or one saved in Found
+  clips), else the text typed for that run. Never the first words heard, a line of the song, or a sentence cut off with
+  dots. With none, nothing is burned in and the clip is marked `needsHeadline` in clips.json. This rule holds for every
+  clip, gameplay too.
+- **The lower picture** of the camera-on-top layouts is taken around the player the understanding found, not the
+  middle of the frame, so the clip shows what is being reacted to.
 
 ### The camera recorded on its own
 

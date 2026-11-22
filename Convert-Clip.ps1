@@ -16,6 +16,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Caption-Styles.ps1')
 . (Join-Path $PSScriptRoot 'Hook-Cover.ps1')
+. (Join-Path $PSScriptRoot 'Reaction-Layers.ps1')
 if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $script:SettingsFile = $SettingsOverride }
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$msg) {
@@ -93,6 +94,16 @@ $probe = & (Join-Path (Split-Path $ffmpeg) 'ffprobe.exe') -v error -select_strea
 $sw, $sh = ($probe | Select-Object -First 1) -split ',' | ForEach-Object { [int]$_ }
 if (-not $sw -or -not $sh) { Write-Log "could not read the size of $($clip.Name)"; exit 1 }
 
+# A clip from a Reactions recording: what was understood of that recording (understanding.json beside the clip).
+# $null for every other clip, which is then made exactly as before. See Reaction-Layers.ps1.
+$rx = $null
+if (-not $PreviewDir) {
+    try {
+        $lenRx = 0.0; try { $lenRx = [double]::Parse((& (Join-Path (Split-Path $ffmpeg) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture) } catch { Add-SilentError $_ }
+        $rx = Get-ReactionContext $clip $lenRx
+    } catch { Write-Log "$($clip.Name): what was understood of the recording could not be read ($($_.Exception.Message)), so this clip is made the plain way"; $rx = $null }
+}
+
 # Each job: a filter chain that ends on the finished picture, plus where captions go
 # (Align 2 = bottom centre, 6 = top centre; Margin in output pixels from that edge).
 $jobs = @()
@@ -152,9 +163,17 @@ if ($ratio -eq '16:9') {
         $bh = $H - $th
         $gw = Even ([Math]::Min($sw, $sh * $W / $bh)); $gh = Even ([Math]::Min($sh, $sw * $bh / $W))
     }
+    # Under the camera goes "the game": the middle of the picture. On a reaction the thing being reacted to is the
+    # player, wherever it sits, so the lower picture is taken around the player the understanding found, not the middle.
+    $gpos = ''
+    if ($rx -and $rx.Song -and $rx.Song.player -and $gw -and $gw -lt $sw) {
+        $pcx = ([double]$rx.Song.player.x + [double]$rx.Song.player.w / 2) * $sw
+        $gpos = ":$(Even ([Math]::Max(0, [Math]::Min($sw - $gw, $pcx - $gw / 2)))):$(Even (($sh - $gh) / 2))"
+        Write-Log "$($clip.Name): the lower picture is taken around the player on screen (what is being reacted to), not the middle of the frame"
+    }
     function Get-CamTopChain([string]$in, [string]$x) {
         if ($cut) { return "[$in]crop=$($cfw):$($cfh),scale=$($W):$($H):flags=lanczos,setsar=1" }      # full-screen picture; the cut-out goes on top later
-        return "[$in]split[c$x][g$x];[c$x]crop=$($cwid):$($chei):$($cx):$($cy),scale=$($W):$($th):flags=lanczos[top$x];[g$x]crop=$($gw):$($gh),scale=$($W):$($bh):flags=lanczos[bot$x];[top$x][bot$x]vstack,setsar=1"
+        return "[$in]split[c$x][g$x];[c$x]crop=$($cwid):$($chei):$($cx):$($cy),scale=$($W):$($th):flags=lanczos[top$x];[g$x]crop=$($gw):$($gh)$gpos,scale=$($W):$($bh):flags=lanczos[bot$x];[top$x][bot$x]vstack,setsar=1"
     }
     if ($s.layoutGameplay) {
         if ($cut) { $jobs += @{ Name = 'gameplay'; Filter = (Get-CamTopChain '0:v' ''); Align = 2; Margin = [int]($H * 0.23); HookAlign = 8; HookMargin = [int]($H * 0.11) } }
@@ -243,6 +262,22 @@ $mutex = New-Object Threading.Mutex($false, 'StreamClipVerticalQueue')
 [void]$mutex.WaitOne()
 $srtRel = $null; $hasOwn = $false
 try {
+    # ---------- a clip from a Reactions recording ----------
+    # When the recording was understood first (understanding.json beside the clip), the words on this clip come from
+    # that, not from listening to the clip afresh: captions are the creator's own words only, the song is named in a
+    # small player bar with its lyric lines as read off the screen, and the headline is one that was written.
+    # Any other clip ($rx stays empty) is made exactly as before. See Reaction-Layers.ps1.
+    $rxLyrics = $null; $rxCues = @(); $rxBrand = $null; $rxCapSize = 0; $rxLineChars = 12; $rxOverSong = $true; $rxSaid = @{}
+    try {
+        if ($rx) {
+            $rxLyrics = Get-ClipLyrics $rx $clip
+            try { $rxBrand = Get-Brand } catch { Add-SilentError $_ }
+            $letter = Get-CaptionLetterHeight $H; $rxCapSize = Get-CapFontSize (Get-CaptionFontName) $letter; $rxLineChars = Get-CaptionLineChars $W $H $letter
+            try { if ([string](Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).captionOverSong -eq 'off') { $rxOverSong = $false } } catch { Add-SilentError $_ }
+            $rxAbout = if (-not $rx.Song) { 'no song is near it' } elseif ([string]$rx.Song.title) { 'about "' + [string]$rx.Song.title + '"' } else { 'about a song that could not be named' }
+            Write-Log "$($clip.Name): a Reactions clip, made from what was understood of the recording (it starts $([int]$rx.Start) seconds in; $rxAbout)"
+        }
+    } catch { Write-Log "$($clip.Name): what was understood of the recording could not be used ($($_.Exception.Message)), so this clip is made the plain way"; $rx = $null }
     if ($s.captions) {
         if (Test-CaptionSupport) {
             $sw2 = [Diagnostics.Stopwatch]::StartNew()
@@ -263,6 +298,14 @@ try {
                     [IO.File]::WriteAllText((Join-Path $ToolsDir $srtRel), $sbO.ToString())
                 }
                 Write-Log ("{0}: captions from your edited lines ({1})" -f $clip.Name, $ownCues.Count)
+            } elseif ($rx) {
+                # only the creator's own words, as the recording was understood. None of their own: no captions at all,
+                # never "everything that was said" (on a reaction that is the song).
+                $listen = { $relL = New-ClipCaptions $clip.FullName $capFrom; if ($relL) { $pL = Join-Path $ToolsDir $relL; try { Read-Srt $pL } finally { Remove-Item $pL -Force -ErrorAction SilentlyContinue } } }
+                $rc = Get-ReactionCaptions $rx $rxLyrics $rxLineChars $listen $rxOverSong
+                $rxCues = @($rc.Cues)
+                if ($rxCues) { New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null; $srtRel = "work/$([Guid]::NewGuid().ToString('N')).srt"; [IO.File]::WriteAllText((Join-Path $ToolsDir $srtRel), (ConvertTo-SrtText $rxCues)) }
+                Write-Log ("{0}: captions: {1} ({2:N0}s)" -f $clip.Name, $rc.Said, $sw2.Elapsed.TotalSeconds)
             } else {
             $srtRel = New-ClipCaptions $clip.FullName $capFrom
             if (-not $srtRel -and -not $capAsked -and $capFrom -ne 'both') { $srtRel = New-ClipCaptions $clip.FullName 'both'; if ($srtRel) { Write-Log "$($clip.Name): nothing was heard on your mic track, so the captions come from everything that was said" } }
@@ -274,8 +317,9 @@ try {
 
     # Captions need the full ffmpeg build; without captions the one Streamlabs ships is enough.
     # Use the graphics card's encoder when this ffmpeg supports the installed driver, otherwise the processor.
-    # Headline for the first seconds: the clip's title if it has one, else the text from Settings, else what was said at the big moment.
+    # Headline for the first seconds: the title written for the clip, else the text the creator typed. Never what was heard.
     $cues = @(); if ($srtRel) { $cues = @(Read-Srt (Join-Path $ToolsDir $srtRel)) }
+    if ($rxCues) { $cues = $rxCues }      # the same lines, with each word's own time
     # Words the streamer corrected for this clip (kept in clips.json) replace what was heard.
     try {
         $tfC = Join-Path $clip.DirectoryName 'clips.json'
@@ -293,14 +337,33 @@ try {
     if ($s.hook -and (Get-FullFfmpeg)) {
         $tf = Join-Path $clip.DirectoryName 'clips.json'
         if (Test-Path $tf) { try { $t = @((Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($t -and $t.title) { $hookText = [string]$t.title } } catch { Add-SilentError $_ } }
-        if (-not $hookText -and $s.hookText) { $hookText = [string]$s.hookText }
-        if (-not $hookText) { $hookText = Get-SpokenHook $cues $PeakOffset }
-        if ($hookText) { Write-Log "$($clip.Name): headline `"$hookText`"" }
+        # A headline is only ever one that was WRITTEN: the title kept with the clip (the AI's, or the creator's own),
+        # else the text typed for this run. Never the first words heard, never a line of the song, never a sentence
+        # cut off with dots. With none, nothing is burned in and the clip is marked as needing a headline.
+        $rxLyricText = @(); $rxSongTitle = ''; if ($rx) { $rxLyricText = @($rxLyrics.lines | ForEach-Object { [string]$_.text }) + @($rx.Song.lyricsSeen | ForEach-Object { $_.lines } | ForEach-Object { [string]$_ }); $rxSongTitle = [string]$rx.Song.title }
+        $pickH = Select-ClipHeadline $hookText ([string]$s.hookText) $rxLyricText $rxSongTitle
+        $hookText = $(if ($pickH.Text) { $pickH.Text } else { $null })
+        if ($hookText) { Write-Log "$($clip.Name): headline `"$hookText`" ($($pickH.Why))" } else { Write-Log "$($clip.Name): NO headline is put on this clip: $($pickH.Why). It is marked as needing a headline; write one in Found clips." }
+        if (-not $PreviewDir) { try { Update-ClipMeta $tf $clip.BaseName @{ needsHeadline = $(if ($hookText) { $null } else { $true }) } -OnlyIfExists } catch { Add-SilentError $_ } }
+    }
+    # What a Reactions clip adds to the subtitle file of one version: bigger captions kept inside the safe edges, and the
+    # music player bar. $segments says which seconds of the found clip the version shows and when (Out, Src, Len).
+    # Returns Args (more arguments for New-AssFile), MarginV (where the captions go so they clear the bar) and Bar.
+    function Get-RxLayer($segments, [int]$align, [int]$margin) {
+        $o = [pscustomobject]@{ Args = @{}; MarginV = $margin; Bar = $null }
+        if (-not $rx) { return $o }
+        $z = Get-ClipSafeZone $W $H
+        $o.Args = @{ CapSize = $rxCapSize; MarginL = [Math]::Max(70, $z.Left); MarginR = [Math]::Max(70, $z.Right) }
+        try { $o.Bar = New-SongBar $rx $rxLyrics $W $H $segments $rxBrand } catch { Write-Log "$($clip.Name): the song card could not be drawn ($($_.Exception.Message))" }
+        if ($o.Bar) { $o.Args.RawStyles = $o.Bar.Styles; $o.Args.RawEvents = $o.Bar.Events; if (-not $rxSaid['bar']) { $rxSaid['bar'] = 1; Write-Log "$($clip.Name): $($o.Bar.Said)" } }
+        elseif (-not $rxSaid['bar']) { $rxSaid['bar'] = 1; Write-Log "$($clip.Name): no song card: $(if (-not $rx.Song) { 'no song belongs to this clip' } else { 'the song''s name could not be established when the recording was understood, and a name is never guessed' })" }
+        if ($align -eq 2) { $o.MarginV = [Math]::Max($margin, $(if ($o.Bar) { $H - $o.Bar.Box.Y + [int](26 * $H / 1920.0) } else { $z.Bottom })) } else { $o.MarginV = [Math]::Max($margin, $z.Top) }
+        return $o
     }
     $assFiles = @()
 # The headline is drawn once as a picture (the hook cover) and laid over each version. No picture: the plain box is used.
 $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand; $cover = New-HookCover $hookText $W (Join-Path $ToolsDir 'work') $brand } catch { Add-SilentError $_ }; if ($cover) { $cover.Rel = 'work/' + (Split-Path $cover.Path -Leaf); $assFiles += $cover.Rel } else { Write-Log "$($clip.Name): the hook cover could not be drawn, so the plain headline box is used" } }
-    if (-not $srtRel -and -not $hookText -and -not $socialText) { $b = Get-BundledFfmpeg; if ($b) { $ffmpeg = $b } }
+    if (-not $srtRel -and -not $hookText -and -not $socialText -and -not $rx) { $b = Get-BundledFfmpeg; if ($b) { $ffmpeg = $b } }
     if (-not (Test-Nvenc $ffmpeg)) { $videoEnc = @('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'); $encode = $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart') }
 
     # Caption text size is set in units of 1/288 of the picture height; keep it about 64 px tall.
@@ -456,7 +519,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($useHook -and $isMix -and (-not $hookText -or $p -lt 8 -or $clipDur -lt 12 -or $p -gt $clipDur - 2.5)) { $useHook = $false; Write-Log "$($clip.Name): the Hook structure does not fit this clip (no headline, or the payoff is too early or too late), so the mix shows the whole clip" }
             $why = $null
             if (-not $useHook) { $why = $null }
-            elseif (-not $hookText) { $why = 'no hook line (no title, no headline text in Settings, and nothing said around the payoff)' }
+            elseif (-not $hookText) { $why = 'no hook line (no title was written for it and no headline text was typed; one is never made from what was heard)' }
             elseif ($p -lt 8) { $why = "the payoff is only $([int]$p) seconds into the clip, which leaves no room to build up to it. The viewer has to be hooked first and wait for it" }
             elseif ($clipDur -lt 12 -or $p -gt $clipDur - 2.5) { $why = 'the payoff is too close to the end to show any resolution' }
             if ($why) { Write-Log "$($clip.Name): NOT A CLIP for the Hook cut - $why"; $skipped += $job.Name; continue }
@@ -491,7 +554,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $f = { param([double]$x) $x.ToString('0.000', $inv) }
 
             # Captions move with the bridge; the headline is the hook; the re-hook ends just before the payoff.
-            $shifted = @(foreach ($c in $cues) { if ($c.End -gt $s0 + 0.1 -and $c.Start -lt $e - 0.1) { [pscustomobject]@{ Start = [Math]::Max($c.Start, $s0) - $s0 + $T0; End = [Math]::Min($c.End, $e) - $s0 + $T0; Text = $c.Text } } })
+            $shifted = @(foreach ($c in $cues) { if ($c.End -gt $s0 + 0.1 -and $c.Start -lt $e - 0.1) { [pscustomobject]@{ Start = [Math]::Max($c.Start, $s0) - $s0 + $T0; End = [Math]::Min($c.End, $e) - $s0 + $T0; Text = $c.Text
+                                                                                                                              Words = $(if ($c.PSObject.Properties['Words'] -and $c.Words -and $c.Start -ge $s0 -and $c.End -le $e) { @($c.Words | ForEach-Object { [pscustomobject]@{ S = $_.S - $s0 + $T0; E = $_.E - $s0 + $T0; W = $_.W } }) } else { $null }) } } })
             $extra = @()
             # Re-hook: only a line written for this clip is shown. The stock 'Wait for it...' on every clip reads as filler, so it is left off.
             $rehook = ([string]$s.rehookText).Trim()
@@ -504,7 +568,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $hookAlign = if ($tease -or -not $camOk -or $cut) { 8 } else { 2 }; $hookMargin = if ($tease -or -not $camOk -or $cut) { [int]$job.HookMargin } else { [int]($H - $th + 28) }
             New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
             $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
-            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$job.Margin) -Hook $(if ($cover) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra
+            $rxL = Get-RxLayer (@($(if ($tease) { @{ Out = 0.0; Src = $co0; Len = $T0 } })) + @(@{ Out = $T0; Src = $s0; Len = ($e - $s0) })) 2 ([int]$job.Margin); $rxA = $rxL.Args
+            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$rxL.MarginV) -Hook $(if ($cover) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra @rxA
 
             $full = "crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"
             $body = "trim=start=$(& $f $s0):end=$(& $f $e),setpts=PTS-STARTPTS"
@@ -564,6 +629,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 }
             }
             if ($hasAudio) { $maps += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k') }
+            if ($rxL.Bar) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel[v]") }      # the picture behind the player bar is softened, so the bar reads as glass
             if ($cover) { $filter = Add-HookCoverToGraph $filter $cover.Rel $cover.Height $H 0 $hookSeconds $hookAlign $(if ($hookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { $hookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) }
         $filter = Add-Brighten $filter
             # rendered to a side file: the finished clip is only replaced once the new one is known to be good (Complete-ClipRender in Common.ps1)
@@ -631,12 +697,14 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $filter += "[pcin];$($co.Chain);[pcin][camk]overlay=x=$($co.X):y=$($co.Y):eof_action=pass$en"
             $camArgs2 = @('-ss', ([Math]::Max(0.0, $cut.At)).ToString('0.###', $invC), '-t', ($lenAll + 1).ToString('0.###', $invC), '-i', $cut.File)
         }
-        if ($srtRel -or $hookText -or $extra2) {
+        $capAlign = $(if ($job.Align -eq 6) { 8 } else { 2 })
+        $rxL = Get-RxLayer @(@{ Out = 0.0; Src = 0.0; Len = $(if ($lenAll -gt 0) { $lenAll } else { 3600.0 }) }) $capAlign ([int]$job.Margin); $rxA = $rxL.Args
+        if ($srtRel -or $hookText -or $extra2 -or $rxL.Bar) {
             # Captions in the chosen style plus the headline, as one subtitle file sized for this layout.
             New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
             $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
-            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $cues -Style ([string]$s.captionStyle) -W $W -H $H -Align $(if ($job.Align -eq 6) { 8 } else { 2 }) -MarginV ([int]$job.Margin) -Hook $(if ($trimmed -or $cover) { $null } else { $hookText }) -HookAlign ([int]$job.HookAlign) -HookMarginV ([int]$job.HookMargin) -Extra $extra2
-            $filter += ",subtitles=f=$assRel"
+            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $cues -Style ([string]$s.captionStyle) -W $W -H $H -Align $capAlign -MarginV ([int]$rxL.MarginV) @rxA -Hook $(if ($trimmed -or $cover) { $null } else { $hookText }) -HookAlign ([int]$job.HookAlign) -HookMarginV ([int]$job.HookMargin) -Extra $extra2
+            $filter += "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel"
         }
         $filter += '[v]'
         if ($cover) { $filter = Add-HookCoverToGraph $filter $cover.Rel $cover.Height $H $cutA ($cutA + 3.5) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) }
