@@ -811,6 +811,102 @@ function Complete-ClipRender([string]$Temp, [string]$Final, [int]$ExitCode = 0) 
     return $false
 }
 
+# ---------- sound levelled to -14 LUFS ----------
+# Every finished clip is brought to the loudness the short-video apps play at: -14 LUFS over the whole clip, with
+# the loudest instant (the true peak) at or under -1.5 dBTP. ffmpeg's loudnorm does it, in runs over the sound only:
+#   1. measure the clip as it is;
+#   2. a rehearsal with those numbers, writing nothing, to see what would come out;
+#   3. the real run, with one small steady correction from the rehearsal so it lands on the level;
+#   4. measure what was made, before it takes the finished clip's place. That measurement is what the log reports.
+# When one steady gain for the whole clip reaches the level without the loud parts going over the limit, that is
+# all that happens: nothing about the sound changes but its volume. When it would go over, the gain follows the
+# sound instead and holds the peaks down, which also evens the clip out a little.
+# Only the sound is written again. The picture is copied as it is, so it cannot change, and neither can the
+# length or the timing. The levelled clip is made beside the finished one and swapped in only when it worked
+# (Complete-ClipRender); if anything goes wrong the clip is left exactly as it was.
+# A clip with no sound, a silent one, or one too short to measure is left alone. The answer says so in plain words.
+# Every figure that is reported or decided on comes from ffmpeg's ebur128 meter (the broadcast standard one), not from
+# loudnorm's own readings: on sound that swings a lot the two were seen to differ by half a unit.
+$script:LoudTarget = -14.0      # LUFS, over the whole clip
+$script:LoudPeak = -1.5         # dBTP, the most the finished file may reach
+$script:LoudPeakWork = -2.0     # what the levelling aims at: saving the sound as AAC lifts the peaks (measured: 0.2 to 1.1 dB)
+$script:LoudFloor = -50.0       # under this a clip is as good as silent, and lifting it would only bring up hiss
+$script:LoudMeter = 'ebur128=peak=true:framelog=verbose'
+# What loudnorm printed at the end of a run, as numbers. $null where it said "-inf" (silence) or printed nothing.
+function Read-LoudnessReport([string]$Text) {
+    $all = [regex]::Matches([string]$Text, '\{[^{}]*"input_i"[^{}]*\}'); if ($all.Count -eq 0) { return $null }
+    $j = $null; try { $j = $all[$all.Count - 1].Value | ConvertFrom-Json } catch { return $null }
+    $num = { param($v) $d = 0.0; if ([double]::TryParse([string]$v, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d) -and -not [double]::IsInfinity($d) -and -not [double]::IsNaN($d)) { $d } else { $null } }
+    return [pscustomobject]@{ I = (& $num $j.input_i); TP = (& $num $j.input_tp); LRA = (& $num $j.input_lra); Thresh = (& $num $j.input_thresh); Offset = (& $num $j.target_offset); Type = [string]$j.normalization_type }
+}
+# What the meter printed at the end of a run: I (LUFS over the whole clip), TP (the loudest instant, dBTP) and
+# LRA (how far the level ranges, LU). I and TP are $null for silence.
+function Read-MeterReport([string]$Text) {
+    $at = ([string]$Text).LastIndexOf('Summary:'); if ($at -lt 0) { return $null }
+    $t = ([string]$Text).Substring($at)
+    $num = { param([string]$pattern) $d = 0.0; $hit = [regex]::Match($t, $pattern); if ($hit.Success -and [double]::TryParse($hit.Groups[1].Value, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { $d } else { $null } }
+    $i = & $num '\bI:\s+(-?\d+(?:\.\d+)?) LUFS'; if ($null -ne $i -and $i -le -70.0) { $i = $null }
+    return [pscustomobject]@{ I = $i; TP = (& $num '\bPeak:\s+(-?\d+(?:\.\d+)?) dBFS'); LRA = (& $num '\bLRA:\s+(-?\d+(?:\.\d+)?) LU') }
+}
+# One run over a clip's sound only, through the filters given. Nothing is written. Returns what the meter (Meter)
+# and loudnorm (Norm) printed, or $null when the sound could not be read.
+function Invoke-LoudnessPass([string]$File, [string]$Filters) {
+    $ff = Get-ClipFfmpeg; if (-not $ff) { return $null }
+    $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-nostats', '-i', $File, '-map', '0:a:0', '-vn', '-af', $Filters, '-f', 'null', '-') 'Idle'
+    if ($r.ExitCode -ne 0) { return $null }
+    return [pscustomobject]@{ Meter = (Read-MeterReport $r.Error); Norm = (Read-LoudnessReport $r.Error) }
+}
+# How loud a clip is: I, TP and LRA as above. $null when it has no sound or could not be read.
+function Get-ClipLoudness([string]$File) { $p = Invoke-LoudnessPass $File $script:LoudMeter; if ($p) { return $p.Meter }; return $null }
+# Levels one finished clip in place. Returns Changed (was the sound written again), Said (what happened, in plain
+# words, for the log), Before and After (what the meter read) and Mode: 'steady', 'follows' or 'left'.
+function Set-ClipLoudness([string]$File) {
+    $res = [pscustomobject]@{ Changed = $false; Said = ''; Before = $null; After = $null; Mode = 'left' }
+    $inv = [Globalization.CultureInfo]::InvariantCulture; $n1 = { param([double]$x) $x.ToString('0.0', $inv) }; $n2 = { param([double]$x) $x.ToString('0.00', $inv) }
+    try {
+        if (-not (Test-Path -LiteralPath $File) -or (Get-Item -LiteralPath $File).Length -le 0) { $res.Said = 'there was no clip to level'; return $res }
+        $ff = Get-ClipFfmpeg; if (-not $ff) { $res.Said = 'the sound was not levelled: ffmpeg was not found'; return $res }
+        $long = "$(& (Join-Path (Split-Path $ff) 'ffprobe.exe') -v error -select_streams a:0 -show_entries stream=duration -of csv=p=0 $File | Select-Object -First 1)".Trim()
+        if (-not $long) { $res.Said = 'the clip has no sound, so there was nothing to level'; return $res }
+        # When its gain follows the sound, loudnorm pads the end of the sound out to a whole tenth of a second (seen: 20.003 s became 20.1 s).
+        # The sound is cut back to the length it had, so the clip stays exactly as long as it was.
+        $keep = ''; $secs = 0.0; if ([double]::TryParse($long, [Globalization.NumberStyles]::Float, $inv, [ref]$secs) -and $secs -gt 0) { $keep = ",atrim=duration=$($secs.ToString('0.######', $inv))" }
+        # 1. the clip as it is: the meter's reading (what is decided on and reported) and loudnorm's own (what loudnorm needs handed back)
+        $p = Invoke-LoudnessPass $File "$($script:LoudMeter),loudnorm=I=$(& $n1 $script:LoudTarget):TP=$(& $n1 $script:LoudPeakWork):print_format=json"
+        $was = $null; $m = $null; if ($p) { $was = $p.Meter; $m = $p.Norm }; $res.Before = $was
+        if (-not $was -or -not $m -or $null -eq $was.I -or $null -eq $was.TP -or $null -eq $m.I -or $null -eq $m.TP -or $null -eq $m.Thresh) { $res.Said = 'the clip is silent or too short to measure, so its sound level was left alone'; return $res }
+        if ($was.I -lt $script:LoudFloor) { $res.Said = "the clip is almost silent ($(& $n1 $was.I) LUFS), so its sound level was left alone"; return $res }
+        if ([Math]::Abs($script:LoudTarget - $was.I) -le 0.5 -and $was.TP -le $script:LoudPeak) { $res.Said = "the sound was already at the level ($(& $n1 $was.I) LUFS, loudest instant $(& $n1 $was.TP) dBTP), so it was left as it was"; return $res }
+        # The range aimed for is never tighter than the clip's own, so a steady gain is used whenever the peaks allow it.
+        # (loudnorm reads a measured range of exactly 0 as "not given" and then will not use a steady gain, so 0 is passed as 0.1.)
+        $range = [Math]::Min(50, [Math]::Max(11, [Math]::Ceiling([double]$m.LRA) + 1))
+        $norm = "loudnorm=I=$(& $n1 $script:LoudTarget):TP=$(& $n1 $script:LoudPeakWork):LRA=$($range):measured_I=$(& $n2 $m.I):measured_TP=$(& $n2 $m.TP):measured_LRA=$(& $n2 ([Math]::Max(0.1, [double]$m.LRA))):measured_thresh=$(& $n2 $m.Thresh):offset=$(& $n2 $(if ($null -ne $m.Offset) { $m.Offset } else { 0.0 })):linear=true:print_format=json"
+        # 2. the rehearsal
+        $p = Invoke-LoudnessPass $File "$norm,aresample=48000$keep,$($script:LoudMeter)"
+        $o = $null; $kind = ''; if ($p) { $o = $p.Meter; if ($p.Norm) { $kind = $p.Norm.Type } }
+        if (-not $o -or $null -eq $o.I -or $null -eq $o.TP) { $res.Said = 'the sound could not be levelled (the rehearsal gave no reading), so the clip was left at its own level'; return $res }
+        # The correction: up or down to the level, but never so far up that the loudest instant goes over the limit.
+        $fix = [Math]::Min($script:LoudTarget - $o.I, $script:LoudPeakWork - $o.TP); if ([Math]::Abs($fix) -lt 0.05) { $fix = 0.0 }
+        # 3. the real run, to a side file
+        $side = Get-RenderTempPath $File
+        $write = { param([double]$by) Invoke-ClipFfmpeg $ff @('-hide_banner', '-nostats', '-loglevel', 'error', '-y', '-i', $File, '-map', '0:v:0?', '-c:v', 'copy', '-map', '0:a:0', '-af', ($norm + $(if ($by -ne 0.0) { ",volume=$(& $n2 $by)dB" } else { '' }) + ',aresample=48000' + $keep), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', $side) 'Idle' }
+        $r = & $write $fix
+        # 4. the levelled clip is measured before it takes the finished clip's place. If saving it lifted the loudest instant
+        # over the limit (how much it lifts differs from sound to sound), it is made again, that much lower: three more goes at most.
+        $now = $null; if ($r.ExitCode -eq 0) { $now = Get-ClipLoudness $side }
+        for ($go = 0; $go -lt 3 -and $now -and $null -ne $now.TP -and $now.TP -gt $script:LoudPeak; $go++) { $fix = $fix - ($now.TP - $script:LoudPeak) - 0.2; $r = & $write $fix; $now = $null; if ($r.ExitCode -eq 0) { $now = Get-ClipLoudness $side } }
+        if ($r.ExitCode -eq 0 -and (-not $now -or $null -eq $now.I -or $null -eq $now.TP)) { Remove-Item -LiteralPath $side -Force -ErrorAction SilentlyContinue; $res.Said = 'the sound could not be levelled (the levelled clip could not be measured), so the clip was left at its own level'; return $res }
+        $why = if ($r.ExitCode -ne 0) { (([string]$r.Error).Trim() -split '\r?\n')[-1] } else { 'the levelled clip could not take its place; the clip may be open in another window' }
+        if (-not (Complete-ClipRender $side $File $r.ExitCode)) { $res.Said = "the sound could not be levelled ($why), so the clip was left at its own level"; return $res }
+        $res.Changed = $true; $res.After = $now; $res.Mode = $(if ($kind -eq 'linear') { 'steady' } else { 'follows' })
+        $how = if ($res.Mode -eq 'steady') { "one steady change of $(if ($now.I -ge $was.I) { '+' })$(& $n1 ($now.I - $was.I)) dB for the whole clip" } else { 'a steady change would have pushed the loud parts over the limit, so the volume follows the sound and the peaks are held down' }
+        $res.Said = "sound levelled: measured $(& $n1 $now.I) LUFS (it was $(& $n1 $was.I)), loudest instant $(& $n1 $now.TP) dBTP (it was $(& $n1 $was.TP)): $how"
+        if ([Math]::Abs($now.I - $script:LoudTarget) -gt 1.0) { $res.Said += ". That is not within 1 of $(& $n1 $script:LoudTarget): any louder and the loud parts would have gone over the limit" }
+        if ($now.TP -gt $script:LoudPeak) { $res.Said += ". The loudest instant is still over the limit of $(& $n1 $script:LoudPeak) dBTP after four goes" }
+    } catch { Add-SilentError $_; $res.Said = "the sound could not be levelled ($($_.Exception.Message)), so the clip was left at its own level" }
+    return $res
+}
+
 # ---------- which made clips you have watched ----------
 # A made clip counts as watched once you press Play on it in Clip Studio. Making it again makes it new again.
 $script:SeenFile = Join-Path $PSScriptRoot 'seen-clips.json'

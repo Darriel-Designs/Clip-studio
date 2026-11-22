@@ -22,6 +22,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Run-Tests.ps1
 
 All checks must pass. They parse every script, check every script is ASCII, and test the pure logic
 (captions, hook cover, socials tag, safe saving, the AI seats against a stand-in server).
+They also make one short clip: a made-up recording in the temp folder goes through the finder and the clip maker
+(no AI, no speech, one layout), and the finished clip is measured: size, length, sound level, sound in step with the
+picture. That part takes about 25 seconds and says SKIPPED when ffmpeg is not on the PC. It does not cover the Hook cut,
+mixed clips, captions or anything the AI does.
 
 To see a page without opening the app (writes a PNG, touches nothing):
 
@@ -64,7 +68,7 @@ on the copy with `-SettingsOverride`. Never test on the creator's real clips: ou
 | Changing a clip | `Change-Clip.ps1` (a request in words, with undo), `Chat-Clip.ps1`, `Make-AiCut.ps1`, `Make-FreeCut.ps1`, `Get-ClipCues.ps1` |
 | Posting | `Draft-Post.ps1` (caption and hashtags), `TikTok-Autopilot.ps1` (drives a browser; risky, see README) |
 | Camera on its own | `Cam-Setup.ps1` (Streamlabs scene and Virtual Webcam), `Cam-Record.ps1` (the recorder) |
-| Shared | `Common.ps1`: settings, safe saving, ffmpeg, speech, socials, the AI seats, content type, camera cut-out |
+| Shared | `Common.ps1`: settings, safe saving, ffmpeg, speech, socials, the AI seats, content type, camera cut-out, sound level (`Set-ClipLoudness`: every clip `Convert-Clip.ps1` finishes is brought to -14 LUFS, peaks at or under -1.5 dBTP) |
 | Sharing | `Install.ps1`, `Check-Setup.ps1`, `Update-App.ps1`, `Send-Feedback.ps1`, `Publish-Update.ps1`, `Save-Snapshot.ps1` |
 
 Pages talk to workers by starting a hidden PowerShell process and polling for a result file in `%TEMP%`.

@@ -572,6 +572,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs + @('-filter_complex', $filter) + $maps + $videoEnc + @('-movflags', '+faststart', $outTmp)
             $sw2 = [Diagnostics.Stopwatch]::StartNew()
             $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
+            # sound to -14 LUFS (Set-ClipLoudness in Common.ps1): done on the side file, so the clip that takes the finished clip's place is already levelled
+            if ($r.ExitCode -eq 0) { Write-Log "$(Split-Path $out -Leaf): $((Set-ClipLoudness $outTmp).Said)" }
             if (Complete-ClipRender $outTmp $out $r.ExitCode) {
                 $done += $job.Name
                 # sections cut out of this version: only what lies inside the part shown, and never so much that under 3 seconds are left
@@ -582,6 +584,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 # a sound is pinned to a moment in the found clip ("at"), or, in the opening tease, to a second of the finished clip ("atClip")
                 if ($sounds) { Add-ClipSounds $out @($sounds | ForEach-Object { if ($null -ne $_.atClip) { [pscustomobject]@{ At = [double]$_.atClip; File = [string]$_.file; Volume = [double]$_.volume } } elseif ([double]$_.at -ge $s0 -and [double]$_.at -lt $e - 0.1) { $ta = Get-TimeAfterCuts ($T0 + [double]$_.at - $s0) $cutFin; if ($null -ne $ta) { [pscustomobject]@{ At = $ta; File = [string]$_.file; Volume = [double]$_.volume } } } }) }
                 if ($ending -eq 'wasted') { Add-WastedEnding $out }
+                # sections cut out, sounds added or an ending change how loud the clip is, so it is levelled once more
+                if ($cutFin -or $sounds -or $ending -eq 'wasted') { Write-Log "$(Split-Path $out -Leaf), after the changes above: $((Set-ClipLoudness $out).Said)" }
                 $total = $T0 + $e - $s0; $payAt = $T0 + $p - $s0
                 if ($isMix) {
                     $names = @{ gameplay = 'camera on top'; fill = 'full screen'; fit = 'whole picture' }; $marks = @($s0) + @($layers | Select-Object -Skip 1 | ForEach-Object { $wins[$_] | ForEach-Object { $_[0]; $_[1] } }) + @($e) | Sort-Object -Unique
@@ -642,6 +646,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs2 + @('-filter_complex', $filter, '-map', '[v]', '-map', '0:a:0?') + $encode + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($outTmp)
         $sw2 = [Diagnostics.Stopwatch]::StartNew()
         $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
+        # the render above copies the sound as it is; here it is brought to -14 LUFS, on the side file, before the swap (Set-ClipLoudness in Common.ps1)
+        if ($r.ExitCode -eq 0) { Write-Log "$(Split-Path $out -Leaf): $((Set-ClipLoudness $outTmp).Said)" }
         if (Complete-ClipRender $outTmp $out $r.ExitCode) {
             $done += $job.Name
             $lenP = 0.0; try { $lenP = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
@@ -651,6 +657,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             Save-ClipMap $job.Name $cutA $endP 0 $cutSrc
             if ($sounds) { Add-ClipSounds $out @($sounds | ForEach-Object { if ($null -ne $_.atClip) { [pscustomobject]@{ At = [double]$_.atClip; File = [string]$_.file; Volume = [double]$_.volume } } elseif ([double]$_.at -ge $cutA -and [double]$_.at -lt $endP) { $ta = Get-TimeAfterCuts ([double]$_.at - $cutA) $cutFin; if ($null -ne $ta) { [pscustomobject]@{ At = $ta; File = [string]$_.file; Volume = [double]$_.volume } } } }) }
             if ($ending -eq 'wasted') { Add-WastedEnding $out }
+            if ($cutFin -or $sounds -or $ending -eq 'wasted') { Write-Log "$(Split-Path $out -Leaf), after the changes above: $((Set-ClipLoudness $out).Said)" }      # cuts, added sounds and endings change the level
             Write-Log ("{0} -> {1} ({2:N0}s)" -f $clip.Name, (Split-Path $out -Leaf), $sw2.Elapsed.TotalSeconds)
         } else {
             Write-Log ("FAILED {0} for {1}: exit {2}: {3}. The clip made before, if there was one, was left as it was." -f $job.Name, $clip.Name, $r.ExitCode, ([string]$r.Error).Trim())

@@ -20,11 +20,13 @@ param(
     [int]$MinGap = 120,         # minimum seconds between two highlights
     [switch]$AnalyzeOnly,
     [switch]$CandidatesOnly,    # just list the moments that would be put in front of Claude, and why each was nominated
-    [switch]$NoFormat
+    [switch]$NoFormat,
+    [string]$SettingsOverride   # read settings from this file instead of settings.json, and hand it on to the clip maker (the tests use it: no AI, no speech)
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
+if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $script:SettingsFile = $SettingsOverride }
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$msg) {
     try { Add-Content -Path $LogFile -Value ("{0}  [highlights] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) -Encoding utf8 } catch { Add-SilentError $_ }
@@ -369,7 +371,7 @@ if (-not $NoFormat) {
         if ($on.Count -ge 2 -and (Test-Path $storyMaker)) {
             $p = Start-Process powershell.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$storyMaker`" -Path `"$($c.Path)`" -Formats `"$($on -join ',')`" -PeakOffset $(([double]$c.Peak).ToString('0.0', $invF)) -Quiet"
             if ($p.ExitCode -ne 0) { Write-Log "$([IO.Path]::GetFileName($c.Path)): the mixed clip could not be made (see the lines above)" }
-        } else { & $converter -Path $c.Path -PeakOffset $c.Peak -Quiet }
+        } else { & $converter -Path $c.Path -PeakOffset $c.Peak -Quiet -SettingsOverride $SettingsOverride }
     }
     if ($on.Count -ge 2) { Write-Log "$($rec.Name): made one mixed clip per moment from $($on -join ', ')" }
 }
