@@ -567,10 +567,12 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($hasAudio) { $maps += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k') }
             if ($cover) { $filter = Add-HookCoverToGraph $filter $cover.Rel $cover.Height $H 0 $hookSeconds $hookAlign $(if ($hookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { $hookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) }
         $filter = Add-Brighten $filter
-            $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs + @('-filter_complex', $filter) + $maps + $videoEnc + @('-movflags', '+faststart', $out)
+            # rendered to a side file: the finished clip is only replaced once the new one is known to be good (Complete-ClipRender in Common.ps1)
+            $outTmp = Get-RenderTempPath $out
+            $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs + @('-filter_complex', $filter) + $maps + $videoEnc + @('-movflags', '+faststart', $outTmp)
             $sw2 = [Diagnostics.Stopwatch]::StartNew()
             $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
-            if ($r.ExitCode -eq 0 -and (Test-Path $out) -and (Get-Item $out).Length -gt 0) {
+            if (Complete-ClipRender $outTmp $out $r.ExitCode) {
                 $done += $job.Name
                 # sections cut out of this version: only what lies inside the part shown, and never so much that under 3 seconds are left
                 $cutSrc = @(); $cutFin = @(); $left = $e - $s0
@@ -595,8 +597,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                     Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ structure = ("Hook 0:00-0:{0:00}, bridge to 0:{1:00}, payoff at 0:{1:00}, ends 0:{2:00}" -f [int]$hookSeconds, [int]$payAt, [int]$total) }
                 } catch { Add-SilentError $_ }
             } else {
-                if (Test-Path $out) { Remove-Item $out -Force }
-                Write-Log ("FAILED {0} for {1}: exit {2}: {3}" -f $job.Name, $clip.Name, $r.ExitCode, $r.Error)
+                Write-Log ("FAILED {0} for {1}: exit {2}: {3}. The clip made before, if there was one, was left as it was." -f $job.Name, $clip.Name, $r.ExitCode, ([string]$r.Error).Trim())
             }
             continue
         }
@@ -637,10 +638,11 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $filter += '[v]'
         if ($cover) { $filter = Add-HookCoverToGraph $filter $cover.Rel $cover.Height $H $cutA ($cutA + 3.5) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) }
         $filter = Add-Brighten $filter
-        $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs2 + @('-filter_complex', $filter, '-map', '[v]', '-map', '0:a:0?') + $encode + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($out)
+        $outTmp = Get-RenderTempPath $out      # a side file, swapped in only when the render worked
+        $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs2 + @('-filter_complex', $filter, '-map', '[v]', '-map', '0:a:0?') + $encode + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($outTmp)
         $sw2 = [Diagnostics.Stopwatch]::StartNew()
         $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
-        if ($r.ExitCode -eq 0 -and (Test-Path $out) -and (Get-Item $out).Length -gt 0) {
+        if (Complete-ClipRender $outTmp $out $r.ExitCode) {
             $done += $job.Name
             $lenP = 0.0; try { $lenP = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
             $endP = $(if ($null -ne $cutB) { $cutB } else { $lenP }); $cutSrc = @(); $cutFin = @(); $left = $endP - $cutA
@@ -651,8 +653,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($ending -eq 'wasted') { Add-WastedEnding $out }
             Write-Log ("{0} -> {1} ({2:N0}s)" -f $clip.Name, (Split-Path $out -Leaf), $sw2.Elapsed.TotalSeconds)
         } else {
-            if (Test-Path $out) { Remove-Item $out -Force }
-            Write-Log ("FAILED {0} for {1}: exit {2}: {3}" -f $job.Name, $clip.Name, $r.ExitCode, $r.Error)
+            Write-Log ("FAILED {0} for {1}: exit {2}: {3}. The clip made before, if there was one, was left as it was." -f $job.Name, $clip.Name, $r.ExitCode, ([string]$r.Error).Trim())
         }
     }
     # CapCut edit kit: the same clip as separate pieces, so each can be moved, resized and restyled in an editor.

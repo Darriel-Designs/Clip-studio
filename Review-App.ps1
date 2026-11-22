@@ -18,12 +18,12 @@ function Finish([bool]$ok, [string]$message, [string]$file = '') {
 
 try {
     Initialize-Feedback
-    $videos = [Environment]::GetFolderPath('MyVideos'); $hlRoot = Join-Path $videos 'Highlights'
+    $videos = Get-RecordingFolder; $hlRoot = Get-HighlightsRoot
 
     # ---------- evidence: what happened to the clips ----------
-    $found = @(Get-ChildItem $hlRoot -Recurse -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\(Formatted|Vertical|CapCut|Posted|AI cuts)\\' })
+    $found = @(Get-FoundClipFiles)
     $made = @(Get-ChildItem $hlRoot -Recurse -File -Filter '*.mp4' -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -match '\\Formatted$' })
-    $posted = @(Get-ChildItem (Join-Path $hlRoot 'Posted') -File -Filter '*.mp4' -ErrorAction SilentlyContinue)
+    $posted = @(Get-PostedClips)
     $metas = @()
     foreach ($f in @(Get-ChildItem $hlRoot -Recurse -File -Filter 'clips.json' -ErrorAction SilentlyContinue)) { try { $metas += @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
     $status = @{}; foreach ($m in $metas) { $s = if ($m.status) { [string]$m.status } else { 'untouched' }; $status[$s] = 1 + [int]$status[$s] }

@@ -31,7 +31,7 @@ if (Test-Path $ini) { $txt = Get-Content $ini -Raw; if ($txt -match '(?m)^RecTra
 Add-Item 'Separate sound tracks (your mic apart from the game)' ($adv -and $tracks -ge 3) 'should' 'On. New recordings can caption only your voice.' 'Off. Captions cover everyone who talks, including game characters. It is set in Streamlabs: Settings, Output, Advanced, Recording, tracks 1 to 4.'
 $tray = [bool](Try-Get { Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'ClipHotkeys\.ps1' } })
 Add-Item 'Background part (hotkeys, after-stream steps)' $tray 'should' 'Running.' 'Not running. Start Clip Studio from its shortcut, or restart the PC.'
-$videos = [Environment]::GetFolderPath('MyVideos'); $free = Try-Get { [Math]::Round((Get-PSDrive ($videos.Substring(0, 1))).Free / 1GB) }
+$videos = Get-RecordingFolder; $free = Try-Get { [Math]::Round((Get-PSDrive ($videos.Substring(0, 1))).Free / 1GB) }
 Add-Item 'Disk space for recordings and clips' ([bool]($free -ge 20)) 'should' "$free GB free." "Only $free GB free. A long stream needs about 5 GB, plus its clips."
 $soc = Try-Get { Get-SocialTag (Get-Socials) -EvenIfOff }
 Add-Item 'Your socials' ([bool]$soc) 'nice' 'Filled in.' 'Empty. Fill them in on the My socials tab to tag your clips.'

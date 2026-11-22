@@ -4,13 +4,8 @@
 param([switch]$Open)
 
 . (Join-Path $PSScriptRoot 'Common.ps1')
-$videos = [Environment]::GetFolderPath('MyVideos')
-$ini = Join-Path $env:APPDATA 'slobs-client\basic.ini'
-if (Test-Path $ini) {
-    $line = Get-Content $ini | Where-Object { $_ -match '^FilePath=' } | Select-Object -First 1
-    if ($line) { $p = ($line -replace '^FilePath=', '') -replace '\\\\', '\' -replace '/', '\'; if (Test-Path $p) { $videos = $p } }
-}
-$root = Join-Path $videos 'Highlights'
+$videos = Get-RecordingFolder
+$root = Get-HighlightsRoot
 if (-not (Test-Path $root)) { 'No highlights yet.'; return }
 
 function Rel([string]$path) { (($path.Substring($root.Length + 1) -split '\\') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/' }

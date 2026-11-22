@@ -325,9 +325,9 @@ function Get-NewSettings {
 $script:pvDir = Join-Path $env:TEMP 'clip-settings-preview'
 $script:pvProc = $null; $script:pvPending = $false; $script:pvAt = -1.0
 function Find-PreviewClip {
-    $videos = [Environment]::GetFolderPath('MyVideos')
-    $c = Get-ChildItem (Join-Path $videos 'Highlights') -Recurse -File -Filter *.mp4 -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch '\\(Formatted|Vertical|CapCut|Posted|AI cuts)\\' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $videos = Get-RecordingFolder
+    $c = Get-ChildItem (Get-HighlightsRoot) -Recurse -File -Filter *.mp4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch '\\(Formatted|Vertical|CapCut|Posted|AI cuts|Earlier)\\' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $c) { $c = Get-ChildItem $videos -File -Filter *.mp4 -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 }
     return $c
 }

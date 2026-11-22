@@ -22,15 +22,7 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 function Run-Hidden([string]$script, [string]$more = '') {
     return Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot $script)`" $more"
 }
-function Get-RecordingFolder {
-    $ini = Join-Path $env:APPDATA 'slobs-client\basic.ini'
-    if (Test-Path $ini) {
-        $line = Get-Content $ini | Where-Object { $_ -match '^FilePath=' } | Select-Object -First 1
-        if ($line) { $p = ($line -replace '^FilePath=', '') -replace '\\\\', '\' -replace '/', '\'; if (Test-Path $p) { return $p } }
-    }
-    return [Environment]::GetFolderPath('MyVideos')
-}
-$folder = Get-RecordingFolder
+$folder = Get-RecordingFolder      # Common.ps1: the one answer to where recordings and their clips are kept
 function Read-RawSettings { try { return (Get-Content $script:SettingsFile -Raw | ConvertFrom-Json) } catch { return $null } }
 function Set-RawSetting([string]$key, $value) {
     $o = [ordered]@{}; $j = Read-RawSettings
@@ -128,7 +120,7 @@ $(Get-ClipThemeXaml $c)
           </Border>
           <UniformGrid Rows="1" Margin="0,12,0,0">
             <Button x:Name="BothButton" Tag="&#xE945;" Style="{StaticResource Blue}" Content="Process stream" Margin="0,0,6,0" ToolTip="Find highlights and split into parts under 1 GB, for the selected recording."/>
-            <Button x:Name="HlButton" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Find highlights" Margin="3,0,3,0" ToolTip="Search the selected recording for clips. This replaces highlights already found for it."/>
+            <Button x:Name="HlButton" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Find highlights" Margin="3,0,3,0" ToolTip="Search the selected recording for clips. Clips already found or made for it are kept: they are set aside, not deleted."/>
             <Button x:Name="SplitButton" Tag="&#xE8C6;" Style="{StaticResource Pill}" Content="Split into parts" Margin="6,0,0,0" ToolTip="Cut the selected recording into parts under 1 GB, with no quality change."/>
           </UniformGrid>
           <Grid Margin="0,10,0,0">
@@ -265,7 +257,7 @@ try { $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $P
 # ---------- recordings ----------
 function Get-Recordings {
     return @(Get-ChildItem $folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.(mp4|mkv|mov)$' } | Sort-Object Name -Descending | ForEach-Object {
-        $hl = @(Get-ChildItem (Join-Path (Join-Path $folder 'Highlights') $_.BaseName) -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue).Count
+        $hl = @(Get-ChildItem (Get-RecordingClipsFolder $_.FullName) -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue).Count
         $parts = @(Get-ChildItem (Join-Path $folder "$($_.BaseName) clips") -File -Filter '*.mp4' -ErrorAction SilentlyContinue).Count
         [pscustomobject]@{ File = $_; Highlights = $hl; Parts = $parts }
     })
@@ -313,7 +305,7 @@ function Refresh-Recs([switch]$Force) {
     if ($list.Items.Count) { $list.SelectedIndex = $i }
     (N 'RecHead').Text = "Your recordings ($($recs.Count)) in $folder"
     $hlTotal = ($recs | Measure-Object Highlights -Sum).Sum
-    $posted = @(Get-ChildItem (Join-Path (Join-Path $folder 'Highlights') 'Posted') -File -Filter *.mp4 -ErrorAction SilentlyContinue).Count
+    $posted = @(Get-PostedClips).Count
     (N 'ClipSummary').Text = "$([int]$hlTotal) clips found across your recordings. $posted saved as ready to post."
 }
 function Update-Buttons {
@@ -325,7 +317,7 @@ function Update-Buttons {
     (N 'ReviewButton').Style = $win.FindResource($(if ($r.Highlights) { 'Blue' } else { 'Pill' })); (N 'BothButton').Style = $win.FindResource($(if ($r.Highlights) { 'Pill' } else { 'Blue' }))
     (N 'SplitButton').IsEnabled = ($r.File.Length -gt 1e9 -and $r.Parts -eq 0)
     $bits = @()
-    $bits += if ($r.Highlights) { "$($r.Highlights) clips found (finding again replaces them)" } else { 'no clips found yet' }
+    $bits += if ($r.Highlights) { "$($r.Highlights) clips found (finding again keeps them, set aside)" } else { 'no clips found yet' }
     $bits += if ($r.Parts) { "split into $($r.Parts) parts" } elseif ($r.File.Length -gt 1e9) { 'not split yet' } else { 'under 1 GB, so no need to split' }
     (N 'RecNote').Text = "Selected: $($bits -join '; ')."
 }
@@ -501,7 +493,7 @@ function Update-MadeDot {
 }
 function Update-PostDot {
     $n = 0
-    try { $n = @(Get-ChildItem (Join-Path (Join-Path ([Environment]::GetFolderPath('MyVideos')) 'Highlights') 'Posted') -File -Filter *.mp4 -ErrorAction Stop).Count } catch { Add-SilentError $_ }
+    try { $n = @(Get-PostedClips).Count } catch { Add-SilentError $_ }
     (N 'PostDot').Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }
     (N 'NavPost').ToolTip = if ($n -gt 0) { "$n clip$(if ($n -ne 1) { 's' }) waiting to post." } else { 'Nothing waiting to post. Clips you save in Review clips show up here.' }
 }

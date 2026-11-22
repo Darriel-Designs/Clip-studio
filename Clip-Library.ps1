@@ -9,7 +9,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Mic
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [made] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
-$videos = [Environment]::GetFolderPath('MyVideos'); $hlRoot = Join-Path $videos 'Highlights'; $posted = Join-Path $hlRoot 'Posted'
+$videos = Get-RecordingFolder; $hlRoot = Get-HighlightsRoot; $posted = Get-PostedFolder
 $tmp = Join-Path $env:TEMP 'clip-review'; New-Item -ItemType Directory -Force (Join-Path $tmp 'made-thumbs') | Out-Null
 $ffmpeg = Get-ClipFfmpeg
 $LayoutName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Alternate'; captioned = 'Captioned' }

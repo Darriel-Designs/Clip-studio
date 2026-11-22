@@ -106,7 +106,7 @@ try {
     $recOk = $false; $leadAvail = 0.0
     $hm = [regex]::Match($base, '^(?<rec>.+) highlight \d+ at (?<at>[\d-]+)$')
     if ($hm.Success) {
-        $recOk = [bool](Get-ChildItem ([Environment]::GetFolderPath('MyVideos')) -File -Filter "$($hm.Groups['rec'].Value).*" -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(mp4|mkv|mov)$' } | Select-Object -First 1)
+        $recOk = [bool](Get-ChildItem (Get-RecordingFolder) -File -Filter "$($hm.Groups['rec'].Value).*" -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(mp4|mkv|mov)$' } | Select-Object -First 1)
         $at = 0.0; foreach ($x in ($hm.Groups['at'].Value -split '-')) { $at = $at * 60 + [double]$x }
         $leadNow = 0.0; if ($null -ne (M 'leadAdded')) { $leadNow = [double](M 'leadAdded') }
         if ($recOk) { $leadAvail = [Math]::Min(120.0, [Math]::Max(0.0, $at - $leadNow)) }

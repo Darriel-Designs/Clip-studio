@@ -13,8 +13,8 @@ $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [post] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
 
 $UploadUrl = 'https://www.tiktok.com/tiktokstudio/upload'
-$videos = [Environment]::GetFolderPath('MyVideos')
-$postedDir = Join-Path (Join-Path $videos 'Highlights') 'Posted'
+$videos = Get-RecordingFolder
+$postedDir = Get-PostedFolder
 $doneDir = Join-Path $postedDir 'TikTok'
 $prefsFile = Join-Path $PSScriptRoot 'postqueue.json'
 $historyFile = Join-Path $PSScriptRoot 'posted-log.csv'

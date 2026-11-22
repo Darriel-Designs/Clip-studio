@@ -29,7 +29,7 @@ try {
     $splitMode = if ($raw -and $raw.splitAfterStream) { [string]$raw.splitAfterStream } else { 'ask' }       # ask | always | never
     $autoHighlights = -not ($raw -and $raw.PSObject.Properties['autoHighlights'] -and $raw.autoHighlights -eq $false)
     $gb = [Math]::Round($rec.Length / 1e9, 1)
-    $hlDir = Join-Path (Join-Path $rec.DirectoryName 'Highlights') $rec.BaseName
+    $hlDir = Get-RecordingClipsFolder $rec.FullName
     $partsDir = Join-Path $rec.DirectoryName "$($rec.BaseName) clips"
     Write-Log "$($rec.Name): finished ($gb GB)"
 

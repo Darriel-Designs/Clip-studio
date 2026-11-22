@@ -42,7 +42,7 @@ function Get-Fallback([string]$why) {
 try {
     # What is already known about the clip: Clip Studio keeps notes next to each found clip (clips.json).
     $meta = $null
-    $root = Join-Path ([Environment]::GetFolderPath('MyVideos')) 'Highlights'
+    $root = Get-HighlightsRoot
     foreach ($f in Get-ChildItem $root -Recurse -Filter clips.json -ErrorAction SilentlyContinue) {
         try { foreach ($e in @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })) { if ($e.title -and ([string]$e.title).Trim() -eq $title) { $meta = $e } } } catch { Add-SilentError $_ }
     }

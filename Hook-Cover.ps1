@@ -168,7 +168,7 @@ function Add-HookCoverToGraph([string]$Graph, [string]$RelPath, [int]$CoverH, [i
 # Up to $Count of the creator's own clips as sample material: @{ Title; Frame (a 9:16 still, cached) }.
 function Get-BrandSamples([int]$Count = 7) {
     $out = @(); $cache = Join-Path $script:ToolsDir 'brandframes'; New-Item -ItemType Directory -Force $cache | Out-Null
-    $root = Join-Path ([Environment]::GetFolderPath('MyVideos')) 'Highlights'
+    $root = Get-HighlightsRoot
     $ff = Get-ClipFfmpeg
     if ($ff -and (Test-Path $root)) {
         foreach ($tf in (Get-ChildItem $root -Recurse -Filter clips.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {

@@ -38,7 +38,7 @@ if ($Seconds -le 0) { $Seconds = [int]$settings.highlightSeconds }
 $LeadIn = [Math]::Min($LeadIn, [int]($Seconds * 2 / 3))
 $ffmpeg = Get-ClipFfmpeg
 if (-not $ffmpeg) { throw 'ffmpeg not found' }
-$hlRoot = Join-Path $rec.DirectoryName 'Highlights'
+$hlRoot = Get-HighlightsRoot $rec.FullName
 $ledgerFile = Join-Path $hlRoot 'ledger.json'
 $tasteFile = Join-Path $PSScriptRoot 'taste.json'
 $picksFile = Join-Path $PSScriptRoot 'picks.csv'
@@ -120,7 +120,7 @@ function Update-Taste {
         $clipPath = Join-Path $hlRoot $e.clip
         $folder = Split-Path $clipPath
         if ($postedNames | Where-Object { $_.StartsWith($base) }) { $e.label = 'kept'; $changed = $true; continue }
-        $left = @(); if (Test-Path $folder) { $left = @(Get-ChildItem $folder -File -Recurse -Filter '*.mp4' | Where-Object { $_.BaseName.StartsWith($base) }) }
+        $left = @(); if (Test-Path $folder) { $left = @(Get-ChildItem $folder -File -Recurse -Filter '*.mp4' | Where-Object { $_.BaseName.StartsWith($base) -and $_.FullName -notmatch '\\Earlier\\' }) }
         if ($left.Count -eq 0) { $e.label = 'deleted'; $changed = $true }
     }
     if ($changed) { Write-Ledger $ledger }
@@ -306,11 +306,12 @@ if ($AnalyzeOnly) {
 }
 
 # ---------- 4. Cut the clips (no re-encode, so no quality loss) ----------
-$outDir = Join-Path $hlRoot $rec.BaseName
-# Running again on the same recording replaces what this script made for it before.
+$outDir = Get-RecordingClipsFolder $rec.FullName
+# Running again on the same recording never deletes. What was found and made for it before is set aside, whole,
+# in Earlier\<date and time> inside the recording's clips folder (Move-ClipsAside in Common.ps1).
 if (Test-Path $outDir) {
-    Get-ChildItem $outDir -File -Filter "$($rec.BaseName) highlight *.mp4" | Remove-Item -Force
-    foreach ($sub in 'Formatted', 'Vertical', 'CapCut') { $p = Join-Path $outDir $sub; if (Test-Path $p) { Remove-Item $p -Recurse -Force } }
+    $aside = Move-ClipsAside $outDir $rec.BaseName
+    if ($aside) { Write-Log "$($rec.Name): the clips found and made before were kept, set aside in its Earlier folder ($(Split-Path $aside -Leaf))" }
     Write-Ledger @(Read-Ledger | Where-Object { -not ($_.recording -eq $rec.Name -and -not $_.label) })
 }
 New-Item -ItemType Directory -Force $outDir | Out-Null

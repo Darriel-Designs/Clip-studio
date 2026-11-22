@@ -118,7 +118,7 @@ function Find-CamTake([double]$clock) {
 }
 # When a recording started, as a clock time. The file's creation time is exact; the name is to the second.
 function Get-RecordingStart([string]$recBase) {
-    $folder = [Environment]::GetFolderPath('MyVideos')
+    $folder = Get-RecordingFolder
     foreach ($ext in 'mp4', 'mkv', 'mov') { $p = Join-Path $folder "$recBase.$ext"; if (Test-Path $p) { return ([DateTimeOffset](Get-Item $p).CreationTimeUtc).ToUnixTimeMilliseconds() / 1000.0 } }
     try { $d = [DateTime]::ParseExact($recBase, 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture); return ([DateTimeOffset]$d).ToUnixTimeMilliseconds() / 1000.0 } catch { return $null }
 }
@@ -738,11 +738,84 @@ function Send-ClipToCapCut([string]$file, [string]$name) {
     return "Sent to CapCut as it is, with everything on it. " + (Show-InCapCut)
 }
 
+# ---------- where recordings and clips are kept ----------
+# The one answer to "where are this recording's clips". Every page and every worker asks here, so no two of
+# them can look in different places:
+#   recordings          the folder Streamlabs records into; the Windows Videos folder when that is not known
+#   a recording's clips Highlights\<recording name>, beside the recording
+#   ready to post       Highlights\Posted
+# The environment variable CLIPSTUDIO_RECORDINGS points all of it at another folder (the tests use this, so they
+# never read or write the creator's own clips).
+function Get-RecordingFolder {
+    if ($env:CLIPSTUDIO_RECORDINGS) { return [string]$env:CLIPSTUDIO_RECORDINGS }
+    $ini = Join-Path $env:APPDATA 'slobs-client\basic.ini'
+    if (Test-Path $ini) {
+        $line = Get-Content $ini | Where-Object { $_ -match '^FilePath=' } | Select-Object -First 1
+        if ($line) { $p = ($line -replace '^FilePath=', '') -replace '\\\\', '\' -replace '/', '\'; if (Test-Path $p) { return $p } }
+    }
+    return [Environment]::GetFolderPath('MyVideos')
+}
+# The Highlights folder: the one beside the given recording, or with no recording the one in the recordings folder.
+function Get-HighlightsRoot([string]$Recording = '') {
+    $dir = if ($Recording) { Split-Path $Recording -Parent } else { Get-RecordingFolder }
+    return (Join-Path $dir 'Highlights')
+}
+function Get-RecordingClipsFolder([string]$Recording) { return (Join-Path (Get-HighlightsRoot $Recording) ([IO.Path]::GetFileNameWithoutExtension($Recording))) }
+function Get-PostedFolder { return (Join-Path (Get-HighlightsRoot) 'Posted') }
+# Clips saved as ready to post, oldest first. A PC that has not saved one yet has no Posted folder: that is "none", not an error.
+function Get-PostedClips {
+    $p = Get-PostedFolder
+    if (-not (Test-Path -LiteralPath $p)) { return @() }
+    return @(Get-ChildItem -LiteralPath $p -File -Filter '*.mp4' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)
+}
+# The found clips of every recording. Finished versions, saved copies and clips set aside by an earlier search are not found clips.
+function Get-FoundClipFiles {
+    return @(Get-ChildItem (Get-HighlightsRoot) -Recurse -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch '\\(Formatted|Vertical|CapCut|Posted|AI cuts|Earlier)\\' } | Sort-Object FullName)
+}
+
+# ---------- finding highlights again never deletes ----------
+# Before a recording is searched again, what was found and made for it is moved, whole, into
+# Earlier\<date and time> inside that recording's clips folder: the found clips, their notes, and every finished
+# version. Finished clips stay under Made clips (their notes travel with them); the old found clips leave the
+# Found clips page, where the new search takes their place. Nothing is removed from the disk.
+# Returns the folder they went to, or $null when there was nothing to set aside. If a clip is open somewhere,
+# nothing is moved and the reason is thrown in plain words.
+function Move-ClipsAside([string]$ClipsDir, [string]$RecBase) {
+    if (-not (Test-Path -LiteralPath $ClipsDir)) { return $null }
+    $items = @(Get-ChildItem -LiteralPath $ClipsDir -File -Filter "$RecBase highlight *.mp4" -ErrorAction SilentlyContinue)
+    foreach ($n in 'Formatted', 'Vertical', 'CapCut', 'clips.json', 'highlights.txt') { $p = Join-Path $ClipsDir $n; if (Test-Path -LiteralPath $p) { $items += Get-Item -LiteralPath $p } }
+    if (-not $items) { return $null }
+    # A file that is playing cannot be moved. Check all of them first, so the set never ends up half moved.
+    foreach ($f in @($items | ForEach-Object { if ($_.PSIsContainer) { Get-ChildItem -LiteralPath $_.FullName -Recurse -File } else { $_ } })) {
+        try { $h = [IO.File]::Open($f.FullName, 'Open', 'ReadWrite', 'None'); $h.Dispose() }
+        catch { throw "The earlier clip `"$($f.Name)`" is open in another window, so the earlier clips could not be set aside. Close it and find highlights again. Nothing was changed." }
+    }
+    $stamp = Get-Date -Format 'yyyy-MM-dd HH-mm-ss'; $earlier = Join-Path $ClipsDir 'Earlier'; $aside = Join-Path $earlier $stamp; $k = 1
+    while (Test-Path -LiteralPath $aside) { $k++; $aside = Join-Path $earlier "$stamp ($k)" }
+    New-Item -ItemType Directory -Force $aside | Out-Null
+    foreach ($it in $items) { Move-Item -LiteralPath $it.FullName -Destination (Join-Path $aside $it.Name) -ErrorAction Stop }
+    return $aside
+}
+
+# ---------- a render is swapped in only when it worked ----------
+# A clip is rendered to a side file in the same folder (the name starts with "~render", which no page lists).
+# Complete-ClipRender puts it in place of the finished clip only when the render said it worked AND the file is
+# there AND it is not empty. Otherwise the side file is removed and the last good clip is left exactly as it was.
+function Get-RenderTempPath([string]$Final) { return [IO.Path]::Combine((Split-Path $Final -Parent), ('~render ' + [Guid]::NewGuid().ToString('N') + '.mp4')) }
+function Complete-ClipRender([string]$Temp, [string]$Final, [int]$ExitCode = 0) {
+    $good = $false
+    try { $good = ($ExitCode -eq 0 -and (Test-Path -LiteralPath $Temp) -and (Get-Item -LiteralPath $Temp).Length -gt 0) } catch { Add-SilentError $_ }
+    if ($good) { try { Move-Item -LiteralPath $Temp -Destination $Final -Force -ErrorAction Stop; return $true } catch { Add-SilentError $_ } }
+    if (Test-Path -LiteralPath $Temp) { Remove-Item -LiteralPath $Temp -Force -ErrorAction SilentlyContinue }
+    return $false
+}
+
 # ---------- which made clips you have watched ----------
 # A made clip counts as watched once you press Play on it in Clip Studio. Making it again makes it new again.
 $script:SeenFile = Join-Path $PSScriptRoot 'seen-clips.json'
 function Get-MadeClipFiles {
-    return @(Get-ChildItem (Join-Path ([Environment]::GetFolderPath('MyVideos')) 'Highlights') -Recurse -File -Filter '*.mp4' -ErrorAction SilentlyContinue |
+    return @(Get-ChildItem (Get-HighlightsRoot) -Recurse -File -Filter '*.mp4' -ErrorAction SilentlyContinue |
         Where-Object { $_.DirectoryName -match '\\Formatted$' -and $_.BaseName -match ' (hook|gameplay|story|fill|fit|mix|alt|captioned) \d+x\d+$' })
 }
 function Get-SeenMap {

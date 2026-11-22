@@ -15,7 +15,7 @@ foreach ($k in 'layoutHook', 'rehookText') { if (-not $s.PSObject.Properties[$k]
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [review] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
 
-$videos = [Environment]::GetFolderPath('MyVideos'); $hlRoot = Join-Path $videos 'Highlights'
+$videos = Get-RecordingFolder; $hlRoot = Get-HighlightsRoot
 $tmp = Join-Path $env:TEMP 'clip-review'; New-Item -ItemType Directory -Force (Join-Path $tmp 'thumbs') | Out-Null
 $ffmpeg = Get-ClipFfmpeg
 $tag = ([string]$s.ratio) -replace ':', 'x'; if (-not $tag) { $tag = '9x16' }
@@ -39,8 +39,7 @@ function Get-MadeFiles($clip) {
     foreach ($l in @($Layouts.Keys) + 'mix', 'alt') { $f = Join-Path (Join-Path $clip.Dir 'Formatted') "$($clip.Base) $l $tag.mp4"; if (Test-Path $f) { $made[$l] = $f } }
     return $made
 }
-$clips = @(Get-ChildItem $hlRoot -Recurse -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -notmatch '\\(Formatted|Vertical|CapCut|Posted|AI cuts)\\' } | Sort-Object FullName | ForEach-Object {
+$clips = @(Get-FoundClipFiles | ForEach-Object {
         $m = [regex]::Match($_.BaseName, '^(?<rec>.+) highlight (?<rank>\d+) at (?<at>[\d-]+)$')
         [pscustomobject]@{ Path = $_.FullName; Base = $_.BaseName; Dir = $_.DirectoryName; Rec = $m.Groups['rec'].Value; Rank = [int]$m.Groups['rank'].Value; At = ($m.Groups['at'].Value -replace '-', ':') }
     })
@@ -672,7 +671,7 @@ function Get-VideoSeconds([string]$file) {
     $clip = $script:cur; if (-not $clip) { return }
     if ($script:job) { Set-Status 'Wait until the clip being made is done, then try again.'; return }
     $rec = Get-ChildItem $videos -File -Filter "$($clip.Rec).*" -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(mp4|mkv|mov)$' } | Select-Object -First 1
-    if (-not $rec) { Set-Status "The full recording ($($clip.Rec)) is no longer in your Videos folder, so there is no earlier footage to add."; return }
+    if (-not $rec) { Set-Status "The full recording ($($clip.Rec)) is no longer in your recordings folder, so there is no earlier footage to add."; return }
     $meta = Get-ClipMeta $clip; $lead = if ($meta -and $meta.leadAdded) { [double]$meta.leadAdded } else { 0.0 }
     $at = 0.0; foreach ($x in ($clip.At -split ':')) { $at = $at * 60 + [double]$x }
     $curStart = [Math]::Max(0.0, $at - $lead)
@@ -698,7 +697,7 @@ function Get-VideoSeconds([string]$file) {
     $clip = $script:cur; if (-not $clip) { return }
     if ($script:job) { Set-Status 'Wait until the clip being made is done, then try again.'; return }
     $rec = Get-ChildItem $videos -File -Filter "$($clip.Rec).*" -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(mp4|mkv|mov)$' } | Select-Object -First 1
-    if (-not $rec) { Set-Status "The full recording ($($clip.Rec)) is no longer in your Videos folder, so there is no later footage to add."; return }
+    if (-not $rec) { Set-Status "The full recording ($($clip.Rec)) is no longer in your recordings folder, so there is no later footage to add."; return }
     $meta = Get-ClipMeta $clip; $lead = if ($meta -and $meta.leadAdded) { [double]$meta.leadAdded } else { 0.0 }; $tail = if ($meta -and $meta.tailAdded) { [double]$meta.tailAdded } else { 0.0 }
     $at = 0.0; foreach ($x in ($clip.At -split ':')) { $at = $at * 60 + [double]$x }
     $curStart = [Math]::Max(0.0, $at - $lead)
@@ -840,7 +839,7 @@ if ($Embedded) {
     $script:PageContent = $panel
     function Enter-Page {
         # pick up clips found since the page was first opened
-        $now = @(Get-ChildItem $hlRoot -Recurse -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\(Formatted|Vertical|CapCut|Posted|AI cuts)\\' } | Sort-Object FullName)
+        $now = @(Get-FoundClipFiles)
         $changed = ($now.Count -ne $clips.Count -or (($now | ForEach-Object FullName) -join '|') -ne (($clips | ForEach-Object Path) -join '|'))
         if ($changed) {
             $script:clips = @($now | ForEach-Object {
