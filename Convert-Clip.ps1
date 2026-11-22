@@ -17,6 +17,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Caption-Styles.ps1')
 . (Join-Path $PSScriptRoot 'Hook-Cover.ps1')
 . (Join-Path $PSScriptRoot 'Reaction-Layers.ps1')
+. (Join-Path $PSScriptRoot 'Reaction-Picture.ps1')
 if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $script:SettingsFile = $SettingsOverride }
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$msg) {
@@ -104,6 +105,32 @@ if (-not $PreviewDir) {
     } catch { Write-Log "$($clip.Name): what was understood of the recording could not be read ($($_.Exception.Message)), so this clip is made the plain way"; $rx = $null }
 }
 
+# The picture of a Reactions clip: the faces fill the frame (two stacked close-ups, or one), cut from the recording
+# around where the understanding says the people sit, and the song is named by the player bar instead of by a
+# screenshot of the music app. $rxPic stays empty, and the camera-on-top layout is used as before, when the clip is
+# not a tall one, nobody was found on camera, the camera picture is too small to fill the frame without blowing it
+# up, or settings.json says "reactionPicture": "camera". See Reaction-Picture.ps1.
+$rxPic = $null
+if ($rx -and $ratio -eq '9:16') {
+    try {
+        if ((Get-ReactionPictureChoice) -ne 'faces') { Write-Log "$($clip.Name): the camera-on-top picture is used, as settings.json asks (reactionPicture)" }
+        else {
+            $seatsRx = @(Get-SeatBoxes $rx.U $sw $sh)
+            if (-not $seatsRx) { Write-Log "$($clip.Name): the faces picture cannot be made (nobody was found on camera when the recording was understood), so the camera-on-top picture is used" }
+            else {
+                $mRx = Measure-ReactionPicture $clip.FullName $sw $sh $lenRx $seatsRx
+                $avoidRx = @(); foreach ($bxRx in @($(if ($rx.Song) { $rx.Song.player; $rx.Song.lyrics }))) { if ($bxRx) { $avoidRx += [pscustomobject]@{ X = [double]$bxRx.x * $sw; Y = [double]$bxRx.y * $sh; W = [double]$bxRx.w * $sw; H = [double]$bxRx.h * $sh } } }
+                $regRx = Get-CameraRegion $sw $sh $seatsRx $mRx.V $mRx.H $avoidRx
+                $layRx = Get-FaceLayout $W $H $sw $sh $seatsRx $regRx
+                if ($layRx.Ok) {
+                    $rxPic = [pscustomobject]@{ Layout = $layRx; Motion = $mRx.Motion; Seats = $seatsRx; Region = $regRx; Shots = $null; Open = $null }
+                    Write-Log ("{0}: the picture is the faces: {1} ({2}). The camera is the part of the recording from {3} to {4} across and {5} to {6} down ({7}: {8}). No close-up is blown up more than {9:N2} times." -f $clip.Name, $(if ($layRx.People -eq 2) { 'two close-ups stacked, the person on the left on top' } else { 'one close-up' }), 'from where the understanding says each person sits', $regRx.X, ($regRx.X + $regRx.W), $regRx.Y, ($regRx.Y + $regRx.H), $regRx.How, $regRx.By, (($layRx.Panels | ForEach-Object { $_.SMax } | Measure-Object -Maximum).Maximum))
+                } else { Write-Log "$($clip.Name): the faces picture cannot be made ($($layRx.Why)), so the camera-on-top picture is used" }
+            }
+        }
+    } catch { Write-Log "$($clip.Name): the faces picture could not be worked out ($($_.Exception.Message)), so the camera-on-top picture is used"; $rxPic = $null }
+}
+
 # Each job: a filter chain that ends on the finished picture, plus where captions go
 # (Align 2 = bottom centre, 6 = top centre; Margin in output pixels from that edge).
 $jobs = @()
@@ -129,7 +156,7 @@ if ($ratio -eq '16:9') {
     # Camera-on-top geometry, shared by the Gameplay and Story layouts.
     $cam = $s.cam
     # move the camera box so the streamer's face is in the middle for this clip ("faceCentre": false in settings.json turns this off)
-    if ($cam -and -not ($s.PSObject.Properties['faceCentre'] -and $s.faceCentre -eq $false)) {
+    if ($cam -and -not $rxPic -and -not ($s.PSObject.Properties['faceCentre'] -and $s.faceCentre -eq $false)) {
         $fc = Get-FaceCentredCam $clip.FullName $cam
         if ($fc) { if (-not $PreviewDir -and ($fc.x -ne [int]$cam.x -or $fc.y -ne [int]$cam.y)) { Write-Log "$($clip.Name): camera centred on the face (moved $([int]($fc.x - $cam.x)) across, $([int]($fc.y - $cam.y)) down)" }; $cam = $fc }
         elseif (-not $PreviewDir) { Write-Log "$($clip.Name): no face found for centring, so the saved camera box is used" }
@@ -172,16 +199,22 @@ if ($ratio -eq '16:9') {
         Write-Log "$($clip.Name): the lower picture is taken around the player on screen (what is being reacted to), not the middle of the frame"
     }
     function Get-CamTopChain([string]$in, [string]$x) {
+        if ($rxPic) { return (Get-FacesChain $in $x $rxPic.Layout $W $H $script:rxChainZooms) }      # a Reactions clip: the faces, not a camera strip over the music app
         if ($cut) { return "[$in]crop=$($cfw):$($cfh),scale=$($W):$($H):flags=lanczos,setsar=1" }      # full-screen picture; the cut-out goes on top later
         return "[$in]split[c$x][g$x];[c$x]crop=$($cwid):$($chei):$($cx):$($cy),scale=$($W):$($th):flags=lanczos[top$x];[g$x]crop=$($gw):$($gh)$gpos,scale=$($W):$($bh):flags=lanczos[bot$x];[top$x][bot$x]vstack,setsar=1"
     }
-    if ($s.layoutGameplay) {
+    $rxSlotMargin = 0; if ($rxPic) { $rxSlotMargin = [int]($H - $rxPic.Layout.Slot.Bottom) }
+    if ($rxPic -and ($s.layoutGameplay -or $s.layoutStory)) {
+        $jobs += @{ Name = 'gameplay'; Faces = $true; Filter = (Get-FacesChain '0:v' '' $rxPic.Layout $W $H); Align = 2; Margin = $(if ($rxPic.Layout.People -eq 2) { [int]($H - $rxPic.Layout.WordsBottom) } else { [int]($H * 0.23) }); HookAlign = 2; HookMargin = $rxSlotMargin }
+        if ($s.layoutStory) { Write-Log "$($clip.Name): no Story cut for a Reactions clip (it goes to the full-screen picture, which here is the music app); the faces picture is made instead" }
+    }
+    elseif ($s.layoutGameplay) {
         if ($cut) { $jobs += @{ Name = 'gameplay'; Filter = (Get-CamTopChain '0:v' ''); Align = 2; Margin = [int]($H * 0.23); HookAlign = 8; HookMargin = [int]($H * 0.11) } }
         elseif ($camOk) { $jobs += @{ Name = 'gameplay'; Filter = (Get-CamTopChain '0:v' ''); Align = 6; Margin = [int]($th + 30); HookAlign = 2; HookMargin = [int]($H - $th + 28) } }   # headline sits just above the line between camera and gameplay
         else { Write-Log 'Gameplay layout is on but no facecam area is set (Settings > Detect from Streamlabs); skipped that layout' }
     }
     # Story cut: camera on top for the build-up, full-screen gameplay around the big moment, camera back for the reaction.
-    if ($s.layoutStory) {
+    if ($s.layoutStory -and -not $rxPic) {
         if (-not $camOk) { Write-Log 'Story cut is on but no facecam area is set; skipped that layout' }
         elseif ($PeakOffset -lt 0) { Write-Log "Story cut skipped for $($clip.Name): it needs to know where the big moment is, which only automatic highlights have" }
         else {
@@ -194,19 +227,19 @@ if ($ratio -eq '16:9') {
     # Hook cut: hook (headline over the seconds just before the payoff, cut off before it lands), bridge (the build-up),
     # re-hook line, the payoff full screen, a short resolution, then a hard cut. The payoff is never shown early.
     if ($s.layoutHook) {
-        if (-not $camOk) { Write-Log 'Hook cut is on but no facecam area is set; skipped that layout' }
+        if (-not $camOk -and -not $rxPic) { Write-Log 'Hook cut is on but no facecam area is set; skipped that layout' }
         elseif ($PeakOffset -lt 0) { Write-Log "Hook cut skipped for $($clip.Name): it needs to know where the payoff is, which only automatic highlights have" }
         else {
             $hfw = Even ([Math]::Min($sw, $sh * $W / $H)); $hfh = Even ([Math]::Min($sh, $sw * $H / $W))
             # Filter here is the opening shot (used for the Settings preview); the real cut is built in the convert loop.
-            $jobs += @{ Name = 'hook'; Complex = $true; Filter = "[0:v]crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = [int]($H * 0.23); HookAlign = 8; HookMargin = [int]($H * 0.11) }
+            $jobs += @{ Name = 'hook'; Complex = $true; Filter = "[0:v]crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = $(if ($rxPic -and $rxPic.Layout.People -eq 2) { [int]($H - $rxPic.Layout.WordsBottom) } else { [int]($H * 0.23) }); HookAlign = $(if ($rxPic) { 2 } else { 8 }); HookMargin = $(if ($rxPic) { $rxSlotMargin } else { [int]($H * 0.11) }); Faces = [bool]$rxPic }
         }
     }
     # Story mix: ONE clip that switches between the chosen layouts as the story needs (camera on top, full-screen game,
     # the whole picture with blurred bars). The shot list comes from clips.json; "alt" is the alternate version of it.
     if ($s.layoutMix) {
         $hfw = Even ([Math]::Min($sw, $sh * $W / $H)); $hfh = Even ([Math]::Min($sh, $sw * $H / $W))
-        $jobs += @{ Name = $(if ([string]$s.mixVariant -eq 'alt') { 'alt' } else { 'mix' }); Complex = $true; Mix = $true; Filter = "[0:v]crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = [int]($H * 0.23); HookAlign = 8; HookMargin = [int]($H * 0.11) }
+        $jobs += @{ Name = $(if ([string]$s.mixVariant -eq 'alt') { 'alt' } else { 'mix' }); Complex = $true; Mix = $true; Filter = "[0:v]crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = $(if ($rxPic -and $rxPic.Layout.People -eq 2) { [int]($H - $rxPic.Layout.WordsBottom) } else { [int]($H * 0.23) }); HookAlign = $(if ($rxPic) { 2 } else { 8 }); HookMargin = $(if ($rxPic) { $rxSlotMargin } else { [int]($H * 0.11) }); Faces = [bool]$rxPic }
     }
 }
 # ---------- Preview: one still of every layout, with sample captions and headline ----------
@@ -273,6 +306,8 @@ try {
             $rxLyrics = Get-ClipLyrics $rx $clip
             try { $rxBrand = Get-Brand } catch { Add-SilentError $_ }
             $letter = Get-CaptionLetterHeight $H; $rxCapSize = Get-CapFontSize (Get-CaptionFontName) $letter; $rxLineChars = Get-CaptionLineChars $W $H $letter
+            # between two stacked faces there is room for one line of words at this size, or two: never so many that they reach the chin above
+            if ($rxPic -and $rxPic.Layout.People -eq 2 -and 2.1 * $rxCapSize -gt ($rxPic.Layout.Slot.Bottom - $rxPic.Layout.Slot.Top)) { $rxLineChars = [Math]::Max(6, [int](($rxLineChars + 2) / 2)) }
             try { if ([string](Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).captionOverSong -eq 'off') { $rxOverSong = $false } } catch { Add-SilentError $_ }
             $rxAbout = if (-not $rx.Song) { 'no song is near it' } elseif ([string]$rx.Song.title) { 'about "' + [string]$rx.Song.title + '"' } else { 'about a song that could not be named' }
             Write-Log "$($clip.Name): a Reactions clip, made from what was understood of the recording (it starts $([int]$rx.Start) seconds in; $rxAbout)"
@@ -346,23 +381,74 @@ try {
         if ($hookText) { Write-Log "$($clip.Name): headline `"$hookText`" ($($pickH.Why))" } else { Write-Log "$($clip.Name): NO headline is put on this clip: $($pickH.Why). It is marked as needing a headline; write one in Found clips." }
         if (-not $PreviewDir) { try { Update-ClipMeta $tf $clip.BaseName @{ needsHeadline = $(if ($hookText) { $null } else { $true }) } -OnlyIfExists } catch { Add-SilentError $_ } }
     }
+    # Who the picture goes to. Who is speaking is not in the understanding, so it is only said where it can be measured:
+    # a caption line goes to a person when that person's mouth clearly moved through it and the other's did not. Their
+    # close-up then cuts to a tighter crop for the line. Everything else keeps both faces as they are, on a slow push.
+    if ($rxPic) {
+        try {
+            $spk = Get-SpeakerTurns $cues $rxPic.Motion
+            $cutPts = @(); if ($rxLyrics) { $cutPts = @($rxLyrics.lines | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { [double]$_.s }) }
+            $rxPic.Shots = @(Get-PictureShots $rx.Length $rxPic.Layout.Panels $spk.Turns $cutPts)
+            $spkSaid = if ($rxPic.Layout.People -lt 2) { 'one person on camera, so there is nobody to cut between: a slow push in, cut again every 8 to 14 seconds' } elseif (-not $spk.Breaths) { 'none of your own words are in this clip, so both faces stay as they are on a slow push' } else { "who is speaking is not known for this recording, so it was measured: of $($spk.Breaths) caption line(s), $($spk.Told) could be given to the person whose mouth clearly moved ($(@($spk.Turns).Count) punch-in(s) to a tighter crop of that person); for the rest both faces stay as they are" }
+            Write-Log "$($clip.Name): the picture follows the talk: $spkSaid"
+            Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ picture = ([pscustomobject]@{ layout = $(if ($rxPic.Layout.People -eq 2) { 'two faces stacked' } else { 'one face' }); camera = ([pscustomobject]@{ x = $rxPic.Region.X; y = $rxPic.Region.Y; w = $rxPic.Region.W; h = $rxPic.Region.H; how = $rxPic.Region.How }); speakerHow = 'guessed from mouth movement, line by line; not from the sound'; lines = $spk.Breaths; told = $spk.Told; turns = @($spk.Turns | ForEach-Object { [pscustomobject]@{ from = [Math]::Round($_.A, 2); to = [Math]::Round($_.B, 2); seat = [int]$_.Seat + 1 } }) }) } -OnlyIfExists
+        } catch { Write-Log "$($clip.Name): who the picture goes to could not be worked out ($($_.Exception.Message)); both faces stay on screen"; $rxPic.Shots = $null }
+    }
+    # The song's real cover for the player bar, cut from the player the understanding found on screen. Where it is, is
+    # kept with the clip. None found: the bar keeps its drawn note.
+    $rxArtRel = ''
+    if ($rx -and $rx.Song -and $rx.Song.player -and [string]$rx.Song.title) {
+        try {
+            $artBox = $null; $artKnown = ($rx.Meta -and $rx.Meta.PSObject.Properties['art'] -and $rx.Meta.art)
+            if ($rx.Song.PSObject.Properties['art'] -and $rx.Song.art) { $artBox = $rx.Song.art } elseif ($artKnown) { if (-not $rx.Meta.art.none) { $artBox = $rx.Meta.art } }
+            else { $artBox = Get-SongArtBox $clip.FullName $rx.Song.player $sw $sh $rx.Length (Join-Path $ToolsDir 'work'); Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ art = $(if ($artBox) { $artBox } else { [pscustomobject]@{ none = $true } }) } -OnlyIfExists }
+            if ($artBox) { $kT = $W / 1080.0; if ($H -lt $W) { $kT = $H / 1080.0 }; $tileF = New-SongArtTile $clip.FullName $artBox $sw $sh ($rx.Length / 2) ([int][Math]::Round(86 * $kT)) ([int][Math]::Round(18 * $kT)) (Join-Path $ToolsDir 'work'); if ($tileF) { $rxArtRel = 'work/' + (Split-Path $tileF -Leaf) } }
+        } catch { Add-SilentError $_ }
+    }
     # What a Reactions clip adds to the subtitle file of one version: bigger captions kept inside the safe edges, and the
     # music player bar. $segments says which seconds of the found clip the version shows and when (Out, Src, Len).
     # Returns Args (more arguments for New-AssFile), MarginV (where the captions go so they clear the bar) and Bar.
-    function Get-RxLayer($segments, [int]$align, [int]$margin) {
-        $o = [pscustomobject]@{ Args = @{}; MarginV = $margin; Bar = $null }
+    # $faces: this version is the faces picture, which says where the bar and the words go. $capCues: the caption lines
+    # of this version on its own clock (the lyric line gives way to them where the two share a place).
+    # Slot: the band a headline may use without touching a face or the bar (Top, Bottom), or nothing.
+    function Get-RxLayer($segments, [int]$align, [int]$margin, [bool]$faces = $false, $capCues = @(), $coverTime = $null) {
+        $o = [pscustomobject]@{ Args = @{}; MarginV = $margin; Bar = $null; Slot = $null }
         if (-not $rx) { return $o }
         $z = Get-ClipSafeZone $W $H
+        $place = $null; $quiet = @(); $lay = $(if ($faces -and $rxPic) { $rxPic.Layout } else { $null })
+        if ($lay -and $lay.People -eq 2) { $place = @{ Y = [int]$lay.BarY; LyricsAbove = $true }; $quiet = @($capCues | Where-Object { $_ } | ForEach-Object { , @([double]$_.Start, [double]$_.End) }); if ($coverTime) { $quiet += , @([double]$coverTime[0], [double]$coverTime[1]) } }      # the lyric line gives way to a spoken caption, and to the headline
         $o.Args = @{ CapSize = $rxCapSize; MarginL = [Math]::Max(70, $z.Left); MarginR = [Math]::Max(70, $z.Right) }
-        try { $o.Bar = New-SongBar $rx $rxLyrics $W $H $segments $rxBrand } catch { Write-Log "$($clip.Name): the song card could not be drawn ($($_.Exception.Message))" }
+        try { $o.Bar = New-SongBar $rx $rxLyrics $W $H $segments $rxBrand $place $quiet $rxArtRel } catch { Write-Log "$($clip.Name): the song card could not be drawn ($($_.Exception.Message))" }
         if ($o.Bar) { $o.Args.RawStyles = $o.Bar.Styles; $o.Args.RawEvents = $o.Bar.Events; if (-not $rxSaid['bar']) { $rxSaid['bar'] = 1; Write-Log "$($clip.Name): $($o.Bar.Said)" } }
         elseif (-not $rxSaid['bar']) { $rxSaid['bar'] = 1; Write-Log "$($clip.Name): no song card: $(if (-not $rx.Song) { 'no song belongs to this clip' } else { 'the song''s name could not be established when the recording was understood, and a name is never guessed' })" }
-        if ($align -eq 2) { $o.MarginV = [Math]::Max($margin, $(if ($o.Bar) { $H - $o.Bar.Box.Y + [int](26 * $H / 1920.0) } else { $z.Bottom })) } else { $o.MarginV = [Math]::Max($margin, $z.Top) }
+        if ($lay -and $lay.People -eq 2) { $o.MarginV = [int]($H - $lay.WordsBottom) }
+        elseif ($align -eq 2) { $o.MarginV = [Math]::Max($margin, $(if ($o.Bar) { $H - $o.Bar.Box.Y + [int](26 * $H / 1920.0) } else { $z.Bottom })) } else { $o.MarginV = [Math]::Max($margin, $z.Top) }
+        if ($lay) { $o.Slot = [pscustomobject]@{ Top = [int]$lay.Slot.Top; Bottom = [int]$(if ($o.Bar) { [Math]::Min([int]$lay.Slot.Bottom, $o.Bar.Box.Y - [int](14 * $H / 1920.0)) } else { [int]$lay.Slot.Bottom }) } }
+        elseif ($o.Bar) { $o.Slot = [pscustomobject]@{ Top = [int]$z.Top; Bottom = [int]($o.Bar.Box.Y - 16 * $H / 1920.0) } }
         return $o
     }
     $assFiles = @()
 # The headline is drawn once as a picture (the hook cover) and laid over each version. No picture: the plain box is used.
 $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand; $cover = New-HookCover $hookText $W (Join-Path $ToolsDir 'work') $brand } catch { Add-SilentError $_ }; if ($cover) { $cover.Rel = 'work/' + (Split-Path $cover.Path -Leaf); $assFiles += $cover.Rel } else { Write-Log "$($clip.Name): the hook cover could not be drawn, so the plain headline box is used" } }
+    # A version that keeps faces or a player bar where a template's headline would go gives the headline a band of its
+    # own (Get-RxLayer's Slot), and the cover is drawn for that band: once per band, kept for the versions that share it.
+    # A trimmed (Classic) cover is not redrawn: it is placed in the band and made smaller if it is taller than it.
+    $script:slotCovers = @{}
+    function Get-CoverFor($slot) {
+        if (-not $cover -or -not $slot -or -not $cover.Layer) { return $cover }
+        $key = "$([int]$slot.Top)-$([int]$slot.Bottom)"
+        if (-not $script:slotCovers.ContainsKey($key)) {
+            $cv = $null; try { $cv = New-HookCover $hookText $W (Join-Path $ToolsDir 'work') $brand -NoRecord -Slot $slot } catch { Add-SilentError $_ }
+            if ($cv) { $cv.Rel = 'work/' + (Split-Path $cv.Path -Leaf); $script:assFilesMore += $cv.Rel } else { $cv = $cover }
+            $script:slotCovers[$key] = $cv
+        }
+        return $script:slotCovers[$key]
+    }
+    $script:assFilesMore = @()
+    # In the faces picture the words and the headline share one band, so while the headline is up the caption lines wait.
+    function Get-CuesClearOfCover($list, [double]$from, [double]$to) {
+        return @(foreach ($c in @($list)) { if ([double]$c.End -le $from -or [double]$c.Start -ge $to - 0.05) { $c } elseif ([double]$c.End - $to -ge 0.6) { $n = [pscustomobject]@{ Start = $to; End = [double]$c.End; Text = [string]$c.Text; Words = $null }; if ($c.PSObject.Properties['Words'] -and $c.Words) { $kept = @($c.Words | Where-Object { [double]$_.S -ge $to - 0.05 }); if ($kept.Count) { $n.Text = (($kept | ForEach-Object { [string]$_.W }) -join ' '); $n.Words = $kept; $n.Start = [Math]::Max($to, [double]$kept[0].S) } else { continue } }; $n } })
+    }
     if (-not $srtRel -and -not $hookText -and -not $socialText -and -not $rx) { $b = Get-BundledFfmpeg; if ($b) { $ffmpeg = $b } }
     if (-not (Test-Nvenc $ffmpeg)) { $videoEnc = @('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'); $encode = $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart') }
 
@@ -562,14 +648,16 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             try { $tfR = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfR) { $tR = @((Get-Content $tfR -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tR -and ([string]$tR.rehook).Trim()) { $rehook = ([string]$tR.rehook).Trim() } } } catch { Add-SilentError $_ }
             if ($rehook -match '^\s*wait for it[\s.!]*$') { $rehook = '' }
             $rs = [Math]::Max($s0 + 2.2, $p - 4.6); $re = $p - 1.2
-            if ($rehook -and $useHook -and $re - $rs -ge 1.2) { $extra += [pscustomobject]@{ Start = $rs - $s0 + $T0; End = $re - $s0 + $T0; Text = $rehook; Align = 2; MarginV = $(if ($cut) { [int]($H * 0.62) } else { [int]($H - $th + 28) }); Style = 'ReHook' } }
+            if ($rehook -and $useHook -and $re - $rs -ge 1.2) { $extra += [pscustomobject]@{ Start = $rs - $s0 + $T0; End = $re - $s0 + $T0; Text = $rehook; Align = 2; MarginV = $(if ($rxPic) { $rxSlotMargin } elseif ($cut) { [int]($H * 0.62) } else { [int]($H - $th + 28) }); Style = 'ReHook' } }
             $sc = Get-SocialCue ($T0 + $e - $s0); if ($sc) { $extra += $sc }
             $hookSeconds = if ($tease) { $T0 } else { 3.2 }
             $hookAlign = if ($tease -or -not $camOk -or $cut) { 8 } else { 2 }; $hookMargin = if ($tease -or -not $camOk -or $cut) { [int]$job.HookMargin } else { [int]($H - $th + 28) }
+            if ($rxPic) { $hookAlign = 2; $hookMargin = $rxSlotMargin; if ($hookText -and $useHook) { $shifted = @(Get-CuesClearOfCover $shifted 0 $hookSeconds) } }      # the headline goes between the faces, and the words wait for it
             New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
             $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
-            $rxL = Get-RxLayer (@($(if ($tease) { @{ Out = 0.0; Src = $co0; Len = $T0 } })) + @(@{ Out = $T0; Src = $s0; Len = ($e - $s0) })) 2 ([int]$job.Margin); $rxA = $rxL.Args
-            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$rxL.MarginV) -Hook $(if ($cover) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra @rxA
+            $rxL = Get-RxLayer (@($(if ($tease) { @{ Out = 0.0; Src = $co0; Len = $T0 } })) + @(@{ Out = $T0; Src = $s0; Len = ($e - $s0) })) 2 ([int]$job.Margin) ([bool]$rxPic) $shifted $(if ($hookText -and $useHook) { , @(0.0, [double]$hookSeconds) }); $rxA = $rxL.Args
+            $coverJ = Get-CoverFor $rxL.Slot
+            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$rxL.MarginV) -Hook $(if ($coverJ) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra @rxA
 
             $full = "crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"
             $body = "trim=start=$(& $f $s0):end=$(& $f $e),setpts=PTS-STARTPTS"
@@ -577,7 +665,10 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             # Which layouts this cut uses and when. The Hook cut: camera on top, full screen around the payoff.
             # A Story mix: the layouts ticked for it, switched by the shot list (times in seconds into the source clip).
             $palette = if ($isMix) { @($s.mixLayouts | ForEach-Object { [string]$_ }) } else { @('gameplay', 'fill') }
-            if (-not $camOk) { $palette = @($palette | Where-Object { $_ -ne 'gameplay' }) }
+            if (-not $camOk -and -not $rxPic) { $palette = @($palette | Where-Object { $_ -ne 'gameplay' }) }
+            # A Reactions clip is the faces all the way through: the other layouts would show the music app. Each close-up keeps
+            # its own shots (the slow push, the punch-in on whoever talks), moved onto this cut's clock.
+            if ($rxPic) { $palette = @('gameplay'); $script:rxChainZooms = @(); if ($rxPic.Shots) { $script:rxChainZooms = @($rxPic.Shots | ForEach-Object { Get-ZoomExpression $_ $s0 $s0 $e }) } }
             $order = @('gameplay', 'fill', 'fit' | Where-Object { $palette -contains $_ }); if (-not $order) { $order = @('fill') }
             $baseL = $order[0]; $wins = @{}; foreach ($l in $order) { $wins[$l] = @() }
             $shotList = @(); if ($isMix -and $mixMeta) { $shotList = @($(if ($job.Name -eq 'alt') { $mixMeta.altShots } else { $mixMeta.shots }) | ForEach-Object { $_ } | Where-Object { $_ -and $order -contains [string]$_.layout -and [double]$_.to -gt [double]$_.from }) }
@@ -587,7 +678,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             function Get-LayoutAt([double]$t) { for ($q = $layers.Count - 1; $q -ge 1; $q--) { foreach ($w in $wins[$layers[$q]]) { if ($t -ge $w[0] -and $t -lt $w[1]) { return $layers[$q] } } }; return $baseL }
             $mr = switch ([string]$s.fitCrop) { '4:3' { 4 / 3 } '1:1' { 1.0 } default { $sw / $sh } }; $mfw = Even ([Math]::Min($sw, $sh * $mr)); $mbw = Even ($W / 4); $mbh = Even ($H / 4)
             $filter = "[0:v]split=$($layers.Count + $(if ($tease) { 1 } else { 0 }))$(if ($tease) { '[vo]' })$((0..($layers.Count - 1) | ForEach-Object { "[vb$_]" }) -join '');"
-            if ($tease) { $filter += "[vo]trim=start=$(& $f $co0):end=$(& $f $co1),setpts=PTS-STARTPTS,$full[open];" }
+            if ($tease -and $rxPic) { $filter += "[vo]trim=start=$(& $f $co0):end=$(& $f $co1),setpts=PTS-STARTPTS[vot];" + (Get-FacesChain 'vot' 'op' $rxPic.Layout $W $H) + '[open];' }
+            elseif ($tease) { $filter += "[vo]trim=start=$(& $f $co0):end=$(& $f $co1),setpts=PTS-STARTPTS,$full[open];" }
             for ($k = 0; $k -lt $layers.Count; $k++) {
                 switch ($layers[$k]) {
                     'gameplay' { $filter += "[vb$k]$body[b$k];$(Get-CamTopChain "b$k" "m$k")[lay$k];" }
@@ -615,11 +707,11 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $zi = @(foreach ($z in $zooms) {
                 $za = [double]$z.at; if ($za -lt $s0 -or $za -ge $e - 0.3) { continue }
                 $zs = $T0 + $za - $s0; $ze = [Math]::Min($T0 + $e - $s0, $zs + [Math]::Min(8.0, [Math]::Max(0.4, [double]$z.seconds)))
-                New-ZoomItem $zs $ze $z ((Get-LayoutAt $za) -eq 'gameplay')
+                New-ZoomItem $zs $ze $z ((Get-LayoutAt $za) -eq 'gameplay' -and -not $rxPic)
             })
             if ($zi) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", "[zin];" + (Get-ZoomGraph 'zin' $zi) + ",subtitles=f=$assRel[v]"); Write-Log "$($clip.Name): $($zi.Count) zoom(s) in the Hook cut" }
             $camArgs = @()
-            if ($cut -and $layers -contains 'gameplay') {
+            if ($cut -and -not $rxPic -and $layers -contains 'gameplay') {
                 $marksC = @($s0) + @($layers | Select-Object -Skip 1 | ForEach-Object { $wins[$_] | ForEach-Object { $_[0]; $_[1] } }) + @($e) | Where-Object { $_ -ge $s0 -and $_ -le $e } | Sort-Object -Unique
                 $on = @(); for ($q = 0; $q -lt $marksC.Count - 1; $q++) { if ($marksC[$q + 1] - $marksC[$q] -gt 0.05 -and (Get-LayoutAt (($marksC[$q] + $marksC[$q + 1]) / 2)) -eq 'gameplay') { $on += "between(t,$(& $f ($T0 + $marksC[$q] - $s0)),$(& $f ($T0 + $marksC[$q + 1] - $s0)))" } }
                 if ($on) {
@@ -630,7 +722,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             }
             if ($hasAudio) { $maps += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k') }
             if ($rxL.Bar) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel[v]") }      # the picture behind the player bar is softened, so the bar reads as glass
-            if ($cover) { $filter = Add-HookCoverToGraph $filter $cover.Rel $cover.Height $H 0 $hookSeconds $hookAlign $(if ($hookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { $hookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) }
+            if ($rxL.Bar -and $rxL.Bar.ArtRel) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", ",subtitles=f=$assRel$(Get-SongBarArt $rxL.Bar)[v]") }      # the song's real cover on the bar's tile
+            if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H 0 $hookSeconds $hookAlign $(if ($hookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { $hookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }
         $filter = Add-Brighten $filter
             # rendered to a side file: the finished clip is only replaced once the new one is known to be good (Complete-ClipRender in Common.ps1)
             $outTmp = Get-RenderTempPath $out
@@ -670,8 +763,18 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             }
             continue
         }
+        # The faces picture of a Reactions clip, with each close-up's own shots: a slow push, and a cut to a tighter crop of
+        # whoever is known to be talking. It opens on a frame where the faces can be read, when the very first cannot.
+        if ($job.Faces -and $rxPic) {
+            $zf = @(); if ($rxPic.Shots) { $zf = @($rxPic.Shots | ForEach-Object { Get-ZoomExpression $_ }) }
+            $filter = Get-FacesChain '0:v' '' $rxPic.Layout $W $H $zf
+            if ($null -eq $exactStart) {
+                if (-not $rxPic.Open) { $rxPic.Open = Get-OpeningShift $clip.FullName $rxPic.Seats; Write-Log "$($clip.Name): the first frame: $($rxPic.Open.Said)" }
+                if ($rxPic.Open.Shift -gt 0) { $exactStart = [double]$rxPic.Open.Shift }
+            }
+        }
         if ($zooms) {
-            $camTop = @('gameplay', 'story') -contains [string]$job.Name
+            $camTop = (@('gameplay', 'story') -contains [string]$job.Name) -and -not $job.Faces
             $zi = @(foreach ($z in $zooms) {
                 $za = [Math]::Max(0.0, [double]$z.at)
                 $full = ([string]$job.Name -eq 'story' -and $PeakOffset -ge 0 -and $za -ge ($PeakOffset - 3) -and $za -lt ($PeakOffset + 6))
@@ -684,13 +787,15 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         if ($lenAll -gt 0) { $cutA = [Math]::Min($cutA, [Math]::Max(0.0, $lenAll - 3)); if ($null -ne $exactEnd -and $exactEnd -lt $lenAll - 0.2) { $cutB = [Math]::Max($cutA + 3, $exactEnd) } }
         $trimmed = ($cutA -gt 0.05 -or $null -ne $cutB); $shownEnd = $(if ($null -ne $cutB) { $cutB } else { $lenAll })
         $extra2 = @()
+        $coverSpan = 3.5; $cuesJ = $cues
+        if ($job.Faces -and $rxPic -and $hookText) { $cuesJ = @(Get-CuesClearOfCover $cues $cutA ($cutA + $coverSpan)) }      # the headline and the words share the band between the faces
         if ($trimmed -and $hookText -and -not $cover) { $extra2 += [pscustomobject]@{ Start = $cutA; End = $cutA + 3.5; Text = $hookText; Align = [int]$job.HookAlign; MarginV = [int]$job.HookMargin; Style = 'Hook' } }      # the headline follows the new start
         if ($socialText) {
             $len2 = 0.0; try { $len2 = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
             $sc = Get-SocialCue $(if ($trimmed -and $shownEnd -gt 0) { $shownEnd } else { $len2 }); if ($sc) { $extra2 += $sc }
         }
         $camArgs2 = @()
-        if ($cut -and 'gameplay', 'story' -contains [string]$job.Name -and $lenAll -gt 1) {
+        if ($cut -and -not $job.Faces -and 'gameplay', 'story' -contains [string]$job.Name -and $lenAll -gt 1) {
             $invC = [Globalization.CultureInfo]::InvariantCulture
             $co = Get-CamCutout '1:v' @(, @(0.0, $lenAll)) $cut.Key $W $H $cut.Place $cut.Size 0 $cut.Crop
             $en = if ([string]$job.Name -eq 'story' -and $PeakOffset -ge 0) { ":enable='not(between(t,$(([Math]::Max(0, $PeakOffset - 3)).ToString('0.0', $invC)),$(($PeakOffset + 6).ToString('0.0', $invC))))'" } else { '' }
@@ -698,16 +803,17 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $camArgs2 = @('-ss', ([Math]::Max(0.0, $cut.At)).ToString('0.###', $invC), '-t', ($lenAll + 1).ToString('0.###', $invC), '-i', $cut.File)
         }
         $capAlign = $(if ($job.Align -eq 6) { 8 } else { 2 })
-        $rxL = Get-RxLayer @(@{ Out = 0.0; Src = 0.0; Len = $(if ($lenAll -gt 0) { $lenAll } else { 3600.0 }) }) $capAlign ([int]$job.Margin); $rxA = $rxL.Args
+        $rxL = Get-RxLayer @(@{ Out = 0.0; Src = 0.0; Len = $(if ($lenAll -gt 0) { $lenAll } else { 3600.0 }) }) $capAlign ([int]$job.Margin) ([bool]$job.Faces) $cuesJ $(if ($hookText) { , @([double]$cutA, [double]($cutA + $coverSpan)) }); $rxA = $rxL.Args
+        $coverJ = Get-CoverFor $rxL.Slot
         if ($srtRel -or $hookText -or $extra2 -or $rxL.Bar) {
             # Captions in the chosen style plus the headline, as one subtitle file sized for this layout.
             New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
             $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
-            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $cues -Style ([string]$s.captionStyle) -W $W -H $H -Align $capAlign -MarginV ([int]$rxL.MarginV) @rxA -Hook $(if ($trimmed -or $cover) { $null } else { $hookText }) -HookAlign ([int]$job.HookAlign) -HookMarginV ([int]$job.HookMargin) -Extra $extra2
-            $filter += "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel"
+            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $cuesJ -Style ([string]$s.captionStyle) -W $W -H $H -Align $capAlign -MarginV ([int]$rxL.MarginV) @rxA -Hook $(if ($trimmed -or $cover) { $null } else { $hookText }) -HookAlign ([int]$job.HookAlign) -HookMarginV ([int]$job.HookMargin) -Extra $extra2
+            $filter += "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel$(Get-SongBarArt $rxL.Bar)"
         }
         $filter += '[v]'
-        if ($cover) { $filter = Add-HookCoverToGraph $filter $cover.Rel $cover.Height $H $cutA ($cutA + 3.5) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) }
+        if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H $cutA ($cutA + $coverSpan) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($job.Faces -and $rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }
         $filter = Add-Brighten $filter
         $outTmp = Get-RenderTempPath $out      # a side file, swapped in only when the render worked
         $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs2 + @('-filter_complex', $filter, '-map', '[v]', '-map', '0:a:0?') + $encode + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($outTmp)
@@ -785,6 +891,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     else { Show-Tip ("Formatting had a problem for {0}. See ClipHotkeys.log." -f $clip.Name) $true }
 } finally {
     if ($srtRel) { Remove-Item (Join-Path $ToolsDir $srtRel) -Force -ErrorAction SilentlyContinue }
-    foreach ($a in @($assFiles)) { if ($a) { Remove-Item (Join-Path $ToolsDir $a) -Force -ErrorAction SilentlyContinue } }
+    if ($rxArtRel) { $assFiles += $rxArtRel }
+    foreach ($a in (@($assFiles) + @($script:assFilesMore))) { if ($a) { Remove-Item (Join-Path $ToolsDir $a) -Force -ErrorAction SilentlyContinue } }
     $mutex.ReleaseMutex()
 }

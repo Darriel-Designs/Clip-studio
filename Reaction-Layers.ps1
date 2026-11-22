@@ -289,18 +289,47 @@ function Get-SongBarBox([int]$W, [int]$H, [bool]$tall) {
 # the bar reads as a pane of glass over the video and not as a slab. Kept a little inside the bar's rounded corners.
 function Get-SongBarBlend($bar) {
     if (-not $bar) { return '' }
-    $b = $bar.Box; $i = [int][Math]::Round(9 * $b.K); $w = [int]([Math]::Floor(($b.W - 2 * $i) / 2) * 2); $x = $b.X + $i; $y = $b.Y + $i
-    $hc = [int]([Math]::Floor(([Math]::Min($bar.CompactH, $b.H) - 2 * $i) / 2) * 2); $fi = { param([double]$v) $v.ToString('0.000', $script:RxInv) }
-    $spans = @($bar.TallSpans | Where-Object { $_ }); $ht = [int]([Math]::Floor(($b.H - 2 * $i) / 2) * 2)
-    if (-not $spans -or $ht - $hc -lt 8) { return ",split[sbb1][sbb2];[sbb2]crop=$($w):$($hc):$($x):$($y),gblur=sigma=18[sbb3];[sbb1][sbb3]overlay=$($x):$($y)" }
+    $b = $bar.Box; $i = [int][Math]::Round(9 * $b.K); $w = [int]([Math]::Floor(($b.W - 2 * $i) / 2) * 2); $x = $b.X + $i
+    $pc = $bar.PaneC; $pt = $bar.PaneT; $fi = { param([double]$v) $v.ToString('0.000', $script:RxInv) }
+    $yc = $pc.Y + $i; $hc = [int]([Math]::Floor(($pc.H - 2 * $i) / 2) * 2); $yt = $pt.Y + $i; $ht = [int]([Math]::Floor(($pt.H - 2 * $i) / 2) * 2)
+    $spans = @($bar.TallSpans | Where-Object { $_ })
+    if (-not $spans -or $ht - $hc -lt 8) { return ",split[sbb1][sbb2];[sbb2]crop=$($w):$($hc):$($x):$($yc),gblur=sigma=18[sbb3];[sbb1][sbb3]overlay=$($x):$($yc)" }
     # softened behind the whole open pane while a lyric line shows, and behind the closed pane the rest of the time
     $en = ($spans | ForEach-Object { "between(t,$(& $fi $_[0]),$(& $fi $_[1]))" }) -join '+'
-    return ",split=3[sbb1][sbb2][sbb4];[sbb2]crop=$($w):$($hc):$($x):$($y),gblur=sigma=18[sbb3];[sbb4]crop=$($w):$($ht):$($x):$($y),gblur=sigma=18[sbb5];[sbb1][sbb3]overlay=$($x):$($y):enable='not($en)'[sbb6];[sbb6][sbb5]overlay=$($x):$($y):enable='$en'"
+    return ",split=3[sbb1][sbb2][sbb4];[sbb2]crop=$($w):$($hc):$($x):$($yc),gblur=sigma=18[sbb3];[sbb4]crop=$($w):$($ht):$($x):$($yt),gblur=sigma=18[sbb5];[sbb1][sbb3]overlay=$($x):$($yc):enable='not($en)'[sbb6];[sbb6][sbb5]overlay=$($x):$($yt):enable='$en'"
+}
+# Filter text that lays the song's real cover over the bar's tile (added to a chain straight after the subtitles are
+# burned in), or '' when the bar has no cover picture and keeps its drawn note.
+function Get-SongBarArt($bar) {
+    if (-not $bar -or -not [string]$bar.ArtRel) { return '' }
+    return "[sba0];movie=$($bar.ArtRel)[sba1];[sba0][sba1]overlay=$([int]$bar.TileX):$([int]$bar.TileY)"
+}
+# What the bar is drawn in: the brand's own three colours and its type pair, so the bar belongs to the same brand
+# as the cover. Ink is the glass, paper the lettering, the accent the progress line and the edge of the tile.
+# With no brand: near-black, white and yellow, in Segoe UI. Fonts are ones installed on the PC (the subtitle burner
+# cannot use the app's own Inter file, so Segoe UI stands in for it, as it does for the captions).
+function Get-SongBarLook($brand) {
+    $o = [pscustomobject]@{ Accent = '#FFE600'; Ink = '#0E0E14'; Paper = '#FFFFFF'; Head = 'Segoe UI Semibold'; Sub = 'Segoe UI'; SubItalic = 0; Caps = $false; Wide = 0.42 }
+    if (-not $brand) { return $o }
+    foreach ($pr in @(@('Accent', 'accent', 'highlight'), @('Ink', 'ink', ''), @('Paper', 'paper', ''))) { foreach ($k in $pr[1], $pr[2]) { if ($k -and [string]$brand.$k -match '^#[0-9A-Fa-f]{6}$') { $o.($pr[0]) = [string]$brand.$k; break } } }
+    try {
+        if (Get-Command Get-BrandPair -ErrorAction SilentlyContinue) {
+            $p = Get-BrandPair $brand; $head = ([string]$brand.font -replace '[,{}\\]', '').Trim()
+            if ($head) { $o.Head = $head; $o.Caps = [bool]$brand.caps; $o.Wide = [Math]::Max(0.36, [Math]::Min(0.62, $(if ($o.Caps) { [double]$p.wideCaps } else { [double]$p.wide }) * 0.86)) }
+            if ([string]$p.sub -eq 'Georgia') { $o.Sub = 'Georgia'; $o.SubItalic = -1 }
+        }
+    } catch { Add-SilentError $_ }
+    if ((Get-Command Get-ColourContrast -ErrorAction SilentlyContinue) -and (Get-ColourContrast $o.Ink $o.Paper) -lt 4.5) { $o.Ink = '#0E0E14'; $o.Paper = '#FFFFFF' }      # the lettering has to read on the glass
+    return $o
 }
 # The bar as subtitle lines. $segments: how the finished clip maps to the found clip, each Out (second of the finished
 # clip it starts at), Src (second of the found clip shown there), Len. Returns $null when there is no song or no title
 # (a name is never guessed), else Styles[], Events[], Box, and Said (plain words for the log).
-function New-SongBar($rx, $lyrics, [int]$W, [int]$H, $segments, $brand = $null) {
+#   $place  where the bar goes when the layout says so: Y (the top of the title row) and LyricsAbove (the lyric rows
+#           open upward from the title row instead of downward). Without it: just above the bottom safe area.
+#   $quiet  stretches of the finished clip (pairs: start, end) when a spoken caption is up: the lyric line gives way.
+#   $art    the song's real cover as a picture ffmpeg can read (path relative to its folder), the size of the tile.
+function New-SongBar($rx, $lyrics, [int]$W, [int]$H, $segments, $brand = $null, $place = $null, $quiet = @(), [string]$art = '') {
     if (-not $rx -or -not $rx.Song) { return $null }
     $title = ([string]$rx.Song.title).Trim(); if (-not $title) { return $null }
     $artist = ([string]$rx.Song.artist).Trim(); $album = ([string]$rx.Song.album).Trim()
@@ -309,36 +338,48 @@ function New-SongBar($rx, $lyrics, [int]$W, [int]$H, $segments, $brand = $null) 
     $total = $null; if ($rx.Song.PSObject.Properties['length'] -and $null -ne $rx.Song.length -and [double]$rx.Song.length -gt 5) { $total = [double]$rx.Song.length }
     $hasClock = [bool]@($spans | Where-Object { $null -ne $_.PosA }).Count
     $box = Get-SongBarBox $W $H ([bool]$lines.Count); $k = $box.K; $f = { param([double]$v) [int][Math]::Round($v * $k) }
-    $accent = '#FFE600'; if ($brand -and [string]$brand.highlight -match '^#[0-9A-Fa-f]{6}$') { $accent = [string]$brand.highlight }
-    $cAccent = ConvertTo-AssColour $accent; $x0 = $box.X; $y0 = $box.Y; $pad = & $f 24; $tile = & $f 86
+    $compactH = [int][Math]::Round(160 * $k); $rows = (& $f 268) - $compactH; $above = [bool]($place -and $place.LyricsAbove)
+    # $y0 is the top of the title row. The lyric rows open under it, or (when the layout asks) above it.
+    $y0 = $box.Y; if ($place -and $null -ne $place.Y) { $y0 = [int]$place.Y }
+    $paneTY = $y0; if ($above -and $lines.Count) { $paneTY = $y0 - $rows }
+    $box = [pscustomobject]@{ X = $box.X; Y = $paneTY; W = $box.W; H = $(if ($lines.Count) { $compactH + $rows } else { $compactH }); K = $k }
+    $look = Get-SongBarLook $brand
+    $cAccent = ConvertTo-AssColour $look.Accent; $cPaper = ConvertTo-AssColour $look.Paper; $cDim = ConvertTo-AssColour $look.Paper '78'; $cInk = ConvertTo-AssColour $look.Ink
+    $c1 = { param([string]$c) $c.Substring(0, 2) + $c.Substring(4) + '&' }      # &H00BBGGRR -> &HBBGGRR& for use inside a line
+    $x0 = $box.X; $pad = & $f 24; $tile = & $f 86
     $styles = @(
         "Style: BarShape,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
-        "Style: BarTitle,Segoe UI Semibold,$(& $f 50),&H00FFFFFF,&H000000FF,&H50000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
-        "Style: BarArtist,Segoe UI,$(& $f 38),&H00E6EEF2,&H000000FF,&H50000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
-        "Style: BarClock,Segoe UI Semibold,$(& $f 30),&H00E6EEF2,&H000000FF,&H50000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,9,0,0,0,1",
-        "Style: BarLyric,Segoe UI Semibold,$(& $f 44),&H00D2E9F3,&H000000FF,&H50000000,&H00000000,0,-1,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
-        "Style: BarNext,Segoe UI,$(& $f 34),&H78D2E9F3,&H000000FF,&H50000000,&H00000000,0,-1,0,0,100,100,0,0,1,0,0,7,0,0,0,1")
+        "Style: BarTitle,$($look.Head),$(& $f 50),$cPaper,&H000000FF,&H50000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
+        "Style: BarArtist,$($look.Sub),$(& $f 38),$cPaper,&H000000FF,&H50000000,&H00000000,0,$($look.SubItalic),0,0,100,100,0,0,1,0,0,7,0,0,0,1",
+        "Style: BarClock,Segoe UI Semibold,$(& $f 30),$cPaper,&H000000FF,&H50000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,9,0,0,0,1",
+        "Style: BarLyric,$(if ($look.Sub -eq 'Segoe UI') { 'Segoe UI Semibold' } else { $look.Sub }),$(& $f 44),$cPaper,&H000000FF,&H50000000,&H00000000,0,-1,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
+        "Style: BarNext,$($look.Sub),$(& $f 34),$cDim,&H000000FF,&H50000000,&H00000000,0,-1,0,0,100,100,0,0,1,0,0,7,0,0,0,1")
     $ev = New-Object Collections.ArrayList
     $tm = { param([double]$a, [double]$b) "$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $b)" }
     $endAll = 0.0; foreach ($sg in @($segments)) { $endAll = [Math]::Max($endAll, [double]$sg.Out + [double]$sg.Len) }
-    $fit = { param([string]$text, [double]$size, [double]$room) $need = $text.Length * $size * 0.42 * $k; if ($need -gt $room) { "\fscx$([int][Math]::Max(55, [Math]::Floor(100 * $room / $need)))" } else { '' } }
+    $fit = { param([string]$text, [double]$size, [double]$room, [double]$wide = 0.42) $need = $text.Length * $size * $wide * $k; if ($need -gt $room) { "\fscx$([int][Math]::Max(55, [Math]::Floor(100 * $room / $need)))" } else { '' } }
     $all = & $tm 0 $endAll
-    # the panel: dark glass with a hairline of light, then the tile with a note in it, the title and the artist
-    # (the pane itself is added at the end: it is tall only while a lyric line is showing)
-    [void]$ev.Add("Dialogue: 4,$all,BarShape,,0,0,0,,{\an7\pos($($x0 + $pad),$($y0 + $pad))\1c$($cAccent.Substring(0, 2) + $cAccent.Substring(4))&\1a&H28&\p1}$(Get-RoundRectPath $tile $tile (& $f 18)){\p0}")
-    $nx = $x0 + $pad + (& $f 21); $ny = $y0 + $pad + (& $f 15)
-    # a music note, drawn: two heads, two stems and the beam
-    $note = "m 14 40 b 14 32 30 32 30 40 b 30 48 14 48 14 40 m 40 34 b 40 26 56 26 56 34 b 56 42 40 42 40 34 m 25 40 l 30 40 30 8 25 8 m 51 34 l 56 34 56 2 51 2 m 25 8 l 56 2 56 12 25 18"
-    [void]$ev.Add("Dialogue: 5,$all,BarShape,,0,0,0,,{\an7\pos($($nx - (& $f 12)),$($ny - (& $f 4)))\fscx$([int](100 * $k))\fscy$([int](100 * $k))\1c&H140E0E&\p1}$note{\p0}")
+    # the tile: the song's real cover when it was found on the player, else a square of the accent with a drawn note
+    $tx0 = $x0 + $pad; $ty0 = $y0 + $pad
+    if ($art) {
+        $e = & $f 3; [void]$ev.Add("Dialogue: 4,$all,BarShape,,0,0,0,,{\an7\pos($($tx0 - $e),$($ty0 - $e))\1c$(& $c1 $cAccent)\p1}$(Get-RoundRectPath ($tile + 2 * $e) ($tile + 2 * $e) (& $f 20)){\p0}")
+    } else {
+        [void]$ev.Add("Dialogue: 4,$all,BarShape,,0,0,0,,{\an7\pos($tx0,$ty0)\1c$(& $c1 $cAccent)\1a&H28&\p1}$(Get-RoundRectPath $tile $tile (& $f 18)){\p0}")
+        $nx = $x0 + $pad + (& $f 21); $ny = $y0 + $pad + (& $f 15)
+        # a music note, drawn: two heads, two stems and the beam
+        $note = "m 14 40 b 14 32 30 32 30 40 b 30 48 14 48 14 40 m 40 34 b 40 26 56 26 56 34 b 56 42 40 42 40 34 m 25 40 l 30 40 30 8 25 8 m 51 34 l 56 34 56 2 51 2 m 25 8 l 56 2 56 12 25 18"
+        [void]$ev.Add("Dialogue: 5,$all,BarShape,,0,0,0,,{\an7\pos($($nx - (& $f 12)),$($ny - (& $f 4)))\fscx$([int](100 * $k))\fscy$([int](100 * $k))\1c$(& $c1 $cInk)\p1}$note{\p0}")
+    }
     $tx = $x0 + $pad + $tile + (& $f 24); $room = $box.W - ($tx - $x0) - $pad
-    [void]$ev.Add("Dialogue: 5,$all,BarTitle,,0,0,0,,{\an7\pos($tx,$($y0 + $pad - (& $f 8)))$(& $fit $title 50 $room)}$(ConvertTo-AssText $title)")
+    $shownTitle = if ($look.Caps) { $title.ToUpper() } else { $title }
+    [void]$ev.Add("Dialogue: 5,$all,BarTitle,,0,0,0,,{\an7\pos($tx,$($y0 + $pad - (& $f 8)))$(& $fit $shownTitle 50 $room $look.Wide)}$(ConvertTo-AssText $shownTitle)")
     $by = @($artist, $album | Where-Object { $_ }) -join " $([char]0xB7) "
-    if ($by) { [void]$ev.Add("Dialogue: 5,$all,BarArtist,,0,0,0,,{\an7\pos($tx,$($y0 + $pad + (& $f 46)))$(& $fit $by 38 $room)}$(ConvertTo-AssText $by)") }
+    if ($by) { [void]$ev.Add("Dialogue: 5,$all,BarArtist,,0,0,0,,{\an7\pos($tx,$($y0 + $pad + (& $f 46)))\1a&H1E&$(& $fit $by 38 $room)}$(ConvertTo-AssText $by)") }
     # the progress line and the clock
     $py = $y0 + $pad + $tile + (& $f 20); $px0 = $x0 + $pad + (& $f 34); $px1 = $x0 + $box.W - $pad - (& $f 92); $pl = $px1 - $px0; $th = [Math]::Max(4, (& $f 6))
     $shown = 0
     if ($hasClock) {
-        [void]$ev.Add("Dialogue: 4,$all,BarShape,,0,0,0,,{\an7\pos($px0,$py)\1c&HFFFFFF&\1a&HB4&\p1}$(Get-RoundRectPath $pl $th ([int]($th / 2))){\p0}")
+        [void]$ev.Add("Dialogue: 4,$all,BarShape,,0,0,0,,{\an7\pos($px0,$py)\1c$(& $c1 $cPaper)\1a&HB4&\p1}$(Get-RoundRectPath $pl $th ([int]($th / 2))){\p0}")
         foreach ($sg in @($segments)) {
             $so = [double]$sg.Out; $ss = [double]$sg.Src; $se = $ss + [double]$sg.Len
             foreach ($sp in $spans) {
@@ -347,14 +388,14 @@ function New-SongBar($rx, $lyrics, [int]$W, [int]$H, $segments, $brand = $null) 
                 $pa = [double]$sp.PosA; $pb = [double]$sp.PosB; if ($sp.Playing -and $sp.B - $sp.A -gt 0) { $pa = $sp.PosA + ($sp.PosB - $sp.PosA) * ($a - $sp.A) / ($sp.B - $sp.A); $pb = $sp.PosA + ($sp.PosB - $sp.PosA) * ($b - $sp.A) / ($sp.B - $sp.A) }
                 # play or pause mark, left of the line
                 $ix = $x0 + $pad; $iy = $py - (& $f 9); $is = & $f 24
-                if ($sp.Playing) { [void]$ev.Add("Dialogue: 5,$t,BarShape,,0,0,0,,{\an7\pos($ix,$iy)\1c&HFFFFFF&\1a&H20&\p1}m 0 0 l $([int]($is * 0.85)) $([int]($is / 2)) 0 $is{\p0}") }
-                else { $bw = [int]($is * 0.3); [void]$ev.Add("Dialogue: 5,$t,BarShape,,0,0,0,,{\an7\pos($ix,$iy)\1c&HFFFFFF&\1a&H20&\p1}m 0 0 l $bw 0 $bw $is 0 $is m $([int]($is * 0.55)) 0 l $([int]($is * 0.55) + $bw) 0 $([int]($is * 0.55) + $bw) $is $([int]($is * 0.55)) $is{\p0}") }
+                if ($sp.Playing) { [void]$ev.Add("Dialogue: 5,$t,BarShape,,0,0,0,,{\an7\pos($ix,$iy)\1c$(& $c1 $cPaper)\1a&H20&\p1}m 0 0 l $([int]($is * 0.85)) $([int]($is / 2)) 0 $is{\p0}") }
+                else { $bw = [int]($is * 0.3); [void]$ev.Add("Dialogue: 5,$t,BarShape,,0,0,0,,{\an7\pos($ix,$iy)\1c$(& $c1 $cPaper)\1a&H20&\p1}m 0 0 l $bw 0 $bw $is 0 $is m $([int]($is * 0.55)) 0 l $([int]($is * 0.55) + $bw) 0 $([int]($is * 0.55) + $bw) $is $([int]($is * 0.55)) $is{\p0}") }
                 if ($total) {
                     $xa = $px0 + [int][Math]::Round($pl * [Math]::Min(1.0, $pa / $total)); $xb = $px0 + [int][Math]::Round($pl * [Math]::Min(1.0, $pb / $total))
                     $clipA = "\clip($px0,$($py - 2),$([Math]::Max($px0 + 1, $xa)),$($py + $th + 2))"; $grow = if ($xb -ne $xa) { "\t(\clip($px0,$($py - 2),$([Math]::Max($px0 + 1, $xb)),$($py + $th + 2)))" } else { '' }
-                    [void]$ev.Add("Dialogue: 5,$t,BarShape,,0,0,0,,{\an7\pos($px0,$py)$clipA$grow\1c$($cAccent.Substring(0, 2) + $cAccent.Substring(4))&\p1}$(Get-RoundRectPath $pl $th ([int]($th / 2))){\p0}")
+                    [void]$ev.Add("Dialogue: 5,$t,BarShape,,0,0,0,,{\an7\pos($px0,$py)$clipA$grow\1c$(& $c1 $cAccent)\p1}$(Get-RoundRectPath $pl $th ([int]($th / 2))){\p0}")
                     $kr = & $f 9; $ky = $py + [int]($th / 2) - $kr
-                    [void]$ev.Add("Dialogue: 6,$t,BarShape,,0,0,0,,{\an7$(if ($xb -ne $xa) { "\move($($xa - $kr),$ky,$($xb - $kr),$ky)" } else { "\pos($($xa - $kr),$ky)" })\1c&HFFFFFF&\p1}$(Get-RoundRectPath ($kr * 2) ($kr * 2) $kr){\p0}")
+                    [void]$ev.Add("Dialogue: 6,$t,BarShape,,0,0,0,,{\an7$(if ($xb -ne $xa) { "\move($($xa - $kr),$ky,$($xb - $kr),$ky)" } else { "\pos($($xa - $kr),$ky)" })\1c$(& $c1 $cPaper)\p1}$(Get-RoundRectPath ($kr * 2) ($kr * 2) $kr){\p0}")
                 }
                 # the clock: one line of text for each second of the song shown
                 $cx = $x0 + $box.W - $pad; $cy = $py - (& $f 14)
@@ -367,31 +408,41 @@ function New-SongBar($rx, $lyrics, [int]$W, [int]$H, $segments, $brand = $null) 
             }
         }
     }
-    # the lyric rows: only while the song plays, only lines read off the screen
+    # the lyric rows: only while the song plays, only lines read off the screen, and never while a spoken caption is up
     $lyricShown = 0; $tallSpans = New-Object Collections.ArrayList
+    $qs = @($quiet | Where-Object { $_ -and $_[1] -gt $_[0] } | Sort-Object { [double]$_[0] })
+    $free = { param([double]$a, [double]$b)      # the parts of a..b with no caption up, each at least a quarter of a second
+        $out = @(); $at = $a
+        foreach ($q in $qs) { $qa = [double]$q[0] - 0.1; $qb = [double]$q[1] + 0.1; if ($qb -le $at -or $qa -ge $b) { continue }; if ($qa - $at -ge 0.25) { $out += , @($at, $qa) }; $at = [Math]::Max($at, $qb) }
+        if ($b - $at -ge 0.25) { $out += , @($at, $b) }
+        return $out }
     if ($lines.Count) {
-        $ly = $py + (& $f 22); $ly2 = $ly + (& $f 58); $lroom = $box.W - 2 * $pad
+        $ly = if ($above) { $paneTY + (& $f 14) } else { $py + (& $f 22) }; $ly2 = $ly + (& $f 58); $lroom = $box.W - 2 * $pad
         foreach ($sg in @($segments)) {
             $so = [double]$sg.Out; $ss = [double]$sg.Src; $se = $ss + [double]$sg.Len
             foreach ($ln in $lines) {
                 foreach ($sp in @($spans | Where-Object { $_.Playing })) {
                     $a = [Math]::Max([Math]::Max($ss, [double]$sp.A), [double]$ln.s); $b = [Math]::Min([Math]::Min($se, [double]$sp.B), [double]$ln.e); if ($b - $a -lt 0.25) { continue }
-                    $t = & $tm ($so + $a - $ss) ($so + $b - $ss); $lyricShown++; [void]$tallSpans.Add(@(($so + $a - $ss), ($so + $b - $ss)))
-                    $fade = if ($a -le [double]$ln.s + 0.01 -and $a -gt $ss + 0.05) { '\fad(140,0)' } else { '' }      # a line already up when the clip opens is there on the first frame
-                    [void]$ev.Add("Dialogue: 5,$t,BarLyric,,0,0,0,,{\an7\pos($($x0 + $pad),$ly)$fade$(& $fit ([string]$ln.text) 44 $lroom)}$(ConvertTo-AssText ([string]$ln.text))")
-                    if ([string]$ln.next) { [void]$ev.Add("Dialogue: 5,$t,BarNext,,0,0,0,,{\an7\pos($($x0 + $pad),$ly2)$fade$(& $fit ([string]$ln.next) 34 $lroom)}$(ConvertTo-AssText ([string]$ln.next))") }
+                    foreach ($piece in @(& $free ($so + $a - $ss) ($so + $b - $ss))) {
+                        $t = & $tm $piece[0] $piece[1]; $lyricShown++; [void]$tallSpans.Add(@([double]$piece[0], [double]$piece[1]))
+                        $fade = if ($a -le [double]$ln.s + 0.01 -and $a -gt $ss + 0.05 -and [Math]::Abs($piece[0] - ($so + $a - $ss)) -lt 0.01) { '\fad(140,0)' } else { '' }      # a line already up when the clip opens is there on the first frame
+                        [void]$ev.Add("Dialogue: 5,$t,BarLyric,,0,0,0,,{\an7\pos($($x0 + $pad),$ly)$fade$(& $fit ([string]$ln.text) 44 $lroom)}$(ConvertTo-AssText ([string]$ln.text))")
+                        if ([string]$ln.next) { [void]$ev.Add("Dialogue: 5,$t,BarNext,,0,0,0,,{\an7\pos($($x0 + $pad),$ly2)$fade$(& $fit ([string]$ln.next) 34 $lroom)}$(ConvertTo-AssText ([string]$ln.next))") }
+                    }
                 }
             }
         }
     }
-    # The pane: dark glass with a hairline of light. It is as tall as the title, artist and progress line need, and
-    # opens downward for the two lyric rows only while a lyric line is showing (stretches under 3 seconds apart are joined).
-    $compactH = [int][Math]::Round(160 * $k); $tall = @()
+    # The pane: glass in the brand's ink with a hairline of its paper. It is as tall as the title, artist and progress
+    # line need, and opens for the two lyric rows only while a lyric line is showing (stretches under 3 seconds apart are joined).
+    $tall = @()
     foreach ($sp in @($tallSpans | Sort-Object { $_[0] })) { if ($tall.Count -and $sp[0] - $tall[-1][1] -lt 3.0) { $tall[-1][1] = [Math]::Max($tall[-1][1], $sp[1]) } else { $tall += , @([double]$sp[0], [double]$sp[1]) } }
-    $pane = { param([double]$a, [double]$b, [int]$h) if ($b - $a -gt 0.01) { [void]$ev.Add("Dialogue: 3,$(& $tm $a $b),BarShape,,0,0,0,,{\an7\pos($x0,$y0)\1c&H140E0E&\1a&H74&\bord$(& $f 2)\3c&HFFFFFF&\3a&HC8&\blur1\p1}$(Get-RoundRectPath $box.W $h (& $f 30)){\p0}") } }
-    $at = 0.0; foreach ($sp in $tall) { & $pane $at $sp[0] $compactH; & $pane $sp[0] $sp[1] $box.H; $at = $sp[1] }; & $pane $at $endAll $compactH
-    $said = "the song card `"$title`"$(if ($artist) { " by $artist" }) is on for the whole clip"
+    $pane = { param([double]$a, [double]$b, [int]$y, [int]$h) if ($b - $a -gt 0.01) { [void]$ev.Add("Dialogue: 3,$(& $tm $a $b),BarShape,,0,0,0,,{\an7\pos($x0,$y)\1c$(& $c1 $cInk)\1a&H74&\bord$(& $f 2)\3c$(& $c1 $cPaper)\3a&HC8&\blur1\p1}$(Get-RoundRectPath $box.W $h (& $f 30)){\p0}") } }
+    $at = 0.0; foreach ($sp in $tall) { & $pane $at $sp[0] $y0 $compactH; & $pane $sp[0] $sp[1] $paneTY $box.H; $at = $sp[1] }; & $pane $at $endAll $y0 $compactH
+    $said = "the song card `"$title`"$(if ($artist) { " by $artist" }) is on for the whole clip, in the brand's colours and lettering"
+    $said += $(if ($art) { ', with the song''s real cover, cut from the player on screen' } else { ', with a drawn note for a cover (no cover picture was found on the player)' })
     $said += $(if (-not $hasClock) { ', with no progress line (no player clock was read)' } elseif (-not $total) { ', with the song''s clock but no progress line (the song''s length was not read)' } else { ', with a progress line on the song''s own clock' })
     $said += $(if ($lyricShown) { "; $($lines.Count) lyric line(s) read off the screen are shown while it plays" } else { "; no lyric line is shown ($(if ([string]$lyrics.note) { [string]$lyrics.note } else { 'none were read' }))" })
-    return [pscustomobject]@{ Styles = $styles; Events = @($ev); Box = $box; Said = $said; LyricEvents = $lyricShown; CompactH = $compactH; TallSpans = @($tall) }
+    return [pscustomobject]@{ Styles = $styles; Events = @($ev); Box = $box; Said = $said; LyricEvents = $lyricShown; CompactH = $compactH; TallSpans = @($tall)
+                              PaneC = [pscustomobject]@{ Y = $y0; H = $compactH }; PaneT = [pscustomobject]@{ Y = $paneTY; H = $box.H }; TitleY = $y0; ArtRel = $art; TileX = $tx0; TileY = $ty0; TileSize = $tile; Look = $look }
 }

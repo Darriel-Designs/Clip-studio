@@ -24,7 +24,7 @@ function Get-BrandDefaults {
     $pair = if (Test-BrandFont 'Anton') { 'poster' } else { 'swiss' }
     return [ordered]@{ version = 2; kit = ''; preset = 'clean'; shape = 'blocks'; block = '#FFFFFF'; text = '#0B0B0D'; highlight = '#FFE600'; highlightText = '#0B0B0D'
                        font = $(if ($pair -eq 'swiss') { 'Segoe UI Semibold' } else { 'Anton' }); size = 'L'; round = 0; tilt = 0; caps = ($pair -eq 'poster'); shadow = $true
-                       emoji = 'sticker'; position = 'upper'; firstFrame = $true; camPlace = 'left'; camSize = 'M'
+                       emoji = 'sticker'; position = 'upper'; firstFrame = $true; camPlace = 'left'; camSize = 'M'; captionSize = 'M'
                        name = ''; handle = ''; logo = ''; markOn = $false; sign = $false
                        accent = '#FFE600'; ink = '#0B0B0D'; paper = '#FFFFFF'; pair = $pair; template = 'marquee'; treat = 'auto'
                        series = ''; seriesOn = $false; numbering = 'off'; nextNumber = 1; numbers = @{}; recent = @() }
@@ -49,6 +49,10 @@ function Get-Brand {
     if ('M', 'L', 'XL' -notcontains [string]$b.size) { $b.size = 'L' }
     if ('top', 'upper', 'middle' -notcontains [string]$b.position) { $b.position = 'upper' }
     if ('band', 'left', 'centre', 'right' -notcontains [string]$b.camPlace) { $b.camPlace = 'left' }; if ('S', 'M', 'L' -notcontains [string]$b.camSize) { $b.camSize = 'M' }
+    # How big the words said on a clip are: S, M or L (Small, Medium, Large are read too). A brand saved before this was kept
+    # here takes the size settings.json asks for, so nothing changes until the creator picks one on the Brand page.
+    if ((-not $j -or $null -eq $j.captionSize) -and $script:SettingsFile -and (Test-Path -LiteralPath $script:SettingsFile)) { try { $sv = (Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-Json).captionSize; if ($sv) { $b.captionSize = [string]$sv } } catch { Add-SilentError $_ } }
+    $b.captionSize = switch -Regex (([string]$b.captionSize).Trim().ToUpper()) { '^(S|SMALL)$' { 'S' } '^(L|LARGE)$' { 'L' } default { 'M' } }
     if ($old) {      # the palette of an older brand is what its cover already used
         $dark, $lite = @([string]$b.block, [string]$b.text) | Sort-Object { Get-ColourLum $_ }
         if ((Get-ColourContrast $dark $lite) -ge 3) { $b.ink = $dark; $b.paper = $lite }
@@ -166,13 +170,17 @@ function Get-HookCoverCss($Brand, [int]$fs, [string]$scope = '') {
 #   Classic:    a see-through picture trimmed to the headline, which the clip maker places by Get-HookCoverMargin.
 # $H is the height of the clip; when the caller does not give it, the clip maker's own is used, else an upright 9:16.
 # The number and look are kept in the brand's record unless -NoRecord (a preview, a test).
-function New-HookCover([string]$Text, [int]$W, [string]$OutDir, $Brand, [int]$H = 0, [switch]$NoRecord) {
-    if (-not $Text -or -not $Text.Trim() -or -not (Get-EdgePath)) { return $null }
+# No headline, no cover: a text that is empty, or only a series label and a number, draws nothing at all. An empty
+# card or a series strip over nothing reads as a mistake, so a clip with no headline opens on its bare picture.
+# $Slot: the band a layout gives the headline (Top, Bottom in pixels), see Get-CoverLayer.
+function Test-CoverHasHeadline([string]$Text) { return [bool](((Get-CoverPlainText ([string]$Text)) -replace '^\s*#\d+\s*$', '') -replace '[^A-Za-z0-9]', '') }
+function New-HookCover([string]$Text, [int]$W, [string]$OutDir, $Brand, [int]$H = 0, [switch]$NoRecord, $Slot = $null) {
+    if (-not $Text -or -not (Test-CoverHasHeadline $Text) -or -not (Get-EdgePath)) { return $null }
     if (-not $Brand) { $Brand = Get-Brand }
     $record = (-not $NoRecord -and -not (Get-Variable -Name PreviewDir -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
     $num = $null; try { $num = (Get-CoverNumber $Text $Brand).Number } catch { Add-SilentError $_ }
     if ([string]$Brand.template -and [string]$Brand.template -ne 'classic') {
-        $made = New-HookCoverLayer $Text $W $H $OutDir $Brand $num
+        $made = New-HookCoverLayer $Text $W $H $OutDir $Brand $num $Slot
         if ($made -and $record) { Register-CoverDrawn $Text $Brand $num }
         return $made
     }
@@ -210,12 +218,14 @@ function New-HookCover([string]$Text, [int]$W, [string]$OutDir, $Brand, [int]$H 
 # 2 = from the bottom; $Margin in pixels. With -OnFirstFrame the cover is fully there on the very first frame (that
 # frame is what a profile page shows); otherwise it drops in from slightly above with a quick fade. It always fades out.
 # $RelPath is the picture's path as ffmpeg will see it (relative to the folder ffmpeg runs in).
-function Add-HookCoverToGraph([string]$Graph, [string]$RelPath, [int]$CoverH, [int]$H, [double]$From, [double]$To, [int]$Align, [int]$Margin, [switch]$OnFirstFrame) {
+# $MaxH: a trimmed cover taller than this is made smaller to fit (a layout that gives the headline a band of its own).
+function Add-HookCoverToGraph([string]$Graph, [string]$RelPath, [int]$CoverH, [int]$H, [double]$From, [double]$To, [int]$Align, [int]$Margin, [switch]$OnFirstFrame, [int]$MaxH = 0) {
     if (([regex]::Matches($Graph, '\[v\]')).Count -ne 1) { return $Graph }      # the finished picture must be labelled [v] exactly once
     $inv = [Globalization.CultureInfo]::InvariantCulture; $f = { param([double]$x) $x.ToString('0.###', $inv) }
+    $shrink = ''; if ($MaxH -gt 40 -and $CoverH -lt $H -and $CoverH -gt $MaxH) { $shrink = "scale=-2:$($MaxH):flags=lanczos,"; $CoverH = $MaxH }
     $y = if ($CoverH -ge $H) { 0 } elseif ($Align -eq 2) { [Math]::Max(0, $H - $Margin - $CoverH) } else { $Margin }      # a template layer is the whole picture, so it starts at the top
     $dur = [Math]::Max(0.6, $To - $From); $still = ($OnFirstFrame -and $From -le 0.01)
-    $src = "movie=$($RelPath):loop=0,setpts=N/30/TB,fps=30,format=rgba,trim=duration=$(& $f $dur),$(if (-not $still) { 'fade=t=in:st=0:d=0.14:alpha=1,' })fade=t=out:st=$(& $f ($dur - 0.24)):d=0.24:alpha=1,setpts=PTS+$(& $f $From)/TB[hkc]"
+    $src = "movie=$($RelPath):loop=0,setpts=N/30/TB,fps=30,format=rgba,$($shrink)trim=duration=$(& $f $dur),$(if (-not $still) { 'fade=t=in:st=0:d=0.14:alpha=1,' })fade=t=out:st=$(& $f ($dur - 0.24)):d=0.24:alpha=1,setpts=PTS+$(& $f $From)/TB[hkc]"
     $yExpr = if ($still -or $CoverH -ge $H) { "$y" } else { "'$y-26*max(0\,1-(t-$(& $f $From))/0.16)'" }
     return $Graph.Replace('[v]', '[hkv]') + ";$src;[hkv][hkc]overlay=x=(W-w)/2:y=$($yExpr):eof_action=pass[v]"
 }

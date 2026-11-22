@@ -231,10 +231,11 @@ function Measure-CoverLines([string]$Text, [double]$wide, [double]$wideCaps, [bo
 }
 # The letter size a headline gets in a template: the biggest that keeps it inside the template's box and line count
 # without breaking a word. Returns @{ FontSize; Lines; Fits; MaxFs; PerLine }. Fits is $false when even the smallest
-# readable size overflows.
-function Get-CoverFit([string]$Text, $Brand, [string]$Template) {
+# readable size overflows. $Box: another box than the template's own (a layout that gives the headline its own band).
+function Get-CoverFit([string]$Text, $Brand, [string]$Template, $Box = $null) {
     if (-not $Template) { $Template = [string]$Brand.template }; if (-not $script:CoverTemplates.Contains($Template)) { $Template = 'marquee' }
     $t = $script:CoverTemplates[$Template]; $p = Get-BrandPair $Brand
+    if ($Box) { $t = @{ box = $Box; maxFs = $t.maxFs; lines = $t.lines } }
     $plain = Get-CoverPlainText $Text; $caps = [bool]$Brand.caps
     $scale = switch ([string]$Brand.size) { 'M' { 0.88 } 'XL' { 1.12 } default { 1.0 } }
     $max = [int]($t.maxFs * [Math]::Max(0.85, [Math]::Min(1.3, 0.60 / [double]$p.wide)) * $scale)
@@ -326,7 +327,11 @@ $script:CoverFitScript = "<script>document.querySelectorAll('.hd').forEach(funct
 
 # One cover as a layer: @{ Css; Html; CanvasW; CanvasH; U }. The layer is CanvasW x CanvasH canvas pixels and
 # see-through wherever the template leaves the picture alone. $Scope is a class name that keeps its styles to itself.
-function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope = 'c0', $Number) {
+# $Slot (Top, Bottom, in pixels of the picture): a layout that has faces where the headline would normally go, or a
+# player bar there, names its own band for it. The headline is then set inside that band with its foot on the band's
+# foot, the shade stays inside the band, and whatever the template draws elsewhere (the masthead's strip, the keyline's
+# frame) is drawn around the band instead, so no face is covered.
+function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope = 'c0', $Number, $Slot = $null) {
     $tpl = [string]$Brand.template; if (-not $script:CoverTemplates.Contains($tpl) -or $tpl -eq 'classic') { $tpl = 'marquee' }
     $t = $script:CoverTemplates[$tpl]; $p = Get-BrandPair $Brand; $sb = Get-CoverSafeBox $W $H
     $tag = Get-CoverTag $Text $Brand $Number; $fit = Get-CoverFit $tag.Text $Brand $tpl
@@ -335,6 +340,17 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     $treat = [string]$Brand.treat; if ('none', 'scrim', 'tint' -notcontains $treat) { $treat = [string]$t.treat }
     $fs = [int]$fit.FontSize; $r = [int]$Brand.round; $cw = $sb.CanvasW; $ch = $sb.CanvasH; $sy = $sb.Y; $sx = $sb.X
     $box = $t.box
+    $inSlot = [bool]($Slot -and ([double]$Slot.Bottom - [double]$Slot.Top) -ge 150 * $sb.U); $slotTop = 0; $slotFoot = 0
+    $cm = 1.0; $barS = 0      # in a band the label, the strip and the paddings are set smaller, so the room goes to the headline
+    if ($inSlot) {
+        $tagged = [bool]($tag.Label -or $tag.NumberText)
+        $cm = 0.66; $barS = if ($tagged) { 88 } else { 18 }
+        $chrome = switch ($tpl) { 'marquee' { [int]((48 + $(if ($tagged) { 80 } else { 0 })) * $cm) } 'masthead' { $barS + 18 } 'card' { [int]((118 + $(if ($tagged) { 64 } else { 0 })) * $cm) } 'keyline' { 96 + $(if ($tagged) { 30 } else { 0 }) } 'wash' { [int]($(if ($tagged) { 124 } else { 0 }) * $cm) } default { 0 } }
+        $slotTop = [int]([double]$Slot.Top / $sb.U) - $sy; $slotFoot = [int]([double]$Slot.Bottom / $sb.U) - $sy; $lift = if ($tpl -eq 'keyline') { 27 } else { 0 }
+        $bh = [int][Math]::Max(60, $slotFoot - $slotTop - $chrome)
+        $box = @{ X = $box.X; W = $box.W; Y = $slotFoot - $lift - $bh; H = $bh }
+        $fit = Get-CoverFit $tag.Text $Brand $tpl $box; $fs = [int]$fit.FontSize
+    }
     # A wide or square picture has no profile crop to sit inside, so a cover that is set from the left starts at the
     # picture's own left edge (a spine down the middle of a widescreen frame is not a spine).
     if ($sx -gt 0 -and [string]$t.align -eq 'left') { $sx = 0 }
@@ -359,6 +375,11 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     }
     # a light accent (yellow, lime) carries dark letters, so its tint deepens in its own colour instead of going dark
     if ($treat -eq 'tint' -and (Get-ColourLum $cA) -gt 0.45) { $shade = "linear-gradient(to bottom,$(ConvertTo-CssRgba $cA 0.2) 0,$(ConvertTo-CssRgba $cA 0.2) $($topY - 270)px,$(ConvertTo-CssRgba $cA 0.62) $($topY - 120)px,$(ConvertTo-CssRgba $cA 0.9) $($topY - 12)px,$(ConvertTo-CssRgba $cA 0.94) 100%)" }
+    # in a band of its own the shade does not run to the bottom of the picture: it rises to full strength under the words and ends with the band
+    if ($inSlot -and $shade) {
+        $bc = if ($treat -eq 'tint') { $cA } else { $cI }; $ba = if ($treat -eq 'tint') { 0.88 } else { $sa }; $s1 = $sy + $slotFoot
+        $shade = "linear-gradient(to bottom,$(ConvertTo-CssRgba $bc 0) $($topY - 150)px,$(ConvertTo-CssRgba $bc ($ba * 0.5)) $($topY - 70)px,$(ConvertTo-CssRgba $bc $ba) $($topY - 14)px,$(ConvertTo-CssRgba $bc $ba) $($s1 + 6)px,$(ConvertTo-CssRgba $bc 0) $($s1 + 60)px)"
+    }
     # the colour the headline is set in, and what is behind it
     $onCard = ($tpl -eq 'card'); $behind = if ($onCard) { $cP } elseif ($treat -eq 'tint') { $cA } else { $cI }
     # over a tint the picture darkens the accent, so light letters read unless the accent is itself a light colour
@@ -389,8 +410,8 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     switch ($tpl) {
         'marquee' {
             $line = ''
-            if ($hasTag -or $hasNum) { $line = "<div style=`"$subCss;font-size:$(& $subFs 52 $box.W)px;color:$cP;margin-bottom:24px;$glow`">$label$numLit</div>" }
-            $body = "<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px;width:$($box.W)px;display:flex;flex-direction:column;align-items:flex-start`">$line<div style=`"width:132px;height:14px;background:$cA;margin-bottom:34px;border-radius:$([int]($r * 0.14))px`"></div>$head</div>"
+            if ($hasTag -or $hasNum) { $line = "<div style=`"$subCss;font-size:$(& $subFs (52 * $cm) $box.W)px;color:$cP;margin-bottom:$([int](24 * $cm))px;$glow`">$label$numLit</div>" }
+            $body = "<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px;width:$($box.W)px;display:flex;flex-direction:column;align-items:flex-start`">$line<div style=`"width:132px;height:$([int](14 * $cm))px;background:$cA;margin-bottom:$([int](34 * $cm))px;border-radius:$([int]($r * 0.14))px`"></div>$head</div>"
         }
         'masthead' {
             $bar = if ($hasTag -or $hasNum) { 136 } else { 28 }
@@ -399,22 +420,33 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
             if ($hasTag) { $strip += "<div style=`"position:absolute;left:72px;top:0;height:${bar}px;display:flex;align-items:center;$subCss;font-size:$(& $subFs 54 $(if ($hasNum) { 740 } else { 930 }))px;color:$onA`">$label</div>" }
             if ($hasNum) { $strip += "<div style=`"position:absolute;right:$(72 - ($cw - 1080 - $sx))px;top:0;height:${bar}px;display:flex;align-items:center;$numCss;font-size:86px;color:$onA`">$num</div>" }
             $body = "$strip<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px`">$head</div>"
+            if ($inSlot) {      # the strip sits on the headline, across the picture, instead of across the top (where a face is)
+                $st2 = "<div style=`"position:relative;margin-left:-$($sx + $box.X)px;width:${cw}px;height:${barS}px;background:$cA;margin-bottom:18px`">"
+                if ($hasTag) { $st2 += "<div style=`"position:absolute;left:$($sx + 72)px;top:0;height:${barS}px;display:flex;align-items:center;$subCss;font-size:$(& $subFs 38 $(if ($hasNum) { 740 } else { 930 }))px;color:$onA`">$label</div>" }
+                if ($hasNum) { $st2 += "<div style=`"position:absolute;right:72px;top:0;height:${barS}px;display:flex;align-items:center;$numCss;font-size:58px;color:$onA`">$num</div>" }
+                $body = "<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px;width:$($box.W)px`">$st2</div>$head</div>"
+            }
         }
         'card' {
             $tab = ''
-            if ($hasTag -or $hasNum) { $tab = "<div style=`"position:absolute;left:44px;top:0;transform:translateY(-50%);background:$cA;color:$onA;padding:16px 26px 17px;border-radius:$([int]($r * 0.3))px;$subCss;font-size:$(& $subFs 44 800)px`">$label$numSoft</div>" }
-            $padTop = if ($tab) { 74 } else { 50 }
-            $body = "<div style=`"position:absolute;left:56px;bottom:${bottom}px;width:968px;box-sizing:border-box;background:$cP;padding:${padTop}px 56px 54px;border-radius:$([int]($r * 0.9))px;box-shadow:0 22px 50px rgba(0,0,0,.45);border-bottom:14px solid $cA`">$tab$head</div>"
+            if ($hasTag -or $hasNum) { $tab = "<div style=`"position:absolute;left:44px;top:0;transform:translateY(-50%);background:$cA;color:$onA;padding:$([int](16 * $cm))px 26px $([int](17 * $cm))px;border-radius:$([int]($r * 0.3))px;$subCss;font-size:$(& $subFs (44 * $cm) 800)px`">$label$numSoft</div>" }
+            $padTop = [int]($(if ($tab) { 74 } else { 50 }) * $cm)
+            $body = "<div style=`"position:absolute;left:56px;bottom:${bottom}px;width:968px;box-sizing:border-box;background:$cP;padding:${padTop}px 56px $([int](54 * $cm))px;border-radius:$([int]($r * 0.9))px;box-shadow:0 22px 50px rgba(0,0,0,.45);border-bottom:14px solid $cA`">$tab$head</div>"
         }
         'keyline' {
             $outside = if ($sy -gt 0) { "<div style=`"position:absolute;left:-${sx}px;top:-${sy}px;width:${cw}px;height:${sy}px;background:$(ConvertTo-CssRgba $cI 0.6)`"></div><div style=`"position:absolute;left:-${sx}px;top:1440px;width:${cw}px;height:$($ch - $sy - 1440)px;background:$(ConvertTo-CssRgba $cI 0.6)`"></div>" } else { '' }
             $chip = ''
             if ($hasTag -or $hasNum) { $chip = "<div style=`"position:absolute;left:0;top:46px;width:1080px;text-align:center;transform:translateY(-50%)`"><span style=`"display:inline-block;background:$cA;color:$onA;padding:16px 30px 17px;border-radius:$([int]($r * 0.3))px;$subCss;font-size:$(& $subFs 44 760)px`">$label$numSoft</span></div>" }
             $body = "$outside<div style=`"position:absolute;left:42px;top:42px;width:996px;height:1356px;box-sizing:border-box;border:7px solid $cP;border-radius:$([int]($r * 0.7))px`"></div>$chip<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px;width:$($box.W)px;display:flex;flex-direction:column;align-items:center`">$head<div style=`"width:96px;height:10px;background:$cA;margin-top:36px`"></div></div>"
+            if ($inSlot) {      # the frame is drawn round the band, not round the whole picture (it would cross a forehead)
+                $ft = $slotTop + $(if ($hasTag -or $hasNum) { 30 } else { 0 })
+                $chip2 = if ($chip) { $chip -replace 'top:46px', "top:${ft}px" } else { '' }
+                $body = "<div style=`"position:absolute;left:42px;top:${ft}px;width:996px;height:$($slotFoot - $ft)px;box-sizing:border-box;border:7px solid $cP;border-radius:$([int]($r * 0.7))px`"></div>$chip2<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px;width:$($box.W)px;display:flex;flex-direction:column;align-items:center`">$head<div style=`"width:96px;height:10px;background:$cA;margin-top:24px`"></div></div>"
+            }
         }
         'wash' {
             $pill = ''
-            if ($hasTag -or $hasNum) { $pill = "<div style=`"display:inline-block;border:5px solid $ink;color:$ink;padding:13px 28px 14px;border-radius:$([int](8 + $r * 0.9))px;margin-bottom:40px;$subCss;font-size:$(& $subFs 46 700)px`">$label$numPlain</div>" }
+            if ($hasTag -or $hasNum) { $pill = "<div style=`"display:inline-block;border:5px solid $ink;color:$ink;padding:13px 28px 14px;border-radius:$([int](8 + $r * 0.9))px;margin-bottom:$([int](40 * $cm))px;$subCss;font-size:$(& $subFs (46 * $cm) 700)px`">$label$numPlain</div>" }
             $body = "<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px;width:$($box.W)px;display:flex;flex-direction:column;align-items:center`">$pill$head</div>"
         }
         'spine' {
@@ -440,8 +472,8 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
 }
 
 # A whole page holding one cover layer for a picture $W x $H, ready for Edge to draw with a see-through background.
-function Get-CoverPageHtml([string]$Text, $Brand, [int]$W, [int]$H, $Number) {
-    $L = Get-CoverLayer $Text $Brand $W $H 'c0' $Number
+function Get-CoverPageHtml([string]$Text, $Brand, [int]$W, [int]$H, $Number, $Slot = $null) {
+    $L = Get-CoverLayer $Text $Brand $W $H 'c0' $Number $Slot
     $k = ([double]$L.U).ToString('0.#####', [Globalization.CultureInfo]::InvariantCulture)
     return "<!doctype html><html><head><meta charset=`"utf-8`"><style>`n$(Get-BrandFontFaceCss)html,body{margin:0;background:transparent;width:${W}px;height:${H}px;overflow:hidden}`n.stage{position:absolute;left:0;top:0;width:$($L.CanvasW)px;height:$($L.CanvasH)px;transform:scale($k);transform-origin:0 0}`n$($L.Css)</style></head><body><div class=`"stage`">$($L.Html)</div>$($script:CoverFitScript)</body></html>"
 }
@@ -454,12 +486,12 @@ function Get-CoverPictureHeight([int]$W) {
     return [int][Math]::Round($W * 16 / 9.0)
 }
 # Draws a template cover as a see-through picture $W x $H. Returns @{ Path; Width; Height; Layer }, or $null.
-function New-HookCoverLayer([string]$Text, [int]$W, [int]$H, [string]$OutDir, $Brand, $Number) {
+function New-HookCoverLayer([string]$Text, [int]$W, [int]$H, [string]$OutDir, $Brand, $Number, $Slot = $null) {
     if ($H -le 0) { $H = Get-CoverPictureHeight $W }
     try {
         New-Item -ItemType Directory -Force $OutDir | Out-Null
         $id = [Guid]::NewGuid().ToString('N'); $html = Join-Path $OutDir "$id.html"; $png = Join-Path $OutDir "$id.png"
-        [IO.File]::WriteAllText($html, (Get-CoverPageHtml $Text $Brand $W $H $Number), (New-Object Text.UTF8Encoding($false)))
+        [IO.File]::WriteAllText($html, (Get-CoverPageHtml $Text $Brand $W $H $Number $Slot), (New-Object Text.UTF8Encoding($false)))
         $ok = Invoke-EdgeShot $html $png $W $H
         Remove-Item $html -Force -ErrorAction SilentlyContinue
         if (-not $ok) { return $null }

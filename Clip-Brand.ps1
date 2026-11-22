@@ -211,7 +211,8 @@ $(Get-SegRow 'Corners' 'round' @('0=Square', '26=Soft', '50=Round'))
             </StackPanel>
 
             <StackPanel x:Name="Tab_more" Visibility="Collapsed">
-              <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,12" Text="The rest of how a clip opens."/>
+              <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,12" Text="The rest of how a clip looks."/>
+$(Get-SegRow 'Captions' 'captionSize' @('S=Small', 'M=Medium', 'L=Large') 'How big the words you say are on a clip. Medium is capital letters about 80 pixels tall on a full-height clip. All three stay clear of the buttons the apps draw over a video. Not shown in the preview.')
 $(Get-SegRow 'Appears' 'firstFrame' @('yes=On frame one', 'no=Drops in') 'On frame one: the cover is there on the very first frame, which is the picture your profile page shows. Drops in: it arrives a moment after the video starts, so the page shows the bare video.')
 $(Get-SegRow 'Emoji' 'emoji' @('sticker=Sticker', 'plain=Plain') 'Sticker: bigger, tilted, richer colour with a dark cartoon edge. Plain: the standard emoji in line with the words.')
 $(Get-SegRow 'You' 'camPlace' @('band=Box', 'left=Left', 'centre=Middle', 'right=Right') 'Where you go when your camera was recorded on its own (Home, Record my camera on its own): cut out of your green screen and placed over the full picture. Box keeps the old camera box on top. Not shown in the preview.')
@@ -233,7 +234,7 @@ function N([string]$name) { return $win.FindName($name) }
 $bc = New-Object Windows.Media.BrushConverter
 $script:b = Get-Brand; $script:loading = $false; $script:dirty = $false
 $script:samples = $null; $script:pv = $null; $script:pvWanted = $false; $script:pvDir = Join-Path $env:TEMP 'clip-brand-preview'
-$segGroups = 'size', 'caps', 'shape', 'round', 'tilt', 'emoji', 'position', 'firstFrame', 'camPlace', 'camSize', 'treat', 'numbering'
+$segGroups = 'size', 'caps', 'shape', 'round', 'tilt', 'emoji', 'position', 'firstFrame', 'camPlace', 'camSize', 'captionSize', 'treat', 'numbering'
 function Get-Radios([string]$group) { $out = @(); $stack = New-Object Collections.Stack; $stack.Push((N 'Page')); while ($stack.Count) { $e = $stack.Pop(); if ($e -is [Windows.Controls.RadioButton]) { if ($e.GroupName -eq $group) { $out += $e }; continue }; foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren($e)) { if ($ch -is [Windows.DependencyObject]) { $stack.Push($ch) } } }; return $out }
 $script:radios = @{}
 function Read-Xaml([string]$x) { return [Windows.Markup.XamlReader]::Parse($x) }
@@ -295,7 +296,7 @@ function Show-Mark {
 }
 function Show-Form {
     $script:loading = $true
-    foreach ($g in 'size', 'shape', 'round', 'tilt', 'emoji', 'position', 'camPlace', 'camSize', 'treat', 'numbering') { Set-Value $g $script:b[$g] }
+    foreach ($g in 'size', 'shape', 'round', 'tilt', 'emoji', 'position', 'camPlace', 'camSize', 'captionSize', 'treat', 'numbering') { Set-Value $g $script:b[$g] }
     Set-Value 'caps' ([bool]$script:b.caps); Set-Value 'firstFrame' ([bool]$script:b.firstFrame)
     foreach ($k in $script:BrandKits.Keys) { (N "Kit_$k").IsChecked = ([string]$script:b.kit -eq $k) }
     foreach ($k in $script:CoverTemplates.Keys) { (N "Tpl_$k").IsChecked = ([string]$script:b.template -eq $k) }

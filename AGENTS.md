@@ -69,7 +69,7 @@ on the copy with `-SettingsOverride`. Never test on the creator's real clips: ou
 | The window. Each tab is a page loaded as its own module; a page exports `Enter-Page`, `Leave-Page`, `Close-Page` and sets `$script:PageContent` | `Clip-Home.ps1` (shell and Home), `Clip-Review.ps1` (Found clips), `Clip-Library.ps1` (Made clips), `Post-Queue.ps1`, `Clip-Brand.ps1`, `Clip-Socials.ps1`, `Clip-Settings.glass.ps1`, `Clip-Editor.ps1`, `Clip-Ai.ps1` |
 | Understanding a recording first (Reactions) | `Understand-Recording.ps1` (when a song plays, which song, who is on camera, what is said), with `helpers\understand.py` for the parts PowerShell cannot do |
 | Finding moments | `Find-Highlights.ps1` nominates by loudness and speech, or for Reactions from the understanding; `Claude-Picker.ps1` has the AI judge them |
-| Making a clip | `Convert-Clip.ps1` (the clip maker: layouts, captions, cover, socials, brightening, endings), `Make-Story.ps1` (AI plans the shots for a mixed clip), `Caption-Styles.ps1`, `Hook-Cover.ps1` (the saved brand, drawing the cover, colour emoji), `Cover-Design.ps1` (the brand system and the cover templates: palette, type pairs, kits, layout, the page check), `Reaction-Layers.ps1` (what a Reactions clip carries: captions from the creator's own words, the music player bar, the written headline) |
+| Making a clip | `Convert-Clip.ps1` (the clip maker: layouts, captions, cover, socials, brightening, endings), `Make-Story.ps1` (AI plans the shots for a mixed clip), `Caption-Styles.ps1`, `Hook-Cover.ps1` (the saved brand, drawing the cover, colour emoji), `Cover-Design.ps1` (the brand system and the cover templates: palette, type pairs, kits, layout, the page check), `Reaction-Layers.ps1` (what a Reactions clip carries: captions from the creator's own words, the music player bar, the written headline), `Reaction-Picture.ps1` (the picture of a Reactions clip: the faces fill the frame, and the close-up of whoever is talking cuts tighter) |
 | Changing a clip | `Change-Clip.ps1` (a request in words, with undo), `Chat-Clip.ps1`, `Make-AiCut.ps1`, `Make-FreeCut.ps1`, `Get-ClipCues.ps1` |
 | Posting | `Draft-Post.ps1` (caption and hashtags), `TikTok-Autopilot.ps1` (drives a browser; risky, see README) |
 | Camera on its own | `Cam-Setup.ps1` (Streamlabs scene and Virtual Webcam), `Cam-Record.ps1` (the recorder) |
@@ -130,20 +130,45 @@ understanding beside it (gameplay) is made as it always was.
   screen (marked `guessed`; `"captionOverSong": "off"` stops it). Nothing of the creator's own in a clip means NO
   captions, never "everything that was said". Each word is lit at its own time when the understanding has word times.
 - **Captions are big and clear of the buttons**: capital letters about 80 px tall on a 1920-tall clip
-  (`"captionSize": "S"`, `"M"` or `"L"` in brand.json or settings.json; the Brand page has no control for it yet), and
+  (`captionSize`: S, M or L, kept with the brand and chosen on the Brand page's More tab; a brand saved before that takes
+  the size settings.json asks for), and
   nothing in the top 250 px, the bottom 400 px or right of 940 px on a 1080-wide clip (`Get-ClipSafeZone`).
 - **The music player bar** (`New-SongBar`): the song's title and artist for the whole clip, a progress line on the song's
   own clock (from the player's clock in the understanding; it stands still, marked paused, while the song is stopped),
   and, only while the song plays, the lyric line being sung with the next line dim. Lyric lines are READ OFF THE SCREEN
   (`Get-LyricTimeline` in Understand-Recording.ps1 reads the lyric view twice a second; the brighter line is the one
   being sung) and kept with the clip (`lyrics` in clips.json). Nothing is fetched. No line read: no lyric shown. A song
-  with no title in the understanding gets no bar: a name is never guessed.
+  with no title in the understanding gets no bar: a name is never guessed. The bar is drawn in the brand: its ink is the
+  glass, its paper the lettering (in the brand's own headline face), its accent the progress line (`Get-SongBarLook`).
+  Its tile is the song's REAL cover, cut from the player on screen: the still, square picture above the title the
+  understanding read (`Get-SongArtBox` in Reaction-Picture.ps1; where it was found is kept with the clip as `art`). No
+  such picture: the tile is a drawn note.
 - **The headline is one that was written** (`Select-ClipHeadline`): the clip's title (the AI's, or one saved in Found
   clips), else the text typed for that run. Never the first words heard, a line of the song, or a sentence cut off with
   dots. With none, nothing is burned in and the clip is marked `needsHeadline` in clips.json. This rule holds for every
   clip, gameplay too.
-- **The lower picture** of the camera-on-top layouts is taken around the player the understanding found, not the
-  middle of the frame, so the clip shows what is being reacted to.
+- **The picture is the faces** (`Reaction-Picture.ps1`), on a tall clip. Two people on camera: two close-ups stacked,
+  the person on the left on top, each cut from the recording around where the understanding says that person sits
+  (`people.seats`), joined by a soft seam, with the player bar over the seam and the words between the faces. One
+  person: one close-up from the top of the frame over a soft copy of itself. The music app is never in the picture: the
+  bar is what shows and names the song. Where the camera picture ends is measured on frames of the clip (a straight
+  edge that runs the whole height or width and stays put, `Get-CameraRegion`); no side is assumed. A close-up is never
+  blown up past 1.25 times (`Get-FaceLayout`). When that cannot be done (nobody found on camera, three or more people,
+  a camera box too small, a clip that is not 9:16) the camera-on-top picture is made instead and the log says why.
+  `"reactionPicture": "camera"` in settings.json keeps camera-on-top by choice; there the lower picture is taken
+  around the player the understanding found.
+- **Who the picture goes to.** Who is speaking is NOT in the understanding. What is done without it: for each of the
+  creator's own caption lines the mouth area of each face is measured for movement (`Measure-ReactionPicture`), and a
+  line is given to a person only when that mouth clearly moved, the other did not, and it was not the whole head
+  (`Get-SpeakerTurns`). That person's close-up then cuts to a tighter crop for the line. Anything else is left untold:
+  both faces are on screen all the time anyway, each on a slow push that is cut again every 8 to 14 seconds
+  (`Get-PictureShots`). What was measured is kept with the clip as `picture`, marked as a guess from movement. The clip
+  opens up to a second later when the very first frame hides a face and a later one does not (`Get-OpeningShift`).
+- **The headline has a band of its own** on these clips. A cover template sets its headline low in the picture, which
+  is where the lower face and the bar are, so the clip maker hands the cover a band (`Slot`: under the upper chin, above
+  the bar) and the template draws itself inside it (`Get-CoverLayer`): smaller label, the shade only in the band, the
+  masthead's strip on the headline, the keyline's frame round the band. While the headline is up the caption lines and
+  the lyric line wait. A text with no headline in it (empty, or only a series and a number) draws NO cover at all.
 
 ### The camera recorded on its own
 
