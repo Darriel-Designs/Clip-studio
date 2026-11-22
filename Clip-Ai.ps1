@@ -12,13 +12,9 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [ai] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
 
-$light = $false
-try { $light = ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme -eq 1) } catch { Add-SilentError $_ }
-if ($light) {
-    $c = @{ Top = '#F9FFFFFF'; Bottom = '#F5EEF0F6'; Text = '#FF1D1D1F'; Sub = '#A61D1D1F'; Group = '#0D000000'; Hair = '#14000000'; Track = '#14000000'; SegOn = '#FFFFFFFF'; Field = '#FFFFFFFF'; FieldBorder = '#1F000000'; Sec = '#12000000'; SecBorder = '#14000000' }
-} else {
-    $c = @{ Top = '#F43A3A40'; Bottom = '#F419191D'; Text = '#FFFFFFFF'; Sub = '#C4FFFFFF'; Group = '#0FFFFFFF'; Hair = '#14FFFFFF'; Track = '#1AFFFFFF'; SegOn = '#40FFFFFF'; Field = '#38000000'; FieldBorder = '#30FFFFFF'; Sec = '#26FFFFFF'; SecBorder = '#38FFFFFF' }
-}
+# The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
+. (Join-Path $PSScriptRoot 'Theme.ps1')
+$c = Get-ClipTheme; $light = [bool]$c.Light
 $presets = [ordered]@{ openai = @{ label = 'OpenAI'; base = 'https://api.openai.com/v1' }; gemini = @{ label = 'Gemini'; base = 'https://generativelanguage.googleapis.com/v1beta/openai' }; local = @{ label = 'On this PC'; base = 'http://localhost:11434/v1' }; custom = @{ label = 'Custom'; base = '' } }
 
 function Get-SeatCard([string]$x, [string]$title, [string]$what, [bool]$allowNone) {
@@ -72,34 +68,9 @@ $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="AI" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         SizeToContent="WidthAndHeight" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
-        FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
+        FontFamily="$($c.Font)" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
-    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="Margin" Value="4,0,0,7"/></Style>
-    <Style x:Key="Sub" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
-    <Style x:Key="Group" TargetType="Border"><Setter Property="CornerRadius" Value="16"/><Setter Property="Background" Value="$($c.Group)"/><Setter Property="Padding" Value="14,14,14,12"/></Style>
-    <Style x:Key="Pill" TargetType="Button">
-      <Setter Property="Height" Value="38"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$($c.Sec)"/><Setter Property="BorderBrush" Value="$($c.SecBorder)"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid x:Name="g">
-          <Border x:Name="b" CornerRadius="19" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14,0,14,1"/>
-        </Grid>
-        <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86"/></Trigger>
-          <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.66"/></Trigger>
-          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="g" Property="Opacity" Value="0.38"/></Trigger>
-        </ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Blue" TargetType="Button" BasedOn="{StaticResource Pill}"><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#FF0A84FF"/><Setter Property="Background" Value="#FF0A84FF"/></Style>
-    <Style x:Key="Seg" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-        <Border x:Name="b" CornerRadius="8" Background="Transparent" Padding="6,6"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.SegOn)"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger></ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
+$(Get-ClipThemeXaml $c)
   </Window.Resources>
   <Grid x:Name="Root" Margin="30">
     <Border CornerRadius="30"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Top)" Offset="0"/><GradientStop Color="$($c.Bottom)" Offset="1"/></LinearGradientBrush></Border.Background></Border>
@@ -114,7 +85,7 @@ $(Get-SeatCard 'C' 'Co-pilot' 'A second, different AI beside the pilot. Leave it
       <Grid Margin="0,16,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <StackPanel>
-          <Button x:Name="SaveButton" Style="{StaticResource Blue}" Content="Save the seats" Width="190" HorizontalAlignment="Left"/>
+          <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Blue}" Content="Save the seats" Width="190" HorizontalAlignment="Left"/>
           <TextBlock x:Name="StatusText" Style="{StaticResource Sub}" Margin="4,10,4,0" Text=""/>
           <TextBlock Style="{StaticResource Sub}" Margin="4,12,4,0" Text="One thing still needs Claude through the login on this PC, whoever is in the seats: AI free hand. Everything else follows the seats."/>
         </StackPanel>

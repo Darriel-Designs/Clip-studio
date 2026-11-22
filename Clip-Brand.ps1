@@ -10,13 +10,9 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [brand] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
 
-$light = $false
-try { $light = ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme -eq 1) } catch { Add-SilentError $_ }
-if ($light) {
-    $c = @{ Top = '#F9FFFFFF'; Bottom = '#F5EEF0F6'; Text = '#FF1D1D1F'; Sub = '#A61D1D1F'; Group = '#0D000000'; Hair = '#14000000'; Track = '#14000000'; SegOn = '#FFFFFFFF'; Field = '#FFFFFFFF'; FieldBorder = '#1F000000'; Sec = '#12000000'; SecBorder = '#14000000' }
-} else {
-    $c = @{ Top = '#F43A3A40'; Bottom = '#F419191D'; Text = '#FFFFFFFF'; Sub = '#C4FFFFFF'; Group = '#0FFFFFFF'; Hair = '#14FFFFFF'; Track = '#1AFFFFFF'; SegOn = '#40FFFFFF'; Field = '#38000000'; FieldBorder = '#30FFFFFF'; Sec = '#26FFFFFF'; SecBorder = '#38FFFFFF' }
-}
+# The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
+. (Join-Path $PSScriptRoot 'Theme.ps1')
+$c = Get-ClipTheme; $light = [bool]$c.Light
 $palette = '#FFFFFF', '#0B0B0D', '#FFE600', '#FF2D2D', '#FF8A00', '#2EE66B', '#19E3FF', '#8B5CFF'
 
 # One labelled row with a segmented choice: $opts is tag=label pairs.
@@ -48,36 +44,9 @@ $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Brand" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         SizeToContent="WidthAndHeight" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
-        FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
+        FontFamily="$($c.Font)" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
-    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="Margin" Value="4,0,0,7"/></Style>
-    <Style x:Key="Sub" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
-    <Style x:Key="Group" TargetType="Border"><Setter Property="CornerRadius" Value="16"/><Setter Property="Background" Value="$($c.Group)"/><Setter Property="Padding" Value="14,12,14,6"/></Style>
-    <Style x:Key="Pill" TargetType="Button">
-      <Setter Property="Height" Value="38"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$($c.Sec)"/><Setter Property="BorderBrush" Value="$($c.SecBorder)"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid x:Name="g">
-          <Border x:Name="b" CornerRadius="19" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14,0,14,1"/>
-        </Grid>
-        <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86"/></Trigger>
-          <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.66"/></Trigger>
-          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="g" Property="Opacity" Value="0.38"/></Trigger>
-        </ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Blue" TargetType="Button" BasedOn="{StaticResource Pill}">
-      <Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#FF0A84FF"/><Setter Property="Background" Value="#FF0A84FF"/>
-    </Style>
-    <Style x:Key="Seg" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-        <Border x:Name="b" CornerRadius="8" Background="Transparent" Padding="6,5"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.SegOn)"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger></ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
+$(Get-ClipThemeXaml $c)
   </Window.Resources>
   <Grid x:Name="Root" Margin="30">
     <Border CornerRadius="30"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Top)" Offset="0"/><GradientStop Color="$($c.Bottom)" Offset="1"/></LinearGradientBrush></Border.Background></Border>
@@ -114,7 +83,7 @@ $(Get-SegRow 'Tilt' 'tilt' @('-3=Left', '0=Straight', '3=Right'))
           <StackPanel>
 $(Get-SegRow 'Emoji' 'emoji' @('sticker=Sticker', 'plain=Plain') 'Sticker: bigger, tilted, richer colour with a dark cartoon edge. Plain: the standard emoji in line with the words.')
 $(Get-SegRow 'Sits' 'position' @('top=Top', 'upper=Upper', 'middle=Middle') 'Upper is inside the part of the video your profile page shows. Top gets cut off there.')
-$(Get-SegRow 'You' 'camPlace' @('band=Box on top', 'left=Left', 'centre=Middle', 'right=Right') 'Where you go when your camera was recorded on its own (Home, Record my camera on its own): cut out of your green screen and placed over the full picture. Box on top keeps the old camera box. Not shown in the preview.')
+$(Get-SegRow 'You' 'camPlace' @('band=Box', 'left=Left', 'centre=Middle', 'right=Right') 'Where you go when your camera was recorded on its own (Home, Record my camera on its own): cut out of your green screen and placed over the full picture. Box keeps the old camera box on top. Not shown in the preview.')
 $(Get-SegRow 'Your size' 'camSize' @('S=Small', 'M=Medium', 'L=Large'))
 $(Get-SegRow 'Appears' 'firstFrame' @('yes=On frame one', 'no=Drops in') 'On frame one: the cover is there on the very first frame, which is the picture your profile page shows. Drops in: it slides in a moment after the video starts, so the page shows the bare video.')
           </StackPanel>
@@ -123,7 +92,7 @@ $(Get-SegRow 'Appears' 'firstFrame' @('yes=On frame one', 'no=Drops in') 'On fra
 
       <StackPanel Grid.Column="2">
         <TextBlock Text="How it looks: in the feed, and on your page" Style="{StaticResource Head}"/>
-        <Border CornerRadius="16" Background="#FF0B0B0D" Padding="14" Height="492">
+        <Border CornerRadius="16" Background="$($c.Stage)" Padding="14" Height="492">
           <Grid>
             <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
             <TextBlock x:Name="PreviewNote" Foreground="#A6FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Text="Drawing the preview..."/>
@@ -138,8 +107,8 @@ $(Get-SegRow 'Appears' 'firstFrame' @('yes=On frame one', 'no=Drops in') 'On fra
             </Border>
             <TextBlock Style="{StaticResource Sub}" Margin="4,8,0,0" Text="Put the punch words in CAPITALS, or between *stars*, and they get the highlight colour."/>
             <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-              <Button x:Name="SaveButton" Style="{StaticResource Blue}" Content="Save this look" Width="170"/>
-              <Button x:Name="ResetButton" Style="{StaticResource Pill}" Content="Undo changes" Width="140" Margin="10,0,0,0"/>
+              <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Blue}" Content="Save this look" Width="170"/>
+              <Button x:Name="ResetButton" Tag="&#xE7A7;" Style="{StaticResource Pill}" Content="Undo changes" Width="140" Margin="10,0,0,0"/>
             </StackPanel>
             <TextBlock x:Name="StatusText" Style="{StaticResource Sub}" Margin="4,10,4,0" Text=""/>
           </StackPanel>
@@ -177,7 +146,7 @@ function Set-Value([string]$group, $value) {
 function Show-Swatches {
     foreach ($k in 'block', 'text', 'highlight') {
         $panel = N "Sw_$k"
-        foreach ($el in $panel.Children) { $on = ([string]$el.Tag -ieq [string]$script:b[$k]); $el.BorderBrush = $bc.ConvertFromString($(if ($on) { '#FF0A84FF' } else { '#40FFFFFF' })); $el.BorderThickness = New-Object Windows.Thickness $(if ($on) { 3 } else { 1 }) }
+        foreach ($el in $panel.Children) { $on = ([string]$el.Tag -ieq [string]$script:b[$k]); $el.BorderBrush = $bc.ConvertFromString($(if ($on) { $c.Accent } else { $c.SecBorder })); $el.BorderThickness = New-Object Windows.Thickness $(if ($on) { 3 } else { 1 }) }
         if (-not (N "Hex_$k").IsKeyboardFocused) { (N "Hex_$k").Text = [string]$script:b[$k] }
     }
 }
@@ -200,7 +169,7 @@ function Show-Checks {
     $items += , @(([string]$b.size -ne 'M'), 'Big enough to read in the first second', 'Medium is small on a phone: Large reads faster')
     foreach ($it in $items) {
         $row = New-Object Windows.Controls.StackPanel; $row.Orientation = 'Horizontal'; $row.Margin = New-Object Windows.Thickness 0, 0, 0, 7
-        $dot = New-Object Windows.Shapes.Ellipse; $dot.Width = 9; $dot.Height = 9; $dot.Margin = New-Object Windows.Thickness 0, 5, 9, 0; $dot.VerticalAlignment = 'Top'; $dot.Fill = $bc.ConvertFromString($(if ($it[0]) { '#FF30D158' } else { '#FFFF9F0A' }))
+        $dot = New-Object Windows.Shapes.Ellipse; $dot.Width = 9; $dot.Height = 9; $dot.Margin = New-Object Windows.Thickness 0, 5, 9, 0; $dot.VerticalAlignment = 'Top'; $dot.Fill = $bc.ConvertFromString($(if ($it[0]) { $c.Good } else { $c.Warn }))
         $tb = New-Object Windows.Controls.TextBlock; $tb.Text = $(if ($it[0]) { $it[1] } else { $it[2] }); $tb.TextWrapping = 'Wrap'; $tb.Width = 246; $tb.FontSize = 12.5; if (-not $it[0]) { $tb.FontWeight = 'SemiBold' }
         [void]$row.Children.Add($dot); [void]$row.Children.Add($tb); [void]$p.Children.Add($row)
     }

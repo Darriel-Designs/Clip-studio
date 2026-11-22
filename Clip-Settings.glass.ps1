@@ -10,15 +10,9 @@ $s = Get-ClipSettings
 foreach ($k in 'layoutHook', 'rehookText') { if (-not $s.PSObject.Properties[$k]) { $v = $null; try { $v = (Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).$k } catch { Add-SilentError $_ }; $s | Add-Member -NotePropertyName $k -NotePropertyValue $v -Force } }
 $hasAi =($s.PSObject.Properties.Name -contains 'aiPicks')
 
-$light = $false
-try { $light = ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme -eq 1) } catch { Add-SilentError $_ }
-if ($light) {
-    $c = @{ Top = '#F9FFFFFF'; Bottom = '#F5EEF0F6'; Text = '#FF1D1D1F'; Sub = '#A61D1D1F'; Group = '#0D000000'; Hair = '#14000000'; Track = '#14000000'; SegOn = '#FFFFFFFF'
-            SwitchOff = '#29000000'; Field = '#FFFFFFFF'; FieldBorder = '#1F000000'; Rim1 = '#FFFFFFFF'; Rim2 = '#40FFFFFF'; Sheen = '#99FFFFFF'; Sec = '#12000000'; SecBorder = '#14000000' }
-} else {
-    $c = @{ Top = '#F43A3A40'; Bottom = '#F419191D'; Text = '#FFFFFFFF'; Sub = '#C4FFFFFF'; Group = '#0FFFFFFF'; Hair = '#14FFFFFF'; Track = '#1AFFFFFF'; SegOn = '#40FFFFFF'
-            SwitchOff = '#33FFFFFF'; Field = '#1FFFFFFF'; FieldBorder = '#24FFFFFF'; Rim1 = '#80FFFFFF'; Rim2 = '#12FFFFFF'; Sheen = '#22FFFFFF'; Sec = '#1FFFFFFF'; SecBorder = '#2EFFFFFF' }
-}
+# The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
+. (Join-Path $PSScriptRoot 'Theme.ps1')
+$c = Get-ClipTheme; $light = [bool]$c.Light
 $capNote = if (Test-CaptionSupport) { 'Adds roughly as long as the clip itself to the conversion time.' } else { 'Caption tools are not installed, so this has no effect yet.' }
 $hasKey = [bool]($env:ANTHROPIC_API_KEY -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User') -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'Machine'))
 $focusNote = if ($hasKey) { 'Claude reads Moments to include as you wrote it.' } else { 'No Claude API key is set, so Moments to include works by listening for those words in what is said. Simple words work best.' }
@@ -29,144 +23,17 @@ $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Clip settings" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         SizeToContent="WidthAndHeight" WindowStartupLocation="CenterScreen" Topmost="True" ShowInTaskbar="True"
-        FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
+        FontFamily="$($c.Font)" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
+$(Get-ClipThemeXaml $c @('Group','Head','Sub'))
     <Style x:Key="Head" TargetType="TextBlock">
       <Setter Property="FontSize" Value="12.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="Margin" Value="6,0,0,8"/>
-    </Style>
-    <Style x:Key="Note" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="6,8,6,0"/><Setter Property="LineHeight" Value="17"/>
     </Style>
     <Style x:Key="Sub" TargetType="TextBlock">
       <Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,2,0,0"/>
     </Style>
     <Style x:Key="Group" TargetType="Border">
       <Setter Property="CornerRadius" Value="16"/><Setter Property="Background" Value="$($c.Group)"/><Setter Property="Padding" Value="16,4"/>
-    </Style>
-    <Style x:Key="Hair" TargetType="Border">
-      <Setter Property="Height" Value="1"/><Setter Property="Background" Value="$($c.Hair)"/>
-    </Style>
-
-    <Style x:Key="Seg" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="FontSize" Value="13.5"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="b" CornerRadius="9" Background="Transparent" Padding="0,7">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="$($c.Text)"/></Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="b" Property="Background" Value="$($c.SegOn)"/>
-                <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="FontWeight" Value="SemiBold"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <Style x:Key="Switch" TargetType="CheckBox">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Foreground" Value="$($c.Text)"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="CheckBox">
-            <Grid Background="Transparent">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <ContentPresenter VerticalAlignment="Center" Margin="0,10,14,10"/>
-              <Grid Grid.Column="1" Width="46" Height="27" VerticalAlignment="Center">
-                <Border x:Name="track" CornerRadius="13.5" Background="$($c.SwitchOff)"/>
-                <Border x:Name="thumb" Width="23" Height="23" CornerRadius="11.5" Background="White" HorizontalAlignment="Left" Margin="2,0,2,0">
-                  <Border.Effect><DropShadowEffect BlurRadius="5" ShadowDepth="1" Direction="270" Opacity="0.35"/></Border.Effect>
-                </Border>
-              </Grid>
-            </Grid>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="track" Property="Background" Value="#FF30D158"/>
-                <Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <Style x:Key="Num" TargetType="TextBox">
-      <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="CaretBrush" Value="$($c.Text)"/><Setter Property="FontSize" Value="14"/>
-      <Setter Property="TextAlignment" Value="Center"/><Setter Property="Height" Value="32"/><Setter Property="MaxLength" Value="4"/><Setter Property="VerticalContentAlignment" Value="Center"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="TextBox">
-            <Border x:Name="b" CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1">
-              <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Margin="4,0"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#FF2F9BFF"/></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <Style x:Key="Txt" TargetType="TextBox">
-      <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="CaretBrush" Value="$($c.Text)"/><Setter Property="FontSize" Value="13.5"/>
-      <Setter Property="MinHeight" Value="32"/><Setter Property="TextWrapping" Value="Wrap"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="TextBox">
-            <Border x:Name="b" CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1">
-              <ScrollViewer x:Name="PART_ContentHost" Margin="8,6"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#FF2F9BFF"/></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <Style x:Key="Pill" TargetType="Button">
-      <Setter Property="Height" Value="40"/><Setter Property="FontSize" Value="14.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$($c.Sec)"/><Setter Property="BorderBrush" Value="$($c.SecBorder)"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Grid>
-              <Border x:Name="b" CornerRadius="20" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
-              <Border CornerRadius="20" IsHitTestVisible="False">
-                <Border.Background>
-                  <LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#30FFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="0.55"/></LinearGradientBrush>
-                </Border.Background>
-              </Border>
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="18,0,18,1"/>
-            </Grid>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86"/></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.66"/></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="Round" TargetType="Button">
-      <Setter Property="Width" Value="30"/><Setter Property="Height" Value="30"/><Setter Property="FontSize" Value="16"/><Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$($c.Sec)"/><Setter Property="BorderBrush" Value="$($c.SecBorder)"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Grid>
-              <Border x:Name="b" CornerRadius="15" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,2"/>
-            </Grid>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.8"/></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.6"/></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
     </Style>
   </Window.Resources>
 
@@ -209,7 +76,7 @@ $xaml = @"
           <Grid Width="40" Height="40">
             <Border CornerRadius="11">
               <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1"><GradientStop Color="#FF44A4FF" Offset="0"/><GradientStop Color="#FF5E5CE6" Offset="1"/></LinearGradientBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1"><GradientStop Color="$($c.Accent)" Offset="0"/><GradientStop Color="$($c.AccentHover)" Offset="1"/></LinearGradientBrush>
               </Border.Background>
             </Border>
             <Border CornerRadius="11" BorderThickness="1" BorderBrush="#59FFFFFF">
@@ -280,7 +147,7 @@ $xaml = @"
                 <StackPanel Margin="3,0,3,0"><TextBlock Text="Width" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamW" Style="{StaticResource Num}"/></StackPanel>
                 <StackPanel Margin="6,0,0,0"><TextBlock Text="Height" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamH" Style="{StaticResource Num}"/></StackPanel>
               </UniformGrid>
-              <Button x:Name="Detect" Style="{StaticResource Pill}" Content="Detect from Streamlabs" Height="36" Margin="0,14,0,0"/>
+              <Button x:Name="Detect" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Detect from Streamlabs" Height="36" Margin="0,14,0,0"/>
             </StackPanel>
           </Border>
           <TextBlock x:Name="DetectNote" Text="Read from your Streamlabs scene. Frame preview shows it in green." Style="{StaticResource Note}"/>
@@ -354,7 +221,7 @@ $xaml = @"
 
         <StackPanel Grid.Column="4">
           <TextBlock Text="Preview" Style="{StaticResource Head}"/>
-          <Border CornerRadius="16" Background="#FF0B0B0D" Height="450">
+          <Border CornerRadius="16" Background="$($c.Stage)" Height="450">
             <Grid>
               <Image x:Name="PreviewImage" Stretch="Uniform" Margin="10"/>
               <TextBlock x:Name="PreviewStatus" Text="Making preview..." Foreground="#B3FFFFFF" FontSize="12.5" LineHeight="18" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="24"/>
@@ -362,18 +229,18 @@ $xaml = @"
           </Border>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,10,0,0">
             <UniformGrid Rows="1">
-              <RadioButton x:Name="PvHook" GroupName="pv" Tag="hook" Content="Hook" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvGameplay" GroupName="pv" Tag="gameplay" Content="Game" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvStory" GroupName="pv" Tag="story" Content="Story" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvFill" GroupName="pv" Tag="fill" Content="Fill" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvFit" GroupName="pv" Tag="fit" Content="Fit" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvSource" GroupName="pv" Tag="source" Content="Frame" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvHook" Padding="3,6" FontSize="12" GroupName="pv" Tag="hook" Content="Hook" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvGameplay" Padding="3,6" FontSize="12" GroupName="pv" Tag="gameplay" Content="Game" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvStory" Padding="3,6" FontSize="12" GroupName="pv" Tag="story" Content="Story" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvFill" Padding="3,6" FontSize="12" GroupName="pv" Tag="fill" Content="Fill" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvFit" Padding="3,6" FontSize="12" GroupName="pv" Tag="fit" Content="Fit" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvSource" Padding="3,6" FontSize="12" GroupName="pv" Tag="source" Content="Frame" Style="{StaticResource Seg}"/>
             </UniformGrid>
           </Border>
           <TextBlock x:Name="PreviewNote" Text="A still from your newest clip, drawn with the settings on the left, saved or not." Style="{StaticResource Note}"/>
           <UniformGrid Rows="1" Margin="0,12,0,0">
-            <Button x:Name="PvRefresh" Style="{StaticResource Pill}" Content="Refresh" Height="36" Margin="0,0,5,0"/>
-            <Button x:Name="PvNext" Style="{StaticResource Pill}" Content="Another frame" Height="36" Margin="5,0,0,0"/>
+            <Button x:Name="PvRefresh" Tag="&#xE72C;" Style="{StaticResource Pill}" Content="Refresh" Height="36" Margin="0,0,5,0"/>
+            <Button x:Name="PvNext" Tag="&#xE893;" Style="{StaticResource Pill}" Content="Another frame" Height="36" Margin="5,0,0,0"/>
           </UniformGrid>
 
           <TextBlock Text="Editing" Style="{StaticResource Head}" Margin="6,22,0,8"/>
@@ -386,9 +253,9 @@ $xaml = @"
 
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
         <Button x:Name="CancelButton" Style="{StaticResource Pill}" Content="Cancel" Width="120" IsCancel="True"/>
-        <Button x:Name="SaveButton" Style="{StaticResource Pill}" Content="Save" Width="140" Margin="10,0,0,0" IsDefault="True" Foreground="White" BorderBrush="#40FFFFFF">
+        <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Save" Width="140" Margin="10,0,0,0" IsDefault="True" Foreground="White" BorderBrush="#40FFFFFF">
           <Button.Background>
-            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF2F9BFF" Offset="0"/><GradientStop Color="#FF0A6BEB" Offset="1"/></LinearGradientBrush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Accent)" Offset="0"/><GradientStop Color="$($c.Accent)" Offset="1"/></LinearGradientBrush>
           </Button.Background>
         </Button>
       </StackPanel>

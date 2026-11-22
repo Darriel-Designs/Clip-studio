@@ -29,40 +29,15 @@ if (-not $Preview -and -not $Embedded) {
     if (-not $createdNew) { return }
 }
 
-$light = $false
-try { $light = ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme -eq 1) } catch { Add-SilentError $_ }
-if ($light) { $c = @{ Bg = '#FFF4F5F8'; Panel = '#FFFFFFFF'; Text = '#FF1D1D1F'; Sub = '#A61D1D1F'; Border = '#1F000000'; Sel = '#1A007AFF' } }   # same field colours as the other Clip Studio pages
-else { $c = @{ Bg = '#FF19191D'; Panel = '#1FFFFFFF'; Text = '#FFFFFFFF'; Sub = '#A6FFFFFF'; Border = '#24FFFFFF'; Sel = '#33409CFF' } }
+# The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
+. (Join-Path $PSScriptRoot 'Theme.ps1')
+$c = Get-ClipTheme; $light = [bool]$c.Light
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Post queue" Width="1140" Height="680" WindowStartupLocation="CenterScreen" Background="$($c.Bg)" FontFamily="Segoe UI" FontSize="13" Foreground="$($c.Text)">
+        Title="Post queue" Width="1140" Height="680" WindowStartupLocation="CenterScreen" Background="$($c.Bg)" FontFamily="$($c.Font)" FontSize="13" Foreground="$($c.Text)">
   <Window.Resources>
-    <Style x:Key="Btn" TargetType="Button">
-      <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$($c.Panel)"/><Setter Property="BorderBrush" Value="$($c.Border)"/>
-      <Setter Property="Padding" Value="14,7"/><Setter Property="Margin" Value="0,0,8,0"/><Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="b" CornerRadius="16" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger></ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Blue" TargetType="Button" BasedOn="{StaticResource Btn}">
-      <Setter Property="Background" Value="#FF0A84FF"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#FF0A84FF"/>
-    </Style>
-    <Style x:Key="Sw" TargetType="CheckBox">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-        <StackPanel Orientation="Horizontal" Background="Transparent">
-          <Grid Width="34" Height="20" VerticalAlignment="Center" Margin="0,0,8,0">
-            <Border x:Name="track" CornerRadius="10" Background="#33FFFFFF"/>
-            <Border x:Name="thumb" Width="16" Height="16" CornerRadius="8" Background="White" HorizontalAlignment="Left" Margin="2,0,2,0"/>
-          </Grid>
-          <ContentPresenter VerticalAlignment="Center"/>
-        </StackPanel>
-        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="#FF30D158"/><Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
+$(Get-ClipThemeXaml $c)
   </Window.Resources>
   <Grid x:Name="Root">
   <Grid x:Name="Page" Margin="18" Width="1090" Height="600">
@@ -73,7 +48,7 @@ $xaml = @"
       <TextBlock x:Name="Summary" Foreground="$($c.Sub)" Margin="0,2,0,0"/>
     </StackPanel>
     <Border Grid.Row="1" CornerRadius="12" Background="$($c.Panel)" BorderBrush="$($c.Border)" BorderThickness="1">
-      <ListBox x:Name="List" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" Margin="6" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+      <ListBox x:Name="List" ItemContainerStyle="{StaticResource Item}" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" Margin="6" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
     </Border>
     <Grid Grid.Row="1" Grid.Column="2">
       <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -89,7 +64,7 @@ $xaml = @"
           <TextBox x:Name="Caption" Background="Transparent" Foreground="$($c.Text)" CaretBrush="$($c.Text)" BorderThickness="0" Margin="8,6" TextWrapping="Wrap" AcceptsReturn="True" Height="96" VerticalScrollBarVisibility="Auto"/>
         </Border>
         <TextBlock x:Name="DraftNote" Foreground="$($c.Sub)" FontSize="12" TextWrapping="Wrap" Margin="2,5,0,0"/>
-        <Border x:Name="AskPanel" CornerRadius="9" Background="$($c.Panel)" BorderBrush="#FF0A84FF" BorderThickness="1" Margin="0,8,0,0" Padding="10,8" Visibility="Collapsed">
+        <Border x:Name="AskPanel" CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Accent)" BorderThickness="1" Margin="0,8,0,0" Padding="10,8" Visibility="Collapsed">
           <StackPanel>
             <TextBlock Text="Claude needs a bit more context for a better caption:" FontWeight="SemiBold" FontSize="12"/>
             <TextBlock x:Name="AskText" TextWrapping="Wrap" FontSize="12" Margin="0,3,0,6"/>
@@ -98,7 +73,7 @@ $xaml = @"
               <Border CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Border)" BorderThickness="1">
                 <TextBox x:Name="AnswerBox" Background="Transparent" Foreground="$($c.Text)" CaretBrush="$($c.Text)" BorderThickness="0" Margin="8,5" ToolTip="Answer in a few words. Leave out anything you don't know."/>
               </Border>
-              <Button x:Name="AnswerButton" Grid.Column="1" Style="{StaticResource Btn}" Content="Answer and redraft" Margin="8,0,0,0"/>
+              <Button x:Name="AnswerButton" Tag="&#xE724;" Grid.Column="1" Style="{StaticResource Btn}" Content="Answer and redraft" Margin="8,0,0,0"/>
             </Grid>
           </StackPanel>
         </Border>
@@ -114,12 +89,12 @@ $xaml = @"
     <!-- The status line has its own full-width row: inside the button row it got squeezed into a one-letter column and pushed everything else off the page. -->
     <TextBlock x:Name="Status" Grid.Row="2" Grid.ColumnSpan="3" Foreground="$($c.Text)" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="36" Margin="2,10,0,0"/>
     <DockPanel Grid.Row="3" Grid.ColumnSpan="3" Margin="0,10,0,0" LastChildFill="False">
-      <Button x:Name="PostButton" Style="{StaticResource Blue}" Content="Post to TikTok" DockPanel.Dock="Left" ToolTip="Uses the drafted caption (waits for it if Claude is still writing), copies it, opens TikTok's upload page and shows the file to drag in."/>
-      <Button x:Name="RedraftButton" Style="{StaticResource Btn}" Content="Redraft" DockPanel.Dock="Left" ToolTip="Ask Claude for a fresh caption and hashtags."/>
-      <Button x:Name="CopyButton" Style="{StaticResource Btn}" Content="Copy caption" DockPanel.Dock="Left"/>
-      <Button x:Name="ShowButton" Style="{StaticResource Btn}" Content="Show file" DockPanel.Dock="Left"/>
-      <Button x:Name="DoneButton" Style="{StaticResource Btn}" Content="Mark posted" DockPanel.Dock="Left" ToolTip="Moves the file to Highlights\Posted\TikTok so it leaves the queue."/>
-      <Button x:Name="WindowButton" Style="{StaticResource Btn}" Content="TikTok window" DockPanel.Dock="Left" ToolTip="Opens Clip Studio's own TikTok window, where posting happens. Sign in there once."/>
+      <Button x:Name="PostButton" Tag="&#xE898;" Margin="0,0,8,0" Style="{StaticResource Blue}" Content="Post to TikTok" DockPanel.Dock="Left" ToolTip="Uses the drafted caption (waits for it if Claude is still writing), copies it, opens TikTok's upload page and shows the file to drag in."/>
+      <Button x:Name="RedraftButton" Tag="&#xE72C;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Redraft" DockPanel.Dock="Left" ToolTip="Ask Claude for a fresh caption and hashtags."/>
+      <Button x:Name="CopyButton" Tag="&#xE8C8;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Copy caption" DockPanel.Dock="Left"/>
+      <Button x:Name="ShowButton" Tag="&#xE838;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Show file" DockPanel.Dock="Left"/>
+      <Button x:Name="DoneButton" Tag="&#xE73E;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Mark posted" DockPanel.Dock="Left" ToolTip="Moves the file to Highlights\Posted\TikTok so it leaves the queue."/>
+      <Button x:Name="WindowButton" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="TikTok window" DockPanel.Dock="Left" ToolTip="Opens Clip Studio's own TikTok window, where posting happens. Sign in there once."/>
       <CheckBox x:Name="SoundOn" Style="{StaticResource Sw}" Content="Quiet trending sound" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="Posting adds a sound from TikTok's For You suggestions (a GTA one when there is one), turned down to 1% (-40 dB) so it isn't heard."/>
       <CheckBox x:Name="AutoPost" Style="{StaticResource Sw}" Content="Post for me" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="Off: Post copies the caption, opens TikTok and shows you the file to drag in. On: Clip Studio drives its own signed-in TikTok window and posts for you. TikTok does not allow posting this way, so it could put your account at risk. Your choice."/>
       <CheckBox x:Name="AutoOpen" Style="{StaticResource Sw}" Content="Open when a clip is saved" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="When a new clip lands in Highlights\Posted, this window opens on its own (after your stream if you're live)."/>
@@ -226,7 +201,7 @@ function Load-List([string]$keep) {
     $script:sig = ($script:queue | ForEach-Object Path) -join '|'
     $list = N 'List'; $list.Items.Clear()
     foreach ($q in $script:queue) {
-        $sp = New-Object Windows.Controls.StackPanel; $sp.Margin = '6,6,6,6'
+        $sp = New-Object Windows.Controls.StackPanel; $sp.Margin = '0,2,0,2'
         $t1 = $null; try { $t1 = [Windows.Markup.XamlReader]::Parse("<TextBlock xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' FontWeight='SemiBold' TextWrapping='Wrap'>$(Get-EmojiXaml $q.Title 13)</TextBlock>") } catch { Add-SilentError $_ }
         if (-not $t1) { $t1 = New-Object Windows.Controls.TextBlock; $t1.Text = $q.Title; $t1.FontWeight = 'SemiBold'; $t1.TextWrapping = 'Wrap' }
         $t2 = New-Object Windows.Controls.TextBlock; $t2.Text = "$($q.Layout)  -  saved $($q.Saved.ToString('MMM d, h:mm tt'))"; $t2.Opacity = 0.65; $t2.FontSize = 12

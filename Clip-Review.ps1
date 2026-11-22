@@ -45,20 +45,14 @@ $clips = @(Get-ChildItem $hlRoot -Recurse -File -Filter '* highlight ?? at *.mp4
         [pscustomobject]@{ Path = $_.FullName; Base = $_.BaseName; Dir = $_.DirectoryName; Rec = $m.Groups['rec'].Value; Rank = [int]$m.Groups['rank'].Value; At = ($m.Groups['at'].Value -replace '-', ':') }
     })
 
-$light = $false
-try { $light = ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme -eq 1) } catch { Add-SilentError $_ }
-if ($light) {
-    $c = @{ Top = '#F9FFFFFF'; Bottom = '#F5EEF0F6'; Text = '#FF1D1D1F'; Sub = '#A61D1D1F'; Group = '#0D000000'; Hair = '#14000000'; Track = '#14000000'; SegOn = '#FFFFFFFF'
-            Field = '#FFFFFFFF'; FieldBorder = '#1F000000'; Rim1 = '#FFFFFFFF'; Rim2 = '#40FFFFFF'; Sheen = '#99FFFFFF'; Sec = '#12000000'; SecBorder = '#14000000'; Sel = '#1A0A6BEB' }
-} else {
-    $c = @{ Top = '#F43A3A40'; Bottom = '#F419191D'; Text = '#FFFFFFFF'; Sub = '#C4FFFFFF'; Group = '#0FFFFFFF'; Hair = '#14FFFFFF'; Track = '#1AFFFFFF'; SegOn = '#40FFFFFF'
-            Field = '#38000000'; FieldBorder = '#30FFFFFF'; Rim1 = '#80FFFFFF'; Rim2 = '#12FFFFFF'; Sheen = '#22FFFFFF'; Sec = '#26FFFFFF'; SecBorder = '#38FFFFFF'; Sel = '#33FFFFFF' }
-}
+# The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
+. (Join-Path $PSScriptRoot 'Theme.ps1')
+$c = Get-ClipTheme; $light = [bool]$c.Light
 
 $formatCards = ($Layouts.Keys | ForEach-Object {
 @"
               <StackPanel Margin="3,0">
-                <Border CornerRadius="10" Background="#FF0B0B0D" Width="94" Height="150"><Image x:Name="Img_$_" Stretch="Uniform" Margin="3"/></Border>
+                $(Get-ClipThumbXaml $c 90 160 "<Image x:Name='Img_$_' Width='90' Height='160' Stretch='Uniform' RenderOptions.BitmapScalingMode='HighQuality'><Image.Clip><RectangleGeometry Rect='0,0,90,160' RadiusX='10' RadiusY='10'/></Image.Clip></Image>" 10)
                 <CheckBox x:Name="Fmt_$_" Style="{StaticResource Tick}" Content="$($Layouts[$_])" Margin="0,7,0,0" HorizontalAlignment="Center"/>
               </StackPanel>
 "@ }) -join "`n"
@@ -67,61 +61,9 @@ $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Clip Review" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         SizeToContent="WidthAndHeight" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
-        FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
+        FontFamily="$($c.Font)" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
-    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="Margin" Value="4,0,0,7"/></Style>
-    <Style x:Key="Sub" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
-    <Style x:Key="Txt" TargetType="TextBox">
-      <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="CaretBrush" Value="$($c.Text)"/><Setter Property="FontSize" Value="13.5"/><Setter Property="MinHeight" Value="34"/><Setter Property="TextWrapping" Value="Wrap"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-        <Border x:Name="b" CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1"><ScrollViewer x:Name="PART_ContentHost" Margin="8,6"/></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#FF2F9BFF"/></Trigger></ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Pill" TargetType="Button">
-      <Setter Property="Height" Value="40"/><Setter Property="FontSize" Value="14.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$($c.Sec)"/><Setter Property="BorderBrush" Value="$($c.SecBorder)"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid x:Name="g">
-          <Border x:Name="b" CornerRadius="20" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16,0,16,1"/>
-        </Grid>
-        <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86"/></Trigger>
-          <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.66"/></Trigger>
-          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="g" Property="Opacity" Value="0.38"/></Trigger>
-        </ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Seg" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-        <Border x:Name="b" CornerRadius="9" Background="Transparent" Padding="9,6"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.SegOn)"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger></ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Tick" TargetType="CheckBox">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="FontSize" Value="12.5"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-        <StackPanel Orientation="Horizontal" Background="Transparent">
-          <Border x:Name="box" Width="18" Height="18" CornerRadius="9" Background="$($c.Track)" BorderBrush="$($c.SecBorder)" BorderThickness="1" VerticalAlignment="Center">
-            <TextBlock x:Name="mark" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden"/>
-          </Border>
-          <ContentPresenter VerticalAlignment="Center" Margin="6,0,0,0"/>
-        </StackPanel>
-        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="box" Property="Background" Value="#FF30D158"/><Setter TargetName="mark" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Item" TargetType="ListBoxItem">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Margin" Value="0,0,0,4"/><Setter Property="Foreground" Value="$($c.Text)"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-        <Border x:Name="b" CornerRadius="12" Padding="8" Background="Transparent"><ContentPresenter/></Border>
-        <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Group)"/></Trigger>
-          <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/></Trigger>
-        </ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
+$(Get-ClipThemeXaml $c)
   </Window.Resources>
 
   <Grid x:Name="Root" Margin="30">
@@ -138,8 +80,8 @@ $xaml = @"
       <Grid Margin="0,0,0,16">
         <StackPanel Orientation="Horizontal">
           <Grid Width="40" Height="40">
-            <Border CornerRadius="11"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1"><GradientStop Color="#FF44A4FF" Offset="0"/><GradientStop Color="#FF5E5CE6" Offset="1"/></LinearGradientBrush></Border.Background></Border>
-            <TextBlock Text="&#xE8C6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="19" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Border CornerRadius="11"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1"><GradientStop Color="$($c.Accent)" Offset="0"/><GradientStop Color="$($c.AccentHover)" Offset="1"/></LinearGradientBrush></Border.Background></Border>
+            <TextBlock Text="&#xE8C6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="19" Foreground="$($c.AccentText)" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>
           <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
             <TextBlock Text="Clip Review" FontSize="20" FontWeight="SemiBold"/>
@@ -165,22 +107,25 @@ $xaml = @"
             <Button x:Name="RecAll" Grid.Column="3" Style="{StaticResource Pill}" Height="30" FontSize="12" Margin="6,0,0,0" Content="All" ToolTip="Show the clips from every stream in one list"/>
           </Grid>
           <Border CornerRadius="16" Background="$($c.Group)" Padding="6" Height="602">
-            <ListBox x:Name="List" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource Item}"/>
+            <Grid>
+              <ListBox x:Name="List" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="False" ItemContainerStyle="{StaticResource Item}"/>
+              <Border x:Name="EmptyBox" Visibility="Collapsed"/>
+            </Grid>
           </Border>
         </StackPanel>
 
         <!-- watch, mark the payoff, pick formats -->
         <StackPanel Grid.Column="2">
           <TextBlock x:Name="WatchHead" Text="Watch" Style="{StaticResource Head}"/>
-          <Border CornerRadius="16" Background="#FF0B0B0D" Height="296">
+          <Border CornerRadius="16" Background="$($c.Stage)" Height="296">
             <Grid>
               <MediaElement x:Name="Media" LoadedBehavior="Manual" UnloadedBehavior="Stop" ScrubbingEnabled="True" Stretch="Uniform" Margin="6" Volume="0.6"/>
-              <TextBlock x:Name="MediaNote" Text="" Foreground="#B3FFFFFF" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="30"/>
+              <Border x:Name="MediaEmpty" CornerRadius="17" Margin="-1" Background="$($c.Group)" BorderBrush="$($c.Hair)" BorderThickness="1" Visibility="Collapsed"/>
             </Grid>
           </Border>
           <Grid Margin="0,10,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button x:Name="PlayButton" Style="{StaticResource Pill}" Width="78" Height="34" Content="Play"/>
+            <Button x:Name="PlayButton" Tag="&#xE768;" Style="{StaticResource Pill}" Width="96" Height="34" Content="Play"/>
             <Slider x:Name="Seek" Grid.Column="1" Margin="12,0" VerticalAlignment="Center" Minimum="0" Maximum="45" IsMoveToPointEnabled="True" Focusable="False"/>
             <TextBlock x:Name="TimeText" Grid.Column="2" Text="0:00 / 0:00" Style="{StaticResource Sub}" VerticalAlignment="Center" MinWidth="76" TextAlignment="Right"/>
             <Button x:Name="EarlierButton" Grid.Column="3" Style="{StaticResource Pill}" Height="34" FontSize="12" Margin="8,0,0,0" Content="+15 s start" ToolTip="Pulls 15 more seconds from the full recording onto the START of this clip. Press again for more."/>
@@ -188,7 +133,7 @@ $xaml = @"
           </Grid>
           <Grid Margin="0,10,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button x:Name="PayoffButton" Style="{StaticResource Pill}" Height="34" Content="Payoff is here" ToolTip="Pause on the big moment, then press this. The cuts are built around it."/>
+            <Button x:Name="PayoffButton" Tag="&#xE7C1;" Style="{StaticResource Pill}" Height="34" Content="Payoff is here" ToolTip="Pause on the big moment, then press this. The cuts are built around it."/>
             <TextBlock x:Name="PayoffText" Grid.Column="1" Text="" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,10,0"/>
             <Border Grid.Column="2" CornerRadius="12" Background="$($c.Track)" Padding="3" ToolTip="Switch between the raw clip and the versions already made"><StackPanel x:Name="Versions" Orientation="Horizontal"/></Border>
           </Grid>
@@ -245,7 +190,7 @@ $formatCards
                 <Border CornerRadius="10" Background="$($c.Track)" Padding="8,0" Height="34">
                   <TextBox x:Name="ChatBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" FontSize="13" VerticalContentAlignment="Center" MaxLength="600" ToolTip="Ask about this clip, then press Enter."/>
                 </Border>
-                <Button x:Name="ChatSend" Grid.Column="2" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Send"/>
+                <Button x:Name="ChatSend" Tag="&#xE724;" Grid.Column="2" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Send"/>
                 <Button x:Name="ChatClear" Grid.Column="4" Style="{StaticResource Pill}" Height="34" FontSize="12.5" Content="Clear" ToolTip="Forget this chat and start over for this clip."/>
               </Grid>
             </StackPanel>
@@ -275,16 +220,16 @@ $formatCards
               <RadioButton x:Name="EditFree" GroupName="who" Content="AI free hand" Style="{StaticResource Seg}" ToolTip="The AI editor writes its own edit from scratch with no template, so it can do things the app has no button for. About ten minutes, and it uses more of your Claude usage."/>
             </UniformGrid>
           </Border>
-          <Button x:Name="AiCutButton" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI's cut: let the AI edit it" Margin="0,18,0,0" ToolTip="The AI editor makes the best clip it can from this moment by its own judgement: where it starts and ends, what to cut, layouts, zooms, headline, ending. Your ticked formats guide it but do not limit it. It appears under Made clips as AI's cut, next to your own versions."/>
-        <Button x:Name="FreeCutButton" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI free hand (slower)" Margin="0,8,0,0" ToolTip="The AI editor gets the footage and writes its own editing commands, with no template at all, like handing the video to the Claude app. It can do things the app has no button for. Takes around ten minutes and uses more of your Claude usage. It appears under Made clips as AI free hand."/>
-        <Button x:Name="MakeButton" Style="{StaticResource Pill}" Content="Make clip" Margin="0,10,0,0" Foreground="White" BorderBrush="#FF0A84FF" Background="#FF0A84FF"/>
+          <Button x:Name="AiCutButton" Tag="&#xE99A;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI's cut: let the AI edit it" Margin="0,18,0,0" ToolTip="The AI editor makes the best clip it can from this moment by its own judgement: where it starts and ends, what to cut, layouts, zooms, headline, ending. Your ticked formats guide it but do not limit it. It appears under Made clips as AI's cut, next to your own versions."/>
+        <Button x:Name="FreeCutButton" Tag="&#xE945;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI free hand (slower)" Margin="0,8,0,0" ToolTip="The AI editor gets the footage and writes its own editing commands, with no template at all, like handing the video to the Claude app. It can do things the app has no button for. Takes around ten minutes and uses more of your Claude usage. It appears under Made clips as AI free hand."/>
+        <Button x:Name="MakeButton" Tag="&#xE8C6;" Style="{StaticResource Blue}" Content="Make clip" Margin="0,10,0,0"/>
           <UniformGrid Rows="1" Margin="0,10,0,0">
-            <Button x:Name="SaveButton" Style="{StaticResource Pill}" Content="Save" Margin="0,0,5,0" ToolTip="It's perfect: copy the made versions to Highlights\Posted."/>
-            <Button x:Name="CapCutButton" Style="{StaticResource Pill}" Content="Send to CapCut" Margin="5,0,0,0" ToolTip="Open the made version you are watching in CapCut, with everything already on it."/>
+            <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Save" Margin="0,0,5,0" ToolTip="It's perfect: copy the made versions to Highlights\Posted."/>
+            <Button x:Name="CapCutButton" Tag="&#xE72D;" Style="{StaticResource Pill}" Content="Send to CapCut" Margin="5,0,0,0" ToolTip="Open the made version you are watching in CapCut, with everything already on it."/>
           </UniformGrid>
           <UniformGrid Rows="1" Margin="0,10,0,0">
-            <Button x:Name="SkipButton" Style="{StaticResource Pill}" Content="Not a clip" Margin="0,0,5,0" Height="34" ToolTip="Mark it as not worth making. Nothing is deleted."/>
-            <Button x:Name="DeleteButton" Style="{StaticResource Pill}" Content="Delete clip" Foreground="#FFFF6B61" Margin="5,0,0,0" Height="34" ToolTip="Sends this found clip to the Recycle Bin. Versions already made from it stay under Made clips."/>
+            <Button x:Name="SkipButton" Tag="&#xE711;" Style="{StaticResource Pill}" Content="Not a clip" Margin="0,0,5,0" Height="34" ToolTip="Mark it as not worth making. Nothing is deleted."/>
+            <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="34" ToolTip="Sends this found clip to the Recycle Bin. Versions already made from it stay under Made clips."/>
           </UniformGrid>
           <TextBlock x:Name="StatusText" Text="" Style="{StaticResource Sub}" Margin="4,14,4,0" LineHeight="18"/>
         </StackPanel>
@@ -296,6 +241,31 @@ $formatCards
 
 $win = [Windows.Markup.XamlReader]::Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
+# An empty state in the box called $name: one icon, one line, an optional smaller line. With no line the box goes away.
+function Set-Empty([string]$name, [string]$code = '', [string]$line = '', [string]$sub = '') {
+    $box = N $name
+    if (-not $line) { $box.Child = $null; $box.Visibility = 'Collapsed'; return }
+    if ($line.StartsWith('{')) { $line = '{}' + $line }
+    if ($sub.StartsWith('{')) { $sub = '{}' + $sub }
+    try { $box.Child = [Windows.Markup.XamlReader]::Parse((Get-ClipEmptyXaml $c $code $line $sub)) } catch { Add-SilentError $_ }
+    $box.Visibility = 'Visible'
+}
+# The Play button says what pressing it does, in its word and in its icon.
+function Set-PlayLook([bool]$playing) {
+    $b = N 'PlayButton'
+    if ($playing) { $b.Content = 'Pause'; $b.Tag = [string][char]0xE769 } else { $b.Content = 'Play'; $b.Tag = [string][char]0xE768 }
+}
+# The picture laid over a thumbnail tile, with the tile's rounded corners.
+function Get-ThumbImageXaml([int]$w, [int]$h, [int]$r = 8) {
+    return "<Image Width='$w' Height='$h' Stretch='UniformToFill' RenderOptions.BitmapScalingMode='HighQuality'><Image.Clip><RectangleGeometry Rect='0,0,$w,$h' RadiusX='$r' RadiusY='$r'/></Image.Clip></Image>"
+}
+# Nothing to show at all: the list and the player each say so, and the format cards go back to their quiet tiles.
+function Show-NoClips([string]$line, [string]$sub = '') {
+    Set-Empty 'EmptyBox' 'E721' $line $sub
+    Set-Empty 'MediaEmpty' 'E714' 'Nothing to watch yet.' 'A found clip plays here.'
+    foreach ($fk in $Layouts.Keys) { (N "Img_$fk").Source = $null }
+    Set-PlayLook $false
+}
 function Fmt([double]$sec) { if ($sec -lt 0 -or [double]::IsNaN($sec)) { $sec = 0 }; return [TimeSpan]::FromSeconds($sec).ToString('m\:ss') }
 function Load-Image([string]$file) {
     if (-not $file -or -not (Test-Path $file)) { return $null }
@@ -303,25 +273,30 @@ function Load-Image([string]$file) {
     $bmp.BeginInit(); $bmp.CacheOption = 'OnLoad'; $bmp.CreateOptions = 'IgnoreImageCache'; $bmp.UriSource = [Uri]$file; $bmp.EndInit(); return $bmp
 }
 $statusLabel = @{ made = 'Made'; saved = 'Saved'; capcut = 'In CapCut'; skipped = 'Not a clip' }
-$statusColor = @{ made = '#FF2F9BFF'; saved = '#FF30D158'; capcut = '#FFBF5AF2'; skipped = '#FF8E8E93' }
+$statusLook = @{ made = @{ Bg = $c.Accent; Fg = $c.AccentText; Line = $c.Accent }; saved = @{ Bg = $c.Good; Fg = $c.GoodText; Line = $c.Good }; capcut = @{ Bg = $c.Track; Fg = $c.Text; Line = $c.SecBorder }; skipped = @{ Bg = $c.Track; Fg = $c.Faint; Line = $c.Hair } }
 
 # ---------- the list ----------
 function Get-Thumb($clip) {
-    $t = Join-Path (Join-Path $tmp 'thumbs') ("{0}.jpg" -f $clip.Base)
-    if (-not (Test-Path $t) -and $ffmpeg) { [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', '30', '-i', $clip.Path, '-frames:v', '1', '-update', '1', '-vf', 'scale=192:108', '-q:v', '5', $t) 'Normal') }
+    $t = Join-Path (Join-Path $tmp 'thumbs') ("{0}-432.jpg" -f $clip.Base)
+    # 30 seconds in is usually near the moment; a clip shorter than that gets its picture from its first second instead
+    foreach ($at in '30', '1') { if (-not (Test-Path $t) -and $ffmpeg) { [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $at, '-i', $clip.Path, '-frames:v', '1', '-update', '1', '-vf', 'scale=432:244', '-q:v', '4', $t) 'Normal') } }
     return $t
 }
 function New-ListItem($clip) {
     $meta = Get-ClipMeta $clip
     $title = if ($meta -and $meta.title) { [string]$meta.title } else { "Highlight $($clip.Rank)" }
     $st = if ($meta) { [string]$meta.status } else { '' }
-    $badge = if ($st -and $statusLabel[$st]) { "<Border CornerRadius='7' Background='$($statusColor[$st])' Padding='6,1' HorizontalAlignment='Left' Margin='0,4,0,0'><TextBlock Text='$($statusLabel[$st])' FontSize='10.5' FontWeight='SemiBold' Foreground='White'/></Border>" } else { '' }
-    $x = "<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><Grid.ColumnDefinitions><ColumnDefinition Width='88'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
-         "<Border CornerRadius='7' Background='#FF0B0B0D' Width='80' Height='45' HorizontalAlignment='Left' VerticalAlignment='Top'><Image Stretch='UniformToFill'/></Border>" +
-         "<StackPanel Grid.Column='1'><TextBlock FontSize='13' FontWeight='SemiBold' TextTrimming='CharacterEllipsis'>$(Get-EmojiXaml $title 13)</TextBlock>" +
-         "<TextBlock Text='$([Security.SecurityElement]::Escape($clip.Rec.Substring(5, 5) + ' stream, at ' + $clip.At))' FontSize='11.5' Opacity='0.65'/>$badge</StackPanel></Grid>"
+    $look = $statusLook[$st]
+    $badge = if ($st -and $statusLabel[$st]) { "<Border Grid.Column='1' CornerRadius='8' Background='$($look.Bg)' BorderBrush='$($look.Line)' BorderThickness='1' Padding='6,1' VerticalAlignment='Center' Margin='8,0,0,0'><TextBlock Text='$($statusLabel[$st])' FontSize='11' FontWeight='SemiBold' Foreground='$($look.Fg)'/></Border>" } else { '' }
+    # A row: the clip's picture (wide, as it was recorded), its headline, then where it came from and what has been done with it.
+    $x = "<StackPanel xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Width='216' HorizontalAlignment='Center' Margin='0,4,0,2'>" +
+         (Get-ClipThumbXaml $c 216 122 (Get-ThumbImageXaml 216 122)) +
+         "<TextBlock FontSize='13' FontWeight='SemiBold' TextWrapping='Wrap' TextTrimming='CharacterEllipsis' LineHeight='18' LineStackingStrategy='BlockLineHeight' MaxHeight='36' Margin='2,8,2,0'>$(Get-EmojiXaml $title 13)</TextBlock>" +
+         "<Grid Margin='2,2,2,0'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
+         "<TextBlock Text='$([Security.SecurityElement]::Escape($clip.Rec.Substring(5, 5) + ' stream, at ' + $clip.At))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>$badge</Grid></StackPanel>"
     $g = [Windows.Markup.XamlReader]::Parse($x)
-    $g.Children[0].Child.Source = Load-Image (Get-Thumb $clip)
+    $pic = $null; try { $pic = Load-Image (Get-Thumb $clip) } catch { Add-SilentError $_ }
+    $g.Children[0].Child.Children[1].Source = $pic      # no picture leaves the quiet tile showing
     $li = New-Object Windows.Controls.ListBoxItem; $li.Content = $g; $li.Tag = $clip
     return $li
 }
@@ -340,7 +315,8 @@ function Show-Payoff {
     (N 'PayoffText').Text = if ($p -lt 8) { "Payoff at $(Fmt $p): too early, no room for a build-up" } else { "Payoff at $(Fmt $p). Hook cut: about $([int](2 + [Math]::Min(14, $p) + 6)) s" }
 }
 function Play-File([string]$file, [double]$at = 0) {
-    $m = N 'Media'; $m.Stop(); $script:playing = $false; (N 'PlayButton').Content = 'Play'
+    $m = N 'Media'; $m.Stop(); $script:playing = $false; Set-PlayLook $false
+    Set-Empty 'MediaEmpty'
     $script:startAt = $at
     $m.Source = [Uri]$file; $m.Play(); $m.Pause()   # Play then Pause shows the first frame
 }
@@ -459,13 +435,13 @@ function Finish-Job {
 $media = N 'Media'
 $media.Add_MediaOpened({
     if ($media.NaturalDuration.HasTimeSpan) { $d = $media.NaturalDuration.TimeSpan.TotalSeconds; (N 'Seek').Maximum = $d; if ($media.Source.LocalPath -eq $script:cur.Path) { $script:dur = $d; if ($script:payoff -gt $d - 2) { $script:payoff = [Math]::Max(0, $d / 2); Show-Payoff } } }
-    $media.Position = [TimeSpan]::FromSeconds([Math]::Max(0, $script:startAt)); (N 'MediaNote').Text = ''
+    $media.Position = [TimeSpan]::FromSeconds([Math]::Max(0, $script:startAt)); Set-Empty 'MediaEmpty'
 })
-$media.Add_MediaFailed({ param($src, $e) (N 'MediaNote').Text = "This video can't be played here. Use the file in your Videos folder instead.`n$($e.ErrorException.Message)" })
-$media.Add_MediaEnded({ $media.Pause(); $script:playing = $false; (N 'PlayButton').Content = 'Play' })
+$media.Add_MediaFailed({ param($src, $e) Set-Empty 'MediaEmpty' 'E7BA' "This video can't be played here. Use the file in your Videos folder instead." ([string]$e.ErrorException.Message) })
+$media.Add_MediaEnded({ $media.Pause(); $script:playing = $false; Set-PlayLook $false })
 (N 'PlayButton').Add_Click({
-    if ($script:playing) { $media.Pause(); $script:playing = $false; (N 'PlayButton').Content = 'Play' }
-    else { if ($media.NaturalDuration.HasTimeSpan -and $media.Position -ge $media.NaturalDuration.TimeSpan - [TimeSpan]::FromMilliseconds(300)) { $media.Position = [TimeSpan]::Zero }; $media.Play(); $script:playing = $true; (N 'PlayButton').Content = 'Pause' }
+    if ($script:playing) { $media.Pause(); $script:playing = $false; Set-PlayLook $false }
+    else { if ($media.NaturalDuration.HasTimeSpan -and $media.Position -ge $media.NaturalDuration.TimeSpan - [TimeSpan]::FromMilliseconds(300)) { $media.Position = [TimeSpan]::Zero }; $media.Play(); $script:playing = $true; Set-PlayLook $true }
 })
 $seek = N 'Seek'
 $seek.Add_PreviewMouseLeftButtonDown({ $script:drag = $true })
@@ -567,7 +543,7 @@ function Invoke-ChatPlan([string]$json, $clip) {
     $script:quiet = $true; if ($i -ge 0) { $list.Items.RemoveAt($i) }; $script:quiet = $false
     $script:clips = @($clips | Where-Object { $_.Path -ne $clip.Path }); Update-ListHead
     if ($list.Items.Count) { $list.SelectedIndex = [Math]::Min([Math]::Max($i, 0), $list.Items.Count - 1) }
-    else { (N 'MediaNote').Text = 'No found clips left.'; foreach ($b in 'MakeButton', 'CapCutButton', 'SaveButton', 'SkipButton', 'DeleteButton', 'EarlierButton', 'LaterButton', 'PayoffButton', 'PlayButton') { (N $b).IsEnabled = $false } }
+    else { Show-NoClips 'No found clips left.'; foreach ($b in 'MakeButton', 'CapCutButton', 'SaveButton', 'SkipButton', 'DeleteButton', 'EarlierButton', 'LaterButton', 'PayoffButton', 'PlayButton') { (N $b).IsEnabled = $false } }
     Set-Status 'Sent to the Recycle Bin.'
 })
 (N 'List').Add_SelectionChanged({ (N 'DeleteButton').Content = 'Delete clip' })
@@ -609,7 +585,7 @@ function Set-FormFromChat([string]$json) {
 function Add-Bubble([string]$text, [string]$who, [string]$fill = '') {
     $b = New-Object Windows.Controls.Border; $b.CornerRadius = New-Object Windows.CornerRadius 11; $b.Padding = New-Object Windows.Thickness 10, 7, 10, 8; $b.MaxWidth = 240
     $t = New-Object Windows.Controls.TextBlock; $t.Text = $text; $t.TextWrapping = 'Wrap'; $t.FontSize = 12.5; $t.LineHeight = 17
-    if ($who -eq 'user') { $b.Background = $brushes.ConvertFromString('#FF0A6BEB'); $t.Foreground = [Windows.Media.Brushes]::White; $b.HorizontalAlignment = 'Right'; $b.Margin = New-Object Windows.Thickness 24, 0, 0, 8 }
+    if ($who -eq 'user') { $b.Background = $brushes.ConvertFromString($c.Accent); $t.Foreground = $brushes.ConvertFromString($c.AccentText); $b.HorizontalAlignment = 'Right'; $b.Margin = New-Object Windows.Thickness 24, 0, 0, 8 }
     else { $b.Background = $brushes.ConvertFromString($c.Track); $b.HorizontalAlignment = 'Left'; $b.Margin = New-Object Windows.Thickness 0, 0, 24, 8; if ($who -eq 'note') { $t.Opacity = 0.7 } }
     if ($fill) {
         $sp = New-Object Windows.Controls.StackPanel; [void]$sp.Children.Add($t)
@@ -809,8 +785,8 @@ function Show-Stream([string]$rec) {
     $script:cur = $null; Update-ListHead
     $has = ($l.Items.Count -gt 0)
     foreach ($b in 'MakeButton', 'CapCutButton', 'SkipButton', 'DeleteButton', 'EarlierButton', 'LaterButton', 'PayoffButton', 'PlayButton') { (N $b).IsEnabled = $has }
-    if ($has) { (N 'MediaNote').Text = ''; $l.SelectedIndex = 0 }
-    else { try { $media.Stop(); $media.Source = $null } catch { Add-SilentError $_ }; (N 'SaveButton').IsEnabled = $false; (N 'MediaNote').Text = if ($clips.Count) { 'No found clips for this stream.' } else { 'No found clips yet. They appear here after a recording has been searched for highlights.' } }
+    if ($has) { Set-Empty 'EmptyBox'; Set-Empty 'MediaEmpty'; $l.SelectedIndex = 0 }
+    else { try { $media.Stop(); $media.Source = $null } catch { Add-SilentError $_ }; (N 'SaveButton').IsEnabled = $false; if ($clips.Count) { Show-NoClips 'No found clips for this stream.' } else { Show-NoClips 'No found clips yet.' 'They appear here after a recording has been searched for highlights.' } }
 }
 # Which stream to open on: the one asked for, else the newest that still has clips you have not dealt with, else the newest.
 function Get-StartStream([string]$want) {
@@ -886,7 +862,7 @@ if ($Embedded) {
     }    function Leave-Page {
         if ($script:cur) { try { Save-Fields } catch { Add-SilentError $_ } }
         # let go of the video file, so another tab can remake or replace it
-        try { $media.Stop(); $media.Close(); $media.Source = $null; $script:playing = $false; $script:solo = $false; (N 'PlayButton').Content = 'Play' } catch { Add-SilentError $_ }
+        try { $media.Stop(); $media.Close(); $media.Source = $null; $script:playing = $false; $script:solo = $false; Set-PlayLook $false } catch { Add-SilentError $_ }
     }
     function Close-Page {
         $timer.Stop(); try { $media.Stop(); $media.Close() } catch { Add-SilentError $_ }

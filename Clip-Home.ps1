@@ -39,152 +39,82 @@ function Set-RawSetting([string]$key, $value) {
 }
 function Test-KeySaved { return [bool]([Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User') -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'Machine')) }
 
-$light = $false
-try { $light = ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme -eq 1) } catch { Add-SilentError $_ }
-if ($light) {
-    $c = @{ Top = '#F9FFFFFF'; Bottom = '#F5EEF0F6'; Text = '#FF1D1D1F'; Sub = '#A61D1D1F'; Group = '#0D000000'; Hair = '#14000000'; Track = '#14000000'; SegOn = '#FFFFFFFF'
-            Field = '#FFFFFFFF'; FieldBorder = '#1F000000'; Rim1 = '#FFFFFFFF'; Rim2 = '#40FFFFFF'; Sheen = '#99FFFFFF'; Sec = '#12000000'; SecBorder = '#14000000'; Sel = '#1A0A6BEB'; SwitchOff = '#29000000' }
-} else {
-    $c = @{ Top = '#F43A3A40'; Bottom = '#F419191D'; Text = '#FFFFFFFF'; Sub = '#C4FFFFFF'; Group = '#0FFFFFFF'; Hair = '#14FFFFFF'; Track = '#1AFFFFFF'; SegOn = '#40FFFFFF'
-            Field = '#38000000'; FieldBorder = '#30FFFFFF'; Rim1 = '#80FFFFFF'; Rim2 = '#12FFFFFF'; Sheen = '#22FFFFFF'; Sec = '#26FFFFFF'; SecBorder = '#38FFFFFF'; Sel = '#33FFFFFF'; SwitchOff = '#33FFFFFF' }
-}
+# The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
+. (Join-Path $PSScriptRoot 'Theme.ps1')
+$c = Get-ClipTheme; $light = [bool]$c.Light
 
 # Every page gets the same window: as tall as fits this screen, 800 at most. Pages taller than that scroll inside it.
-$hostH = 800; try { Add-Type -AssemblyName System.Windows.Forms; $hostH = [int][Math]::Max(520, [Math]::Min(800, [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height - 190)) } catch { Add-SilentError $_ }
+$hostH = 800; try { Add-Type -AssemblyName System.Windows.Forms; $hostH = [int][Math]::Max(520, [Math]::Min(800, [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height - 226)) } catch { Add-SilentError $_ }
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Clip Studio" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
-        SizeToContent="WidthAndHeight" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
-        FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
+        Title="Clip Studio" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="CanResize"
+        Width="1276" Height="$($hostH + 204)" MinWidth="1276" MinHeight="620" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
+        FontFamily="$($c.Font)" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <WindowChrome.WindowChrome><WindowChrome CaptionHeight="0" ResizeBorderThickness="36" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
   <Window.Resources>
-    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="Margin" Value="4,0,0,7"/></Style>
-    <Style x:Key="Sub" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
-    <Style x:Key="Group" TargetType="Border"><Setter Property="CornerRadius" Value="16"/><Setter Property="Background" Value="$($c.Group)"/><Setter Property="Padding" Value="16,12"/></Style>
-    <Style x:Key="Pill" TargetType="Button">
-      <Setter Property="Height" Value="38"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$($c.Sec)"/><Setter Property="BorderBrush" Value="$($c.SecBorder)"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid x:Name="g">
-          <Border x:Name="b" CornerRadius="19" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14,0,14,1"/>
-        </Grid>
-        <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86"/></Trigger>
-          <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.66"/></Trigger>
-          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="g" Property="Opacity" Value="0.38"/></Trigger>
-        </ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Blue" TargetType="Button" BasedOn="{StaticResource Pill}">
-      <Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#FF0A84FF"/><Setter Property="Background" Value="#FF0A84FF"/>
-    </Style>
-    <Style x:Key="Seg" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-        <Border x:Name="b" CornerRadius="9" Background="Transparent" Padding="12,6"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.SegOn)"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger></ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Switch" TargetType="CheckBox">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Foreground" Value="$($c.Text)"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-        <Grid Background="Transparent">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <ContentPresenter VerticalAlignment="Center" Margin="0,4,14,4"/>
-          <Grid Grid.Column="1" Width="46" Height="27" VerticalAlignment="Center">
-            <Border x:Name="track" CornerRadius="13.5" Background="$($c.SwitchOff)"/>
-            <Border x:Name="thumb" Width="23" Height="23" CornerRadius="11.5" Background="White" HorizontalAlignment="Left" Margin="2,0,2,0"/>
-          </Grid>
-        </Grid>
-        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="#FF30D158"/><Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Item" TargetType="ListBoxItem">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Margin" Value="0,0,0,4"/><Setter Property="Foreground" Value="$($c.Text)"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-        <Border x:Name="b" CornerRadius="12" Padding="12,9" Background="Transparent"><ContentPresenter/></Border>
-        <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Group)"/></Trigger>
-          <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/></Trigger>
-        </ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style TargetType="ScrollBar">
-      <Setter Property="Background" Value="Transparent"/><Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
-        <Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True">
-          <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="$($c.SecBorder)" Margin="1,2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
-        </Track></Grid>
-      </ControlTemplate></Setter.Value></Setter>
-      <Style.Triggers><Trigger Property="Orientation" Value="Horizontal">
-        <Setter Property="Width" Value="Auto"/><Setter Property="MinWidth" Value="0"/><Setter Property="Height" Value="8"/><Setter Property="MinHeight" Value="8"/>
-        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
-          <Grid Background="Transparent"><Track x:Name="PART_Track">
-            <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="$($c.SecBorder)" Margin="2,1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
-          </Track></Grid>
-        </ControlTemplate></Setter.Value></Setter>
-      </Trigger></Style.Triggers>
-    </Style>
+$(Get-ClipThemeXaml $c)
   </Window.Resources>
 
   <Grid x:Name="Root" Margin="30">
-    <Border CornerRadius="30">
+    <Border CornerRadius="16">
       <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Top)" Offset="0"/><GradientStop Color="$($c.Bottom)" Offset="1"/></LinearGradientBrush></Border.Background>
       <Border.Effect><DropShadowEffect BlurRadius="44" ShadowDepth="14" Direction="270" Opacity="0.5" Color="#000000"/></Border.Effect>
     </Border>
-    <Border CornerRadius="30" IsHitTestVisible="False"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Sheen)" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="0.22"/></LinearGradientBrush></Border.Background></Border>
-    <Border CornerRadius="30" BorderThickness="1.2" IsHitTestVisible="False">
+    <Border CornerRadius="16" IsHitTestVisible="False"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Sheen)" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="0.22"/></LinearGradientBrush></Border.Background></Border>
+    <Border CornerRadius="16" BorderThickness="1.2" IsHitTestVisible="False">
       <Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($c.Rim1)" Offset="0"/><GradientStop Color="$($c.Rim2)" Offset="0.4"/><GradientStop Color="$($c.Rim2)" Offset="0.75"/><GradientStop Color="$($c.Rim1)" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
     </Border>
 
-    <StackPanel Margin="26,20,26,22" Width="1164">
+    <Grid Margin="26,20,26,22" Width="1164" HorizontalAlignment="Center" RenderOptions.ClearTypeHint="Enabled" TextOptions.TextRenderingMode="ClearType">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid Margin="0,0,0,16">
         <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="13" Background="$($c.Track)" Padding="3">
           <StackPanel Orientation="Horizontal">
-            <RadioButton x:Name="NavHome" GroupName="nav" Tag="home" Content="Home" Style="{StaticResource Seg}" MinWidth="90" IsChecked="True"/>
-            <RadioButton x:Name="NavReview" GroupName="nav" Tag="review" Content="Found clips" Style="{StaticResource Seg}" MinWidth="90"/>
-            <RadioButton x:Name="NavMade" GroupName="nav" Tag="library" Style="{StaticResource Seg}" MinWidth="90">
+            <RadioButton x:Name="NavHome" GroupName="nav" Tag="home" AutomationProperties.Name="Home" Style="{StaticResource Seg}" MinWidth="90" IsChecked="True"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Home" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavReview" GroupName="nav" Tag="review" AutomationProperties.Name="Found clips" Style="{StaticResource Seg}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Found clips" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavMade" GroupName="nav" Tag="library" Style="{StaticResource Seg}" MinWidth="90" AutomationProperties.Name="Made clips">
               <StackPanel Orientation="Horizontal">
-                <TextBlock Text="Made clips"/>
-                <Ellipse x:Name="MadeDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="#FF30D158" Visibility="Collapsed">
-                  <Ellipse.Effect><DropShadowEffect Color="#FF30D158" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/></Ellipse.Effect>
+                <TextBlock Text="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Made clips" VerticalAlignment="Center"/>
+                <Ellipse x:Name="MadeDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Good)" Visibility="Collapsed">
+                  <Ellipse.Effect><DropShadowEffect Color="$($c.Good)" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/></Ellipse.Effect>
                 </Ellipse>
               </StackPanel>
             </RadioButton>
-            <RadioButton x:Name="NavPost" GroupName="nav" Tag="post" Style="{StaticResource Seg}" MinWidth="90" ToolTip="Clips saved as ready to post, one at a time onto TikTok.">
+            <RadioButton x:Name="NavPost" GroupName="nav" Tag="post" Style="{StaticResource Seg}" MinWidth="90" ToolTip="Clips saved as ready to post, one at a time onto TikTok." AutomationProperties.Name="Post">
               <StackPanel Orientation="Horizontal">
-                <TextBlock Text="Post" VerticalAlignment="Center"/>
-                <Ellipse x:Name="PostDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="#FF30D158" Visibility="Collapsed">
-                  <Ellipse.Effect><DropShadowEffect Color="#FF30D158" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/></Ellipse.Effect>
+                <TextBlock Text="&#xE724;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Post" VerticalAlignment="Center"/>
+                <Ellipse x:Name="PostDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Good)" Visibility="Collapsed">
+                  <Ellipse.Effect><DropShadowEffect Color="$($c.Good)" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/></Ellipse.Effect>
                 </Ellipse>
               </StackPanel>
             </RadioButton>
-            <RadioButton x:Name="NavBrand" GroupName="nav" Tag="brand" Content="Brand" Style="{StaticResource Seg}" MinWidth="80" ToolTip="Your look: the cover and headline style every clip gets."/>
-            <RadioButton x:Name="NavSocials" GroupName="nav" Tag="socials" Content="My socials" Style="{StaticResource Seg}" MinWidth="90" ToolTip="Your handles, and the tag shown on your clips."/>
-            <RadioButton x:Name="NavSettings" GroupName="nav" Tag="settings" Content="Settings" Style="{StaticResource Seg}" MinWidth="90"/>
+            <RadioButton x:Name="NavBrand" GroupName="nav" Tag="brand" AutomationProperties.Name="Brand" Style="{StaticResource Seg}" MinWidth="80" ToolTip="Your look: the cover and headline style every clip gets."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Brand" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavSocials" GroupName="nav" Tag="socials" AutomationProperties.Name="My socials" Style="{StaticResource Seg}" MinWidth="90" ToolTip="Your handles, and the tag shown on your clips."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="My socials" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavSettings" GroupName="nav" Tag="settings" AutomationProperties.Name="Settings" Style="{StaticResource Seg}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Settings" VerticalAlignment="Center"/></StackPanel></RadioButton>
           </StackPanel>
         </Border>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" IsHitTestVisible="False">
           <Grid Width="40" Height="40" VerticalAlignment="Top">
-            <Border CornerRadius="11"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1"><GradientStop Color="#FF44A4FF" Offset="0"/><GradientStop Color="#FF5E5CE6" Offset="1"/></LinearGradientBrush></Border.Background></Border>
-            <TextBlock Text="&#xE8C6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="19" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Border CornerRadius="12" Background="$($c.Accent)"><Border.Effect><DropShadowEffect Color="$($c.Accent)" BlurRadius="18" ShadowDepth="0" Opacity="0.55"/></Border.Effect></Border>
+            <Rectangle Width="26" Height="15" RadiusX="3" RadiusY="3" Stroke="$($c.AccentText)" StrokeThickness="1.6" Opacity="0.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Rectangle Width="13" Height="23" RadiusX="3.5" RadiusY="3.5" Fill="$($c.AccentText)" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Polygon Points="0,0 5.5,3.5 0,7" Fill="$($c.Accent)" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1.5,0,0,0"/>
           </Grid>
           <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-            <TextBlock Text="Clip Studio" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock x:Name="StatusLine" Text="" Style="{StaticResource Sub}" MaxWidth="186" HorizontalAlignment="Left"/>
+            <TextBlock Text="CLIP STUDIO" FontSize="17" FontFamily="$($c.FontBrand)"/>
           </StackPanel>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-          <Button x:Name="MinButton" Style="{StaticResource Pill}" Width="34" Height="34" Margin="0,0,8,0" ToolTip="Minimize">
-            <TextBlock Text="&#xE921;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Margin="-10,2,-10,0"/>
+          <Button x:Name="MinButton" AutomationProperties.Name="Minimize" Style="{StaticResource Round}" Width="34" Height="34" Margin="0,0,8,0" ToolTip="Minimize">
+            <TextBlock Text="&#xE921;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Margin="0,3,0,0"/>
           </Button>
-          <Button x:Name="CloseButton" Style="{StaticResource Pill}" Width="34" Height="34" ToolTip="Close this window. Clip Studio keeps running by the clock.">
-            <TextBlock Text="&#xE8BB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Margin="-10,2,-10,0"/>
+          <Button x:Name="CloseButton" AutomationProperties.Name="Close" Style="{StaticResource Round}" Width="34" Height="34" ToolTip="Close this window. Clip Studio keeps running by the clock.">
+            <TextBlock Text="&#xE8BB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Margin="0,3,0,0"/>
           </Button>
         </StackPanel>
       </Grid>
 
-      <ScrollViewer x:Name="HostScroll" Height="$hostH" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <ScrollViewer x:Name="HostScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <Grid x:Name="Host">
       <TextBlock x:Name="PageNote" Text="" Style="{StaticResource Sub}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,80"/>
       <Grid x:Name="HomePage" Width="980" HorizontalAlignment="Center" VerticalAlignment="Top">
@@ -197,14 +127,14 @@ $xaml = @"
             <ListBox x:Name="Recs" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource Item}"/>
           </Border>
           <UniformGrid Rows="1" Margin="0,12,0,0">
-            <Button x:Name="BothButton" Style="{StaticResource Blue}" Content="Process stream" Margin="0,0,6,0" ToolTip="Find highlights and split into parts under 1 GB, for the selected recording."/>
-            <Button x:Name="HlButton" Style="{StaticResource Pill}" Content="Find highlights" Margin="3,0,3,0" ToolTip="Search the selected recording for clips. This replaces highlights already found for it."/>
-            <Button x:Name="SplitButton" Style="{StaticResource Pill}" Content="Split into parts" Margin="6,0,0,0" ToolTip="Cut the selected recording into parts under 1 GB, with no quality change."/>
+            <Button x:Name="BothButton" Tag="&#xE945;" Style="{StaticResource Blue}" Content="Process stream" Margin="0,0,6,0" ToolTip="Find highlights and split into parts under 1 GB, for the selected recording."/>
+            <Button x:Name="HlButton" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Find highlights" Margin="3,0,3,0" ToolTip="Search the selected recording for clips. This replaces highlights already found for it."/>
+            <Button x:Name="SplitButton" Tag="&#xE8C6;" Style="{StaticResource Pill}" Content="Split into parts" Margin="6,0,0,0" ToolTip="Cut the selected recording into parts under 1 GB, with no quality change."/>
           </UniformGrid>
           <Grid Margin="0,10,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock x:Name="RecNote" Text="" Style="{StaticResource Sub}" Margin="4,0,12,0" LineHeight="18" VerticalAlignment="Center"/>
-            <Button x:Name="DeleteButton" Grid.Column="1" Style="{StaticResource Pill}" Height="32" FontSize="12.5" Foreground="#FFFF6B61" Content="Delete recording" VerticalAlignment="Top" ToolTip="Move the selected recording to the Recycle Bin. Clips and parts already made from it are kept."/>
+            <Button x:Name="DeleteButton" Grid.Column="1" Style="{StaticResource Red}" Height="32" FontSize="12" Tag="&#xE74D;" Content="Delete recording" VerticalAlignment="Top" ToolTip="Move the selected recording to the Recycle Bin. Clips and parts already made from it are kept."/>
           </Grid>
 
           <TextBlock Text="Activity" Style="{StaticResource Head}" Margin="4,18,0,7"/>
@@ -212,15 +142,15 @@ $xaml = @"
             <TextBlock x:Name="Activity" Text="" FontSize="12" Foreground="$($c.Sub)" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" LineHeight="19"/>
           </Border>
 
-          <TextBlock Text="Getting better" Style="{StaticResource Head}" Margin="4,18,0,7"/>
+          <Expander x:Name="FoldBetter" Style="{StaticResource Fold}" Header="Getting better: rules, ideas, updates" Margin="0,10,0,0" IsExpanded="False">
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <TextBlock x:Name="LearnText" Text="" Style="{StaticResource Sub}" LineHeight="18"/>
               <UniformGrid Rows="1" Margin="0,10,0,0">
-                <Button x:Name="RulesButton" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="My rules" Margin="0,0,4,0" ToolTip="Your standing rules for clips, one per line. Claude follows them when it picks clips, chats and makes changes. Opens in Notepad; edit freely."/>
-                <Button x:Name="IdeasButton" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="App ideas" Margin="4,0,4,0" ToolTip="Opus's latest review of the app, or the notes collected so far if there is no review yet."/>
-                <Button x:Name="AppReviewButton" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Opus review" Margin="4,0,0,0" ToolTip="Opus looks at what you kept, deleted, changed and asked for, and writes how the app could be better. Takes a few minutes."/>
-                <Button x:Name="SetupButton" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Check setup" Margin="8,0,2,0" ToolTip="Checks that everything Clip Studio needs is on this PC and switched on, and says what to fix."/>
+                <Button x:Name="RulesButton" Tag="&#xE8FD;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="My rules" Margin="0,0,4,0" ToolTip="Your standing rules for clips, one per line. Claude follows them when it picks clips, chats and makes changes. Opens in Notepad; edit freely."/>
+                <Button x:Name="IdeasButton" Tag="&#xEA80;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="App ideas" Margin="4,0,4,0" ToolTip="Opus's latest review of the app, or the notes collected so far if there is no review yet."/>
+                <Button x:Name="AppReviewButton" Tag="&#xE7C3;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Opus review" Margin="4,0,0,0" ToolTip="Opus looks at what you kept, deleted, changed and asked for, and writes how the app could be better. Takes a few minutes."/>
+                <Button x:Name="SetupButton" Tag="&#xE95E;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Check setup" Margin="8,0,2,0" ToolTip="Checks that everything Clip Studio needs is on this PC and switched on, and says what to fix."/>
               </UniformGrid>
               <Border Height="1" Background="$($c.Hair)" Margin="0,12,0,10"/>
               <Grid>
@@ -228,11 +158,12 @@ $xaml = @"
                 <Border CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="34">
                   <TextBox x:Name="FeedbackBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" MaxLength="600" ToolTip="What is broken, confusing or missing? It goes to the shared list everyone who uses Clip Studio reports to."/>
                 </Border>
-                <Button x:Name="FeedbackButton" Grid.Column="1" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Send feedback" Margin="8,0,0,0"/>
-                <Button x:Name="UpdateButton" Grid.Column="2" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Check for updates" Margin="8,0,2,0" ToolTip="Looks for a newer Clip Studio in the shared project and installs it. Your clips, settings and look are kept."/>
+                <Button x:Name="FeedbackButton" Tag="&#xED15;" Grid.Column="1" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Send feedback" Margin="8,0,0,0"/>
+                <Button x:Name="UpdateButton" Tag="&#xE895;" Grid.Column="2" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Check for updates" Margin="8,0,2,0" ToolTip="Looks for a newer Clip Studio in the shared project and installs it. Your clips, settings and look are kept."/>
               </Grid>
             </StackPanel>
           </Border>
+          </Expander>
         </StackPanel>
 
         <!-- actions and setup -->
@@ -241,11 +172,11 @@ $xaml = @"
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <TextBlock x:Name="ClipSummary" Text="" Style="{StaticResource Sub}" Margin="0,0,0,10"/>
-              <Button x:Name="ReviewButton" Style="{StaticResource Blue}" Content="Review found clips" ToolTip="Opens the clips found in the recording selected on the left."/>
+              <Button x:Name="ReviewButton" Tag="&#xE890;" Style="{StaticResource Blue}" Content="Review found clips" ToolTip="Opens the clips found in the recording selected on the left."/>
               <UniformGrid Rows="1" Margin="0,8,0,0">
-                <Button x:Name="MadeButton" Style="{StaticResource Pill}" Content="Made clips" Margin="0,0,4,0" ToolTip="Watch the finished clips, then save, send to CapCut or delete."/>
-                <Button x:Name="SettingsButton" Style="{StaticResource Pill}" Content="Settings" Margin="4,0,4,0"/>
-                <Button x:Name="GalleryButton" Style="{StaticResource Pill}" Content="Gallery" Margin="4,0,0,0"/>
+                <Button x:Name="MadeButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Made clips" Margin="0,0,4,0" ToolTip="Watch the finished clips, then save, send to CapCut or delete."/>
+                <Button x:Name="SettingsButton" Tag="&#xE713;" Style="{StaticResource Pill}" Content="Settings" Margin="4,0,4,0"/>
+                <Button x:Name="GalleryButton" Tag="&#xE8B9;" Style="{StaticResource Pill}" Content="Gallery" Margin="4,0,0,0"/>
               </UniformGrid>
             </StackPanel>
           </Border>
@@ -273,7 +204,7 @@ $xaml = @"
               </Grid>
               <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
               <CheckBox x:Name="CamRec" Style="{StaticResource Switch}" ToolTip="Records your camera as its own file while Streamlabs records, so clips can cut you out of your green screen and place you anywhere at any size (set where on the Brand tab). Needs a green screen and Streamlabs Desktop."><StackPanel><TextBlock Text="Record my camera on its own"/><TextBlock x:Name="CamNote" Text="So clips can move you around freely" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
-              <Button x:Name="CamSetup" Style="{StaticResource Pill}" Height="32" FontSize="13" Content="Set up camera recording" Margin="0,8,0,0" ToolTip="Adds a camera-only scene to Streamlabs and points its Virtual Webcam at it. Your other scenes are not touched. Safe to press again."/>
+              <Button x:Name="CamSetup" Tag="&#xE722;" Style="{StaticResource Pill}" Height="32" FontSize="13" Content="Set up camera recording" Margin="0,8,0,0" ToolTip="Adds a camera-only scene to Streamlabs and points its Virtual Webcam at it. Your other scenes are not touched. Safe to press again."/>
               <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
               <TextBlock Text="Split the full recording into parts under 1 GB"/>
               <Border CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,8,0,2">
@@ -286,13 +217,13 @@ $xaml = @"
             </StackPanel>
           </Border>
 
-          <TextBlock Text="AI" Style="{StaticResource Head}" Margin="4,18,0,7"/>
+          <Expander x:Name="FoldAi" Style="{StaticResource Fold}" Header="Your AI" Margin="0,10,0,0" IsExpanded="False">
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <TextBlock x:Name="SeatSummary" Text="" TextWrapping="Wrap" Margin="0,0,0,8"/>
-              <Button x:Name="SeatsButton" Style="{StaticResource Pill}" Content="Choose the pilot and co-pilot" Margin="0,0,0,10" ToolTip="Pick which AI does the work, and an optional second AI that backs it up or checks it. Claude, OpenAI, Gemini, or a free model on this PC."/>
+              <Button x:Name="SeatsButton" Tag="&#xE99A;" Style="{StaticResource Pill}" Content="Choose the pilot and co-pilot" Margin="0,0,0,10" ToolTip="Pick which AI does the work, and an optional second AI that backs it up or checks it. Claude, OpenAI, Gemini, or a free model on this PC."/>
               <TextBlock x:Name="KeyStatus" Text="" TextWrapping="Wrap" Margin="0,0,0,8" Style="{StaticResource Sub}"/>
-              <Button x:Name="ConnectButton" Style="{StaticResource Blue}" Content="Connect with my Claude login" ToolTip="Signs the Claude tool on this PC in to your Claude account, in your browser. No API key needed."/>
+              <Button x:Name="ConnectButton" Tag="&#xE77B;" Style="{StaticResource Blue}" Content="Connect with my Claude login" ToolTip="Signs the Claude tool on this PC in to your Claude account, in your browser. No API key needed."/>
               <TextBlock x:Name="KeyToggle" Text="Use an API key instead" Style="{StaticResource Sub}" Margin="2,10,0,0" Cursor="Hand" TextDecorations="Underline" Visibility="Collapsed"/>
               <StackPanel x:Name="KeyMore">
               <TextBlock Text="Or use an API key instead:" Style="{StaticResource Sub}" Margin="0,10,0,6"/>
@@ -300,19 +231,27 @@ $xaml = @"
                 <PasswordBox x:Name="KeyBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" ToolTip="Paste your key here. It starts with sk-ant-"/>
               </Border>
               <UniformGrid Rows="1" Margin="0,8,0,0">
-                <Button x:Name="KeySave" Style="{StaticResource Pill}" Content="Save key" Margin="0,0,4,0"/>
-                <Button x:Name="KeyTest" Style="{StaticResource Pill}" Content="Test" Margin="4,0,4,0"/>
-                <Button x:Name="KeyRemove" Style="{StaticResource Pill}" Content="Remove" Margin="4,0,0,0"/>
+                <Button x:Name="KeySave" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Save key" Margin="0,0,4,0"/>
+                <Button x:Name="KeyTest" Tag="&#xE73E;" Style="{StaticResource Pill}" Content="Test" Margin="4,0,4,0"/>
+                <Button x:Name="KeyRemove" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Remove" Margin="4,0,0,0"/>
               </UniformGrid>
               <TextBlock x:Name="KeyNote" Style="{StaticResource Sub}" Margin="0,10,0,0" LineHeight="17" Text="Connected, Claude judges each moment, writes the headline and trims the clip. Your Claude login counts toward your plan's usage. An API key is billed separately (console.anthropic.com)."/>
               </StackPanel>
             </StackPanel>
           </Border>
+          </Expander>
         </StackPanel>
       </Grid>
       </Grid>
       </ScrollViewer>
-    </StackPanel>
+      <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="4,12,0,0" Height="20">
+        <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="$($c.Faint)" Margin="0,1,8,0" VerticalAlignment="Center"/>
+        <Border x:Name="BusyBar" Width="96" Height="4" CornerRadius="2" Background="$($c.Track)" ClipToBounds="True" VerticalAlignment="Center" Margin="0,1,12,0" Visibility="Collapsed">
+          <Border Width="36" HorizontalAlignment="Left" CornerRadius="2" Background="$($c.Accent)"><Border.RenderTransform><TranslateTransform x:Name="BusyX" X="-36"/></Border.RenderTransform></Border>
+        </Border>
+        <TextBlock x:Name="StatusLine" Text="" Style="{StaticResource Sub}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="1000" VerticalAlignment="Center"/>
+      </StackPanel>
+    </Grid>
   </Grid>
 </Window>
 "@
@@ -351,12 +290,12 @@ function New-RecItem($r) {
     $when = try { [DateTime]::ParseExact($r.File.BaseName, 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture).ToString('ddd d MMM, h:mm tt') } catch { $r.File.BaseName }
     $size = if ($r.File.Length -ge 1e9) { '{0:N1} GB' -f ($r.File.Length / 1e9) } else { '{0:N0} MB' -f ($r.File.Length / 1e6) }
     $chips = ''
-    $chips += if ($r.Highlights) { "<Border CornerRadius='7' Background='#FF2F9BFF' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='$($r.Highlights) clips' FontSize='10.5' FontWeight='SemiBold' Foreground='White'/></Border>" } else { "<Border CornerRadius='7' Background='#33888888' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='no clips yet' FontSize='10.5'/></Border>" }
-    $chips += if ($r.Parts) { "<Border CornerRadius='7' Background='#FF30D158' Padding='7,1'><TextBlock Text='$($r.Parts) parts' FontSize='10.5' FontWeight='SemiBold' Foreground='White'/></Border>" } elseif ($r.File.Length -gt 1e9) { "<Border CornerRadius='7' Background='#33888888' Padding='7,1'><TextBlock Text='not split' FontSize='10.5'/></Border>" } else { '' }
+    $chips += if ($r.Highlights) { "<Border CornerRadius='7' Background='$($c.Accent)' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='$($r.Highlights) clips' FontSize='10.5' FontWeight='SemiBold' Foreground='$($c.AccentText)'/></Border>" } else { "<Border CornerRadius='7' Background='$($c.Sec)' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='no clips yet' FontSize='10.5'/></Border>" }
+    $chips += if ($r.Parts) { "<Border CornerRadius='7' Background='$($c.Good)' Padding='7,1'><TextBlock Text='$($r.Parts) parts' FontSize='10.5' FontWeight='SemiBold' Foreground='$($c.GoodText)'/></Border>" } elseif ($r.File.Length -gt 1e9) { "<Border CornerRadius='7' Background='$($c.Sec)' Padding='7,1'><TextBlock Text='not split' FontSize='10.5'/></Border>" } else { '' }
     $thumb = Get-RecThumb $r.File
     $pic = if (Test-Path $thumb) { "<Image Source='$([Security.SecurityElement]::Escape($thumb))' Stretch='UniformToFill'/>" } else { '' }
     $x = "<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
-         "<Border Width='64' Height='36' CornerRadius='6' Background='#FF0B0B0D' Margin='0,0,12,0' ClipToBounds='True'>$pic</Border>" +
+         "<Border Margin='0,0,12,0'>$(Get-ClipThumbXaml $c 64 36 $pic 6)</Border>" +
          "<StackPanel Grid.Column='1' VerticalAlignment='Center'><TextBlock Text='$([Security.SecurityElement]::Escape($when))' FontSize='13.5' FontWeight='SemiBold'/><TextBlock Text='$([Security.SecurityElement]::Escape($r.File.Name + '  -  ' + $size))' FontSize='11.5' Opacity='0.65'/></StackPanel>" +
          "<StackPanel Grid.Column='2' Orientation='Horizontal' VerticalAlignment='Center'>$chips</StackPanel></Grid>"
     $li = New-Object Windows.Controls.ListBoxItem; $li.Content = [Windows.Markup.XamlReader]::Parse($x); $li.Tag = $r
@@ -391,7 +330,7 @@ function Update-Buttons {
     (N 'RecNote').Text = "Selected: $($bits -join '; ')."
 }
 function Get-Jobs {
-    return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'StreamClipHotkeys\\(Find-Highlights|Convert-Clip|After-Stream|Splitter\\ClipSplitter)\.ps1' } | ForEach-Object { [regex]::Match($_.CommandLine, '(Find-Highlights|Convert-Clip|After-Stream|ClipSplitter)\.ps1').Groups[1].Value })
+    return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match ([regex]::Escape($PSScriptRoot) + '\\(Find-Highlights|Convert-Clip|After-Stream|Splitter\\ClipSplitter)\.ps1') } | ForEach-Object { [regex]::Match($_.CommandLine, '(Find-Highlights|Convert-Clip|After-Stream|ClipSplitter)\.ps1').Groups[1].Value })
 }
 # One log line as a short sentence: the time, no file names, no tool tags.
 function Format-Activity([string]$line) {
@@ -402,10 +341,22 @@ function Format-Activity([string]$line) {
     return $t
 }
 function Refresh-Status {
-    $tray = [bool](Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'StreamClipHotkeys\\ClipHotkeys\.ps1' })
+    $tray = [bool](Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match ([regex]::Escape($PSScriptRoot) + '\\ClipHotkeys\.ps1') })
     $jobs = Get-Jobs
     $work = if ($jobs -contains 'Find-Highlights') { 'Finding highlights now.' } elseif ($jobs -contains 'Convert-Clip') { 'Editing clips now.' } elseif ($jobs -contains 'ClipSplitter') { 'Splitting a recording now.' } else { 'Idle.' }
     (N 'StatusLine').Text = "$(if ($tray) { 'Running: F7 saves the last 2 minutes, F8 the last 5.' } else { 'The background part is not running, so hotkeys and automatic steps are off.' }) $work"
+    try { (N 'StatusDot').Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (@($jobs).Count) { $c.Accent } elseif ($tray) { $c.Good } else { $c.Faint })) } catch { Add-SilentError $_ }
+    try {
+        $busy = [bool](@($jobs).Count)
+        if ($busy -ne $script:busyShown) {
+            $script:busyShown = $busy; (N 'BusyBar').Visibility = if ($busy) { 'Visible' } else { 'Collapsed' }
+            if ($busy -and -not $Preview) {
+                $a = New-Object Windows.Media.Animation.DoubleAnimation (-36.0), 96.0, (New-Object Windows.Duration ([TimeSpan]::FromMilliseconds(1100)))
+                $a.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
+                (N 'BusyX').BeginAnimation([Windows.Media.TranslateTransform]::XProperty, $a)
+            } else { (N 'BusyX').BeginAnimation([Windows.Media.TranslateTransform]::XProperty, $null) }
+        }
+    } catch { Add-SilentError $_ }
     $lines = @(Get-Content $LogFile -Tail 60 -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^\d{4}-' -and $_ -notmatch '\[(home|brand|socials)\]|candidate \d+ at|camera centred|captions transcribed|captions from|headline "|dark footage|zoom\(s\)|section\(s\) cut|WASTED ending' } | Select-Object -Last 5 | ForEach-Object { Format-Activity $_ })
     (N 'Activity').Text = $lines -join "`n"
 }
@@ -448,6 +399,7 @@ function Show-KeyStatus([string]$extra = '') {
          elseif (-not $script:cli.Installed) { 'Not connected. The Claude tool was not found on this PC, so only an API key will work.' }
          else { 'Not connected. Clips are picked by loudness and speech.' }
     (N 'KeyStatus').Text = if ($extra) { $extra } else { $t }
+    if (-not (Test-KeySaved) -and -not $script:cli.LoggedIn) { (N 'FoldAi').IsExpanded = $true }
     (N 'KeyRemove').IsEnabled = Test-KeySaved
     (N 'ConnectButton').IsEnabled = [bool]$script:cli.Installed
     (N 'ConnectButton').Content = if ($script:cli.LoggedIn) { 'Sign in again' } else { 'Connect with my Claude login' }
@@ -510,7 +462,7 @@ function Test-RecordingBusy($file) {
     # still being written by Streamlabs, open in a player, or being worked on by this tool
     try { $fs = [IO.File]::Open($file.FullName, 'Open', 'ReadWrite', 'None'); $fs.Close() } catch { return 'It is in use right now (still recording, or open in another program).' }
     $base = [regex]::Escape($file.BaseName)
-    $job = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'StreamClipHotkeys' -and $_.CommandLine -match $base } | Select-Object -First 1
+    $job = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match [regex]::Escape($PSScriptRoot) -and $_.CommandLine -match $base } | Select-Object -First 1
     if ($job) { return 'Clip Studio is still working on it. Wait until Activity shows it is done.' }
     return $null
 }
@@ -563,7 +515,19 @@ function Load-Page([string]$name) {
     [void](N 'Host').Children.Add($content)
     $script:mods[$name] = $m; $script:pages[$name] = $content
 }
+function Start-PageIn($el) {
+    if ($Preview -or -not $el) { return }      # a drawn picture must show the page fully there
+    try {
+        $tt = New-Object Windows.Media.TranslateTransform 0, 10; $el.RenderTransform = $tt
+        $d = New-Object Windows.Duration ([TimeSpan]::FromMilliseconds(170))
+        $ease = New-Object Windows.Media.Animation.CubicEase; $ease.EasingMode = 'EaseOut'
+        $a1 = New-Object Windows.Media.Animation.DoubleAnimation 0.0, 1.0, $d
+        $a2 = New-Object Windows.Media.Animation.DoubleAnimation 10.0, 0.0, $d; $a2.EasingFunction = $ease
+        $el.BeginAnimation([Windows.UIElement]::OpacityProperty, $a1); $tt.BeginAnimation([Windows.Media.TranslateTransform]::YProperty, $a2)
+    } catch { Add-SilentError $_ }
+}
 function Show-Page([string]$name) {
+    $before = $script:curPage
     if (-not $script:pages.ContainsKey($name) -and -not $pageFiles.ContainsKey($name)) { $name = 'home' }
     if ($name -eq 'review' -and $script:curPage -eq 'home') { $sel = (N 'Recs').SelectedItem; if ($sel) { try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-review-rec.txt'), $sel.Tag.File.BaseName) } catch { Add-SilentError $_ } } }
     if ($script:mods.ContainsKey($script:curPage)) { try { & $script:mods[$script:curPage] { Leave-Page } } catch { Add-SilentError $_ } }
@@ -578,6 +542,7 @@ function Show-Page([string]$name) {
     (N 'PageNote').Text = ''
     foreach ($k in @($script:pages.Keys)) { $script:pages[$k].Visibility = if ($k -eq $name) { 'Visible' } else { 'Collapsed' } }
     $script:curPage = $name
+    if ($name -ne $before -and $script:pages.ContainsKey($name)) { Start-PageIn $script:pages[$name] }
     foreach ($n in $navNames) { (N $n).IsChecked = ((N $n).Tag -eq $name) }
     if ($script:mods.ContainsKey($name)) { try { & $script:mods[$name] { Enter-Page } } catch { Write-Log "page $name : $($_.Exception.Message)" } }
     if ($name -eq 'home') { Refresh-Recs -Force; Update-Buttons; try { Show-Seats } catch { } }

@@ -10,12 +10,12 @@ $script:GlassTones = @{
 $script:Glyph = @{ Cut = 0xE8C6; Check = 0xE73E; Warning = 0xE7BA; Error = 0xEA39; Video = 0xE714; Info = 0xE946 }
 
 function Get-GlassPalette {
-  $light = $false
-  try { $light = ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme -eq 1) } catch { }
-  if ($light) {
-    return @{ Top = '#F7FFFFFF'; Bottom = '#F2EEF0F6'; Text = '#FF1D1D1F'; Sub = '#B31D1D1F'; Chip = '#0F000000'; Rim1 = '#FFFFFFFF'; Rim2 = '#40FFFFFF'; Sheen = '#99FFFFFF'; Track = '#1F000000'; Sec = '#12000000'; SecBorder = '#14000000'; SecText = '#FF1D1D1F' }
-  }
-  return @{ Top = '#F03C3C42'; Bottom = '#F01A1A1E'; Text = '#FFFFFFFF'; Sub = '#B8FFFFFF'; Chip = '#14FFFFFF'; Rim1 = '#80FFFFFF'; Rim2 = '#12FFFFFF'; Sheen = '#26FFFFFF'; Track = '#24FFFFFF'; Sec = '#1FFFFFFF'; SecBorder = '#2EFFFFFF'; SecText = '#FFFFFFFF' }
+  # The look comes from Theme.ps1, one folder up, the same as every page of the app.
+  . (Join-Path (Split-Path $PSScriptRoot -Parent) 'Theme.ps1')
+  $c = Get-ClipTheme
+  $script:GlassTones.accent = @($c.Accent, $c.Accent)
+  $script:GlassPrimary = @{ Back = $c.Accent; Text = $c.AccentText }
+  return @{ Top = $c.Top; Bottom = $c.Bottom; Text = $c.Text; Sub = $c.Sub; Chip = $c.Sec; Rim1 = $c.Rim1; Rim2 = $c.Rim2; Sheen = $c.Sheen; Track = $c.Track; Sec = $c.Sec; SecBorder = $c.SecBorder; SecText = $c.Text }
 }
 
 function Pump-UI {
@@ -46,8 +46,8 @@ function New-GlassWindow {
         FontFamily="Segoe UI Variable Display, Segoe UI" Foreground="$($p.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
     <Style x:Key="Pill" TargetType="Button">
-      <Setter Property="Height" Value="44"/>
-      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="FontSize" Value="14"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -55,11 +55,11 @@ function New-GlassWindow {
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid>
-              <Border x:Name="b" CornerRadius="22" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
-              <Border CornerRadius="22" IsHitTestVisible="False">
+              <Border x:Name="b" CornerRadius="20" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
+              <Border CornerRadius="20" IsHitTestVisible="False">
                 <Border.Background>
                   <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#38FFFFFF" Offset="0"/>
+                    <GradientStop Color="#00FFFFFF" Offset="0"/>
                     <GradientStop Color="#00FFFFFF" Offset="0.55"/>
                   </LinearGradientBrush>
                 </Border.Background>
@@ -95,7 +95,7 @@ function New-GlassWindow {
     </Grid.Triggers>
 
     <!-- glass card -->
-    <Border CornerRadius="32" Width="420">
+    <Border CornerRadius="16" Width="420">
       <Border.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
           <GradientStop Color="$($p.Top)" Offset="0"/>
@@ -115,7 +115,7 @@ function New-GlassWindow {
       <Ellipse.Clip><RectangleGeometry Rect="0,30,300,140"/></Ellipse.Clip>
     </Ellipse>
     <!-- top sheen -->
-    <Border CornerRadius="32" IsHitTestVisible="False">
+    <Border CornerRadius="16" IsHitTestVisible="False">
       <Border.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
           <GradientStop Color="$($p.Sheen)" Offset="0"/>
@@ -124,7 +124,7 @@ function New-GlassWindow {
       </Border.Background>
     </Border>
     <!-- specular rim -->
-    <Border CornerRadius="32" BorderThickness="1.2" IsHitTestVisible="False">
+    <Border CornerRadius="16" BorderThickness="1.2" IsHitTestVisible="False">
       <Border.BorderBrush>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
           <GradientStop Color="$($p.Rim1)" Offset="0"/>
@@ -186,11 +186,11 @@ function New-GlassWindow {
         <Button x:Name="SecondaryButton" Style="{StaticResource Pill}" Content="$(ConvertTo-XmlText $Secondary)" Visibility="$visSec" IsCancel="True"
                 Background="$($p.Sec)" BorderBrush="$($p.SecBorder)" Foreground="$($p.SecText)" Margin="$secMargin"/>
         <Button x:Name="PrimaryButton" Style="{StaticResource Pill}" Content="$(ConvertTo-XmlText $Primary)" Visibility="$visPri" IsDefault="True"
-                BorderBrush="#40FFFFFF" Foreground="White" Margin="$priMargin">
+                BorderBrush="$($script:GlassPrimary.Back)" Foreground="$($script:GlassPrimary.Text)" Margin="$priMargin">
           <Button.Background>
             <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-              <GradientStop Color="#FF2F9BFF" Offset="0"/>
-              <GradientStop Color="#FF0A6BEB" Offset="1"/>
+              <GradientStop Color="$($script:GlassPrimary.Back)" Offset="0"/>
+              <GradientStop Color="$($script:GlassPrimary.Back)" Offset="1"/>
             </LinearGradientBrush>
           </Button.Background>
         </Button>

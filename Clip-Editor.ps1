@@ -21,76 +21,33 @@ $ffmpeg = Get-ClipFfmpeg
 $soundDir = Join-Path $script:ToolsDir 'sounds'; New-Item -ItemType Directory -Force $soundDir | Out-Null
 $LayoutName = @{ hook = 'Hook cut'; gameplay = 'Gameplay'; story = 'Story cut'; fill = 'Fill'; fit = 'Fit'; mix = 'Story mix'; alt = 'Alternate'; captioned = 'Captioned' }
 
-$light = $false
-try { $light = ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme -eq 1) } catch { Add-SilentError $_ }
-if ($light) {
-    $c = @{ Top = '#F9FFFFFF'; Bottom = '#F5EEF0F6'; Text = '#FF1D1D1F'; Sub = '#A61D1D1F'; Group = '#0D000000'; Hair = '#14000000'; Track = '#14000000'; SegOn = '#FFFFFFFF'; Field = '#FFFFFFFF'; FieldBorder = '#1F000000'; Sec = '#12000000'; SecBorder = '#14000000'; Sel = '#1A0A6BEB' }
-} else {
-    $c = @{ Top = '#F43A3A40'; Bottom = '#F419191D'; Text = '#FFFFFFFF'; Sub = '#C4FFFFFF'; Group = '#0FFFFFFF'; Hair = '#14FFFFFF'; Track = '#1AFFFFFF'; SegOn = '#40FFFFFF'; Field = '#38000000'; FieldBorder = '#30FFFFFF'; Sec = '#26FFFFFF'; SecBorder = '#38FFFFFF'; Sel = '#33FFFFFF' }
-}
+# The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
+. (Join-Path $PSScriptRoot 'Theme.ps1')
+$c = Get-ClipTheme; $light = [bool]$c.Light
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Clip editor" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         SizeToContent="WidthAndHeight" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
-        FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
+        FontFamily="$($c.Font)" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
-    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="Margin" Value="4,0,0,6"/></Style>
-    <Style x:Key="Sub" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
-    <Style x:Key="Group" TargetType="Border"><Setter Property="CornerRadius" Value="14"/><Setter Property="Background" Value="$($c.Group)"/><Setter Property="Padding" Value="10,9"/></Style>
-    <Style x:Key="Pill" TargetType="Button">
-      <Setter Property="Height" Value="32"/><Setter Property="FontSize" Value="12.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$($c.Sec)"/><Setter Property="BorderBrush" Value="$($c.SecBorder)"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid x:Name="g">
-          <Border x:Name="b" CornerRadius="16" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,0,12,1"/>
-        </Grid>
-        <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86"/></Trigger>
-          <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.66"/></Trigger>
-          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="g" Property="Opacity" Value="0.38"/></Trigger>
-        </ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Blue" TargetType="Button" BasedOn="{StaticResource Pill}">
-      <Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#40FFFFFF"/>
-      <Setter Property="Background" Value="#FF0A84FF"/>
-    </Style>
-    <Style x:Key="Red" TargetType="Button" BasedOn="{StaticResource Pill}"><Setter Property="Foreground" Value="#FFFF6B61"/></Style>
-    <Style x:Key="Seg" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-        <Border x:Name="b" CornerRadius="9" Background="Transparent" Padding="10,5"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.SegOn)"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger></ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Item" TargetType="ListBoxItem">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Margin" Value="0,0,0,2"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="FontSize" Value="12.5"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-        <Border x:Name="b" CornerRadius="8" Padding="8,5" Background="Transparent"><ContentPresenter/></Border>
-        <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Group)"/></Trigger>
-          <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/></Trigger>
-        </ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-    </Style>
+$(Get-ClipThemeXaml $c)
   </Window.Resources>
   <Grid x:Name="Root" Margin="30">
     <Border CornerRadius="30"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Top)" Offset="0"/><GradientStop Color="$($c.Bottom)" Offset="1"/></LinearGradientBrush></Border.Background></Border>
     <StackPanel x:Name="Page" Width="1150" Margin="26,20,26,22" HorizontalAlignment="Center" VerticalAlignment="Top">
       <Grid Margin="0,0,0,10">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <Button x:Name="BackButton" Style="{StaticResource Pill}" Content="&lt;  Made clips"/>
+        <Button x:Name="BackButton" Tag="&#xE72B;" Style="{StaticResource PillS}" Content="Made clips"/>
         <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
           <TextBlock x:Name="TitleText" Text="Clip editor" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
           <TextBlock x:Name="KindText" Text="" Style="{StaticResource Sub}"/>
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal">
-          <Button x:Name="ResetButton" Style="{StaticResource Pill}" Content="Drop my edits" Margin="0,0,8,0" ToolTip="Forget everything changed on this page since the clip was opened."/>
-          <Button x:Name="AiButton" Style="{StaticResource Pill}" Content="Send markers to the AI" Margin="0,0,8,0" IsEnabled="False" ToolTip="The AI editor reads the note on each marker and changes the clip at those moments."/>
-          <Button x:Name="UndoButton" Style="{StaticResource Pill}" Content="Previous version" Margin="0,0,8,0" ToolTip="Go back to the version from before the last time this clip was made again."/>
-          <Button x:Name="ApplyButton" Style="{StaticResource Blue}" Content="Make the clip again" MinWidth="190"/>
+          <Button x:Name="ResetButton" Tag="&#xE711;" Style="{StaticResource PillS}" Content="Drop my edits" Margin="0,0,8,0" ToolTip="Forget everything changed on this page since the clip was opened."/>
+          <Button x:Name="AiButton" Tag="&#xE99A;" Style="{StaticResource PillS}" Content="Send markers to the AI" Margin="0,0,8,0" IsEnabled="False" ToolTip="The AI editor reads the note on each marker and changes the clip at those moments."/>
+          <Button x:Name="UndoButton" Tag="&#xE81C;" Style="{StaticResource PillS}" Content="Previous version" Margin="0,0,8,0" ToolTip="Go back to the version from before the last time this clip was made again."/>
+          <Button x:Name="ApplyButton" Tag="&#xE8C6;" Style="{StaticResource BlueS}" Content="Make the clip again" MinWidth="190"/>
         </StackPanel>
       </Grid>
 
@@ -101,43 +58,43 @@ $xaml = @"
           <TextBlock Text="Your sounds" Style="{StaticResource Head}"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
-              <Border CornerRadius="10" Background="$($c.Track)" Padding="3" Height="86">
+              <Border CornerRadius="8" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Padding="3" Height="86">
                 <Grid>
                   <ListBox x:Name="Library" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource Item}"/>
-                  <TextBlock x:Name="LibraryNote" Style="{StaticResource Sub}" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="10" Text=""/>
+                  <Border x:Name="LibraryNote" Visibility="Collapsed" IsHitTestVisible="False"/>
                 </Grid>
               </Border>
               <UniformGrid Rows="1" Margin="0,6,0,0">
-                <Button x:Name="AddFile" Style="{StaticResource Pill}" Height="28" FontSize="12" Content="Add a file..." Margin="0,0,3,0" ToolTip="Bring in a sound file (mp3, wav, m4a, ogg) from your PC. It is kept for every clip."/>
-                <Button x:Name="HearSound" Style="{StaticResource Pill}" Height="28" FontSize="12" Content="Hear it" Margin="3,0,3,0"/>
-                <Button x:Name="PlaceSound" Style="{StaticResource Blue}" Height="28" FontSize="12" Content="Add here" Margin="3,0,0,0" ToolTip="Adds the selected sound where the playhead is."/>
+                <Button x:Name="AddFile" Style="{StaticResource PillS}" Height="28" FontSize="12" Content="Add a file..." Margin="0,0,3,0" ToolTip="Bring in a sound file (mp3, wav, m4a, ogg) from your PC. It is kept for every clip."/>
+                <Button x:Name="HearSound" Style="{StaticResource PillS}" Height="28" FontSize="12" Content="Hear it" Margin="3,0,3,0"/>
+                <Button x:Name="PlaceSound" Style="{StaticResource PillS}" Height="28" FontSize="12" Content="Add here" Margin="3,0,0,0" ToolTip="Adds the selected sound where the playhead is."/>
               </UniformGrid>
             </StackPanel>
           </Border>
           <TextBlock x:Name="CapHead" Text="Caption lines" Style="{StaticResource Head}" Margin="4,12,0,6"/>
-          <Border CornerRadius="14" Background="$($c.Group)" Padding="5" Height="238">
+          <Border CornerRadius="12" Background="$($c.Group)" BorderBrush="$($c.Hair)" BorderThickness="1" Padding="4" Height="230">
             <Grid>
               <ListBox x:Name="CapList" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource Item}"/>
-              <TextBlock x:Name="CapNote" Style="{StaticResource Sub}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="20" LineHeight="18" Text=""/>
+              <Border x:Name="CapNote" Visibility="Collapsed" IsHitTestVisible="False"/>
             </Grid>
           </Border>
         </StackPanel>
 
         <!-- middle: the finished clip -->
         <StackPanel Grid.Column="1" HorizontalAlignment="Center">
-          <Border CornerRadius="14" Background="#FF0B0B0D" Width="226" Height="390">
+          <Border CornerRadius="12" Background="$($c.Stage)" Width="226" Height="390">
             <Grid>
               <MediaElement x:Name="Media" LoadedBehavior="Manual" UnloadedBehavior="Stop" ScrubbingEnabled="True" Stretch="Uniform" Margin="3" Volume="0.6"/>
-              <TextBlock x:Name="MediaNote" Text="" Foreground="#B3FFFFFF" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="16"/>
+              <Border x:Name="MediaNote" CornerRadius="13" Margin="-1" Background="$($c.Group)" BorderBrush="$($c.Hair)" BorderThickness="1" Visibility="Collapsed"/>
             </Grid>
           </Border>
           <Grid Margin="0,8,0,0" Width="430">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal">
-              <Button x:Name="ToStart" Style="{StaticResource Pill}" Width="40" ToolTip="Back to the start (Home)"><TextBlock Text="|&lt;" Margin="-8,0,-8,0"/></Button>
-              <Button x:Name="StepBack" Style="{StaticResource Pill}" Width="40" Margin="4,0,0,0" ToolTip="Back a little (Left arrow). Hold Shift for a whole second."><TextBlock Text="&lt;" Margin="-8,0,-8,0"/></Button>
-              <Button x:Name="PlayButton" Style="{StaticResource Blue}" Width="72" Margin="4,0,0,0" Content="Play" ToolTip="Play or pause (Space)"/>
-              <Button x:Name="StepFwd" Style="{StaticResource Pill}" Width="40" Margin="4,0,0,0" ToolTip="Forward a little (Right arrow). Hold Shift for a whole second."><TextBlock Text="&gt;" Margin="-8,0,-8,0"/></Button>
+              <Button x:Name="ToStart" Style="{StaticResource PillS}" Width="40" ToolTip="Back to the start (Home)" AutomationProperties.Name="Back to the start"><TextBlock Text="&#xE892;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" FontWeight="Normal" Margin="-8,0,-8,0"/></Button>
+              <Button x:Name="StepBack" Style="{StaticResource PillS}" Width="40" Margin="4,0,0,0" ToolTip="Back a little (Left arrow). Hold Shift for a whole second." AutomationProperties.Name="Back a little"><TextBlock Text="&#xE76B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" FontWeight="Normal" Margin="-8,0,-8,0"/></Button>
+              <Button x:Name="PlayButton" Tag="&#xE768;" Style="{StaticResource PillS}" Width="88" Margin="4,0,0,0" Content="Play" ToolTip="Play or pause (Space)"/>
+              <Button x:Name="StepFwd" Style="{StaticResource PillS}" Width="40" Margin="4,0,0,0" ToolTip="Forward a little (Right arrow). Hold Shift for a whole second." AutomationProperties.Name="Forward a little"><TextBlock Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" FontWeight="Normal" Margin="-8,0,-8,0"/></Button>
             </StackPanel>
             <TextBlock x:Name="TimeText" Grid.Column="1" Text="0:00.0 / 0:00.0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"/>
             <TextBlock x:Name="NowText" Grid.Column="2" Text="" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
@@ -155,33 +112,30 @@ $xaml = @"
       </Grid>
 
       <!-- tools -->
-      <Grid Margin="0,10,0,0">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <StackPanel Orientation="Horizontal">
-          <Button x:Name="UndoEdit" Style="{StaticResource Pill}" Content="Undo" Margin="0,0,5,0" MinWidth="64" ToolTip="Undo the last edit (Ctrl+Z)"/>
-          <Button x:Name="RedoEdit" Style="{StaticResource Pill}" Content="Redo" Margin="0,0,14,0" MinWidth="64" ToolTip="Redo (Ctrl+Y)"/>
-          <Button x:Name="SplitButton" Style="{StaticResource Blue}" Content="Split" Margin="0,0,5,0" MinWidth="78" ToolTip="Split the clip at the playhead (Ctrl+B). Then click a piece and delete it."/>
-          <Button x:Name="DeleteButton" Style="{StaticResource Red}" Content="Delete" Margin="0,0,14,0" MinWidth="78" ToolTip="Delete the selected piece, caption line or sound (Delete key). The clip closes up over the gap."/>
-          <Button x:Name="StartHere" Style="{StaticResource Pill}" Content="Delete left" Margin="0,0,5,0" ToolTip="Delete everything before the playhead: the clip starts here."/>
-          <Button x:Name="EndHere" Style="{StaticResource Pill}" Content="Delete right" Margin="0,0,14,0" ToolTip="Delete everything after the playhead: the clip ends here."/>
-          <Button x:Name="MarkButton" Style="{StaticResource Pill}" Content="+ Marker" Margin="0,0,14,0" ToolTip="Put a marker at the playhead and type what the AI should change at that moment (M)."/>
-          <Button x:Name="StartEarlier" Style="{StaticResource Pill}" Content="+2 s at start" Margin="0,0,5,0" ToolTip="Start 2 seconds earlier. Pulls footage from the full recording if the found clip has no more."/>
-          <Button x:Name="EndLater" Style="{StaticResource Pill}" Content="+2 s at end" ToolTip="End 2 seconds later. Pulls footage from the full recording if the found clip has no more."/>
-        </StackPanel>
-        <TextBlock x:Name="ToolHint" Grid.Column="1" Style="{StaticResource Sub}" FontSize="11.5" VerticalAlignment="Center" TextAlignment="Right" Margin="12,0,2,0" Text=""/>
-      </Grid>
-      <!-- timeline -->
-      <Border CornerRadius="12" Background="#FF0B0B0D" Height="168" Margin="0,8,0,0" Padding="8,6">
+      <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+        <Button x:Name="UndoEdit" Tag="&#xE7A7;" Style="{StaticResource PillS}" Content="Undo" Margin="0,0,4,0" MinWidth="64" ToolTip="Undo the last edit (Ctrl+Z)"/>
+        <Button x:Name="RedoEdit" Tag="&#xE7A6;" Style="{StaticResource PillS}" Content="Redo" Margin="0,0,12,0" MinWidth="64" ToolTip="Redo (Ctrl+Y)"/>
+        <Button x:Name="SplitButton" Tag="&#xE8C6;" Style="{StaticResource PillS}" Content="Split" Margin="0,0,4,0" MinWidth="78" ToolTip="Split the clip at the playhead (Ctrl+B). Then click a piece and delete it."/>
+        <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource RedS}" Content="Delete" Margin="0,0,12,0" MinWidth="78" ToolTip="Delete the selected piece, caption line or sound (Delete key). The clip closes up over the gap."/>
+        <Button x:Name="StartHere" Tag="&#xE90C;" Style="{StaticResource PillS}" Content="Delete left" Margin="0,0,4,0" ToolTip="Delete everything before the playhead: the clip starts here."/>
+        <Button x:Name="EndHere" Tag="&#xE90D;" Style="{StaticResource PillS}" Content="Delete right" Margin="0,0,12,0" ToolTip="Delete everything after the playhead: the clip ends here."/>
+        <Button x:Name="MarkButton" Tag="&#xE7C1;" Style="{StaticResource PillS}" Content="Marker" Margin="0,0,12,0" ToolTip="Put a marker at the playhead and type what the AI should change at that moment (M)."/>
+        <Button x:Name="StartEarlier" Tag="&#xE72B;" Style="{StaticResource PillS}" Content="+2 s at start" Margin="0,0,4,0" ToolTip="Start 2 seconds earlier. Pulls footage from the full recording if the found clip has no more."/>
+        <Button x:Name="EndLater" Tag="&#xE72A;" Style="{StaticResource PillS}" Content="+2 s at end" ToolTip="End 2 seconds later. Pulls footage from the full recording if the found clip has no more."/>
+      </StackPanel>
+      <!-- timeline: a panel in the theme's colours; the ruler and the lanes are drawn in code (Draw-Timeline) -->
+      <Border CornerRadius="12" Background="$($c.Group)" BorderBrush="$($c.Hair)" BorderThickness="1" Height="168" Margin="0,8,0,0" Padding="8,6">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="66"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <Canvas Grid.Column="0">
-            <TextBlock Canvas.Top="25" Text="Captions" FontSize="11" Foreground="#99FFFFFF"/>
-            <TextBlock Canvas.Top="72" Text="Video" FontSize="11" Foreground="#99FFFFFF"/>
-            <TextBlock Canvas.Top="120" Text="Sounds" FontSize="11" Foreground="#99FFFFFF"/>
+            <TextBlock Canvas.Top="24" Text="Captions" FontSize="12" Foreground="$($c.Sub)"/>
+            <TextBlock Canvas.Top="71" Text="Video" FontSize="12" Foreground="$($c.Sub)"/>
+            <TextBlock Canvas.Top="119" Text="Sounds" FontSize="12" Foreground="$($c.Sub)"/>
           </Canvas>
-          <Canvas x:Name="Timeline" Grid.Column="1" Background="#01000000" Cursor="Hand" ClipToBounds="True"/>
+          <Canvas x:Name="Timeline" Grid.Column="1" Background="Transparent" Cursor="Hand" ClipToBounds="True"/>
         </Grid>
       </Border>
+      <TextBlock x:Name="ToolHint" Style="{StaticResource Sub}" Margin="4,8,4,0" Text=""/>
       <MediaElement x:Name="SoundPlayer" LoadedBehavior="Manual" UnloadedBehavior="Stop" Width="0" Height="0" Volume="0.7"/>
     </StackPanel>
   </Grid>
@@ -194,6 +148,29 @@ function Fmt([double]$sec) { if ($sec -lt 0 -or [double]::IsNaN($sec)) { $sec = 
 function Set-Status([string]$t) { (N 'StatusText').Text = $t }
 $brushes = New-Object Windows.Media.BrushConverter
 function Brush([string]$hex) { return $brushes.ConvertFromString($hex) }
+# A see-through version of a theme colour: $alpha is two hex digits, how solid it is (FF solid, 00 clear).
+function Tint([string]$hex, [string]$alpha) { return ('#' + $alpha + $hex.Substring(3)) }
+# The Play button says what pressing it does: its word and its icon change together.
+function Set-PlayLook([bool]$on) { $pb = N 'PlayButton'; if ($on) { $pb.Content = 'Pause'; $pb.Tag = [string][char]0xE769 } else { $pb.Content = 'Play'; $pb.Tag = [string][char]0xE768 } }
+# An empty state in one of the page's boxes (LibraryNote, CapNote, MediaNote): the shared icon-and-line from Theme.ps1.
+# No $line hides it. -Row is for a short box: the icon sits beside the words instead of above them.
+function Set-Note([string]$name, [string]$code = '', [string]$line = '', [string]$sub = '', [switch]$Row) {
+    $h = N $name
+    if (-not $line) { $h.Child = $null; $h.Tag = $null; $h.Visibility = 'Collapsed'; return }
+    $key = "$code|$line|$sub"
+    if ([string]$h.Tag -ne $key) {
+        $el = [Windows.Markup.XamlReader]::Parse((Get-ClipEmptyXaml $c $code $line $sub))
+        if ($Row) {
+            $el.Orientation = 'Horizontal'; $el.Margin = New-Object Windows.Thickness 8
+            $ic = $el.Children[0]; $ic.Width = 40; $ic.Height = 40; $ic.CornerRadius = New-Object Windows.CornerRadius 20; $ic.VerticalAlignment = 'Center'; $ic.Child.FontSize = 17
+            $words = New-Object Windows.Controls.StackPanel; $words.VerticalAlignment = 'Center'; $words.Width = 190; $words.Margin = New-Object Windows.Thickness 12, 0, 0, 0
+            foreach ($tb in @($el.Children | Select-Object -Skip 1)) { $el.Children.Remove($tb); $tb.TextAlignment = 'Left'; $tb.Margin = New-Object Windows.Thickness 0, $(if ($words.Children.Count) { 2 } else { 0 }), 0, 0; [void]$words.Children.Add($tb) }
+            [void]$el.Children.Add($words)
+        }
+        $h.Child = $el; $h.Tag = $key
+    }
+    $h.Visibility = 'Visible'
+}
 $media = N 'Media'
 
 # ---------- state ----------
@@ -292,7 +269,7 @@ function Remove-Selected {
 }
 
 # ---------- timeline ----------
-$TL = @{ CapY = 20; CapH = 24; VidY = 48; VidH = 62; SndY = 114; SndH = 26; H = 146 }
+$TL = @{ RulerH = 16; CapY = 20; CapH = 24; VidY = 48; VidH = 62; SndY = 114; SndH = 26; H = 146 }
 function Get-TLWidth { $w = (N 'Timeline').ActualWidth; if ($w -le 10) { $w = 1060 }; return $w }
 # The timeline shows the clip the way it will be: what you deleted is gone and the rest closes up, like any video editor.
 # $script:gone = the deleted stretches (seconds of the finished clip as it is on disk); $script:shown = the length left.
@@ -369,17 +346,29 @@ function Add-Rect([double]$a, [double]$b, [double]$top, [double]$ht, [string]$fi
     $r = New-Object Windows.Shapes.Rectangle; $r.Width = [Math]::Max(1.5, (TX $b) - (TX $a)); $r.Height = $ht; $r.Fill = Brush $fill; $r.RadiusX = $radius; $r.RadiusY = $radius; $r.IsHitTestVisible = $false
     [Windows.Controls.Canvas]::SetLeft($r, (TX $a)); [Windows.Controls.Canvas]::SetTop($r, $top); [void](N 'Timeline').Children.Add($r); return $r
 }
-function Add-Label([string]$text, [double]$left, [double]$top, [string]$color, [double]$size = 9.5) { $tb = New-Object Windows.Controls.TextBlock; $tb.Text = $text; $tb.FontSize = $size; $tb.Foreground = Brush $color; $tb.IsHitTestVisible = $false; [Windows.Controls.Canvas]::SetLeft($tb, $left); [Windows.Controls.Canvas]::SetTop($tb, $top); [void](N 'Timeline').Children.Add($tb) }
+# A word on the timeline. With $back it is a small filled tag, for words that sit on top of the pictures.
+function Add-Label([string]$text, [double]$left, [double]$top, [string]$color, [double]$size = 11, [string]$back = '') {
+    $tb = New-Object Windows.Controls.TextBlock; $tb.Text = $text; $tb.FontSize = $size; $tb.Foreground = Brush $color; $tb.IsHitTestVisible = $false; $el = $tb
+    if ($back) { $tb.FontWeight = 'SemiBold'; $el = New-Object Windows.Controls.Border; $el.CornerRadius = New-Object Windows.CornerRadius 4; $el.Padding = New-Object Windows.Thickness 4, 0, 4, 1; $el.Background = Brush $back; $el.IsHitTestVisible = $false; $el.Child = $tb }
+    [Windows.Controls.Canvas]::SetLeft($el, $left); [Windows.Controls.Canvas]::SetTop($el, $top); [void](N 'Timeline').Children.Add($el)
+}
+# One lane of the timeline, edge to edge: the ruler, captions, the video, sounds.
+function Add-Lane([double]$top, [double]$ht, [string]$fill, [double]$radius) {
+    $r = New-Object Windows.Shapes.Rectangle; $r.Width = Get-TLWidth; $r.Height = $ht; $r.Fill = Brush $fill; $r.RadiusX = $radius; $r.RadiusY = $radius; $r.IsHitTestVisible = $false
+    [Windows.Controls.Canvas]::SetTop($r, $top); [void](N 'Timeline').Children.Add($r)
+}
+# Every colour here is a theme name: lanes are fields, the video lane is the stage, what is selected is the accent,
+# sounds are green, cuts are red, the payoff and its tease are amber, markers are the accent's light tint, the playhead is the text colour.
 function Draw-Timeline {
     $cv = N 'Timeline'; $cv.Children.Clear(); $script:playLine = $null
-    if (-not $script:clip -or $script:dur -le 0) { return }
+    # the ruler and the three lanes are always drawn, so with no clip open the timeline is still a timeline and not an empty box
+    $open = ($script:clip -and $script:dur -gt 0)      # the video lane is the dark stage only while there are pictures to put on it
+    Add-Lane 0 $TL.RulerH $c.Field 4; Add-Lane $TL.CapY $TL.CapH $c.Field 5; Add-Lane $TL.VidY $TL.VidH $(if ($open) { $c.Stage } else { $c.Field }) 6; Add-Lane $TL.SndY $TL.SndH $c.Field 5
+    if (-not $open) { return }
     Update-Gone; $w = Get-TLWidth; $band = $TL.SndY + $TL.SndH - $TL.CapY; $pps = $w / $script:shown
-    # ruler
+    # ruler: click or drag anywhere on the timeline to move the playhead
     $step = if ($script:shown -gt 120) { 20 } elseif ($script:shown -gt 60) { 10 } elseif ($script:shown -gt 25) { 5 } else { 2 }
-    for ($t = 0; $t -le $script:shown; $t += $step) { $rx = $w * $t / $script:shown; Add-Label ('{0}:{1:00}' -f [int][Math]::Floor($t / 60), [int]($t % 60)) ($rx + 3) 0 '#80FFFFFF' 10; $tk = New-Object Windows.Shapes.Rectangle; $tk.Width = 1.5; $tk.Height = 12; $tk.Fill = Brush '#40FFFFFF'; $tk.IsHitTestVisible = $false; [Windows.Controls.Canvas]::SetLeft($tk, $rx); [Windows.Controls.Canvas]::SetTop($tk, 0); [void]$cv.Children.Add($tk) }
-    [void](Add-Rect 0 $script:dur 0 14 '#1FFFFFFF' 4)      # the ruler: click or drag anywhere on the timeline to move the playhead
-    # tracks
-    [void](Add-Rect 0 $script:dur $TL.CapY $TL.CapH '#14FFFFFF' 5); [void](Add-Rect 0 $script:dur $TL.VidY $TL.VidH '#22FFFFFF' 6); [void](Add-Rect 0 $script:dur $TL.SndY $TL.SndH '#14FFFFFF' 5)
+    for ($t = 0; $t -le $script:shown; $t += $step) { $rx = $w * $t / $script:shown; Add-Label ('{0}:{1:00}' -f [int][Math]::Floor($t / 60), [int]($t % 60)) ($rx + 4) 0 $c.Sub; $tk = New-Object Windows.Shapes.Rectangle; $tk.Width = 1; $tk.Height = $TL.RulerH; $tk.Fill = Brush $c.FieldBorder; $tk.IsHitTestVisible = $false; [Windows.Controls.Canvas]::SetLeft($tk, $rx); [Windows.Controls.Canvas]::SetTop($tk, 0); [void]$cv.Children.Add($tk) }
     if ($script:strip) {      # the pictures, one stretch for each part that is still in the clip
         $edges = @(0.0) + @($script:gone | ForEach-Object { $_.A; $_.B }) + @([double]$script:dur)
         for ($q = 0; $q -lt $edges.Count - 1; $q += 2) { $ka = [double]$edges[$q]; $kb = [double]$edges[$q + 1]; if ($kb - $ka -lt 0.03) { continue }
@@ -387,16 +376,17 @@ function Draw-Timeline {
             $img.Clip = New-Object Windows.Media.RectangleGeometry (New-Object Windows.Rect ($pps * $ka), 0, ($pps * ($kb - $ka)), $TL.VidH)
             [Windows.Controls.Canvas]::SetLeft($img, (TX $ka) - $pps * $ka); [Windows.Controls.Canvas]::SetTop($img, $TL.VidY); [void]$cv.Children.Add($img) }
     }
-    if ($script:T0 -gt 0.3) { [void](Add-Rect 0 $script:T0 $TL.VidY $TL.VidH '#663B82F6' 6); Add-Label 'tease' 4 ($TL.VidY + 2) '#E6FFFFFF' }
-    $pf = SrcToFin $script:payoff; if ($null -ne $pf) { [void](Add-Rect $pf ($pf + 0.0001) ($TL.VidY - 2) ($TL.VidH + 4) '#FFFFD60A'); Add-Label 'payoff' ((TX $pf) + 4) ($TL.VidY + $TL.VidH - 13) '#FFFFD60A' }
-    # the pieces of the clip: a gap at every split, a white frame round the selected one
+    # the tease is the payoff shown early, so both wear the same amber; their words are tags because they sit on the pictures
+    if ($script:T0 -gt 0.3) { [void](Add-Rect 0 $script:T0 $TL.VidY $TL.VidH (Tint $c.Warn '59') 6); Add-Label 'tease' 4 ($TL.VidY + 4) $c.Stage 11 $c.Warn }
+    $pf = SrcToFin $script:payoff; if ($null -ne $pf) { [void](Add-Rect $pf ($pf + 0.0001) ($TL.VidY - 2) ($TL.VidH + 4) $c.Warn); $px = TX $pf; Add-Label 'payoff' $(if ($px -gt $w - 56) { $px - 50 } else { $px + 4 }) ($TL.VidY + $TL.VidH - 19) $c.Stage 11 $c.Warn }
+    # the pieces of the clip: a gap at every split, an accent frame round the selected one
     foreach ($pc in (Get-Pieces)) {
         $isSel = ($script:sel -and $script:sel.Kind -eq 'piece' -and [Math]::Abs($script:sel.A - $pc.A) -lt 0.02 -and [Math]::Abs($script:sel.B - $pc.B) -lt 0.02)
         $fr = New-Object Windows.Shapes.Rectangle; $fr.Width = [Math]::Max(3.0, (TX $pc.B) - (TX $pc.A) - 2); $fr.Height = $TL.VidH; $fr.RadiusX = 5; $fr.RadiusY = 5; $fr.IsHitTestVisible = $false
-        $fr.Stroke = Brush $(if ($isSel) { '#FFFFFFFF' } else { '#662CA7B8' }); $fr.StrokeThickness = $(if ($isSel) { 3 } else { 1 }); $fr.Fill = Brush $(if ($isSel) { '#33FFFFFF' } else { '#00000000' })
+        $fr.Stroke = Brush $(if ($isSel) { $c.Accent } else { Tint $c.Sub '66' }); $fr.StrokeThickness = $(if ($isSel) { 3 } else { 1 }); $fr.Fill = $(if ($isSel) { Brush (Tint $c.Accent '40') } else { [Windows.Media.Brushes]::Transparent })
         [Windows.Controls.Canvas]::SetLeft($fr, (TX $pc.A) + 1); [Windows.Controls.Canvas]::SetTop($fr, $TL.VidY); [void]$cv.Children.Add($fr)
     }
-    foreach ($pc in (Get-Pieces | Select-Object -Skip 1)) { $gp = New-Object Windows.Shapes.Rectangle; $gp.Width = 2; $gp.Height = $TL.VidH; $gp.Fill = Brush '#FF0B0B0D'; $gp.IsHitTestVisible = $false; [Windows.Controls.Canvas]::SetLeft($gp, (TX $pc.A) - 1); [Windows.Controls.Canvas]::SetTop($gp, $TL.VidY); [void]$cv.Children.Add($gp) }
+    foreach ($pc in (Get-Pieces | Select-Object -Skip 1)) { $gp = New-Object Windows.Shapes.Rectangle; $gp.Width = 2; $gp.Height = $TL.VidH; $gp.Fill = Brush $c.Group; $gp.IsHitTestVisible = $false; [Windows.Controls.Canvas]::SetLeft($gp, (TX $pc.A) - 1); [Windows.Controls.Canvas]::SetTop($gp, $TL.VidY); [void]$cv.Children.Add($gp) }
     # caption blocks
     $ci = 0
     foreach ($cu in $script:cues) {
@@ -406,23 +396,23 @@ function Draw-Timeline {
         if ($null -eq $a) { $a = [Math]::Max($script:T0, $b - ([double]$cu.end - [double]$cu.start)) }; if ($null -eq $b) { $b = [Math]::Min($script:dur, $a + ([double]$cu.end - [double]$cu.start)) }
         $isSel = ($script:sel -and $script:sel.Kind -eq 'cap' -and $script:sel.Index -eq $idx)
         $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 4; $bd.Width = [Math]::Max(6.0, (TX $b) - (TX $a) - 1); $bd.Height = $TL.CapH - 4
-        $bd.Background = Brush $(if ($isSel) { '#FFFFFFFF' } else { '#FFC05A4A' }); $bd.Cursor = 'Hand'; $bd.Tag = $idx; $bd.ToolTip = [string]$cu.text; $bd.ClipToBounds = $true
-        $tb = New-Object Windows.Controls.TextBlock; $tb.Text = [string]$cu.text; $tb.FontSize = 9.5; $tb.Foreground = Brush $(if ($isSel) { '#FF101010' } else { '#FFFFFFFF' }); $tb.Margin = New-Object Windows.Thickness 3, 2, 2, 0; $tb.IsHitTestVisible = $false; $bd.Child = $tb
+        $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Sec }); $bd.BorderBrush = Brush $(if ($isSel) { $c.Accent } else { $c.SecBorder }); $bd.BorderThickness = New-Object Windows.Thickness 1; $bd.Cursor = 'Hand'; $bd.Tag = $idx; $bd.ToolTip = [string]$cu.text; $bd.ClipToBounds = $true
+        $tb = New-Object Windows.Controls.TextBlock; $tb.Text = [string]$cu.text; $tb.FontSize = 11; $tb.Foreground = Brush $(if ($isSel) { $c.AccentText } else { $c.Text }); $tb.Margin = New-Object Windows.Thickness 3, 1, 2, 0; $tb.IsHitTestVisible = $false; $bd.Child = $tb
         $bd.Add_MouseLeftButtonDown({ param($src, $e) $e.Handled = $true; Select-Thing @{ Kind = 'cap'; Index = [int]$src.Tag } })
         [Windows.Controls.Canvas]::SetLeft($bd, (TX $a)); [Windows.Controls.Canvas]::SetTop($bd, $TL.CapY + 2); [void]$cv.Children.Add($bd)
     }
     # the two ends of the clip: drag one to trim it shorter, or back out to bring footage back
     foreach ($hd in @(@('L', (Get-KeptStart)), @('R', (Get-KeptEnd)))) {
-        $hb = New-Object Windows.Controls.Border; $hb.Width = 9; $hb.Height = $TL.VidH; $hb.CornerRadius = New-Object Windows.CornerRadius 3; $hb.Background = Brush '#FFFFFFFF'; $hb.Cursor = 'SizeWE'; $hb.Tag = $hd[0]
+        $hb = New-Object Windows.Controls.Border; $hb.Width = 9; $hb.Height = $TL.VidH; $hb.CornerRadius = New-Object Windows.CornerRadius 3; $hb.Background = Brush $c.Text; $hb.BorderBrush = Brush $c.Top; $hb.BorderThickness = New-Object Windows.Thickness 1; $hb.Cursor = 'SizeWE'; $hb.Tag = $hd[0]
         $hb.ToolTip = if ($hd[0] -eq 'L') { 'Drag right to trim the start. Drag left to start earlier.' } else { 'Drag left to trim the end. Drag right to end later.' }
-        $gr = New-Object Windows.Shapes.Rectangle; $gr.Width = 2; $gr.Height = 18; $gr.Fill = Brush '#FF3A3A3C'; $gr.IsHitTestVisible = $false; $gr.HorizontalAlignment = 'Center'; $gr.VerticalAlignment = 'Center'; $hb.Child = $gr
+        $gr = New-Object Windows.Shapes.Rectangle; $gr.Width = 2; $gr.Height = 18; $gr.Fill = Brush $c.Top; $gr.IsHitTestVisible = $false; $gr.HorizontalAlignment = 'Center'; $gr.VerticalAlignment = 'Center'; $hb.Child = $gr
         $hx = if ($hd[0] -eq 'L') { (TX $hd[1]) } else { (TX $hd[1]) - 9 }
         $hb.Add_MouseLeftButtonDown({ param($src, $e) $e.Handled = $true; $script:drag = @{ Kind = 'trim'; Side = [string]$src.Tag; El = $src; StartX = $e.GetPosition((N 'Timeline')).X; Left = [Windows.Controls.Canvas]::GetLeft($src); Moved = $false }; [void](N 'Timeline').CaptureMouse() })
         [Windows.Controls.Canvas]::SetLeft($hb, $hx); [Windows.Controls.Canvas]::SetTop($hb, $TL.VidY); [void]$cv.Children.Add($hb)
     }
     foreach ($pair in @(@(($script:s0 - $script:startS), 'start'), @(($script:endS - $script:e0), 'end'))) { if ($pair[0] -gt 0.01) {
-        $lb = New-Object Windows.Controls.Border; $lb.CornerRadius = New-Object Windows.CornerRadius 7; $lb.Background = Brush '#FF0A6BEB'; $lb.Padding = New-Object Windows.Thickness 6, 1, 6, 2; $lb.IsHitTestVisible = $false
-        $lt = New-Object Windows.Controls.TextBlock; $lt.FontSize = 10.5; $lt.FontWeight = 'SemiBold'; $lt.Foreground = [Windows.Media.Brushes]::White; $lt.Text = "+$([Math]::Round($pair[0], 1)) s"; $lb.Child = $lt
+        $lb = New-Object Windows.Controls.Border; $lb.CornerRadius = New-Object Windows.CornerRadius 7; $lb.Background = Brush $c.Accent; $lb.Padding = New-Object Windows.Thickness 6, 1, 6, 2; $lb.IsHitTestVisible = $false
+        $lt = New-Object Windows.Controls.TextBlock; $lt.FontSize = 11; $lt.FontWeight = 'SemiBold'; $lt.Foreground = Brush $c.AccentText; $lt.Text = "+$([Math]::Round($pair[0], 1)) s"; $lb.Child = $lt
         [Windows.Controls.Canvas]::SetLeft($lb, $(if ($pair[1] -eq 'start') { (TX $script:T0) + 4 } else { $w - 58 })); [Windows.Controls.Canvas]::SetTop($lb, $TL.VidY + 14); [void]$cv.Children.Add($lb) } }
     # sections cut out: new ones as red bands (click to select), ones already made as a small red mark where the clip joins
     $ki = 0
@@ -433,11 +423,11 @@ function Draw-Timeline {
         if (Test-NewCut $cu) { continue }      # a new cut is simply gone from the timeline; Undo brings it back
         if ($false) {
             $a = SrcToFin ([double]$cu.from); $b = SrcToFin ([double]$cu.to); if ($null -eq $a) { $a = $script:T0 }; if ($null -eq $b) { $b = $script:dur }
-            $bd.Width = [Math]::Max(4.0, (TX $b) - (TX $a)); $bd.Height = $band; $bd.Background = Brush $(if ($isSel) { '#D9FF453A' } else { '#99FF453A' }); $bd.BorderBrush = Brush $(if ($isSel) { '#FFFFFFFF' } else { '#FFFF453A' }); $bd.BorderThickness = New-Object Windows.Thickness 1; $bd.ToolTip = 'This part will be cut out. Click to select it.'
+            $bd.Width = [Math]::Max(4.0, (TX $b) - (TX $a)); $bd.Height = $band; $bd.Background = Brush (Tint $c.Bad $(if ($isSel) { 'D9' } else { '99' })); $bd.BorderBrush = Brush $(if ($isSel) { $c.Accent } else { $c.Bad }); $bd.BorderThickness = New-Object Windows.Thickness 1; $bd.ToolTip = 'This part will be cut out. Click to select it.'
             [Windows.Controls.Canvas]::SetLeft($bd, (TX $a)); [Windows.Controls.Canvas]::SetTop($bd, $TL.CapY)
         } else {
             $j = $script:T0 + [double]$cu.from - $script:s0; foreach ($o in $script:baseCuts) { if ([double]$o.to -le [double]$cu.from) { $j -= ([double]$o.to - [double]$o.from) } }
-            $bd.Width = 9; $bd.Height = $TL.VidH + 8; $bd.CornerRadius = New-Object Windows.CornerRadius 3; $bd.Background = Brush $(if ($isSel) { '#FFFFFFFF' } else { '#FFFF453A' }); $bd.ToolTip = "A section was cut out here ($([Math]::Round([double]$cu.to - [double]$cu.from, 1)) s). Click to select it and put it back."
+            $bd.Width = 9; $bd.Height = $TL.VidH + 8; $bd.CornerRadius = New-Object Windows.CornerRadius 3; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Bad }); $bd.ToolTip = "A section was cut out here ($([Math]::Round([double]$cu.to - [double]$cu.from, 1)) s). Click to select it and put it back."
             [Windows.Controls.Canvas]::SetLeft($bd, (TX $j) - 4); [Windows.Controls.Canvas]::SetTop($bd, $TL.VidY - 4)
         }
         $bd.Add_MouseLeftButtonDown({ param($src, $e) $e.Handled = $true; Select-Thing @{ Kind = 'cut'; Index = [int]$src.Tag } })
@@ -449,28 +439,31 @@ function Draw-Timeline {
         $sidx = $si; $si++
         $f = Get-SoundFin $sd; if ($null -eq $f) { continue }
         $isSel = ($script:sel -and $script:sel.Kind -eq 'sound' -and $script:sel.Index -eq $sidx)
-        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 5; $bd.Height = $TL.SndH - 4; $bd.Padding = New-Object Windows.Thickness 6, 1, 6, 0; $bd.Background = Brush $(if ($isSel) { '#FFFFFFFF' } else { '#FF30D158' }); $bd.Cursor = 'SizeWE'; $bd.Tag = $sidx; $bd.ToolTip = 'Drag to move. Click to select.'
-        $tb = New-Object Windows.Controls.TextBlock; $tb.Text = [IO.Path]::GetFileNameWithoutExtension([string]$sd.file); $tb.FontSize = 10; $tb.FontWeight = 'SemiBold'; $tb.Foreground = Brush '#FF10240F'; $tb.IsHitTestVisible = $false; $tb.MaxWidth = 110; $tb.TextTrimming = 'CharacterEllipsis'; $bd.Child = $tb
+        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 5; $bd.Height = $TL.SndH - 4; $bd.Padding = New-Object Windows.Thickness 6, 0, 6, 1; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Good }); $bd.Cursor = 'SizeWE'; $bd.Tag = $sidx; $bd.ToolTip = 'Drag to move. Click to select.'
+        $tb = New-Object Windows.Controls.TextBlock; $tb.Text = [IO.Path]::GetFileNameWithoutExtension([string]$sd.file); $tb.FontSize = 11; $tb.FontWeight = 'SemiBold'; $tb.Foreground = Brush $(if ($isSel) { $c.AccentText } else { $c.GoodText }); $tb.VerticalAlignment = 'Center'; $tb.IsHitTestVisible = $false; $tb.MaxWidth = 110; $tb.TextTrimming = 'CharacterEllipsis'; $bd.Child = $tb
         $bd.Add_MouseLeftButtonDown({ param($src, $e) $e.Handled = $true; $script:drag = @{ Kind = 'sound'; Index = [int]$src.Tag; El = $src; StartX = $e.GetPosition((N 'Timeline')).X; Left = [Windows.Controls.Canvas]::GetLeft($src); Moved = $false }; [void](N 'Timeline').CaptureMouse() })
         [Windows.Controls.Canvas]::SetLeft($bd, (TX $f)); [Windows.Controls.Canvas]::SetTop($bd, $TL.SndY + 2); [void]$cv.Children.Add($bd)
     }
     # markers: a numbered flag on the ruler with a line down the tracks. Click to write the note, drag to move.
+    # The flag is the accent's light tint in every skin, so its number is the stage colour, which is dark in every skin.
     $mi = 0
     foreach ($mk in $script:marks) {
         $midx = $mi; $mi++
         $f = Get-SoundFin $mk; if ($null -eq $f) { continue }
         $isSel = ($script:sel -and $script:sel.Kind -eq 'mark' -and $script:sel.Index -eq $midx)
-        $ln = New-Object Windows.Shapes.Rectangle; $ln.Width = 2; $ln.Height = $TL.H - 14; $ln.Fill = Brush '#FFBF5AF2'; $ln.IsHitTestVisible = $false; [Windows.Controls.Canvas]::SetLeft($ln, (TX $f)); [Windows.Controls.Canvas]::SetTop($ln, 14); [void]$cv.Children.Add($ln)
-        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 4; $bd.Height = 16; $bd.MinWidth = 18; $bd.Padding = New-Object Windows.Thickness 5, 0, 5, 0; $bd.Background = Brush $(if ($isSel) { '#FFFFFFFF' } else { '#FFBF5AF2' }); $bd.Cursor = 'Hand'; $bd.Tag = $midx
+        $ln = New-Object Windows.Shapes.Rectangle; $ln.Width = 2; $ln.Height = $TL.H - $TL.RulerH; $ln.Fill = Brush $c.Focus; $ln.IsHitTestVisible = $false; [Windows.Controls.Canvas]::SetLeft($ln, (TX $f)); [Windows.Controls.Canvas]::SetTop($ln, $TL.RulerH); [void]$cv.Children.Add($ln)
+        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 4; $bd.Height = 16; $bd.MinWidth = 18; $bd.Padding = New-Object Windows.Thickness 5, 0, 5, 0; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Focus }); $bd.Cursor = 'Hand'; $bd.Tag = $midx
         $bd.ToolTip = if (([string]$mk.note).Trim()) { [string]$mk.note } else { 'Marker with no note yet. Click it and type what should change here.' }
-        $tb = New-Object Windows.Controls.TextBlock; $tb.Text = "$($midx + 1)"; $tb.FontSize = 10.5; $tb.FontWeight = 'Bold'; $tb.Foreground = Brush '#FF1B0B24'; $tb.IsHitTestVisible = $false; $tb.HorizontalAlignment = 'Center'; $bd.Child = $tb
+        $tb = New-Object Windows.Controls.TextBlock; $tb.Text = "$($midx + 1)"; $tb.FontSize = 11; $tb.FontWeight = 'Bold'; $tb.Foreground = Brush $(if ($isSel) { $c.AccentText } else { $c.Stage }); $tb.IsHitTestVisible = $false; $tb.HorizontalAlignment = 'Center'; $bd.Child = $tb
         $bd.Add_MouseLeftButtonDown({ param($src, $e) $e.Handled = $true; $script:drag = @{ Kind = 'mark'; Index = [int]$src.Tag; El = $src; StartX = $e.GetPosition((N 'Timeline')).X; Left = [Windows.Controls.Canvas]::GetLeft($src); Moved = $false }; [void](N 'Timeline').CaptureMouse() })
         [Windows.Controls.Canvas]::SetLeft($bd, [Math]::Max(0.0, (TX $f) - 8)); [Windows.Controls.Canvas]::SetTop($bd, 0); [void]$cv.Children.Add($bd)
     }
     # playhead
     $script:playLine = New-Object Windows.Controls.Canvas; $script:playLine.Width = 2; $script:playLine.Height = $TL.H; $script:playLine.IsHitTestVisible = $false
-    $pl1 = New-Object Windows.Shapes.Rectangle; $pl1.Width = 2; $pl1.Height = $TL.H; $pl1.Fill = Brush '#FFFFFFFF'; [void]$script:playLine.Children.Add($pl1)
-    $knob = New-Object Windows.Shapes.Polygon; $knob.Points = [Windows.Media.PointCollection]::Parse('-6,0 8,0 8,8 1,15 -6,8'); $knob.Fill = Brush '#FFFFFFFF'; [void]$script:playLine.Children.Add($knob)
+    # the text colour with a thin edge in the page colour, so it shows on the lanes and on the pictures, in light and in dark
+    $pl0 = New-Object Windows.Shapes.Rectangle; $pl0.Width = 4; $pl0.Height = $TL.H; $pl0.Fill = Brush (Tint $c.Top '99'); [Windows.Controls.Canvas]::SetLeft($pl0, -1); [void]$script:playLine.Children.Add($pl0)
+    $pl1 = New-Object Windows.Shapes.Rectangle; $pl1.Width = 2; $pl1.Height = $TL.H; $pl1.Fill = Brush $c.Text; [void]$script:playLine.Children.Add($pl1)
+    $knob = New-Object Windows.Shapes.Polygon; $knob.Points = [Windows.Media.PointCollection]::Parse('-6,0 8,0 8,8 1,15 -6,8'); $knob.Fill = Brush $c.Text; $knob.Stroke = Brush $c.Top; $knob.StrokeThickness = 1; [void]$script:playLine.Children.Add($knob)
     [Windows.Controls.Canvas]::SetTop($script:playLine, 0); [Windows.Controls.Canvas]::SetLeft($script:playLine, (TX $script:lastPos)); [void]$cv.Children.Add($script:playLine)
 }
 function Seek-To([double]$f) { $f = [Math]::Max(0.0, [Math]::Min($script:dur, $f)); try { $media.Position = [TimeSpan]::FromSeconds($f) } catch { Add-SilentError $_ }; $script:lastPos = $f; $script:seekAt = [DateTime]::Now }
@@ -510,7 +503,7 @@ $tlCanvas.Add_SizeChanged({ Draw-Timeline })
 
 # ---------- the panel on the right ----------
 function Add-PropText([string]$text, [double]$size = 12, [double]$opacity = 0.75) { $tb = New-Object Windows.Controls.TextBlock; $tb.Text = $text; $tb.TextWrapping = 'Wrap'; $tb.FontSize = $size; $tb.Opacity = $opacity; $tb.LineHeight = 17; $tb.Margin = New-Object Windows.Thickness 2, 0, 2, 8; [void](N 'Props').Children.Add($tb); return $tb }
-function Add-PropButton([string]$text, [scriptblock]$onClick, [string]$style = 'Pill') { $b = New-Object Windows.Controls.Button; $b.Style = $win.FindResource($style); $b.Content = $text; $b.Margin = New-Object Windows.Thickness 0, 0, 0, 6; $b.Add_Click($onClick); [void](N 'Props').Children.Add($b); return $b }
+function Add-PropButton([string]$text, [scriptblock]$onClick, [string]$style = 'PillS') { $b = New-Object Windows.Controls.Button; $b.Style = $win.FindResource($style); $b.Content = $text; $b.Margin = New-Object Windows.Thickness 0, 0, 0, 6; $b.Add_Click($onClick); [void](N 'Props').Children.Add($b); return $b }
 function Show-Props {
     $p = N 'Props'; $p.Children.Clear()
     if (-not $script:clip) { (N 'PropHead').Text = 'This clip'; [void](Add-PropText 'Open a clip from the Made clips tab with "Edit clip".'); return }
@@ -523,7 +516,7 @@ function Show-Props {
         $tx.Add_TextChanged({ param($src, $e) $k = [int]$src.Tag; if ([string]$script:cues[$k].text -ne [string]$src.Text) { $script:cues[$k].text = [string]$src.Text; $script:capDirty = $true; $script:redrawSoon = $true } })
         $bd.Child = $tx; [void]$p.Children.Add($bd)
         [void](Add-PropText 'Type the words the way they should read. The player still shows the old words until you make the clip again.' 11.5 0.6)
-        [void](Add-PropButton 'Delete this line' { $script:cues[$script:sel.Index].deleted = $true; $script:capDirty = $true; $script:sel = $null; Refresh-All } 'Red')
+        [void](Add-PropButton 'Delete this line' { $script:cues[$script:sel.Index].deleted = $true; $script:capDirty = $true; $script:sel = $null; Refresh-All } 'RedS')
     } elseif ($s -and $s.Kind -eq 'sound' -and $s.Index -lt $script:sounds.Count) {
         $sd = $script:sounds[$s.Index]; (N 'PropHead').Text = 'Sound'
         $f = Get-SoundFin $sd
@@ -537,11 +530,11 @@ function Show-Props {
             [void]$sp.Children.Add($rb) }
         $row.Child = $sp; [void]$p.Children.Add($row)
         $ug = New-Object Windows.Controls.Primitives.UniformGrid; $ug.Rows = 1; $ug.Margin = New-Object Windows.Thickness 0, 0, 0, 6
-        foreach ($nd in @(@('0.25 s earlier', -0.25), @('0.25 s later', 0.25))) { $b = New-Object Windows.Controls.Button; $b.Style = $win.FindResource('Pill'); $b.Content = $nd[0]; $b.Tag = [double]$nd[1]; $b.Margin = New-Object Windows.Thickness 0, 0, 4, 0
-            $b.Add_Click({ param($src, $e) $o = $script:sounds[$script:sel.Index]; $cf = Get-SoundFin $o; if ($null -ne $cf) { $script:sounds[$script:sel.Index] = New-SoundAt ($cf + [double]$src.Tag) $o.file ([double]$o.volume); $script:soundDirty = $true; Show-Props; Draw-Timeline } }); [void]$ug.Children.Add($b) }
+        foreach ($nd in @(@('0.25 s earlier', -0.25, 0xE72B), @('0.25 s later', 0.25, 0xE72A))) { $b = New-Object Windows.Controls.Button; $b.Style = $win.FindResource('PillS'); $b.Content = $nd[0]; $b.DataContext = [double]$nd[1]; $b.Tag = [string][char]$nd[2]; $b.Margin = New-Object Windows.Thickness 0, 0, 4, 0
+            $b.Add_Click({ param($src, $e) $o = $script:sounds[$script:sel.Index]; $cf = Get-SoundFin $o; if ($null -ne $cf) { $script:sounds[$script:sel.Index] = New-SoundAt ($cf + [double]$src.DataContext) $o.file ([double]$o.volume); $script:soundDirty = $true; Show-Props; Draw-Timeline } }); [void]$ug.Children.Add($b) }
         [void]$p.Children.Add($ug)
-        [void](Add-PropButton 'Hear it in the clip' { $cf = Get-SoundFin $script:sounds[$script:sel.Index]; if ($null -ne $cf) { Seek-To ([Math]::Max(0.0, $cf - 1.5)); if (-not $script:playing) { $media.Play(); $script:playing = $true; (N 'PlayButton').Content = 'Pause' } } })
-        [void](Add-PropButton 'Remove this sound' { $k = $script:sel.Index; $script:sounds = @(for ($q = 0; $q -lt $script:sounds.Count; $q++) { if ($q -ne $k) { $script:sounds[$q] } }); $script:soundDirty = $true; $script:sel = $null; Refresh-All } 'Red')
+        [void](Add-PropButton 'Hear it in the clip' { $cf = Get-SoundFin $script:sounds[$script:sel.Index]; if ($null -ne $cf) { Seek-To ([Math]::Max(0.0, $cf - 1.5)); if (-not $script:playing) { $media.Play(); $script:playing = $true; Set-PlayLook $true } } })
+        [void](Add-PropButton 'Remove this sound' { $k = $script:sel.Index; $script:sounds = @(for ($q = 0; $q -lt $script:sounds.Count; $q++) { if ($q -ne $k) { $script:sounds[$q] } }); $script:soundDirty = $true; $script:sel = $null; Refresh-All } 'RedS')
     } elseif ($s -and $s.Kind -eq 'cut' -and $s.Index -lt $script:cuts.Count) {
         $cu = $script:cuts[$s.Index]; (N 'PropHead').Text = 'Cut section'
         $len = [Math]::Round([double]$cu.to - [double]$cu.from, 1)
@@ -551,19 +544,19 @@ function Show-Props {
     } elseif ($s -and $s.Kind -eq 'mark' -and $s.Index -lt $script:marks.Count) {
         $mk = $script:marks[$s.Index]; (N 'PropHead').Text = "Marker $($s.Index + 1)"
         $f = Get-SoundFin $mk; [void](Add-PropText $(if ($null -ne $f) { "At $(Fmt (ToShown $f)) in the clip. What should the AI change here?" } else { 'This moment is not in the clip right now.' }) 13 1.0)
-        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 9; $bd.Background = Brush $c.Field; $bd.BorderBrush = Brush '#FFBF5AF2'; $bd.BorderThickness = New-Object Windows.Thickness 1; $bd.Margin = New-Object Windows.Thickness 0, 0, 0, 8; $bd.Padding = New-Object Windows.Thickness 8, 6, 8, 6
+        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 9; $bd.Background = Brush $c.Field; $bd.BorderBrush = Brush $c.Focus; $bd.BorderThickness = New-Object Windows.Thickness 1; $bd.Margin = New-Object Windows.Thickness 0, 0, 0, 8; $bd.Padding = New-Object Windows.Thickness 8, 6, 8, 6
         $tx = New-Object Windows.Controls.TextBox; $tx.Text = [string]$mk.note; $tx.Background = [Windows.Media.Brushes]::Transparent; $tx.BorderThickness = New-Object Windows.Thickness 0; $tx.Foreground = Brush $c.Text; $tx.CaretBrush = Brush $c.Text; $tx.FontSize = 14; $tx.MaxLength = 300; $tx.TextWrapping = 'Wrap'; $tx.AcceptsReturn = $false; $tx.MinHeight = 66; $tx.Tag = $s.Index
         $tx.Add_TextChanged({ param($src, $e) $k = [int]$src.Tag; if ($k -lt $script:marks.Count -and [string]$script:marks[$k].note -ne [string]$src.Text) { $o = $script:marks[$k]; $script:marks[$k] = [pscustomobject]@{ at = $o.at; atClip = $o.atClip; note = [string]$src.Text }; Show-AiButton } })
         $tx.Add_LostFocus({ Track-Edits })
         $bd.Child = $tx; [void]$p.Children.Add($bd); $script:focusBox = $tx
         [void](Add-PropText 'For example: "zoom in on my face here", "cut the pause after this", "this caption is wrong, it should say...", "end the clip here".' 11.5 0.6)
         [void](Add-PropButton 'Send markers to the AI' { Start-Ask })
-        [void](Add-PropButton 'Remove this marker' { Remove-Selected } 'Red')
+        [void](Add-PropButton 'Remove this marker' { Remove-Selected } 'RedS')
     } elseif ($s -and $s.Kind -eq 'piece') {
         (N 'PropHead').Text = 'Selected piece'
         [void](Add-PropText "$(Fmt (ToShown $s.A)) to $(Fmt (ToShown $s.B))  ($([Math]::Round($s.B - $s.A, 1)) seconds)" 14 1.0)
         [void](Add-PropText 'Press Delete to remove this piece. The rest of the clip closes up over the gap.')
-        [void](Add-PropButton 'Delete this piece' { Remove-Selected } 'Red')
+        [void](Add-PropButton 'Delete this piece' { Remove-Selected } 'RedS')
         [void](Add-PropText 'To make a piece: put the playhead where it should begin and press Split, then where it should end and press Split again.' 11.5 0.6)
     } elseif ($s -and ($s.Kind -eq 'trimStart' -or $s.Kind -eq 'trimEnd')) {
         (N 'PropHead').Text = 'Deleted part'
@@ -612,7 +605,7 @@ function Show-Captions {
     }
     $script:quietList = $false
     (N 'CapHead').Text = "Caption lines ($shown)$(if ($script:capDirty) { ', edited' })"
-    (N 'CapNote').Text = if ($script:cueJob) { 'Listening to the clip for what is said...' } elseif (-not $shown) { 'No caption lines in this clip.' } else { '' }
+    if ($script:cueJob) { Set-Note 'CapNote' 'E720' 'Listening to the clip for what is said...' } elseif (-not $shown) { Set-Note 'CapNote' 'E7F0' 'No caption lines in this clip.' } else { Set-Note 'CapNote' }
 }
 (N 'CapList').Add_SelectionChanged({ if ($script:quietList) { return }; $it = (N 'CapList').SelectedItem; if ($it) { Select-Thing @{ Kind = 'cap'; Index = [int]$it.Tag } } })
 function Start-Listening {
@@ -630,7 +623,7 @@ function Show-Library {
     $files = @(Get-ChildItem $soundDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(mp3|wav|m4a|ogg)$' } | Sort-Object Name)
     foreach ($f in $files) { $li = New-Object Windows.Controls.ListBoxItem; $li.Content = $f.BaseName; $li.Tag = $f.Name; [void]$lb.Items.Add($li); if ($f.Name -eq $keep) { $lb.SelectedItem = $li } }
     if ($lb.Items.Count -and -not $lb.SelectedItem) { $lb.SelectedIndex = 0 }
-    (N 'LibraryNote').Text = if ($files) { '' } else { 'No sounds yet. Press "Add a file..." to bring in your own.' }
+    if ($files) { Set-Note 'LibraryNote' } else { Set-Note 'LibraryNote' 'E767' 'No sounds yet.' 'Press "Add a file..." to bring in your own.' -Row }
     foreach ($b in 'HearSound', 'PlaceSound') { (N $b).IsEnabled = [bool]$files -and [bool]$script:clip }
 }
 function Play-Sound([string]$name, [double]$vol = 0.8) { $pl = N 'SoundPlayer'; try { $pl.Stop(); $pl.Volume = [Math]::Min(1.0, [Math]::Max(0.1, 0.6 * $vol / 0.8)); $pl.Source = [Uri](Join-Path $soundDir $name); $pl.Position = [TimeSpan]::Zero; $pl.Play() } catch { Add-SilentError $_ } }
@@ -685,7 +678,7 @@ function Move-ClipEdge([string]$side, [double]$by) {
 function Focus-Note { try { [void]$win.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Input, [Action]{ try { if ($script:focusBox) { [void]$script:focusBox.Focus(); $script:focusBox.CaretIndex = $script:focusBox.Text.Length } } catch { Add-SilentError $_ } }) } catch { Add-SilentError $_ } }
 function Add-Marker {
     if (-not $script:clip) { return }
-    if ($script:playing) { $media.Pause(); $script:playing = $false; (N 'PlayButton').Content = 'Play' }
+    if ($script:playing) { $media.Pause(); $script:playing = $false; Set-PlayLook $false }
     $script:marks = @($script:marks) + (New-MarkAt $script:lastPos '')
     Select-Thing @{ Kind = 'mark'; Index = $script:marks.Count - 1 } -NoSeek; Refresh-All; Focus-Note
     Set-Status 'Marker added. Type what should change at this moment, then press "Send markers to the AI".'
@@ -694,13 +687,13 @@ function Add-Marker {
 function Start-AskJob {
     if (-not $script:clip -or $script:job -or -not @(Get-MarkNotes).Count) { return }
     $ask = Get-AskText
-    try { $media.Stop(); $media.Close(); $media.Source = $null; (N 'SoundPlayer').Stop() } catch { Add-SilentError $_ }; $script:playing = $false; (N 'PlayButton').Content = 'Play'
+    try { $media.Stop(); $media.Close(); $media.Source = $null; (N 'SoundPlayer').Stop() } catch { Add-SilentError $_ }; $script:playing = $false; Set-PlayLook $false
     $res = Join-Path $tmp ("mark-" + [Guid]::NewGuid().ToString('N') + '.json'); $askFile = "$res.ask.txt"; [IO.File]::WriteAllText($askFile, $ask, $utf8)
     $cmd = "& '$((Join-Path $PSScriptRoot 'Change-Clip.ps1') -replace "'", "''")' -File '$($script:clip.File.FullName -replace "'", "''")' -ResultFile '$res' -Ask ([IO.File]::ReadAllText('$askFile'))"
     $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command `"$cmd`""
     $script:job = @{ Proc = $proc; Result = $res; Edits = $askFile; Undo = $false; Ask = $true; File = $script:clip.File.FullName }
     foreach ($b in 'ApplyButton', 'UndoButton', 'ResetButton', 'AiButton') { (N $b).IsEnabled = $false }
-    (N 'MediaNote').Text = 'The AI editor is reading your markers and changing the clip...'
+    Set-Note 'MediaNote' 'E99A' 'The AI editor is reading your markers and changing the clip...'
     Set-Status 'The AI editor is reading your markers and changing the clip. This takes a few minutes; longer while you are streaming.'
 }
 function Start-Ask {
@@ -716,7 +709,7 @@ function Start-Ask {
     Set-Status $(if ($script:startS -lt 0) { "The clip will start $([Math]::Round($script:s0 - $script:startS, 1)) s earlier. $([int][Math]::Ceiling(-$script:startS)) s of that has to come from the full recording; if the recording is gone, it starts as early as the found clip allows." } elseif ($script:startS -lt $script:s0) { "The clip will start $([Math]::Round($script:s0 - $script:startS, 1)) s earlier than it does now. That footage is not in the clip yet, so you will see it once the clip is made again." } else { 'Start moved 2 s earlier.' }) })
 (N 'EndLater').Add_Click({ if (-not $script:clip -or $script:endS -ge $script:srcDur + 60) { return }; $script:endS = [Math]::Round($script:endS + 2, 2); $script:sel = $null; Refresh-All
     Set-Status $(if ($script:endS -gt $script:srcDur) { "The clip will end $([Math]::Round($script:endS - $script:e0, 1)) s later. $([int][Math]::Ceiling($script:endS - $script:srcDur)) s of that has to come from the full recording; if the recording is gone, it ends where the found clip ends." } elseif ($script:endS -gt $script:e0) { "The clip will end $([Math]::Round($script:endS - $script:e0, 1)) s later than it does now. That footage is not in the clip yet, so you will see it once the clip is made again." } else { 'End moved 2 s later.' }) })
-function Step-Playhead([double]$by) { if (-not $script:clip) { return }; if ($script:playing) { $media.Pause(); $script:playing = $false; (N 'PlayButton').Content = 'Play' }; Seek-To ($script:lastPos + $by) }
+function Step-Playhead([double]$by) { if (-not $script:clip) { return }; if ($script:playing) { $media.Pause(); $script:playing = $false; Set-PlayLook $false }; Seek-To ($script:lastPos + $by) }
 (N 'ToStart').Add_Click({ Step-Playhead (-99999) }); (N 'StepBack').Add_Click({ Step-Playhead (-0.2) }); (N 'StepFwd').Add_Click({ Step-Playhead 0.2 })
 (N 'SplitButton').Add_Click({ Split-AtPlayhead })
 (N 'DeleteButton').Add_Click({ Remove-Selected })
@@ -738,12 +731,12 @@ function Step-Playhead([double]$by) { if (-not $script:clip) { return }; if ($sc
 # ---------- open a clip ----------
 function Open-Clip([string]$file) {
     $script:clip = $null; $script:cues = @(); $script:sounds = @(); $script:capDirty = $false; $script:soundDirty = $false; $script:sel = $null; $script:cutMark = $null; $script:baseCuts = @(); $script:cuts = @(); $script:strip = $null; $script:lastPos = 0.0; $script:splits = @(); $script:undo = @(); $script:redo = @(); $script:editKey = $null; $script:gone = @(); $script:shown = 0.1; $script:marks = @(); $script:focusBox = $null
-    try { $media.Stop(); $media.Close(); $media.Source = $null } catch { Add-SilentError $_ }; $script:playing = $false; (N 'PlayButton').Content = 'Play'; (N 'NowText').Text = ''
+    try { $media.Stop(); $media.Close(); $media.Source = $null } catch { Add-SilentError $_ }; $script:playing = $false; Set-PlayLook $false; (N 'NowText').Text = ''
     $ok = $file -and (Test-Path -LiteralPath $file)
     $m = if ($ok) { [regex]::Match([IO.Path]::GetFileNameWithoutExtension($file), '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$') } else { $null }
     $tools = 'MarkButton', 'UndoEdit', 'RedoEdit', 'ApplyButton', 'UndoButton', 'ResetButton', 'PlayButton', 'ToStart', 'StepBack', 'StepFwd', 'StartHere', 'EndHere', 'SplitButton', 'DeleteButton', 'StartEarlier', 'EndLater', 'PlaceSound', 'HearSound'
     if (-not $ok -or -not $m.Success) {
-        (N 'TitleText').Text = 'Clip editor'; (N 'KindText').Text = 'Open a clip from the Made clips tab with "Edit clip".'; (N 'MediaNote').Text = 'No clip is open.'
+        (N 'TitleText').Text = 'Clip editor'; (N 'KindText').Text = 'Open a clip from the Made clips tab with "Edit clip".'; Set-Note 'MediaNote' 'E714' 'No clip is open.'
         foreach ($b in $tools) { (N $b).IsEnabled = $false }; $script:dur = 0.0; (N 'ToolHint').Text = ''
         Show-Captions; Show-Library; Show-Props; Draw-Timeline; return
     }
@@ -777,7 +770,7 @@ function Open-Clip([string]$file) {
     try { $stripFile = Join-Path (Join-Path $tmp 'strips') ("{0}-{1}.jpg" -f ($made.BaseName -replace '[^\w\- ]', '_'), $made.LastWriteTimeUtc.Ticks)
           if (-not (Test-Path $stripFile) -and $script:dur -gt 1) { [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-i', $made.FullName, '-vf', "fps=$((30.0 / $script:dur).ToString('0.####', $inv)),scale=-2:64,tile=30x1", '-frames:v', '1', '-update', '1', '-q:v', '5', $stripFile) 'Normal') }
           if (Test-Path $stripFile) { $bmp = New-Object Windows.Media.Imaging.BitmapImage; $bmp.BeginInit(); $bmp.CacheOption = 'OnLoad'; $bmp.UriSource = [Uri]$stripFile; $bmp.EndInit(); $script:strip = $bmp } } catch { Add-SilentError $_ }
-    (N 'MediaNote').Text = ''
+    Set-Note 'MediaNote'
     $media.Source = [Uri]$made.FullName; $media.Play(); $media.Pause()
     if (-not $srcOk) { Set-Status 'The found clip this was made from is gone, so it can be watched here but not made again.' } else { Set-Status '' }
     (N 'ToolHint').Text = 'Click the timeline to move.  Drag an end of the clip to trim.  Ctrl+B split,  Del delete,  Ctrl+Z undo,  M marker,  Space play.'
@@ -788,7 +781,7 @@ function Open-Clip([string]$file) {
 function Start-Make([switch]$UndoIt) {
     if (-not $script:clip -or $script:job) { return }
     if (-not $UndoIt -and -not (Get-Dirty)) { Set-Status 'There are no edits to make yet.'; return }
-    try { $media.Stop(); $media.Close(); $media.Source = $null; (N 'SoundPlayer').Stop() } catch { Add-SilentError $_ }; $script:playing = $false; (N 'PlayButton').Content = 'Play'
+    try { $media.Stop(); $media.Close(); $media.Source = $null; (N 'SoundPlayer').Stop() } catch { Add-SilentError $_ }; $script:playing = $false; Set-PlayLook $false
     $res = Join-Path $tmp ("edit-" + [Guid]::NewGuid().ToString('N') + '.json'); $ef = "$res.edits.json"
     $argList = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Change-Clip.ps1')`" -File `"$($script:clip.File.FullName)`" -ResultFile `"$res`""
     if ($UndoIt) { $argList += ' -Undo' }
@@ -805,7 +798,7 @@ function Start-Make([switch]$UndoIt) {
     $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList $argList
     $script:job = @{ Proc = $proc; Result = $res; Edits = $ef; Undo = [bool]$UndoIt; File = $script:clip.File.FullName }
     foreach ($b in 'ApplyButton', 'UndoButton', 'ResetButton') { (N $b).IsEnabled = $false }
-    (N 'MediaNote').Text = if ($UndoIt) { 'Going back to the earlier version...' } else { 'Making the clip again with your edits...' }
+    Set-Note 'MediaNote' 'E895' $(if ($UndoIt) { 'Going back to the earlier version...' } else { 'Making the clip again with your edits...' })
     Set-Status $(if ($UndoIt) { 'Going back to the earlier version...' } else { 'Making the clip again. This takes a minute or two; longer while you are streaming.' })
 }
 (N 'ApplyButton').Add_Click({ Start-Make })
@@ -818,13 +811,13 @@ function Start-Make([switch]$UndoIt) {
 })
 
 # ---------- player ----------
-$media.Add_MediaOpened({ (N 'MediaNote').Text = '' })
-$media.Add_MediaFailed({ param($src, $e) (N 'MediaNote').Text = "This video can't be played here.`n$($e.ErrorException.Message)" })
-$media.Add_MediaEnded({ $media.Pause(); $script:playing = $false; (N 'PlayButton').Content = 'Play' })
+$media.Add_MediaOpened({ Set-Note 'MediaNote' })
+$media.Add_MediaFailed({ param($src, $e) Set-Note 'MediaNote' 'E7BA' "This video can't be played here." ([string]$e.ErrorException.Message) })
+$media.Add_MediaEnded({ $media.Pause(); $script:playing = $false; Set-PlayLook $false })
 (N 'PlayButton').Add_Click({
     if (-not $media.Source) { return }
-    if ($script:playing) { $media.Pause(); $script:playing = $false; (N 'PlayButton').Content = 'Play' }
-    else { if ($script:lastPos -ge $script:dur - 0.3 -or ($script:endS -lt $script:e0 - 0.01 -and $script:lastPos -ge (Get-KeptEnd) - 0.15)) { Seek-To 0 }; $media.Play(); $script:playing = $true; (N 'PlayButton').Content = 'Pause' }
+    if ($script:playing) { $media.Pause(); $script:playing = $false; Set-PlayLook $false }
+    else { if ($script:lastPos -ge $script:dur - 0.3 -or ($script:endS -lt $script:e0 - 0.01 -and $script:lastPos -ge (Get-KeptEnd) - 0.15)) { Seek-To 0 }; $media.Play(); $script:playing = $true; Set-PlayLook $true }
 })
 
 $timer = New-Object Windows.Threading.DispatcherTimer; $timer.Interval = [TimeSpan]::FromMilliseconds(80)
@@ -839,7 +832,7 @@ $timer.Add_Tick({
             if ($null -ne $sv) {
                 if ($script:startS -gt $script:s0 + 0.01 -and $sv -lt $script:startS - 0.02) { $jump = SrcToFin $script:startS }
                 foreach ($cu in $script:cuts) { if ((Test-NewCut $cu) -and $sv -ge [double]$cu.from -and $sv -lt [double]$cu.to - 0.02) { $jf = SrcToFin ([double]$cu.to); $jump = if ($null -ne $jf) { $jf } else { $script:dur } } }
-                if ($script:endS -lt $script:e0 - 0.01 -and $sv -ge $script:endS) { $media.Pause(); $script:playing = $false; (N 'PlayButton').Content = 'Play' }
+                if ($script:endS -lt $script:e0 - 0.01 -and $sv -ge $script:endS) { $media.Pause(); $script:playing = $false; Set-PlayLook $false }
             }
             if ($null -ne $jump -and $jump -gt $pos + 0.03) { Seek-To $jump; $pos = $jump }
             elseif ($pos -gt $script:lastPos -and $pos - $script:lastPos -lt 0.6) { foreach ($sd in $script:sounds) { $f = Get-SoundFin $sd; if ($null -ne $f -and $f -gt $script:lastPos -and $f -le $pos) { Play-Sound ([string]$sd.file) ([double]$sd.volume) } } }
@@ -881,7 +874,7 @@ if ($Embedded) {
         else { Show-Library; if (-not $media.Source -and (Test-Path -LiteralPath $script:clip.File.FullName)) { try { $media.Source = [Uri]$script:clip.File.FullName; $media.Play(); $media.Pause(); $script:lastPos = 0.0 } catch { Add-SilentError $_ } } }      # back on the tab: load the clip again, edits kept
     }
     # Leaving the tab lets go of the clip file, so Made clips can change or undo it. Edits not yet made stay on this page.
-    function Leave-Page { try { $media.Stop(); $media.Close(); $media.Source = $null; $script:playing = $false; (N 'PlayButton').Content = 'Play'; (N 'SoundPlayer').Stop(); (N 'SoundPlayer').Close() } catch { Add-SilentError $_ } }
+    function Leave-Page { try { $media.Stop(); $media.Close(); $media.Source = $null; $script:playing = $false; Set-PlayLook $false; (N 'SoundPlayer').Stop(); (N 'SoundPlayer').Close() } catch { Add-SilentError $_ } }
     function Close-Page { $timer.Stop(); try { $media.Stop(); $media.Close() } catch { Add-SilentError $_ } }
     return
 }
