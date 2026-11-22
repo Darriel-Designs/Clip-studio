@@ -134,7 +134,8 @@ if ($ratio -eq '16:9') {
             if ([string]$bp.camPlace -ne 'band') {
                 $mc = $null; $tfc = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfc) { $mc = @((Get-Content $tfc -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 }
                 $cc = Get-ClipCam $clip $mc
-                if ($cc) { $cut = @{ File = $cc.File; At = [double]$cc.At; Key = $cc.Key; Place = [string]$bp.camPlace; Size = [string]$bp.camSize }; Write-Log "$($clip.Name): using your camera recording for a cut-out ($(if ($cc.Matched) { 'lined up by the sound of your voice' } else { 'lined up by the clock only, so check the lip sync' }))" }
+                if ($cc) { $cropC = $null; try { $cropC = (Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).camCrop } catch { Add-SilentError $_ }
+                    $cut = @{ File = $cc.File; At = [double]$cc.At; Key = $cc.Key; Place = [string]$bp.camPlace; Size = [string]$bp.camSize; Crop = $cropC }; Write-Log "$($clip.Name): using your camera recording for a cut-out ($(if ($cc.Matched) { 'lined up by the sound of your voice' } else { 'lined up by the clock only, so check the lip sync' }))" }
             }
         } catch { Add-SilentError $_ }
     }
@@ -558,7 +559,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 $marksC = @($s0) + @($layers | Select-Object -Skip 1 | ForEach-Object { $wins[$_] | ForEach-Object { $_[0]; $_[1] } }) + @($e) | Where-Object { $_ -ge $s0 -and $_ -le $e } | Sort-Object -Unique
                 $on = @(); for ($q = 0; $q -lt $marksC.Count - 1; $q++) { if ($marksC[$q + 1] - $marksC[$q] -gt 0.05 -and (Get-LayoutAt (($marksC[$q] + $marksC[$q + 1]) / 2)) -eq 'gameplay') { $on += "between(t,$(& $f ($T0 + $marksC[$q] - $s0)),$(& $f ($T0 + $marksC[$q + 1] - $s0)))" } }
                 if ($on) {
-                    $co = Get-CamCutout '1:v' @(, @($s0, $e)) $cut.Key $W $H $cut.Place $cut.Size $T0
+                    $co = Get-CamCutout '1:v' @(, @($s0, $e)) $cut.Key $W $H $cut.Place $cut.Size $T0 $cut.Crop
                     $filter = $filter.Replace(",subtitles=f=$assRel[v]", "[ccin];$($co.Chain);[ccin][camk]overlay=x=$($co.X):y=$($co.Y):eof_action=pass:enable='$($on -join '+')',subtitles=f=$assRel[v]")
                     $camArgs = @('-ss', (& $f ([Math]::Max(0.0, $cut.At))), '-t', (& $f ($clipDur + 1)), '-i', $cut.File)
                 }
@@ -621,7 +622,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $camArgs2 = @()
         if ($cut -and 'gameplay', 'story' -contains [string]$job.Name -and $lenAll -gt 1) {
             $invC = [Globalization.CultureInfo]::InvariantCulture
-            $co = Get-CamCutout '1:v' @(, @(0.0, $lenAll)) $cut.Key $W $H $cut.Place $cut.Size 0
+            $co = Get-CamCutout '1:v' @(, @(0.0, $lenAll)) $cut.Key $W $H $cut.Place $cut.Size 0 $cut.Crop
             $en = if ([string]$job.Name -eq 'story' -and $PeakOffset -ge 0) { ":enable='not(between(t,$(([Math]::Max(0, $PeakOffset - 3)).ToString('0.0', $invC)),$(($PeakOffset + 6).ToString('0.0', $invC))))'" } else { '' }
             $filter += "[pcin];$($co.Chain);[pcin][camk]overlay=x=$($co.X):y=$($co.Y):eof_action=pass$en"
             $camArgs2 = @('-ss', ([Math]::Max(0.0, $cut.At)).ToString('0.###', $invC), '-t', ($lenAll + 1).ToString('0.###', $invC), '-i', $cut.File)

@@ -90,7 +90,7 @@ function Get-CamDevices {
     $p = [Diagnostics.Process]::Start($psi); $err = $p.StandardError.ReadToEnd(); [void]$p.WaitForExit(8000)
     $video = @(); $audio = @()
     foreach ($m in [regex]::Matches($err, '"([^"]+)"\s+\((video|audio)\)')) { if ($m.Groups[2].Value -eq 'video') { $video += $m.Groups[1].Value } else { $audio += $m.Groups[1].Value } }
-    return [pscustomobject]@{ Video = @($video | Where-Object { $_ -notmatch 'Virtual' }); Audio = $audio }
+    return [pscustomobject]@{ Video = @($video | Where-Object { $_ -notmatch 'Virtual' -or $_ -match 'Streamlabs' }); Audio = $audio }
 }
 function Get-CamSettings {
     $j = $null; try { $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json } catch { }
@@ -185,9 +185,13 @@ function Get-ClipCam([IO.FileInfo]$clip, $meta) {
 # The part of a filter graph that makes the cut-out: takes input $in (the camera file), keeps the listed pieces
 # (each @(from, to) in camera seconds, played one after another), removes the green and sizes it.
 # $place: left, centre or right. $size: S, M or L. Returns @{ Chain = '...[camk]'; X; Y } to overlay at.
-function Get-CamCutout([string]$in, $pieces, [string]$key, [int]$W, [int]$H, [string]$place, [string]$size, [double]$shift = 0) {
+function Get-CamCutout([string]$in, $pieces, [string]$key, [int]$W, [int]$H, [string]$place, [string]$size, [double]$shift = 0, $crop = $null) {
     $inv = [Globalization.CultureInfo]::InvariantCulture; $f = { param([double]$x) $x.ToString('0.###', $inv) }
-    $hC = [int]([Math]::Floor($H * $(switch ($size) { 'S' { 0.34 } 'L' { 0.58 } default { 0.45 } }) / 2) * 2); $wC = [int]([Math]::Floor($hC * 16 / 9 / 2) * 2)
+    # $crop (l, t, r, b in pixels of a 1920x1080 camera picture) trims the room beside the green screen first.
+    $cl = 0; $ct = 0; $cr = 0; $cb = 0; if ($crop) { $cl = [Math]::Max(0, [int]$crop.l); $ct = [Math]::Max(0, [int]$crop.t); $cr = [Math]::Max(0, [int]$crop.r); $cb = [Math]::Max(0, [int]$crop.b) }
+    if ($cl + $cr -gt 0) { $in4 = [int]((1920 - $cl - $cr) * 0.07); $cl += $in4; $cr += $in4 }      # a little extra off each side: the very edge of a green screen is its frame, which is not green
+    $srcW = [Math]::Max(200, 1920 - $cl - $cr); $srcH = [Math]::Max(200, 1080 - $ct - $cb)
+    $hC = [int]([Math]::Floor($H * $(switch ($size) { 'S' { 0.34 } 'L' { 0.58 } default { 0.45 } }) / 2) * 2); $wC = [int]([Math]::Floor($hC * $srcW / $srcH / 2) * 2)
     $cx = $W * $(switch ($place) { 'right' { 0.73 } 'centre' { 0.5 } default { 0.27 } })
     $pieces = @($pieces); $chain = ''
     if ($pieces.Count -eq 1) { $chain = "[$in]trim=start=$(& $f $pieces[0][0]):end=$(& $f $pieces[0][1]),setpts=PTS-STARTPTS" }
@@ -197,6 +201,7 @@ function Get-CamCutout([string]$in, $pieces, [string]$key, [int]$W, [int]$H, [st
         $chain += ((0..($pieces.Count - 1) | ForEach-Object { "[ct$_]" }) -join '') + "concat=n=$($pieces.Count):v=1:a=0"
     }
     if ($shift -gt 0) { $chain += ",setpts=PTS+$(& $f $shift)/TB" }      # the piece starts this many seconds into the finished clip
+    if ($cl + $ct + $cr + $cb -gt 0) { $chain += ",scale=1920:1080,crop=$($srcW):$($srcH):$($cl):$($ct)" }
     $chain += ",scale=$($wC):$($hC):flags=bicubic,format=yuva420p,chromakey=$($key):0.16:0.07,despill=type=green[camk]"
     return [pscustomobject]@{ Chain = $chain; X = [int]($cx - $wC / 2); Y = ($H - $hC) }
 }

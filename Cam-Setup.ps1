@@ -67,8 +67,15 @@ if ($install -ne 'installed') {
 }
 [void](Invoke-SlobsCall 'VirtualWebcamService' 'update' @(1, [string]$scene.id))      # 1 = show one scene
 $device = (Get-CamDevices).Video | Where-Object { $_ -match 'Streamlabs' } | Select-Object -First 1
+if (-not $device -and (Test-Path 'HKLM:\SOFTWARE\Classes\CLSID\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\Instance')) { $device = Get-ChildItem 'HKLM:\SOFTWARE\Classes\CLSID\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\Instance' | ForEach-Object { (Get-ItemProperty $_.PSPath).FriendlyName } | Where-Object { $_ -match 'Streamlabs' } | Select-Object -First 1 }      # it only shows as a camera while it is running
 if (-not $device) { Done $false "$sceneLine The Virtual Webcam is installed but does not show up as a camera yet. Restart Streamlabs, then press this button again." }
 $o = [ordered]@{}; $raw = $null; try { $raw = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json } catch { Add-SilentError $_ }
 if ($raw) { foreach ($pr in $raw.PSObject.Properties) { $o[$pr.Name] = $pr.Value } } else { foreach ($pr in (Get-ClipSettings).PSObject.Properties) { $o[$pr.Name] = $pr.Value } }
-$o['camDevice'] = $device; $o['camScene'] = [string]$scene.id; $o['camRecord'] = $true; Save-ClipSettings $o
+# The same trim your main scene uses on the camera (to hide the room beside the green screen), in webcam pixels.
+$crop = $null
+try {
+    $ci = $j.scenes.items | ForEach-Object { $_.sceneItems.items } | Where-Object { $_.sourceId -eq $cam.sourceId -and $_.visible -and $_.crop -and ([int]$_.crop.left + [int]$_.crop.right + [int]$_.crop.top + [int]$_.crop.bottom) -gt 0 } | Select-Object -First 1
+    if ($ci -and [int]$cam.width -gt 0) { $kx = 1920.0 / [int]$cam.width; $ky = 1080.0 / [int]$cam.height; $crop = [ordered]@{ l = [int]($ci.crop.left * $kx); t = [int]($ci.crop.top * $ky); r = [int]($ci.crop.right * $kx); b = [int]($ci.crop.bottom * $ky) } }
+} catch { Add-SilentError $_ }
+$o['camDevice'] = $device; $o['camScene'] = [string]$scene.id; $o['camRecord'] = $true; $o['camCrop'] = $crop; Save-ClipSettings $o
 Done $true "$sceneLine The Virtual Webcam points at it, and recording your camera on its own is now on. It starts by itself whenever Streamlabs records."
