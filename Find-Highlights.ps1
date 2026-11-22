@@ -6,6 +6,10 @@
 #   3. Your picks - any moment you clipped live with F7 / F8 / F9 during this recording is always included.
 #   4. Your taste - clips you delete count against, clips you move into Highlights\Posted count for, and the
 #                   weights of loudness / reactions / talking shift towards what you keep.
+#   Reactions     - when "What you make" is Reactions, the whole recording is understood FIRST (Understand-Recording.ps1:
+#                   when a song plays, which song, who is on camera, what is said). Moments then come from that: the
+#                   reaction to each song, each carrying the song that caused it. Loudness is what is used when the
+#                   understanding could not be made, and the log says so.
 #
 #   .\Find-Highlights.ps1 -Path "C:\Users\You\Videos\2026-11-19 00-55-03.mp4"
 #   .\Find-Highlights.ps1 -Path <recording> -Count 12 -Seconds 60
@@ -155,6 +159,20 @@ try {
 if ($db.Length -lt 120) { throw 'Recording is too short to analyse.' }
 $score = [HighlightFinder]::Score($db)
 
+# ---------- Understand the whole recording first (Reactions) ----------
+# For a creator who makes reactions, nothing is nominated until the recording is understood: when a song plays, which
+# song, who is on camera, what is said. It is kept in understanding.json beside the recording's clips. Loudness stays
+# the way moments are found when that could not be made, and for every other kind of recording.
+$und = $null; $reactCands = @(); $isReaction = ((Get-ContentKind) -eq 'reaction')
+if ($isReaction) {
+    . (Join-Path $PSScriptRoot 'Understand-Recording.ps1')
+    try { $und = Get-RecordingUnderstanding $rec.FullName } catch { Write-Log "$($rec.Name): the recording could not be understood first ($($_.Exception.Message))" }
+    if ($und) { $reactCands = @(Get-ReactionCandidates $und $db $db.Length) }
+    if ($reactCands) { Write-Log "$($rec.Name): understood first: $(@(Get-UnderstoodSongs $und).Count) song(s) found playing, $($reactCands.Count) reaction moment(s) nominated from them" }
+    elseif ($und) { Write-Log "$($rec.Name): understood first, but no song was found playing, so there is no reaction to a song to nominate. Moments are being found by loudness instead, as before." }
+    else { Write-Log "$($rec.Name): NOT understood first. Moments are being found by loudness alone, as before, and no clip will know which song it is about." }
+}
+
 $taste = Update-Taste
 $useWords = [bool]$settings.smartPicks -and (Test-CaptionSupport)
 
@@ -163,6 +181,9 @@ $useWords = [bool]$settings.smartPicks -and (Test-CaptionSupport)
 $aiPicks = $null
 if ($settings.aiPicks -and ((Get-AnthropicKey) -or (Get-ClaudeCliStatus).LoggedIn)) {   # an API key, or the Claude login connected in Clip Studio
     $aiCands = @(foreach ($t in [HighlightFinder]::Pick($score, [Math]::Min(15, [Math]::Max($Count * 2, 10)), 90, 20)) { [pscustomobject]@{ PeakSec = $t; Why = 'loud' } })
+    # Reactions: the reactions to the songs that were understood come first; loud moments away from them fill what is left.
+    $reactN = @($reactCands).Count
+    if ($reactN) { $aiCands = @(@($reactCands) + @($aiCands | Where-Object { $l = $_; -not ($reactCands | Where-Object { [Math]::Abs($_.PeakSec - $l.PeakSec) -lt 45 }) }) | Select-Object -First ([Math]::Max(15, $reactN))) }
     # Loudness alone misses funny quiet moments. Two more ways a moment gets nominated:
     #   talk - the voices pick up (the sound in the range of speech rises above its own normal level), whatever the overall volume
     #   mic  - your own microphone spikes (a shout, a laugh), on recordings that keep the mic on its own audio track
@@ -192,12 +213,12 @@ if ($settings.aiPicks -and ((Get-AnthropicKey) -or (Get-ClaudeCliStatus).LoggedI
         }
     } catch { Write-Log "$($rec.Name): the extra ways of nominating moments failed ($($_.Exception.Message)); using loudness only" }
     $loudN = $aiCands.Count; $aiCands = @($aiCands) + @($extra)
-    Write-Log "$($rec.Name): $($aiCands.Count) moments nominated for Claude: $loudN by loudness, $(@($extra | Where-Object Why -eq 'talk').Count) because the talking picked up, $(@($extra | Where-Object Why -eq 'mic').Count) from your mic"
+    Write-Log "$($rec.Name): $($aiCands.Count) moments nominated for Claude: $(if ($reactN) { "$(@($aiCands | Where-Object Why -eq 'reaction').Count) reactions to the songs that were understood, " })$(@($aiCands | Where-Object Why -eq 'loud').Count) by loudness, $(@($extra | Where-Object Why -eq 'talk').Count) because the talking picked up, $(@($extra | Where-Object Why -eq 'mic').Count) from your mic"
     if ($CandidatesOnly) {
-        $aiCands | Sort-Object PeakSec | Select-Object @{ n = 'At'; e = { Format-Time $_.PeakSec } }, @{ n = 'NominatedBy'; e = { switch ($_.Why) { 'talk' { 'talking picked up' } 'mic' { 'your mic spiked' } default { 'loudness' } } } }, @{ n = 'Loudness'; e = { [Math]::Round($score[$_.PeakSec], 1) } }
+        $aiCands | Sort-Object PeakSec | Select-Object @{ n = 'At'; e = { Format-Time $_.PeakSec } }, @{ n = 'NominatedBy'; e = { switch ($_.Why) { 'talk' { 'talking picked up' } 'mic' { 'your mic spiked' } 'reaction' { 'a reaction to a song' } default { 'loudness' } } } }, @{ n = 'Loudness'; e = { [Math]::Round($score[$_.PeakSec], 1) } }
         return
     }
-    if ($aiCands) { $aiPicks = Invoke-ClaudePicker $rec.FullName $aiCands $db.Length $LogFile }
+    if ($aiCands) { $aiPicks = Invoke-ClaudePicker $rec.FullName $aiCands $db.Length $LogFile $und }
     if ($null -ne $aiPicks) { $useWords = $false }
 }
 
@@ -207,6 +228,22 @@ $cands = @(foreach ($t in [HighlightFinder]::Pick($score, $pool, $MinGap, 20)) {
     $start = [Math]::Max(0, [Math]::Min($t - $LeadIn, $db.Length - $Seconds))
     [pscustomobject]@{ PeakSec = $t; StartSec = [int]$start; Length = $Seconds; Loud = [Math]::Round($score[$t], 1); Reactions = 0; Talk = 0.0; Text = ''; Source = 'bot'; Final = 0.0; Context = $false }
 })
+# Reactions, with no AI judge: the candidates are the reactions to the songs that were understood. Each clip opens
+# while the song is still playing, so the viewer hears what is being reacted to, and runs on into the reaction.
+# Loud moments away from them only fill what is left.
+$fromSongs = $false
+if ($reactCands -and $null -eq $aiPicks) {
+    $fromSongs = $true; $useWords = $false; $songLead = [int][Math]::Round($Seconds * 0.4)
+    $songCands = @(foreach ($rc in $reactCands) {
+        $start = if ($rc.Kind -eq 'during') { $rc.PeakSec - $LeadIn } else { [Math]::Max($rc.SongStart, $rc.SongEnd - $songLead) }
+        $start = [int][Math]::Max(0, [Math]::Min($start, $db.Length - $Seconds))
+        # ranked by how far the sound of the reaction rises above normal; a moment inside the song ranks under a reaction after it
+        $hi = -100.0; for ($k = [int]$rc.PeakSec; $k -le [Math]::Min($score.Length - 1, [int]$rc.PeakSec + 12); $k++) { if ($score[$k] -gt $hi) { $hi = $score[$k] } }
+        [pscustomobject]@{ PeakSec = [int]$rc.PeakSec; StartSec = $start; Length = $Seconds; Loud = [Math]::Round($score[[Math]::Min($score.Length - 1, [int]$rc.PeakSec)], 1); Reactions = 0; Talk = 0.0; Text = ''; Source = 'bot'
+                           Final = [Math]::Round(1000 + $hi - $(if ($rc.Kind -eq 'during') { 50 } else { 0 }), 2); Context = $true; SongId = [int]$rc.SongId; ReactionKind = [string]$rc.Kind }
+    })
+    $cands = @($songCands) + @($cands | Where-Object { $l = $_; -not ($songCands | Where-Object { [Math]::Abs($_.StartSec - $l.StartSec) -lt $Seconds }) })
+}
 
 # Context: a clip should open where a thought starts and close where one ends, with the build-up included,
 # instead of being a fixed window around the loudest second.
@@ -266,6 +303,7 @@ if ($useWords -and $cands.Count) {
 if ($cands.Count) {
     $zl = Get-ZScores ([double[]]@($cands | ForEach-Object Loud)); $zr = Get-ZScores ([double[]]@($cands | ForEach-Object Reactions)); $zt = Get-ZScores ([double[]]@($cands | ForEach-Object Talk))
     for ($i = 0; $i -lt $cands.Count; $i++) {
+        if ($cands[$i].PSObject.Properties['SongId']) { continue }      # a reaction to a song keeps the rank it was given above
         $cands[$i].Final = if ($useWords) { [Math]::Round($taste.loud * $zl[$i] + $taste.reactions * $zr[$i] + $taste.talk * $zt[$i], 2) } else { $cands[$i].Loud }
     }
 }
@@ -318,7 +356,7 @@ if (Test-Path $outDir) {
 }
 New-Item -ItemType Directory -Force $outDir | Out-Null
 $lines = @("Highlights from $($rec.Name)", "Found $(Get-Date -Format 'yyyy-MM-dd HH:mm')", '',
-           "Picked by: $(if ($null -ne $aiPicks) { "Claude Opus ($($aiPicks.Count) moments worth keeping)" } else { "loudness$(if ($useWords) { ' + what was said' })" })$(if ($yourPicks) { " + $($yourPicks.Count) of your own live clips" })",
+           "Picked by: $(if ($null -ne $aiPicks) { "Claude Opus ($($aiPicks.Count) moments worth keeping)" } elseif ($fromSongs) { "what was understood of the recording (the reactions to $(@(Get-UnderstoodSongs $und).Count) song(s)), then loudness" } else { "loudness$(if ($useWords) { ' + what was said' })" })$(if ($yourPicks) { " + $($yourPicks.Count) of your own live clips" })",
            "Weights: loudness $($taste.loud), reactions $($taste.reactions), talking $($taste.talk)$(if ($taste.learned) { " (learned from $($taste.kept) posted and $($taste.deleted) deleted clips)" } else { " (defaults; $($taste.kept) posted and $($taste.deleted) deleted so far, needs 5 of each to start learning)" })")
 if ($yourPicks) { $lines += "Of your $($yourPicks.Count) live clips, the bot would have found $botAlsoFound on its own." }
 $lines += @('', 'Rank  Who  Starts at  Loud   Reactions  File')
@@ -335,7 +373,17 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
     $said = if ($h.PSObject.Properties['Said'] -and $h.Said) { ([string]$h.Said) } else { '' }
     if ($said.Length -gt 110) { $said = $said.Substring(0, 110).TrimEnd() + '...' }
     $title = if ($h.PSObject.Properties['Title']) { [string]$h.Title } else { '' }
-    if ($h.Source -eq 'opus') {
+    # Reactions: which song this clip belongs to (the one playing in it, else the one that stopped just before it), for the
+    # song card, the lyrics and the headline later on. $null when the recording was not understood or no song is near.
+    $songNote = $null
+    if ($und) { $sid = 0; if ($h.PSObject.Properties['SongId']) { $sid = [int]$h.SongId }; $songNote = Get-SongForMoment $und $h.StartSec $h.Length $sid }
+    if ($h.Source -eq 'bot' -and $h.PSObject.Properties['SongId']) {
+        $songObj = Get-UnderstoodSongs $und | Where-Object { [int]$_.id -eq [int]$h.SongId } | Select-Object -First 1
+        $kindText = switch ([string]$h.ReactionKind) { 'pause' { 'where it was stopped part-way' } 'during' { 'while it played: the loudest moment over the music' } default { 'right after it stopped' } }
+        $why = "The recording was understood first. This is the reaction to $(Get-SongLabel $songObj), $kindText."
+        $hookNote = 'Not written: the tool knows which song this is about, not yet what is said about it. Give it a headline in Review.'
+        $payNote = "$(if ([string]$h.ReactionKind -eq 'during') { 'The loudest moment over the song' } else { 'The song stops and the reaction starts' }), $peakAt into the clip."
+    } elseif ($h.Source -eq 'opus') {
         $why = [string]$h.Reason; $hookNote = [string]$h.Hook; $payNote = "$([string]$h.PayoffWhat) ($peakAt into the clip)"
     } elseif ($h.Source -eq 'you') {
         $why = 'You clipped this moment live with a hotkey, so it is always included.'
@@ -350,12 +398,15 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
         $payNote = "The loudest moment, $peakAt into the clip. The tool heard it but has not seen what happens on screen."
     }
     $lines += "      Why:    $why"; $lines += '      Hook:   ' + $(if ($title) { '"' + $title + '" - ' } else { '' }) + $hookNote; $lines += "      Payoff: $payNote"
-    $script:titles += [pscustomobject]@{ clip = [IO.Path]::GetFileNameWithoutExtension($name); title = $title; reason = $(if ($h.PSObject.Properties['Reason']) { [string]$h.Reason } else { '' }); score = $h.Final
-                                         why = $why; hookNote = $hookNote; payoffNote = $payNote; payoff = $peakIn; source = $h.Source; loud = $h.Loud }
+    if ($und) { $lines += '      Song:   ' + $(if ($songNote) { "$(Get-SongLabel $songNote), which $($songNote.relation)" } else { 'no song was found playing in or just before this clip' }) }
+    $entry = [pscustomobject]@{ clip = [IO.Path]::GetFileNameWithoutExtension($name); title = $title; reason = $(if ($h.PSObject.Properties['Reason']) { [string]$h.Reason } else { '' }); score = $h.Final
+                                why = $why; hookNote = $hookNote; payoffNote = $payNote; payoff = $peakIn; source = $h.Source; loud = $h.Loud }
+    if ($und) { $entry | Add-Member -NotePropertyName song -NotePropertyValue $songNote }      # only on a recording that was understood first (Reactions)
+    $script:titles += $entry
     $ledger += [pscustomobject]@{ clip = (Join-Path $rec.BaseName $name); recording = $rec.Name; startSec = $h.StartSec; loud = $h.Loud; reactions = $h.Reactions; talk = $h.Talk; source = $h.Source; created = (Get-Date -Format 's'); label = $null }
 }
 $lines | Set-Content -Path (Join-Path $outDir 'highlights.txt') -Encoding utf8
-if ($script:titles) { [IO.File]::WriteAllText((Join-Path $outDir 'clips.json'), (ConvertTo-Json @($script:titles) -Depth 3), (New-Object Text.UTF8Encoding($false))) }
+if ($script:titles) { [IO.File]::WriteAllText((Join-Path $outDir 'clips.json'), (ConvertTo-Json @($script:titles) -Depth 4), (New-Object Text.UTF8Encoding($false))) }
 Write-Ledger $ledger
 Write-Log "$($rec.Name): cut $($clips.Count) highlight clips ($($yourPicks.Count) from your live clips, words used: $useWords)"
 

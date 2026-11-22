@@ -1,6 +1,7 @@
 # Uses Claude Opus to judge highlight candidates: it reads what was said and looks at still frames,
-# throws out moments where nothing happens (plain driving, menus, music), and decides where each kept
-# clip should start (the setup) and end (after the payoff and reaction).
+# throws out moments where nothing happens (plain driving, menus; for a gameplay creator, loudness that is only music),
+# and decides where each kept clip should start (the setup) and end (after the payoff and reaction).
+# For a creator who makes reactions the judge gets a brief of its own (Get-PickerBrief): there the music is the subject.
 #
 # Needs an Anthropic API key in the ANTHROPIC_API_KEY environment variable (user or machine level).
 # Dot-source this file, then call Invoke-ClaudePicker.
@@ -18,10 +19,83 @@ function Get-FrameBase64([string]$ffmpeg, [string]$file, [double]$atSec) {
     } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
 }
 
+# The judge's brief for gameplay (the app's first brief, written for a GTA 6 streamer and retargeted by topic).
+$script:PickerBriefGameplay = @'
+You are the short-form editor for a GTA 6 streamer. From a long stream recording you get candidate moments, each with a timed transcript and still frames. Most were nominated because the audio got loud; some because the talking picked up or the streamer's own microphone spiked while the overall sound stayed ordinary. Each candidate says which. A quiet moment can be the better clip: a dry line, a roast, a slow realisation. Decide which ones make a clip a viewer would watch to the end on TikTok or YouTube Shorts, and where each clip should start and end.
+
+Keep a moment only if something actually happens: a chase, crash, shootout, death or arrest, a funny or surprising exchange, a strong reaction from the streamer, or a mission beat with a clear payoff. Reject plain driving with nothing going on, menus, loading screens, idle talk, and moments where the loudness is just music, sirens or engine noise.
+
+What the words mean (the streamer uses them this way, so do you):
+- hook: the first 1 to 3 seconds. The reason to keep watching. It raises a question and never shows the outcome.
+- bridge: the build-up between hook and payoff. Only what a viewer needs to understand what is about to happen.
+- re-hook: a short line just before the payoff, for a viewer about to leave: something is coming.
+- payoff: the event that answers the hook. It comes late, in the last third of the clip. Nothing important happens after it.
+- resolution: the few seconds of reaction or aftermath after the payoff. Then the clip ends.
+A moment with no hook or no payoff is not a clip: set keep to false. A payoff a few seconds into the clip is wrong by definition, because the viewer has to be hooked first and then wait for it.
+
+Things to know:
+- The transcript is a single audio track: the streamer's voice and the game characters' dialogue are mixed together and not labelled. Use context to tell them apart. The streamer's webcam is in the frames (right side), so you can judge their reaction from it.
+- Times are seconds from the start of that candidate's window.
+- start: as late as possible while a viewer can still follow what happens, at the start of a sentence, never mid-sentence. The first two seconds should already be interesting. end: just after the payoff or the reaction lands. Most clips should be 10 to 35 seconds; go up to 60 only if the whole stretch keeps escalating.
+- payoff: the second of the main event; the edit cuts to full-screen gameplay around it. It must be at least 8 seconds after start (so there is a bridge) and in the last third of the clip. end is 3 to 7 seconds after payoff.
+- title: a short hook for the clip, under 60 characters, written like a TikTok caption.
+- hook: one plain sentence saying what grabs a viewer in the first two seconds of this clip, or what would if the clip opened on it.
+- payoff_what: one plain sentence saying what the payoff is: the thing that happens that makes the clip worth watching to the end. For a clip you reject, say what is missing.
+- score: 1 to 10, how likely a viewer is to watch the clip to the end.
+
+Return every candidate, with keep set to false for the ones to throw out.
+'@
+
+# The judge's brief for a creator who makes reactions. Music playing is the subject there, never a reason to reject.
+$script:PickerBriefReactions = @'
+You are the short-form editor for a creator who makes REACTION videos: they play a song, a video or a clip and react to it on camera. From a long recording you get candidate moments, each with a timed transcript and still frames. The recording was understood before anything was nominated, so most candidates were nominated because a song stops there and the reaction to it follows, or because something loud happened while it played. Each candidate says which, and names the song when its name is known. Some were nominated only because the sound got loud or the talking picked up. Decide which ones make a clip a viewer would watch to the end on TikTok or YouTube Shorts, and where each clip should start and end.
+
+The rule above all the others: a reaction clip must show what is being reacted to. A viewer who never hears the song or sees the thing cannot follow the reaction, and that is a bad clip however strong the reaction is. So every clip you keep includes some of the song (or the video) itself, the part the reaction is about, and then the reaction to it. Music playing is the subject of these clips. It is never, by itself, a reason to throw a moment out.
+
+Keep a moment only if there is a real reaction in it: a strong feeling on a face, a laugh, disbelief, a sharp take, a verdict worth quoting, a specific line about the song (its name, the bar they quote, exactly what they think of it). Prefer their specific words to general ones such as "that was crazy". Throw out a stretch where the song just plays and nobody reacts, flat or polite talk that says nothing, talk about something else, and a remark that only makes sense to someone who saw what came minutes earlier.
+
+What the words mean (the creator uses them this way, so do you):
+- hook: the first 1 to 3 seconds. The reason to keep watching. It raises a question and never shows the outcome.
+- bridge: the build-up between hook and payoff. Only what a viewer needs to understand what is about to happen. In a reaction it is the part of the song the reaction is about.
+- re-hook: a short line just before the payoff, for a viewer about to leave: something is coming.
+- payoff: the event that answers the hook. In a reaction it is the moment the reaction lands. It comes late, in the last third of the clip. Nothing important happens after it.
+- resolution: the few seconds of reaction or aftermath after the payoff. Then the clip ends.
+A moment with no hook or no payoff is not a clip: set keep to false. A payoff a few seconds into the clip is wrong by definition, because the viewer has to be hooked first and then wait for it.
+
+Things to know:
+- The transcript is one sound track: the creators' voices and the song are mixed together. Lines marked (song playing) were heard while the song played and may be the song's own words. Never treat a lyric as something the creator said, and never use one as the title. Lines with no mark were said while nothing played: those are the creators' own words.
+- A candidate may say which song is being reacted to and when it plays in the window. If it says the name could not be established, do not name the song.
+- The frames show the creators on camera and, when it is on screen, the player or the video they are reacting to. Judge the reaction from their faces.
+- Times are seconds from the start of that candidate's window.
+- start: early enough that the viewer hears or sees what is being reacted to (several seconds of the song, ideally the line or the moment the reaction is about), at the start of a sentence or a line of the song, never mid-word. end: just after the reaction lands. Most clips should be 15 to 45 seconds; go up to 60 only if the whole stretch keeps building.
+- payoff: the second the reaction lands (the song stops and they speak, the laugh, the verdict). It must be at least 8 seconds after start (so there is a bridge) and in the last third of the clip. end is 3 to 7 seconds after payoff.
+- title: a short hook for the clip, under 60 characters, written like a TikTok caption.
+- hook: one plain sentence saying what grabs a viewer in the first two seconds of this clip, or what would if the clip opened on it.
+- payoff_what: one plain sentence saying what the payoff is: the thing that happens that makes the clip worth watching to the end. For a clip you reject, say what is missing.
+- score: 1 to 10, how likely a viewer is to watch the clip to the end.
+
+Return every candidate, with keep set to false for the ones to throw out.
+'@
+
+# The brief the judge is given, whole, for what this creator makes ("What you make" on the Home tab). BOTH routes to the
+# AI use this one text: the Claude login and the API. For Reactions it is the reactions brief; for everything else the
+# brief written for gameplay, retargeted by Convert-BriefForContent.
+function Get-PickerBrief {
+    $system = if ((Get-ContentKind) -eq 'reaction') { $script:PickerBriefReactions } else { $script:PickerBriefGameplay }
+    # Research on what is going viral right now, kept in a file so it can be refreshed without touching code.
+    $briefFile = Join-Path $PSScriptRoot 'viral-brief.txt'
+    if (Test-Path $briefFile) { $system += "`n`n" + [IO.File]::ReadAllText($briefFile, [Text.Encoding]::UTF8) }
+    $house = ''; try { $house = Get-HouseRulesText } catch { Add-SilentError $_ }
+    if ($house) { $system += "`n`n" + $house }
+    return (Convert-BriefForContent $system)
+}
+
 # $candidates: objects with PeakSec (seconds into the recording). Returns a list of
 #   @{ PeakSec; StartSec; Length; PayoffSec; Score; Title; Reason }  for the moments worth keeping, best first,
 # or $null if Claude could not be used (the caller then falls back to the loudness picker).
-function Invoke-ClaudePicker([string]$recording, $candidates, [double]$recordingLength, [string]$logFile) {
+# $understanding (optional): what Understand-Recording.ps1 found. With it, the words come from the whole-recording
+# transcript (lines heard under a song say so) and each candidate says which song is being reacted to.
+function Invoke-ClaudePicker([string]$recording, $candidates, [double]$recordingLength, [string]$logFile, $understanding = $null) {
     function Log([string]$m) { try { Add-Content -Path $logFile -Value ("{0}  [claude] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch {} }
     # Two ways to reach Claude: an API key if one is saved, otherwise the Claude command-line tool signed in with
     # the user's own Claude account (no key, no separate bill).
@@ -30,7 +104,8 @@ function Invoke-ClaudePicker([string]$recording, $candidates, [double]$recording
     if (-not $key -and -not $cli) { Log 'no API key saved and no Claude login connected; using the loudness picker instead'; return $null }
     $cliDir = $null; $md = New-Object Text.StringBuilder
     if ($cli) { $cliDir = Join-Path $env:TEMP ("clip-claude-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null }
-    if (-not (Test-CaptionSupport)) { Log 'Whisper is not installed; using the loudness picker instead'; return $null }
+    $undWords = $false; if ($understanding -and (Get-Command Test-UnderstoodWords -ErrorAction SilentlyContinue)) { $undWords = Test-UnderstoodWords $understanding }
+    if (-not $undWords -and -not (Test-CaptionSupport)) { Log 'Whisper is not installed; using the loudness picker instead'; return $null }
     $ffmpeg = Get-ClipFfmpeg
     $inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -45,14 +120,26 @@ function Invoke-ClaudePicker([string]$recording, $candidates, [double]$recording
     foreach ($c in $candidates) {
         $n++
         $ws = [int][Math]::Max(0, $c.PeakSec - 60); $wl = [int][Math]::Min($recordingLength - $ws, 90)
+        # a reaction to a song brings its own window: the last of the song, then the reaction
+        if ($c.PSObject.Properties['WinStart'] -and $c.PSObject.Properties['WinLen']) { $ws = [int]$c.WinStart; $wl = [int]$c.WinLen }
         $windows[$n] = @{ Start = $ws; Length = $wl; Peak = $c.PeakSec }
         $at0 = ($c.PeakSec - $ws).ToString('0', $inv)
         $whyLine = switch ([string]$c.Why) {
+            'reaction' { if ([string]$c.Kind -eq 'during') { "Nominated from what was understood of the recording: the loudest moment while a song played, at $at0 s (a reaction over the music)." } else { "Nominated from what was understood of the recording: a song stops here and the reaction to it follows, at about $at0 s." } }
             'talk' { "Nominated because the talking picked up, not because it was loud. The voices peak at $at0 s. Judge it on what is said." }
             'mic'  { "Nominated because the streamer's own microphone spiked at $at0 s (a shout, a laugh, a reaction), even though the overall sound was not loud." }
             default { "The audio is loudest at $at0 s." }
         }
-        $segs = @(Get-SpeechSegments $recording $ws $wl)
+        # which song this window is about, and when it plays in it (from the understanding; nothing is said when it is not known)
+        if ($understanding -and (Get-Command Get-SongForMoment -ErrorAction SilentlyContinue)) {
+            $sid = 0; if ($c.PSObject.Properties['SongId']) { $sid = [int]$c.SongId }
+            $sn = Get-SongForMoment $understanding $ws $wl $sid
+            if ($sn) {
+                $whyLine += "`nWhat is being reacted to: " + $(if ($sn.title) { "the song `"$($sn.title)`"$(if ($sn.artist) { " by $($sn.artist)" })" } else { 'a song whose name could not be established (do not name it)' })
+                $whyLine += $(if ($null -ne $sn.inClipFrom) { ". It plays from $($sn.inClipFrom) s to $($sn.inClipTo) s of this window." } else { ". It $($sn.relation -replace 'the clip', 'this window')." })
+            }
+        }
+        $segs = if ($undWords) { @(Get-UnderstoodLines $understanding $ws $wl) } else { @(Get-SpeechSegments $recording $ws $wl) }
         $lines = if ($segs) { ($segs | ForEach-Object { '[{0,5:0.0}-{1,5:0.0}] {2}' -f ($_.Start - $ws), ($_.End - $ws), $_.Text }) -join "`n" } else { '(no speech)' }
         $content.Add(@{ type = 'text'; text = "=== Candidate $n ===`nWindow: $wl seconds, starting at $([TimeSpan]::FromSeconds($ws).ToString('h\:mm\:ss')) in the recording. $whyLine`nTranscript (seconds from window start):`n$lines`nFrames:" })
         if ($cli) {
@@ -86,36 +173,7 @@ function Invoke-ClaudePicker([string]$recording, $candidates, [double]$recording
         }
     }
 
-    $system = @'
-You are the short-form editor for a GTA 6 streamer. From a long stream recording you get candidate moments, each with a timed transcript and still frames. Most were nominated because the audio got loud; some because the talking picked up or the streamer's own microphone spiked while the overall sound stayed ordinary. Each candidate says which. A quiet moment can be the better clip: a dry line, a roast, a slow realisation. Decide which ones make a clip a viewer would watch to the end on TikTok or YouTube Shorts, and where each clip should start and end.
-
-Keep a moment only if something actually happens: a chase, crash, shootout, death or arrest, a funny or surprising exchange, a strong reaction from the streamer, or a mission beat with a clear payoff. Reject plain driving with nothing going on, menus, loading screens, idle talk, and moments where the loudness is just music, sirens or engine noise.
-
-What the words mean (the streamer uses them this way, so do you):
-- hook: the first 1 to 3 seconds. The reason to keep watching. It raises a question and never shows the outcome.
-- bridge: the build-up between hook and payoff. Only what a viewer needs to understand what is about to happen.
-- re-hook: a short line just before the payoff, for a viewer about to leave: something is coming.
-- payoff: the event that answers the hook. It comes late, in the last third of the clip. Nothing important happens after it.
-- resolution: the few seconds of reaction or aftermath after the payoff. Then the clip ends.
-A moment with no hook or no payoff is not a clip: set keep to false. A payoff a few seconds into the clip is wrong by definition, because the viewer has to be hooked first and then wait for it.
-
-Things to know:
-- The transcript is a single audio track: the streamer's voice and the game characters' dialogue are mixed together and not labelled. Use context to tell them apart. The streamer's webcam is in the frames (right side), so you can judge their reaction from it.
-- Times are seconds from the start of that candidate's window.
-- start: as late as possible while a viewer can still follow what happens, at the start of a sentence, never mid-sentence. The first two seconds should already be interesting. end: just after the payoff or the reaction lands. Most clips should be 10 to 35 seconds; go up to 60 only if the whole stretch keeps escalating.
-- payoff: the second of the main event; the edit cuts to full-screen gameplay around it. It must be at least 8 seconds after start (so there is a bridge) and in the last third of the clip. end is 3 to 7 seconds after payoff.
-- title: a short hook for the clip, under 60 characters, written like a TikTok caption.
-- hook: one plain sentence saying what grabs a viewer in the first two seconds of this clip, or what would if the clip opened on it.
-- payoff_what: one plain sentence saying what the payoff is: the thing that happens that makes the clip worth watching to the end. For a clip you reject, say what is missing.
-- score: 1 to 10, how likely a viewer is to watch the clip to the end.
-
-Return every candidate, with keep set to false for the ones to throw out.
-'@
-    # Research on what is going viral right now, kept in a file so it can be refreshed without touching code.
-    $briefFile = Join-Path $PSScriptRoot 'viral-brief.txt'
-    if (Test-Path $briefFile) { $system += "`n`n" + [IO.File]::ReadAllText($briefFile, [Text.Encoding]::UTF8) }
-    $house = ''; try { $house = Get-HouseRulesText } catch { }
-    if ($house) { $system += "`n`n" + $house }
+    $system = Get-PickerBrief      # one brief for both routes, chosen by what the creator makes
     $schema = @{
         type = 'object'; additionalProperties = $false; required = @('clips')
         properties = @{ clips = @{ type = 'array'; items = @{
@@ -135,7 +193,7 @@ Return every candidate, with keep set to false for the ones to throw out.
             $head = "Recording: $([IO.Path]::GetFileName($recording)), $([TimeSpan]::FromSeconds($recordingLength).ToString('h\:mm\:ss')) long. $($candidates.Count) candidate moments follow.`n"
             if ($focus) { $head += "`nThe streamer asked for these kinds of moments in particular: `"$focus`". Prefer candidates that match this and score them higher, and write titles with it in mind. Still reject moments where nothing happens.`n" }
             [IO.File]::WriteAllText((Join-Path $cliDir 'candidates.md'), ($head + "`n" + $md.ToString()), $utf8)
-            [IO.File]::WriteAllText((Join-Path $cliDir 'brief.md'), (Convert-BriefForContent $system), $utf8)
+            [IO.File]::WriteAllText((Join-Path $cliDir 'brief.md'), $system, $utf8)
             if ($env:CLIP_CLAUDE_DRYRUN) { Log "dry run (command-line route): files written to $cliDir"; return $null }
             $prompt = 'Read candidates.md in the current folder. Then use the Read tool to look at every picture it names (c01.jpg, c02.jpg and so on): each is a grid of stills from one candidate, stamped with the second. Then give your answer for every candidate, following your instructions.'
             $cliArgs = @('-p', $prompt, '--output-format', 'json', '--json-schema', ($schema | ConvertTo-Json -Depth 30 -Compress), '--system-prompt-file', (Join-Path $cliDir 'brief.md'), '--tools', 'Read', '--allowedTools', 'Read', '--no-session-persistence')

@@ -308,7 +308,153 @@ if (-not $ffT -or -not (Test-Path $probeT)) {
     } finally { foreach ($n in $oldEnv.Keys) { [Environment]::SetEnvironmentVariable($n, $oldEnv[$n]) } }
 }
 
+# Step 4 of the clip plan: the whole recording is understood before any clip is nominated (Understand-Recording.ps1).
+# First the reasoning on made-up readings (no tools needed), then a made-up reaction recording in the temp folder: talk,
+# a "song" with a drawn player, talk. AI is off, nothing is listened to for words and nothing is sent anywhere.
+# Not covered here: hearing words (a made-up recording has no speech), naming a song by its sound (needs the internet
+# and a real song), counting real faces (a made-up picture has none). Those were tried by hand on a real recording.
+. (Join-Path $root 'Understand-Recording.ps1'); . (Join-Path $root 'Claude-Picker.ps1')
+$script:skipNotes = @()
+function Skip([string]$what) { $script:skipNotes += $what; Write-Output "  SKIPPED  $what" }
+function Line([string]$text, [double]$x, [double]$y, [double]$w = 0.06, [double]$h = 0.02) { return [pscustomobject]@{ Text = $text; X = $x; Y = $y; W = $w; H = $h } }
+function Clock([int]$sec) { return ('{0}:{1:00}' -f [int][Math]::Floor($sec / 60), ($sec % 60)) }
+Write-Output 'Understanding a recording (made-up readings):'
+# A player read every 10 seconds for 150: "Old Song" stands at 1:00, then "Test Song" starts at 35 s, is stopped at 75 s (0:40 on
+# its clock), started again at 95 s and stopped for good at 113 s (0:58). A clock on the wall is on screen throughout.
+$looksU = @(); $posU = @{ 0 = 60; 10 = 60; 20 = 60; 30 = 0; 40 = 5; 50 = 15; 60 = 25; 70 = 35; 80 = 40; 90 = 40; 100 = 45; 110 = 55; 120 = 58; 130 = 58; 140 = 58 }
+foreach ($t in ($posU.Keys | Sort-Object)) {
+    $ls = @((Line $(if ($t -lt 60) { '12:34' } else { '12:35' }) 0.10 0.10 0.03 0.02), (Line $(if ($t -eq 30) { 'o:oo' } else { Clock $posU[$t] }) 0.57 0.87 0.02 0.013), (Line 'Some Artist - The Album' 0.58 0.81 0.07 0.018))
+    if ($t -ne 60) { $ls += (Line $(if ($t -lt 30) { 'Old Song' } else { 'Test Song' }) 0.59 0.78 0.05 0.018) }      # at 60 s the title was not read
+    if ($t -ge 40 -and $t -le 110) { $ls += (Line $(if ($t -lt 80) { 'la la love is here' } else { 'another line of the song' }) 0.75 0.45 0.15 0.045) }
+    $looksU += [pscustomobject]@{ T = [double]$t; Lines = $ls; Faces = @([pscustomobject]@{ X = 0.10 + 0.001 * ($t % 30); Y = 0.30; W = 0.07; H = 0.3 }, [pscustomobject]@{ X = 0.37 + 0.002 * ($t % 20); Y = 0.33; W = 0.07; H = 0.3 }, [pscustomobject]@{ X = 0.60; Y = 0.40; W = 0.05; H = 0.2 }) }
+}
+$script:clockU = $null; $script:partsU = @()
+Check 'a zero read as the letter o still counts, and words are not a clock' { Equal (ConvertFrom-ClockText '1:25') 85; Equal (ConvertFrom-ClockText 'o:oo') 0; if ($null -ne (ConvertFrom-ClockText 'hello')) { throw 'a word was read as a clock' }; if ($null -ne (ConvertFrom-ClockText '12:345')) { throw 'a long number was read as a clock' } }
+Check 'the player''s clock is found, and the clock on the wall is not taken for it' { $script:clockU = Find-PlayerClock $looksU; if (-not $script:clockU) { throw 'no clock found' }; if ([Math]::Abs($script:clockU.X - 0.58) -gt 0.02) { throw "it took the text at x $($script:clockU.X)" } }
+Check 'a clock that never moves is not a player' { $still = @($looksU | ForEach-Object { [pscustomobject]@{ T = $_.T; Lines = @(Line '3:14' 0.57 0.87 0.02 0.013); Faces = @() } }); if ($null -ne (Find-PlayerClock $still)) { throw 'a standing clock was taken for a playing one' } }
+Check 'the stretches the song played are worked out from the clock: started, stopped, started again' {
+    $script:partsU = @(Get-PlayedParts $script:clockU.Looks); Equal $script:partsU.Count 2
+    foreach ($w in @(@(0, 35, 75, 0, 40), @(1, 95, 113, 40, 58))) { $p = $script:partsU[$w[0]]; if ([Math]::Abs($p.Start - $w[1]) -gt 2.5 -or [Math]::Abs($p.End - $w[2]) -gt 2.5) { throw "part $($w[0]) is $($p.Start) to $($p.End), wanted $($w[1]) to $($w[2])" }; if ([Math]::Abs($p.From - $w[3]) -gt 2.5 -or [Math]::Abs($p.To - $w[4]) -gt 2.5) { throw "part $($w[0]) runs from $($p.From) to $($p.To) on the song's clock" } } }
+Check 'a song that only stood still is not said to have played' { if (@($script:partsU | Where-Object { $_.Title -eq 'Old Song' }).Count) { throw 'Old Song was given a stretch' } }
+Check 'a look where the title was not read does not turn the artist line into a title' { foreach ($p in $script:partsU) { Equal $p.Title 'Test Song'; Equal $p.ArtistLine 'Some Artist - The Album' }; if (@($script:clockU.Looks | Where-Object { $_.Title -match 'Artist' }).Count) { throw 'the artist line was read as a title' } }
+Check 'two people on camera are counted, and a face that never moves is taken for a picture' { $p = Get-PeopleOnCamera $looksU; Equal $p.count 2; Equal $p.how 'measured'; if ($p.note -notmatch 'never moved') { throw "the note says: $($p.note)" } }
+function New-TestSong { return [pscustomobject]@{ id = 1; title = ''; artist = ''; album = ''; titleHow = ''; titleBy = ''; titleDoubt = ''; onScreen = [pscustomobject]@{ titleLine = 'Test Song'; artistLine = 'Some Artist - The Album' }; bySound = [pscustomobject]@{ title = ''; artist = ''; note = '' }
+    parts = @([pscustomobject]@{ start = 35.0; end = 75.0; from = 0; to = 40; how = 'read' }, [pscustomobject]@{ start = 95.0; end = 113.0; from = 40; to = 58; how = 'read' }); soundAgrees = 1; player = $null; lyrics = $null; lyricsSeen = @([pscustomobject]@{ at = 50; lines = @('la la love is here') }) } }
+function New-TestWords([string]$track = 'mixed') { $ws = @(); foreach ($g in @(@(10.0, 'hello there friends'), @(50.0, 'la la love is'), @(60.0, 'this part is so good'), @(80.0, 'that was good'), @(120.0, 'what a great song.'))) { $at = $g[0]; foreach ($x in ($g[1] -split ' ')) { $ws += [pscustomobject]@{ s = $at; e = $at + 0.3; w = $x; song = 0 }; $at += 0.35 } }
+    return [pscustomobject]@{ how = 'measured'; ear = 'made up'; track = $track; wordTimes = $true; words = $ws; phrases = @(); note = '' } }
+$script:songU = New-TestSong; $script:trU = $null; $script:talkU = @()
+Check 'words heard while the song plays are marked with it and not trusted as the creator''s own' {
+    $script:trU = Add-SongMarks (New-TestWords) @($script:songU); $ph = @($script:trU.phrases); Equal $ph.Count 5
+    Equal (@($script:trU.words | Where-Object { $_.song -eq 1 }).Count) 9
+    Equal "$($ph[0].song) $($ph[0].trusted)" '0 True'; Equal "$($ph[1].song) $($ph[1].trusted)" '1 False'; Equal "$($ph[2].song) $($ph[2].trusted)" '1 False'; Equal "$($ph[3].song) $($ph[3].trusted)" '0 True'; Equal "$($ph[4].song) $($ph[4].trusted)" '0 True' }
+Check 'a line the screen showed as a lyric is marked as one; talk over the song is not' { $ph = @($script:trU.phrases); Equal $ph[1].lyricOnScreen 'True'; Equal $ph[2].lyricOnScreen 'False' }
+Check 'words from the microphone''s own track are the creator''s even while the song plays' { $t = Add-SongMarks (New-TestWords 'mic') @($script:songU); Equal @($t.phrases)[2].song 1; Equal @($t.phrases)[2].trusted 'True' }
+Check 'timed phrases (no single words) are marked the same way' { $t = New-TestWords; $t.words = @(); $t.phrases = @([pscustomobject]@{ start = 9.0; end = 12.0; text = 'hello there'; song = 0; trusted = $true; lyricOnScreen = $false }, [pscustomobject]@{ start = 60.0; end = 64.0; text = 'so good'; song = 0; trusted = $true; lyricOnScreen = $false }); $t = Add-SongMarks $t @($script:songU); Equal "$(@($t.phrases)[0].song) $(@($t.phrases)[1].song) $(@($t.phrases)[1].trusted)" '0 1 False' }
+Check 'the talk between is tied to the song it is about: before it, a pause inside it, after it' {
+    $script:talkU = @(Get-TalkSpans @($script:songU) 150 $script:trU); Equal $script:talkU.Count 3
+    Equal "$($script:talkU[0].kind) $($script:talkU[0].start)-$($script:talkU[0].end) about '$($script:talkU[0].about)' leads $($script:talkU[0].leadsInto)" "before 0-35 about '' leads 1"
+    Equal "$($script:talkU[1].kind) $($script:talkU[1].start)-$($script:talkU[1].end) about $($script:talkU[1].about)" 'pause 75-95 about 1'; Equal "$($script:talkU[2].kind) $($script:talkU[2].start)-$($script:talkU[2].end) about $($script:talkU[2].about)" 'after 113-150 about 1'
+    Equal $script:talkU[1].aboutHow 'guessed'; Equal "$($script:talkU[0].words) $($script:talkU[1].words) $($script:talkU[2].words)" '3 3 4' }
+Check 'a title read on screen is kept as read, with the artist and album from the line under it' { $s = New-TestSong; Set-SongNames @($s); Equal $s.title 'Test Song'; Equal $s.titleHow 'read'; Equal $s.artist 'Some Artist'; Equal $s.album 'The Album' }
+Check 'a title the sound and the screen agree on is kept as measured' { $s = New-TestSong; $s.bySound.title = 'Test Song (Remastered)'; $s.bySound.artist = 'Some Artist'; Set-SongNames @($s); Equal $s.title 'Test Song (Remastered)'; Equal $s.titleHow 'measured'; Equal $s.titleDoubt '' }
+Check 'when the sound and the screen disagree the title is left empty, and both are kept' { $s = New-TestSong; $s.bySound.title = 'Another Tune'; $s.bySound.artist = 'Someone Else'; Set-SongNames @($s); Equal $s.title ''; Equal $s.artist ''; if ($s.titleDoubt -notmatch 'Test Song' -or $s.titleDoubt -notmatch 'Another Tune') { throw "the doubt says: $($s.titleDoubt)" } }
+Check 'a song nobody could name has no title: one is never made up' { $s = New-TestSong; $s.onScreen.titleLine = ''; $s.onScreen.artistLine = ''; Set-SongNames @($s); Equal $s.title ''; Equal $s.artist ''; if ($s.titleBy -notmatch 'not established') { throw $s.titleBy }; Equal (Get-SongLabel $s) 'a song the tool could not name' }
+$script:uU = $null
+Check 'the file keeps its shape when written and read back (a list of one stays a list)' {
+    $s = New-TestSong; Set-SongNames @($s); $f = Join-Path $tmp 'und\understanding.json'
+    Write-UnderstandingFile $f ([ordered]@{ version = 1; recording = [pscustomobject]@{ name = 'x.mp4' }; songs = @($s); talk = @($script:talkU); transcript = $script:trU; notes = @('one note') })
+    Equal ([IO.File]::ReadAllBytes($f)[0]) 123; $script:uU = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json
+    Equal @(Get-UnderstoodSongs $script:uU).Count 1; Equal @($script:uU.songs[0].parts).Count 2; Equal @($script:uU.notes).Count 1; Equal @($script:uU.transcript.words).Count 19; Equal $script:uU.songs[0].title 'Test Song' }
+$script:candU = @()
+Check 'a Reactions candidate comes from a song stopping, and carries the song that caused it' {
+    $script:candU = @(Get-ReactionCandidates $script:uU $null 150); Equal $script:candU.Count 2
+    Equal "$($script:candU[0].Why) $($script:candU[0].Kind) song $($script:candU[0].SongId) $($script:candU[0].SongStart)-$($script:candU[0].SongEnd) at $($script:candU[0].PeakSec)" 'reaction pause song 1 35-75 at 78'
+    Equal "$($script:candU[1].Why) $($script:candU[1].Kind) song $($script:candU[1].SongId) $($script:candU[1].SongStart)-$($script:candU[1].SongEnd) at $($script:candU[1].PeakSec)" 'reaction after song 1 95-113 at 116'
+    Equal "$($script:candU[1].WinStart) $($script:candU[1].WinLen)" '68 82' }
+Check 'a loud moment over the music is a candidate too, inside its song' { $lv = New-Object double[] 150; for ($i = 0; $i -lt 150; $i++) { $lv[$i] = -30.0 }; $lv[55] = -18.0; $c = @(Get-ReactionCandidates $script:uU $lv 150 | Where-Object { $_.Kind -eq 'during' }); Equal $c.Count 1; Equal "$($c[0].PeakSec) $($c[0].SongId)" '55 1' }
+Check 'a clip knows which song it belongs to, and where the song plays inside it' { $n = Get-SongForMoment $script:uU 108 12; Equal "$($n.id) $($n.title) $($n.inClipFrom)-$($n.inClipTo) $($n.relation)" '1 Test Song 0-5 plays in the clip'; Equal "$($n.start)-$($n.end)" '95-113' }
+Check 'a clip of the talk after a song still knows the song, and says the song is not in it' { $n = Get-SongForMoment $script:uU 130 10; Equal $n.id 1; if ($n.relation -notmatch '^stopped 17 seconds before') { throw $n.relation }; if ($null -ne $n.inClipFrom) { throw 'it says the song plays in the clip' } }
+Check 'a clip nowhere near a song belongs to none' { $u2 = [pscustomobject]@{ songs = @([pscustomobject]@{ id = 1; title = 'T'; artist = ''; album = ''; titleHow = 'read'; parts = @([pscustomobject]@{ start = 10.0; end = 40.0 }) }) }; if ($null -ne (Get-SongForMoment $u2 400 20)) { throw 'it was given a song' } }
+Check 'the judge is given the lines with the song marked on them' { $l = @(Get-UnderstoodLines $script:uU 45 40); Equal $l.Count 3; if ($l[0].Text -notmatch '^\(song playing; the screen shows these words as a lyric\) la la') { throw $l[0].Text }; if ($l[1].Text -notmatch '^\(song playing: may be the song''s own words\) this part') { throw $l[1].Text }; Equal $l[2].Text 'that was good' }
+
+Write-Output 'The AI judge''s brief:'
+$realSet = $script:SettingsFile; $script:SettingsFile = Join-Path $tmp 'kind.json'
+try {
+    [IO.File]::WriteAllText($script:SettingsFile, '{"contentKind":"reaction","topic":""}'); $script:briefR = Get-PickerBrief; $script:briefROwn = Convert-BriefForContent $script:PickerBriefReactions      # the second leaves out the creator's own house rules
+    [IO.File]::WriteAllText($script:SettingsFile, '{"contentKind":"gameplay"}'); $script:briefG = Get-PickerBrief
+} finally { $script:SettingsFile = $realSet }
+Check 'for Reactions the judge is not told to reject music' { if ($script:briefR -match 'loudness is just music' -or $script:briefROwn -match '(?i)reject[^.\n]*\bmusic') { throw 'it still tells the judge to reject music' }; if ($script:briefROwn -match 'GTA|gameplay around it|chase, crash') { throw 'it still reads as the gameplay brief' } }
+Check 'for Reactions the judge is told the music is the subject and the clip must show what is reacted to' { if ($script:briefR -notmatch 'must show what is being reacted to') { throw 'the rule is missing' }; if ($script:briefR -notmatch 'Music playing is the subject') { throw 'music as the subject is missing' }; if ($script:briefR -notmatch 'Never treat a lyric as something the creator said') { throw 'the lyric warning is missing' } }
+Check 'for gameplay the brief is as it was' { if ($script:briefG -notmatch 'You are the short-form editor for a GTA 6 streamer') { throw 'the opening changed' }; if ($script:briefG -notmatch 'moments where the loudness is just music, sirens or engine noise') { throw 'the gameplay rule about music is gone' }; if ($script:briefG -cmatch 'REACTION videos' -or $script:briefG -match 'must show what is being reacted to') { throw 'it reads as a reactions brief' } }
+Check 'both routes to the AI (the Claude login and the API) are given that one brief' {
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Claude-Picker.ps1'))
+    Equal (([regex]::Matches($t, '\$system = Get-PickerBrief')).Count) 1; if ($t -match '\$system = @''') { throw 'a brief is still typed into the judge itself' }
+    if ($t -notmatch "'brief\.md'\), \`$system, \`$utf8\)") { throw 'the Claude-login route does not write that brief' }; if ($t -notmatch '(?m)^\s*system = \$system\r?$') { throw 'the API route does not send that brief' } }
+
+Write-Output 'Step 8, the two removals:'
+Check 'the opening tease no longer carries the "a few seconds earlier" stamp' { $t = [IO.File]::ReadAllText((Join-Path $root 'Convert-Clip.ps1')); if ($t -match '(?i)a few seconds earlier') { throw 'the stamp is still written' }; if ($t -match "Style = 'Note'") { throw 'a small note is still put on the clip' } }
+Check 'Settings no longer fills in "Wait for it..." as the line before the payoff' { $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Settings.glass.ps1')); if ($t -match '(?i)wait for it') { throw 'the stock line is still offered' }; if ($t -notmatch "\(N 'RehookText'\)\.Text = \[string\]\`$s\.rehookText\r?\n") { throw 'the box is not filled from the saved line alone' } }
+
+Write-Output 'Understanding a made-up reaction recording (talk, a song with a drawn player, talk; allow a quarter of a minute):'
+Check 'the helper that hears words and names songs is plain ASCII' { $n = 0; foreach ($line in [IO.File]::ReadAllLines((Join-Path $root 'helpers\understand.py'))) { $n++; if ($line -match '[^\x00-\x7F]') { throw "line $n" } } }
+if (Get-UnderstandPython) { Check 'the helper says what this PC has, without fetching anything' { $c = Invoke-UnderstandHelper @('check') 60; if ($c.PSObject.Properties['error'] -and $c.error) { throw "it said: $($c.error)" }; foreach ($k in 'python', 'whisper', 'parakeet', 'songBySound') { if (-not $c.PSObject.Properties[$k]) { throw "no answer for $k" } } } }
+else { Skip 'asking the Python helper what this PC has: Python was not found, so words get no time each and songs are not named by sound' }
+Skip 'hearing the words and naming a song by its sound: a made-up recording has no speech and no real song (both were tried by hand on a real recording)'
+if (-not $ffT -or -not (Test-Path $probeT)) { Skip 'understanding a made-up recording, and finding a reaction in it: ffmpeg and ffprobe were not found on this PC' }
+else {
+    $ur = Join-Path $tmp 'react'; $urRecs = Join-Path $ur 'recs'; $urName = '2032-04-05 06-07-08'; $urRec = Join-Path $urRecs "$urName.mp4"; New-Item -ItemType Directory -Force $urRecs | Out-Null
+    $urBase = '"contentKind":"reaction","captions":false,"hook":false,"aiPicks":false,"smartPicks":false,"editKit":false,"ratio":"9:16","layoutFill":true,"layoutFit":false,"layoutGameplay":false,"layoutStory":false,"layoutHook":false,"layoutMix":false,"highlightCount":1,"highlightSeconds":12,"autoBrighten":false,"faceCentre":false,"understandWords":"off","songBySound":false'
+    $urSet = Join-Path $ur 'settings.json'; [IO.File]::WriteAllText($urSet, "{$urBase}"); $urSetBlind = Join-Path $ur 'settings-blind.json'; [IO.File]::WriteAllText($urSetBlind, "{$urBase,`"understandScreen`":false}"); $urSetOff = Join-Path $ur 'settings-off.json'; [IO.File]::WriteAllText($urSetOff, "{$urBase,`"understand`":`"off`"}")
+    $oldRecsU = $env:CLIPSTUDIO_RECORDINGS; $env:CLIPSTUDIO_RECORDINGS = $urRecs; $realSet = $script:SettingsFile
+    try {
+        # 150 seconds: talk-like bursts of noise to 0:45, two steady tones (the "song") to 1:40, bursts again. On the picture a player:
+        # a title, an artist line, a clock that runs only while the song plays, and a lyric line that changes half-way.
+        Check 'a made-up reaction recording is made in the temp folder' {
+            $font = "fontfile='C\:/Windows/Fonts/arialbd.ttf'"
+            $draw = "drawtext=$($font):text='Test Song':x=700:y=520:fontsize=28:fontcolor=white,drawtext=$($font):text='Some Artist - The Album':x=700:y=560:fontsize=24:fontcolor=white," +
+                    "drawtext=$($font):text='%{eif\:floor(clip(t-45\,0\,55)/60)\:d}\:%{eif\:mod(floor(clip(t-45\,0\,55))\,60)\:d\:2}':x=640:y=612:fontsize=24:fontcolor=white," +
+                    "drawtext=$($font):text='the first line we sing':x=640:y=300:fontsize=44:fontcolor=white:enable='between(t,45,72)',drawtext=$($font):text='then another line comes':x=640:y=300:fontsize=44:fontcolor=white:enable='between(t,72,100)'"
+            $sound = "aevalsrc='if(between(t,45,100),0.2*sin(2*PI*220*t)+0.2*sin(2*PI*330*t)+0.1*sin(2*PI*110*t),(random(0)*2-1)*0.3*if(lt(mod(t,0.6),0.35),1,0.02))':s=48000:d=150"
+            Run-Ff @('-f', 'lavfi', '-i', 'color=c=0x202428:s=1280x720:r=10:d=150', '-f', 'lavfi', '-i', $sound, '-vf', $draw, '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '10', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-ac', '2', $urRec); if ((Get-Item $urRec).Length -lt 100000) { throw 'the recording is too small to be real' } }
+        $undFile = Join-Path (Get-RecordingClipsFolder $urRec) 'understanding.json'; $script:u1 = $null; $script:u2 = $null
+        $script:SettingsFile = $urSetBlind
+        Check 'the whole recording is understood into one file beside its clips, before any clip exists' { $script:u1 = Get-RecordingUnderstanding $urRec; if (-not (Test-Path -LiteralPath $undFile)) { throw 'no file was written' }; Equal $script:u1.version 1; Equal $script:u1.recording.name "$urName.mp4"; Equal (@(Get-FoundClipFiles).Count) 0 }
+        Check 'the song is found by its sound, between the two stretches of talk (0:45 to 1:40)' { $m = @($script:u1.musicBySound); Equal $m.Count 1; if ([Math]::Abs($m[0].start - 45) -gt 3 -or [Math]::Abs($m[0].end - 100) -gt 3) { throw "music heard from $($m[0].start) to $($m[0].end)" }; Equal $m[0].how 'measured' }
+        Check 'with the screen not read, the song is still there, measured by sound, and its title is left empty' { $s = @(Get-UnderstoodSongs $script:u1); Equal $s.Count 1; Equal @($s[0].parts)[0].how 'measured'; Equal $s[0].title ''; Equal $s[0].artist ''; if ($s[0].titleBy -notmatch 'not established') { throw $s[0].titleBy } }
+        Check 'the talk before and after is tied to that song' { $t = @($script:u1.talk); Equal $t.Count 2; Equal "$($t[0].kind) leads $($t[0].leadsInto)" 'before leads 1'; Equal "$($t[1].kind) about $($t[1].about)" 'after about 1'; if ([Math]::Abs($t[1].start - 100) -gt 3 -or [Math]::Abs($t[1].end - 150) -gt 1) { throw "the talk after runs $($t[1].start) to $($t[1].end)" } }
+        Check 'what was not done is said in plain words, and nobody is named as a speaker' { if ($script:u1.tools.words -notmatch 'switched off') { throw "words: $($script:u1.tools.words)" }; if ($script:u1.tools.songBySound -notmatch 'switched off') { throw "song by sound: $($script:u1.tools.songBySound)" }; if ($script:u1.tools.screen -notmatch 'switched off') { throw "screen: $($script:u1.tools.screen)" }; Equal $script:u1.speakers.told 'False'; Equal @($script:u1.transcript.words).Count 0 }
+        Check 'the file is used again, not made again, while the recording is unchanged' { $again = Get-RecordingUnderstanding $urRec; Equal $again.made $script:u1.made }
+        $script:SettingsFile = $urSet
+        if (-not (Get-ScreenReader)) { Skip 'reading the player off the screen (its clock, title, artist and lyric lines): the text reader built into Windows is not available on this PC' }
+        else {
+            Check 'the player on screen is read: the song''s title, artist and album' { $script:u2 = Get-RecordingUnderstanding $urRec -Again; $s = @(Get-UnderstoodSongs $script:u2); Equal $s.Count 1; Equal $s[0].onScreen.titleLine 'Test Song'; Equal $s[0].title 'Test Song'; Equal $s[0].titleHow 'read'; Equal $s[0].artist 'Some Artist'; Equal $s[0].album 'The Album' }
+            Check 'when it plays is read from the player''s clock, and the sound agrees' { $s = @(Get-UnderstoodSongs $script:u2)[0]; $p = @($s.parts); Equal $p.Count 1; Equal $p[0].how 'read'; if ([Math]::Abs($p[0].start - 45) -gt 3 -or [Math]::Abs($p[0].end - 100) -gt 3) { throw "the clock says $($p[0].start) to $($p[0].end)" }; if ([Math]::Abs($p[0].to - 55) -gt 2) { throw "the song's clock ends at $($p[0].to)" }; if ($s.soundAgrees -lt 0.85) { throw "the sound agrees for only $($s.soundAgrees) of it" } }
+            Check 'where the player and the lyric lines sit in the frame is kept, with the lines that were read' { $s = @(Get-UnderstoodSongs $script:u2)[0]; if (-not $s.player -or $s.player.x -lt 0.4 -or $s.player.y -lt 0.6) { throw "player: $($s.player | ConvertTo-Json -Compress)" }; if (-not $s.lyrics -or [Math]::Abs($s.lyrics.y - 0.42) -gt 0.08) { throw "lyrics: $($s.lyrics | ConvertTo-Json -Compress)" }; $all = (@($s.lyricsSeen | ForEach-Object { $_.lines }) -join ' | '); if ($all -notmatch 'first line we sing' -or $all -notmatch 'another line comes') { throw "lyric lines read: $all" } }
+            Check 'no people are counted in a picture with nobody in it' { Equal $script:u2.people.count 0; if ($script:u2.people.looked -lt 10) { throw "only $($script:u2.people.looked) pictures were looked at" } }
+        }
+        $script:saidU = ''
+        Check 'on a Reactions recording the finder nominates from the understanding, not from loudness alone' { $script:saidU = Run-Script 'Find-Highlights.ps1' @('-Path', $urRec, '-SettingsOverride', $urSet, '-NoFormat'); if ($script:saidU -notmatch 'Done: 1 highlights') { throw "it said: $script:saidU" }; $notes = [IO.File]::ReadAllText((Join-Path (Split-Path $undFile -Parent) 'highlights.txt')); if ($notes -notmatch 'Picked by: what was understood of the recording \(the reactions to 1 song') { throw 'the notes do not say it came from the understanding' } }
+        $foundU = @(Get-FoundClipFiles)
+        Check 'the found clip opens while the song still plays and runs on into the reaction (the song stops at 1:40)' { Equal $foundU.Count 1; if ($foundU[0].BaseName -notmatch ' highlight 01 at 0-01-(\d\d)$') { throw "named $($foundU[0].Name)" }; $at = 60 + [int]$Matches[1]; if ($at -gt 98 -or $at -lt 88 -or $at + 12 -lt 104) { throw "it starts at $at s and is 12 seconds long" } }
+        Check 'the found clip records which song it belongs to, and when the song plays in it' { $e = @((Get-Content (Join-Path $foundU[0].DirectoryName 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })[0]; if (-not $e.PSObject.Properties['song'] -or -not $e.song) { throw 'no song is recorded' }; Equal $e.song.id 1; Equal $e.song.relation 'plays in the clip'; Equal $e.song.inClipFrom 0; if ($e.song.inClipTo -lt 2 -or $e.song.inClipTo -gt 10) { throw "the song is said to play until $($e.song.inClipTo) s of the clip" }; if ([Math]::Abs($e.song.end - 100) -gt 3) { throw "the song is said to stop at $($e.song.end)" }; if ($e.why -notmatch 'understood first') { throw "why: $($e.why)" } }
+        Check 'when the understanding is switched off the finder falls back to loudness, and the log says so plainly' {
+            $o = Run-Script 'Find-Highlights.ps1' @('-Path', $urRec, '-SettingsOverride', $urSetOff, '-NoFormat'); if ($o -notmatch 'Done: 1 highlights') { throw "it said: $o" }
+            $notes = [IO.File]::ReadAllText((Join-Path (Split-Path $undFile -Parent) 'highlights.txt')); if ($notes -notmatch 'Picked by: loudness\s*\n') { throw 'the notes do not say loudness' }
+            $e = @((Get-Content (Join-Path (Split-Path $undFile -Parent) 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })[0]; if ($e.PSObject.Properties['song']) { throw 'a song was recorded without the understanding' }
+            $log = (Get-Content (Join-Path $root 'ClipHotkeys.log') -Tail 12) -join "`n"; if ($log -notmatch [regex]::Escape("$urName.mp4: NOT understood first. Moments are being found by loudness alone")) { throw 'the log does not say so' } }
+        Check 'finding again kept the understanding, and set the earlier clip aside' { if (-not (Test-Path -LiteralPath $undFile)) { throw 'the understanding was moved or removed' }; Equal (@(Get-ChildItem -LiteralPath (Join-Path (Split-Path $undFile -Parent) 'Earlier') -Directory).Count) 1 }
+        Check 'a gameplay recording is not put through the understanding at all' { if (Test-Path -LiteralPath (Join-Path (Get-RecordingClipsFolder $mkRec) 'understanding.json')) { throw 'the made-up gameplay recording was understood' } }
+        # The request the judge would be sent on the API route, written to a file and not sent (a made-up key; nothing leaves the PC).
+        Check 'on the API route too, the judge gets the reactions brief, the song and the marked lines' {
+            $req = Join-Path $ur 'request.json'; $oldKey = $env:ANTHROPIC_API_KEY; $oldDry = $env:CLIP_CLAUDE_DRYRUN; $env:ANTHROPIC_API_KEY = 'made-up-key-for-the-test'; $env:CLIP_CLAUDE_DRYRUN = $req
+            try { $r = Invoke-ClaudePicker $urRec $script:candU 150 (Join-Path $ur 'judge.log') $script:uU; if ($null -ne $r) { throw 'something came back from a request that was never sent' } } finally { $env:ANTHROPIC_API_KEY = $oldKey; $env:CLIP_CLAUDE_DRYRUN = $oldDry }
+            $j = Get-Content $req -Raw -Encoding UTF8 | ConvertFrom-Json; if ($j.system -notmatch 'must show what is being reacted to' -or $j.system -match 'loudness is just music') { throw 'the brief sent is not the reactions brief' }
+            $said = (@($j.messages[0].content | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join "`n")
+            if ($said -notmatch 'What is being reacted to: the song "Test Song" by Some Artist\. It plays from') { throw 'the candidate does not say which song' }; if ($said -notmatch '\(song playing') { throw 'the lines heard under the song are not marked' }; if ($said -notmatch 'a song stops here and the reaction to it follows') { throw 'the candidate does not say why it was nominated' } }
+    } finally { $env:CLIPSTUDIO_RECORDINGS = $oldRecsU; $script:SettingsFile = $realSet }
+}
+
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''
-Write-Output "$($script:pass) passed, $($script:fail) failed.$(if ($script:skipped) { ' SKIPPED: the checks that make a clip and measure its sound did not run (no ffmpeg on this PC).' })"
+Write-Output "$($script:pass) passed, $($script:fail) failed.$(if ($script:skipped) { ' SKIPPED: the checks that make a clip and measure its sound did not run (no ffmpeg on this PC).' })$(if ($script:skipNotes) { " SKIPPED on purpose or for want of a tool: $($script:skipNotes.Count) part(s), each on a SKIPPED line above." })"
 exit $(if ($script:fail) { 1 } else { 0 })

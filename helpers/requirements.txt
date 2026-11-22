@@ -1,0 +1,15 @@
+# What helpers\understand.py can use. ALL OF IT IS OPTIONAL: the app works without Python at all, and
+# Understand-Recording.ps1 says in understanding.json ("tools") what was left out because a piece was missing.
+# Nothing here is installed by the app. Check-Setup.ps1 reports what this PC has.
+#
+# Python 3.9 or newer (found through the "py" launcher, or "pythonPath" in settings.json).
+#
+# Words with a time each (one of these two "ears"; the first found is used):
+#   - The Parakeet ear inside the HyperFrames kit, when it is already in npm's cache (needs Node.js). Not a pip package.
+#   - faster-whisper, WITH a model already downloaded to this PC's Hugging Face cache
+#     (small.en is tried first). The helper never downloads a model.
+faster-whisper
+#
+# Naming a song by its sound (sends a 15 second piece of the SONG to Shazam; needs the internet;
+# switched off with "songBySound": false in settings.json):
+shazamio

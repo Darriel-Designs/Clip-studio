@@ -10,6 +10,7 @@ Read it before changing anything. `CLAUDE.md` points here.
 Clip Studio turns long recordings into short vertical clips on the creator's own Windows PC.
 It finds moments, lets the creator review them, makes captioned 9:16 clips in the creator's brand look,
 and queues them to post. It is plain Windows PowerShell 5.1 scripts with WPF windows. There is no build step.
+One optional Python helper (`helpers\understand.py`) hears words and names songs for the understanding stage.
 
 The person who owns it is a streamer, not a programmer. Everything shown on screen is written in plain
 words: no file names, no tool names, no jargon. Keep it that way.
@@ -26,6 +27,9 @@ They also make one short clip: a made-up recording in the temp folder goes throu
 (no AI, no speech, one layout), and the finished clip is measured: size, length, sound level, sound in step with the
 picture. That part takes about 25 seconds and says SKIPPED when ffmpeg is not on the PC. It does not cover the Hook cut,
 mixed clips, captions or anything the AI does.
+They also understand a made-up reaction recording (talk, a "song" with a drawn player, talk) and find the reaction in it,
+which takes about 12 seconds more. Hearing words and naming a song by its sound are not covered (a made-up recording has
+neither), and every part that needs a tool the PC lacks says SKIPPED on its own line.
 
 To see a page without opening the app (writes a PNG, touches nothing):
 
@@ -63,7 +67,8 @@ on the copy with `-SettingsOverride`. Never test on the creator's real clips: ou
 |---|---|
 | Background part: tray icon, F7/F8 hotkeys, runs steps after a stream | `ClipHotkeys.ps1`, `After-Stream.ps1` |
 | The window. Each tab is a page loaded as its own module; a page exports `Enter-Page`, `Leave-Page`, `Close-Page` and sets `$script:PageContent` | `Clip-Home.ps1` (shell and Home), `Clip-Review.ps1` (Found clips), `Clip-Library.ps1` (Made clips), `Post-Queue.ps1`, `Clip-Brand.ps1`, `Clip-Socials.ps1`, `Clip-Settings.glass.ps1`, `Clip-Editor.ps1`, `Clip-Ai.ps1` |
-| Finding moments | `Find-Highlights.ps1` nominates by loudness and speech; `Claude-Picker.ps1` has the AI judge them |
+| Understanding a recording first (Reactions) | `Understand-Recording.ps1` (when a song plays, which song, who is on camera, what is said), with `helpers\understand.py` for the parts PowerShell cannot do |
+| Finding moments | `Find-Highlights.ps1` nominates by loudness and speech, or for Reactions from the understanding; `Claude-Picker.ps1` has the AI judge them |
 | Making a clip | `Convert-Clip.ps1` (the clip maker: layouts, captions, cover, socials, brightening, endings), `Make-Story.ps1` (AI plans the shots for a mixed clip), `Caption-Styles.ps1`, `Hook-Cover.ps1` (brand pack, headline cover, colour emoji) |
 | Changing a clip | `Change-Clip.ps1` (a request in words, with undo), `Chat-Clip.ps1`, `Make-AiCut.ps1`, `Make-FreeCut.ps1`, `Get-ClipCues.ps1` |
 | Posting | `Draft-Post.ps1` (caption and hashtags), `TikTok-Autopilot.ps1` (drives a browser; risky, see README) |
@@ -84,6 +89,32 @@ Navigation between pages uses small drop files in `%TEMP%` (`clipstudio-nav.txt`
 - `Videos\Highlights\Posted\`: clips saved as ready to post.
 - `tools\`: ffmpeg, the speech model, cached pictures. Downloaded by `Install.ps1`, never committed.
 - `ClipHotkeys.log`: what happened, in plain words. `errors.log`: quiet failures.
+
+### Understanding the recording first (Reactions)
+
+When "What you make" is Reactions, nothing is nominated until the whole recording is understood. `Find-Highlights.ps1`
+calls one function, `Get-RecordingUnderstanding` (Understand-Recording.ps1), which writes
+`Highlights\<recording>\understanding.json` once per recording and reads it back after that. The file's shape is written
+out at the top of `Understand-Recording.ps1`. Every fact in it says how it is known: `measured`, `read` (off the screen)
+or `guessed`. What could not be found is left empty: a song title is never made up.
+
+- **When a song plays**: by sound (music never drops for seconds on end; talk has gaps), and, when a media player is on
+  screen, from the player's own clock read every ten seconds with the text reader built into Windows.
+- **Which song**: the title and artist line read above the player's clock, and/or named by its sound through the helper.
+  When the two disagree the title is left empty and both are kept.
+- **Words**: one by one with times through `helpers\understand.py` when Python and a speech ear are on the PC, else as timed
+  phrases from the app's own speech model. Words heard while a song plays are marked with it and are never trusted as the
+  creator's own (`trusted: false`), unless the recording keeps the microphone on its own sound track.
+- **The finder** then nominates the reaction to each song (`Get-ReactionCandidates`), and every found clip of a Reactions
+  recording gets a `song` note in `clips.json` (`Get-SongForMoment`): which song, and from when to when it plays in the clip.
+- **The judge** gets a brief of its own for Reactions (`Get-PickerBrief` in Claude-Picker.ps1; both routes use it): there
+  the music is the subject, and a clip must show what is being reacted to.
+- Without the understanding (switched off, or it failed) the finder nominates by loudness as before and the log says so.
+  Gameplay recordings never go through it.
+
+`helpers\understand.py` is the one place Python is used. It is optional, it never downloads anything, and
+`helpers\requirements.txt` lists what it can use. Naming a song by its sound sends a 15 second piece of the song to
+Shazam: `"songBySound": false` in settings.json turns that off. Not built yet: who is speaking when (the file says so).
 
 ### The camera recorded on its own
 

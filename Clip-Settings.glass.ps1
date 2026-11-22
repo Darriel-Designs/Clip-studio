@@ -289,7 +289,7 @@ $pick = $styleButtons | Where-Object { $_.Tag -eq [string]$s.captionStyle } | Se
 if (-not $pick) { $pick = $styleButtons[0] }; $pick.IsChecked = $true
 (N 'Hook').IsChecked = [bool]$s.hook; (N 'HookText').Text = [string]$s.hookText; (N 'Focus').Text = [string]$s.focus
 (N 'HookCut').IsChecked = [bool]$s.layoutHook
-(N 'RehookText').Text = if ([string]$s.rehookText) { [string]$s.rehookText } else { 'Wait for it...' }
+(N 'RehookText').Text = [string]$s.rehookText
 $pvButtons = @((N 'PvHook'), (N 'PvGameplay'), (N 'PvStory'), (N 'PvFill'), (N 'PvFit'), (N 'PvSource'))
 if ($s.layoutHook) { (N 'PvHook').IsChecked = $true } else { (N 'PvGameplay').IsChecked = $true }
 (N 'Scroll').MaxHeight = [Math]::Max(420, [Windows.SystemParameters]::WorkArea.Height - 226)

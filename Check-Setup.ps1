@@ -15,6 +15,8 @@ $ff = Try-Get { Get-ClipFfmpeg }
 Add-Item 'Video tool (ffmpeg)' ([bool]$ff) 'must' 'Found.' 'Missing. Nothing can be cut or made. It belongs in the tools folder.'
 $full = Try-Get { Get-FullFfmpeg }
 Add-Item 'Caption tool' ([bool]$full -and [bool](Try-Get { Test-CaptionSupport })) 'should' 'Found, with the speech model.' 'Missing, or the speech model is missing. Clips are made without captions and highlights are picked by loudness only.'
+$und = Try-Get { . (Join-Path $PSScriptRoot 'Understand-Recording.ps1'); Get-UnderstandingSupportText }
+if ($und) { Add-Item 'Understanding a recording before clips are picked (Reactions: which song plays, and when)' ([bool]$und.Ok) 'should' $und.Good $und.Bad }
 $nv = $false; if ($ff) { $nv = [bool](Try-Get { (& $ff -hide_banner -encoders 2>$null | Out-String) -match 'h264_nvenc' }) }
 $gpu = Try-Get { @(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join ', ' }
 Add-Item 'Graphics card for fast encoding' ($nv -and $gpu -match 'NVIDIA') 'nice' "NVIDIA found ($gpu)." "No NVIDIA card found ($gpu). Clips still get made, more slowly."

@@ -493,7 +493,6 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             # Captions move with the bridge; the headline is the hook; the re-hook ends just before the payoff.
             $shifted = @(foreach ($c in $cues) { if ($c.End -gt $s0 + 0.1 -and $c.Start -lt $e - 0.1) { [pscustomobject]@{ Start = [Math]::Max($c.Start, $s0) - $s0 + $T0; End = [Math]::Min($c.End, $e) - $s0 + $T0; Text = $c.Text } } })
             $extra = @()
-            if ($tease) { $extra += [pscustomobject]@{ Start = $T0 + 0.1; End = $T0 + 1.7; Text = 'a few seconds earlier'; Align = 8; MarginV = $(if ($camOk -and -not $cut) { [int]($th + 26) } else { [int]($H * 0.075) }); Style = 'Note' } }
             # Re-hook: only a line written for this clip is shown. The stock 'Wait for it...' on every clip reads as filler, so it is left off.
             $rehook = ([string]$s.rehookText).Trim()
             try { $tfR = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfR) { $tR = @((Get-Content $tfR -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tR -and ([string]$tR.rehook).Trim()) { $rehook = ([string]$tR.rehook).Trim() } } } catch { Add-SilentError $_ }
