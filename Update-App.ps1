@@ -30,6 +30,7 @@ $local = ''; try { $local = ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VE
 $git = @("$env:ProgramFiles\Git\cmd\git.exe", "$env:LOCALAPPDATA\Programs\Git\cmd\git.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $ZipPath -and $git -and (Test-Path (Join-Path $PSScriptRoot '.git')) -and (& $git -C $PSScriptRoot remote 2>$null)) {
     & $git -C $PSScriptRoot fetch --quiet origin $branch 2>$null
+    if ($LASTEXITCODE -ne 0) { Done $false $false 'Could not reach the shared project to check. It may be offline, or this PC is not signed in to GitHub.' }
     $behind = 0; try { $behind = [int](& $git -C $PSScriptRoot rev-list --count "HEAD..origin/$branch" 2>$null) } catch { }
     if ($behind -le 0) { Done $false $false "You are up to date (version $local)." }
     if (-not $Apply) { Done $true $false "A newer version is available ($behind change$(if ($behind -ne 1) { 's' }) behind). Press Install update to get it." }
