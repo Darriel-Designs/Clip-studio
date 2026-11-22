@@ -121,6 +121,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
             </UniformGrid>
           </Border>
           <TextBlock Text="After Story: you approve the moments before anything is cut. Before Post: the usual. Never: checked clips go straight to the post queue. A clip that fails a check always stops, and nothing is posted without your yes." Style="{StaticResource Note}"/>
+          <Button x:Name="SeatsButton" Style="{StaticResource Pill}" Content="Seats: who works each stage" Height="36" Margin="0,12,0,0" ToolTip="Who works each stage of a clip (the AI, the plain rules, or you), which seats stay on this PC, which wait for you, each seat's brief and its own rules, and the limits of a run."/>
 
           <TextBlock Text="Layouts to make" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border Style="{StaticResource Group}">
@@ -459,6 +460,7 @@ $win.Add_Closed({
     Save-ClipSettings (Get-NewSettings)
     if ($script:Embedded) { (N 'SaveButton').Content = 'Saved'; (N 'PreviewNote').Text = "Settings saved at $(Get-Date -Format 'h:mm:ss tt'). They apply to the next clips made." } else { $win.Close() }
 })
+(N 'SeatsButton').Add_Click({ try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-nav.txt'), 'seats') } catch { Add-SilentError $_ }; if (-not $script:Embedded) { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Clip-Seats.ps1')`"" } })
 (N 'CancelButton').Add_Click({ $win.Close() })
 (N 'CloseButton').Add_Click({ $win.Close() })
 $win.Add_Loaded({ $win.Activate() | Out-Null; Start-Preview })

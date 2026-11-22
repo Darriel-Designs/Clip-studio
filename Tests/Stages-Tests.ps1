@@ -191,3 +191,4 @@ Check 'one clip''s history page builds and draws (light), and is a different pic
 Check 'drawing the page changed nothing in the recording''s notes: it only reads' { Equal (Get-FileHash -LiteralPath $stMeta).Hash $stBefore }
 
 . (Join-Path $PSScriptRoot 'Build2-Tests.ps1')      # the second round on stages: the leveller, Post, send back, a run that stops after Story
+. (Join-Path $PSScriptRoot 'Seats-Tests.ps1')      # the seats: who works each stage, the notes, send-back by the app, a seat that waits for you

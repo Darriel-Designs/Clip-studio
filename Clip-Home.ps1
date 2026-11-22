@@ -484,7 +484,7 @@ function Test-RecordingBusy($file) {
 })
 # ---------- pages: Review and Settings load inside this window ----------
 $script:pages = @{ home = (N 'HomePage') }; $script:mods = @{}; $script:curPage = 'home'
-$pageFiles = @{ review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1'; stages = 'Clip-Stages.ps1' }
+$pageFiles = @{ review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1'; stages = 'Clip-Stages.ps1'; seats = 'Clip-Seats.ps1' }
 $navNames = 'NavHome', 'NavReview', 'NavStages', 'NavMade', 'NavPost', 'NavBrand', 'NavSocials', 'NavSettings'
 # Green light on the Post tab while clips are waiting in Highlights\Posted.
 function Update-MadeDot {
@@ -536,7 +536,7 @@ function Show-Page([string]$name) {
     foreach ($k in @($script:pages.Keys)) { $script:pages[$k].Visibility = if ($k -eq $name) { 'Visible' } else { 'Collapsed' } }
     $script:curPage = $name
     if ($name -ne $before -and $script:pages.ContainsKey($name)) { Start-PageIn $script:pages[$name] }
-    foreach ($n in $navNames) { (N $n).IsChecked = ((N $n).Tag -eq $name) }
+    foreach ($n in $navNames) { (N $n).IsChecked = ((N $n).Tag -eq $name -or ($name -eq 'seats' -and (N $n).Tag -eq 'settings')) }      # Seats is a part of Settings
     if ($script:mods.ContainsKey($name)) { try { & $script:mods[$name] { Enter-Page } } catch { Write-Log "page $name : $($_.Exception.Message)" } }
     if ($name -eq 'home') { Refresh-Recs -Force; Update-Buttons; try { Show-Seats } catch { } }
 }

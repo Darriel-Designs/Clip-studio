@@ -105,6 +105,7 @@ function Get-SendBackWords($u, [double]$from, [double]$to) { if (-not $u) { retu
 function Edit-MomentForNote($moment, $u, $actions, [double]$recStart, [double]$clipLength) {
     $m = $moment | ConvertTo-Json -Depth 9 | ConvertFrom-Json
     $did = @(); $not = @(); $changed = $false; $r = $script:MomentRules; $clipEnd = $recStart + $clipLength
+    $whose = 'your note'; if ([string]$script:SendBackWhose) { $whose = [string]$script:SendBackWhose }; $cutBy = 'you'; if ($whose -like '*Gate*') { $cutBy = 'the rules' }      # who asked: you, or the Gate (the app's own send-back)
     $m.pieces = @($m.pieces | ForEach-Object { $_ } | Sort-Object { [double]$_.start })
     $m.cuts = @($m.cuts | ForEach-Object { $_ } | Where-Object { $_ }); $m.notes = @($m.notes | ForEach-Object { $_ } | Where-Object { $_ })
     foreach ($a in @($actions)) {
@@ -115,7 +116,7 @@ function Edit-MomentForNote($moment, $u, $actions, [double]$recStart, [double]$c
                 if ($room -lt 0.5) { $not += "$($a.Said): the opening piece is too short to lose any of it"; break }
                 $n2 = [Math]::Min($n, $room); $old = [double]$ps[0].start; $ps[0].start = [Math]::Round($old + $n2, 2)
                 if ($m.songSpan -and [double]$m.songSpan.start -lt [double]$ps[0].start) { $m.songSpan.start = [double]$ps[0].start }
-                $m.cuts = @($m.cuts) + @([pscustomobject][ordered]@{ start = [Math]::Round($old, 2); end = [double]$ps[0].start; seconds = [Math]::Round($n2, 2); why = "your note: start later by $(Format-SendBackNumber $n) s"; kind = 'yours'; by = 'you'; words = ''; quiet = $false })
+                $m.cuts = @($m.cuts) + @([pscustomobject][ordered]@{ start = [Math]::Round($old, 2); end = [double]$ps[0].start; seconds = [Math]::Round($n2, 2); why = "${whose}: start later by $(Format-SendBackNumber $n) s"; kind = 'yours'; by = $cutBy; words = ''; quiet = $false })
                 $did += "It now opens $(Format-SendBackNumber $n2) s later, at $(Format-MomentClock ([double]$ps[0].start)) of the recording$(if ($n2 -lt $n - 0.05) { " (you asked for $(Format-SendBackNumber $n) s; any more and the opening piece would be under a second)" }). The cut is where you put it, not on a quiet point."; $changed = $true
             }
             'startEarlier' {
@@ -129,7 +130,7 @@ function Edit-MomentForNote($moment, $u, $actions, [double]$recStart, [double]$c
                 $n = [double]$a.Seconds; $room = ([double]$ps[-1].end - [double]$ps[-1].start) - $r.MinPiece
                 if ($room -lt 0.5) { $not += "$($a.Said): the last piece is too short to lose any of it. `"Drop the last sentence`" takes a whole sentence off"; break }
                 $n2 = [Math]::Min($n, $room); $old = [double]$ps[-1].end; $ps[-1].end = [Math]::Round($old - $n2, 2)
-                $m.cuts = @($m.cuts) + @([pscustomobject][ordered]@{ start = [double]$ps[-1].end; end = [Math]::Round($old, 2); seconds = [Math]::Round($n2, 2); why = "your note: end earlier by $(Format-SendBackNumber $n) s"; kind = 'yours'; by = 'you'; words = ''; quiet = $false })
+                $m.cuts = @($m.cuts) + @([pscustomobject][ordered]@{ start = [double]$ps[-1].end; end = [Math]::Round($old, 2); seconds = [Math]::Round($n2, 2); why = "${whose}: end earlier by $(Format-SendBackNumber $n) s"; kind = 'yours'; by = $cutBy; words = ''; quiet = $false })
                 if ($m.after) { $m.after.end = [double]$ps[-1].end; $m.after.endsOn = "where you put it ($(Format-SendBackNumber $n2) s earlier than the sentence end the rules chose)"; if ($m.after.PSObject.Properties['endsOnSentence']) { $m.after.endsOnSentence = $false } }
                 $did += "It now ends $(Format-SendBackNumber $n2) s earlier. That may be inside a sentence: Check says so if it is."; $changed = $true
             }
@@ -149,7 +150,7 @@ function Edit-MomentForNote($moment, $u, $actions, [double]$recStart, [double]$c
                     foreach ($p in @($ps[1..($ps.Count - 2)])) { if ($goneP.Count -and $lost -ge $want - 0.25) { break }; $goneP += $p; $lost += [double]$p.end - [double]$p.start }
                     $said = @()
                     foreach ($p in $goneP) { $wd = Get-SendBackWords $u ([double]$p.start) ([double]$p.end); if ($wd) { $said += $wd }
-                        $m.cuts = @($m.cuts) + @([pscustomobject][ordered]@{ start = [double]$p.start; end = [double]$p.end; seconds = [Math]::Round([double]$p.end - [double]$p.start, 2); why = "your note: $($a.Said)"; kind = 'yours'; by = 'you'; words = $wd; quiet = $true }) }
+                        $m.cuts = @($m.cuts) + @([pscustomobject][ordered]@{ start = [double]$p.start; end = [double]$p.end; seconds = [Math]::Round([double]$p.end - [double]$p.start, 2); why = "${whose}: $($a.Said)"; kind = 'yours'; by = $cutBy; words = $wd; quiet = $true }) }
                     $saidText = ''; if ($said.Count) { $saidText = ': "' + (Get-StageShort ($said -join ' ... ') 110) + '"' }
                     $m.pieces = @($ps | Where-Object { $x = $_; @($goneP | Where-Object { [object]::ReferenceEquals($_, $x) }).Count -eq 0 })
                     $did += "$(if ($goneP.Count -eq 1) { 'One thought from the middle was' } else { "$($goneP.Count) thoughts from the middle were" }) taken out ($(Format-SendBackNumber $lost) s)$saidText. The first thing said and the sentence it ends on are kept, so it still ends where a sentence ends$(if ($want -gt 0 -and $lost -lt $want - 0.5) { " (you asked for $(Format-SendBackNumber $want) s; nothing more can go without cutting inside a thought)" })."
@@ -169,10 +170,10 @@ function Edit-MomentForNote($moment, $u, $actions, [double]$recStart, [double]$c
                 if (-not $keep.Count) { $not += "$($a.Said): nothing would be left of the clip"; break }
                 $words = (@($sn | Select-Object -Last $take | ForEach-Object { [string]$_.Shown })) -join ' '
                 $m.pieces = @($keep)
-                $m.cuts = @($m.cuts | Where-Object { [double]$_.start -lt $newEnd - 0.2 }) + @([pscustomobject][ordered]@{ start = [Math]::Round($newEnd, 2); end = [Math]::Round($oldEnd, 2); seconds = [Math]::Round($lost, 2); why = "your note: $($a.Said)"; kind = 'yours'; by = 'you'; words = $words; quiet = $true })
+                $m.cuts = @($m.cuts | Where-Object { [double]$_.start -lt $newEnd - 0.2 }) + @([pscustomobject][ordered]@{ start = [Math]::Round($newEnd, 2); end = [Math]::Round($oldEnd, 2); seconds = [Math]::Round($lost, 2); why = "${whose}: $($a.Said)"; kind = 'yours'; by = $cutBy; words = $words; quiet = $true })
                 if ($m.after) {
                     $m.after.end = [Math]::Round($newEnd, 2); $m.after.words = ((@($sn | Select-Object -First ($sn.Count - $take) | ForEach-Object { [string]$_.Shown })) -join ' ')
-                    $m.after.endsOn = "a sentence end (after `"$((([string]$last.text) -split '\s+')[-1])`" at $(Format-MomentClock ([double]$last.e)); $(if ($take -eq 1) { 'the sentence after it was' } else { "the $take sentences after it were" }) taken off at your note)"
+                    $m.after.endsOn = "a sentence end (after `"$((([string]$last.text) -split '\s+')[-1])`" at $(Format-MomentClock ([double]$last.e)); $(if ($take -eq 1) { 'the sentence after it was' } else { "the $take sentences after it were" }) taken off at $whose)"
                     if ($m.after.PSObject.Properties['endsOnSentence']) { $m.after.endsOnSentence = $true }
                 }
                 $did += "$(if ($take -eq 1) { 'The last sentence was' } else { "The last $take sentences were" }) taken off: `"$(Get-StageShort $words 110)`". $(Format-SendBackNumber $lost) s shorter, and it still ends where a sentence ends$(if ($a.Kind -eq 'shorter' -and $want -gt 0 -and $lost -lt $want - 0.5) { " (you asked for $(Format-SendBackNumber $want) s; the first thing said is always kept, and a thought is never cut inside)" })."
@@ -186,7 +187,7 @@ function Edit-MomentForNote($moment, $u, $actions, [double]$recStart, [double]$c
     # the song is never the bigger part of a clip: when a change leaves it so, say it now, and by how much to open later
     if ([double]$m.songSeconds -gt 0.5 * [double]$m.length -and [double]$m.length -gt 0) { $did += "The song is now $([int][Math]::Round(100 * [double]$m.songSeconds / [double]$m.length)) percent of the clip, and Check stops a clip where the song is the bigger part. To put that right, send it back to Cut with `"start later by $([int][Math]::Ceiling(2 * [double]$m.songSeconds - [double]$m.length + 1)) seconds`"." }
     elseif ([double]$m.songSeconds + 2.5 -gt 0.5 * ([double]$m.length + 2.5)) { $did += "The song is now close to half of the clip. A Hook cut opens with a little more of the song, so Check may stop it for that; if it does, send it back to Cut with `"start later by $([int][Math]::Ceiling(2 * [double]$m.songSeconds - [double]$m.length + 4)) seconds`"." }
-    $m.notes = @($m.notes) + @("Sent back to Cut with your note. " + ($did -join ' '))
+    $m.notes = @($m.notes) + @("Sent back to Cut with $whose. " + ($did -join ' '))
     return [pscustomobject]@{ Moment = $m; Did = @($did); NotDone = @($not) }
 }
 
@@ -241,7 +242,10 @@ function Get-SendBackVersions([string]$MetaFile, [string]$ClipBase) {
 # Sends one clip back to a stage with a note, and does that stage's part again without the AI (see the top of this
 # file). $Remake: $false leaves the making, levelling and checking out (the cut and the record are still changed), for
 # a caller that will run them itself. Returns Ok, Said (plain words, for the page), Did, NotDone, NeedsAi, Aside, Try.
-function Invoke-SendBack([string]$MetaFile, [string]$ClipBase, [string]$Stage, [string]$Note, [string]$SettingsOverride = '', [bool]$Remake = $true) {
+# $From: who sent it: 'you', or 'the Gate' when the app's own routing sent it after a measured check refused the clip
+# (Send-ClipBack in Seats.ps1). The record then says the rules did it, answering the Gate, and never says it was you.
+function Invoke-SendBack([string]$MetaFile, [string]$ClipBase, [string]$Stage, [string]$Note, [string]$SettingsOverride = '', [bool]$Remake = $true, [string]$From = 'you') {
+    $byApp = ($From -ne 'you'); $who = $(if ($byApp) { 'the rules' } else { 'you' }); $script:SendBackWhose = $(if ($byApp) { "$From's note" } else { '' })
     $res = [pscustomobject]@{ Ok = $false; Said = ''; Did = @(); NotDone = @(); NeedsAi = @(); Aside = ''; Try = 2; Stage = $Stage }
     if ($script:SendBackStages -notcontains $Stage) { $res.Said = "A clip can be sent back to Cut, Look, Sound or Check, not to '$Stage'."; return $res }
     $meta = Read-StageMeta $MetaFile $ClipBase; if (-not $meta) { $res.Said = 'This clip has nothing on record, so it cannot be sent back.'; return $res }
@@ -256,12 +260,12 @@ function Invoke-SendBack([string]$MetaFile, [string]$ClipBase, [string]$Stage, [
     $vals = @{}; $did = @(); $not = @($parsed.OtherStage)
     if ($Stage -eq 'cut' -and $parsed.Actions.Count) {
         if ($meta.PSObject.Properties['moment'] -and $meta.moment) {
-            $ed = Edit-MomentForNote $meta.moment $u $parsed.Actions ([double]$meta.recStart) ([double]$meta.recLength)
+            try { $ed = Edit-MomentForNote $meta.moment $u $parsed.Actions ([double]$meta.recStart) ([double]$meta.recLength) } finally { $script:SendBackWhose = '' }
             $did += @($ed.Did); $not += @($ed.NotDone); if ($ed.Moment) { $vals['moment'] = $ed.Moment }
         } else { $ed = Edit-PlainCutForNote $meta $parsed.Actions $layouts; $did += @($ed.Did); $not += @($ed.NotDone); foreach ($k in $ed.Values.Keys) { $vals[$k] = $ed.Values[$k] } }
     }
     if ($Stage -eq 'look') { foreach ($a in @($parsed.Actions | Where-Object { $_.Kind -eq 'headline' })) { $vals['title'] = [string]$a.Text; $vals['titleBy'] = 'you'; $vals['needsHeadline'] = $false; $did += "The headline is now `"$([string]$a.Text)`", as you wrote it." } }
-    $res.Did = @($did); $res.NotDone = @($not)
+    $res.Did = @($did); $res.NotDone = @($not); $script:SendBackWhose = ''
     # 3. the record: sent back, by you, and the stages from here on are to do again until they have run
     $why = @()
     if ($did.Count) { $why += 'Done without the AI: ' + ($did -join ' ') }
@@ -271,9 +275,10 @@ function Invoke-SendBack([string]$MetaFile, [string]$ClipBase, [string]$Stage, [
     $does = switch ($Stage) { 'cut' { 'The clip is made, levelled and checked again.' } 'look' { 'The clip is made again in your Brand, then levelled and checked again.' } 'sound' { 'Every finished version is levelled again, then checked again.' } default { 'Every finished version is checked again.' } }
     if (-not $layouts.Count) { $does = 'There is no finished version yet, so nothing was made again.' }
     $why += $does; if ($res.Aside) { $why += "The version before this is kept: Earlier\$(Split-Path $res.Aside -Leaf), and it still plays on Made clips." }
-    $vals['sendBack'] = [pscustomobject][ordered]@{ stage = $Stage; note = $parsed.Note; by = 'you'; at = (Get-Date).ToString('s'); try = $res.Try; state = 'running'; said = ''; needsAi = @($parsed.NeedsAi); aside = $(if ($res.Aside) { Split-Path $res.Aside -Leaf } else { '' }) }
+    $vals['sendBack'] = [pscustomobject][ordered]@{ stage = $Stage; note = $parsed.Note; by = $who; at = (Get-Date).ToString('s'); try = $res.Try; state = 'running'; said = ''; needsAi = @($parsed.NeedsAi); aside = $(if ($res.Aside) { Split-Path $res.Aside -Leaf } else { '' }) }
     Update-ClipMeta $MetaFile $ClipBase $vals -OnlyIfExists
-    Add-ClipHistory $MetaFile $ClipBase $Stage 'you' $(if ($parsed.Note) { "Sent back to $title with a note: `"$(Get-StageShort $parsed.Note 200)`"" } else { "Sent back to $title." }) ($why -join ' ') '' "sentback:$Stage" $res.Try
+    if ($byApp) { Add-ClipHistory $MetaFile $ClipBase $Stage 'the rules' "Answering ${From}: $(if ($did.Count) { $did -join ' ' } else { $does })" (($why | Where-Object { $_ -notlike 'Done without the AI:*' -and $_ -ne 'No note was written.' }) -join ' ') '' "sentback:$Stage" $res.Try }
+    else { Add-ClipHistory $MetaFile $ClipBase $Stage 'you' $(if ($parsed.Note) { "Sent back to $title with a note: `"$(Get-StageShort $parsed.Note 200)`"" } else { "Sent back to $title." }) ($why -join ' ') '' "sentback:$Stage" $res.Try }
     # 4. the stage runs again, and the stages after it
     $ran = ''; $ok = $true
     try {

@@ -1,4 +1,6 @@
-# AI: who drives Clip Studio. Two seats.
+# AI: who drives Clip Studio. Your AI, and an optional second AI.
+# (On screen the word "seat" now means a team seat, the seats of the Stages tab: Seats.ps1. This page says "your AI" and
+# "second AI". The code keeps its old names, Get-AiSeats and the rest, so nothing that works was renamed.)
 #   Pilot     does the work: judges moments, plans the edit, writes headlines, chats.
 #   Co-pilot  optional, and meant to be a different AI: it steps in when the pilot fails, or checks the pilot's work.
 # Each seat can be Claude through the login on this PC, Claude with an API key, or any other AI service
@@ -56,7 +58,7 @@ function Get-SeatCard([string]$x, [string]$title, [string]$what, [bool]$allowNon
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock x:Name="${x}Status" Text="" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="2,0,10,0" MaxHeight="54" TextTrimming="CharacterEllipsis"/>
-                <Button x:Name="${x}Test" Grid.Column="1" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Test this seat" ToolTip="Sends one short question and shows whether an answer came back."/>
+                <Button x:Name="${x}Test" Grid.Column="1" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Test this AI" ToolTip="Sends one short question and shows whether an answer came back."/>
               </Grid>
             </StackPanel>
           </Border>
@@ -85,9 +87,9 @@ $(Get-SeatCard 'C' 'Co-pilot' 'A second, different AI beside the pilot. Leave it
       <Grid Margin="0,16,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <StackPanel>
-          <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Blue}" Content="Save the seats" Width="190" HorizontalAlignment="Left"/>
+          <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Blue}" Content="Save your AI" Width="190" HorizontalAlignment="Left"/>
           <TextBlock x:Name="StatusText" Style="{StaticResource Sub}" Margin="4,10,4,0" Text=""/>
-          <TextBlock Style="{StaticResource Sub}" Margin="4,12,4,0" Text="One thing still needs Claude through the login on this PC, whoever is in the seats: AI free hand. Everything else follows the seats."/>
+          <TextBlock Style="{StaticResource Sub}" Margin="4,12,4,0" Text="One thing still needs Claude through the login on this PC, whichever AI you choose here: AI free hand. Everything else follows your AI and your second AI. Which stage of a clip the AI works is chosen under Seats, in Settings."/>
         </StackPanel>
         <StackPanel Grid.Column="2" x:Name="RolePanel">
           <TextBlock Text="What the co-pilot does" Style="{StaticResource Head}"/>
@@ -152,7 +154,7 @@ function Save-Seats {
     $o['ai'] = [ordered]@{ pilot = $p; copilot = $(if ($co.kind -eq 'none') { $null } else { $co }); copilotRole = $(if ((N 'RoleCheck').IsChecked) { 'check' } else { 'backup' }) }
     Save-ClipSettings $o; $script:dirty = $false
     $seats = Get-AiSeats
-    Write-Log "seats saved: pilot $($seats.pilot.name)$(if ($seats.copilot) { ", co-pilot $($seats.copilot.name) ($($seats.role))" } else { ', no co-pilot' })"
+    Write-Log "your AI saved: pilot $($seats.pilot.name)$(if ($seats.copilot) { ", co-pilot $($seats.copilot.name) ($($seats.role))" } else { ', no co-pilot' })"
     (N 'StatusText').Text = "Saved. Pilot: $($seats.pilot.name). Co-pilot: $(if ($seats.copilot) { "$($seats.copilot.name), which $(if ($seats.role -eq 'check') { 'checks the pilot''s work' } else { 'steps in if the pilot fails' })" } else { 'nobody' })."
     return $true
 }
@@ -177,7 +179,7 @@ foreach ($x in 'P', 'C') {
         $xx = ([string]$src.Name).Substring(0, 1); $k = ([string](N "${xx}Key").Password).Trim()
         if (-not $k) { (N "${xx}Status").Text = 'Paste the key in the box first.'; return }
         $name = Get-KeyName $xx; [Environment]::SetEnvironmentVariable($name, $k, 'User'); [Environment]::SetEnvironmentVariable($name, $k, 'Process')
-        (N "${xx}Key").Clear(); Write-Log "key saved for the $(if ($xx -eq 'P') { 'pilot' } else { 'co-pilot' })"; (N "${xx}Status").Text = 'Key saved. Press Test this seat to check it.'; Show-Seat $xx })
+        (N "${xx}Key").Clear(); Write-Log "key saved for the $(if ($xx -eq 'P') { 'pilot' } else { 'co-pilot' })"; (N "${xx}Status").Text = 'Key saved. Press Test this AI to check it.'; Show-Seat $xx })
     (N "${x}KeyRemove").Add_Click({ param($src, $e)
         $xx = ([string]$src.Name).Substring(0, 1); $name = Get-KeyName $xx
         [Environment]::SetEnvironmentVariable($name, $null, 'User'); [Environment]::SetEnvironmentVariable($name, $null, 'Process')

@@ -5,6 +5,7 @@
 # ASCII-only source.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+$env:CLIP_SEATS_FILE = Join-Path $env:TEMP ('clip-tests-seats-' + $PID + '.json')      # the tests never read or change your own seats (Feedback\seats.json)
 $script:pass = 0; $script:fail = 0
 function Check([string]$name, [scriptblock]$test) {
     try { $r = & $test; if ($r -eq $false) { throw 'returned false' }; $script:pass++; Write-Output "  ok    $name" }

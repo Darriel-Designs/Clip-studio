@@ -343,6 +343,8 @@ function Get-MomentBrief {
 # keeps the moments as the rules made them, and says so).
 function Invoke-MomentJudge([string]$recording, $understanding, $built, [int]$recSeconds, [string]$logFile, [int]$seconds = 45) {
     function Log([string]$m) { try { Add-Content -Path $logFile -Value ("{0}  [claude] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch {} }
+    # what this call sends, counted as it is built (the run's ledger reads it: Seats.ps1). Route stays empty until a request is really being made.
+    $script:JudgeSent = [pscustomobject]@{ Route = ''; Lines = 0; Stills = 0 }
     $key = Get-AnthropicKey; $cli = $null
     if (-not $key) { $st = Get-ClaudeCliStatus; if ($st.LoggedIn) { $cli = $st.Exe } }
     if (-not $key -and -not $cli) { Log 'no API key saved and no Claude login connected; the moments stay as the plain rules made them'; return $null }
@@ -350,6 +352,7 @@ function Invoke-MomentJudge([string]$recording, $understanding, $built, [int]$re
     $cliDir = $null; if ($cli) { $cliDir = Join-Path $env:TEMP ("clip-claude-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null }
     $ffmpeg = Get-ClipFfmpeg; $inv = [Globalization.CultureInfo]::InvariantCulture
     $page = Get-MomentJudgePage $understanding $built $recSeconds
+    $script:JudgeSent.Route = $(if ($cli) { 'your Claude plan, through your login on this PC' } elseif ($key -eq 'gateway') { 'the AI you chose on the AI page' } else { 'your API key' }); $script:JudgeSent.Lines = @(([string]$page) -split "`n" | Where-Object { $_.Trim() }).Count
     $head = "Recording: $([IO.Path]::GetFileName($recording)), $([TimeSpan]::FromSeconds($recSeconds).ToString('h\:mm\:ss')) long."
     $focus = ''; try { $focus = ([string](Get-ClipSettings).focus).Trim() } catch {}
     if ($focus) { $head += "`nThe creator asked for these kinds of moments in particular: `"$focus`". Prefer moments that match, and still hold back a moment with no song part." }
@@ -369,10 +372,11 @@ function Invoke-MomentJudge([string]$recording, $understanding, $built, [int]$re
                 [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([Math]::Max(0, $at)).ToString('0.0', $inv), '-i', $recording, '-frames:v', '1', '-update', '1', '-vf', $vf, '-q:v', '4', (Join-Path $cliDir "c$($tagN)_$k.jpg")))
             } else {
                 $b64 = Get-FrameBase64 $ffmpeg $recording $at
-                if ($b64) { $content.Add(@{ type = 'text'; text = "Candidate $n at $($at.ToString('0', $inv)) s:" }); $content.Add(@{ type = 'image'; source = @{ type = 'base64'; media_type = 'image/jpeg'; data = $b64 } }) }
+                if ($b64) { $script:JudgeSent.Stills++; $content.Add(@{ type = 'text'; text = "Candidate $n at $($at.ToString('0', $inv)) s:" }); $content.Add(@{ type = 'image'; source = @{ type = 'base64'; media_type = 'image/jpeg'; data = $b64 } }) }
             }
         }
         if ($cli -and $k -gt 0) {
+            $script:JudgeSent.Stills += $k
             [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-start_number', '1', '-i', (Join-Path $cliDir "c$($tagN)_%d.jpg"), '-vf', 'tile=3x2', '-frames:v', '1', '-update', '1', '-q:v', '4', (Join-Path $cliDir "c$tagN.jpg")))
             Get-ChildItem $cliDir -Filter "c$($tagN)_*.jpg" | Remove-Item -Force -ErrorAction SilentlyContinue
         }

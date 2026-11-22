@@ -41,27 +41,27 @@ $script:StageInfo = @{
     story = @{ title = 'Story'; scope = 'recording'
         does = 'Picks the moments worth a clip, and holds back the ones that are not.'
         refuses = 'A moment that never shows what is being reacted to, or that only makes sense with talk the viewer never saw.'
-        notYet = 'Joining two moments, moving the times and adding a moment yourself are not here yet. A held-back moment you keep is cut as the rules had built it, or the plain way when they had built nothing.' }
+        notYet = 'The Story writer''s own brief and rules are not sent yet: the AI is still sent the app''s one combined brief. Joining two moments and adding a moment yourself are not here yet. A held-back moment you keep is cut as the rules had built it, or the plain way when they had built nothing.' }
     cut = @{ title = 'Cut'; scope = 'clip'
         does = 'Decides exactly what is in the clip: where it opens, what is taken out, where it ends.'
         refuses = 'A clip that does not open on the moment, or that ends in the middle of a sentence.'
-        notYet = 'Sent back with a note, Cut acts on plain instructions only (shorter, start or end earlier or later, drop the last sentence); anything else needs the AI, which a send back never calls. A set-up from minutes earlier is not brought in yet.' }
+        notYet = 'The Editor has no AI call of its own yet. Sent back with a note, the rules act on plain instructions only (shorter, start or end earlier or later, drop the last sentence); anything else needs the AI, which a send back never calls. A set-up from minutes earlier is not brought in yet.' }
     look = @{ title = 'Look'; scope = 'clip'
         does = 'Puts on the headline, captions, lyric line, song card and cover, in your Brand.'
         refuses = 'A headline made from what was heard, captions that are the song''s words, a song card with a guessed name.'
-        notYet = 'A missing headline does not stop the clip yet: it is marked here, and you type one in Found clips.' }
+        notYet = 'The Designer has no AI call yet: no seat chooses the headline''s line breaks or the cover frame. A missing headline does not stop the clip yet: it is marked here, and you type one at the Story writer''s desk or in Found clips.' }
     sound = @{ title = 'Sound'; scope = 'clip'
         does = 'Brings the clip to the level other clips play at.'
         refuses = 'A level it could not reach or could not measure is said, never hidden.'
-        notYet = 'How loud the song sits under the talk has no control yet.' }
+        notYet = 'The song and the talk are not measured apart yet, and how loud the song sits under the talk has no control yet.' }
     check = @{ title = 'Check'; scope = 'clip'
         does = 'Tests the finished clip against a fixed list, before you see it as finished.'
         refuses = 'Any failed check, and any check it could not run. The clip is marked Needs a look.'
-        notYet = 'Nobody has listened: the checks measure, they cannot hear a bad join. Turning a note into a rule for every clip is not here yet.' }
+        notYet = 'Nobody has listened: the checks measure, they cannot hear a bad join. The Gate''s own read (does a stranger get it, is the opening the strongest thing) is not built: only the measured checks decide.' }
     post = @{ title = 'Post'; scope = 'clip'
         does = 'Queues the clip to post. You post, not the app.'
         refuses = 'A clip whose check failed or was never run, and a moment you held back. Nothing is posted without your yes.'
-        notYet = 'You can overrule the rule for one clip ("post it anyway"); that is written in its history as yours. TikTok only: Reels and Shorts are not here yet.' }
+        notYet = 'The Poster is not a seat with a call of its own yet: captions are drafted on the Post page, as before. You can overrule the rule for one clip ("post it anyway"); that is written in its history as yours. TikTok only: Reels and Shorts are not here yet.' }
 }
 
 # The seven stages, in order, with what each does in plain words.
@@ -104,10 +104,15 @@ function Get-StageLayouts($meta, [string[]]$Made = @()) {
     if ($meta) { foreach ($p in $meta.PSObject.Properties) { if ($p.Name -match '^(check|drawn|level)_([a-z]+)$' -and $p.Value) { $l += $Matches[2] } } }
     return @(@($l) + @($Made | Where-Object { $_ }) | Select-Object -Unique)
 }
-function New-StageLine([string]$stage, [string]$who, [string]$what, [string]$why = '', [string]$at = '', [string]$key = '', [string]$layout = '', [string]$mark = '') {
-    return [pscustomobject][ordered]@{ at = $at; stage = $stage; who = $who; what = $what; why = $why; layout = $layout; key = $(if ($key) { $key } else { $stage }); try = 1; mark = $mark }
+function New-StageLine([string]$stage, [string]$who, [string]$what, [string]$why = '', [string]$at = '', [string]$key = '', [string]$layout = '', [string]$mark = '', [string]$to = '') {
+    return [pscustomobject][ordered]@{ at = $at; stage = $stage; who = $who; what = $what; why = $why; layout = $layout; key = $(if ($key) { $key } else { $stage }); try = 1; mark = $mark; to = $to }
 }
 function New-StageState([string]$state, [string]$line, [string]$by = '') { return [pscustomobject][ordered]@{ state = $state; line = $line; by = $by } }
+# A stage that is yours to act on now (waiting at its seat's desk, or changed by you and not made again): the state and
+# the line say so, and what the stage had really done is kept beside them (work, workBy, workState) for the seat's note.
+function Set-StageOver($was, [string]$state, [string]$line) {
+    return [pscustomobject][ordered]@{ state = $state; line = $line; by = 'you'; work = [string]$was.line; workBy = [string]$was.by; workState = [string]$was.state }
+}
 
 # What the understanding of a recording comes to, for the Understand stage. $null when the recording was not understood.
 function Get-StageUnderstanding($u) {
@@ -184,6 +189,7 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
     if ($mo) {
         $pieces = @(Get-StageList2 $mo.pieces); $cuts = @(Get-StageList2 $mo.cuts)
         $who = Get-StageWho ([string]$mo.decidedBy) -Choice
+        if ($mo.PSObject.Properties['cutBy'] -and [string]$mo.cutBy) { $who = Get-StageWho ([string]$mo.cutBy) -Choice }      # you worked the cut list at the Editor's desk: the cut is yours, the pick stays the Story writer's
         $len = [int][Math]::Round([double]$mo.length)
         $line = "$(Get-StagePlural $pieces.Count 'piece'), $len s. $(if ($cuts.Count) { "$(Get-StagePlural $cuts.Count 'stretch' 'stretches') taken out." } else { 'Nothing taken out.' })"
         if ([int]$mo.cutsOnSound -gt 0) { $line += " $(Get-StagePlural ([int]$mo.cutsOnSound) 'cut') could not be moved to a quiet point." }
@@ -299,11 +305,22 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
         foreach ($id in 'cut', 'look', 'sound', 'check') { if ([array]::IndexOf($script:StageOrder, $id) -ge $from) { $st[$id] = New-StageState 'to do again' $sbLine 'you' } }
     }
 
+    # you changed a seat's work at its desk (Seats.ps1) and the clip has not been made again yet: from that seat on it is to do again
+    $dirty = $null; if ($meta.PSObject.Properties['seatDirty'] -and $meta.seatDirty) { $dirty = $meta.seatDirty }
+    if ($dirty -and -not $again -and $layouts.Count) {
+        $dStage = Get-CrewStageOfSeat ([string]$dirty.seat); $from = [array]::IndexOf($script:StageOrder, $dStage)
+        if ($from -ge 2) { foreach ($id in 'cut', 'look', 'sound', 'check') { if ([array]::IndexOf($script:StageOrder, $id) -ge $from) { $st[$id] = Set-StageOver $st[$id] 'to do again' "You changed this clip at a desk. It is made again from $(Get-CrewThe ([string]$dirty.seat)) on when you hand on." } }; $again = $true; $sb = [pscustomobject]@{ stage = $dStage } }
+    }
+    # a seat that is yours, or set to wait for you: the clip stops at that seat's desk until you hand on
+    $wait = ''; if ($meta.PSObject.Properties['seatWait'] -and $meta.seatWait) { $wait = [string]$meta.seatWait.seat }
+    if ($wait -and (Get-CrewStageOfSeat $wait)) { $st[(Get-CrewStageOfSeat $wait)] = Set-StageOver $st[(Get-CrewStageOfSeat $wait)] 'needs you' "Waiting for you at $(Get-CrewThe $wait)'s desk. Hand on when you are done." }
+
     # 7 Post
     $status = [string]$meta.status
     # a version you passed for posting yourself (Set-ClipPostAnyway) goes on to Post though Check or Story held it
     $yours = @($layouts | Where-Object { (Get-ClipPostGate $meta $_).Anyway })
-    if ($again) { $st.post = New-StageState 'held' "Held: it was sent back to $(Get-StageTitle ([string]$sb.stage)) and has not been done again yet." 'you' }
+    if ($wait) { $st.post = New-StageState 'held' "Held: it is waiting for you at $(Get-CrewThe $wait)'s desk." 'you' }
+    elseif ($again) { $st.post = New-StageState 'held' "Held: it was sent back to $(Get-StageTitle ([string]$sb.stage)) and has not been done again yet." 'you' }
     elseif ($st.check.state -eq 'needs you' -and -not $yours.Count) { $st.post = New-StageState 'held' 'Held: it has not passed Check. Send it back with a note, or pass it anyway yourself.' 'the rules' }
     elseif ($st.story.state -eq 'held' -and -not $yours.Count) { $st.post = New-StageState 'held' 'Held: you held this moment back at Story.' 'you' }
     elseif ($status -eq 'saved') {
@@ -315,6 +332,7 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
     elseif ($st.check.state -eq 'done') { $st.post = New-StageState 'needs you' 'Ready for you: watch it, then save it as ready to post. You post, not the app.' }
     else { $st.post = New-StageState 'not done yet' 'Waiting for a clip that has passed Check.' }
 
+    if ($wait -and (Get-CrewStageOfSeat $wait)) { $now = Get-CrewStageOfSeat $wait; return [pscustomobject]@{ stage = $now; stages = ([pscustomobject]$st); lines = @($lines) } }
     $now = 'post'; foreach ($id in $script:StageOrder) { if ($st[$id].state -notin 'done', 'not used') { $now = $id; break } }
     return [pscustomobject]@{ stage = $now; stages = ([pscustomobject]$st); lines = @($lines) }
 }
@@ -328,7 +346,7 @@ function Merge-StageHistory($old, $new, [switch]$Stamp) {
         if (-not $ln) { continue }
         $same = @($out | Where-Object { [string]$_.key -eq [string]$ln.key })
         if ($same.Count) { $last = $same[-1]; if ([string]$last.what -ceq [string]$ln.what -and [string]$last.why -ceq [string]$ln.why) { continue } }
-        $add = [pscustomobject][ordered]@{ at = [string]$ln.at; stage = [string]$ln.stage; who = [string]$ln.who; what = [string]$ln.what; why = [string]$ln.why; layout = [string]$ln.layout; key = [string]$ln.key; try = ($same.Count + 1); mark = [string]$ln.mark }
+        $add = [pscustomobject][ordered]@{ at = [string]$ln.at; stage = [string]$ln.stage; who = [string]$ln.who; what = [string]$ln.what; why = [string]$ln.why; layout = [string]$ln.layout; key = [string]$ln.key; try = ($same.Count + 1); mark = [string]$ln.mark; to = [string]$ln.to }
         if (-not $add.at -and $Stamp) { $add.at = $now }
         $out += $add
     }
@@ -358,7 +376,8 @@ function Save-ClipStages([string]$MetaFile, [string]$ClipBase, $u = $null) {
         $meta = Read-StageMeta $MetaFile $ClipBase; if (-not $meta) { return }
         $rec = Get-ClipStageRecord $meta $u $dir
         $hist = Merge-StageHistory $meta.history $rec.lines -Stamp
-        Update-ClipMeta $MetaFile $ClipBase @{ stage = $rec.stage; stages = $rec.stages; history = @($hist) } -OnlyIfExists
+        $seats = $null; try { $seats = Get-ClipCrewRecord $meta $u $rec $hist } catch { Add-SilentError $_ }      # the seats of the clip (Seats.ps1): who sat where, and the note each left
+        Update-ClipMeta $MetaFile $ClipBase @{ stage = $rec.stage; stages = $rec.stages; history = @($hist); seats = $seats } -OnlyIfExists
     }
 }
 # Every clip of one recording (its clips folder). Called by the finder once the found clips and their notes are written.
@@ -370,13 +389,14 @@ function Save-RecordingStages([string]$Dir) {
 }
 # One line written by a step or a page that decided something the notes do not already say. $who: measured, the rules,
 # the AI or you. $Key and $Try: for a line that is another go at a stage (a clip sent back is "try 2" of that stage). The clip's stages are worked out again afterwards, so the record and the notes agree.
-function Add-ClipHistory([string]$MetaFile, [string]$ClipBase, [string]$Stage, [string]$Who, [string]$What, [string]$Why = '', [string]$Layout = '', [string]$Key = '', [int]$Try = 1) {
+# $Mark: "passed", "stopped", "sent back" or "passed by you". $To: the seat a send-back went to (Seats.ps1).
+function Add-ClipHistory([string]$MetaFile, [string]$ClipBase, [string]$Stage, [string]$Who, [string]$What, [string]$Why = '', [string]$Layout = '', [string]$Key = '', [int]$Try = 1, [string]$Mark = '', [string]$To = '') {
     if ($script:StageOrder -notcontains $Stage) { throw "there is no stage called '$Stage'" }
     if ($script:StageWhos -notcontains $Who) { throw "who must be one of: $($script:StageWhos -join ', ')" }
     Invoke-StageLocked {
         $meta = Read-StageMeta $MetaFile $ClipBase; if (-not $meta) { return }
         $key = $(if ($Key) { $Key } else { "said:" + [Guid]::NewGuid().ToString('N').Substring(0, 8) })
-        $line = New-StageLine $Stage $Who $What $Why ((Get-Date).ToString('s')) $key $Layout; $line.try = [Math]::Max(1, $Try)
+        $line = New-StageLine $Stage $Who $What $Why ((Get-Date).ToString('s')) $key $Layout $Mark $To; $line.try = [Math]::Max(1, $Try)
         $hist = @(Get-StageList2 $meta.history) + $line
         Update-ClipMeta $MetaFile $ClipBase @{ history = @($hist) } -OnlyIfExists
     }
@@ -410,6 +430,8 @@ function Get-ClipPostGate($meta, [string]$Layout) {
     $all = @(); if ($ck) { $all = @(Get-StageList2 $ck.checks) }
     $o.Total = $all.Count; $o.Passed = @($all | Where-Object { [string]$_.result -eq 'pass' }).Count
     $held = ($meta.PSObject.Properties['storyChoice'] -and [string]$meta.storyChoice.choice -eq 'held')
+    $waitAt = ''; if ($meta.PSObject.Properties['seatWait'] -and $meta.seatWait) { $waitAt = [string]$meta.seatWait.seat }
+    if ($waitAt) { $o.Kind = 'waiting'; $o.Why = "It is waiting for you at $(Get-CrewThe $waitAt)'s desk, on the Stages tab. Hand it on there first."; $o.Line = "Waiting for you at $(Get-CrewThe $waitAt)'s desk"; return $o }
     if ($held) { $o.Kind = 'held'; $o.Why = 'You held this moment back at Story.'; $o.Line = 'Held back by you at Story' }
     elseif (-not $ck) { $o.Kind = 'not checked'; $o.Why = 'This clip has not been checked: it was made before there was a check, or the check was never run on it. Make it again to have it checked.'; $o.Line = 'Not checked' }
     elseif ([string]$ck.result -eq 'passed') { $o.Ok = $true; $o.Kind = 'passed'; $o.Line = "Passed $($o.Passed) of $($o.Total) checks"; $o.Why = "It passed all $($o.Total) checks. Nobody has listened."; return $o }
@@ -440,6 +462,7 @@ function Set-ClipPostAnyway([string]$MetaFile, [string]$ClipBase, [string]$Layou
 }
 . (Join-Path $PSScriptRoot 'Run-Wait.ps1')       # a run that waits after Story: the moments picked, and your calls on them before anything is cut
 . (Join-Path $PSScriptRoot 'Post-Rule.ps1')      # the folder of saved clips: which clip each file came from (Save-ClipToPost, Get-PostedGate, Set-PostedAnyway)
+. (Join-Path $PSScriptRoot 'Seats.ps1')          # the seats: who works each stage, the note each leaves, send-back by the app, a seat that waits for you
 
 # What each stage does when a clip is sent back to it with a note (Send-Back.ps1), and which notes it can act on
 # without the AI. Shown on the clip's page beside the note.
@@ -512,10 +535,13 @@ function Get-RecordingStages([string]$Dir) {
         $rec = Get-ClipStageRecord $e $u $Dir $made
         $hist = Merge-StageHistory $e.history $rec.lines
         $rank = 0; $at = ''; if ($base -match ' highlight (\d+) at ([\d-]+)$') { $rank = [int]$Matches[1]; $at = ($Matches[2] -replace '-', ':') }
+        if ($e.PSObject.Properties['rank'] -and $e.rank) { $rank = [int]$e.rank }      # the order you gave them at the Story writer's desk
+        $crew = $null; try { $crew = Get-ClipCrewRecord $e $u $rec $hist } catch { Add-SilentError $_ }
+        $nowAt = $null; try { $nowAt = Get-CrewNow $e ([string]$rec.stage) $rec.stages } catch { Add-SilentError $_ }
         $song = if ($e.moment -and $e.moment.song) { $e.moment.song } else { $e.song }
         $len = 0.0; if ($e.moment -and $null -ne $e.moment.length) { $len = [double]$e.moment.length } elseif ($null -ne $e.recLength) { $len = [double]$e.recLength }
         $clips += [pscustomobject]@{ Clip = $base; Title = ([string]$e.title).Trim(); Rank = $rank; At = $at; Song = $song; Length = $len; Meta = $e; Files = $files; Made = $made
-                                     Stage = $rec.stage; Stages = $rec.stages; History = @($hist); Kept = [bool]$e.PSObject.Properties['stages'] }
+                                     Stage = $rec.stage; Stages = $rec.stages; History = @($hist); Kept = [bool]$e.PSObject.Properties['stages']; Seats = $crew; Now = $nowAt }
     }
     $clips = @($clips | Sort-Object Rank, Clip)
     # held back: the recording's own list, else the lists kept with its clips (an older search)
@@ -561,13 +587,20 @@ function Get-RecordingStages([string]$Dir) {
     if ($story) { $needs += [pscustomobject]@{ Stage = 'story'; Clip = ''; Kind = 'story'; Head = 'Story is waiting for you.'; Text = "$(Get-StagePlural $waiting.Count 'moment was' 'moments were') picked and nothing is cut yet. Look at them under Story: hold one back, or keep one the rules held back. Then press Do the rest for me.$(if ($n) { ' The clips listed here are from an earlier search; they are set aside, not deleted, when the new ones are cut.' })" } }
     foreach ($c in $clips) {
         $t = if ($c.Title) { $c.Title } else { "Clip $($c.Rank)" }
-        foreach ($id in 'check', 'sound', 'look') { if ($c.Stages.$id.state -eq 'needs you') { $needs += [pscustomobject]@{ Stage = $id; Clip = $c.Clip; Kind = 'stopped'; Head = "$(Get-StageTitle $id) needs you."; Text = "In `"$t`": $(Get-StageShort ([string]$c.Stages.$id.line) 130)" } } }
+        if ($c.Meta.PSObject.Properties['seatWait'] -and $c.Meta.seatWait) { continue }      # waiting at a desk of yours: said once for the recording, below
+        foreach ($id in 'check', 'sound', 'look') { if ($c.Stages.$id.state -eq 'needs you') { $needs += [pscustomobject]@{ Stage = $id; Clip = $c.Clip; Kind = 'stopped'; Head = $(if ($id -eq 'check') { 'The Gate stopped a clip.' } else { "$(Get-CrewSeatName (Get-CrewSeatOfStage $id)) needs you." }); Text = "In `"$t`": $(Get-StageShort ([string]$c.Stages.$id.line) 130)" } } }
     }
+    # a run that stopped at a seat of yours, and clips you changed at a desk and have not handed on
+    $crewWait = [pscustomobject]@{ Seat = ''; Clips = @(); Dirty = @() }; try { $crewWait = Get-CrewWaiting $Dir } catch { Add-SilentError $_ }
+    if ($story -and -not $crewWait.Seat) { $crewWait = [pscustomobject]@{ Seat = 'story'; Clips = @(); Dirty = @($crewWait.Dirty) } }
+    if ($crewWait.Seat -and $crewWait.Seat -ne 'story') { $needs += [pscustomobject]@{ Stage = (Get-CrewStageOfSeat $crewWait.Seat); Clip = ''; Kind = 'seat'; Head = "$(Get-CrewSeatName $crewWait.Seat)'s desk is waiting for you."; Text = "$(Get-StagePlural $crewWait.Clips.Count 'clip is' 'clips are') stopped there. Do the seat's work at its desk, then hand on to $(Get-CrewThe (Get-CrewNextSeat $crewWait.Seat))." } }
+    if ($crewWait.Dirty.Count) { $needs += [pscustomobject]@{ Stage = 'cut'; Clip = [string]$crewWait.Dirty[0]; Kind = 'seat'; Head = "$(Get-StagePlural $crewWait.Dirty.Count 'clip was' 'clips were') changed by you."; Text = 'Not made again yet. Hand on at the desk to make it with your changes.' } }
+    if ($crewWait.Seat -and $crewWait.Seat -ne 'story') { $ws = Get-CrewStageOfSeat $crewWait.Seat; $rail[$ws] = & $mk 'needs you' "$($crewWait.Clips.Count) waiting for you" 'at this desk, until you hand on' ([string]$rail[$ws].knows) }
     $ready = @($clips | Where-Object { $_.Stages.post.state -eq 'needs you' })
     if ($ready.Count) { $needs += [pscustomobject]@{ Stage = 'post'; Clip = $ready[0].Clip; Kind = 'ready'; Head = "$(Get-StagePlural $ready.Count 'clip is' 'clips are') ready to post."; Text = 'Watch it on Made clips, then save it as ready to post or leave it.' } }
 
     return [pscustomobject]@{ Dir = $Dir; Name = $name; When = $when; Understood = $uf; Clips = $clips; Held = @($held); DecidedBy = $decided; Notes = $notes; Waiting = @($waiting); IsWaiting = [bool]$story; RecordingFile = $recFile
-                              Rail = ([pscustomobject]$rail); Needs = @($needs); Kind = $(if ($uf) { 'Reactions' } else { 'found by loudness' }) }
+                              Rail = ([pscustomobject]$rail); Needs = @($needs); Kind = $(if ($uf) { 'Reactions' } else { 'found by loudness' }); CrewWait = $crewWait }
 }
 
 # One clip's history as plain text, oldest first: for the log, a test, or reading in a console.

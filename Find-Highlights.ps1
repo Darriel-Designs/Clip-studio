@@ -63,6 +63,9 @@ $picksFile = Join-Path $PSScriptRoot 'picks.csv'
 # Where this run waits, and whether it is carrying on from Story (see the top of this file).
 $storyFile = Join-Path (Get-RecordingClipsFolder $rec.FullName) 'story.json'
 $runWaits = Get-RunWaits; if ($StopAfterStory) { $runWaits = 'story' }
+# The seats (Seats.ps1): a Story writer's seat that is yours, or set to wait for you, stops the run after Story just the same.
+$crewStoryWait = $false; try { . (Join-Path $PSScriptRoot 'Seats.ps1'); $crewStoryWait = [bool](Test-CrewWaitAt 'story') } catch { Add-SilentError $_ }
+if ($crewStoryWait) { $runWaits = 'story' }
 $resume = [bool]($FromCut -or $KeepHeld); $appendOnly = [bool]$KeepHeld
 $stopAtStory = ($runWaits -eq 'story' -and -not $resume -and -not $AnalyzeOnly -and -not $CandidatesOnly)
 # One highlight as it is written to story.json: everything the cut needs, and the moment as plain fields.
@@ -232,7 +235,12 @@ $useWords = [bool]$settings.smartPicks -and (Test-CaptionSupport)
 # ---------- Claude Opus picks and trims, when an API key is set ----------
 . (Join-Path $PSScriptRoot 'Claude-Picker.ps1')
 $aiPicks = $null
-if ($settings.aiPicks -and ((Get-AnthropicKey) -or (Get-ClaudeCliStatus).LoggedIn)) {   # an API key, or the Claude login connected in Clip Studio
+# The Story writer's seat decides whether the AI is asked at all: set to the rules, to you, or to stay on this PC, no request is made.
+# What was asked, and what was sent, is written to the run's ledger (seats.json beside the clips) as it happens.
+$crewAi = $true; try { $crewAi = [bool](Test-CrewStoryAi) } catch { Add-SilentError $_ }
+$crewCall = @{ Outcome = 'not asked'; Why = '"Let the AI pick and trim" is off in Settings, or no AI is connected.'; Route = ''; Lines = 0; Stills = 0 }
+if (-not $crewAi) { $crewCall.Why = 'The Story writer''s seat is not given to the AI, or it stays on this PC.'; if ($settings.aiPicks) { Write-Log "$($rec.Name): the Story writer's seat is not given to the AI (or it stays on this PC), so no AI was asked and nothing was sent" } }
+if ($crewAi -and $settings.aiPicks -and ((Get-AnthropicKey) -or (Get-ClaudeCliStatus).LoggedIn)) {   # an API key, or the Claude login connected in Clip Studio
     $aiCands = @(foreach ($t in [HighlightFinder]::Pick($score, [Math]::Min(15, [Math]::Max($Count * 2, 10)), 90, 20)) { [pscustomobject]@{ PeakSec = $t; Why = 'loud' } })
     # Reactions: the reactions to the songs that were understood come first; loud moments away from them fill what is left.
     $reactN = @($reactCands).Count
@@ -275,11 +283,13 @@ if ($settings.aiPicks -and ((Get-AnthropicKey) -or (Get-ClaudeCliStatus).LoggedI
         # Reactions: the judge is given the whole understanding and the moments the rules found; its answer goes through the same rules
         $built = Get-ReactionMoments $und $db $db.Length $Seconds @($aiCands | Where-Object { [string]$_.Why -ne 'reaction' })
         $judged = $null; try { $judged = Invoke-MomentJudge $rec.FullName $und $built $db.Length $LogFile $Seconds } catch { Write-Log "$($rec.Name): the AI could not judge the moments ($($_.Exception.Message))" }
+        try { $js = $script:JudgeSent; if ($js -and [string]$js.Route -and -not $env:CLIP_CLAUDE_DRYRUN) { $crewCall = @{ Outcome = $(if ($judged) { 'answered' } else { 'no answer' }); Why = ''; Route = [string]$js.Route; Lines = [int]$js.Lines; Stills = [int]$js.Stills } } elseif ($env:CLIP_CLAUDE_DRYRUN) { $crewCall.Why = 'A dry run: the request was written to a file and not sent.' } elseif ($js) { $crewCall.Why = 'No AI is connected, or the words of the recording were not heard, so there was nothing to ask.' } } catch { Add-SilentError $_ }
         if ($judged) { $built = $judged; $momentBy = 'the AI, held to the plain rules' } else { Write-Log "$($rec.Name): the AI did not judge the moments, so they stay as the plain rules made them (see the lines above)" }
     }
     elseif ($aiCands) { $aiPicks = Invoke-ClaudePicker $rec.FullName $aiCands $db.Length $LogFile $und }
     if ($null -ne $aiPicks) { $useWords = $false }
 }
+if (-not $AnalyzeOnly -and -not $CandidatesOnly) { try { Add-CrewLedgerCall (Get-RecordingClipsFolder $rec.FullName) 'story' ([string]$crewCall.Outcome) ([string]$crewCall.Route) ([int]$crewCall.Lines) ([int]$crewCall.Stills) ([string]$crewCall.Why) -NewRun } catch { Add-SilentError $_ } }
 
 # ---------- 2. Candidates by loudness, then re-rank by what was said ----------
 $pool = if ($useWords) { $Count + 4 } else { $Count }
@@ -491,7 +501,7 @@ $lines = @("Highlights from $($rec.Name)", "Found $(Get-Date -Format 'yyyy-MM-dd
 if ($yourPicks) { $lines += "Of your $($yourPicks.Count) live clips, the bot would have found $botAlsoFound on its own." }
 $lines += @('', 'Rank  Who  Starts at  Loud   Reactions  File')
 if ($appendOnly) { $lines = @(); $hlTxt = Join-Path $outDir 'highlights.txt'; if (Test-Path -LiteralPath $hlTxt) { $lines = @(Get-Content -LiteralPath $hlTxt -Encoding UTF8) }; $lines += @('', "Kept by you afterwards, $(Get-Date -Format 'yyyy-MM-dd HH:mm'), though the rules had held it back:") }
-$clips = @(); $ledger = @(Read-Ledger); $script:titles = @(); $script:madeMoments = @()
+$clips = @(); $ledger = @(Read-Ledger); $script:titles = @(); $script:madeMoments = @(); $script:crewDesk = @()
 foreach ($h in ($highlights | Sort-Object StartSec)) {
     $name = "{0} highlight {1:00} at {2}.mp4" -f $rec.BaseName, $h.Rank, ((Format-Time $h.StartSec) -replace ':', '-')
     $out = Join-Path $outDir $name
@@ -504,6 +514,9 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
     $said = if ($h.PSObject.Properties['Said'] -and $h.Said) { ([string]$h.Said) } else { '' }
     if ($said.Length -gt 110) { $said = $said.Substring(0, 110).TrimEnd() + '...' }
     $title = if ($h.PSObject.Properties['Title']) { [string]$h.Title } else { '' }
+    # a headline or an order you gave at the Story writer's desk while the run waited: said in the clip's history as yours, further down
+    if ($h.PSObject.Properties['TitleBy'] -and [string]$h.TitleBy -eq 'you') { $script:crewDesk += [pscustomobject]@{ clip = [IO.Path]::GetFileNameWithoutExtension($name); what = "Headline changed to `"$title`"."; why = $(if ($h.PSObject.Properties['TitleWas'] -and [string]$h.TitleWas) { "The Story writer had written: `"$([string]$h.TitleWas)`"." } else { 'No headline had been written.' }) + ' You wrote it while the run waited at the Story writer''s desk.'; key = 'desk:story:headline'; title = $true } }
+    if ($h.PSObject.Properties['RankBy'] -and [string]$h.RankBy -eq 'you') { $script:crewDesk += [pscustomobject]@{ clip = [IO.Path]::GetFileNameWithoutExtension($name); what = "Moved to number $([int]$h.Rank)."; why = "It was number $([int]$h.RankWas). You changed the order while the run waited at the Story writer's desk, and the clips were cut in your order."; key = 'desk:story:rank'; title = $false } }
     # Reactions: which song this clip belongs to (the one playing in it, else the one that stopped just before it), for the
     # song card, the lyrics and the headline later on. $null when the recording was not understood or no song is near.
     $songNote = $null
@@ -577,9 +590,21 @@ if ($script:titles -and -not $appendOnly) { [IO.File]::WriteAllText((Join-Path $
 try { . (Join-Path $PSScriptRoot 'Stages.ps1'); [void](Save-RecordingStages $outDir) } catch { Write-Log "$($rec.Name): the record of stages could not be written ($($_.Exception.Message))" }
 # your calls at Story go into each clip's history as yours; a run that waited after Story has now been carried on
 try { foreach ($t0 in @($script:titles | Where-Object { $_.PSObject.Properties['keptOver'] })) { Add-ClipHistory (Join-Path $outDir 'clips.json') ([string]$t0.clip) 'story' 'you' 'Kept this moment, though the rules had held it back.' "The rule had said: $([string]$t0.keptOver.rule) Your call: it was cut and made like any other." } } catch { Write-Log "$($rec.Name): your call at Story could not be written into the history ($($_.Exception.Message))" }
+try { foreach ($cd in @($script:crewDesk)) { if ($cd.title) { Update-ClipMeta (Join-Path $outDir 'clips.json') ([string]$cd.clip) @{ titleBy = 'you' } -OnlyIfExists }; Add-ClipHistory (Join-Path $outDir 'clips.json') ([string]$cd.clip) 'story' 'you' ([string]$cd.what) ([string]$cd.why) '' ([string]$cd.key) } } catch { Write-Log "$($rec.Name): what you changed at the Story writer's desk could not be written in the history ($($_.Exception.Message))" }
 if ($FromCut) { try { Set-StoryAside } catch { Add-SilentError $_ } }
 Write-Ledger $ledger
 Write-Log "$($rec.Name): cut $($clips.Count) highlight clips ($($yourPicks.Count) from your live clips, words used: $useWords)"
+
+# ---------- the seats: a run stops at a seat that is yours, or set to wait for you ----------
+# The Editor's and the Designer's desks come before a clip is made: the found clips are cut, nothing is made, and the
+# Stages tab says where they wait. "Hand on" there makes them (Invoke-CrewHandOn in Seats.ps1).
+$crewHold = ''; try { $crewHold = [string](Get-CrewNextWait 'editor') } catch { Add-SilentError $_ }
+$crewClips = @($clips | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_.Path) })
+if ($crewHold -in 'editor', 'designer' -and -not $NoFormat) {
+    try { foreach ($cb in $crewClips) { Set-CrewClipWait (Join-Path $outDir 'clips.json') $cb $crewHold; Save-ClipStages (Join-Path $outDir 'clips.json') $cb } } catch { Write-Log "$($rec.Name): the wait at $(Get-CrewThe $crewHold)'s desk could not be written down ($($_.Exception.Message))" }
+    Write-Log "$($rec.Name): the run waits at $(Get-CrewThe $crewHold)'s desk, as Seats asks: $($crewClips.Count) clip(s) cut, nothing made yet. `"Hand on`" on the Stages tab carries on."
+    $NoFormat = $true
+}
 
 # ---------- 5. Formatted versions and the gallery page ----------
 if (-not $NoFormat) {
@@ -601,6 +626,9 @@ if (-not $NoFormat) {
         } else { & $converter -Path $c.Path -PeakOffset $c.Peak -Quiet -SettingsOverride $SettingsOverride }
     }
     if ($on.Count -ge 2) { Write-Log "$($rec.Name): made one mixed clip per moment from $($on -join ', ')" }
+    # Ops (Seats.ps1): a clip the Gate's measured checks refused goes back to the seat whose stage failed, inside the caps. No AI is asked.
+    try { foreach ($ol in @(Invoke-CrewOps $outDir $crewClips $SettingsOverride)) { Write-Log "ops: $ol" } } catch { Write-Log "$($rec.Name): Ops could not send the refused clips back ($($_.Exception.Message))" }
+    if ($crewHold -eq 'gate') { try { foreach ($cb in $crewClips) { Set-CrewClipWait (Join-Path $outDir 'clips.json') $cb 'gate'; Save-ClipStages (Join-Path $outDir 'clips.json') $cb }; Write-Log "$($rec.Name): the clips wait at the Gate's desk, as Seats asks. Nothing goes on to Post until you hand on." } catch { Write-Log "$($rec.Name): the wait at the Gate's desk could not be written down ($($_.Exception.Message))" } }
     # "runWaits": "never": every finished version that passed its check goes into the post queue by itself. Nothing is posted.
     if ($runWaits -eq 'never') { try { $nq = Save-RecordingToPost $outDir @($clips | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_.Path) }); Write-Log "$($rec.Name): runs are set to wait never, so $nq finished clip(s) that passed their check were put in the post queue. Nothing is posted without your yes." } catch { Write-Log "$($rec.Name): the checked clips could not be put in the post queue ($($_.Exception.Message))" } }
 }
