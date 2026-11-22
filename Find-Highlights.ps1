@@ -14,6 +14,15 @@
 #   .\Find-Highlights.ps1 -Path "C:\Users\You\Videos\2026-11-19 00-55-03.mp4"
 #   .\Find-Highlights.ps1 -Path <recording> -Count 12 -Seconds 60
 #   .\Find-Highlights.ps1 -Path <recording> -AnalyzeOnly      (just list the moments, cut nothing)
+#   .\Find-Highlights.ps1 -Path <recording> -StopAfterStory   (pick the moments, write them down, cut nothing: story.json)
+#   .\Find-Highlights.ps1 -Path <recording> -FromCut          (carry on from there: cut, make, check)
+#   .\Find-Highlights.ps1 -Path <recording> -KeepHeld 93.5    (after a run: cut one moment the rules held back, as you)
+#
+# Where a run waits for you is a setting ("runWaits": story, post or never; Get-RunWaits in Common.ps1). With "story"
+# this script stops once the moments are picked: they are written to story.json beside the recording's clips, with
+# everything the cut needs, and nothing is cut. The Stages tab shows them; there you hold a moment back or keep one the
+# rules held back, and "Do the rest for me" runs this script again with -FromCut. Clips found earlier are only set
+# aside when the cut really happens.
 #
 # Output: Videos\Highlights\<recording name>\  (clips, highlights.txt, and a Formatted folder)
 param(
@@ -25,6 +34,9 @@ param(
     [switch]$AnalyzeOnly,
     [switch]$CandidatesOnly,    # just list the moments that would be put in front of Claude, and why each was nominated
     [switch]$NoFormat,
+    [switch]$StopAfterStory,    # stop once the moments are picked (as the setting "runWaits": "story" does)
+    [switch]$FromCut,           # carry on a run that stopped after Story: cut what story.json holds, then make and check
+    [string]$KeepHeld = '',     # after a run: the second of the recording (as moments.json has it, "at") of ONE held-back moment to cut all the same, as you
     [string]$SettingsOverride   # read settings from this file instead of settings.json, and hand it on to the clip maker (the tests use it: no AI, no speech)
 )
 
@@ -48,6 +60,30 @@ $hlRoot = Get-HighlightsRoot $rec.FullName
 $ledgerFile = Join-Path $hlRoot 'ledger.json'
 $tasteFile = Join-Path $PSScriptRoot 'taste.json'
 $picksFile = Join-Path $PSScriptRoot 'picks.csv'
+# Where this run waits, and whether it is carrying on from Story (see the top of this file).
+$storyFile = Join-Path (Get-RecordingClipsFolder $rec.FullName) 'story.json'
+$runWaits = Get-RunWaits; if ($StopAfterStory) { $runWaits = 'story' }
+$resume = [bool]($FromCut -or $KeepHeld); $appendOnly = [bool]$KeepHeld
+$stopAtStory = ($runWaits -eq 'story' -and -not $resume -and -not $AnalyzeOnly -and -not $CandidatesOnly)
+# One highlight as it is written to story.json: everything the cut needs, and the moment as plain fields.
+# Once a waiting run has been carried on, its note is set aside in the Earlier folder with everything else that is kept. Nothing is deleted.
+function Set-StoryAside { if (-not (Test-Path -LiteralPath $storyFile)) { return }; $ea = Join-Path (Split-Path $storyFile -Parent) 'Earlier'; New-Item -ItemType Directory -Force $ea | Out-Null; Move-Item -LiteralPath $storyFile -Destination (Join-Path $ea ('story ' + (Get-Date -Format 'yyyy-MM-dd HH-mm-ss') + ' ' + [Guid]::NewGuid().ToString('N').Substring(0, 4) + '.json')) -Force -ErrorAction Stop }
+function ConvertTo-StoryItem($h) {
+    $o = [ordered]@{}; foreach ($pr in $h.PSObject.Properties) { if ($pr.Name -eq 'Moment') { $o['Moment'] = $(if ($pr.Value) { ConvertTo-MomentNote $pr.Value } else { $null }) } else { $o[$pr.Name] = $pr.Value } }
+    return [pscustomobject]$o
+}
+# A moment the rules held back that you keep all the same, as a highlight to cut. One the rules had built whole (it was
+# only ranked out) is cut as that moment; anything else is cut the plain way, as a stretch around where it was nominated.
+function ConvertTo-KeptHighlight($k) {
+    $over = [string]$k.why
+    if ($k.PSObject.Properties['moment'] -and $k.moment -and @($k.moment.pieces).Count) {
+        $mo = $k.moment; $a = [int][Math]::Floor([double]@($mo.pieces)[0].start); $ln = [int][Math]::Ceiling([double]@($mo.pieces)[-1].end - $a + 0.75)
+        return [pscustomobject]@{ PeakSec = [int][Math]::Round([double]$mo.after.start); StartSec = $a; Length = [Math]::Max(3, $ln); Loud = 0.0; Reactions = 0; Talk = 0.0; Text = ''; Source = 'you'; Final = 999.0; Context = $true
+                                  SongId = [int]$mo.song.id; ReactionKind = [string]$mo.kind; Moment = $mo; Title = [string]$mo.headline; KeptOver = $over }
+    }
+    $at = [double]$k.at; $st = [int][Math]::Max(0, $at - $LeadIn)
+    return [pscustomobject]@{ PeakSec = [int]$at; StartSec = $st; Length = $Seconds; Loud = 0.0; Reactions = 0; Talk = 0.0; Text = ''; Source = 'you'; Final = 999.0; Context = $false; KeptOver = $over }
+}
 
 Add-Type -TypeDefinition @'
 using System; using System.Collections.Generic; using System.IO;
@@ -149,6 +185,7 @@ function Update-Taste {
     return [pscustomobject]$taste
 }
 
+if (-not $resume) {      # sections 1 to 3 (Understand and Story). A run that carries on from Story reads their answer from story.json instead, further down.
 # ---------- 1. Listen to the whole recording (audio only, so this is quick) ----------
 $raw = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
 try {
@@ -266,7 +303,7 @@ if ($momentsOn) {
     }
     # ranked by what is in them, not by how loud they are: the AI's score, else how much is said after the song
     $ranked = @($momentList | Sort-Object @{ e = { if ($_.PSObject.Properties['score']) { 2000 + 10 * [int]$_.score } else { 1000 + [Math]::Min(200, @(([string]$_.after.words) -split '\s+' | Where-Object { $_ }).Count) } }; Descending = $true }, @{ e = { [double]$_.songSpan.start } })
-    for ($k = $Count; $k -lt $ranked.Count; $k++) { $hx = New-HeldMoment ([double]$ranked[$k].songSpan.start) ([string]$ranked[$k].kind) ([string]$ranked[$k].nominatedBy) "It is a whole moment, but Settings asks for $Count clip(s) from a recording and $Count ranked above it. Raise the number in Settings to get it." ([int]$ranked[$k].song.id); $heldList += $hx }
+    for ($k = $Count; $k -lt $ranked.Count; $k++) { $hx = New-HeldMoment ([double]$ranked[$k].songSpan.start) ([string]$ranked[$k].kind) ([string]$ranked[$k].nominatedBy) "It is a whole moment, but Settings asks for $Count clip(s) from a recording and $Count ranked above it. Raise the number in Settings to get it." ([int]$ranked[$k].song.id); $hx | Add-Member -NotePropertyName moment -NotePropertyValue (ConvertTo-MomentNote $ranked[$k]); $heldList += $hx }
     $cands = @(foreach ($mo in @($ranked | Select-Object -First $Count)) {
         $en = Get-MomentEnvelope $mo; $st = [int][Math]::Max(0, [int]$en.start); $ln = [int][Math]::Max(3, [Math]::Min([int]$en.length, $db.Length - $st)); $pk = [int][Math]::Min($db.Length - 1, [Math]::Round([double]$mo.after.start))
         [pscustomobject]@{ PeakSec = $pk; StartSec = $st; Length = $ln; Loud = [Math]::Round($score[$pk], 1); Reactions = 0; Talk = 0.0; Text = ''; Source = $(if ([string]$mo.decidedBy -eq 'the AI') { 'opus' } else { 'bot' })
@@ -381,11 +418,68 @@ if ($AnalyzeOnly) {
     return
 }
 
+# ---------- the run waits after Story ----------
+# The moments are written down with everything the cut needs, and nothing is cut. Clips found earlier stay where they are.
+if ($stopAtStory) {
+    $stDir = Get-RecordingClipsFolder $rec.FullName; New-Item -ItemType Directory -Force $stDir | Out-Null
+    $story = [pscustomobject][ordered]@{ version = 1; recording = $rec.FullName; recName = $rec.Name; saved = (Get-Date -Format 's'); waits = 'story'
+        about = 'A run that stopped after Story: the moments picked, with everything the cut needs. Nothing is cut yet. "Do the rest for me" on the Stages tab carries on from here.'
+        momentBy = $momentBy; momentsOn = [bool]$momentsOn; fromSongs = [bool]$fromSongs; useWords = [bool]$useWords; aiCount = $(if ($null -ne $aiPicks) { @($aiPicks).Count } else { $null }); botAlsoFound = $botAlsoFound
+        highlights = @($highlights | ForEach-Object { ConvertTo-StoryItem $_ }); held = @($(if ($momentsOn) { $heldList } else { @() }) | Where-Object { $_ }); notes = @($(if ($built) { $built.Notes } else { @() }) | Where-Object { $_ }) }
+    Save-TextSafe $storyFile (ConvertTo-Json $story -Depth 12)
+    Write-Log "$($rec.Name): the run waits after Story, as Settings asks: $(@($highlights).Count) moment(s) picked and written down, nothing cut. `"Do the rest for me`" on the Stages tab carries on."
+    "Stopped after Story: $(@($highlights).Count) moment(s) picked, nothing cut."
+    return
+}
+}      # end of sections 1 to 3
+else {
+    # ---------- carrying on from Story (-FromCut), or keeping one held-back moment after a run (-KeepHeld) ----------
+    $isReaction = ((Get-ContentKind) -eq 'reaction'); $und = $null; $built = [pscustomobject]@{ Notes = @() }; $heldList = @(); $momentBy = 'the plain rules'
+    $momentsOn = $false; $fromSongs = $false; $useWords = $false; $aiPicks = $null; $yourPicks = @(); $botAlsoFound = 0; $taste = Update-Taste; $highlights = @()
+    if ($isReaction) {
+        . (Join-Path $PSScriptRoot 'Understand-Recording.ps1'); . (Join-Path $PSScriptRoot 'Reaction-Layers.ps1'); . (Join-Path $PSScriptRoot 'Reaction-Moments.ps1')
+        try { $und = Get-RecordingUnderstanding $rec.FullName } catch { Write-Log "$($rec.Name): what was understood of the recording could not be read ($($_.Exception.Message))" }
+    }
+    if ($FromCut) {
+        if (-not (Test-Path -LiteralPath $storyFile)) { throw 'No run is waiting after Story for this recording, so there is nothing to carry on.' }
+        $story = Get-Content -LiteralPath $storyFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $momentBy = [string]$story.momentBy; $momentsOn = [bool]$story.momentsOn; $fromSongs = [bool]$story.fromSongs; $useWords = [bool]$story.useWords; $botAlsoFound = [int]$story.botAlsoFound
+        if ($null -ne $story.aiCount) { $aiPicks = @(1..([Math]::Max(1, [int]$story.aiCount))) }      # only how many there were is said, in the notes
+        $built = [pscustomobject]@{ Notes = @($story.notes | ForEach-Object { $_ } | Where-Object { $_ }) }
+        $all = @($story.highlights | ForEach-Object { $_ } | Where-Object { $_ }); $heldAll = @($story.held | ForEach-Object { $_ } | Where-Object { $_ })
+        # your calls at Story: a moment you held back is not cut (it joins the held-back list, as yours); one you kept is cut
+        $highlights = @($all | Where-Object { -not ($_.PSObject.Properties['hold'] -and $_.hold) })
+        foreach ($x in @($all | Where-Object { $_.PSObject.Properties['hold'] -and $_.hold })) {
+            $hy = [pscustomobject][ordered]@{ at = [double]$x.StartSec; clock = ('{0}:{1:00}' -f [int][Math]::Floor([double]$x.StartSec / 60), [int]([double]$x.StartSec % 60)); kind = $(if ($x.PSObject.Properties['ReactionKind']) { [string]$x.ReactionKind } else { '' }); nominatedBy = 'the rules, which had kept it'; why = 'You held this moment back at Story, before anything was cut.'; about = $(if ($x.PSObject.Properties['SongId']) { [int]$x.SongId } else { $null }); attachedTo = $null; decidedBy = 'you' }
+            if ($x.PSObject.Properties['Moment'] -and $x.Moment) { $hy | Add-Member -NotePropertyName moment -NotePropertyValue $x.Moment }
+            $heldList += $hy
+        }
+        foreach ($k in $heldAll) { if ($k.PSObject.Properties['keep'] -and $k.keep) { $highlights += (ConvertTo-KeptHighlight $k) } else { $heldList += $k } }
+        $yourPicks = @($highlights | Where-Object { [string]$_.Source -eq 'you' -and -not $_.PSObject.Properties['KeptOver'] })
+        $rank = 0; foreach ($h in $highlights) { $rank++; $h | Add-Member -NotePropertyName Rank -NotePropertyValue $rank -Force }
+        Write-Log "$($rec.Name): carrying on from Story: $(@($highlights).Count) moment(s) to cut$(if (@($highlights | Where-Object { $_.PSObject.Properties['KeptOver'] }).Count) { ", $(@($highlights | Where-Object { $_.PSObject.Properties['KeptOver'] }).Count) of them kept by you over the rules" })$(if (@($heldList | Where-Object { [string]$_.decidedBy -eq 'you' }).Count) { ", $(@($heldList | Where-Object { [string]$_.decidedBy -eq 'you' }).Count) held back by you" })"
+    } else {
+        $kdir = Get-RecordingClipsFolder $rec.FullName; $momFile = Join-Path $kdir 'moments.json'
+        if (-not (Test-Path -LiteralPath $momFile)) { throw 'No held-back moments are on record for this recording.' }
+        $mom = Get-Content -LiteralPath $momFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $want = 0.0; if (-not [double]::TryParse($KeepHeld, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$want)) { throw "'$KeepHeld' is not a second of the recording." }
+        $heldAll = @($mom.heldBack | ForEach-Object { $_ } | Where-Object { $_ }); $pick = $heldAll | Where-Object { [Math]::Abs([double]$_.at - $want) -lt 0.26 } | Select-Object -First 1
+        if (-not $pick) { throw "No held-back moment is on record at $KeepHeld seconds of this recording." }
+        $momentBy = [string]$mom.decidedBy; $momentsOn = $true; $fromSongs = $true; $built = [pscustomobject]@{ Notes = @($mom.notes | ForEach-Object { $_ } | Where-Object { $_ }) }
+        $heldList = @($heldAll | Where-Object { -not [object]::ReferenceEquals($_, $pick) }); $script:madeBefore = @($mom.made | ForEach-Object { $_ } | Where-Object { $_ })
+        $kh = ConvertTo-KeptHighlight $pick; $top = 0
+        foreach ($e0 in @($(if (Test-Path -LiteralPath (Join-Path $kdir 'clips.json')) { Get-Content -LiteralPath (Join-Path $kdir 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json }) | ForEach-Object { $_ })) { if ([string]$e0.clip -match ' highlight (\d+) at ') { $top = [Math]::Max($top, [int]$Matches[1]) } }
+        $kh | Add-Member -NotePropertyName Rank -NotePropertyValue ($top + 1) -Force; $highlights = @($kh)
+        Write-Log "$($rec.Name): keeping the moment at $([string]$pick.clock) that was held back, as you asked. The rule had said: $([string]$pick.why)"
+    }
+    if (-not $highlights) { Write-Log "$($rec.Name): nothing is left to cut after your calls at Story"; if ($FromCut) { try { if ($momentsOn) { Save-MomentsFile (Get-RecordingClipsFolder $rec.FullName) $rec.Name @() $heldList @($built.Notes) $momentBy }; Set-StoryAside } catch { Add-SilentError $_ } }; 'Nothing to cut: every moment was held back.'; return }
+}
+
 # ---------- 4. Cut the clips (no re-encode, so no quality loss) ----------
 $outDir = Get-RecordingClipsFolder $rec.FullName
 # Running again on the same recording never deletes. What was found and made for it before is set aside, whole,
 # in Earlier\<date and time> inside the recording's clips folder (Move-ClipsAside in Common.ps1).
-if (Test-Path $outDir) {
+if (-not $appendOnly -and (Test-Path $outDir)) {      # keeping one more moment after a run adds to what is there: nothing is set aside
     $aside = Move-ClipsAside $outDir $rec.BaseName
     if ($aside) { Write-Log "$($rec.Name): the clips found and made before were kept, set aside in its Earlier folder ($(Split-Path $aside -Leaf))" }
     Write-Ledger @(Read-Ledger | Where-Object { -not ($_.recording -eq $rec.Name -and -not $_.label) })
@@ -396,6 +490,7 @@ $lines = @("Highlights from $($rec.Name)", "Found $(Get-Date -Format 'yyyy-MM-dd
            "Weights: loudness $($taste.loud), reactions $($taste.reactions), talking $($taste.talk)$(if ($taste.learned) { " (learned from $($taste.kept) posted and $($taste.deleted) deleted clips)" } else { " (defaults; $($taste.kept) posted and $($taste.deleted) deleted so far, needs 5 of each to start learning)" })")
 if ($yourPicks) { $lines += "Of your $($yourPicks.Count) live clips, the bot would have found $botAlsoFound on its own." }
 $lines += @('', 'Rank  Who  Starts at  Loud   Reactions  File')
+if ($appendOnly) { $lines = @(); $hlTxt = Join-Path $outDir 'highlights.txt'; if (Test-Path -LiteralPath $hlTxt) { $lines = @(Get-Content -LiteralPath $hlTxt -Encoding UTF8) }; $lines += @('', "Kept by you afterwards, $(Get-Date -Format 'yyyy-MM-dd HH:mm'), though the rules had held it back:") }
 $clips = @(); $ledger = @(Read-Ledger); $script:titles = @(); $script:madeMoments = @()
 foreach ($h in ($highlights | Sort-Object StartSec)) {
     $name = "{0} highlight {1:00} at {2}.mp4" -f $rec.BaseName, $h.Rank, ((Format-Time $h.StartSec) -replace ':', '-')
@@ -440,6 +535,7 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
         $hookNote = if ($said) { "Guess, from what was said at the big moment: `"$said`"" } else { 'None found: nothing was said at the big moment. Give it a headline in Review.' }
         $payNote = "The loudest moment, $peakAt into the clip. The tool heard it but has not seen what happens on screen."
     }
+    if ($h.PSObject.Properties['KeptOver']) { $why = "You kept this moment yourself, though the rules had held it back. The rule said: $([string]$h.KeptOver)$(if ($mo) { ' It is cut as the rules had built it.' } else { ' It is cut the plain way: a stretch around where it was nominated.' })"; if (-not $mo) { $hookNote = 'Not written. You chose this one, so say what it is in Review.'; $payNote = "Where it was nominated, $peakAt into the clip." } }
     $lines += "      Why:    $why"; $lines += '      Hook:   ' + $(if ($title) { '"' + $title + '" - ' } else { '' }) + $hookNote; $lines += "      Payoff: $payNote"
     if ($und) { $lines += '      Song:   ' + $(if ($songNote) { "$(Get-SongLabel $songNote), which $($songNote.relation)" } else { 'no song was found playing in or just before this clip' }) }
     if ($mo) {
@@ -458,22 +554,30 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
     # decided), and the candidates about the same song that were held back. The clip maker cuts the found clip to the pieces.
     if ($mo) {
         $entry | Add-Member -NotePropertyName moment -NotePropertyValue (ConvertTo-MomentNote $mo)
-        $entry | Add-Member -NotePropertyName heldBack -NotePropertyValue @($heldList | Where-Object { $null -ne $_.about -and [int]$_.about -eq [int]$mo.song.id })
+        $entry | Add-Member -NotePropertyName heldBack -NotePropertyValue @($heldList | Where-Object { $null -ne $_.about -and [int]$_.about -eq [int]$mo.song.id } | Select-Object -Property * -ExcludeProperty moment)
         $script:madeMoments += [pscustomobject][ordered]@{ clip = $entry.clip; song = $mo.song; songSpan = $mo.songSpan; after = $mo.after; length = $mo.length; pieces = @($mo.pieces).Count; cuts = @($mo.cuts).Count; decidedBy = $mo.decidedBy }
     }
+    # a moment you kept over the rules: the record says it was you, and what the rule had said
+    if ($h.PSObject.Properties['KeptOver']) { $entry | Add-Member -NotePropertyName keptOver -NotePropertyValue ([pscustomobject][ordered]@{ by = 'you'; at = (Get-Date -Format 's'); rule = [string]$h.KeptOver }) }
     $script:titles += $entry
     $ledger += [pscustomobject]@{ clip = (Join-Path $rec.BaseName $name); recording = $rec.Name; startSec = $h.StartSec; loud = $h.Loud; reactions = $h.Reactions; talk = $h.Talk; source = $h.Source; created = (Get-Date -Format 's'); label = $null }
 }
 if ($momentsOn) {
+    if (-not $appendOnly) {
     $lines += @('', "Held back (not made into clips): $(if ($heldList) { $heldList.Count } else { 'none' })")
     foreach ($hx in $heldList) { $lines += "  at $($hx.clock)  $($hx.why)" }
     $lines += @('', 'Nobody has listened to these clips. They were chosen from word times, the song''s clock and sound levels.')
+    }
+    if ($appendOnly) { $script:madeMoments = @($script:madeBefore) + @($script:madeMoments | Where-Object { $_ }) + @($script:titles | Where-Object { -not $_.PSObject.Properties['moment'] } | ForEach-Object { [pscustomobject][ordered]@{ clip = $_.clip; keptBy = 'you' } }) }
     try { Save-MomentsFile $outDir $rec.Name $script:madeMoments $heldList @($built.Notes) $momentBy } catch { Write-Log "$($rec.Name): the list of moments could not be saved ($($_.Exception.Message))" }
 }
 $lines | Set-Content -Path (Join-Path $outDir 'highlights.txt') -Encoding utf8
-if ($script:titles) { [IO.File]::WriteAllText((Join-Path $outDir 'clips.json'), (ConvertTo-Json @($script:titles) -Depth 8), (New-Object Text.UTF8Encoding($false))) }
+if ($script:titles -and -not $appendOnly) { [IO.File]::WriteAllText((Join-Path $outDir 'clips.json'), (ConvertTo-Json @($script:titles) -Depth 8), (New-Object Text.UTF8Encoding($false))) } elseif ($script:titles) { foreach ($t0 in $script:titles) { $v0 = @{}; foreach ($pr in $t0.PSObject.Properties) { if ($pr.Name -ne 'clip' -and $null -ne $pr.Value) { $v0[$pr.Name] = $pr.Value } }; Update-ClipMeta (Join-Path $outDir 'clips.json') ([string]$t0.clip) $v0 } }
 # the record of stages (Stages.ps1): each found clip says where it is (Understand, Story and Cut are done) and who decided what
 try { . (Join-Path $PSScriptRoot 'Stages.ps1'); [void](Save-RecordingStages $outDir) } catch { Write-Log "$($rec.Name): the record of stages could not be written ($($_.Exception.Message))" }
+# your calls at Story go into each clip's history as yours; a run that waited after Story has now been carried on
+try { foreach ($t0 in @($script:titles | Where-Object { $_.PSObject.Properties['keptOver'] })) { Add-ClipHistory (Join-Path $outDir 'clips.json') ([string]$t0.clip) 'story' 'you' 'Kept this moment, though the rules had held it back.' "The rule had said: $([string]$t0.keptOver.rule) Your call: it was cut and made like any other." } } catch { Write-Log "$($rec.Name): your call at Story could not be written into the history ($($_.Exception.Message))" }
+if ($FromCut) { try { Set-StoryAside } catch { Add-SilentError $_ } }
 Write-Ledger $ledger
 Write-Log "$($rec.Name): cut $($clips.Count) highlight clips ($($yourPicks.Count) from your live clips, words used: $useWords)"
 
@@ -497,6 +601,8 @@ if (-not $NoFormat) {
         } else { & $converter -Path $c.Path -PeakOffset $c.Peak -Quiet -SettingsOverride $SettingsOverride }
     }
     if ($on.Count -ge 2) { Write-Log "$($rec.Name): made one mixed clip per moment from $($on -join ', ')" }
+    # "runWaits": "never": every finished version that passed its check goes into the post queue by itself. Nothing is posted.
+    if ($runWaits -eq 'never') { try { $nq = Save-RecordingToPost $outDir @($clips | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_.Path) }); Write-Log "$($rec.Name): runs are set to wait never, so $nq finished clip(s) that passed their check were put in the post queue. Nothing is posted without your yes." } catch { Write-Log "$($rec.Name): the checked clips could not be put in the post queue ($($_.Exception.Message))" } }
 }
 & (Join-Path $PSScriptRoot 'New-Gallery.ps1') | Out-Null
 Write-Log "$($rec.Name): highlights done"

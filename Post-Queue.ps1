@@ -3,11 +3,14 @@
 #                   in Explorer so you can drag it in.
 #   Mark posted:    moves the file into Highlights\Posted\TikTok and notes it in posted-log.csv.
 # Nothing is uploaded by this script: you post on TikTok's own page.
+# Post takes only checked clips: a clip whose check failed or was never run, or whose moment you held back, is refused
+# with the reason. "Post it anyway" is your yes for that one clip, written in its history as yours (Stages.ps1).
 # ASCII-only source; glyphs are character codes.
 param([string]$Preview, [switch]$Embedded)   # -Embedded: load as the Post page inside the Clip Studio window
 
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Hook-Cover.ps1')
+. (Join-Path $PSScriptRoot 'Stages.ps1')      # Post takes only checked clips: Get-PostedGate, Set-PostedAnyway
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [post] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
@@ -63,6 +66,7 @@ $(Get-ClipThemeXaml $c)
         <Border CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Border)" BorderThickness="1">
           <TextBox x:Name="Caption" Background="Transparent" Foreground="$($c.Text)" CaretBrush="$($c.Text)" BorderThickness="0" Margin="8,6" TextWrapping="Wrap" AcceptsReturn="True" Height="96" VerticalScrollBarVisibility="Auto"/>
         </Border>
+        <TextBlock x:Name="GateNote" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34" Margin="2,5,0,0"/>
         <TextBlock x:Name="DraftNote" Foreground="$($c.Sub)" FontSize="12" TextWrapping="Wrap" Margin="2,5,0,0"/>
         <Border x:Name="AskPanel" CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Accent)" BorderThickness="1" Margin="0,8,0,0" Padding="10,8" Visibility="Collapsed">
           <StackPanel>
@@ -90,6 +94,7 @@ $(Get-ClipThemeXaml $c)
     <TextBlock x:Name="Status" Grid.Row="2" Grid.ColumnSpan="3" Foreground="$($c.Text)" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="36" Margin="2,10,0,0"/>
     <DockPanel Grid.Row="3" Grid.ColumnSpan="3" Margin="0,10,0,0" LastChildFill="False">
       <Button x:Name="PostButton" Tag="&#xE898;" Margin="0,0,8,0" Style="{StaticResource Blue}" Content="Post to TikTok" DockPanel.Dock="Left" ToolTip="Uses the drafted caption (waits for it if Claude is still writing), copies it, opens TikTok's upload page and shows the file to drag in."/>
+      <Button x:Name="AnywayButton" Tag="&#xE7BA;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Post it anyway" DockPanel.Dock="Left" Visibility="Collapsed" ToolTip="Your call: overrules the rule for this one clip. It is written in the clip's history as yours. Nothing is posted until you press Post."/>
       <Button x:Name="RedraftButton" Tag="&#xE72C;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Redraft" DockPanel.Dock="Left" ToolTip="Ask Claude for a fresh caption and hashtags."/>
       <Button x:Name="CopyButton" Tag="&#xE8C8;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Copy caption" DockPanel.Dock="Left"/>
       <Button x:Name="ShowButton" Tag="&#xE838;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Show file" DockPanel.Dock="Left"/>
@@ -113,7 +118,9 @@ function Get-Queue {
     if (-not (Test-Path $postedDir)) { return @() }
     return @(Get-ChildItem $postedDir -File -Filter *.mp4 | Sort-Object LastWriteTime | ForEach-Object {
         $layout = if ($_.BaseName -match '\(([^)]*)\)\s*$') { $Matches[1] } else { '' }
-        [pscustomobject]@{ Path = $_.FullName; Name = $_.Name; Title = Get-Title $_.BaseName; Layout = $layout; Saved = $_.LastWriteTime }
+        $gate = $null; try { $gate = Get-PostedGate $_.FullName } catch { Add-SilentError $_ }
+        if (-not $gate) { $gate = [pscustomobject]@{ Ok = $false; Kind = 'not checked'; Why = 'Its check could not be read.'; Line = 'Not checked'; Anyway = $false } }      # fails closed
+        [pscustomobject]@{ Path = $_.FullName; Name = $_.Name; Title = Get-Title $_.BaseName; Layout = $layout; Saved = $_.LastWriteTime; Gate = $gate }
     })
 }
 function Get-CaptionText {
@@ -129,6 +136,8 @@ function Get-Draft([string]$name) { if (Test-Path $draftsFile) { try { return (G
 function Test-Drafting { foreach ($k in @($script:drafting.Keys)) { if ($script:drafting[$k].HasExited) { $script:drafting.Remove($k) } }; return [bool]$script:drafting.Count }
 function Start-Draft($q, [switch]$Force, [string]$Answers) {
     if ($script:drafting.ContainsKey($q.Path)) { return }
+    if ($Preview) { return }      # drawing the page to a picture asks nobody for a caption
+    if ($q.Gate -and -not $q.Gate.Ok -and -not $Force) { return }      # refused by the rule: no caption is drafted for it until you overrule that
     $dp = Join-Path $PSScriptRoot 'Draft-Post.ps1'; if (-not (Test-Path $dp)) { return }
     $extra = if ($Force) { ' -Force' } else { '' }
     if ($Answers) { $extra += ' -Answers "' + ($Answers -replace '"', "'") + '"' }
@@ -154,8 +163,28 @@ function Show-Draft {
 # Hands-off posting: the autopilot uploads the clip in Clip Studio's TikTok window, writes the caption with
 # real hashtags, clicks Post, then files the clip under Posted\TikTok. If it can't, falls back to doing it by hand.
 $script:posting = $null
+# The rule of the Post stage for the clip that is up. $true when it may go on. When it may not, the reason is put in
+# the status line and the Post it anyway button is shown.
+function Test-PostGate {
+    if (-not $script:cur) { return $false }
+    $g = $null; try { $g = Get-PostedGate $script:cur.Path } catch { Add-SilentError $_ }
+    if ($g -and $g.Ok) { (N 'AnywayButton').Visibility = 'Collapsed'; (N 'RedraftButton').Visibility = 'Visible'; return $true }
+    $why = if ($g) { [string]$g.Why } else { 'Its check could not be read.' }
+    (N 'AnywayButton').Visibility = 'Visible'; (N 'RedraftButton').Visibility = 'Collapsed'
+    Set-Status "Not posted. $why To overrule that, press Post it anyway: it is written in the clip's history as your call."
+    return $false
+}
+function Show-Gate {
+    if (-not $script:cur) { (N 'AnywayButton').Visibility = 'Collapsed'; (N 'RedraftButton').Visibility = 'Visible'; (N 'GateNote').Text = ''; return }
+    $g = $script:cur.Gate; $ok = [bool]($g -and $g.Ok)
+    (N 'AnywayButton').Visibility = $(if ($ok) { 'Collapsed' } else { 'Visible' })
+    (N 'GateNote').Text = $(if (-not $g) { '' } elseif (-not $ok) { [string]$g.Why } elseif ($g.Anyway) { [string]$g.Line + '. Nobody has listened.' } else { [string]$g.Line + '. Nobody has listened.' })
+    (N 'RedraftButton').Visibility = $(if ($ok) { 'Visible' } else { 'Collapsed' })      # no caption is drafted for a clip the rule refuses, and the button makes room
+    (N 'GateNote').Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (-not $ok) { $c.Bad } elseif ($g.Anyway) { $c.Warn } else { $c.Good }))
+}
 function Do-Post {
     Save-Prefs
+    if (-not (Test-PostGate)) { return }
     $ap = Join-Path $PSScriptRoot 'TikTok-Autopilot.ps1'
     $caption = Get-CaptionText
     if (-not $prefs.autoPost) { Do-ManualPost ''; return }      # the default: you post it yourself
@@ -198,7 +227,7 @@ function Set-Status([string]$t) { (N 'Status').Text = $t }
 
 function Load-List([string]$keep) {
     $script:queue = Get-Queue
-    $script:sig = ($script:queue | ForEach-Object Path) -join '|'
+    $script:sig = ($script:queue | ForEach-Object Path) -join '|'; $script:gateSig = ($script:queue | ForEach-Object { [string]$_.Gate.Line }) -join '|'
     $list = N 'List'; $list.Items.Clear()
     foreach ($q in $script:queue) {
         $sp = New-Object Windows.Controls.StackPanel; $sp.Margin = '0,2,0,2'
@@ -206,16 +235,19 @@ function Load-List([string]$keep) {
         if (-not $t1) { $t1 = New-Object Windows.Controls.TextBlock; $t1.Text = $q.Title; $t1.FontWeight = 'SemiBold'; $t1.TextWrapping = 'Wrap' }
         $t2 = New-Object Windows.Controls.TextBlock; $t2.Text = "$($q.Layout)  -  saved $($q.Saved.ToString('MMM d, h:mm tt'))"; $t2.Opacity = 0.65; $t2.FontSize = 12
         [void]$sp.Children.Add($t1); [void]$sp.Children.Add($t2)
+        $t3 = New-Object Windows.Controls.TextBlock; $t3.Text = [string]$q.Gate.Line; $t3.FontSize = 12; $t3.FontWeight = 'SemiBold'; $t3.TextWrapping = 'Wrap'
+        $t3.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (-not $q.Gate.Ok) { $c.Bad } elseif ($q.Gate.Anyway) { $c.Warn } else { $c.Good })); [void]$sp.Children.Add($t3)
         $item = New-Object Windows.Controls.ListBoxItem; $item.Content = $sp; $item.Tag = $q
         [void]$list.Items.Add($item)
     }
     $posted = @(Get-ChildItem $doneDir -File -Filter *.mp4 -ErrorAction SilentlyContinue).Count
     $titles = @($script:queue | ForEach-Object Title | Sort-Object -Unique).Count
-    (N 'Summary').Text = if ($script:queue.Count) { "$($script:queue.Count) videos waiting ($titles different clips), oldest first. $posted already posted to TikTok." } else { "Nothing waiting. Save clips in Review clips to add them here. $posted already posted to TikTok." }
+    $refused = @($script:queue | Where-Object { -not $_.Gate.Ok }).Count
+    (N 'Summary').Text = if ($script:queue.Count) { "$($script:queue.Count) videos waiting ($titles different clips), oldest first. $(if ($refused) { "$refused of them cannot be posted: not checked, or failed the check. " })$posted already posted to TikTok." } else { "Nothing waiting. Save clips in Review clips to add them here. $posted already posted to TikTok." }
     foreach ($b in 'PostButton', 'CopyButton', 'ShowButton', 'DoneButton') { (N $b).IsEnabled = [bool]$script:queue.Count }
     $keepIndex = -1; for ($i = 0; $i -lt $script:queue.Count; $i++) { if ($script:queue[$i].Path -eq $keep) { $keepIndex = $i } }
     if ($keepIndex -ge 0) { $list.SelectedIndex = $keepIndex }
-    elseif ($list.Items.Count) { $list.SelectedIndex = 0 } else { $media.Source = $null; (N 'Caption').Text = ''; (N 'MediaNote').Text = '' }
+    elseif ($list.Items.Count) { $list.SelectedIndex = 0 } else { $media.Source = $null; (N 'Caption').Text = ''; (N 'MediaNote').Text = ''; $script:cur = $null; Show-Gate }
 }
 
 (N 'Tags').Text = $prefs.always
@@ -232,15 +264,23 @@ function Load-List([string]$keep) {
     }
     (N 'MediaNote').Text = ''
     try { $media.Source = New-Object Uri($script:cur.Path); $media.Play() } catch { (N 'MediaNote').Text = "This video can't be played here." }
-    Set-Status ''
+    Set-Status ''; Show-Gate
 })
 $media.Add_MediaFailed({ (N 'MediaNote').Text = "This video can't be played here. Use Show file to open it." })
 $media.Add_MediaEnded({ $media.Position = [TimeSpan]::Zero; $media.Play() })
 
 (N 'CopyButton').Add_Click({ [Windows.Clipboard]::SetText((Get-CaptionText)); Save-Prefs; Set-Status 'Caption copied.' })
 (N 'ShowButton').Add_Click({ if ($script:cur) { Start-Process explorer.exe "/select,`"$($script:cur.Path)`"" } })
+(N 'AnywayButton').Add_Click({
+    if (-not $script:cur) { return }
+    $g = $null; try { $g = Set-PostedAnyway $script:cur.Path } catch { Add-SilentError $_; Set-Status "Your yes could not be recorded: $($_.Exception.Message)"; return }
+    Write-Log "post it anyway, by you: $($script:cur.Name) ($([string]$script:cur.Gate.Why))"
+    Load-List $script:cur.Path
+    Set-Status $(if ($g -and $g.Ok) { 'Recorded as your call. Nothing has been posted yet: press Post to TikTok when you are ready.' } else { 'Your yes could not be recorded, so the clip is still refused.' })
+})
 (N 'PostButton').Add_Click({
     if (-not $script:cur) { return }
+    if (-not (Test-PostGate)) { return }
     $d = Get-Draft $script:cur.Name
     if (-not $script:captionDirty -and -not ($d -and $d.caption -and $d.status -ne 'drafting')) {
         # Not drafted yet: start it if needed, and post the moment it is ready.
@@ -300,6 +340,12 @@ Show-AutoParts
 (N 'SoundOn').Add_Click({ Save-Prefs })
 (N 'AutoOpen').Add_Click({ Save-Prefs; Set-Status $(if ((N 'AutoOpen').IsChecked) { 'This window will open by itself when a clip is saved.' } else { 'Open it from the tray menu: Post queue (TikTok).' }) })
 
+# To draw the page with a chosen clip up:  $env:CLIP_PREVIEW_CLIP = '3'  (the third in the queue), and with
+# $env:CLIP_PREVIEW_OPEN = '1' as it looks once Post has been pressed on it (the rule's answer; nothing is posted).
+function Show-PreviewPick {
+    $n = 0; if (-not [int]::TryParse([string]$env:CLIP_PREVIEW_CLIP, [ref]$n) -or $n -lt 1 -or $n -gt (N 'List').Items.Count) { return }
+    (N 'List').SelectedIndex = $n - 1; if ($env:CLIP_PREVIEW_OPEN) { [void](Test-PostGate) }
+}
 # Keep the list up to date while the window is open: new clips appear and the window comes to the front.
 $watch = New-Object Windows.Threading.DispatcherTimer
 $watch.Interval = [TimeSpan]::FromSeconds(3)
@@ -314,11 +360,11 @@ $watch.Add_Tick({
         elseif ($wasPending -and -not $ready -and -not $script:drafting.ContainsKey($script:cur.Path)) { (N 'DraftNote').Text = 'No draft came back. Click Redraft to try again, or write the caption yourself.' }
     }
     if (-not (Test-Drafting) -and $script:queue) {
-        $next = $script:queue | Where-Object { $d = Get-Draft $_.Name; -not ($d -and $d.caption) -and -not ($d -and $d.status -eq 'drafting' -and ((Get-Date) - [datetime]$d.started).TotalMinutes -lt 6) } | Select-Object -First 1
+        $next = $script:queue | Where-Object { $_.Gate.Ok } | Where-Object { $d = Get-Draft $_.Name; -not ($d -and $d.caption) -and -not ($d -and $d.status -eq 'drafting' -and ((Get-Date) - [datetime]$d.started).TotalMinutes -lt 6) } | Select-Object -First 1
         if ($next) { Start-Draft $next }
     }
-    $now = (Get-Queue | ForEach-Object Path) -join '|'
-    if ($now -ne $script:sig) {
+    $q2 = @(Get-Queue); $now = ($q2 | ForEach-Object Path) -join '|'; $gnow = ($q2 | ForEach-Object { [string]$_.Gate.Line }) -join '|'
+    if ($now -ne $script:sig -or $gnow -ne $script:gateSig) {
         $added = @(($now -split '\|') | Where-Object { $_ -and -not (($script:sig -split '\|') -contains $_) }).Count
         $keep = if ($script:cur) { $script:cur.Path } else { $null }
         if ($keep -and -not (Test-Path -LiteralPath $keep)) { $keep = $null }
@@ -334,7 +380,7 @@ if ($Embedded) {
     # Hand the page to Clip Studio; it shows it under the Post tab.
     $root = N 'Root'; $page = N 'Page'; $root.Children.Remove($page); $page.Margin = New-Object Windows.Thickness 0
     $script:PageContent = $page
-    function Enter-Page { $keep = if ($script:cur) { $script:cur.Path } else { $null }; if ($keep -and -not (Test-Path -LiteralPath $keep)) { $keep = $null }; Load-List $keep; $watch.Start() }
+    function Enter-Page { $keep = if ($script:cur) { $script:cur.Path } else { $null }; if ($keep -and -not (Test-Path -LiteralPath $keep)) { $keep = $null }; Load-List $keep; $watch.Start(); Show-PreviewPick }
     function Leave-Page { Save-Prefs; try { $media.Pause() } catch { Add-SilentError $_ }; $watch.Stop() }
     function Close-Page { Save-Prefs; $watch.Stop(); try { $media.Stop(); $media.Close() } catch { Add-SilentError $_ } }
     return

@@ -112,6 +112,16 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           </Border>
           <TextBlock Text="9:16 suits TikTok and Shorts. 16:9 only adds captions." Style="{StaticResource Note}"/>
 
+          <TextBlock Text="Where a run waits for you" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
+            <UniformGrid Rows="1">
+              <RadioButton x:Name="WaitStory" GroupName="runwaits" Tag="story" Content="After Story" Style="{StaticResource Seg}" ToolTip="The moments are picked and nothing is cut. You look at them on the Stages tab, then press Do the rest for me."/>
+              <RadioButton x:Name="WaitPost" GroupName="runwaits" Tag="post" Content="Before Post" Style="{StaticResource Seg}" ToolTip="Clips are made and checked. You watch them and save the ones to post."/>
+              <RadioButton x:Name="WaitNever" GroupName="runwaits" Tag="never" Content="Never" Style="{StaticResource Seg}" ToolTip="Clips that pass their check are put in the post queue by themselves. Posting is still yours to press."/>
+            </UniformGrid>
+          </Border>
+          <TextBlock Text="After Story: you approve the moments before anything is cut. Before Post: the usual. Never: checked clips go straight to the post queue. A clip that fails a check always stops, and nothing is posted without your yes." Style="{StaticResource Note}"/>
+
           <TextBlock Text="Layouts to make" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
@@ -303,6 +313,8 @@ $fitName = switch ([string]$s.fitCrop) { '4:3' { '4:3' } '1:1' { '1:1' } default
 $rawS = $null; try { if (Test-Path $script:SettingsFile) { $rawS = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json } } catch { Add-SilentError $_ }
 if ($rawS -and ([string]$rawS.reactionPicture).Trim() -match '^(camera|classic|old)') { (N 'RxCamera').IsChecked = $true } else { (N 'RxFaces').IsChecked = $true }
 if ($rawS -and ([string]$rawS.reactionTop).Trim() -match '^r') { (N 'RxTopRight').IsChecked = $true } else { (N 'RxTopLeft').IsChecked = $true }
+# Where a run waits for you ("runWaits": story, post or never; Get-RunWaits in Common.ps1). Before Post unless chosen.
+switch (Get-RunWaits) { 'story' { (N 'WaitStory').IsChecked = $true } 'never' { (N 'WaitNever').IsChecked = $true } default { (N 'WaitPost').IsChecked = $true } }
 
 (N 'Fill').IsChecked = [bool]$s.layoutFill;         (N 'Fit').IsChecked = [bool]$s.layoutFit
 (N 'Gameplay').IsChecked = [bool]$s.layoutGameplay; (N 'Story').IsChecked = [bool]$s.layoutStory
@@ -334,6 +346,7 @@ function Get-NewSettings {
     $out.layoutGameplay = [bool](N 'Gameplay').IsChecked; $out.layoutStory = [bool](N 'Story').IsChecked
     $out.fitCrop = ([string]($fitButtons | Where-Object { $_.IsChecked } | Select-Object -First 1).Content).ToLower()
     $out.reactionPicture = $(if ((N 'RxCamera').IsChecked) { 'camera' } else { 'faces' }); $out.reactionTop = $(if ((N 'RxTopRight').IsChecked) { 'right' } else { 'left' })
+    $out.runWaits = $(if ((N 'WaitStory').IsChecked) { 'story' } elseif ((N 'WaitNever').IsChecked) { 'never' } else { 'post' })
     $out.cam = [ordered]@{ x = (Get-Int 'CamX' 0 3840); y = (Get-Int 'CamY' 0 2160); w = (Get-Int 'CamW' 0 3840); h = (Get-Int 'CamH' 0 2160) }
     $out.captions = [bool](N 'Captions').IsChecked; $out.smartPicks = [bool](N 'Smart').IsChecked
     if ($hasAi) { $out.aiPicks = [bool](N 'Ai').IsChecked }

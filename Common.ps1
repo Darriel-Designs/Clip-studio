@@ -264,6 +264,13 @@ function Convert-BriefForContent([string]$brief) {
     if ($about) { $brief = $about + "`n`n" + $brief }
     return $brief
 }
+# Where a one-click run waits for you ("runWaits" in settings.json, chosen in Settings):
+#   story   after Story: the moments are picked and written down, nothing is cut. "Do the rest for me" on the Stages
+#           tab carries on from Cut.
+#   post    before Post (what it is when nothing was chosen): clips are made and checked, and wait for you to save them.
+#   never   clips that passed their check are put in the post queue by the run. Posting is still yours to press.
+# Whatever is chosen, a clip that fails a stage's rule stops there.
+function Get-RunWaits { $w = ''; try { $w = ([string](Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).runWaits).Trim().ToLower() } catch { $w = '' }; if ('story', 'post', 'never' -notcontains $w) { $w = 'post' }; return $w }
 function Save-ClipSettings($settings) {
     $json = $settings | ConvertTo-Json -Depth 6
     Save-TextSafe $script:SettingsFile $json
@@ -861,6 +868,27 @@ function Invoke-LoudnessPass([string]$File, [string]$Filters) {
 }
 # How loud a clip is: I, TP and LRA as above. $null when it has no sound or could not be read.
 function Get-ClipLoudness([string]$File) { $p = Invoke-LoudnessPass $File $script:LoudMeter; if ($p) { return $p.Meter }; return $null }
+# The fade put on the first instants of a levelled sound, as an ffmpeg filter (why: see step 3 in Set-ClipLoudness).
+$script:LoudStartFade = 0.03      # seconds: one and a half AAC frames; 0.02 was the shortest that worked, 0.01 did not
+function Get-LoudStartFade { return ('afade=t=in:st=0:d=' + $script:LoudStartFade.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)) }
+# What the leveller does after measuring a go: $i and $tp are what the meter read on the clip just written, $lift and
+# $cap what it was written with, $hold whether a limiter was in use, $lastTP and $lastDrop the loudest instant of the go
+# before and how far the limit was lowered for this one (0 when it was not). Returns Do: 'stop' (it is good, or nothing
+# more can be done), 'again' (with Lift, Cap, Hold, and Drop: how far the limit went down) or 'stuck' (the loudest
+# instant fell by less than half of what the limit was lowered by, so it does not follow the sound's level and is not
+# chased). It never asks for the whole sound to be turned down for the sake of one instant. Nudge: with no limiter in
+# use, how far the one steady change is to be moved when saving the sound left it more than 0.3 off the level (seen on
+# a made-up clip: the rehearsal read -13.9, the saved clip -15.0), never so far up that the loudest instant passes the limit.
+function Get-LoudNextGo([double]$i, [double]$tp, [double]$lift, [double]$cap, [bool]$hold, $lastTP = $null, [double]$lastDrop = 0.0) {
+    $o = [pscustomobject]@{ Do = 'stop'; Lift = $lift; Cap = $cap; Hold = $hold; Drop = 0.0; Nudge = 0.0 }
+    if ($tp -gt $script:LoudPeak) {
+        if ($lastDrop -gt 0.0 -and $null -ne $lastTP -and ([double]$lastTP - $tp) -lt 0.5 * $lastDrop) { $o.Do = 'stuck'; return $o }
+        $o.Drop = ($tp - $script:LoudPeak) + 0.2; $o.Cap = $cap - $o.Drop; $o.Hold = $true; $o.Do = 'again'; return $o
+    }
+    if ($hold -and ($script:LoudTarget - $i) -gt 0.3 -and $lift -lt 6.0) { $o.Lift = [Math]::Min(6.0, $lift + ($script:LoudTarget - $i)); $o.Do = 'again'; return $o }
+    if (-not $hold -and [Math]::Abs($script:LoudTarget - $i) -gt 0.3) { $n = [Math]::Min($script:LoudTarget - $i, $script:LoudPeakWork - $tp); if ([Math]::Abs($n) -ge 0.2) { $o.Nudge = $n; $o.Do = 'again'; return $o } }
+    return $o
+}
 # Levels one finished clip in place. Returns Changed (was the sound written again), Said (what happened, in plain
 # words, for the log), Before and After (what the meter read) and Mode: 'steady', 'follows' or 'left'.
 function Set-ClipLoudness([string]$File) {
@@ -900,24 +928,36 @@ function Set-ClipLoudness([string]$File) {
         # -15.0, -15.6 LUFS). The rest of the way is now made up with a plain lift and a limiter that holds the loudest instants
         # at the limit. Only the very tops of the loudest instants are touched; the rest of the sound is only made louder.
         $lift = 0.0; if (($short - $fix) -gt 0.2) { $lift = [Math]::Min(4.0, $short - $fix) }
-        $cap = $script:LoudPeakWork
+        $cap = $script:LoudPeakWork; $hold = ($lift -gt 0.0); $held = $false; $stuck = $false
         # 3. the real run, to a side file
+        # The sound is faded in over its first 0.03 s (Get-LoudStartFade). A sound that starts at full level makes the AAC
+        # encoder overshoot inside its first frame: measured on a Hook cut that opens in the middle of a song, saving it put
+        # one instant in the first 13 thousandths of a second 1.5 to 3 dB over everything else, at -0.2 dBTP, and that
+        # instant did NOT come down when the whole sound was turned down (-0.2, -1.6, -1.7 dBTP at 0.3, 0.8 and 1.3 dB
+        # lower). With the fade it is not made at all (-2.4 dBTP, the sound's own peak).
         $side = Get-RenderTempPath $File
-        $write = { param([double]$by, [double]$more, [double]$top)
+        $write = { param([double]$by, [double]$more, [double]$top, [bool]$limit)
             $af = $norm + $(if ($by -ne 0.0) { ",volume=$(& $n2 $by)dB" } else { '' })
-            if ($more -gt 0.0) { $af += ",volume=$(& $n2 $more)dB,alimiter=limit=$(([Math]::Pow(10.0, $top / 20.0)).ToString('0.####', $inv)):attack=5:release=50:level=false:latency=true" }
-            Invoke-ClipFfmpeg $ff @('-hide_banner', '-nostats', '-loglevel', 'error', '-y', '-i', $File, '-map', '0:v:0?', '-c:v', 'copy', '-map', '0:a:0', '-af', ($af + ',aresample=48000' + $keep), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', $side) 'Idle' }
-        $r = & $write $fix $lift $cap
+            if ($more -gt 0.0) { $af += ",volume=$(& $n2 $more)dB" }
+            if ($limit) { $af += ",alimiter=limit=$(([Math]::Pow(10.0, $top / 20.0)).ToString('0.####', $inv)):attack=5:release=50:level=false:latency=true" }
+            Invoke-ClipFfmpeg $ff @('-hide_banner', '-nostats', '-loglevel', 'error', '-y', '-i', $File, '-map', '0:v:0?', '-c:v', 'copy', '-map', '0:a:0', '-af', ($af + ',' + (Get-LoudStartFade) + ',aresample=48000' + $keep), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', $side) 'Idle' }
+        $r = & $write $fix $lift $cap $hold
         # 4. the levelled clip is measured before it takes the finished clip's place. If saving it lifted the loudest instant
-        # over the limit (how much it lifts differs from sound to sound), it is made again with the limit that much lower (or,
-        # with no limiter in use, the whole sound that much lower); if the limiter took it under the level, with that much
-        # more lift: four more goes at most.
+        # over the limit (how much it lifts differs from sound to sound), it is made again with a limiter holding the
+        # loudest instants that much lower; if the limiter took it under the level, with that much more lift: four more
+        # goes at most. The WHOLE sound is never turned down for the sake of one instant: that was the fault that left a
+        # Hook cut at -15.6 LUFS (four goes, 2.3 dB in all, against an instant that turning down did not lower).
+        # An instant that does not come down when it is held lower is not the sound's own level, so it is not chased:
+        # the go that landed on the level is made again and the answer says so (Get-LoudNextGo decides each go).
         $now = $null; if ($r.ExitCode -eq 0) { $now = Get-ClipLoudness $side }
+        $first = @{ fix = $fix; lift = $lift; cap = $cap; hold = $hold }; $lastTP = $null; $lastDrop = 0.0
         for ($go = 0; $go -lt 4 -and $now -and $null -ne $now.TP -and $null -ne $now.I; $go++) {
-            if ($now.TP -gt $script:LoudPeak) { if ($lift -gt 0.0) { $cap = $cap - ($now.TP - $script:LoudPeak) - 0.2 } else { $fix = $fix - ($now.TP - $script:LoudPeak) - 0.2 } }
-            elseif ($lift -gt 0.0 -and ($script:LoudTarget - $now.I) -gt 0.3 -and $lift -lt 6.0) { $lift = [Math]::Min(6.0, $lift + ($script:LoudTarget - $now.I)) }
-            else { break }
-            $r = & $write $fix $lift $cap; $now = $null; if ($r.ExitCode -eq 0) { $now = Get-ClipLoudness $side }
+            $next = Get-LoudNextGo $now.I $now.TP $lift $cap $hold $lastTP $lastDrop
+            if ($next.Do -eq 'stop') { break }
+            if ($next.Do -eq 'stuck') { $stuck = $true; $fix = $first.fix; $lift = $first.lift; $cap = $first.cap; $hold = $first.hold }
+            else { if ($next.Hold -and -not $hold) { $held = $true }; $lastTP = $now.TP; $lastDrop = $next.Drop; $lift = $next.Lift; $cap = $next.Cap; $hold = $next.Hold; $fix = $fix + $next.Nudge }
+            $r = & $write $fix $lift $cap $hold; $now = $null; if ($r.ExitCode -eq 0) { $now = Get-ClipLoudness $side }
+            if ($stuck) { break }
         }
         if ($r.ExitCode -eq 0 -and (-not $now -or $null -eq $now.I -or $null -eq $now.TP)) { Remove-Item -LiteralPath $side -Force -ErrorAction SilentlyContinue; $res.Said = 'the sound could not be levelled (the levelled clip could not be measured), so the clip was left at its own level'; return $res }
         $why = if ($r.ExitCode -ne 0) { (([string]$r.Error).Trim() -split '\r?\n')[-1] } else { 'the levelled clip could not take its place; the clip may be open in another window' }
@@ -925,9 +965,11 @@ function Set-ClipLoudness([string]$File) {
         $res.Changed = $true; $res.After = $now; $res.Mode = $(if ($kind -eq 'linear') { 'steady' } else { 'follows' })
         $how = if ($res.Mode -eq 'steady') { "one steady change of $(if ($now.I -ge $was.I) { '+' })$(& $n1 ($now.I - $was.I)) dB for the whole clip" } else { 'a steady change would have pushed the loud parts over the limit, so the volume follows the sound and the peaks are held down' }
         if ($lift -gt 0.0) { $how += ". That alone fell $(& $n1 ($short - $fix)) short of the level, so the sound was lifted $(& $n1 $lift) dB more with a limiter holding the loudest instants at the limit" }
+        elseif ($held -and $hold) { $how += ". Saving the sound lifted its loudest instants over the limit, so a limiter holds them under it; the rest of the sound is as it was" }
         $res.Said = "sound levelled: measured $(& $n1 $now.I) LUFS (it was $(& $n1 $was.I)), loudest instant $(& $n1 $now.TP) dBTP (it was $(& $n1 $was.TP)): $how"
         if ([Math]::Abs($now.I - $script:LoudTarget) -gt 1.0) { $res.Said += ". That is not within 1 of $(& $n1 $script:LoudTarget): any louder and the loud parts would have gone over the limit" }
-        if ($now.TP -gt $script:LoudPeak) { $res.Said += ". The loudest instant is still over the limit of $(& $n1 $script:LoudPeak) dBTP after four goes" }
+        if ($stuck) { $res.Said += ". The loudest instant did not come down when it was held lower, so it is not the sound's own level and the whole sound was NOT turned down for it" }
+        if ($now.TP -gt $script:LoudPeak) { $res.Said += ". The loudest instant is still over the limit of $(& $n1 $script:LoudPeak) dBTP$(if (-not $stuck) { ' after four goes' })" }
     } catch { Add-SilentError $_; $res.Said = "the sound could not be levelled ($($_.Exception.Message)), so the clip was left at its own level" }
     return $res
 }

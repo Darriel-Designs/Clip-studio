@@ -114,7 +114,7 @@ Check 'your call at Story: holding a moment back holds it at Post, keeping it ag
     $threw = $false; try { [void](Set-ClipStoryChoice $stMeta $stB 'maybe') } catch { $threw = $true }; Equal $threw 'True' }
 Check 'the record is written only through Update-ClipMeta, and the finder and the clip maker each write it in one place' {
     $t = [IO.File]::ReadAllText((Join-Path $root 'Stages.ps1')); foreach ($bad in 'WriteAllText', 'WriteAllLines', 'Set-Content', 'Out-File', 'Save-TextSafe', 'Add-Content') { if ($t -match "(?m)^[^#\r\n]*\b$bad\b") { throw "Stages.ps1 writes a file with $bad" } }
-    if (([regex]::Matches($t, 'Update-ClipMeta \$MetaFile \$ClipBase @\{')).Count -ne 4) { throw 'the writes are not the four expected' }
+    if (([regex]::Matches($t, 'Update-ClipMeta \$MetaFile \$ClipBase @\{')).Count -ne 5) { throw 'the writes are not the five expected (stages, history, your Story choice, the level, your yes to posting)' }
     $t = [IO.File]::ReadAllText((Join-Path $root 'Find-Highlights.ps1')); if ($t -notmatch "'clips\.json'\), \(ConvertTo-Json @\(\`$script:titles\) -Depth 8\)[^\r\n]*\r?\n[^\r\n]*\r?\n[^\r\n]*Save-RecordingStages \`$outDir") { throw 'the finder does not write the record after the notes' }
     $t = [IO.File]::ReadAllText((Join-Path $root 'Convert-Clip.ps1')); Equal (([regex]::Matches($t, 'Save-ClipStageNotes \(Join-Path \$clip\.DirectoryName ''clips\.json''\) \$clip\.BaseName \$layoutName')).Count) 1; Equal (([regex]::Matches($t, 'Set-StageLevel \$out(Tmp)? \(Set-ClipLoudness \$out(Tmp)?\)')).Count) 4 }
 Check 'one recording as its stages: the rail, the held-back moments with their reasons, and what needs you' {
@@ -189,3 +189,5 @@ Check 'the Stages page builds and draws from a recording''s notes: the rail, the
 Check 'every one of the seven stages can be picked and draws its own work' { foreach ($id in $script:StageOrder) { $p = Invoke-StagesDraw (Join-Path $tmp "stages-$id.png") $id; if ($p.H -lt 700) { throw "$id drew $($p.H) px tall" } } }
 Check 'one clip''s history page builds and draws (light), and is a different picture from the rail' { $p = Invoke-StagesDraw (Join-Path $tmp 'stages-clip.png') '' '1' '1'; if ($p.W -lt 1200 -or $p.H -lt 600) { throw "the picture is $($p.W) x $($p.H)" }; if ((Get-FileHash -LiteralPath (Join-Path $tmp 'stages-clip.png')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $tmp 'stages-rail.png')).Hash) { throw 'the same picture as the rail' } }
 Check 'drawing the page changed nothing in the recording''s notes: it only reads' { Equal (Get-FileHash -LiteralPath $stMeta).Hash $stBefore }
+
+. (Join-Path $PSScriptRoot 'Build2-Tests.ps1')      # the second round on stages: the leveller, Post, send back, a run that stops after Story

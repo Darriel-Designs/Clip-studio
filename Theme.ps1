@@ -366,12 +366,14 @@ function Get-ClipThumbXaml([hashtable]$c, [double]$w, [double]$h, [string]$image
 #   done            the accent, a tick          needs you    red, an exclamation mark
 #   ready           green, the send arrow       held         amber, a pause mark
 #   not done yet    grey, the stage's number    not used     grey and dashed
+#   to do again     amber, the again arrow (a clip sent back to an earlier stage: this one has to run again)
 function Get-ClipStateLook([hashtable]$c, [string]$state) {
     switch ($state) {
         'done'      { return @{ Colour = $c.Accent; Glyph = 'E73E'; Word = 'Done' } }
         'needs you' { return @{ Colour = $c.Bad; Glyph = ''; Word = 'Needs you' } }
         'ready'     { return @{ Colour = $c.Good; Glyph = 'E724'; Word = 'Ready' } }
         'held'      { return @{ Colour = $c.Warn; Glyph = 'E769'; Word = 'Held' } }
+        'to do again' { return @{ Colour = $c.Warn; Glyph = 'E72C'; Word = 'To do again' } }
         'not used'  { return @{ Colour = $c.Faint; Glyph = ''; Word = 'Not used' } }
         default     { return @{ Colour = $c.Faint; Glyph = ''; Word = 'Not done yet' } }
     }
@@ -390,7 +392,7 @@ function Get-ClipRailNodeXaml([hashtable]$c, [string]$state, [string]$label = ''
         return "<Grid $ns Width='$size' Height='$size'><Border CornerRadius='$r' Background='$(Get-ClipTint $k.Colour)' BorderBrush='$($k.Colour)' BorderThickness='2'/>" +
                "<TextBlock Text='!' FontSize='$([Math]::Round($size * 0.45))' FontWeight='Bold' Foreground='$($k.Colour)' HorizontalAlignment='Center' VerticalAlignment='Center' Margin='0,0,0,1'/></Grid>"
     }
-    if ($state -eq 'ready' -or $state -eq 'held') {
+    if ($state -eq 'ready' -or $state -eq 'held' -or $state -eq 'to do again') {
         return "<Grid $ns Width='$size' Height='$size'><Border CornerRadius='$r' Background='$(Get-ClipTint $k.Colour)' BorderBrush='$($k.Colour)' BorderThickness='2'/>" +
                "<TextBlock Text='&#x$($k.Glyph);' FontFamily='$icon' FontSize='$fs' Foreground='$($k.Colour)' HorizontalAlignment='Center' VerticalAlignment='Center'/></Grid>"
     }
@@ -418,6 +420,7 @@ function Get-ClipStateChipXaml([hashtable]$c, [string]$text, [string]$kind = 'pl
         'needs you' { $bg = Get-ClipTint $c.Bad; $fg = $c.Bad; $bd = $c.Bad }
         'ready'     { $bg = Get-ClipTint $c.Good; $fg = $c.Good; $bd = $c.Good }
         'held'      { $bg = Get-ClipTint $c.Warn; $fg = $c.Warn; $bd = $c.Warn }
+        'to do again' { $bg = Get-ClipTint $c.Warn; $fg = $c.Warn; $bd = $c.Warn }
         'the AI'    { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.Sel }
         'you'       { $bg = $c.Text; $fg = $c.Bottom; $bd = $c.Text }
         'the rules' { $bg = $c.Sec; $fg = $c.Text; $bd = $c.SecBorder }

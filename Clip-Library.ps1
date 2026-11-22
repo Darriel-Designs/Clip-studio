@@ -268,7 +268,7 @@ function Show-Clip($m) {
                              elseif ($m.Layout -eq 'hook' -and $meta -and $meta.structure) { [string]$meta.structure } elseif ($m.Layout -eq 'hook') { 'Hook, bridge, re-hook, payoff, resolution. Timings were not recorded for this one; make it again to see them.' } elseif ($m.Layout -eq 'story') { 'The whole highlight: camera on top, full screen around the big moment.' } else { 'The whole highlight in this layout, start to finish.' }
     (N 'WhyText').Text = $(if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'Not recorded.' }) + $(if ($m.Check -and $m.Check.Said) { "`n`n" + $m.Check.Said } else { '' })
     (N 'StoryText').Text = if ($meta -and $meta.story) { [string]$meta.story } else { 'None written. Add one under Review clips.' }
-    (N 'SaveButton').Content = if ($m.Saved) { 'Saved (save again)' } else { 'Save: ready to post' }
+    (N 'SaveButton').Content = if ($m.Saved) { 'Saved (save again)' } else { 'Save: ready to post' }; $script:saveAnyway = $null
     (N 'WatchHead').Text = "Watch: $($m.Kind)"
     Set-Status ''
     $media.Stop(); $script:playing = $false; Set-PlayLook $false
@@ -293,12 +293,19 @@ $seek.Add_ValueChanged({ if ($script:drag) { $media.Position = [TimeSpan]::FromS
 foreach ($n in 'FAll', 'FNew', 'FSaved') { (N $n).Add_Click({ Refresh-List -Force }) }
 (N 'SaveButton').Add_Click({
     $m = $script:cur; if (-not $m) { return }
-    New-Item -ItemType Directory -Force $posted | Out-Null
-    $name = Get-SavedName $m; Copy-Item $m.File.FullName (Join-Path $posted $name) -Force
+    # Post takes only checked clips (Save-ClipToPost in Stages.ps1): a clip whose check failed or was never run, or whose
+    # moment you held back, is not saved, and the reason is said. Pressing again is your "save it anyway": recorded as yours.
+    $name = Get-SavedName $m; $anyway = ($script:saveAnyway -eq $m.File.FullName); $script:saveAnyway = $null
+    $res = $null; try { $res = Save-ClipToPost $m.File.FullName $posted $name (Join-Path $m.Dir 'clips.json') $m.Base $m.Layout -Anyway:$anyway } catch { Add-SilentError $_; Set-Status "It could not be saved: $($_.Exception.Message)"; return }
+    if (-not $res.Ok) {
+        $script:saveAnyway = $m.File.FullName; (N 'SaveButton').Content = 'Save it anyway'
+        Write-Log "$($m.File.Name): not saved as ready to post: $($res.Gate.Why)"
+        Set-Status "Not saved as ready to post. $($res.Gate.Why)`nTo overrule that, press Save it anyway. It is written in the clip's history as your call."; return
+    }
     Set-Meta $m.Dir $m.Base @{ status = 'saved' }
     try { Save-ClipStages (Join-Path $m.Dir 'clips.json') $m.Base } catch { Add-SilentError $_ }      # the record of stages: Post is done, by you
-    Write-Log "$($m.File.Name): saved to Posted as $name"
-    Refresh-List -Force; Set-Status "Saved as `"$name`" in:`n$posted"
+    Write-Log "$($m.File.Name): saved to Posted as $name$(if ($res.Gate.Anyway) { ' (passed for posting by you: it had not passed its check)' })"
+    Refresh-List -Force; Set-Status "$($res.Said) It is `"$name`" in:`n$posted"
 })
 (N 'EditButton').Add_Click({
     $m = $script:cur; if (-not $m) { return }

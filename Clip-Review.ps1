@@ -8,6 +8,7 @@ param([string]$Converter = 'Convert-Clip.ps1', [string]$Preview,
 
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Hook-Cover.ps1')
+. (Join-Path $PSScriptRoot 'Stages.ps1')      # Save asks the rule of the Post stage (Save-ClipToPost)
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $s = Get-ClipSettings
@@ -519,10 +520,17 @@ function Invoke-ChatPlan([string]$json, $clip) {
     if ($made.Count -eq 0) { Set-Status 'Make the clip first, then save it.'; return }
     $posted = Join-Path $hlRoot 'Posted'; New-Item -ItemType Directory -Force $posted | Out-Null
     $title = ([string](N 'TitleBox').Text).Trim() -replace '[\\/:*?"<>|]', ''
-    foreach ($l in $made.Keys) { $name = if ($title) { "$title ($($MadeName[$l])).mp4" } else { Split-Path $made[$l] -Leaf }; Copy-Item $made[$l] (Join-Path $posted $name) -Force }
-    Save-Fields @{ status = 'saved' }; Refresh-ListItem $script:cur
-    Write-Log "$($script:cur.Base): saved $($made.Count) file(s) to Posted"
-    Set-Status "Saved $($made.Count) file$(if ($made.Count -ne 1) { 's' }) to:`n$posted"
+    # Post takes only checked clips (Save-ClipToPost in Stages.ps1): a version whose check failed or was never run is not
+    # saved from here, and the reason is said. Overruling that is done on Made clips ("Save it anyway"), where it is recorded as yours.
+    $okN = 0; $refused = @()
+    foreach ($l in $made.Keys) {
+        $name = if ($title) { "$title ($($MadeName[$l])).mp4" } else { Split-Path $made[$l] -Leaf }
+        $res = $null; try { $res = Save-ClipToPost $made[$l] $posted $name (Join-Path $script:cur.Dir 'clips.json') $script:cur.Base $l } catch { Add-SilentError $_ }
+        if ($res -and $res.Ok) { $okN++ } else { $refused += "$($MadeName[$l]): $(if ($res) { $res.Gate.Why } else { 'it could not be saved.' })" }
+    }
+    if ($okN) { Save-Fields @{ status = 'saved' }; Refresh-ListItem $script:cur }
+    Write-Log "$($script:cur.Base): saved $okN file(s) to Posted$(if ($refused) { "; not saved: $($refused -join ' | ')" })"
+    Set-Status ($(if ($okN) { "Saved $okN file$(if ($okN -ne 1) { 's' }) to:`n$posted" } else { 'Nothing was saved as ready to post.' }) + $(if ($refused) { "`nNot saved. " + ($refused -join "`n") + "`nTo overrule that, use Save it anyway on Made clips: it is written in the clip's history as your call." } else { '' }))
 })
 (N 'SkipButton').Add_Click({ if (-not $script:cur) { return }; Save-Fields @{ status = 'skipped' }; Refresh-ListItem $script:cur; Set-Status 'Marked as not a clip. Nothing was deleted.' })
 (N 'DeleteButton').Add_Click({
