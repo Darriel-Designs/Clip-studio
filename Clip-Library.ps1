@@ -6,6 +6,7 @@ param([string]$Preview, [switch]$Embedded)
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Hook-Cover.ps1')
 . (Join-Path $PSScriptRoot 'Resolve-Timeline.ps1')
+. (Join-Path $PSScriptRoot 'Stages.ps1')
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Microsoft.VisualBasic
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
@@ -139,6 +140,7 @@ $(Get-ClipThemeXaml $c)
               <TextBlock x:Name="WhyText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
               <TextBlock Text="Story" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,10,0,1"/>
               <TextBlock x:Name="StoryText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
+              <Button x:Name="HowButton" Style="{StaticResource Link}" Content="How it was made: every stage, and who decided what" Margin="0,10,0,0" ToolTip="Opens this clip's history on the Stages page."/>
             </StackPanel>
           </Border>
           <Button x:Name="SaveButton" Tag="&#xE73E;" Style="{StaticResource Blue}" Content="Save: ready to post" Margin="0,16,0,0" ToolTip="Copies this clip to Highlights\Posted, named after its headline."/>
@@ -294,6 +296,7 @@ foreach ($n in 'FAll', 'FNew', 'FSaved') { (N $n).Add_Click({ Refresh-List -Forc
     New-Item -ItemType Directory -Force $posted | Out-Null
     $name = Get-SavedName $m; Copy-Item $m.File.FullName (Join-Path $posted $name) -Force
     Set-Meta $m.Dir $m.Base @{ status = 'saved' }
+    try { Save-ClipStages (Join-Path $m.Dir 'clips.json') $m.Base } catch { Add-SilentError $_ }      # the record of stages: Post is done, by you
     Write-Log "$($m.File.Name): saved to Posted as $name"
     Refresh-List -Force; Set-Status "Saved as `"$name`" in:`n$posted"
 })
@@ -302,6 +305,12 @@ foreach ($n in 'FAll', 'FNew', 'FSaved') { (N $n).Add_Click({ Refresh-List -Forc
     try { $media.Pause(); $script:playing = $false; Set-PlayLook $false } catch { Add-SilentError $_ }
     try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-edit.txt'), $m.File.FullName); [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-nav.txt'), 'editor') } catch { Set-Status 'The editor could not be opened.' }
     if (-not $Embedded) { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Clip-Editor.ps1')`" -File `"$($m.File.FullName)`"" }
+})
+# the clip's history is on the Stages page: a note says which clip, and the window is asked to show that page
+(N 'HowButton').Add_Click({
+    $m = $script:cur; if (-not $m) { return }
+    if ($m.Ai) { Set-Status 'The AI editor''s own cuts keep no stage history yet.'; return }
+    try { [IO.File]::WriteAllLines((Join-Path $env:TEMP 'clipstudio-stages-clip.txt'), [string[]]@($m.Dir, $m.Base)); [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-nav.txt'), 'stages') } catch { Set-Status 'The Stages page could not be opened.' }
 })
 (N 'FolderButton').Add_Click({ if ($script:cur) { Start-Process explorer.exe "/select,`"$($script:cur.File.FullName)`"" } })
 (N 'DeleteButton').Add_Click({

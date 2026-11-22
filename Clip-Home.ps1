@@ -64,6 +64,7 @@ $(Get-ClipThemeXaml $c)
           <StackPanel Orientation="Horizontal">
             <RadioButton x:Name="NavHome" GroupName="nav" Tag="home" AutomationProperties.Name="Home" Style="{StaticResource Seg}" MinWidth="90" IsChecked="True"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Home" VerticalAlignment="Center"/></StackPanel></RadioButton>
             <RadioButton x:Name="NavReview" GroupName="nav" Tag="review" AutomationProperties.Name="Found clips" Style="{StaticResource Seg}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Found clips" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavStages" GroupName="nav" Tag="stages" AutomationProperties.Name="Stages" Style="{StaticResource Seg}" MinWidth="80" ToolTip="One recording, stage by stage: what each stage did to its clips, and what is waiting for you."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Stages" VerticalAlignment="Center"/></StackPanel></RadioButton>
             <RadioButton x:Name="NavMade" GroupName="nav" Tag="library" Style="{StaticResource Seg}" MinWidth="90" AutomationProperties.Name="Made clips">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Made clips" VerticalAlignment="Center"/>
@@ -483,8 +484,8 @@ function Test-RecordingBusy($file) {
 })
 # ---------- pages: Review and Settings load inside this window ----------
 $script:pages = @{ home = (N 'HomePage') }; $script:mods = @{}; $script:curPage = 'home'
-$pageFiles = @{ review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1' }
-$navNames = 'NavHome', 'NavReview', 'NavMade', 'NavPost', 'NavBrand', 'NavSocials', 'NavSettings'
+$pageFiles = @{ review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1'; stages = 'Clip-Stages.ps1' }
+$navNames = 'NavHome', 'NavReview', 'NavStages', 'NavMade', 'NavPost', 'NavBrand', 'NavSocials', 'NavSettings'
 # Green light on the Post tab while clips are waiting in Highlights\Posted.
 function Update-MadeDot {
     $n = 0; try { $n = Get-UnseenMadeCount } catch { Add-SilentError $_ }

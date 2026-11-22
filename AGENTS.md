@@ -40,7 +40,7 @@ To see a page without opening the app (writes a PNG, touches nothing):
 powershell -NoProfile -ExecutionPolicy Bypass -File Clip-Home.ps1 -Preview out.png -Page home
 ```
 
-Pages: `home review library post brand socials settings editor ai`.
+Pages: `home review stages library post brand socials settings editor ai`.
 
 To make a test clip, copy a found clip and its `clips.json` into a scratch folder and run `Convert-Clip.ps1`
 on the copy with `-SettingsOverride`. Never test on the creator's real clips: output goes next to the input.
@@ -69,9 +69,10 @@ on the copy with `-SettingsOverride`. Never test on the creator's real clips: ou
 | Part | Files |
 |---|---|
 | Background part: tray icon, F7/F8 hotkeys, runs steps after a stream | `ClipHotkeys.ps1`, `After-Stream.ps1` |
-| The window. Each tab is a page loaded as its own module; a page exports `Enter-Page`, `Leave-Page`, `Close-Page` and sets `$script:PageContent` | `Clip-Home.ps1` (shell and Home), `Clip-Review.ps1` (Found clips), `Clip-Library.ps1` (Made clips), `Post-Queue.ps1`, `Clip-Brand.ps1`, `Clip-Socials.ps1`, `Clip-Settings.glass.ps1`, `Clip-Editor.ps1`, `Clip-Ai.ps1` |
+| The window. Each tab is a page loaded as its own module; a page exports `Enter-Page`, `Leave-Page`, `Close-Page` and sets `$script:PageContent` | `Clip-Home.ps1` (shell and Home), `Clip-Review.ps1` (Found clips), `Clip-Library.ps1` (Made clips), `Clip-Stages.ps1` (Stages: one recording as its seven stages, and one clip's history), `Post-Queue.ps1`, `Clip-Brand.ps1`, `Clip-Socials.ps1`, `Clip-Settings.glass.ps1`, `Clip-Editor.ps1`, `Clip-Ai.ps1` |
 | Understanding a recording first (Reactions) | `Understand-Recording.ps1` (when a song plays, which song, who is on camera, what is said), with `helpers\understand.py` for the parts PowerShell cannot do |
 | Finding moments | `Find-Highlights.ps1` nominates by loudness and speech, or for Reactions from the understanding; `Reaction-Moments.ps1` turns what was understood into moments (a Reactions clip is one), by plain rules; `Claude-Picker.ps1` has the AI judge them |
+| The stages of a clip | `Stages.ps1`: the seven stages (Understand, Story, Cut, Look, Sound, Check, Post) and the record of them kept with each clip in `clips.json` (`stage`, `stages`, `history`: who decided each thing, what, why, when). Worked out from what the steps already write; written only through `Update-ClipMeta` |
 | Checking a clip | `Check-Clip.ps1`: the fixed list of checks run on every finished clip before it is shown as made |
 | Making a clip | `Convert-Clip.ps1` (the clip maker: layouts, captions, cover, socials, brightening, endings), `Make-Story.ps1` (AI plans the shots for a mixed clip), `Caption-Styles.ps1`, `Hook-Cover.ps1` (the saved brand, drawing the cover, colour emoji), `Cover-Design.ps1` (the brand system and the cover templates: palette, type pairs, kits, layout, the page check), `Reaction-Layers.ps1` (what a Reactions clip carries: captions from the creator's own words, the music player bar, the written headline), `Reaction-Picture.ps1` (the picture of a Reactions clip: the faces fill the frame, and the close-up of whoever is talking cuts tighter) |
 | Changing a clip | `Change-Clip.ps1` (a request in words, with undo), `Chat-Clip.ps1`, `Make-AiCut.ps1`, `Make-FreeCut.ps1`, `Get-ClipCues.ps1` |

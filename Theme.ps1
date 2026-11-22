@@ -292,6 +292,49 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
   </ControlTemplate></Setter.Value></Setter>
 </Style>
 "@
+    # Stages: RailPick is one step of the stage rail (the node and its lines are its content; it lights when chosen).
+    # StageRow is one row of a list that reads as a table: a hairline under it, an accent bar when chosen. Link is a small text link.
+    $link = $(if ($c.Light) { $c.Accent } else { $c.Focus })
+    $s.Stage = @"
+<Style x:Key="RailPick" TargetType="RadioButton">
+  <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/><Setter Property="Padding" Value="8"/>
+  <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Top"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Grid>
+      <Border x:Name="b" CornerRadius="12" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"/>
+      <ContentPresenter Margin="{TemplateBinding Padding}"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Track)"/></Trigger>
+      <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="b" Property="BorderBrush" Value="$($c.Accent)"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+</Style>
+<Style x:Key="StageRow" TargetType="ListBoxItem">
+  <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+    <Grid>
+      <Border x:Name="b" Background="Transparent" BorderBrush="$($c.Hair)" BorderThickness="0,1,0,0" Padding="16,12"><ContentPresenter/></Border>
+      <Border x:Name="bar" Width="3" HorizontalAlignment="Left" Background="Transparent"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Track)"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="bar" Property="Background" Value="$($c.Accent)"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+</Style>
+<Style x:Key="Link" TargetType="Button">
+  <Setter Property="Foreground" Value="$link"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/>
+  <Setter Property="HorizontalAlignment" Value="Left"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border Background="Transparent" Padding="0,2"><TextBlock x:Name="t" Text="{TemplateBinding Content}" TextWrapping="Wrap"/></Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="t" Property="TextDecorations" Value="Underline"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="t" Property="Opacity" Value="0.4"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+</Style>
+"@
     $skip = @($Without | Where-Object { $_ })
     return (@($s.Keys | Where-Object { $skip -notcontains $_ } | ForEach-Object { $s[$_] }) -join "`r`n")
 }
@@ -315,4 +358,71 @@ function Get-ClipEmptyXaml([hashtable]$c, [string]$code, [string]$line, [string]
 function Get-ClipThumbXaml([hashtable]$c, [double]$w, [double]$h, [string]$imageXaml, [double]$radius = 8) {
     $ph = "<TextBlock Text='&#xE714;' FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' FontSize='$([Math]::Round([Math]::Min($w, $h) * 0.3))' Foreground='$($c.Faint)' HorizontalAlignment='Center' VerticalAlignment='Center'/>"
     return "<Border Width='$w' Height='$h' CornerRadius='$radius' Background='$($c.Sec)' ClipToBounds='True'><Grid>$ph$imageXaml</Grid></Border>"
+}
+
+# ---------- stages: the rail node, the stage dot, the state chip ----------
+# A stage is in one of a few states, and each state has ONE look wherever it is drawn (the rail, a clip's row of dots,
+# a chip). "ready" is a clip waiting for your yes at Post: green, as "ready" is everywhere else in the app.
+#   done            the accent, a tick          needs you    red, an exclamation mark
+#   ready           green, the send arrow       held         amber, a pause mark
+#   not done yet    grey, the stage's number    not used     grey and dashed
+function Get-ClipStateLook([hashtable]$c, [string]$state) {
+    switch ($state) {
+        'done'      { return @{ Colour = $c.Accent; Glyph = 'E73E'; Word = 'Done' } }
+        'needs you' { return @{ Colour = $c.Bad; Glyph = ''; Word = 'Needs you' } }
+        'ready'     { return @{ Colour = $c.Good; Glyph = 'E724'; Word = 'Ready' } }
+        'held'      { return @{ Colour = $c.Warn; Glyph = 'E769'; Word = 'Held' } }
+        'not used'  { return @{ Colour = $c.Faint; Glyph = ''; Word = 'Not used' } }
+        default     { return @{ Colour = $c.Faint; Glyph = ''; Word = 'Not done yet' } }
+    }
+}
+# A colour of the theme made see-through: for the soft fill behind a node, a chip or an icon tile. $alpha: two hex digits.
+function Get-ClipTint([string]$colour, [string]$alpha = '24') { if ($colour -match '^#[0-9A-Fa-f]{8}$') { return '#' + $alpha + $colour.Substring(3) }; return $colour }
+# The round node of one step on the stage rail. $label is drawn in it when the state has no mark of its own (the stage's number).
+function Get-ClipRailNodeXaml([hashtable]$c, [string]$state, [string]$label = '', [double]$size = 40) {
+    $k = Get-ClipStateLook $c $state; $icon = 'Segoe Fluent Icons, Segoe MDL2 Assets'; $r = $size / 2; $fs = [Math]::Max(11, [Math]::Round($size * 0.36))
+    $ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'"
+    if ($state -eq 'done') {
+        return "<Grid $ns Width='$size' Height='$size'><Border CornerRadius='$r' Background='$($k.Colour)'><Border.Effect><DropShadowEffect Color='$($k.Colour)' BlurRadius='14' ShadowDepth='0' Opacity='0.5'/></Border.Effect></Border>" +
+               "<TextBlock Text='&#x$($k.Glyph);' FontFamily='$icon' FontSize='$fs' Foreground='$($c.AccentText)' HorizontalAlignment='Center' VerticalAlignment='Center'/></Grid>"
+    }
+    if ($state -eq 'needs you') {
+        return "<Grid $ns Width='$size' Height='$size'><Border CornerRadius='$r' Background='$(Get-ClipTint $k.Colour)' BorderBrush='$($k.Colour)' BorderThickness='2'/>" +
+               "<TextBlock Text='!' FontSize='$([Math]::Round($size * 0.45))' FontWeight='Bold' Foreground='$($k.Colour)' HorizontalAlignment='Center' VerticalAlignment='Center' Margin='0,0,0,1'/></Grid>"
+    }
+    if ($state -eq 'ready' -or $state -eq 'held') {
+        return "<Grid $ns Width='$size' Height='$size'><Border CornerRadius='$r' Background='$(Get-ClipTint $k.Colour)' BorderBrush='$($k.Colour)' BorderThickness='2'/>" +
+               "<TextBlock Text='&#x$($k.Glyph);' FontFamily='$icon' FontSize='$fs' Foreground='$($k.Colour)' HorizontalAlignment='Center' VerticalAlignment='Center'/></Grid>"
+    }
+    $ring = if ($state -eq 'not used') { "<Ellipse Stroke='$($c.SecBorder)' StrokeThickness='1.5' StrokeDashArray='2 2'/>" } else { "<Border CornerRadius='$r' Background='$($c.Track)' BorderBrush='$($c.SecBorder)' BorderThickness='1.5'/>" }
+    return "<Grid $ns Width='$size' Height='$size'>$ring<TextBlock Text='$([Security.SecurityElement]::Escape($label))' FontSize='$([Math]::Max(11, [Math]::Round($size * 0.36)))' FontWeight='SemiBold' Foreground='$($c.Sub)' HorizontalAlignment='Center' VerticalAlignment='Center'/></Grid>"
+}
+# The small dot that stands for one stage of one clip, in a row of them.
+function Get-ClipStageDotXaml([hashtable]$c, [string]$state, [double]$size = 22) {
+    $k = Get-ClipStateLook $c $state; $icon = 'Segoe Fluent Icons, Segoe MDL2 Assets'; $r = $size / 2
+    $ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'"
+    if ($state -eq 'not done yet' -or $state -eq 'not used' -or -not $state) {
+        return "<Grid $ns Width='$size' Height='$size'><Ellipse Stroke='$($c.SecBorder)' StrokeThickness='1.5' StrokeDashArray='2 2.4'/></Grid>"
+    }
+    $mark = if ($state -eq 'needs you') { "<TextBlock Text='!' FontSize='$([Math]::Max(11, [Math]::Round($size * 0.55)))' FontWeight='Bold' Foreground='$($k.Colour)' HorizontalAlignment='Center' VerticalAlignment='Center' Margin='0,0,0,1'/>" }
+            else { "<TextBlock Text='&#x$($k.Glyph);' FontFamily='$icon' FontSize='$([Math]::Max(11, [Math]::Round($size * 0.5)))' Foreground='$(if ($state -eq 'done') { $c.Text } else { $k.Colour })' HorizontalAlignment='Center' VerticalAlignment='Center'/>" }
+    $fill = if ($state -eq 'done') { $c.Sel } else { Get-ClipTint $k.Colour }
+    return "<Grid $ns Width='$size' Height='$size'><Border CornerRadius='$r' Background='$fill' BorderBrush='$($k.Colour)' BorderThickness='1.5'/>$mark</Grid>"
+}
+# A small chip of words. $kind: a state (done, needs you, ready, held, not done yet, not used), or who decided
+# (measured, the rules, the AI, you), or plain. The words are whatever the page passes: the chip only gives the look.
+function Get-ClipStateChipXaml([hashtable]$c, [string]$text, [string]$kind = 'plain', [string]$margin = '0,0,6,0') {
+    $bg = $c.Track; $fg = $c.Sub; $bd = $c.SecBorder
+    switch ($kind) {
+        'done'      { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.Accent }
+        'needs you' { $bg = Get-ClipTint $c.Bad; $fg = $c.Bad; $bd = $c.Bad }
+        'ready'     { $bg = Get-ClipTint $c.Good; $fg = $c.Good; $bd = $c.Good }
+        'held'      { $bg = Get-ClipTint $c.Warn; $fg = $c.Warn; $bd = $c.Warn }
+        'the AI'    { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.Sel }
+        'you'       { $bg = $c.Text; $fg = $c.Bottom; $bd = $c.Text }
+        'the rules' { $bg = $c.Sec; $fg = $c.Text; $bd = $c.SecBorder }
+        'measured'  { $bg = 'Transparent'; $fg = $c.Sub; $bd = $c.SecBorder }
+    }
+    return "<Border xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' CornerRadius='9' Padding='8,1,8,2' Margin='$margin' VerticalAlignment='Center' Background='$bg' BorderBrush='$bd' BorderThickness='1'>" +
+           "<TextBlock Text='$([Security.SecurityElement]::Escape($text))' FontSize='11' FontWeight='SemiBold' Foreground='$fg'/></Border>"
 }
