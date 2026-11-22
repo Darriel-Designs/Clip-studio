@@ -11,40 +11,84 @@
 # Dot-source after Common.ps1. ASCII-only source.
 
 $script:BrandFile = if ($env:CLIP_BRAND_FILE) { $env:CLIP_BRAND_FILE } else { Join-Path $PSScriptRoot 'brand.json' }
-# Ready-made looks. shape: blocks = a rounded block behind each line; card = one card with an accent edge; outline = big outlined letters, no block.
-$script:BrandPresets = [ordered]@{
-    clean   = @{ label = 'Clean';   shape = 'blocks';  block = '#FFFFFF'; text = '#0B0B0D'; highlight = '#FFE600'; highlightText = '#0B0B0D' }
-    night   = @{ label = 'Night';   shape = 'blocks';  block = '#0B0B0D'; text = '#FFFFFF'; highlight = '#19E3FF'; highlightText = '#0B0B0D' }
-    punch   = @{ label = 'Punch';   shape = 'blocks';  block = '#FFE600'; text = '#0B0B0D'; highlight = '#0B0B0D'; highlightText = '#FFE600' }
-    heat    = @{ label = 'Heat';    shape = 'card';    block = '#FF2D2D'; text = '#FFFFFF'; highlight = '#FFFFFF'; highlightText = '#D40F0F' }
-    outline = @{ label = 'Outline'; shape = 'outline'; block = '#0B0B0D'; text = '#FFFFFF'; highlight = '#FFE600'; highlightText = '#FFE600' }
-}
-$script:BrandFonts = 'Segoe UI Black', 'Arial Black', 'Impact', 'Bahnschrift', 'Franklin Gothic Heavy', 'Cooper Black'
 # Words that are written in capitals anyway, so capitals do not mean "this is the punch word".
 $script:HookPlainCaps = 'GTA', 'NPC', 'NPCS', 'POV', 'IRL', 'AI', 'TV', 'PC', 'FPS', 'RP', 'DLC', 'USA', 'UK', 'VS', 'OK', 'I', 'A'
 $script:EmojiPattern = '(?:[\uD83C-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF\u2B50\u2B55\u231A-\u23FF])(?:\uFE0F|\u200D(?:[\uD83C-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF])|\uD83C[\uDFFB-\uDFFF])*'
+# The brand system and the cover templates (colour, type pairs, kits, layout, the page check).
+. (Join-Path $PSScriptRoot 'Cover-Design.ps1')
 
+# A brand is: who it is (name, handle, logo), three colours (accent, ink, paper), a type pair, and a cover template.
+# The older names (block, text, highlight, font) are still written, because the Classic template and the captions read them.
+# numbers / recent are the brand's own record: which headline got which series number, and the look of the last covers drawn.
 function Get-BrandDefaults {
-    return [ordered]@{ preset = 'clean'; shape = 'blocks'; block = '#FFFFFF'; text = '#0B0B0D'; highlight = '#FFE600'; highlightText = '#0B0B0D'
-                       font = 'Segoe UI Black'; size = 'L'; round = 26; tilt = 0; caps = $false; shadow = $true
-                       emoji = 'sticker'; position = 'upper'; firstFrame = $true; camPlace = 'left'; camSize = 'M' }
+    $pair = if (Test-BrandFont 'Anton') { 'poster' } else { 'swiss' }
+    return [ordered]@{ version = 2; kit = ''; preset = 'clean'; shape = 'blocks'; block = '#FFFFFF'; text = '#0B0B0D'; highlight = '#FFE600'; highlightText = '#0B0B0D'
+                       font = $(if ($pair -eq 'swiss') { 'Segoe UI Semibold' } else { 'Anton' }); size = 'L'; round = 0; tilt = 0; caps = ($pair -eq 'poster'); shadow = $true
+                       emoji = 'sticker'; position = 'upper'; firstFrame = $true; camPlace = 'left'; camSize = 'M'
+                       name = ''; handle = ''; logo = ''; markOn = $false; sign = $false
+                       accent = '#FFE600'; ink = '#0B0B0D'; paper = '#FFFFFF'; pair = $pair; template = 'marquee'; treat = 'auto'
+                       series = ''; seriesOn = $false; numbering = 'off'; nextNumber = 1; numbers = @{}; recent = @() }
 }
+# The saved brand. A file from before templates (no "version") is read as the Classic template with the lettering and
+# colours it had, so clips keep the look they were given until the creator picks something new.
 function Get-Brand {
-    $b = Get-BrandDefaults
-    if (Test-Path $script:BrandFile) { try { $j = Get-Content $script:BrandFile -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($k in @($b.Keys)) { if ($null -ne $j.$k) { $b[$k] = $j.$k } } } catch { Add-SilentError $_ } }
-    foreach ($k in 'block', 'text', 'highlight', 'highlightText') { if ([string]$b[$k] -notmatch '^#[0-9A-Fa-f]{6}$') { $b[$k] = (Get-BrandDefaults)[$k] } }
+    $b = Get-BrandDefaults; $j = $null; $old = $false
+    if (Test-Path $script:BrandFile) { try { $j = Get-Content $script:BrandFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ } }
+    if ($j) {
+        $old = ($null -eq $j.version)
+        if ($old) { $b.template = 'classic'; $b.pair = ''; $b.font = 'Segoe UI Black'; $b.round = 26; $b.caps = $false }
+        foreach ($k in @($b.Keys)) { if ($k -ne 'numbers' -and $k -ne 'recent' -and $null -ne $j.$k) { $b[$k] = $j.$k } }
+        try {
+            if ($j.numbers) { foreach ($pr in $j.numbers.PSObject.Properties) { $b.numbers[[string]$pr.Name] = [int]$pr.Value } }
+            if ($j.recent) { $b.recent = @(@($j.recent | ForEach-Object { $_ }) | ForEach-Object { @{ title = [string]$_.title; look = [string]$_.look; number = $_.number; at = [string]$_.at } }) }
+        } catch { Add-SilentError $_ }
+    }
+    foreach ($k in 'block', 'text', 'highlight', 'highlightText', 'accent', 'ink', 'paper') { if ([string]$b[$k] -notmatch '^#[0-9A-Fa-f]{6}$') { $b[$k] = (Get-BrandDefaults)[$k] } else { $b[$k] = ([string]$b[$k]).ToUpper() } }
     $b.round = [Math]::Max(0, [Math]::Min(50, [int]$b.round)); $b.tilt = [Math]::Max(-5, [Math]::Min(5, [double]$b.tilt))
     if ('blocks', 'card', 'outline' -notcontains [string]$b.shape) { $b.shape = 'blocks' }
     if ('M', 'L', 'XL' -notcontains [string]$b.size) { $b.size = 'L' }
     if ('top', 'upper', 'middle' -notcontains [string]$b.position) { $b.position = 'upper' }
     if ('band', 'left', 'centre', 'right' -notcontains [string]$b.camPlace) { $b.camPlace = 'left' }; if ('S', 'M', 'L' -notcontains [string]$b.camSize) { $b.camSize = 'M' }
-    return $b
+    if ($old) {      # the palette of an older brand is what its cover already used
+        $dark, $lite = @([string]$b.block, [string]$b.text) | Sort-Object { Get-ColourLum $_ }
+        if ((Get-ColourContrast $dark $lite) -ge 3) { $b.ink = $dark; $b.paper = $lite }
+        $b.accent = [string]$b.highlight
+    }
+    if (-not $script:CoverTemplates.Contains([string]$b.template)) { $b.template = $(if ($old) { 'classic' } else { 'marquee' }) }
+    if ([string]$b.pair -and -not $script:BrandTypePairs.Contains([string]$b.pair)) { $b.pair = '' }
+    if ('auto', 'none', 'scrim', 'tint' -notcontains [string]$b.treat) { $b.treat = 'auto' }
+    if ('off', 'auto' -notcontains [string]$b.numbering) { $b.numbering = 'off' }
+    $n = 1; if (-not [int]::TryParse([string]$b.nextNumber, [ref]$n)) { $n = 1 }; $b.nextNumber = [Math]::Max(1, [Math]::Min(9999, $n))
+    foreach ($k in 'caps', 'firstFrame', 'markOn', 'sign', 'seriesOn') { $b[$k] = [bool]$b[$k] }
+    foreach ($kv in @(@('name', 40), @('handle', 30), @('series', 24), @('logo', 260))) { $v = ([string]$b[$kv[0]]).Trim(); if ($v.Length -gt $kv[1]) { $v = $v.Substring(0, $kv[1]) }; $b[$kv[0]] = $v }
+    return (Sync-BrandLegacy $b)
 }
-function Save-Brand($b) { Save-TextSafe $script:BrandFile ($b | ConvertTo-Json) }
+# Saves the brand. The numbers handed out and the covers drawn while a page had the brand open belong to the file,
+# so they are read back from it rather than overwritten by the copy being saved.
+function Save-Brand($b) {
+    $o = [ordered]@{}; foreach ($k in @($b.Keys)) { $o[$k] = $b[$k] }; $o.version = 2
+    if (-not $b.ledgerMine -and (Test-Path $script:BrandFile)) { $d = Get-Brand; $o.numbers = $d.numbers; $o.recent = $d.recent; if (-not $b.nextNumberSet) { $o.nextNumber = $d.nextNumber } }
+    $o.Remove('ledgerMine'); $o.Remove('nextNumberSet'); $o.recent = @($o.recent | Where-Object { $_ })
+    Save-TextSafe $script:BrandFile ($o | ConvertTo-Json -Depth 5)
+}
+# Keeps what the clip maker just drew: the number this headline got, and the look of the cover (for the page check).
+function Register-CoverDrawn([string]$Text, $Brand, $Number) {
+    try {
+        $d = Get-Brand; $key = Get-CoverTitleKey $Text; if (-not $key) { return }
+        if ($null -ne $Number -and [string]$d.numbering -eq 'auto' -and $null -eq (Split-CoverTitle $Text).Number -and -not $d.numbers.ContainsKey($key)) {
+            $d.numbers[$key] = [int]$Number; if ([int]$Number -ge [int]$d.nextNumber) { $d.nextNumber = [int]$Number + 1 }
+            if ($d.numbers.Count -gt 400) { foreach ($gone in @($d.numbers.GetEnumerator() | Sort-Object Value | Select-Object -First ($d.numbers.Count - 400))) { $d.numbers.Remove($gone.Key) } }
+        }
+        $d.recent = @(@($d.recent | Where-Object { $_ -and [string]$_.title -ne $key }) + @(@{ title = $key; look = (Get-BrandLookKey $Brand); number = $Number; at = (Get-Date -Format 'yyyy-MM-dd') }) | Select-Object -Last 12)
+        $d.ledgerMine = $true; Save-Brand $d
+    } catch { Add-SilentError $_ }
+}
 
 # How far from the top the cover starts, in a picture $H high. "upper" is the default: it is inside the 3:4 crop
 # a profile page shows (the top and bottom eighth are cut there) and below TikTok's own top bar.
 function Get-HookCoverMargin([int]$H, $Brand) {
+    # A template is one layer the size of the whole picture; its words begin where the profile crop begins.
+    if ($Brand -and [string]$Brand.template -and [string]$Brand.template -ne 'classic') { return [int]($H * 0.125) }
     switch ([string]$Brand.position) { 'top' { return [int]($H * 0.11) } 'middle' { return [int]($H * 0.34) } default { return [int]($H * 0.17) } }
 }
 
@@ -97,13 +141,13 @@ function Get-HookFontSize([string]$Text, $Brand) {
 # The look as CSS, for a headline with letters $fs high. Everything is in pixels of a 1080-wide picture.
 function Get-HookCoverCss($Brand, [int]$fs, [string]$scope = '') {
     $b = $Brand; $r = [int]($fs * [int]$b.round / 100.0); $o = [Math]::Max(1.5, $fs * 0.026)
-    $font = ([string]$b.font -replace "['`"<>;{}]", '')
+    $pr = Get-BrandPair $b; $stack = [string]$pr.stack; $wt = [int]$pr.weight      # the brand's headline face
     $css = "$scope .box{display:inline-block;max-width:900px;text-wrap:balance;transform:rotate($([double]$b.tilt)deg);$(if ($b.shadow) { 'filter:drop-shadow(0 8px 18px rgba(0,0,0,.55));' })}`n"
-    $css += "$scope .h{font-family:'$font','Segoe UI Black','Arial Black',sans-serif;font-weight:900;font-size:${fs}px;line-height:1.52;letter-spacing:-0.01em;$(if ($b.caps) { 'text-transform:uppercase;' })color:$($b.text);"
+    $css += "$scope .h{font-family:$stack;font-weight:$wt;$(if ($pr.stretch) { "font-stretch:$($pr.stretch);" })font-size:${fs}px;line-height:1.52;letter-spacing:-0.01em;$(if ($b.caps) { 'text-transform:uppercase;' })color:$($b.text);"
     switch ([string]$b.shape) {
-        'outline' { $css += "display:inline;-webkit-text-stroke:$([int]($fs * 0.16))px $($b.block);paint-order:stroke fill;line-height:1.3}`n$scope b{font-weight:900;color:$($b.highlight)}`n" }
-        'card'    { $css += "display:inline-block;line-height:1.3;background:$($b.block);padding:$([int]($fs * 0.30))px $([int]($fs * 0.44))px $([int]($fs * 0.36))px;border-radius:$($r)px;border-bottom:$([int]($fs * 0.16))px solid $($b.highlight)}`n$scope b{font-weight:900;background:$($b.highlight);color:$($b.highlightText);border-radius:$([int]($r * 0.5))px;padding:0 $([int]($fs * 0.12))px}`n" }
-        default   { $css += "display:inline;background:$($b.block);padding:$([int]($fs * 0.10))px $([int]($fs * 0.30))px $([int]($fs * 0.16))px;border-radius:$($r)px;-webkit-box-decoration-break:clone;box-decoration-break:clone}`n$scope b{font-weight:900;background:$($b.highlight);color:$($b.highlightText);border-radius:$([int]($r * 0.55))px;padding:0 $([int]($fs * 0.10))px;margin:0 -$([int]($fs * 0.04))px}`n" }
+        'outline' { $css += "display:inline;-webkit-text-stroke:$([int]($fs * 0.16))px $($b.block);paint-order:stroke fill;line-height:1.3}`n$scope b{font-weight:$wt;color:$($b.highlight)}`n" }
+        'card'    { $css += "display:inline-block;line-height:1.3;background:$($b.block);padding:$([int]($fs * 0.30))px $([int]($fs * 0.44))px $([int]($fs * 0.36))px;border-radius:$($r)px;border-bottom:$([int]($fs * 0.16))px solid $($b.highlight)}`n$scope b{font-weight:$wt;background:$($b.highlight);color:$($b.highlightText);border-radius:$([int]($r * 0.5))px;padding:0 $([int]($fs * 0.12))px}`n" }
+        default   { $css += "display:inline;background:$($b.block);padding:$([int]($fs * 0.10))px $([int]($fs * 0.30))px $([int]($fs * 0.16))px;border-radius:$($r)px;-webkit-box-decoration-break:clone;box-decoration-break:clone}`n$scope b{font-weight:$wt;background:$($b.highlight);color:$($b.highlightText);border-radius:$([int]($r * 0.55))px;padding:0 $([int]($fs * 0.10))px;margin:0 -$([int]($fs * 0.04))px}`n" }
     }
     # Emoji. "sticker": bigger, tilted, richer colour, a dark cartoon edge and a soft drop shadow, so it reads as a sticker
     # slapped on the cover. They are drawn from the system's colour emoji as shapes, so they stay sharp at any size.
@@ -117,10 +161,22 @@ function Get-HookCoverCss($Brand, [int]$fs, [string]$scope = '') {
     return $css
 }
 
-# Draws the cover for a picture $W wide. Returns @{ Path; Width; Height } (a see-through PNG trimmed to the drawing), or $null.
-function New-HookCover([string]$Text, [int]$W, [string]$OutDir, $Brand) {
+# Draws the cover for a picture $W wide. Returns @{ Path; Width; Height }, or $null.
+#   A template: a see-through picture the size of the whole frame ($W x $H) holding the shade, the label and the headline.
+#   Classic:    a see-through picture trimmed to the headline, which the clip maker places by Get-HookCoverMargin.
+# $H is the height of the clip; when the caller does not give it, the clip maker's own is used, else an upright 9:16.
+# The number and look are kept in the brand's record unless -NoRecord (a preview, a test).
+function New-HookCover([string]$Text, [int]$W, [string]$OutDir, $Brand, [int]$H = 0, [switch]$NoRecord) {
     if (-not $Text -or -not $Text.Trim() -or -not (Get-EdgePath)) { return $null }
     if (-not $Brand) { $Brand = Get-Brand }
+    $record = (-not $NoRecord -and -not (Get-Variable -Name PreviewDir -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
+    $num = $null; try { $num = (Get-CoverNumber $Text $Brand).Number } catch { Add-SilentError $_ }
+    if ([string]$Brand.template -and [string]$Brand.template -ne 'classic') {
+        $made = New-HookCoverLayer $Text $W $H $OutDir $Brand $num
+        if ($made -and $record) { Register-CoverDrawn $Text $Brand $num }
+        return $made
+    }
+    $Text = (Split-CoverTitle $Text).Text; if (-not $Text) { return $null }
     try {
         New-Item -ItemType Directory -Force $OutDir | Out-Null
         $id = [Guid]::NewGuid().ToString('N')
@@ -146,7 +202,7 @@ function New-HookCover([string]$Text, [int]$W, [string]$OutDir, $Brand) {
             $cut.Save($png, [Drawing.Imaging.ImageFormat]::Png); $cut.Dispose()
         } finally { $bmp.Dispose() }
         Remove-Item $html, $shot -Force -ErrorAction SilentlyContinue
-        return @{ Path = $png; Width = $cw; Height = $ch }
+        if ($record) { Register-CoverDrawn $Text $Brand $num }; return @{ Path = $png; Width = $cw; Height = $ch }
     } catch { return $null }
 }
 
@@ -157,16 +213,16 @@ function New-HookCover([string]$Text, [int]$W, [string]$OutDir, $Brand) {
 function Add-HookCoverToGraph([string]$Graph, [string]$RelPath, [int]$CoverH, [int]$H, [double]$From, [double]$To, [int]$Align, [int]$Margin, [switch]$OnFirstFrame) {
     if (([regex]::Matches($Graph, '\[v\]')).Count -ne 1) { return $Graph }      # the finished picture must be labelled [v] exactly once
     $inv = [Globalization.CultureInfo]::InvariantCulture; $f = { param([double]$x) $x.ToString('0.###', $inv) }
-    $y = if ($Align -eq 2) { [Math]::Max(0, $H - $Margin - $CoverH) } else { $Margin }
+    $y = if ($CoverH -ge $H) { 0 } elseif ($Align -eq 2) { [Math]::Max(0, $H - $Margin - $CoverH) } else { $Margin }      # a template layer is the whole picture, so it starts at the top
     $dur = [Math]::Max(0.6, $To - $From); $still = ($OnFirstFrame -and $From -le 0.01)
     $src = "movie=$($RelPath):loop=0,setpts=N/30/TB,fps=30,format=rgba,trim=duration=$(& $f $dur),$(if (-not $still) { 'fade=t=in:st=0:d=0.14:alpha=1,' })fade=t=out:st=$(& $f ($dur - 0.24)):d=0.24:alpha=1,setpts=PTS+$(& $f $From)/TB[hkc]"
-    $yExpr = if ($still) { "$y" } else { "'$y-26*max(0\,1-(t-$(& $f $From))/0.16)'" }
+    $yExpr = if ($still -or $CoverH -ge $H) { "$y" } else { "'$y-26*max(0\,1-(t-$(& $f $From))/0.16)'" }
     return $Graph.Replace('[v]', '[hkv]') + ";$src;[hkv][hkc]overlay=x=(W-w)/2:y=$($yExpr):eof_action=pass[v]"
 }
 
 # ---------- preview for the Brand page ----------
 # Up to $Count of the creator's own clips as sample material: @{ Title; Frame (a 9:16 still, cached) }.
-function Get-BrandSamples([int]$Count = 7) {
+function Get-BrandSamples([int]$Count = 9) {
     $out = @(); $cache = Join-Path $script:ToolsDir 'brandframes'; New-Item -ItemType Directory -Force $cache | Out-Null
     $root = Get-HighlightsRoot
     $ff = Get-ClipFfmpeg
@@ -184,50 +240,67 @@ function Get-BrandSamples([int]$Count = 7) {
             if ($out.Count -ge $Count) { break }
         }
     }
-    $stock = 'sold my treasure for SIX BANDS', 'this NPC did NOT see it coming', 'worst getaway driver EVER', 'I should not have opened that door', 'he really tried to be a hero', 'the cops were NOT ready', 'one shot. ONE.'
+    # No clips yet: headlines of the kind this creator makes (Settings, What you make), short and long, so the page can be judged.
+    $stock = switch (Get-ContentKind) {
+        'reaction' { 'the FINAL CHORUS got him', 'he was NOT ready for that verse', 'this beat switch is CRAZY', 'first time hearing the whole album', 'why did nobody tell me about her', 'that bridge changed EVERYTHING', 'verse of the YEAR', 'I had to pause it', 'the outro broke him' }
+        'talk'     { 'the advice I wish I got at 20', 'nobody talks about THIS part', 'I was WRONG about it', 'three things that actually work', 'the question that changed my mind', 'stop doing this on camera', 'what the numbers REALLY say', 'it took me ten years to learn', 'the honest answer' }
+        'other'    { 'the part nobody shows you', 'I did NOT expect this', 'it finally worked', 'three tries. ONE result.', 'this is why I started', 'the mistake that cost me a week', 'watch what happens NEXT', 'what I would do differently', 'the short version' }
+        default    { 'sold my treasure for SIX BANDS', 'this NPC did NOT see it coming', 'worst getaway driver EVER', 'I should not have opened that door', 'he really tried to be a hero', 'the cops were NOT ready', 'one shot. ONE.', 'the plan lasted nine seconds', 'do NOT trust the bridge' }
+    }
     for ($i = 0; $out.Count -lt $Count; $i++) { $out += @{ Title = $stock[$i % $stock.Count]; Frame = $null } }
     return $out
 }
-# One picture for the Brand page: a phone showing the first frame of a clip as the feed shows it (with TikTok's own
-# buttons ghosted in), and beside it a profile page grid of six clips, each cropped the way a profile crops them.
+# One picture for the Brand page: YOUR PAGE AS A STRANGER SEES IT. A profile with the brand's own mark, name and
+# handle over a grid of nine covers, each cropped the way a profile crops them; beside it a phone showing the newest
+# clip's first frame as the feed shows it (with TikTok's own buttons ghosted in), and the brand on one small sheet.
+# The covers are drawn by the same code the clip maker uses, so what is seen here is what a clip gets.
 function New-BrandPreview($Brand, [string]$PngPath, $Samples, [string]$SampleText, [switch]$NoWait) {
-    if (-not $Samples) { $Samples = Get-BrandSamples 7 }
-    $inv = [Globalization.CultureInfo]::InvariantCulture
+    if (-not $Samples) { $Samples = Get-BrandSamples 9 }
     $css = New-Object Text.StringBuilder; $tiles = New-Object Text.StringBuilder
-    $margin = Get-HookCoverMargin 1920 $Brand
-    $bg = { param($s, $i) if ($s.Frame) { "background:url('file:///$($s.Frame -replace '\\', '/')') center/cover" } else { "background:linear-gradient(160deg,hsl($(200 + 37 * $i),45%,32%),hsl($(250 + 37 * $i),50%,16%))" } }
-    # phone: 300 x 533, the whole 9:16 frame
-    $t0 = if ($SampleText) { $SampleText } else { [string]$Samples[0].Title }; $k = (300 / 1080.0).ToString('0.####', $inv)
-    [void]$css.Append((Get-HookCoverCss $Brand (Get-HookFontSize $t0 $Brand) '.t0'))
-    $ghost = '<div class="ui"><i style="top:296px"></i><i style="top:338px"></i><i style="top:380px"></i><i style="top:422px"></i><u style="width:150px;bottom:54px"></u><u style="width:190px;bottom:38px"></u><u style="width:110px;bottom:22px"></u></div>'
-    $phone = "<div class=`"phone`" style=`"$(& $bg $Samples[0] 0)`"><div class=`"stage t0`" style=`"zoom:$k;top:$($margin)px`"><div class=`"box`"><span class=`"h`">$(ConvertTo-HookHtml $t0)</span></div></div>$ghost</div>"
-    # grid: six tiles 152 x 203 (3:4), showing the middle of each frame: 240 of 1920 is cut from the top
-    $kg = (152 / 1080.0).ToString('0.####', $inv)
-    for ($i = 1; $i -le 6; $i++) {
-        $s = $Samples[$i % $Samples.Count]; $t = [string]$s.Title
-        [void]$css.Append((Get-HookCoverCss $Brand (Get-HookFontSize $t $Brand) ".t$i"))
-        [void]$tiles.Append("<div class=`"tile`" style=`"$(& $bg $s $i)`"><div class=`"stage t$i`" style=`"zoom:$kg;top:$($margin - 240)px`"><div class=`"box`"><span class=`"h`">$(ConvertTo-HookHtml $t)</span></div></div><em>&#9655; $((3 + $i * 7) % 40 + 1).$($i)K</em></div>")
+    $enc = { param($s) [Net.WebUtility]::HtmlEncode([string]$s) }
+    $pair = Get-BrandPair $Brand; $acc = [string]$Brand.accent; $inkc = [string]$Brand.ink; $pap = [string]$Brand.paper; $onAcc = Get-ReadableOn $acc $inkc $pap
+    $auto = ([string]$Brand.numbering -eq 'auto' -and [string]$Brand.template -ne 'classic'); $first = [Math]::Max([int]$Brand.nextNumber, 9)
+    $titleOf = { param($i) if ($i -eq 0 -and $SampleText) { $SampleText } else { [string]$Samples[$i % $Samples.Count].Title } }
+    $bgOf = { param($i) $s = $Samples[$i % $Samples.Count]; if ($s.Frame) { "background:url('file:///$($s.Frame -replace '\\', '/')') center/cover" } else { Get-CoverStockBackground $i } }
+    for ($i = 0; $i -lt 9; $i++) {
+        $tile = if ($Brand.firstFrame) { Get-CoverTile (& $titleOf $i) $Brand "g$i" 132 $true (& $bgOf $i) $(if ($auto) { $first - $i } else { $null }) } else { @{ Css = ''; Html = "<div style=`"width:132px;height:176px;$(& $bgOf $i)`"></div>" } }
+        [void]$css.Append($tile.Css); [void]$tiles.Append("<div class=`"tile`">$($tile.Html)<em>&#9655; $((3 + $i * 7) % 40 + 1).$(($i * 3) % 10)K</em></div>")
     }
+    $ph = Get-CoverTile (& $titleOf 0) $Brand 'ph' 222 $false (& $bgOf 0) $(if ($auto) { $first } else { $null }); [void]$css.Append($ph.Css)
+    $ghost = '<div class="ui"><i style="top:214px"></i><i style="top:246px"></i><i style="top:278px"></i><i style="top:310px"></i><u style="width:112px;bottom:44px"></u><u style="width:142px;bottom:30px"></u><u style="width:84px;bottom:16px"></u></div>'
+    # who the page belongs to
+    $name = ([string]$Brand.name).Trim(); $handle = ([string]$Brand.handle).Trim().TrimStart('@'); $mono = Get-BrandMonogram $name $handle; $logo = [string]$Brand.logo
+    $avatar = if ($logo -and (Test-Path -LiteralPath $logo)) { "<s style=`"background:#fff url('file:///$($logo -replace '\\', '/' -replace "'", '%27')') center/cover`"></s>" }
+              elseif ($mono) { "<s style=`"background:$acc;color:$onAcc;font-family:$($pair.stack);font-weight:$($pair.weight);font-size:$(if ($mono.Length -gt 1) { 22 } else { 27 })px`">$(& $enc $mono)</s>" }
+              else { '<s style="background:rgba(255,255,255,.16)"></s>' }
+    $who = "<b>$(if ($name) { & $enc $name } else { 'Your page' })</b><span>$(if ($handle) { '@' + (& $enc $handle) } else { 'add your name and handle under Identity' })</span>"
+    $tplName = [string]$script:CoverTemplates[$(if ($script:CoverTemplates.Contains([string]$Brand.template)) { [string]$Brand.template } else { 'marquee' })].label
+    $sheet = "<div class=`"sheet`"><div class=`"sw`"><p style=`"background:$acc`"></p><p style=`"background:$inkc`"></p><p style=`"background:$pap`"></p></div><div class=`"ty`"><span style=`"font-family:$($pair.stack);font-weight:$($pair.weight);$(if ($pair.stretch) { "font-stretch:$($pair.stretch);" })$(if ($Brand.caps) { 'text-transform:uppercase;' })letter-spacing:$($pair.track)`">Headline</span><small style=`"font-family:'$($pair.sub)','Segoe UI',sans-serif;$($pair.subCss)`">Label</small></div><div class=`"nm`">$(& $enc $pair.label) type &#183; $(& $enc $tplName) cover</div></div>"
     $page = @"
 <!doctype html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;background:transparent;width:800px;height:540px;overflow:hidden;font-family:'Segoe UI',sans-serif}
-.phone{position:absolute;left:4px;top:4px;width:300px;height:533px;border-radius:22px;overflow:hidden;box-shadow:0 0 0 3px #2a2a30}
-.grid{position:absolute;left:334px;top:66px;width:462px;display:grid;grid-template-columns:repeat(3,152px);gap:3px}
-.tile{position:relative;width:152px;height:203px;overflow:hidden;border-radius:3px}
+$(Get-BrandFontFaceCss)html,body{margin:0;background:transparent;width:670px;height:608px;overflow:hidden;font-family:'Inter','Segoe UI',sans-serif;color:#fff}
+.who{position:absolute;left:0;top:0;width:402px;height:62px;display:flex;align-items:center;gap:12px}
+.who s{flex:none;width:54px;height:54px;border-radius:27px;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.who b{font-size:16px;font-weight:700;display:block;line-height:1.25}.who span{font-size:12px;opacity:.62;display:block}
+.grid{position:absolute;left:0;top:74px;width:402px;display:grid;grid-template-columns:repeat(3,132px);gap:3px}
+.tile{position:relative;width:132px;height:176px;overflow:hidden;border-radius:2px}
 .tile em{position:absolute;left:6px;bottom:5px;font-style:normal;font-size:11px;font-weight:600;color:#fff;text-shadow:0 1px 2px #000}
-.stage{position:absolute;left:0;width:1080px;text-align:center}
-.ui i{position:absolute;right:10px;width:30px;height:30px;border-radius:15px;background:rgba(255,255,255,.34)}
-.ui u{position:absolute;left:12px;height:8px;border-radius:4px;background:rgba(255,255,255,.34)}
-.who{position:absolute;left:334px;top:6px;display:flex;align-items:center;gap:10px;color:#fff}
-.who s{width:44px;height:44px;border-radius:22px;background:linear-gradient(135deg,#ff2d55,#7a5cff)}
-.who b{font-size:15px}.who span{font-size:11.5px;opacity:.62;display:block}
+.lab{position:absolute;left:444px;top:0;height:62px;display:flex;flex-direction:column;justify-content:center}
+.lab b{font-size:13px;font-weight:600}.lab span{font-size:12px;opacity:.62}
+.phone{position:absolute;left:444px;top:74px;width:222px;height:395px;border-radius:20px;overflow:hidden;box-shadow:0 0 0 3px #2a2a30}
+.ui i{position:absolute;right:8px;width:24px;height:24px;border-radius:12px;background:rgba(255,255,255,.34)}
+.ui u{position:absolute;left:10px;height:6px;border-radius:3px;background:rgba(255,255,255,.34)}
+.sheet{position:absolute;left:444px;top:492px;width:222px;height:116px}
+.sw{display:flex;gap:4px}.sw p{margin:0;flex:1;height:30px;border-radius:5px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+.ty{display:flex;align-items:baseline;gap:10px;margin-top:11px;white-space:nowrap;overflow:hidden}.ty span{font-size:25px;line-height:1.1}.ty small{font-size:11px;opacity:.8}
+.nm{font-size:12px;opacity:.62;margin-top:6px}
 $($css.ToString())
-</style></head><body>$phone<div class="who"><s></s><div><b>Your page</b><span>what someone sees before they tap a video</span></div></div><div class="grid">$($tiles.ToString())</div></body></html>
+</style></head><body><div class="who">$avatar<div>$who</div></div><div class="grid">$($tiles.ToString())</div><div class="lab"><b>In the feed</b><span>the first second of your newest clip</span></div><div class="phone">$($ph.Html)$ghost</div>$sheet$($script:CoverFitScript)</body></html>
 "@
     $html = [IO.Path]::ChangeExtension($PngPath, '.html')
     [IO.File]::WriteAllText($html, $page, (New-Object Text.UTF8Encoding($false)))
-    if ($NoWait) { return @{ Proc = (Invoke-EdgeShot $html $PngPath 800 540 1.5 'clip-brand-edge' -NoWait); Png = $PngPath; Html = $html } }
-    $ok = Invoke-EdgeShot $html $PngPath 800 540 1.5
+    if ($NoWait) { return @{ Proc = (Invoke-EdgeShot $html $PngPath 670 608 1.5 'clip-brand-edge' -NoWait); Png = $PngPath; Html = $html } }
+    $ok = Invoke-EdgeShot $html $PngPath 670 608 1.5
     Remove-Item $html -Force -ErrorAction SilentlyContinue
     return $ok
 }
