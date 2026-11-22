@@ -34,17 +34,27 @@
 #   talk[]                   the stretches where no song plays: start, end, kind ("before" the first song, a "pause"
 #                            inside a song, "after" a song), about (the id of the song it is about), aboutHow, words
 #   people                   count (people on camera), how, by, seats[] (where each face usually is), looked, note
-#   speakers                 who is speaking when: told (true or false) and why. Not worked out yet on a mixed sound track.
+#   speakers                 who is speaking when (two people on camera): told (true or false), why (the result in plain
+#                            words), method ("voice" or "mouth"), voice (how far the two voices could be told apart: sure,
+#                            agree, chance, bar), lines and linesTold, turns[] (start, end, seat, how, sure). Person 1 is
+#                            the one on the left of the camera picture, person 2 the one on the right. Fails closed: a
+#                            word or a line that cannot be told is "not told", and nobody is guessed.
 #   transcript               ear (what heard it), track ("mixed" or "mic"), wordTimes (true when every word has a time),
-#       words[]              s, e (seconds), w (the word), song (the id of the song playing under it, or 0)
+#       words[]              s, e (seconds), w (the word), song (the id of the song playing under it, or 0), and when who
+#                            speaks was worked out: p (person 1 or 2, or 0 for not told), ph (how it is known: "voice",
+#                            "voice and mouth" or "mouth"), pc (how sure, 0 to 1, a rough figure)
 #       phrases[]            start, end, text, song (id or 0), trusted (false while a song plays: those words may be the
-#                            song's own, never the creator's), lyricOnScreen (true when the screen showed the same words as a lyric)
+#                            song's own, never the creator's), lyricOnScreen (true when the screen showed the same words as a lyric),
+#                            speaker (1, 2 or 0), speakerHow ("voice", "voice and mouth", "mouth" or "not told"), speakerSure
 #   notes[]                  what happened while it was made, in plain words
 #
 # WHAT NEEDS WHAT (everything is optional except ffmpeg; without a piece, that part is left out and "tools" says so):
 #   when a song plays, by sound      ffmpeg only. Music is sound that never drops for seconds on end; talk has gaps.
 #   the player's clock, title, lyrics   the text reader built into Windows 10 and 11 (nothing to install)
 #   people on camera                 the face finder built into Windows 10 and 11
+#   who is speaking when             Python with helpers\speakers.py, numpy, and for the voices onnxruntime with a speaker
+#                                    model file already on the PC ("voiceModel" in settings.json says where; without one the
+#                                    voices are not compared and only a clearly moving mouth names a line). Nothing is fetched.
 #   words with a time each           Python with helpers\understand.py and an ear already on the PC (see helpers\requirements.txt)
 #   words as timed phrases           the app's own speech model (tools\models), when Python or its ear is missing
 #   naming a song by its sound       OFF unless it is turned on ("songBySound": true in settings.json). It needs Python with
@@ -52,7 +62,8 @@
 #                                    the only thing this stage ever sends off the PC. While it is off, a song's title comes
 #                                    from the player on screen only, and nothing is sent anywhere.
 # Settings (settings.json, all optional): "understand": "off" turns the whole stage off; "understandWords": "off" skips
-# the words; "understandScreen": false skips reading the screen and counting faces; "songBySound": true (see above); "pythonPath".
+# the words; "understandScreen": false skips reading the screen and counting faces; "songBySound": true (see above); "pythonPath";
+# "understandSpeakers": "off" skips working out who speaks; "voiceModel": the speaker model file to use.
 # ASCII-only source.
 param([string]$UnderstandThis, [switch]$UnderstandAgain, [string]$UnderstandSettings)
 
@@ -113,7 +124,7 @@ namespace ClipStudio { public static class SongFinder {
 }
 
 function Get-UnderstandSettings {
-    $o = [ordered]@{ understand = 'auto'; understandWords = 'auto'; understandScreen = $true; songBySound = $false; pythonPath = '' }      # naming a song by its sound sends a piece of it to Shazam, so it is off until asked for
+    $o = [ordered]@{ understand = 'auto'; understandWords = 'auto'; understandScreen = $true; songBySound = $false; pythonPath = ''; understandSpeakers = 'auto'; voiceModel = '' }      # naming a song by its sound sends a piece of it to Shazam, so it is off until asked for
     try { $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json; foreach ($k in @($o.Keys)) { if ($j.PSObject.Properties[$k] -and $null -ne $j.$k) { $o[$k] = $j.$k } } } catch { Add-SilentError $_ }
     return [pscustomobject]$o
 }
@@ -335,10 +346,11 @@ function Get-UnderstandPython {
     return $script:UnderstandPy
 }
 # Runs the helper and returns what it wrote (an object), or an object with only "error".
-function Invoke-UnderstandHelper([string[]]$helperArgs, [int]$timeoutSec = 600) {
+function Invoke-UnderstandHelper([string[]]$helperArgs, [int]$timeoutSec = 600, [string]$helper = '') {
     $py = Get-UnderstandPython; if (-not $py) { return [pscustomobject]@{ error = 'Python was not found on this PC' } }
     $outFile = Join-Path $env:TEMP ("understand-{0}.json" -f [Guid]::NewGuid().ToString('N'))
-    $all = @($py.Pre) + @($script:UnderstandHelper) + $helperArgs + @('--out', $outFile)
+    if (-not $helper) { $helper = $script:UnderstandHelper }      # helpers\speakers.py is run the same way (who is speaking, following a face)
+    $all = @($py.Pre) + @($helper) + $helperArgs + @('--out', $outFile)
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $py.Exe
     $psi.Arguments = ($all | ForEach-Object { if ($_ -match '[\s"]' -or $_ -eq '') { '"' + (($_ -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' } else { $_ } }) -join ' '
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
@@ -387,6 +399,126 @@ function Get-UnderstandingSupportText {
 function Get-SongBySoundText([bool]$on) {
     if ($on) { return 'Naming a song by its sound is ON: a 15 second piece of each song is sent to Shazam over the internet ("songBySound": false in settings.json turns it off).' }
     return 'Naming a song by its sound is OFF: a song''s title comes from the player on screen only, and nothing is sent off this PC. Turning it on ("songBySound": true in settings.json) sends a 15 second piece of each song to Shazam over the internet.'
+}
+
+# ---------- who is speaking when ----------
+# Two people on camera and one mixed sound track: helpers\speakers.py learns the two voices from the recording itself
+# (the mouths teach, the voice decides; see that file) and gives every word said with no song under it to person 1 (on
+# the left of the camera picture) or person 2 (on the right), or to nobody. It runs here, on this PC, with a speaker
+# model that is already on the disk: nothing is fetched and nothing is sent. Without the model, or when the voices
+# cannot be trusted for this recording, only a clearly moving mouth names a line. What cannot be told is "not told".
+$script:SpeakerHelper = Join-Path $PSScriptRoot 'helpers\speakers.py'
+$script:SpeakersVersion = 1
+# The speaker model file to use: the one settings.json names ("voiceModel"), else one kept with the app's own tools,
+# else one a neighbouring project on this PC already keeps. '' when there is none (nothing is ever fetched).
+function Get-VoiceModelPath {
+    $want = ([string](Get-UnderstandSettings).voiceModel).Trim()
+    try { if ($want -and (Test-Path -LiteralPath $want -ErrorAction Stop)) { return $want } } catch { Add-SilentError $_ }      # a path that cannot be one is the same as none
+    $places = @((Join-Path $PSScriptRoot 'tools\models\voice\*.onnx'), (Join-Path (Split-Path $PSScriptRoot -Parent) '*\data\models\voice-id\*titanet*.onnx'))
+    foreach ($pl in $places) { try { $f = Get-ChildItem -Path $pl -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1; if ($f) { return $f.FullName } } catch { Add-SilentError $_ } }
+    return ''
+}
+# What this PC has for telling who speaks, in plain words (the setup check can show it). Changes nothing.
+function Get-SpeakerSupport {
+    $o = [ordered]@{ python = $false; faces = $false; voices = $false; model = (Get-VoiceModelPath); said = '' }
+    if (-not (Get-UnderstandPython) -or -not (Test-Path $script:SpeakerHelper)) { $o.said = 'Who is speaking cannot be worked out: Python (or helpers\speakers.py) was not found.'; return [pscustomobject]$o }
+    $a = @('check'); if ($o.model) { $a += @('--model', $o.model) }
+    $c = Invoke-UnderstandHelper $a 60 $script:SpeakerHelper
+    if ($c.PSObject.Properties['error'] -and $c.error) { $o.said = "Who is speaking cannot be worked out: $([string]$c.error)"; return [pscustomobject]$o }
+    $o.python = [bool]$c.numpy; $o.faces = [bool]$c.faces; $o.voices = [bool]($c.voiceRunner -and $c.voiceModel)
+    $o.said = if (-not $o.python) { 'Who is speaking cannot be worked out: the Python on this PC has no numpy.' }
+              elseif ($o.voices) { "Who is speaking: by voice (a speaker model on this PC), taught by the mouths$(if (-not $o.faces) { '; faces are not followed (OpenCV for Python is missing), so each mouth is measured where the person usually sits' })." }
+              else { "Who is speaking: by a clearly moving mouth only, because $(if (-not $c.voiceRunner) { 'the onnxruntime package is not installed' } else { 'no speaker model file is on this PC ("voiceModel" in settings.json says where one is)' }). About half the lines stay not told that way." }
+    return [pscustomobject]$o
+}
+# The people on camera as boxes in the recording's own pixels, left to right (somebody seen in under a third of the
+# looks was passing through, and is left out).
+function Get-SeatsInPixels($people, [int]$w, [int]$h) {
+    $out = @(); if (-not $people) { return $out }
+    foreach ($s in @($people.seats | ForEach-Object { $_ } | Where-Object { $_ })) {
+        if ($null -ne $s.seenIn -and [double]$s.seenIn -lt 0.3) { continue }
+        $out += [pscustomobject]@{ x = [Math]::Round([double]$s.x * $w, 1); y = [Math]::Round([double]$s.y * $h, 1); w = [Math]::Round([double]$s.w * $w, 1); h = [Math]::Round([double]$s.h * $h, 1) }
+    }
+    return @($out | Sort-Object x)
+}
+# Writes who speaks into the transcript. $marks: for each word (or, when the words have no times of their own, each
+# phrase), in order: person (1, 2 or 0), how it is known, how sure. Every word gets p, ph and pc; every phrase gets
+# speaker, speakerHow and speakerSure. A phrase is given to a person only when at least half its words are told and
+# at least four in five of those are that person's; anything else is "not told". Returns Lines (phrases said with no
+# song under them, or from the mic's own track), Told, and Voice / Mouth (how many of the told ones are known which way).
+function Set-TranscriptSpeakers($tr, $marks) {
+    $res = [pscustomobject]@{ Lines = 0; Told = 0; Voice = 0; Mouth = 0 }
+    $ws = @($tr.words | ForEach-Object { $_ } | Where-Object { $_ }); $ps = @($tr.phrases | ForEach-Object { $_ } | Where-Object { $_ }); $ms = @($marks)
+    $set = { param($o, [string]$n, $v) $o | Add-Member -NotePropertyName $n -NotePropertyValue $v -Force }
+    $mic = ([string]$tr.track -eq 'mic')
+    if ($ws.Count) {
+        for ($i = 0; $i -lt $ws.Count; $i++) { $m = $null; if ($i -lt $ms.Count) { $m = @($ms[$i]) }
+            if ($m -and $m.Count -ge 3 -and [int]$m[0] -gt 0) { & $set $ws[$i] 'p' ([int]$m[0]); & $set $ws[$i] 'ph' ([string]$m[1]); & $set $ws[$i] 'pc' ([Math]::Round([double]$m[2], 2)) }
+            else { & $set $ws[$i] 'p' 0; & $set $ws[$i] 'ph' ''; & $set $ws[$i] 'pc' 0 } }
+        $at = 0
+        foreach ($p in $ps) {
+            $mine = @(); while ($at -lt $ws.Count -and [double]$ws[$at].s -lt [double]$p.end - 0.004) { if ([double]$ws[$at].e -gt [double]$p.start + 0.004) { $mine += $ws[$at] }; $at++ }
+            $told = @($mine | Where-Object { [int]$_.p -gt 0 }); $who = 0; $how = 'not told'; $sure = 0.0
+            if ($mine.Count -and $told.Count * 2 -ge $mine.Count) {
+                $g = @($told | Group-Object { [int]$_.p } | Sort-Object Count -Descending)[0]
+                if ($g.Count * 5 -ge $told.Count * 4) { $who = [int]$g.Name; $hs = @($g.Group | ForEach-Object { [string]$_.ph }); $how = if ($hs -contains 'voice and mouth') { 'voice and mouth' } elseif ($hs -contains 'voice') { 'voice' } else { 'mouth' }; $sure = [Math]::Round((($g.Group | ForEach-Object { [double]$_.pc } | Measure-Object -Average).Average), 2) }
+            }
+            & $set $p 'speaker' $who; & $set $p 'speakerHow' $how; & $set $p 'speakerSure' $sure
+        }
+    } else {
+        for ($i = 0; $i -lt $ps.Count; $i++) { $m = $null; if ($i -lt $ms.Count) { $m = @($ms[$i]) }
+            if ($m -and $m.Count -ge 3 -and [int]$m[0] -gt 0) { & $set $ps[$i] 'speaker' ([int]$m[0]); & $set $ps[$i] 'speakerHow' ([string]$m[1]); & $set $ps[$i] 'speakerSure' ([Math]::Round([double]$m[2], 2)) }
+            else { & $set $ps[$i] 'speaker' 0; & $set $ps[$i] 'speakerHow' 'not told'; & $set $ps[$i] 'speakerSure' 0 } }
+    }
+    foreach ($p in $ps) { if (-not $mic -and [int]$p.song) { continue }; $res.Lines++; if ([int]$p.speaker -gt 0) { $res.Told++; if ([string]$p.speakerHow -eq 'mouth') { $res.Mouth++ } else { $res.Voice++ } } }
+    return $res
+}
+# Works out who speaks and writes it into the transcript ($tr). Returns the "speakers" part of the understanding.
+function Get-RecordingSpeakers([string]$file, $facts, $people, $songs, $soundSpans, $talk, $tr, $set) {
+    $no = { param([string]$why) [pscustomobject][ordered]@{ v = $script:SpeakersVersion; told = $false; why = $why } }
+    $nobody = 'Nobody is named as the speaker of any line.'
+    if ($people -and $people.count -eq 1) { return (& $no 'One person is on camera, so talk outside the songs is taken to be theirs (a guess: nobody was matched to a voice).') }
+    if ([string]$set.understandSpeakers -eq 'off') { return (& $no "Not worked out: it is switched off in settings (`"understandSpeakers`": `"off`"). $nobody") }
+    $seats = @(Get-SeatsInPixels $people ([int]$facts.width) ([int]$facts.height))
+    if ($seats.Count -ne 2) { return (& $no "Not worked out: who speaks is worked out for two people on camera, and $(if ($people -and $null -ne $people.count) { "$($seats.Count) were found" } else { 'the people were not looked for' }). $nobody") }
+    $units = @($tr.words | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { , @([double]$_.s, [double]$_.e) })
+    if (-not $units) { $units = @($tr.phrases | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { , @([double]$_.start, [double]$_.end) }) }
+    if (-not $units) { return (& $no "Not worked out: the words of this recording were not heard, so there is no line to give to anybody. $nobody") }
+    if (-not (Get-UnderstandPython) -or -not (Test-Path $script:SpeakerHelper)) { return (& $no "Not worked out: that needs Python with helpers\speakers.py, and it was not found on this PC. $nobody") }
+    $ff = Get-ClipFfmpeg; if (-not $ff) { return (& $no "Not worked out: the video tool is missing. $nobody") }
+    $mic = ([string]$tr.track -eq 'mic')
+    # from the microphone's own sound track the song is not in the sound, so every stretch can be learned from and named
+    if ($mic) { $spans = @(, @(0.0, [double]$facts.seconds)); $music = @() }
+    else {
+        $spans = @($talk | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { , @([double]$_.start, [double]$_.end) })
+        $music = @(foreach ($s in @($songs)) { foreach ($p in @($s.parts)) { if ($p) { , @([double]$p.start, [double]$p.end) } } }) + @($soundSpans | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { , @([double]$_.start, [double]$_.end) })
+    }
+    if (-not $spans) { return (& $no "Not worked out: no stretch of talk without a song under it was found to learn the voices from. $nobody") }
+    $job = [ordered]@{ recording = $file; ffmpeg = $ff; width = [int]$facts.width; height = [int]$facts.height; audio = $(if ($mic) { 1 } else { 0 }); seats = @($seats); spans = @($spans); music = @($music); words = @($units); model = (Get-VoiceModelPath) }
+    $jobFile = Join-Path $env:TEMP ("understand-who-{0}.json" -f [Guid]::NewGuid().ToString('N'))
+    try {
+        [IO.File]::WriteAllText($jobFile, (ConvertTo-Json -InputObject $job -Depth 6 -Compress), (New-Object Text.UTF8Encoding($false)))
+        $res = Invoke-UnderstandHelper @('who', '--job', $jobFile) ([int][Math]::Max(900, [double]$facts.seconds * 2)) $script:SpeakerHelper
+    } finally { Remove-Item $jobFile -Force -ErrorAction SilentlyContinue }
+    if ($res.PSObject.Properties['error'] -and $res.error) { return (& $no "Not worked out: the helper could not do it ($([string]$res.error)). $nobody") }
+    $n = Set-TranscriptSpeakers $tr @($res.words)
+    $why = [string]$res.why + " Of $($n.Lines) line(s), $($n.Told) are given to a person ($($n.Voice) by voice, $($n.Mouth) by the mouth alone) and $($n.Lines - $n.Told) are not told."
+    return [pscustomobject][ordered]@{ v = $script:SpeakersVersion; told = [bool]$res.told; why = $why; method = [string]$res.method
+        seats = 'person 1 is on the left of the camera picture, person 2 on the right'; voice = $res.voice; used = $res.used
+        lines = $n.Lines; linesTold = $n.Told; linesByVoice = $n.Voice; linesByMouth = $n.Mouth; turns = @($res.turns | ForEach-Object { $_ } | Where-Object { $_ }) }
+}
+# An understanding made before who speaks was worked out: it is worked out now and saved into the file (the words are
+# not heard again, and nothing else in the file changes). Returns $true when the file was changed.
+function Add-MissingSpeakers([string]$Recording, $u, [string]$file) {
+    if (-not $u -or -not $u.transcript) { return $false }
+    if ($u.PSObject.Properties['speakers'] -and $u.speakers -and $u.speakers.PSObject.Properties['v'] -and [int]$u.speakers.v -ge $script:SpeakersVersion) { return $false }
+    $sp = Get-RecordingSpeakers $Recording $u.recording $u.people @($u.songs | ForEach-Object { $_ }) @($u.musicBySound | ForEach-Object { $_ }) @($u.talk | ForEach-Object { $_ }) $u.transcript (Get-UnderstandSettings)
+    $o = [ordered]@{}; foreach ($pr in $u.PSObject.Properties) { $o[$pr.Name] = $pr.Value }
+    $o['speakers'] = $sp
+    $o['notes'] = @($u.notes) + @("Who is speaking when was worked out afterwards: $(if ($sp.told) { "$($sp.linesTold) of $($sp.lines) lines are given to a person" } else { 'nobody could be named' }).")
+    Write-UnderstandingFile $file $o
+    Write-UnderstandLog "$([IO.Path]::GetFileName($Recording)): who is speaking when: $([string]$sp.why)"
+    return $true
 }
 
 # ---------- the words ----------
@@ -585,6 +717,8 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
         try { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json; if ([int]$old.version -eq $script:UnderstandVersion -and [string]$old.asked -eq $asked -and [string]$old.recording.name -eq $facts.name -and [long]$old.recording.size -eq [long]$facts.size -and [string]$old.recording.modified -eq $facts.modified) {
             # a file made before the song's whole length was kept: it is read now, so the player bar can draw its progress line
             try { if (Add-MissingSongLength $Recording $old $file) { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { Add-SilentError $_ }
+            # a file made before who speaks was worked out: that is added now (the words are not heard again)
+            try { if (Add-MissingSpeakers $Recording $old $file) { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { Add-SilentError $_ }
             return $old } } catch { Add-SilentError $_ }
     }
     $sw = [Diagnostics.Stopwatch]::StartNew(); $notes = New-Object Collections.ArrayList; $tools = [ordered]@{}
@@ -658,7 +792,7 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
 
     # 5. the people, and who speaks
     $people = if ($samples.Count) { Get-PeopleOnCamera $samples } else { [pscustomobject]@{ count = $null; how = ''; by = ''; seats = @(); looked = 0; note = 'Not looked for.' } }
-    $speakers = [pscustomobject]@{ told = $false; why = $(if ($people.count -eq 1) { 'One person is on camera, so talk outside the songs is taken to be theirs (a guess: nobody was matched to a voice).' } else { 'Not worked out: the recording has one mixed sound track, and telling voices apart needs a voice model this app does not have yet. Nobody is named as the speaker of any line.' }) }
+    $speakers = $null      # worked out below, once the words and the talk between the songs are known
 
     # 6. the words, marked with the song playing under them
     $tr = Get-RecordingWords $Recording $facts $set
@@ -669,6 +803,11 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
 
     # 7. the talk between the songs
     $talk = @(Get-TalkSpans $songs $facts.seconds $tr)
+
+    # 8. who is speaking when (two people on camera): the voices are learned from this recording, on this PC
+    try { $speakers = Get-RecordingSpeakers $Recording $facts $people $songs $soundSpans $talk $tr $set }
+    catch { Add-SilentError $_; $speakers = [pscustomobject][ordered]@{ v = $script:SpeakersVersion; told = $false; why = "Not worked out: it could not be done ($($_.Exception.Message)). Nobody is named as the speaker of any line." } }
+    $tools.speakers = [string]$speakers.why
 
     $u = [ordered]@{
         version = $script:UnderstandVersion; made = (Get-Date -Format 's'); asked = $asked

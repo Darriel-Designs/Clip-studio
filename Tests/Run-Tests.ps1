@@ -1145,6 +1145,7 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 
 . (Join-Path $PSScriptRoot 'Run-Tests.Part2.ps1')      # the checks added after step 11 (they use everything set up above)
 . (Join-Path $PSScriptRoot 'Stages-Tests.ps1')      # the stages of a clip: the record, how it is worked out, and the Stages page
+. (Join-Path $PSScriptRoot 'Speaker-Tests.ps1')      # who is speaking when, and the picture that follows the faces and the speaker
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''

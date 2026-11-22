@@ -10,6 +10,17 @@
 #     (small.en is tried first). The helper never downloads a model.
 faster-whisper
 #
+# Who is speaking when, and following a face through a clip (helpers\speakers.py; nothing is sent anywhere):
+#   - numpy: needed for both.
+#   - opencv-python: the face finder (its own cascade files come with it). Without it the faces are taken to stay
+#     where the people usually sit.
+#   - onnxruntime, WITH a speaker model file already on this PC: NeMo TitaNet small as an .onnx file (about 38 MB).
+#     "voiceModel" in settings.json says where it is; the helper never downloads it. Without it the voices are not
+#     compared, and only a clearly moving mouth names a line.
+numpy
+opencv-python
+onnxruntime
+#
 # Naming a song by its sound (sends a 15 second piece of the SONG to Shazam; needs the internet;
 # switched off with "songBySound": false in settings.json):
 shazamio

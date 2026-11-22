@@ -161,7 +161,7 @@ function Get-CreatorWords($u, [double]$from, [double]$to, $lyricWords = @(), [bo
         foreach ($p in @($tr.phrases | ForEach-Object { $_ } | Where-Object { $_ -and $_.trusted -and [double]$_.end -gt $from -and [double]$_.start -lt $to })) {
             $toks = @(([string]$p.text) -split '\s+' | Where-Object { $_ }); if (-not $toks) { continue }
             $tot = ($toks | ForEach-Object { $_.Length + 1 } | Measure-Object -Sum).Sum; $t = [double]$p.start; $span = [double]$p.end - [double]$p.start
-            foreach ($x in $toks) { $t2 = $t + $span * ($x.Length + 1) / $tot; if ($t2 -gt $from -and $t -lt $to) { [void]$out.Add([pscustomobject]@{ s = $t; e = $t2; w = $x; how = 'estimated' }) }; $t = $t2 }
+            foreach ($x in $toks) { $t2 = $t + $span * ($x.Length + 1) / $tot; if ($t2 -gt $from -and $t -lt $to) { [void]$out.Add([pscustomobject]@{ s = $t; e = $t2; w = $x; how = 'estimated'; p = [int]$p.speaker; ph = [string]$p.speakerHow; pc = [double]$p.speakerSure }) }; $t = $t2 }
         }
         return @($out)
     }
@@ -182,12 +182,12 @@ function Get-CreatorWords($u, [double]$from, [double]$to, $lyricWords = @(), [bo
         if ($breath.Count) {
             $telling = 0; $song = $false
             foreach ($r in $breath) { $k = Get-RxKey ([string]$r.w); if ((-not $k) -or $k.Length -lt 2 -or $script:RxSmallWords -contains $k) { continue }; if (& $isSongWord $k) { $song = $true; break }; $telling++ }
-            if (-not $song -and $telling -ge 3) { foreach ($r in $breath) { [void]$out.Add([pscustomobject]@{ s = [double]$r.s; e = [double]$r.e; w = [string]$r.w; how = 'guessed' }) } }
+            if (-not $song -and $telling -ge 3) { foreach ($r in $breath) { [void]$out.Add([pscustomobject]@{ s = [double]$r.s; e = [double]$r.e; w = [string]$r.w; how = 'guessed'; p = [int]$r.p; ph = [string]$r.ph; pc = [double]$r.pc }) } }
             $breath.Clear()
         } }
     $prevE = -100.0
     foreach ($w in $ws) {
-        if ($mic -or -not [int]$w.song) { & $close; [void]$out.Add([pscustomobject]@{ s = [double]$w.s; e = [double]$w.e; w = [string]$w.w; how = 'measured' }); $prevE = [double]$w.e; continue }
+        if ($mic -or -not [int]$w.song) { & $close; [void]$out.Add([pscustomobject]@{ s = [double]$w.s; e = [double]$w.e; w = [string]$w.w; how = 'measured'; p = [int]$w.p; ph = [string]$w.ph; pc = [double]$w.pc }); $prevE = [double]$w.e; continue }
         if ($canTell) { if ($breath.Count -and ([double]$w.s - $prevE) -ge 0.5) { & $close }; [void]$breath.Add($w) }
         $prevE = [double]$w.e
     }
@@ -203,19 +203,67 @@ function Get-EditDistance([string]$a, [string]$b) {
 
 # Caption lines from words: short enough to be read big (at most $lineChars letters on a line, two lines), broken
 # where the speaker pauses or a sentence ends. Times are clip seconds. Each line keeps its words with their times.
+# Who speaks (when the understanding worked it out: p on each word): a line is never shared by two people, and it
+# says whose it is (Speaker: person 1 or 2, SpeakerHow, SpeakerSure) only when at least half its words are told and
+# every told word is the same person's. Anything else is Speaker 0: not told.
 function ConvertTo-CaptionCues($words, [double]$clipStart, [double]$clipLength, [int]$lineChars = 12) {
     $cues = New-Object Collections.ArrayList; $cur = $null; $max = [Math]::Max(10, $lineChars * 2 - 2)
     foreach ($w in @($words)) {
         $txt = (([string]$w.w) -replace '\s+', ' ').Trim(); if (-not $txt) { continue }
         $s = [Math]::Max(0.0, [double]$w.s - $clipStart); $e = [Math]::Min($clipLength, [double]$w.e - $clipStart); if ($e -le $s) { continue }
-        $break = (-not $cur) -or ($s - $cur.End -ge 0.6) -or ($cur.Text -match '[.!?]["'']?$') -or (($cur.Text.Length + 1 + $txt.Length) -gt $max) -or ($cur.How -ne [string]$w.how) -or ($cur.Words.Count -ge 2 -and $cur.Text -match ',$')
-        if ($break) { $cur = [pscustomobject]@{ Start = $s; End = $e; Text = $txt; How = [string]$w.how; Words = (New-Object Collections.ArrayList) }; [void]$cues.Add($cur) }
+        $wp = 0; $wh = ''; $wc = 0.0; if ($w.PSObject.Properties['p'] -and [int]$w.p -gt 0) { $wp = [int]$w.p; $wh = [string]$w.ph; $wc = [double]$w.pc }
+        $break = (-not $cur) -or ($s - $cur.End -ge 0.6) -or ($cur.Text -match '[.!?]["'']?$') -or (($cur.Text.Length + 1 + $txt.Length) -gt $max) -or ($cur.How -ne [string]$w.how) -or ($cur.Words.Count -ge 2 -and $cur.Text -match ',$') -or ($wp -gt 0 -and $cur.LastP -gt 0 -and $wp -ne $cur.LastP)
+        if ($break) { $cur = [pscustomobject]@{ Start = $s; End = $e; Text = $txt; How = [string]$w.how; Words = (New-Object Collections.ArrayList); Speaker = 0; SpeakerHow = 'not told'; SpeakerSure = 0.0; LastP = 0 }; [void]$cues.Add($cur) }
         else { $cur.End = $e; $cur.Text += ' ' + $txt }
-        [void]$cur.Words.Add([pscustomobject]@{ S = $s; E = $e; W = $txt })
+        [void]$cur.Words.Add([pscustomobject]@{ S = $s; E = $e; W = $txt; P = $wp; Ph = $wh; Pc = $wc })
+        if ($wp -gt 0) { $cur.LastP = $wp }
+    }
+    foreach ($c in $cues) {
+        $told = @($c.Words | Where-Object { $_.P -gt 0 }); if (-not $told.Count -or $told.Count * 2 -lt $c.Words.Count) { continue }
+        if (@($told | ForEach-Object { $_.P } | Sort-Object -Unique).Count -ne 1) { continue }
+        $hs = @($told | ForEach-Object { $_.Ph }); $c.Speaker = [int]$told[0].P; $c.SpeakerHow = if ($hs -contains 'voice and mouth') { 'voice and mouth' } elseif ($hs -contains 'voice') { 'voice' } else { 'mouth' }
+        $c.SpeakerSure = [Math]::Round((($told | ForEach-Object { $_.Pc } | Measure-Object -Average).Average), 2)
     }
     # a line stays up a moment after its last word, never into the next line
     for ($i = 0; $i -lt $cues.Count; $i++) { $next = if ($i + 1 -lt $cues.Count) { [double]$cues[$i + 1].Start } else { $clipLength }; $cues[$i].End = [Math]::Max($cues[$i].End, [Math]::Min($cues[$i].End + 0.45, $next)) }
     return @($cues)
+}
+# A colour for each person, from the brand: person 1 (on the left of the camera picture) speaks in the brand's accent,
+# person 2 in its companion (the accent turned well round the colour wheel, kept light enough to read with a dark
+# edge). Returns the two as #RRGGBB, person 1 first.
+function Get-SpeakerColours($brand = $null) {
+    $accent = '#FFE600'; if ($brand) { foreach ($k in 'accent', 'highlight') { if ([string]$brand.$k -match '^#[0-9A-Fa-f]{6}$') { $accent = [string]$brand.$k; break } } }
+    $r = [Convert]::ToInt32($accent.Substring(1, 2), 16) / 255.0; $g = [Convert]::ToInt32($accent.Substring(3, 2), 16) / 255.0; $b = [Convert]::ToInt32($accent.Substring(5, 2), 16) / 255.0
+    $mx = [Math]::Max($r, [Math]::Max($g, $b)); $mn = [Math]::Min($r, [Math]::Min($g, $b)); $l = ($mx + $mn) / 2; $d = $mx - $mn; $h = 0.0; $s = 0.0
+    if ($d -gt 0.0001) { $s = $d / (1 - [Math]::Abs(2 * $l - 1)); if ($mx -eq $r) { $h = 60 * ((($g - $b) / $d) % 6) } elseif ($mx -eq $g) { $h = 60 * (($b - $r) / $d + 2) } else { $h = 60 * (($r - $g) / $d + 4) } }
+    if ($h -lt 0) { $h += 360 }
+    $toHex = { param([double]$hh, [double]$ss, [double]$ll)
+        $c = (1 - [Math]::Abs(2 * $ll - 1)) * $ss; $x = $c * (1 - [Math]::Abs(($hh / 60) % 2 - 1)); $m = $ll - $c / 2; $k = [int][Math]::Floor($hh / 60) % 6
+        $rgb = switch ($k) { 0 { $c, $x, 0 } 1 { $x, $c, 0 } 2 { 0, $c, $x } 3 { 0, $x, $c } 4 { $x, 0, $c } default { $c, 0, $x } }
+        '#' + (($rgb | ForEach-Object { ([int][Math]::Round(($_ + $m) * 255)).ToString('X2') }) -join '') }
+    # a caption has a dark edge, so both colours are kept light; a brand accent that is dark or grey is lifted
+    $one = & $toHex $h ([Math]::Max($s, 0.75)) ([Math]::Max(0.5, [Math]::Min(0.72, $l)))
+    if ($s -ge 0.75 -and $l -ge 0.5 -and $l -le 0.72) { $one = $accent.ToUpper() }
+    $two = & $toHex (($h + 150) % 360) ([Math]::Max($s, 0.75)) 0.62
+    # how light a colour looks depends on its hue (a blue is far darker than a yellow of the same lightness): each is lifted until it reads
+    $lum = { param([string]$c) $v = 0..2 | ForEach-Object { $x = [Convert]::ToInt32($c.Substring(1 + 2 * $_, 2), 16) / 255.0; if ($x -le 0.03928) { $x / 12.92 } else { [Math]::Pow(($x + 0.055) / 1.055, 2.4) } }; 0.2126 * $v[0] + 0.7152 * $v[1] + 0.0722 * $v[2] }
+    $lift = { param([string]$c, [double]$hh) $ll = 0.62; while ((& $lum $c) -lt 0.30 -and $ll -lt 0.9) { $ll += 0.04; $c = & $toHex $hh 0.9 $ll }; $c }
+    return @((& $lift $one $h), (& $lift $two (($h + 150) % 360)))
+}
+# Gives each caption line whose speaker is known that person's colour: the word being said lights up in it (Lit), and
+# a look that lights no word writes the whole line in it (Tint); both are subtitle colours. In a clip where somebody
+# is known, a line whose speaker is NOT told lights its word in plain white, so it cannot be taken for anybody's.
+# With nobody known in the clip, or "captionSpeakerColours": "off" in settings.json, every line is left as it was.
+# Returns how many lines were coloured.
+function Set-CueSpeakerColours($cues, $brand = $null) {
+    try { if ($script:SettingsFile -and (Test-Path -LiteralPath $script:SettingsFile) -and [string](Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-Json).captionSpeakerColours -eq 'off') { return 0 } } catch { Add-SilentError $_ }
+    $cols = @(Get-SpeakerColours $brand); $n = 0
+    $known = @($cues | Where-Object { $_ -and $_.PSObject.Properties['Speaker'] -and [int]$_.Speaker -ge 1 -and [int]$_.Speaker -le 2 }); if (-not $known.Count) { return 0 }
+    foreach ($c in @($cues | Where-Object { $_ })) {
+        if ($known -contains $c) { $col = (ConvertTo-AssColour $cols[[int]$c.Speaker - 1]) + '&'; $c | Add-Member -NotePropertyName Lit -NotePropertyValue $col -Force; $c | Add-Member -NotePropertyName Tint -NotePropertyValue $col -Force; $n++ }
+        else { $c | Add-Member -NotePropertyName Lit -NotePropertyValue '&H00FFFFFF&' -Force }
+    }
+    return $n
 }
 function ConvertTo-SrtText($cues) {
     $tc = { param([double]$x) $ts = [TimeSpan]::FromSeconds([Math]::Max(0.0, $x)); '{0:00}:{1:00}:{2:00},{3:000}' -f [int][Math]::Floor($ts.TotalHours), $ts.Minutes, $ts.Seconds, $ts.Milliseconds }

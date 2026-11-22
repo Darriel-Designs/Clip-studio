@@ -94,12 +94,17 @@ function New-AssFile {
         $text = ConvertTo-AssText $c.Text
         if (-not $text) { continue }
         $a = [double]$c.Start; $e = [Math]::Max($a + 0.2, [double]$c.End)
+        # a line may carry its own colours (Lit: the word being said; Tint: the whole line, in a look that lights no word),
+        # as a Reactions clip gives the lines whose speaker is known; any other line keeps the look's own white and yellow
+        $baseC = '&H00FFFFFF&'; $litC = '&H0000E6FF&'; $tint = ''
+        if ($c.PSObject.Properties['Lit'] -and [string]$c.Lit -match '^&H[0-9A-Fa-f]{8}&$') { $litC = [string]$c.Lit }
+        if ($Style -ne 'word' -and $c.PSObject.Properties['Tint'] -and [string]$c.Tint -match '^&H[0-9A-Fa-f]{8}&$') { $tint = "{\c$([string]$c.Tint)}" }
         switch ($Style) {
             'pop' {
-                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,{\fscx78\fscy78\t(0,110,\fscx104\fscy104)\t(110,170,\fscx100\fscy100)}$($text.ToUpper())")
+                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,{\fscx78\fscy78\t(0,110,\fscx104\fscy104)\t(110,170,\fscx100\fscy100)}$tint$($text.ToUpper())")
             }
             'glow' {
-                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,{\blur7}$text")
+                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,{\blur7}$tint$text")
             }
             'word' {
                 # Whisper gives phrase timings, not word timings, so each word gets a share of the phrase by its length.
@@ -110,13 +115,13 @@ function New-AssFile {
                 $t = $a
                 for ($i = 0; $i -lt $words.Count; $i++) {
                     $t2 = if ($i -eq $words.Count - 1) { $e } elseif ($own) { [Math]::Min($e, [Math]::Max($t + 0.04, [double]$own[$i + 1].S)) } else { $t + ($e - $a) * ($words[$i].Length + 1) / $total }
-                    $parts = for ($k = 0; $k -lt $words.Count; $k++) { if ($k -eq $i) { '{\c&H0000E6FF&}' + $words[$k] + '{\c&H00FFFFFF&}' } else { $words[$k] } }
-                    [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $t),$(ConvertTo-AssTime $t2),Cap,,0,0,0,,$($parts -join ' ')")
+                    $parts = for ($k = 0; $k -lt $words.Count; $k++) { if ($k -eq $i) { "{\c$litC}" + $words[$k] + "{\c$baseC}" } else { $words[$k] } }
+                    [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $t),$(ConvertTo-AssTime $t2),Cap,,0,0,0,,$tint$($parts -join ' ')")
                     $t = $t2
                 }
             }
             default {
-                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,$text")
+                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,$tint$text")
             }
         }
     }
