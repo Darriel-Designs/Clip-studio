@@ -216,7 +216,7 @@ function Add-HookCoverToGraph([string]$Graph, [string]$RelPath, [int]$CoverH, [i
     $y = if ($CoverH -ge $H) { 0 } elseif ($Align -eq 2) { [Math]::Max(0, $H - $Margin - $CoverH) } else { $Margin }      # a template layer is the whole picture, so it starts at the top
     $dur = [Math]::Max(0.6, $To - $From); $still = ($OnFirstFrame -and $From -le 0.01)
     $src = "movie=$($RelPath):loop=0,setpts=N/30/TB,fps=30,format=rgba,trim=duration=$(& $f $dur),$(if (-not $still) { 'fade=t=in:st=0:d=0.14:alpha=1,' })fade=t=out:st=$(& $f ($dur - 0.24)):d=0.24:alpha=1,setpts=PTS+$(& $f $From)/TB[hkc]"
-    $yExpr = if ($still) { "$y" } else { "'$y-26*max(0\,1-(t-$(& $f $From))/0.16)'" }
+    $yExpr = if ($still -or $CoverH -ge $H) { "$y" } else { "'$y-26*max(0\,1-(t-$(& $f $From))/0.16)'" }
     return $Graph.Replace('[v]', '[hkv]') + ";$src;[hkv][hkc]overlay=x=(W-w)/2:y=$($yExpr):eof_action=pass[v]"
 }
 
@@ -263,7 +263,7 @@ function New-BrandPreview($Brand, [string]$PngPath, $Samples, [string]$SampleTex
     $titleOf = { param($i) if ($i -eq 0 -and $SampleText) { $SampleText } else { [string]$Samples[$i % $Samples.Count].Title } }
     $bgOf = { param($i) $s = $Samples[$i % $Samples.Count]; if ($s.Frame) { "background:url('file:///$($s.Frame -replace '\\', '/')') center/cover" } else { Get-CoverStockBackground $i } }
     for ($i = 0; $i -lt 9; $i++) {
-        $tile = Get-CoverTile (& $titleOf $i) $Brand "g$i" 132 $true (& $bgOf $i) $(if ($auto) { $first - $i } else { $null })
+        $tile = if ($Brand.firstFrame) { Get-CoverTile (& $titleOf $i) $Brand "g$i" 132 $true (& $bgOf $i) $(if ($auto) { $first - $i } else { $null }) } else { @{ Css = ''; Html = "<div style=`"width:132px;height:176px;$(& $bgOf $i)`"></div>" } }
         [void]$css.Append($tile.Css); [void]$tiles.Append("<div class=`"tile`">$($tile.Html)<em>&#9655; $((3 + $i * 7) % 40 + 1).$(($i * 3) % 10)K</em></div>")
     }
     $ph = Get-CoverTile (& $titleOf 0) $Brand 'ph' 222 $false (& $bgOf 0) $(if ($auto) { $first } else { $null }); [void]$css.Append($ph.Css)

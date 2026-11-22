@@ -20,6 +20,22 @@ function Get-ColourLum([string]$hex) {
 function Get-ColourContrast([string]$a, [string]$b) { $l1 = Get-ColourLum $a; $l2 = Get-ColourLum $b; if ($l1 -lt $l2) { $l1, $l2 = $l2, $l1 }; return ($l1 + 0.05) / ($l2 + 0.05) }
 # Which of two colours reads better on $bg.
 function Get-ReadableOn([string]$bg, [string]$one, [string]$two) { if ((Get-ColourContrast $bg $one) -ge (Get-ColourContrast $bg $two)) { return $one } else { return $two } }
+# The colour seen when $top lies over $under at $alpha (0 to 1).
+function Get-ColourOver([string]$top, [string]$under, [double]$alpha) {
+    $t = 0..2 | ForEach-Object { [Convert]::ToInt32($top.Substring(1 + 2 * $_, 2), 16) }; $u = 0..2 | ForEach-Object { [Convert]::ToInt32($under.Substring(1 + 2 * $_, 2), 16) }
+    return '#' + ((0..2 | ForEach-Object { ([int][Math]::Round($t[$_] * $alpha + $u[$_] * (1 - $alpha))).ToString('X2') }) -join '')
+}
+# How strong the ink shade must be behind a headline, from 0.72 to 0.92: enough that the headline colour reads (4.5)
+# and the accent shows (3) even where the picture behind is pure white, such as a white shirt or a bright window.
+# The cover is drawn before the picture is known, so it is made safe for the worst picture.
+function Get-CoverShadeAlpha([string]$Ink, [string]$Paper, [string]$Accent) {
+    $chase = ((Get-ColourContrast $Ink $Accent) -ge 3.4)      # an accent too dark to show on the ink is boxed, not coloured
+    for ($a = 0.72; $a -lt 0.915; $a += 0.02) {
+        $mix = Get-ColourOver $Ink '#FFFFFF' $a
+        if ((Get-ColourContrast $mix $Paper) -ge 4.5 -and (-not $chase -or (Get-ColourContrast $mix $Accent) -ge 3)) { break }
+    }
+    return [Math]::Round([Math]::Min(0.92, $a), 2)
+}
 function ConvertTo-CssRgba([string]$hex, [double]$alpha) {
     $n = 0..2 | ForEach-Object { [Convert]::ToInt32($hex.Substring(1 + 2 * $_, 2), 16) }
     return "rgba($($n[0]),$($n[1]),$($n[2]),$($alpha.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)))"
@@ -42,6 +58,7 @@ $script:InstalledFontNames = $null
 # Is a typeface family on this PC? ('' = nothing needed.) A family counts when any installed name starts with it.
 function Test-BrandFont([string]$family) {
     if (-not $family) { return $true }
+    if ($null -eq $script:InstalledFontNames -and $env:CLIP_BRAND_FONTS) { $script:InstalledFontNames = @($env:CLIP_BRAND_FONTS -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }      # lets a test see what a PC with only these faces gets
     if ($null -eq $script:InstalledFontNames) {
         try { Add-Type -AssemblyName System.Drawing; $script:InstalledFontNames = @((New-Object Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }) } catch { $script:InstalledFontNames = @() }
     }
@@ -89,7 +106,7 @@ $script:CoverMinFs = 58      # below this a headline cannot be read on a profile
 $script:BrandKits = [ordered]@{
     nightshift = @{ label = 'Night Shift'; says = 'Black, off-white and signal yellow. Poster capitals.';   accent = '#FFD400'; ink = '#0B0B0F'; paper = '#F5F3EE'; pair = 'poster';    template = 'marquee';  caps = $true;  round = 0;  treat = 'auto' }
     broadsheet = @{ label = 'Broadsheet';  says = 'Warm paper and editorial red. A magazine in a feed.';    accent = '#C8201A'; ink = '#141210'; paper = '#F4EFE6'; pair = 'editorial'; template = 'card';     caps = $false; round = 0;  treat = 'auto' }
-    courtside  = @{ label = 'Court Side';  says = 'Navy and orange under a masthead. Sport and news.';      accent = '#FF5A1F'; ink = '#0A1A2F'; paper = '#FFFFFF'; pair = 'bold';      template = 'masthead'; caps = $false; round = 0;  treat = 'auto' }
+    courtside  = @{ label = 'Court Side';  says = 'Navy and orange under a masthead. Sport and news.';      accent = '#FF5A1F'; ink = '#0A1A2F'; paper = '#FFFFFF'; pair = 'bold';      template = 'masthead'; caps = $false; round = 0;  treat = 'auto'; size = 'XL' }
     afterglow  = @{ label = 'Afterglow';   says = 'Every cover washed in one pink. Calm, tight lettering.'; accent = '#E8336D'; ink = '#1A0B2E'; paper = '#FFF7F0'; pair = 'swiss';     template = 'wash';     caps = $false; round = 26; treat = 'auto' }
     fieldnotes = @{ label = 'Field Notes'; says = 'Forest green with a lime spine down every tile.';        accent = '#B8F04A'; ink = '#10231C'; paper = '#F2F0E6'; pair = 'signal';    template = 'spine';    caps = $true;  round = 0;  treat = 'auto' }
     gallery    = @{ label = 'Gallery';     says = 'Black, white and brass inside a thin frame.';            accent = '#D9B45B'; ink = '#0E0E10'; paper = '#FFFFFF'; pair = 'swiss';     template = 'keyline';  caps = $false; round = 0;  treat = 'auto' }
@@ -99,8 +116,9 @@ function Set-BrandKit($Brand, [string]$Kit) {
     if (-not $script:BrandKits.Contains($Kit)) { return $Brand }
     $k = $script:BrandKits[$Kit]
     foreach ($f in 'accent', 'ink', 'paper', 'template', 'caps', 'round', 'treat') { $Brand[$f] = $k[$f] }
-    $pair = [string]$k.pair; if (-not (Test-BrandFont $script:BrandTypePairs[$pair].need)) { $pair = 'swiss' }      # a PC without the face still gets a real pair
-    $Brand.pair = $pair; $Brand.font = [string]$script:BrandTypePairs[$pair].head; $Brand.kit = $Kit; $Brand.size = 'L'; $Brand.tilt = 0; $Brand.position = 'upper'; $Brand.firstFrame = $true
+    $pair = [string]$k.pair      # a PC without the face still gets a real pair: tall capitals stay tall capitals (Bahnschrift comes with Windows), the rest get Inter
+    if (-not (Test-BrandFont $script:BrandTypePairs[$pair].need)) { $pair = if ($pair -eq 'poster' -and (Test-BrandFont 'Bahnschrift')) { 'signal' } else { 'swiss' } }
+    $Brand.pair = $pair; $Brand.font = [string]$script:BrandTypePairs[$pair].head; $Brand.kit = $Kit; $Brand.size = $(if ($k.size) { [string]$k.size } else { 'L' }); $Brand.tilt = 0; $Brand.position = 'upper'; $Brand.firstFrame = $true
     return (Sync-BrandLegacy $Brand)
 }
 # The old colour names (block, text, highlight) are what the Classic template and older code read. They follow the palette.
@@ -281,14 +299,14 @@ function Test-BrandCohesion($Brand, [string[]]$Titles, $Recent) {
     # 3. headlines that do not fit the crop
     $long = @($titles | Where-Object { -not (Get-CoverFit $_ $Brand $tpl).Fits }); $small = @($titles | Where-Object { $f = Get-CoverFit $_ $Brand $tpl; $f.Fits -and $f.FontSize -lt 68 })
     $cap = Get-CoverMaxLetters $Brand $tpl
-    if ($long.Count) { $out += @{ Ok = $false; Key = 'length'; Good = ''; Bad = "$($long.Count) of $($titles.Count) headlines are too long for this cover. Keep them under about $cap letters" } }
+    if ($long.Count) { $out += @{ Ok = $false; Key = 'length'; Good = ''; Bad = "$($long.Count) of $($titles.Count) headlines $(if ($long.Count -eq 1) { 'is' } else { 'are' }) too long for this cover. Keep $(if ($long.Count -eq 1) { 'it' } else { 'them' }) under about $cap letters" } }
     elseif ($small.Count -gt [Math]::Max(1, $titles.Count / 3)) { $out += @{ Ok = $false; Key = 'length'; Good = ''; Bad = "$($small.Count) of $($titles.Count) headlines only fit in small letters. Shorter headlines read from the grid" } }
     else { $out += @{ Ok = $true; Key = 'length'; Good = 'Every headline fits the cover'; Bad = '' } }
     # 4. inside the part a profile shows
     $in = (Get-CoverTextRect $Brand 1080 1920 $tpl).Inside
     $out += @{ Ok = [bool]$in; Key = 'safe'; Good = 'All the words are inside the part your page shows'; Bad = 'The headline sits where a profile page crops it off. Move it down to Upper' }
     # 5. the cover is on the frame a profile shows
-    $out += @{ Ok = [bool]$Brand.firstFrame; Key = 'frame'; Good = 'The cover is on the first frame, which is what your page shows'; Bad = 'The cover drops in late, so your page shows bare video instead of covers' }
+    $out += @{ Ok = [bool]$Brand.firstFrame; Key = 'frame'; Good = 'The cover is on frame one, the picture your page shows'; Bad = 'The cover drops in late, so your page shows bare video instead of covers' }
     # 6. the series reads as a set
     if ($Brand.seriesOn) {
         $has = [bool]([string]$Brand.series).Trim()
@@ -317,23 +335,35 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     $treat = [string]$Brand.treat; if ('none', 'scrim', 'tint' -notcontains $treat) { $treat = [string]$t.treat }
     $fs = [int]$fit.FontSize; $r = [int]$Brand.round; $cw = $sb.CanvasW; $ch = $sb.CanvasH; $sy = $sb.Y; $sx = $sb.X
     $box = $t.box
+    # A wide or square picture has no profile crop to sit inside, so a cover that is set from the left starts at the
+    # picture's own left edge (a spine down the middle of a widescreen frame is not a spine).
+    if ($sx -gt 0 -and [string]$t.align -eq 'left') { $sx = 0 }
 
     # what happens to the picture behind the words
     $shade = ''
-    $low = "linear-gradient(to bottom,$(ConvertTo-CssRgba $cI 0) $($sy + 560)px,$(ConvertTo-CssRgba $cI 0.5) $($sy + 880)px,$(ConvertTo-CssRgba $cI 0.82) $($sy + 1240)px,$(ConvertTo-CssRgba $cI 0.9) 100%)"
+    $hasTag = [bool]$tag.Label; $hasNum = [bool]$tag.NumberText
+    # where the words begin: the shade is at full strength from there down, and fades out above so a face stays clear.
+    # A short headline leaves more of the picture alone; a long one is still on a shade from its first line.
+    $above = switch ($tpl) { 'marquee' { 48 + $(if ($hasTag -or $hasNum) { 80 } else { 0 }) } 'wash' { $(if ($hasTag -or $hasNum) { 124 } else { 0 }) } default { 0 } }
+    $below = if ($tpl -eq 'keyline') { 46 } else { 0 }
+    $topY = $sy + [Math]::Max(380, [int]($box.Y + $box.H - $below - $fit.Lines * $fit.FontSize * [double]$p.lh - $above))
+    $sa = Get-CoverShadeAlpha $cI $cP $cA
+    $low = "linear-gradient(to bottom,$(ConvertTo-CssRgba $cI 0) $($topY - 250)px,$(ConvertTo-CssRgba $cI ($sa * 0.45)) $($topY - 120)px,$(ConvertTo-CssRgba $cI $sa) $($topY - 12)px,$(ConvertTo-CssRgba $cI ([Math]::Min(0.94, $sa + 0.08))) 100%)"
     $high = "linear-gradient(to bottom,$(ConvertTo-CssRgba $cI 0.86) 0,$(ConvertTo-CssRgba $cI 0.82) $($sy + 300)px,$(ConvertTo-CssRgba $cI 0.5) $($sy + 620)px,$(ConvertTo-CssRgba $cI 0) $($sy + 920)px)"
     $even = "linear-gradient($(ConvertTo-CssRgba $cI 0.56),$(ConvertTo-CssRgba $cI 0.56))"
     switch ($treat) {
         'scrim' { $shade = if ($t.anchor -eq 'top') { $high } elseif ($t.anchor -eq 'middle') { $even } else { $low } }
-        'tint'  { $shade = "linear-gradient(to bottom,$(ConvertTo-CssRgba $cI 0.06) 0,$(ConvertTo-CssRgba $cI 0.14) $($sy + 560)px,$(ConvertTo-CssRgba $cI 0.6) $($sy + 1180)px,$(ConvertTo-CssRgba $cI 0.72) 100%),linear-gradient($(ConvertTo-CssRgba $cA 0.62),$(ConvertTo-CssRgba $cA 0.62))" }
+        # a veil of the accent over the whole picture, light enough up where the face is that the person is still
+        # seen, deepening to the full colour (and then the ink) where the words sit
+        'tint'  { $shade = "linear-gradient(to bottom,$(ConvertTo-CssRgba $cI 0) $($topY - 160)px,$(ConvertTo-CssRgba $cI 0.42) $($topY - 12)px,$(ConvertTo-CssRgba $cI 0.62) 100%),linear-gradient(to bottom,$(ConvertTo-CssRgba $cA 0.2) 0,$(ConvertTo-CssRgba $cA 0.2) $($topY - 270)px,$(ConvertTo-CssRgba $cA 0.6) $($topY - 120)px,$(ConvertTo-CssRgba $cA 0.86) $($topY - 12)px,$(ConvertTo-CssRgba $cA 0.88) 100%)" }
     }
     # a light accent (yellow, lime) carries dark letters, so its tint deepens in its own colour instead of going dark
-    if ($treat -eq 'tint' -and (Get-ColourLum $cA) -gt 0.45) { $shade = "linear-gradient(to bottom,$(ConvertTo-CssRgba $cA 0.5) 0,$(ConvertTo-CssRgba $cA 0.6) $($sy + 560)px,$(ConvertTo-CssRgba $cA 0.88) $($sy + 1180)px,$(ConvertTo-CssRgba $cA 0.92) 100%)" }
+    if ($treat -eq 'tint' -and (Get-ColourLum $cA) -gt 0.45) { $shade = "linear-gradient(to bottom,$(ConvertTo-CssRgba $cA 0.2) 0,$(ConvertTo-CssRgba $cA 0.2) $($topY - 270)px,$(ConvertTo-CssRgba $cA 0.62) $($topY - 120)px,$(ConvertTo-CssRgba $cA 0.9) $($topY - 12)px,$(ConvertTo-CssRgba $cA 0.94) 100%)" }
     # the colour the headline is set in, and what is behind it
     $onCard = ($tpl -eq 'card'); $behind = if ($onCard) { $cP } elseif ($treat -eq 'tint') { $cA } else { $cI }
     # over a tint the picture darkens the accent, so light letters read unless the accent is itself a light colour
     $ink = if ($onCard) { $cI } elseif ($treat -eq 'tint') { if ((Get-ColourLum $cA) -gt 0.45) { $cI } else { $cP } } else { $cP }
-    $glow = if ($onCard -or $ink -ne $cP) { '' } elseif ($treat -eq 'none') { 'text-shadow:0 3px 14px rgba(0,0,0,.85),0 0 3px rgba(0,0,0,.7);' } else { 'text-shadow:0 2px 14px rgba(0,0,0,.28);' }
+    $glow = if ($onCard -or $ink -ne $cP) { '' } elseif ($treat -eq 'none') { 'text-shadow:0 3px 14px rgba(0,0,0,.85),0 0 3px rgba(0,0,0,.7);' } else { 'text-shadow:0 2px 3px rgba(0,0,0,.34),0 3px 22px rgba(0,0,0,.38);' }
     # punch words: the accent as a colour where it shows, otherwise a box
     $s = ".$Scope"
     # A boxed word: the box is drawn as a band the height of the capitals, so boxes on neighbouring lines never touch.
@@ -343,11 +373,12 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     else { $punch = & $boxed $cA $onA }
     $emoji = ((Get-HookCoverCss $Brand $fs $s) -split "`n" | Where-Object { $_ -match '\.e\{' }) -join "`n"
     $headCss = "font-family:$($p.stack);font-weight:$($p.weight);$(if ($p.stretch) { "font-stretch:$($p.stretch);" })font-size:${fs}px;line-height:$($p.lh);letter-spacing:$($p.track);$(if ($Brand.caps) { 'text-transform:uppercase;' })text-wrap:balance;color:$ink;$glow"
-    $subFs = { param([double]$px) [int]($px * [double]$p.subScale) }
+    $tagLen = [Math]::Max(1, ([string]$tag.Label).Length + $(if ($tag.NumberText) { 1 + $tag.NumberText.Length } else { 0 })); $tagWide = if ([string]$p.subCss -match 'uppercase') { 0.86 } else { 0.5 }
+    $subFs = { param([double]$px, [double]$room = 800) [int][Math]::Max(26, [Math]::Min($px * [double]$p.subScale, $room / ($tagLen * $tagWide))) }
     $subCss = "font-family:'$($p.sub)','Segoe UI',sans-serif;$($p.subCss);line-height:1;white-space:nowrap"
     $numCss = "font-family:$($p.stack);font-weight:$($p.weight);$(if ($p.stretch) { "font-stretch:$($p.stretch);" })line-height:1;letter-spacing:0"
     $head = "<div class=`"hd`" data-maxh=`"$($box.H)`" data-min=`"$($script:CoverMinFs)`" style=`"width:$($box.W)px;$headCss;text-align:$($t.align)`">$(ConvertTo-HookHtml $tag.Text)</div>"
-    $hasTag = [bool]$tag.Label; $hasNum = [bool]$tag.NumberText; $label = & $enc $tag.Label; $num = $tag.NumberText
+    $label = & $enc $tag.Label; $num = $tag.NumberText
     $bottom = 1440 - ($box.Y + $box.H)      # how far the headline's box stops above the bottom of the safe box
     $body = ''; $numLit = ''; $numSoft = ''; $numPlain = ''
     if ($hasNum) {      # the number, set after the label
@@ -358,37 +389,38 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     switch ($tpl) {
         'marquee' {
             $line = ''
-            if ($hasTag -or $hasNum) { $line = "<div style=`"$subCss;font-size:$(& $subFs 40)px;color:$cP;margin-bottom:26px;$glow`">$label$numLit</div>" }
+            if ($hasTag -or $hasNum) { $line = "<div style=`"$subCss;font-size:$(& $subFs 52 $box.W)px;color:$cP;margin-bottom:24px;$glow`">$label$numLit</div>" }
             $body = "<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px;width:$($box.W)px;display:flex;flex-direction:column;align-items:flex-start`">$line<div style=`"width:132px;height:14px;background:$cA;margin-bottom:34px;border-radius:$([int]($r * 0.14))px`"></div>$head</div>"
         }
         'masthead' {
             $bar = if ($hasTag -or $hasNum) { 136 } else { 28 }
-            $strip = "<div style=`"position:absolute;left:-${sx}px;top:0;width:${cw}px;height:${bar}px;background:$cA`"></div>"
-            if ($hasTag) { $strip += "<div style=`"position:absolute;left:72px;top:0;height:${bar}px;display:flex;align-items:center;$subCss;font-size:$(& $subFs 44)px;color:$onA`">$label</div>" }
-            if ($hasNum) { $strip += "<div style=`"position:absolute;right:72px;top:0;height:${bar}px;display:flex;align-items:center;$numCss;font-size:78px;color:$onA`">$num</div>" }
+            # in the whole picture (the feed) the strip would hang in mid air, so the picture above it is closed in ink: a header, with the strip as its foot
+            $strip = $(if ($sy -gt 0) { "<div style=`"position:absolute;left:-${sx}px;top:-${sy}px;width:${cw}px;height:$($sy + 1)px;background:linear-gradient(to bottom,$(ConvertTo-CssRgba $cI 0.94),$(ConvertTo-CssRgba $cI 0.86))`"></div>" } else { '' }) + "<div style=`"position:absolute;left:-${sx}px;top:0;width:${cw}px;height:${bar}px;background:$cA`"></div>"
+            if ($hasTag) { $strip += "<div style=`"position:absolute;left:72px;top:0;height:${bar}px;display:flex;align-items:center;$subCss;font-size:$(& $subFs 54 $(if ($hasNum) { 740 } else { 930 }))px;color:$onA`">$label</div>" }
+            if ($hasNum) { $strip += "<div style=`"position:absolute;right:$(72 - ($cw - 1080 - $sx))px;top:0;height:${bar}px;display:flex;align-items:center;$numCss;font-size:86px;color:$onA`">$num</div>" }
             $body = "$strip<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px`">$head</div>"
         }
         'card' {
             $tab = ''
-            if ($hasTag -or $hasNum) { $tab = "<div style=`"position:absolute;left:44px;top:0;transform:translateY(-50%);background:$cA;color:$onA;padding:15px 24px 16px;border-radius:$([int]($r * 0.3))px;$subCss;font-size:$(& $subFs 36)px`">$label$numSoft</div>" }
-            $padTop = if ($tab) { 70 } else { 50 }
+            if ($hasTag -or $hasNum) { $tab = "<div style=`"position:absolute;left:44px;top:0;transform:translateY(-50%);background:$cA;color:$onA;padding:16px 26px 17px;border-radius:$([int]($r * 0.3))px;$subCss;font-size:$(& $subFs 44 800)px`">$label$numSoft</div>" }
+            $padTop = if ($tab) { 74 } else { 50 }
             $body = "<div style=`"position:absolute;left:56px;bottom:${bottom}px;width:968px;box-sizing:border-box;background:$cP;padding:${padTop}px 56px 54px;border-radius:$([int]($r * 0.9))px;box-shadow:0 22px 50px rgba(0,0,0,.45);border-bottom:14px solid $cA`">$tab$head</div>"
         }
         'keyline' {
             $outside = if ($sy -gt 0) { "<div style=`"position:absolute;left:-${sx}px;top:-${sy}px;width:${cw}px;height:${sy}px;background:$(ConvertTo-CssRgba $cI 0.6)`"></div><div style=`"position:absolute;left:-${sx}px;top:1440px;width:${cw}px;height:$($ch - $sy - 1440)px;background:$(ConvertTo-CssRgba $cI 0.6)`"></div>" } else { '' }
             $chip = ''
-            if ($hasTag -or $hasNum) { $chip = "<div style=`"position:absolute;left:0;top:46px;width:1080px;text-align:center;transform:translateY(-50%)`"><span style=`"display:inline-block;background:$cA;color:$onA;padding:15px 28px 16px;border-radius:$([int]($r * 0.3))px;$subCss;font-size:$(& $subFs 36)px`">$label$numSoft</span></div>" }
+            if ($hasTag -or $hasNum) { $chip = "<div style=`"position:absolute;left:0;top:46px;width:1080px;text-align:center;transform:translateY(-50%)`"><span style=`"display:inline-block;background:$cA;color:$onA;padding:16px 30px 17px;border-radius:$([int]($r * 0.3))px;$subCss;font-size:$(& $subFs 44 760)px`">$label$numSoft</span></div>" }
             $body = "$outside<div style=`"position:absolute;left:42px;top:42px;width:996px;height:1356px;box-sizing:border-box;border:7px solid $cP;border-radius:$([int]($r * 0.7))px`"></div>$chip<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px;width:$($box.W)px;display:flex;flex-direction:column;align-items:center`">$head<div style=`"width:96px;height:10px;background:$cA;margin-top:36px`"></div></div>"
         }
         'wash' {
             $pill = ''
-            if ($hasTag -or $hasNum) { $pill = "<div style=`"display:inline-block;border:5px solid $ink;color:$ink;padding:13px 28px 14px;border-radius:$([int](8 + $r * 0.9))px;margin-bottom:44px;$subCss;font-size:$(& $subFs 38)px`">$label$numPlain</div>" }
+            if ($hasTag -or $hasNum) { $pill = "<div style=`"display:inline-block;border:5px solid $ink;color:$ink;padding:13px 28px 14px;border-radius:$([int](8 + $r * 0.9))px;margin-bottom:40px;$subCss;font-size:$(& $subFs 46 700)px`">$label$numPlain</div>" }
             $body = "<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px;width:$($box.W)px;display:flex;flex-direction:column;align-items:center`">$pill$head</div>"
         }
         'spine' {
             $spine = "<div style=`"position:absolute;left:0;top:-${sy}px;width:104px;height:${ch}px;background:$cA`"></div>"
-            if ($hasTag) { $spine += "<div style=`"position:absolute;left:0;top:0;width:104px;height:1440px;display:flex;align-items:center;justify-content:center`"><div style=`"writing-mode:vertical-rl;transform:rotate(180deg);$subCss;font-size:$(& $subFs 42)px;color:$onA`">$label</div></div>" }
-            if ($hasNum) { $spine += "<div style=`"position:absolute;left:0;top:58px;width:104px;text-align:center;$numCss;font-size:60px;color:$onA`">$num</div>" }
+            if ($hasTag) { $spine += "<div style=`"position:absolute;left:0;top:0;width:104px;height:1440px;display:flex;align-items:center;justify-content:center`"><div style=`"writing-mode:vertical-rl;transform:rotate(180deg);$subCss;font-size:$(& $subFs 50 1100)px;color:$onA`">$label</div></div>" }
+            if ($hasNum) { $spine += "<div style=`"position:absolute;left:0;top:54px;width:104px;text-align:center;$numCss;font-size:64px;color:$onA`">$num</div>" }
             $body = "$spine<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px`">$head</div>"
         }
     }

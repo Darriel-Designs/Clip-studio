@@ -80,18 +80,21 @@ $esc = { param($t) [Security.SecurityElement]::Escape([string]$t) }
 
 $tabRadios = ($tabs | ForEach-Object { "<RadioButton x:Name=`"TabBtn_$($_[0])`" GroupName=`"tab`" Tag=`"$($_[0])`" Content=`"$($_[1])`" Style=`"{StaticResource Seg}`" Padding=`"4,7`"/>" }) -join ''
 $kitCards = ($script:BrandKits.Keys | ForEach-Object {
-    $k = $script:BrandKits[$_]; $dots = ('accent', 'ink', 'paper' | ForEach-Object { "<Border Width='14' Height='14' CornerRadius='7' Margin='0,0,4,0' Background='$($k[$_])' BorderBrush='$($c.SecBorder)' BorderThickness='1'/>" }) -join ''
-    "<RadioButton x:Name=`"Kit_$_`" GroupName=`"kit`" Tag=`"$_`" Style=`"{StaticResource Pick}`" ToolTip=`"$(& $esc "$($k.label): $($script:BrandTypePairs[$k.pair].label) type on the $($script:CoverTemplates[$k.template].label) cover. Your name, handle and series stay as they are.")`"><StackPanel Orientation=`"Horizontal`"><ContentControl x:Name=`"KitTh_$_`" Width=`"48`" Height=`"64`" VerticalAlignment=`"Top`" Focusable=`"False`"/><StackPanel Margin=`"10,0,0,0`" Width=`"104`"><TextBlock Text=`"$(& $esc $k.label)`" FontSize=`"13`" FontWeight=`"SemiBold`"/><TextBlock Text=`"$(& $esc $k.says)`" Style=`"{StaticResource Sub}`" Margin=`"0,2,0,6`"/><StackPanel Orientation=`"Horizontal`">$dots</StackPanel></StackPanel></StackPanel></RadioButton>"
+    $k = $script:BrandKits[$_]; $dots = ('accent', 'ink', 'paper' | ForEach-Object { "<Border Width='14' Height='14' CornerRadius='7' Margin='2,0' Background='$($k[$_])' BorderBrush='$($c.SecBorder)' BorderThickness='1'/>" }) -join ''
+    "<RadioButton x:Name=`"Kit_$_`" GroupName=`"kit`" Tag=`"$_`" Style=`"{StaticResource Pick}`" AutomationProperties.Name=`"$(& $esc "$($k.label) kit")`" ToolTip=`"$(& $esc "$($k.label): $($script:BrandTypePairs[$k.pair].label) type on the $($script:CoverTemplates[$k.template].label) cover. Your name, handle and series stay as they are.")`"><StackPanel><ContentControl x:Name=`"KitTh_$_`" Width=`"78`" Height=`"104`" HorizontalAlignment=`"Center`" Focusable=`"False`"/><TextBlock Text=`"$(& $esc $k.label)`" FontSize=`"13`" FontWeight=`"SemiBold`" HorizontalAlignment=`"Center`" Margin=`"0,8,0,6`"/><StackPanel Orientation=`"Horizontal`" HorizontalAlignment=`"Center`">$dots</StackPanel></StackPanel></RadioButton>"
 }) -join ''
 $tplCards = ($script:CoverTemplates.Keys | ForEach-Object {
     $t = $script:CoverTemplates[$_]
-    "<RadioButton x:Name=`"Tpl_$_`" GroupName=`"template`" Tag=`"$_`" Style=`"{StaticResource Pick}`" Padding=`"6`" ToolTip=`"$(& $esc $t.says)`"><StackPanel><ContentControl x:Name=`"Th_$_`" Width=`"60`" Height=`"80`" HorizontalAlignment=`"Center`" Focusable=`"False`"/><TextBlock Text=`"$(& $esc $t.label)`" FontSize=`"12`" HorizontalAlignment=`"Center`" Margin=`"0,4,0,0`"/></StackPanel></RadioButton>"
+    "<RadioButton x:Name=`"Tpl_$_`" GroupName=`"template`" Tag=`"$_`" Style=`"{StaticResource Pick}`" Padding=`"6`" AutomationProperties.Name=`"$(& $esc "$($t.label) cover")`" ToolTip=`"$(& $esc $t.says)`"><StackPanel><ContentControl x:Name=`"Th_$_`" Width=`"60`" Height=`"80`" HorizontalAlignment=`"Center`" Focusable=`"False`"/><TextBlock Text=`"$(& $esc $t.label)`" FontSize=`"12`" HorizontalAlignment=`"Center`" Margin=`"0,4,0,0`"/></StackPanel></RadioButton>"
 }) -join ''
 $pairCards = ($pairNames | ForEach-Object {
     $p = $script:BrandTypePairs[$_]; $f = Get-PairFontXaml $_
     $h = if ($f.Caps) { 'THE HEADLINE' } else { 'The headline' }; $l = if ($f.SubCaps) { 'SERIES LABEL' } else { 'Series label' }
-    "<RadioButton x:Name=`"Pair_$_`" GroupName=`"pair`" Tag=`"$_`" Style=`"{StaticResource Pick}`" Padding=`"12,6`" Margin=`"0,0,0,6`" ToolTip=`"$(& $esc "$($p.head) with $($p.sub). $($p.says)")`"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width=`"*`"/><ColumnDefinition Width=`"Auto`"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text=`"$h`" FontSize=`"20`" $($f.Head)/><TextBlock Text=`"$l`" $($f.Sub) Foreground=`"$($c.Sub)`" Margin=`"0,2,0,0`"/></StackPanel><StackPanel Grid.Column=`"1`" VerticalAlignment=`"Center`"><TextBlock Text=`"$(& $esc $p.label)`" FontSize=`"13`" FontWeight=`"SemiBold`" HorizontalAlignment=`"Right`"/><TextBlock Text=`"$(& $esc "$($p.head) + $($p.sub)")`" Style=`"{StaticResource Sub}`" HorizontalAlignment=`"Right`"/></StackPanel></Grid></RadioButton>"
+    "<RadioButton x:Name=`"Pair_$_`" GroupName=`"pair`" Tag=`"$_`" Style=`"{StaticResource Pick}`" Padding=`"12,6`" Margin=`"0,0,0,6`" AutomationProperties.Name=`"$(& $esc "$($p.label) type")`" ToolTip=`"$(& $esc "$($p.head) with $($p.sub). $($p.says)")`"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width=`"*`"/><ColumnDefinition Width=`"Auto`"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text=`"$h`" FontSize=`"20`" $($f.Head)/><TextBlock Text=`"$l`" $($f.Sub) Foreground=`"$($c.Sub)`" Margin=`"0,2,0,0`"/></StackPanel><StackPanel Grid.Column=`"1`" VerticalAlignment=`"Center`"><TextBlock Text=`"$(& $esc $p.label)`" FontSize=`"13`" FontWeight=`"SemiBold`" HorizontalAlignment=`"Right`"/><TextBlock Text=`"$(& $esc "$($p.head) + $($p.sub)")`" Style=`"{StaticResource Sub}`" HorizontalAlignment=`"Right`"/></StackPanel></Grid></RadioButton>"
 }) -join ''
+# The pairs this PC cannot draw are named, with the typeface each one is waiting for, rather than silently left out.
+$pairMissing = @($script:BrandTypePairs.Keys | Where-Object { $pairNames -notcontains $_ })
+$pairNote = if ($pairMissing.Count) { "<TextBlock Style=`"{StaticResource Sub}`" Margin=`"2,6,8,4`" LineHeight=`"17`" Text=`"$(& $esc "Not on this PC: $((@($pairMissing | ForEach-Object { "$($script:BrandTypePairs[$_].label) ($($script:BrandTypePairs[$_].need))" })) -join ', '). Install the typeface and the pair appears here.")`"/>" } else { '' }
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -141,8 +144,9 @@ $(Get-ClipThemeXaml $c)
         <Border Style="{StaticResource Group}" Padding="16,16,16,8" Height="440">
           <Grid>
             <StackPanel x:Name="Tab_kits">
-              <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,12" Text="Start from a brand that already works, then make it yours. A kit sets the colours, the lettering and the cover."/>
-              <UniformGrid Columns="2" Margin="0,0,-8,0">$kitCards</UniformGrid>
+              <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,12" Text="Start from a brand that works, then make it yours."/>
+              <UniformGrid Columns="3" Margin="0,0,-8,0">$kitCards</UniformGrid>
+              <TextBlock x:Name="KitSays" Style="{StaticResource Sub}" Margin="0,4,0,0" LineHeight="17"/>
             </StackPanel>
 
             <StackPanel x:Name="Tab_identity" Visibility="Collapsed">
@@ -154,14 +158,13 @@ $(Get-ClipThemeXaml $c)
               <Border Style="{StaticResource Hair}" Margin="0,0,0,16"/>
               <Grid Margin="0,0,0,16">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <TextBlock Text="Mark" VerticalAlignment="Center"/>
                 <Border x:Name="MarkDisc" Grid.Column="1" Width="56" Height="56" CornerRadius="28" Background="$($c.Sec)"><Grid><TextBlock x:Name="MarkText" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="22"/><Ellipse x:Name="MarkLogo" Width="56" Height="56" Visibility="Collapsed"/></Grid></Border>
-                <StackPanel Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center">
-                  <TextBlock x:Name="MarkNote" Style="{StaticResource Sub}" Text=""/>
-                  <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button x:Name="LogoButton" Tag="&#xE8B9;" Style="{StaticResource PillS}" Content="Choose a logo" Width="132"/>
-                    <Button x:Name="LogoClear" Style="{StaticResource PillS}" Content="Use letters" Width="96" Margin="8,0,0,0" Visibility="Collapsed"/>
-                  </StackPanel>
+                <TextBlock x:Name="MarkNote" Grid.Column="2" Style="{StaticResource Sub}" Margin="12,0,0,0" VerticalAlignment="Center" Text=""/>
+                <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,12,0,0">
+                  <Button x:Name="LogoButton" Tag="&#xE8B9;" Style="{StaticResource PillS}" Content="Choose a logo" Width="132"/>
+                  <Button x:Name="LogoClear" Style="{StaticResource PillS}" Content="Use letters" Width="108" Margin="8,0,0,0" Visibility="Collapsed"/>
                 </StackPanel>
               </Grid>
               <CheckBox x:Name="MarkOn" Style="{StaticResource Switch}" ToolTip="Puts your logo or monogram in the same corner of every cover."><TextBlock Text="Put the mark on every cover"/></CheckBox>
@@ -176,7 +179,7 @@ $(($roles | ForEach-Object { Get-ColourRow $_[0] $_[1] $_[2] }) -join "`n")
             </StackPanel>
 
             <StackPanel x:Name="Tab_type" Visibility="Collapsed">
-              <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8" Focusable="False"><StackPanel>$pairCards</StackPanel></ScrollViewer>
+              <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8" Focusable="False"><StackPanel>$pairCards$pairNote</StackPanel></ScrollViewer>
 $(Get-SegRow 'Size' 'size' @('M=Medium', 'L=Large', 'XL=Huge') 'The biggest the headline may be. Long headlines step down by themselves so they stay inside the cover.')
 $(Get-SegRow 'Letters' 'caps' @('no=As typed', 'yes=ALL CAPS'))
             </StackPanel>
@@ -187,7 +190,7 @@ $(Get-SegRow 'Letters' 'caps' @('no=As typed', 'yes=ALL CAPS'))
                 <Grid Margin="0,0,0,8" ToolTip="A series name on every cover makes a run of clips read as a set. One headline can go in another series by starting it with [Name].">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                   <TextBlock Text="Series" VerticalAlignment="Center"/>
-                  <CheckBox x:Name="SeriesOn" Grid.Column="1" Style="{StaticResource Sw}" VerticalAlignment="Center"/>
+                  <CheckBox x:Name="SeriesOn" Grid.Column="1" Style="{StaticResource Sw}" VerticalAlignment="Center" AutomationProperties.Name="Series on every cover"/>
                   <TextBox x:Name="SeriesBox" Grid.Column="2" Style="{StaticResource Txt}" TextWrapping="NoWrap" VerticalContentAlignment="Center" MaxLength="24"/>
                 </Grid>
                 <Grid Margin="0,0,0,8" ToolTip="Count up: each new headline gets the next number, and keeps it when the clip is made again. A headline can carry its own by starting with #12.">
@@ -217,8 +220,8 @@ $(Get-SegRow 'Your size' 'camSize' @('S=Small', 'M=Medium', 'L=Large'))
           </Grid>
         </Border>
 
-        <TextBlock Text="Page check" Style="{StaticResource Head}" Margin="4,16,0,8"/>
-        <Border Style="{StaticResource Group}" Padding="16,12,16,4"><StackPanel x:Name="Checks"/></Border>
+        <Grid Margin="4,16,4,8"><TextBlock Text="Page check" Style="{StaticResource Head}" Margin="0"/><TextBlock x:Name="CheckCount" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" Text=""/></Grid>
+        <Border Style="{StaticResource Group}" Padding="16,12,6,4" Height="188"><ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="Checks"/></ScrollViewer></Border>
       </StackPanel>
     </Grid>
   </Grid>
@@ -244,7 +247,7 @@ function Set-Value([string]$group, $value) {
 }
 function Show-Swatches {
     foreach ($k in 'accent', 'ink', 'paper') {
-        foreach ($el in (N "Sw_$k").Children) { $on = ([string]$el.Tag -ieq [string]$script:b[$k]); $el.BorderBrush = $bc.ConvertFromString($(if ($on) { $c.Accent } else { $c.SecBorder })); $el.BorderThickness = New-Object Windows.Thickness $(if ($on) { 3 } else { 1 }) }
+        foreach ($el in (N "Sw_$k").Children) { $el.IsChecked = ([string]$el.Tag -ieq [string]$script:b[$k]) }
         if (-not (N "Hex_$k").IsKeyboardFocused) { (N "Hex_$k").Text = [string]$script:b[$k] }
     }
 }
@@ -261,9 +264,17 @@ function Get-GridTitles {
 }
 function Show-Checks {
     $p = N 'Checks'; $p.Children.Clear()
-    foreach ($it in (Test-BrandCohesion $script:b (Get-GridTitles) $script:b.recent)) { Add-CheckRow $p ([bool]$it.Ok) $(if ($it.Ok) { $it.Good } else { $it.Bad }) 342 }
+    $all = @(Test-BrandCohesion $script:b (Get-GridTitles) $script:b.recent); $fix = @($all | Where-Object { -not $_.Ok })
+    foreach ($it in ($fix + @($all | Where-Object { $_.Ok }))) { Add-CheckRow $p ([bool]$it.Ok) $(if ($it.Ok) { $it.Good } else { $it.Bad }) 336 }      # what needs fixing comes first
+    $cc = N 'CheckCount'; $cc.Text = if ($fix.Count) { "$($fix.Count) to fix" } else { "All $($all.Count) pass" }; $cc.Foreground = $bc.ConvertFromString($(if ($fix.Count) { $c.Warn } else { $c.Good }))
     $q = N 'PaletteChecks'; $q.Children.Clear()
     foreach ($it in (Test-BrandPalette $script:b)) { Add-CheckRow $q ([bool]$it.Ok) $(if ($it.Ok) { $it.Good } else { $it.Bad }) 342 }
+}
+# The sentence under the kits: the kit the pointer is on, else the kit in use, else that this brand is the creator's own mix.
+function Show-KitSays([string]$kit) {
+    if (-not $kit) { $kit = [string]$script:b.kit }
+    if ($kit -and $script:BrandKits.Contains($kit)) { $k = $script:BrandKits[$kit]; (N 'KitSays').Text = "$($k.label). $($k.says) $($script:BrandTypePairs[$k.pair].label) type on the $($script:CoverTemplates[$k.template].label) cover." }
+    else { (N 'KitSays').Text = 'Your own mix. A kit replaces the colours, the lettering and the cover; your name, handle and series stay.' }
 }
 function Show-Thumbs {
     foreach ($t in $script:CoverTemplates.Keys) { try { (N "Th_$t").Content = Read-Xaml (Get-ThumbXaml $t ([string]$script:b.accent) ([string]$script:b.ink) ([string]$script:b.paper)) } catch { Add-SilentError $_ } }
@@ -295,7 +306,7 @@ function Show-Form {
     $classic = ([string]$script:b.template -eq 'classic')
     (N 'ClassicOptions').Visibility = if ($classic) { 'Visible' } else { 'Collapsed' }; (N 'TemplateOptions').Visibility = if ($classic) { 'Collapsed' } else { 'Visible' }
     (N 'SeriesBox').IsEnabled = [bool]$script:b.seriesOn; (N 'NextBox').IsEnabled = ([string]$script:b.numbering -eq 'auto')
-    Show-Swatches; Show-Thumbs; Show-Mark
+    Show-Swatches; Show-Thumbs; Show-Mark; Show-KitSays ''
     $script:loading = $false
 }
 function Update-Look {      # something changed: show it, redo the checks, ask for a fresh picture of the page
@@ -315,9 +326,9 @@ function Show-Tab([string]$name) {
 foreach ($role in $roles) {
     $k = $role[0]; $panel = N "Sw_$k"
     foreach ($hex in $swatches[$k]) {
-        $sw = New-Object Windows.Controls.Border; $sw.Width = 22; $sw.Height = 22; $sw.CornerRadius = New-Object Windows.CornerRadius 11; $sw.Margin = New-Object Windows.Thickness 0, 0, 4, 0
-        $sw.Background = $bc.ConvertFromString($hex); $sw.Cursor = [Windows.Input.Cursors]::Hand; $sw.Tag = $hex; $sw.ToolTip = $hex; $sw.Name = "s_$k"
-        $sw.Add_MouseLeftButtonUp({ param($src, $e) Set-Colour ($src.Name -replace '^s_', '') ([string]$src.Tag) })
+        $sw = New-Object Windows.Controls.RadioButton; $sw.Style = $win.FindResource('Dot'); $sw.GroupName = "sw_$k"; [Windows.Automation.AutomationProperties]::SetName($sw, "$($role[1]) $hex")
+        $sw.Background = $bc.ConvertFromString($hex); $sw.Tag = $hex; $sw.ToolTip = $hex
+        $sw.Add_Checked({ param($src, $e) if ($script:loading) { return }; Set-Colour ($src.GroupName -replace '^sw_', '') ([string]$src.Tag) })
         [void]$panel.Children.Add($sw)
     }
     (N "Hex_$k").Tag = $k
@@ -325,17 +336,19 @@ foreach ($role in $roles) {
 }
 foreach ($k in $script:BrandKits.Keys) {
     $kit = $script:BrandKits[$k]; try { (N "KitTh_$k").Content = Read-Xaml (Get-ThumbXaml ([string]$kit.template) ([string]$kit.accent) ([string]$kit.ink) ([string]$kit.paper)) } catch { Add-SilentError $_ }
-    (N "Kit_$k").Add_Click({ param($src, $e) $script:b = Set-BrandKit $script:b ([string]$src.Tag); Update-Look })
+    (N "Kit_$k").Add_MouseEnter({ param($src, $e) Show-KitSays ([string]$src.Tag) }); (N "Kit_$k").Add_MouseLeave({ Show-KitSays '' })
+    (N "Kit_$k").Add_Checked({ param($src, $e) if ($script:loading) { return }; $script:b = Set-BrandKit $script:b ([string]$src.Tag); Update-Look })
 }
 foreach ($k in $script:CoverTemplates.Keys) {
-    (N "Tpl_$k").Add_Click({ param($src, $e) $script:b.template = [string]$src.Tag; $script:b.kit = ''; $script:b = Sync-BrandLegacy $script:b; Update-Look })
+    (N "Tpl_$k").Add_Checked({ param($src, $e) if ($script:loading) { return }; $script:b.template = [string]$src.Tag; $script:b.kit = ''; $script:b = Sync-BrandLegacy $script:b; Update-Look })
 }
-foreach ($k in $pairNames) { (N "Pair_$k").Add_Click({ param($src, $e) $script:b = Set-BrandPair $script:b ([string]$src.Tag); Update-Look }) }
-foreach ($t in $tabs) { (N "TabBtn_$($t[0])").Add_Click({ param($src, $e) Show-Tab ([string]$src.Tag) }) }
+foreach ($k in $pairNames) { (N "Pair_$k").Add_Checked({ param($src, $e) if ($script:loading) { return }; $script:b = Set-BrandPair $script:b ([string]$src.Tag); Update-Look }) }
+foreach ($t in $tabs) { (N "TabBtn_$($t[0])").Add_Checked({ param($src, $e) Show-Tab ([string]$src.Tag) }) }
 foreach ($g in $segGroups) {
     $script:radios[$g] = @(Get-Radios $g)
     foreach ($r in $script:radios[$g]) {
-        $r.Add_Click({ param($src, $e)
+        $r.Add_Checked({ param($src, $e)
+            if ($script:loading) { return }
             $g2 = [string]$src.GroupName; $v = [string]$src.Tag
             switch ($g2) { 'caps' { $script:b.caps = ($v -eq 'yes') } 'firstFrame' { $script:b.firstFrame = ($v -eq 'yes') } 'round' { $script:b.round = [int]$v } 'tilt' { $script:b.tilt = [double]$v } default { $script:b[$g2] = $v } }
             if ($g2 -eq 'shape') { $script:b.highlightText = if ($v -eq 'outline') { [string]$script:b.highlight } else { Get-ReadableOn ([string]$script:b.highlight) ([string]$script:b.ink) ([string]$script:b.paper) } }
@@ -348,9 +361,13 @@ foreach ($pr in @(@('NameBox', 'name'), @('HandleBox', 'handle'), @('SeriesBox',
     (N $pr[0]).Add_TextChanged({ param($src, $e) if (-not $script:loading -and $src.IsKeyboardFocused) { $v = ([string]$src.Text).Trim(); if ([string]$src.Tag -eq 'handle') { $v = $v.TrimStart('@') }; $script:b[[string]$src.Tag] = $v; Update-Look } })
 }
 (N 'NextBox').Add_TextChanged({ param($src, $e) if (-not $script:loading -and $src.IsKeyboardFocused) { $n = 0; if ([int]::TryParse(([string]$src.Text).Trim(), [ref]$n) -and $n -ge 1) { $script:b.nextNumber = $n; $script:b.nextNumberSet = $true; Update-Look } } })
-(N 'SeriesOn').Add_Click({ $script:b.seriesOn = [bool](N 'SeriesOn').IsChecked; Update-Look; if ($script:b.seriesOn) { [void](N 'SeriesBox').Focus() } })
-(N 'MarkOn').Add_Click({ $script:b.markOn = [bool](N 'MarkOn').IsChecked; Update-Look })
-(N 'SignOn').Add_Click({ $script:b.sign = [bool](N 'SignOn').IsChecked; Update-Look })
+# A switch answers to being switched (mouse, keyboard or a screen reader), either way.
+$onSeries = { if ($script:loading) { return }; $script:b.seriesOn = [bool](N 'SeriesOn').IsChecked; Update-Look; if ($script:b.seriesOn) { [void](N 'SeriesBox').Focus() } }
+$onMark = { if ($script:loading) { return }; $script:b.markOn = [bool](N 'MarkOn').IsChecked; Update-Look }
+$onSign = { if ($script:loading) { return }; $script:b.sign = [bool](N 'SignOn').IsChecked; Update-Look }
+(N 'SeriesOn').Add_Checked($onSeries); (N 'SeriesOn').Add_Unchecked($onSeries)
+(N 'MarkOn').Add_Checked($onMark); (N 'MarkOn').Add_Unchecked($onMark)
+(N 'SignOn').Add_Checked($onSign); (N 'SignOn').Add_Unchecked($onSign)
 (N 'LogoButton').Add_Click({
     $dlg = New-Object Microsoft.Win32.OpenFileDialog; $dlg.Title = 'Choose your logo'; $dlg.Filter = 'Pictures|*.png;*.jpg;*.jpeg;*.webp;*.bmp'
     if ($dlg.ShowDialog()) { $script:b.logo = [string]$dlg.FileName; Update-Look }

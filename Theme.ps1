@@ -131,6 +131,19 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
   </ControlTemplate></Setter.Value></Setter>
 </Style>
 "@
+    # Dot: one colour among a few. A disc of the colour (the control's Background) with a ring that lights when chosen.
+    $s.Dot = @"
+<Style x:Key="Dot" TargetType="RadioButton">
+  <Setter Property="Width" Value="24"/><Setter Property="Height" Value="24"/><Setter Property="Margin" Value="0,0,2,0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Grid Background="Transparent"><Ellipse x:Name="ring" Stroke="Transparent" StrokeThickness="2"/><Ellipse Margin="4" Fill="{TemplateBinding Background}" Stroke="$($c.SecBorder)" StrokeThickness="1"/></Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ring" Property="Stroke" Value="$($c.SecBorder)"/></Trigger>
+      <Trigger Property="IsChecked" Value="True"><Setter TargetName="ring" Property="Stroke" Value="$($c.Accent)"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+</Style>
+"@
     # Pick: one choice among a few that each need a picture (a kit, a cover template, a type pair). A card that lights when chosen.
     $s.Pick = @"
 <Style x:Key="Pick" TargetType="RadioButton">
