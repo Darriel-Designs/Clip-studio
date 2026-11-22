@@ -156,15 +156,13 @@ You cannot play the video. You have the transcript with times, the reason the mo
 
     # ---------- 4. its own settings, then make it ----------
     $metaFile = Join-Path $aiDir 'clips.json'
-    $all = @(Read-From $aiDir | Where-Object { $_.clip -ne $base })
-    $e = [ordered]@{ clip = $base }
+    $e = @{}      # this clip's notes are started afresh: they go in through Update-ClipMeta like everyone else's (-Replace), one writer at a time
     foreach ($k in 'why', 'reason', 'story', 'score', 'rank', 'leadAdded', 'tailAdded', 'captionFrom', 'captionStyle') { $v = S $k; if ($null -ne $v) { $e[$k] = $v } }
     $e.title = $headline; $e.rehook = $rehook; $e.payoff = $payoff; $e.hookTease = [bool]$plan.open_on_tease; $e.ending = $ending
     $e.shots = @($shots); $e.mixFormats = @($(if ($hookShape) { 'hook' }) ; 'gameplay'; 'fill'; 'fit' | Where-Object { $_ }); $e.zooms = @($zooms); $e.sounds = @($sounds)
     $e.clipStart_mix = $start; $e.clipEnd_mix = $end; $e.cuts_mix = @($cuts)
     $e.shotsNote = $note; $e.aiCut = $true; $e.aiNote = $note; $e.aiWishes = @($wishes); $e.aiMade = (Get-Date -Format 'yyyy-MM-dd HH:mm'); $e.status = 'made'
-    $all += [pscustomobject]$e
-    Save-TextSafe $metaFile (ConvertTo-Json @($all) -Depth 6)
+    Update-ClipMeta $metaFile $base $e -Replace
     foreach ($w in $wishes) { try { [void](Add-AppIdea ("AI's cut of '$headline' wanted: $w") 'AI''s cut') } catch { Add-SilentError $_ } }
     Write-Log "$base : planned by $how - $(if ($hookShape) { 'hook shape' } else { 'played straight' }), source $start to $end, $($cuts.Count) cut(s), $($shots.Count) shot(s), $($zooms.Count) zoom(s), $($sounds.Count) sound(s), ending $ending$(if ($wishes) { ", $($wishes.Count) wish(es) sent to the builder" }). $note"
 

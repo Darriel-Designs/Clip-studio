@@ -4,10 +4,18 @@
 # Which versions are made, and whether captions are burned in, comes from settings.json
 # (tray icon > Settings). Output goes to a "Vertical" folder next to the clip.
 # Runs at low priority, one clip at a time.
-param([Parameter(Mandatory = $true)][string]$Path, [switch]$Quiet)
+# Each version is finished the way the clip maker finishes its own (Complete-MadeClip in Common.ps1): rendered to a
+# side file, its sound levelled to -14 LUFS, put in place only when it is good, then checked (Check-Clip.ps1), with
+# the result kept in the clip's notes as check_blur / check_crop.
+param([Parameter(Mandatory = $true)][string]$Path, [switch]$Quiet,
+      [string]$SettingsOverride)   # read settings from this file instead of settings.json (the tests use it)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'Caption-Styles.ps1')
+. (Join-Path $PSScriptRoot 'Reaction-Layers.ps1')
+. (Join-Path $PSScriptRoot 'Check-Clip.ps1')
+if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $script:SettingsFile = $SettingsOverride }
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$msg) {
     try { Add-Content -Path $LogFile -Value ("{0}  [vertical] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) -Encoding utf8 } catch { Add-SilentError $_ }
@@ -59,24 +67,39 @@ try {
     if (-not (Test-Nvenc $ffmpeg)) {
         $encode = @('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart')
     }
-    $done = @()
+    $done = @(); $look = @()
+    # what goes on the picture, and what part of the clip is shown, for the check: the caption lines (when there are any) and the whole clip
+    $capList = @(); if ($srtRel) { try { $capList = @(Read-Srt (Join-Path $ToolsDir $srtRel) | ForEach-Object { [pscustomobject]@{ s = [Math]::Round([double]$_.Start, 2); e = [Math]::Round([double]$_.End, 2); text = [string]$_.Text } }) } catch { Add-SilentError $_ } }
+    $clipLen = 0.0; try { $clipLen = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture) } catch { Add-SilentError $_ }
+    $metaFile = Join-Path $clip.DirectoryName 'clips.json'
     foreach ($job in $jobs) {
-        $out = Join-Path $outDir ("{0} {1}.mp4" -f $clip.BaseName, $job.Name)
+        $final = Join-Path $outDir ("{0} {1}.mp4" -f $clip.BaseName, $job.Name)
+        $out = Get-RenderTempPath $final      # rendered to a side file: the version made before is only replaced by one that worked
         $filter = $job.Filter
         if ($srtRel) { $filter += ",subtitles=f=$($srtRel):force_style='$style,$($job.CaptionPos)'" }
         $filter += '[v]'
         $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-filter_complex', $filter, '-map', '[v]', '-map', '0:a?') + $encode + @($out)
         $sw = [Diagnostics.Stopwatch]::StartNew()
         $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
-        if ($r.ExitCode -eq 0 -and (Test-Path $out) -and (Get-Item $out).Length -gt 0) {
+        $fin = $null
+        if ($r.ExitCode -eq 0) {
+            $drawn = [pscustomobject][ordered]@{ captions = @($capList); captionsFrom = $(if ($srtRel) { 'everything heard in the clip' } else { 'none' }); headline = $null; bar = $null; ending = ''; faces = $false; people = 0 }
+            $map = $(if ($clipLen -gt 0) { [pscustomobject]@{ s0 = 0.0; e = [Math]::Round($clipLen, 3); T0 = 0.0; cuts = @(); open = $null } } else { $null })
+            $fin = Complete-MadeClip $out $final $metaFile $clip.BaseName ([string]$job.Name) $drawn $map
+        }
+        if ($fin -and $fin.Ok) {
             $done += $job.Name
-            Write-Log ("{0} -> {1} ({2:N0}s)" -f $clip.Name, (Split-Path $out -Leaf), $sw.Elapsed.TotalSeconds)
+            Write-Log "$(Split-Path $final -Leaf): $($fin.Level)"
+            Write-Log ("{0} -> {1} ({2:N0}s)" -f $clip.Name, (Split-Path $final -Leaf), $sw.Elapsed.TotalSeconds)
+            if ($fin.Check) { Write-Log "$(Split-Path $final -Leaf): CHECK: $($fin.Check.said)" } else { Write-Log "$(Split-Path $final -Leaf): the check could not be run, so this clip is NOT passed as clean" }
+            if ($fin.NeedsLook) { $look += $job.Name }
         } else {
-            if (Test-Path $out) { Remove-Item $out -Force }
-            Write-Log ("FAILED {0} for {1}: exit {2}: {3}" -f $job.Name, $clip.Name, $r.ExitCode, $r.Error)
+            if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
+            Write-Log ("FAILED {0} for {1}: exit {2}: {3}. The version made before, if there was one, was left as it was." -f $job.Name, $clip.Name, $r.ExitCode, $r.Error)
         }
     }
-    if ($done.Count -eq $jobs.Count) { Show-Tip ("Vertical versions ready: {0}" -f $clip.BaseName) }
+    if ($done.Count -eq $jobs.Count -and $look) { Show-Tip ("Vertical versions made for {0}, but {1} need a look before posting. The reasons are in the activity log." -f $clip.BaseName, $look.Count) $true }
+    elseif ($done.Count -eq $jobs.Count) { Show-Tip ("Vertical versions ready: {0}" -f $clip.BaseName) }
     else { Show-Tip ("Vertical conversion had a problem for {0}. See ClipHotkeys.log." -f $clip.Name) $true }
 } finally {
     if ($srtRel) { Remove-Item (Join-Path $ToolsDir $srtRel) -Force -ErrorAction SilentlyContinue }

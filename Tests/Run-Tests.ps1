@@ -631,7 +631,7 @@ else {
             $raw = Join-Path $ur 'm.raw'; Run-Ff @('-i', $script:finM, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', $raw); $lv = [ClipStudio.SongFinder]::Levels($raw, 8000); $song = [int][Math]::Floor($script:eM.moment.songSpan.seconds)
             if (($lv[2][2] - $lv[0][2]) -ge 20) { throw 'the opening seconds do not sound like the song' }; $late = [Math]::Min($lv[0].Length - 3, $song + 5); if (($lv[2][$late] - $lv[0][$late]) -lt 20) { throw "second $late still sounds like the song" } }
         Check 'the finished clip was CHECKED before it was shown as made, and the result is with it' {
-            $e2 = @((Get-Content (Join-Path (Split-Path $undFile -Parent) 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })[0]; $c = $e2.check_fill; if (-not $c) { throw 'no check was written' }; Equal @($c.checks).Count 12; Equal $c.listened 'False'
+            $e2 = @((Get-Content (Join-Path (Split-Path $undFile -Parent) 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })[0]; $c = $e2.check_fill; if (-not $c) { throw 'no check was written' }; Equal @($c.checks).Count 13; Equal $c.listened 'False'
             foreach ($pair in @(@('song-heard', 'pass'), @('picture-sound', 'pass'), @('loudness', 'pass'), @('sentence-end', 'pass'))) { $one = @($c.checks | Where-Object { $_.id -eq $pair[0] })[0]; if ($one.result -ne $pair[1]) { throw "$($pair[0]): $($one.result): $($one.value) $($one.said)" } }
             $log = (Get-Content (Join-Path $root 'ClipHotkeys.log') -Tail 30) -join "`n"; if ($log -notmatch 'fill 9x16\.mp4: CHECK: ') { throw 'the log does not say what the check found' } }
         Check 'nobody is in the made-up picture, so the clip is marked "needs a look", with the frame that failed beside it' {
@@ -1087,7 +1087,7 @@ else {
     $rxSound = "aevalsrc='if(lt(t,12),0.2*sin(2*PI*220*t)+0.2*sin(2*PI*330*t)+0.1*sin(2*PI*110*t),if(lt(t,25.6),(random(0)*2-1)*0.3*if(lt(mod(t,0.6),0.35),1,0.02),0))':s=48000:d=26"
     $script:rxClip = $null; $script:rxRes = $null
     Check 'a Reactions clip is held to the song: it is in the clip by the recording''s clock AND heard as music in the finished file' {
-        $script:rxClip = New-CheckClip 'react' 'testsrc=s=270x480:r=30:d=26' $rxSound (New-CheckMeta) (New-CheckU); $script:rxRes = Test-FinishedClip $script:rxClip -NoSave; Equal @($script:rxRes.checks).Count 12
+        $script:rxClip = New-CheckClip 'react' 'testsrc=s=270x480:r=30:d=26' $rxSound (New-CheckMeta) (New-CheckU); $script:rxRes = Test-FinishedClip $script:rxClip -NoSave; Equal @($script:rxRes.checks).Count 13
         $c = Get-CheckOf $script:rxRes 'song-heard'; Equal $c.result 'pass'; if ($c.value -notmatch '^12\.0 s of the song in a clip of 26\.\d s \(46 ?%\); music heard by sound in \d of \d seconds looked at') { throw $c.value } }
     Check 'it ends where a sentence ends: after a full stop, with the sound stopped' { $c = Get-CheckOf $script:rxRes 'sentence-end'; Equal $c.result 'pass'; if ($c.value -notmatch 'the last word is "outstanding\.", ending 0\.7 s before the clip does; the last tenth of a second is \d\d dB under the talk') { throw $c.value } }
     Check 'no face while the song plays, and none on the first frame, both FAIL on a Reactions clip (the made-up picture has nobody in it)' { foreach ($id in 'reaction-shown', 'first-frame') { $c = Get-CheckOf $script:rxRes $id; if ($c.result -eq 'pass') { throw "$id passed with nobody in the picture" }; if ($c.result -eq 'fail' -and -not $c.frame) { throw "$id failed and names no frame" } }; Equal $script:rxRes.result 'needs a look' }
@@ -1142,6 +1142,8 @@ Check 'the player bar draws its progress line when the song''s whole length is k
     $u = Copy-TestU; $u.songs[0].title = 'Test Song'; $u.songs[0] | Add-Member -NotePropertyName length -NotePropertyValue 200 -Force; $rx = New-TestRx 100 20 $u; $bar = New-SongBar $rx $noLyrics 1080 1920 @(@{ Out = 0.0; Src = 0.0; Len = 20.0 }); if ($bar.Said -notmatch 'with a progress line on the song''s own clock') { throw $bar.Said }; if (-not @($bar.Events | Where-Object { $_ -match '\\clip\(' }).Count) { throw 'no progress line is drawn' }
     $u.songs[0].length = $null; $bar = New-SongBar (New-TestRx 100 20 $u) $noLyrics 1080 1920 @(@{ Out = 0.0; Src = 0.0; Len = 20.0 }); if ($bar.Said -notmatch 'no progress line \(the song''s length was not read\)') { throw $bar.Said }
     $t = [IO.File]::ReadAllText((Join-Path $root 'Understand-Recording.ps1')); if ($t -notmatch 'Add-MissingSongLength \$Recording \$old \$file') { throw 'an understanding made without the length is not put right' } }
+
+. (Join-Path $PSScriptRoot 'Run-Tests.Part2.ps1')      # the checks added after step 11 (they use everything set up above)
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''

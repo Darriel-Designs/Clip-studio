@@ -16,6 +16,7 @@ param([Parameter(Mandatory = $true)][string]$Path, [double]$PeakOffset = -1, [st
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Picker.ps1')
+. (Join-Path $PSScriptRoot 'Caption-Styles.ps1'); . (Join-Path $PSScriptRoot 'Reaction-Layers.ps1'); . (Join-Path $PSScriptRoot 'Check-Clip.ps1')      # the check every finished clip gets
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $utf8 = New-Object Text.UTF8Encoding($false)
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
@@ -165,21 +166,29 @@ Also return:
     }
 
     # ---------- 4. hand it over ----------
-    Copy-Item $good $outFile -Force; (Get-Item $outFile).LastWriteTime = Get-Date
+    # The AI's render is finished the way the clip maker finishes its own (Complete-MadeClip in Common.ps1): levelled to
+    # -14 LUFS on a side file, put in place only when it is good, then checked. Its notes are written first, through
+    # Update-ClipMeta like everyone else's, so the check has a clip to write its result to.
+    $metaFile = Join-Path $aiDir 'clips.json'; $had = Read-From $aiDir | Where-Object { $_.clip -eq $base } | Select-Object -First 1
+    $noteNow = ([string]$goodPlan.note).Trim(); $headNow = ([string]$goodPlan.headline).Trim()
+    $vals = @{ freeNote = $noteNow; freeHeadline = $headNow; freeWishes = @($goodPlan.wishes | ForEach-Object { $_ } | Where-Object { ([string]$_).Trim() } | ForEach-Object { ([string]$_).Trim() }); freeMade = (Get-Date -Format 'yyyy-MM-dd HH:mm'); freeSteps = @($goodPlan.steps | ForEach-Object { [string]$_.what }) }
+    if ((-not $had -or -not $had.PSObject.Properties['title'] -or -not $had.title) -and $headNow) { $vals['title'] = $headNow }
+    Update-ClipMeta $metaFile $base $vals
+    $side = Get-RenderTempPath $outFile; Copy-Item $good $side -Force
+    $fin = Complete-MadeClip $side $outFile $metaFile $base 'alt'      # what the AI drew on the picture is not known to the app, so the checks that need it say "not checked"
+    if (-not $fin.Ok) { Write-Log "FAILED: free hand for $base - the clip could not be put in place (it may be open in another window)"; Finish $false 'The AI made its clip, but it could not be put in place. Close the clip if it is open somewhere and try again.' }
+    Write-Log "$(Split-Path $outFile -Leaf): $($fin.Level)"
+    if ($fin.Check) { Write-Log "$(Split-Path $outFile -Leaf): CHECK: $($fin.Check.said)" } else { Write-Log "$(Split-Path $outFile -Leaf): the check could not be run, so this clip is NOT passed as clean" }
+    (Get-Item $outFile).LastWriteTime = Get-Date
     $len = [double]::Parse((Probe $outFile 'format=duration'), $inv)
     $note = ([string]$goodPlan.note).Trim(); $headline = ([string]$goodPlan.headline).Trim()
     $wishes = @($goodPlan.wishes | ForEach-Object { $_ } | Where-Object { ([string]$_).Trim() } | ForEach-Object { ([string]$_).Trim() })
     $keepDir = Join-Path $script:FeedbackDir 'free-hand'; New-Item -ItemType Directory -Force $keepDir | Out-Null
     $recipe = Join-Path $keepDir ("$base $(Get-Date -Format 'yyyy-MM-dd HH-mm').json")
     [IO.File]::WriteAllText($recipe, (ConvertTo-Json ([ordered]@{ clip = $base; made = (Get-Date -Format 'yyyy-MM-dd HH:mm'); seconds = $len; tries = $tries; passes = $passes; headline = $headline; note = $note; wishes = @($wishes); steps = @($goodPlan.steps) }) -Depth 8), $utf8)
-    $metaFile = Join-Path $aiDir 'clips.json'; $all = @(Read-From $aiDir); $e = $all | Where-Object { $_.clip -eq $base } | Select-Object -First 1
-    if (-not $e) { $e = [pscustomobject]@{ clip = $base }; $all += $e }
-    foreach ($kv in @{ freeNote = $note; freeHeadline = $headline; freeWishes = @($wishes); freeMade = (Get-Date -Format 'yyyy-MM-dd HH:mm'); freeSteps = @($goodPlan.steps | ForEach-Object { [string]$_.what }) }.GetEnumerator()) { $e | Add-Member -NotePropertyName $kv.Key -NotePropertyValue $kv.Value -Force }
-    if (-not $e.PSObject.Properties['title'] -or -not $e.title) { $e | Add-Member -NotePropertyName title -NotePropertyValue $headline -Force }
-    Save-TextSafe $metaFile (ConvertTo-Json @($all) -Depth 6)
     try { [void](Add-AppIdea ("AI free hand made '$headline' with its own commands ($(@($goodPlan.steps).Count) steps: $((@($goodPlan.steps | ForEach-Object { [string]$_.what }) -join '; '))). Recipe kept in Feedback\free-hand\$([IO.Path]::GetFileName($recipe)).$(if ($wishes) { ' It still wanted: ' + ($wishes -join ' ') })") 'AI free hand') } catch { Add-SilentError $_ }
     Write-Log "$base : free-hand clip made, $($len.ToString('0.0', $inv)) s, $tries tr$(if ($tries -eq 1) { 'y' } else { 'ies' }), $passes pass(es). $note"
-    Finish $true "AI free hand made a $($len.ToString('0', $inv)) second clip. $note" $outFile
+    Finish $true "AI free hand made a $($len.ToString('0', $inv)) second clip. $note$(if ($fin.NeedsLook) { ' It needs a look before posting: the reasons are on its card in Made clips.' })" $outFile
 } catch {
     Write-Log "FAILED free hand for $([IO.Path]::GetFileName($Path)): $($_.Exception.Message)"
     Finish $false "AI free hand did not work: $($_.Exception.Message)"

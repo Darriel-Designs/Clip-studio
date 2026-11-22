@@ -78,6 +78,7 @@ on the copy with `-SettingsOverride`. Never test on the creator's real clips: ou
 | Posting | `Draft-Post.ps1` (caption and hashtags), `TikTok-Autopilot.ps1` (drives a browser; risky, see README) |
 | Camera on its own | `Cam-Setup.ps1` (Streamlabs scene and Virtual Webcam), `Cam-Record.ps1` (the recorder) |
 | Shared | `Common.ps1`: settings, safe saving, ffmpeg, speech, socials, the AI seats, content type, camera cut-out, sound level (`Set-ClipLoudness`: every clip `Convert-Clip.ps1` finishes is brought to -14 LUFS, peaks at or under -1.5 dBTP; when the gain has to follow the sound, the last of the way is made up with a limiter holding the peaks, because loudnorm alone left such clips up to 1.6 under) |
+| Handing a clip to an editor | `Resolve-Timeline.ps1` (Open in DaVinci Resolve: a timeline file of the clip's pieces, cut from the recording), with `helpers\resolve_import.py` (asks a Resolve that is already open to add it) |
 | Sharing | `Install.ps1`, `Check-Setup.ps1`, `Update-App.ps1`, `Send-Feedback.ps1`, `Publish-Update.ps1`, `Save-Snapshot.ps1` |
 
 Pages talk to workers by starting a hidden PowerShell process and polling for a result file in `%TEMP%`.
@@ -117,7 +118,8 @@ or `guessed`. What could not be found is left empty: a song title is never made 
 - Without the understanding (switched off, or it failed) the finder nominates by loudness as before and the log says so.
   Gameplay recordings never go through it.
 
-`helpers\understand.py` is the one place Python is used. It is optional, it never downloads anything, and
+`helpers\understand.py` is the one place Python is used for making clips (`helpers\resolve_import.py` only talks to
+DaVinci Resolve, see below). It is optional, it never downloads anything, and
 `helpers\requirements.txt` lists what it can use. Naming a song by its sound sends a 15 second piece of the song to
 Shazam, so it is OFF by default: only `"songBySound": true` in settings.json turns it on, and the setup check and the log
 say in plain words which it is and what it sends. Not built yet: who is speaking when (the file says so).
@@ -146,6 +148,15 @@ The rules hold with the AI off and on (the AI's answer is put through them, `Con
 - **Loudness is a hint, not the nominator.** A song stopping with talk after it is nominated whether loud or quiet. Words
   said over a song nominate a moment only when the microphone has its own sound track (on a mixed track they cannot be
   told from the song's at that stage, and the log says so).
+- **With no AI, the plain rules tighten the talk themselves** (`Find-MomentLooseTalk`, `Set-MomentTalkCap`; never applied
+  to what the AI chose). "um" goes; a filler at a sentence start goes where a cut falls anyway; a stutter and a start
+  that is given up ("I was I didn't expect") go; a thought that trails off loses its last words. Then what is said
+  after the song is kept to about 20 s (`AfterMax`): the first thing said and the sentence the clip ends on stay, and
+  thoughts between are kept from the end backwards while they fit. A thought is never cut inside. A cut that only takes
+  out loose talk is made only when it lands on quiet; otherwise the words stay and the clip says so.
+- **No version opens on talk about a song not yet heard.** The Hook cut of a Reactions clip teases with a stretch where
+  the song plays and nobody talks (`Find-SongOnlyStretch`), or has no tease. The check `song-first` fails a clip whose
+  first 3 seconds do not have the song, or have the creator's words before it.
 - What the plain rules cannot know (what the reaction is, a headline) is written as `not written`, never made up. With
   the words not heard at all, the clip is made the old way (the last of the song, then a set length) and says so.
 
@@ -230,6 +241,21 @@ understanding beside it (gameplay) is made as it always was.
   masthead's strip on the headline, the keyline's frame round the band. While the headline is up the caption lines and
   the lyric line wait. A text with no headline in it (empty, or only a series and a number) draws NO cover at all.
 
+### Open in DaVinci Resolve
+
+Made clips has "Open in Resolve". `New-ResolveTimeline` (Resolve-Timeline.ps1) writes `<clip>.fcpxml` beside the clip
+(FCPXML 1.9, which Resolve's own import reads): every piece the clip shows is its own timeline clip on THE RECORDING, at
+the moment's own times rounded to whole frames, so there is footage either side of every cut; each piece carries a note
+of what it is and why the stretch before it was cut; the finished clip lies on a second track, picture only, as the
+reference. With the recording gone the pieces point at the found clip. What the app draws or does to the sound does NOT
+go across (captions, the player bar, the headline, the close-ups, zooms, fades, the levelling): the file's header and the
+button's tip say so. Resolve is never started, closed or changed. When it is open, `helpers\resolve_import.py` (run by the
+Python that comes with Resolve 21.1 and later) asks it to add the timeline to the open project; when it is not, the file
+is shown and the page says how to import it by hand. **The live import has not been seen working**: only the file was
+made and read back. In the free Resolve other apps are not let in, so there it is always the by-hand way.
+
+The checks added after step 11 are in `Tests\Run-Tests.Part2.ps1`, which `Run-Tests.ps1` runs near its end.
+
 ### The camera recorded on its own
 
 Streamlabs bakes the camera into the stream picture, so by default a clip can only move it as a box.
@@ -285,7 +311,9 @@ Roughly in order of value.
 3. **Nobody has clicked through the running app end to end** since the big rounds of changes. Renders and
    scripted checks only.
 4. **Shared helpers.** `Write-Log`, `Read-Meta` and the chat panel are copied between pages.
-5. **`Make-AiCut.ps1` and `Make-FreeCut.ps1`** still write their notes directly instead of through `Update-ClipMeta`.
+5. (Done: `Make-AiCut.ps1` and `Make-FreeCut.ps1` write their notes through `Update-ClipMeta`; the free hand and
+   `Convert-Vertical.ps1` level and check what they make through `Complete-MadeClip` in Common.ps1. The free hand's
+   path has not been run since: it needs the AI.)
 6. A new caption design. A page in Settings for the language (`language` in settings.json works, with no control yet).
 7. The remaining stock controls, and status lines that have not been checked at their longest wording.
 

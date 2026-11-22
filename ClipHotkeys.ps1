@@ -10,6 +10,9 @@ $Hotkeys = @(
     @{ Id = 2; Vk = 0x77; Minutes = 5 }    # F8
 )
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
+# Where recordings and their clips are kept is answered in one place, for every part of the app (Common.ps1):
+# Get-RecordingFolder, Get-RecordingClipsFolder and Get-PostedFolder. This script has no folder lookup of its own.
+. (Join-Path $PSScriptRoot 'Common.ps1')
 
 function Write-Log([string]$msg) {
     try { Add-Content -Path $LogFile -Value ("{0}  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) -Encoding utf8 } catch {}
@@ -48,18 +51,6 @@ function Find-Ffmpeg {
     if ($cmd) { $candidates += $cmd.Source }
     foreach ($c in $candidates) { if (Test-Path $c) { return $c } }
     return $null
-}
-
-function Get-RecordingFolder {
-    $ini = Join-Path $env:APPDATA 'slobs-client\basic.ini'
-    if (Test-Path $ini) {
-        $line = Get-Content $ini | Where-Object { $_ -match '^FilePath=' } | Select-Object -First 1
-        if ($line) {
-            $p = ($line -replace '^FilePath=', '') -replace '\\\\', '\' -replace '/', '\'
-            if (Test-Path $p) { return $p }
-        }
-    }
-    return [Environment]::GetFolderPath('MyVideos')
 }
 
 function Invoke-Slobs([string]$method) {
@@ -209,7 +200,7 @@ $script:stableTicks = @{}
 $script:highlightsStarted = @{}
 # Clips already in Highlights\Posted when this starts are not "new": only later arrivals open the Post queue.
 $script:postedSeen = @{}; $script:postedSizes = @{}; $script:postPending = $false
-try { Get-ChildItem (Join-Path (Join-Path (Get-RecordingFolder) 'Highlights') 'Posted') -File -Filter *.mp4 -ErrorAction Stop | ForEach-Object { $script:postedSeen[$_.FullName] = $true } } catch { }
+try { Get-ChildItem (Get-PostedFolder) -File -Filter *.mp4 -ErrorAction Stop | ForEach-Object { $script:postedSeen[$_.FullName] = $true } } catch { }
 function Test-PostQueueAutoOpen {
     $f = Join-Path $PSScriptRoot 'postqueue.json'
     if (Test-Path $f) { try { $p = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json; if ($p.autoOpen -eq $false) { return $false } } catch { } }
@@ -239,7 +230,7 @@ $timer.add_Tick({
         # Full recordings: once one has finished writing, find its highlights automatically.
         Get-ChildItem $folder -File | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.(mp4|mkv|mov)$' -and $_.LastWriteTime -ge $script:startTime -and $_.Length -gt 300MB } | ForEach-Object {
             if ($script:highlightsStarted.ContainsKey($_.FullName)) { return }
-            if (Test-Path (Join-Path (Join-Path $folder 'Highlights') $_.BaseName)) { return }
+            if (Test-Path (Get-RecordingClipsFolder $_.FullName)) { return }
             if ($script:replaySizes[$_.FullName] -eq $_.Length) {
                 $script:stableTicks[$_.FullName] = 1 + [int]$script:stableTicks[$_.FullName]
                 if ($script:stableTicks[$_.FullName] -ge 5) {
@@ -258,7 +249,7 @@ $timer.add_Tick({
             } else { $script:replaySizes[$_.FullName] = $_.Length; $script:stableTicks[$_.FullName] = 0 }
         }
         # Post queue: open it by itself when a new clip lands in Highlights\Posted (after the stream if you're live).
-        $postedDir = Join-Path (Join-Path $folder 'Highlights') 'Posted'
+        $postedDir = Get-PostedFolder
         if (Test-Path $postedDir) {
             foreach ($f in Get-ChildItem $postedDir -File -Filter *.mp4) {
                 if ($script:postedSeen.ContainsKey($f.FullName)) { continue }

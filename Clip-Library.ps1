@@ -5,6 +5,7 @@ param([string]$Preview, [switch]$Embedded)
 
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Hook-Cover.ps1')
+. (Join-Path $PSScriptRoot 'Resolve-Timeline.ps1')
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Microsoft.VisualBasic
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
@@ -149,6 +150,7 @@ $(Get-ClipThemeXaml $c)
             <Button x:Name="EditButton" Tag="&#xE70F;" Style="{StaticResource Pill}" Content="Edit clip" Margin="0,0,5,0" Height="34" ToolTip="Open this clip in the editor: fix caption lines, add sounds, make it start earlier or end later."/>
             <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="34" ToolTip="Sends this file to the Recycle Bin. The source highlight is kept."/>
           </UniformGrid>
+          <Button x:Name="ResolveButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Open in Resolve" Margin="0,10,0,0" Height="34" ToolTip="Hands this clip to DaVinci Resolve as a timeline you can cut again: each piece is its own clip on the recording, and the finished clip lies on a second track for reference. Captions, the player bar, the headline, the close-ups and the levelled sound are not carried over. If Resolve is not open, the timeline file is shown instead."/>
           <TextBlock Text="Ask for changes" Style="{StaticResource Head}" Margin="4,16,0,7"/>
           <Border CornerRadius="14" Background="$($c.Group)" Padding="12,10">
             <StackPanel>
@@ -249,7 +251,7 @@ function Refresh-List([switch]$Force) {
 }
 function Show-Clip($m) {
     $script:cur = $m; $media = N 'Media'
-    foreach ($b in 'SaveButton', 'CapCutButton', 'FolderButton', 'DeleteButton', 'EditButton', 'PlayButton') { (N $b).IsEnabled = [bool]$m }
+    foreach ($b in 'SaveButton', 'CapCutButton', 'FolderButton', 'DeleteButton', 'EditButton', 'PlayButton', 'ResolveButton') { (N $b).IsEnabled = [bool]$m }
     (N 'AskButton').IsEnabled = [bool]$m -and -not $script:chg
     if ((N 'ModeChat').IsChecked) { Load-Chat }
     (N 'UndoButton').IsEnabled = [bool]$m -and -not $script:chg -and $m.Meta -and ((($m.Meta."prev_$($m.Layout)") -and ([string]$m.Meta."prev_$($m.Layout)".file -eq $m.File.Name)) -or ($m.Meta.prev -and ([string]$m.Meta.prev.file -eq $m.File.Name))) -and (Test-Path (Join-Path (Join-Path $m.File.DirectoryName 'Previous') $m.File.Name))
@@ -309,6 +311,7 @@ foreach ($n in 'FAll', 'FNew', 'FSaved') { (N $n).Add_Click({ Refresh-List -Forc
     try {
         $media.Stop(); $media.Close(); $media.Source = $null
         [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($m.File.FullName, 'OnlyErrorDialogs', 'SendToRecycleBin')
+        $tlf = [IO.Path]::ChangeExtension($m.File.FullName, '.fcpxml'); if (Test-Path -LiteralPath $tlf) { Remove-Item -LiteralPath $tlf -Force -ErrorAction SilentlyContinue }      # its timeline file for Resolve can be written again
         Write-Log "$($m.File.Name): sent to the Recycle Bin"
         $script:cur = $null; Refresh-List -Force; Set-Status 'Sent to the Recycle Bin.'
     } catch { Set-Status "Could not delete it: $($_.Exception.Message)" }
@@ -324,6 +327,18 @@ foreach ($n in 'FAll', 'FNew', 'FSaved') { (N $n).Add_Click({ Refresh-List -Forc
         Set-Meta $m.Dir $m.Base @{ status = 'capcut' }; Write-Log "$($m.File.Name): sent to CapCut as made"
         Set-Status $msg
     } catch { Write-Log "send to CapCut failed for $($m.File.Name): $($_.Exception.Message)"; Set-Status "It could not be sent to CapCut: $($_.Exception.Message)" }
+})
+(N 'ResolveButton').Add_Click({
+    # The clip as a timeline that can be cut again (Resolve-Timeline.ps1). Resolve is never started from here: when it
+    # is open it is asked to add the timeline to the project that is open; when it is not, the file is shown.
+    $m = $script:cur; if (-not $m -or $script:chg) { return }
+    Set-Status 'Writing the timeline for DaVinci Resolve...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
+    try {
+        $r = Open-InResolve $m.File.FullName
+        Write-Log "$($m.File.Name): open in Resolve: $($r.Said)$(if ($r.Timeline -and $r.Timeline.Ok) { " $($r.Timeline.Said)" })"
+        Set-Status $r.Said
+        if ($r.Ok -and $r.Show) { Start-Process explorer.exe "/select,`"$($r.Path)`"" }
+    } catch { Write-Log "open in Resolve failed for $($m.File.Name): $($_.Exception.Message)"; Set-Status "It could not be handed to Resolve: $($_.Exception.Message)" }
 })
 # ---------- ask for changes ----------
 $script:chg = $null

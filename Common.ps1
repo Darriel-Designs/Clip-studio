@@ -209,13 +209,16 @@ function Get-CamCutout([string]$in, $pieces, [string]$key, [int]$W, [int]$H, [st
 # Several parts of the app change these notes at the same moment (the window, the clip maker, the AI editors).
 # Every change goes through here: one at a time, the newest version is read first, and only the named fields are
 # changed. So nobody can overwrite what someone else just saved. A value of $null removes the field.
-function Update-ClipMeta([string]$MetaFile, [string]$ClipBase, [hashtable]$Values, [switch]$OnlyIfExists) {
+# -Replace: the clip's notes are started afresh with only these fields (the AI's own cut plans a clip from nothing,
+# so what an earlier plan left must not linger).
+function Update-ClipMeta([string]$MetaFile, [string]$ClipBase, [hashtable]$Values, [switch]$OnlyIfExists, [switch]$Replace) {
     $mx = New-Object Threading.Mutex($false, 'ClipStudioClipNotes'); $got = $false
     try {
         try { $got = $mx.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $got = $true }      # the last holder was killed: the lock is ours
         $all = @(); if ([IO.File]::Exists($MetaFile)) { try { $all = @((Get-Content -LiteralPath $MetaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { $all = @() } }
         $e = $all | Where-Object { $_.clip -eq $ClipBase } | Select-Object -First 1
         if (-not $e) { if ($OnlyIfExists) { return }; $e = [pscustomobject]@{ clip = $ClipBase }; $all += $e }
+        if ($Replace) { foreach ($old in @($e.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'clip' })) { $e.PSObject.Properties.Remove($old) } }
         foreach ($k in @($Values.Keys)) { if ($null -eq $Values[$k]) { $e.PSObject.Properties.Remove([string]$k) } else { $e | Add-Member -NotePropertyName ([string]$k) -NotePropertyValue $Values[$k] -Force } }
         Save-TextSafe $MetaFile (ConvertTo-Json @($all) -Depth 8)
     } finally { if ($got) { try { $mx.ReleaseMutex() } catch { } }; $mx.Dispose() }
@@ -927,6 +930,36 @@ function Set-ClipLoudness([string]$File) {
         if ($now.TP -gt $script:LoudPeak) { $res.Said += ". The loudest instant is still over the limit of $(& $n1 $script:LoudPeak) dBTP after four goes" }
     } catch { Add-SilentError $_; $res.Said = "the sound could not be levelled ($($_.Exception.Message)), so the clip was left at its own level" }
     return $res
+}
+
+# ---------- a clip made by one of the other makers is finished the same way ----------
+# The clip maker (Convert-Clip.ps1) levels every clip and checks it before it is shown as made. The other makers
+# (the vertical versions, the AI's free hand) hand their render to this, so their clips get the same:
+#   1. the render ($Temp, a side file) is levelled to -14 LUFS (Set-ClipLoudness);
+#   2. it takes the finished clip's place only when it is good (Complete-ClipRender);
+#   3. what was put on the picture ($Drawn) and what part of the found clip it shows ($Map) are noted with the clip;
+#   4. the finished check is run on it (Test-FinishedClip in Check-Clip.ps1, which the caller has loaded). When the
+#      check cannot be run, the clip is marked "needs a look": it is never passed as clean.
+# Returns Ok (the clip is in place), Level (what the leveller said), Check (the check's result, or $null) and
+# NeedsLook. Notes are only written for a clip that has an entry in $MetaFile, or when -AddEntry is given.
+function Complete-MadeClip([string]$Temp, [string]$Final, [string]$MetaFile, [string]$ClipBase, [string]$Layout, $Drawn = $null, $Map = $null, [switch]$AddEntry) {
+    $o = [pscustomobject]@{ Ok = $false; Level = ''; Check = $null; NeedsLook = $true }
+    if (-not (Test-Path -LiteralPath $Temp) -or (Get-Item -LiteralPath $Temp).Length -le 0) { if (Test-Path -LiteralPath $Temp) { Remove-Item -LiteralPath $Temp -Force -ErrorAction SilentlyContinue }; return $o }
+    $o.Level = [string](Set-ClipLoudness $Temp).Said
+    if (-not (Complete-ClipRender $Temp $Final 0)) { return $o }
+    $o.Ok = $true
+    try {
+        $notes = @{}; if ($null -ne $Drawn) { $notes["drawn_$Layout"] = $Drawn }; if ($null -ne $Map) { $notes["map_$Layout"] = $Map }
+        if ($notes.Count -and $MetaFile) { Update-ClipMeta $MetaFile $ClipBase $notes -OnlyIfExists:(-not $AddEntry) }
+        if (-not (Get-Command Test-FinishedClip -ErrorAction SilentlyContinue)) { throw 'the check is not loaded' }
+        $o.Check = Test-FinishedClip $Final
+        if (-not $o.Check) { throw 'the check does not know this kind of clip' }
+        $o.NeedsLook = ([string]$o.Check.result -ne 'passed')
+    } catch {
+        $why = $_.Exception.Message
+        if ($MetaFile) { try { Update-ClipMeta $MetaFile $ClipBase @{ "check_$Layout" = ([pscustomobject]@{ result = 'needs a look'; said = "The check could not be run ($why). Nobody has listened to this clip."; reasons = @('the check itself failed to run'); checks = @(); listened = $false }) } -OnlyIfExists:(-not $AddEntry) } catch { Add-SilentError $_ } }
+    }
+    return $o
 }
 
 # ---------- what the check said about a finished clip ----------

@@ -11,6 +11,8 @@
 #
 # The checks:
 #   song-heard        (Reactions) the song is in the clip, by the recording's own clock AND by its sound, and is not the bigger part
+#   song-first        (Reactions) the song is heard inside the first 3 seconds, before anybody talks about it: by the
+#                     recording's clock, by its sound, and with none of the creator's own words in the opening
 #   reaction-shown    (Reactions) a face is found in frames taken while the song plays
 #   first-frame       the first frame is not black, and (Reactions) has a face found on it
 #   black-frozen      no black stretch and no frozen stretch
@@ -77,7 +79,10 @@ function Get-TokenHits($want, $got) {
 function Test-FinishedClip([string]$File, [switch]$NoSave) {
     if (-not (Test-Path -LiteralPath $File)) { return $null }
     $fi = Get-Item -LiteralPath $File; $inv = [Globalization.CultureInfo]::InvariantCulture
-    $nm = [regex]::Match($fi.BaseName, '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$'); if (-not $nm.Success) { return $null }
+    $nm = [regex]::Match($fi.BaseName, '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$')
+    # the plain vertical versions (Convert-Vertical.ps1) are finished clips too: Vertical\<clip> blur.mp4 and <clip> crop.mp4
+    if (-not $nm.Success -and $fi.DirectoryName -match '\\Vertical$') { $nm = [regex]::Match($fi.BaseName, '^(?<base>.+) (?<layout>blur|crop)$') }
+    if (-not $nm.Success) { return $null }
     $base = $nm.Groups['base'].Value; $layout = $nm.Groups['layout'].Value; $dir = Split-Path $fi.DirectoryName -Parent; $metaFile = Join-Path $dir 'clips.json'
     $meta = $null; if (Test-Path -LiteralPath $metaFile) { try { $meta = @((Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $base } | Select-Object -First 1 } catch { Add-SilentError $_ } }
     $map = $null; $drawn = $null; if ($meta) { $map = $meta."map_$layout"; $drawn = $meta."drawn_$layout" }
@@ -86,7 +91,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     $checks = New-Object Collections.ArrayList
     $add = { param([string]$id, [string]$name, [string]$result, [string]$value, [string]$said, [string]$frame = '') [void]$checks.Add([pscustomobject][ordered]@{ id = $id; name = $name; result = $result; value = $value; said = $said; frame = $frame }) }
     $ff = Get-ClipFfmpeg; $probe = $null; if ($ff) { $probe = Join-Path (Split-Path $ff) 'ffprobe.exe' }
-    $names = [ordered]@{ 'song-heard' = 'The song is heard in the clip'; 'reaction-shown' = 'The reaction shows while the song plays'; 'first-frame' = 'The first frame is not black and has a face'; 'black-frozen' = 'No black or frozen stretch'
+    $names = [ordered]@{ 'song-heard' = 'The song is heard in the clip'; 'song-first' = 'The song is heard inside the first 3 seconds'; 'reaction-shown' = 'The reaction shows while the song plays'; 'first-frame' = 'The first frame is not black and has a face'; 'black-frozen' = 'No black or frozen stretch'
         'loudness' = 'Loudness'; 'picture-sound' = 'Picture and sound the same length'; 'safe-areas' = 'Words inside the safe areas'; 'words-over-face' = 'No words over a face'; 'face-edge' = 'No face cut by the edge'
         'captions-yours' = 'Captions only where your words are'; 'headline' = 'The headline'; 'sentence-end' = 'The clip ends where a sentence ends' }
     if (-not $ff -or -not (Test-Path $probe)) {
@@ -156,6 +161,41 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
                 }
             }
         } catch { & $add 'song-heard' $names['song-heard'] 'not checked' '' "it could not be measured ($($_.Exception.Message))" }
+    }
+
+    # 1b. the song is heard inside the first 3 seconds, before anybody talks about it. A reaction clip shows what is
+    # reacted to: the verdict comes after the song part, so a version that opens on talk about a song not yet heard fails.
+    if ($isRx) {
+        try {
+            if (-not $rxOk) { & $add 'song-first' $names['song-first'] 'not checked' '' $whyNoRx }
+            else {
+                $in3 = 0.0; foreach ($sf in $songFin) { $in3 += [Math]::Max(0.0, [Math]::Min(3.0, [double]$sf.B) - [Math]::Max(0.0, [double]$sf.A)) }
+                $heardW = [bool]($u.PSObject.Properties['transcript'] -and $u.transcript -and @($u.transcript.words | ForEach-Object { $_ } | Where-Object { $_ }).Count)
+                # the creator's own words in the opening, on the finished clip's clock (the opening may be a tease taken from later in the found clip)
+                $firstSaid = $null; $firstText = ''
+                if ($heardW) {
+                    $lw3 = @(); if ($meta -and $meta.PSObject.Properties['lyrics'] -and $meta.lyrics) { $lw3 = @($meta.lyrics.words) }
+                    foreach ($sh in $shown) {
+                        if ([double]$sh.At -ge 3.0) { break }
+                        $ra = $recStart + [double]$sh.A; $rb = $recStart + [Math]::Min([double]$sh.B, [double]$sh.A + (3.0 - [double]$sh.At))
+                        $mine3 = @(Get-CreatorWords $u $ra $rb $lw3 $true | Where-Object { [double]$_.e -gt $ra + 0.05 -and [double]$_.s -lt $rb - 0.05 })
+                        if ($mine3) { $firstSaid = [double]$sh.At + [Math]::Max(0.0, [double]$mine3[0].s - $ra); $firstText = ((@($mine3 | Select-Object -First 6 | ForEach-Object { [string]$_.w })) -join ' '); break }
+                    }
+                }
+                # by its sound: the first seconds of the finished file must sound like music (it never drops away the way talk does)
+                $hit3 = $null
+                $raw3 = Join-Path $work 'first.raw'
+                $r3 = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-t', '6', '-i', $File, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', $raw3) 'Normal'
+                if ($r3.ExitCode -eq 0 -and (Test-Path $raw3) -and (Get-Item $raw3).Length -ge 48000) { $lv3 = [ClipStudio.SongFinder]::Levels($raw3, 8000); $hit3 = 0; for ($t = 0; $t -lt 3 -and $t -lt $lv3[0].Length; $t++) { if ($lv3[0][$t] -gt -45.0 -and ($lv3[2][$t] - $lv3[0][$t]) -lt 20.0) { $hit3++ } } }
+                $val = "the song plays for $($in3.ToString('0.0', $inv)) s of the first 3 s by the recording's clock; " + $(if ($null -ne $hit3) { "music heard by sound in $hit3 of the first 3 seconds; " } else { 'its sound could not be read; ' }) + $(if (-not $heardW) { 'the words were not heard' } elseif ($null -ne $firstSaid) { "your first words (`"$firstText`") come $($firstSaid.ToString('0.0', $inv)) s in" } else { 'none of your own words in the first 3 s' })
+                if ($in3 -lt 1.5) { & $add 'song-first' $names['song-first'] 'fail' $val 'The song is not heard in the first 3 seconds (under a second and a half of it is there). A reaction clip opens on what is reacted to.' }
+                elseif (-not $heardW) { & $add 'song-first' $names['song-first'] 'not checked' $val 'The song plays from the start by the recording''s clock, but the words of this recording were not heard, so it could not be told whether the clip opens on talk.' }
+                elseif ($null -ne $firstSaid -and $firstSaid -lt 1.5) { & $add 'song-first' $names['song-first'] 'fail' $val "The clip opens on your words (`"$firstText`") before the song has been heard on its own. A reaction clip shows what is reacted to first; the verdict comes after the song part." }
+                elseif ($null -eq $hit3) { & $add 'song-first' $names['song-first'] 'not checked' $val 'The song plays from the start by the recording''s clock, but the sound of the first seconds could not be read to confirm it.' }
+                elseif ($hit3 -lt 2) { & $add 'song-first' $names['song-first'] 'fail' $val 'The recording''s clock says the song plays in the first 3 seconds, but it could not be heard as music there in the finished clip.' }
+                else { & $add 'song-first' $names['song-first'] 'pass' $val 'The song is heard from the start, by the recording''s clock and by its sound, and none of your own words come before it.' }
+            }
+        } catch { & $add 'song-first' $names['song-first'] 'not checked' '' "it could not be measured ($($_.Exception.Message))" }
     }
 
     # 2. the reaction shows while it plays: faces found in frames taken across the song

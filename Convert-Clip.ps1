@@ -670,6 +670,16 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             # without giving the outcome away. With "hookTease": false in settings.json the clip opens on the bridge instead.
             $tease = $useHook -and -not ($s.PSObject.Properties['hookTease'] -and $s.hookTease -eq $false)
             $co1 = $p - 1.0; $co0 = [Math]::Max(0.0, $co1 - 2.2); $T0 = if ($tease) { $co1 - $co0 } else { 0.0 }
+            # A Reactions clip shows what is reacted to FIRST: the verdict comes after the song part. The seconds before the
+            # payoff of such a clip are the people talking over the song's last bars, which is the verdict. So its tease is
+            # a stretch where the song plays and nobody talks (the faces while the song plays: Find-SongOnlyStretch), and
+            # when there is no such stretch the version has no tease and opens on the song part itself.
+            if ($tease -and $rx) {
+                $lyW = @(); if ($rxLyrics) { $lyW = @($rxLyrics.words) }
+                $so = $null; try { $so = Find-SongOnlyStretch $rx.U $rx.Song ([double]$rx.Start) ([double]$rx.Start + [Math]::Min($clipDur, $p)) 2.2 $lyW } catch { Add-SilentError $_ }
+                if ($so -and $null -ne $so.Start) { $co0 = [Math]::Max(0.0, [double]$so.Start - [double]$rx.Start); $co1 = $co0 + 2.2; $T0 = $co1 - $co0; Write-Log "$($clip.Name): the Hook cut opens on the song, not on talk about it: $($so.Said)" }
+                else { $tease = $false; $T0 = 0.0; Write-Log "$($clip.Name): the Hook cut has no tease: $(if ($so) { $so.Said } else { 'a stretch of the song with nobody talking could not be looked for' }). A reaction clip never opens on talk about a song not yet heard, so it opens on the song part." }
+            }
             # Bridge: start where a thought starts, about 14 seconds before the payoff.
             # "Ask for changes" can set how long the build-up and the resolution are (bridgeSeconds, resolutionSeconds).
             $B = 14.0; if ($s.bridgeSeconds) { $B = [Math]::Min(45.0, [Math]::Max(5.0, [double]$s.bridgeSeconds)) }
