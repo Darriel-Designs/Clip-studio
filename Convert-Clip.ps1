@@ -18,6 +18,8 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Hook-Cover.ps1')
 . (Join-Path $PSScriptRoot 'Reaction-Layers.ps1')
 . (Join-Path $PSScriptRoot 'Reaction-Picture.ps1')
+. (Join-Path $PSScriptRoot 'Reaction-Moments.ps1')
+. (Join-Path $PSScriptRoot 'Check-Clip.ps1')
 if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $script:SettingsFile = $SettingsOverride }
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$msg) {
@@ -115,7 +117,7 @@ if ($rx -and $ratio -eq '9:16') {
     try {
         if ((Get-ReactionPictureChoice) -ne 'faces') { Write-Log "$($clip.Name): the camera-on-top picture is used, as settings.json asks (reactionPicture)" }
         else {
-            $seatsRx = @(Get-SeatBoxes $rx.U $sw $sh)
+            $topRx = Get-ReactionTopChoice; $seatsRx = @(Get-SeatOrder @(Get-SeatBoxes $rx.U $sw $sh) $topRx)      # the first seat is the top close-up: the person on the left, or on the right when Settings says so
             if (-not $seatsRx) { Write-Log "$($clip.Name): the faces picture cannot be made (nobody was found on camera when the recording was understood), so the camera-on-top picture is used" }
             else {
                 $mRx = Measure-ReactionPicture $clip.FullName $sw $sh $lenRx $seatsRx
@@ -124,7 +126,7 @@ if ($rx -and $ratio -eq '9:16') {
                 $layRx = Get-FaceLayout $W $H $sw $sh $seatsRx $regRx
                 if ($layRx.Ok) {
                     $rxPic = [pscustomobject]@{ Layout = $layRx; Motion = $mRx.Motion; Seats = $seatsRx; Region = $regRx; Shots = $null; Open = $null }
-                    Write-Log ("{0}: the picture is the faces: {1} ({2}). The camera is the part of the recording from {3} to {4} across and {5} to {6} down ({7}: {8}). No close-up is blown up more than {9:N2} times." -f $clip.Name, $(if ($layRx.People -eq 2) { 'two close-ups stacked, the person on the left on top' } else { 'one close-up' }), 'from where the understanding says each person sits', $regRx.X, ($regRx.X + $regRx.W), $regRx.Y, ($regRx.Y + $regRx.H), $regRx.How, $regRx.By, (($layRx.Panels | ForEach-Object { $_.SMax } | Measure-Object -Maximum).Maximum))
+                    Write-Log ("{0}: the picture is the faces: {1} ({2}). The camera is the part of the recording from {3} to {4} across and {5} to {6} down ({7}: {8}). No close-up is blown up more than {9:N2} times." -f $clip.Name, $(if ($layRx.People -eq 2) { "two close-ups stacked, the person on the $topRx on top" } else { 'one close-up' }), 'from where the understanding says each person sits', $regRx.X, ($regRx.X + $regRx.W), $regRx.Y, ($regRx.Y + $regRx.H), $regRx.How, $regRx.By, (($layRx.Panels | ForEach-Object { $_.SMax } | Measure-Object -Maximum).Maximum))
                 } else { Write-Log "$($clip.Name): the faces picture cannot be made ($($layRx.Why)), so the camera-on-top picture is used" }
             }
         }
@@ -313,6 +315,17 @@ try {
             Write-Log "$($clip.Name): a Reactions clip, made from what was understood of the recording (it starts $([int]$rx.Start) seconds in; $rxAbout)"
         }
     } catch { Write-Log "$($clip.Name): what was understood of the recording could not be used ($($_.Exception.Message)), so this clip is made the plain way"; $rx = $null }
+    # A Reactions clip that is a moment (Reaction-Moments.ps1): the found clip runs from the moment's first piece to its
+    # last, and the clip is made of those pieces only, in order. The found clip keeps ONE clock (seconds from its start),
+    # which is what the captions, the lyric lines, the player's clock and the editor all count in; the stretches between
+    # the pieces are cut out of each finished version afterwards (Get-ClipCuts, Remove-ClipSections), on whole frames with
+    # a short fade of the sound, and the map of what was kept goes into clips.json with the other notes.
+    $script:mPieces = @(); $script:mCuts = @(); $script:startFromMoment = $false
+    if ($rx -and $rx.Meta) {
+        try { $script:mPieces = @(Get-MomentPiecesInClip $rx.Meta $rx.Start $rx.Length) } catch { Add-SilentError $_ }
+        for ($kP = 1; $kP -lt $script:mPieces.Count; $kP++) { if ($script:mPieces[$kP].A - $script:mPieces[$kP - 1].B -ge 0.2) { $script:mCuts += [pscustomobject]@{ from = [double]$script:mPieces[$kP - 1].B; to = [double]$script:mPieces[$kP].A } } }
+        if ($script:mPieces) { Write-Log ("{0}: this clip is a moment made of {1} piece(s) of the found clip ({2:N1} s kept of {3:N1}); {4} stretch(es) between them are cut out (dead talk, and lines a new viewer could not follow)" -f $clip.Name, $script:mPieces.Count, (($script:mPieces | ForEach-Object { $_.B - $_.A } | Measure-Object -Sum).Sum), $rx.Length, $script:mCuts.Count) }
+    }
     if ($s.captions) {
         if (Test-CaptionSupport) {
             $sw2 = [Diagnostics.Stopwatch]::StartNew()
@@ -388,7 +401,7 @@ try {
         try {
             $spk = Get-SpeakerTurns $cues $rxPic.Motion
             $cutPts = @(); if ($rxLyrics) { $cutPts = @($rxLyrics.lines | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { [double]$_.s }) }
-            $rxPic.Shots = @(Get-PictureShots $rx.Length $rxPic.Layout.Panels $spk.Turns $cutPts)
+            $rxPic.Shots = @(Get-PictureShots $rx.Length $rxPic.Layout.Panels $spk.Turns $cutPts @($script:mCuts | ForEach-Object { [double]$_.to }))      # the picture is cut again where a stretch was cut out, so a join is a new shot and not a jump
             $spkSaid = if ($rxPic.Layout.People -lt 2) { 'one person on camera, so there is nobody to cut between: a slow push in, cut again every 8 to 14 seconds' } elseif (-not $spk.Breaths) { 'none of your own words are in this clip, so both faces stay as they are on a slow push' } else { "who is speaking is not known for this recording, so it was measured: of $($spk.Breaths) caption line(s), $($spk.Told) could be given to the person whose mouth clearly moved ($(@($spk.Turns).Count) punch-in(s) to a tighter crop of that person); for the rest both faces stay as they are" }
             Write-Log "$($clip.Name): the picture follows the talk: $spkSaid"
             Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ picture = ([pscustomobject]@{ layout = $(if ($rxPic.Layout.People -eq 2) { 'two faces stacked' } else { 'one face' }); camera = ([pscustomobject]@{ x = $rxPic.Region.X; y = $rxPic.Region.Y; w = $rxPic.Region.W; h = $rxPic.Region.H; how = $rxPic.Region.How }); speakerHow = 'guessed from mouth movement, line by line; not from the sound'; lines = $spk.Breaths; told = $spk.Told; turns = @($spk.Turns | ForEach-Object { [pscustomobject]@{ from = [Math]::Round($_.A, 2); to = [Math]::Round($_.B, 2); seat = [int]$_.Seat + 1 } }) }) } -OnlyIfExists
@@ -490,38 +503,62 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     $metaX = $null; if (-not $PreviewDir) { try { $tfX = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfX) { $metaX = @((Get-Content $tfX -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 } } catch { Add-SilentError $_ } }
     # Sets $exactStart / $exactEnd for one layout: the setting handed in for this run, else what is kept for that version of the clip.
     function Set-ExactCut([string]$layoutName) {
-        $script:exactStart = $null; $script:exactEnd = $null
+        $script:exactStart = $null; $script:exactEnd = $null; $script:startFromMoment = $false
         if ($PreviewDir) { return }
+        # a clip that is a moment opens on its first piece and ends with its last, unless a start or end was asked for by the second
+        if ($script:mPieces) { $script:exactStart = [double]$script:mPieces[0].A; $script:exactEnd = [double]$script:mPieces[-1].B; $script:startFromMoment = $true }
         foreach ($pairX in @(@('clipStart', 'exactStart'), @('clipEnd', 'exactEnd'))) {
             $vX = $null; $keyX = "$($pairX[0])_$layoutName"
             if ($s.PSObject.Properties[$pairX[0]] -and $null -ne $s.($pairX[0]) -and [string]$s.($pairX[0]) -ne '') { $vX = [double]$s.($pairX[0]) }
             elseif ($metaX -and $metaX.PSObject.Properties[$keyX] -and $null -ne $metaX.$keyX) { $vX = [double]$metaX.$keyX }
-            if ($null -ne $vX -and $vX -ge 0) { Set-Variable -Scope Script -Name $pairX[1] -Value $vX }
+            if ($null -ne $vX -and $vX -ge 0) { Set-Variable -Scope Script -Name $pairX[1] -Value $vX; if ($pairX[1] -eq 'exactStart') { $script:startFromMoment = $false } }
         }
     }
     # How a finished clip lines up with the found clip: it shows found-clip seconds s0..e, after an opening of T0 seconds.
     # Sections cut out of one version of the clip (kept in clips.json as cuts_<layout>): from / to, in seconds of the found clip.
+    # A clip that is a moment (a Reactions clip, see Reaction-Moments.ps1) is made of pieces of the found clip: the
+    # stretches between its pieces are cut out of every version too. Stretches that overlap are joined into one.
     function Get-ClipCuts([string]$layoutName) {
-        if ($PreviewDir -or -not $metaX) { return @() }
-        return @($metaX."cuts_$layoutName" | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.from -and [double]$_.to - [double]$_.from -ge 0.2 } | Sort-Object { [double]$_.from })
+        if ($PreviewDir) { return @() }
+        $own = @(); if ($metaX) { $own = @($metaX."cuts_$layoutName" | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.from -and [double]$_.to - [double]$_.from -ge 0.2 }) }
+        $all = @(@($own) + @($script:mCuts) | Where-Object { $_ } | Sort-Object { [double]$_.from }); $out = @()
+        foreach ($cx in $all) { if ($out.Count -and [double]$cx.from -le [double]$out[-1].to + 0.01) { if ([double]$cx.to -gt [double]$out[-1].to) { $out[-1].to = [double]$cx.to } } else { $out += [pscustomobject]@{ from = [double]$cx.from; to = [double]$cx.to } } }
+        return @($out)
     }
-    # Removes time ranges (seconds of the finished clip) from a finished clip, picture and sound together.
+    # Removes time ranges (seconds of the finished clip) from a finished clip, picture and sound together. The cuts are
+    # put on whole frames, so the picture and the sound are cut at the same instants and stay in step, and the sound
+    # fades out and in for a twenty-fifth of a second either side of each cut, so a join does not click.
     function Remove-ClipSections([string]$file, $ranges) {
-        $rs = @($ranges | Where-Object { $_ -and $_[1] - $_[0] -ge 0.2 }); if (-not $rs) { return $false }
-        $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }
-        $aud = [bool](& (Join-Path (Split-Path $full) 'ffprobe.exe') -v error -select_streams a -show_entries stream=index -of csv=p=0 $file | Select-Object -First 1)
-        $ex = ($rs | ForEach-Object { "between(t,$(([double]$_[0]).ToString('0.###', $inv)),$(([double]$_[1]).ToString('0.###', $inv)))" }) -join '+'
-        $g = "[0:v]select='not($ex)',setpts=N/FRAME_RATE/TB[v]"; $mp = @('-map', '[v]')
-        if ($aud) { $g += ";[0:a:0]aselect='not($ex)',asetpts=N/SR/TB[a]"; $mp += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k') }
+        $rs = @($ranges | Where-Object { $_ -and $_[1] - $_[0] -ge 0.2 } | Sort-Object { [double]$_[0] }); if (-not $rs) { return $false }
+        $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }; $probe = Join-Path (Split-Path $full) 'ffprobe.exe'
+        $aud = [bool](& $probe -v error -select_streams a -show_entries stream=index -of csv=p=0 $file | Select-Object -First 1)
+        $dur = 0.0; try { $dur = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $file | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+        $fps = 30.0; try { $fr = [string](& $probe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 $file | Select-Object -First 1); if ($fr -match '^(\d+)/(\d+)') { if ([int]$Matches[2] -gt 0) { $fps = [int]$Matches[1] / [double][int]$Matches[2] } } } catch { Add-SilentError $_ }
+        if ($dur -le 0 -or $fps -le 1) { Write-Log "FAILED cutting sections from $(Split-Path $file -Leaf): its length could not be read"; return $false }
+        $keep = @(); $at = 0.0
+        foreach ($rg in $rs) { $a = [Math]::Ceiling([double]$rg[0] * $fps - 1e-6) / $fps; $b = [Math]::Floor([double]$rg[1] * $fps + 1e-6) / $fps; if ($b - $a -lt 0.1) { continue }; if ($a - $at -gt 0.02) { $keep += , @($at, $a) }; $at = [Math]::Max($at, $b) }
+        if ($dur - $at -gt 0.02) { $keep += , @($at, $dur + 1.0) }
+        if (-not $keep) { return $false }
+        $n = $keep.Count; $half = 0.5 / $fps; $fd = [double]$script:MomentRules.Fade; $f6 = { param([double]$x) $x.ToString('0.######', $inv) }
+        $g = "[0:v]split=$n" + ((0..($n - 1) | ForEach-Object { "[xv$_]" }) -join '') + ';'
+        if ($aud) { $g += "[0:a:0]asplit=$n" + ((0..($n - 1) | ForEach-Object { "[xa$_]" }) -join '') + ';' }
+        for ($k = 0; $k -lt $n; $k++) {
+            $a = [double]$keep[$k][0]; $b = [double]$keep[$k][1]; $len = [Math]::Min($b, $dur) - $a
+            $g += "[xv$k]trim=start=$(& $f6 ([Math]::Max(0.0, $a - $half))):end=$(& $f6 ($b - $half)),setpts=PTS-STARTPTS[yv$k];"
+            if ($aud) { $g += "[xa$k]atrim=start=$(& $f6 $a):end=$(& $f6 $b),asetpts=PTS-STARTPTS$(if ($k -gt 0) { ",afade=t=in:st=0:d=$(& $f6 $fd)" })$(if ($k -lt $n - 1 -and $len -gt 2 * $fd) { ",afade=t=out:st=$(& $f6 ($len - $fd)):d=$(& $f6 $fd)" })[ya$k];" }
+        }
+        $g += ((0..($n - 1) | ForEach-Object { "[yv$_]$(if ($aud) { "[ya$_]" })" }) -join '') + "concat=n=$($n):v=1:a=$(if ($aud) { 1 } else { 0 })[v]$(if ($aud) { '[a]' })"
+        $mp = @('-map', '[v]'); if ($aud) { $mp += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k') }
         $tmpOut = [IO.Path]::Combine((Split-Path $file), ('~cut ' + [Guid]::NewGuid().ToString('N') + '.mp4'))
         $r = Invoke-ClipFfmpeg $full (@('-hide_banner', '-loglevel', 'error', '-y', '-i', $file, '-filter_complex', $g) + $mp + $videoEnc + @('-movflags', '+faststart', $tmpOut)) 'Idle' $ToolsDir
-        if ($r.ExitCode -eq 0 -and (Test-Path $tmpOut) -and (Get-Item $tmpOut).Length -gt 0) { Move-Item -LiteralPath $tmpOut -Destination $file -Force; Write-Log "$(Split-Path $file -Leaf): $($rs.Count) section(s) cut out"; return $true }
+        if ($r.ExitCode -eq 0 -and (Test-Path $tmpOut) -and (Get-Item $tmpOut).Length -gt 0) { Move-Item -LiteralPath $tmpOut -Destination $file -Force; Write-Log "$(Split-Path $file -Leaf): $($n - 1) section(s) cut out, each on a whole frame with a short fade of the sound either side"; return $true }
         Remove-Item $tmpOut -Force -ErrorAction SilentlyContinue; Write-Log "FAILED cutting sections from $(Split-Path $file -Leaf): exit $($r.ExitCode): $($r.Error)"; return $false
     }
     # Where a second of the finished clip ends up once ranges are removed ($null if it was inside one).
     function Get-TimeAfterCuts([double]$t, $ranges) { $gone = 0.0; foreach ($rg in @($ranges)) { if ($t -ge $rg[1]) { $gone += $rg[1] - $rg[0] } elseif ($t -gt $rg[0]) { return $null } }; return $t - $gone }
-    function Save-ClipMap([string]$layoutName, [double]$s0v, [double]$ev, [double]$t0v, $cutList = @()) {
-        try { Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "map_$layoutName" = ([pscustomobject]@{ s0 = [Math]::Round($s0v, 3); e = [Math]::Round($ev, 3); T0 = [Math]::Round($t0v, 3); cuts = @($cutList) }) } } catch { Add-SilentError $_ }
+    # $openFrom: where in the found clip the opening seconds (T0) come from, when the version opens on a tease.
+    function Save-ClipMap([string]$layoutName, [double]$s0v, [double]$ev, [double]$t0v, $cutList = @(), $openFrom = $null) {
+        try { Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "map_$layoutName" = ([pscustomobject]@{ s0 = [Math]::Round($s0v, 3); e = [Math]::Round($ev, 3); T0 = [Math]::Round($t0v, 3); cuts = @($cutList); open = $(if ($null -ne $openFrom -and $t0v -gt 0.01) { [Math]::Round([double]$openFrom, 3) } else { $null }) }) } } catch { Add-SilentError $_ }
     }
     # Sounds added in the clip editor (kept in clips.json): a file from tools\sounds, a moment in the source clip, and how loud.
     $sounds = @()
@@ -581,6 +618,25 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         if ($r.ExitCode -eq 0 -and (Test-Path $tmpOut) -and (Get-Item $tmpOut).Length -gt 0) { Move-Item -LiteralPath $tmpOut -Destination $file -Force; Write-Log "$(Split-Path $file -Leaf): WASTED ending added ($([Math]::Round($hold, 1)) s)" }
         else { Remove-Item $tmpOut -Force -ErrorAction SilentlyContinue; Write-Log "FAILED WASTED ending for $(Split-Path $file -Leaf): exit $($r.ExitCode): $($r.Error)" }
     }
+    # Step 11: every finished version is checked before it is shown as made (Check-Clip.ps1). What the clip maker put on
+    # the picture is noted first (the caption lines, the headline and how long it is up, the player bar's box), so the
+    # check knows what to look for on the finished frames. A version that fails, or could not be checked, is marked
+    # "needs a look" in clips.json with its reasons; it is never passed as clean. The check cannot listen.
+    $script:needLook = @()
+    function Invoke-FinishedCheck([string]$file, [string]$layoutName, $capList, [double]$headSeconds, $layer) {
+        try {
+            $drawn = [pscustomobject][ordered]@{
+                captions = @($capList | Where-Object { $_ -and ([string]$_.Text).Trim() } | ForEach-Object { [pscustomobject]@{ s = [Math]::Round([double]$_.Start, 2); e = [Math]::Round([double]$_.End, 2); text = [string]$_.Text } })
+                captionsFrom = $(if ($hasOwn) { 'lines typed in the editor' } elseif ($rx) { 'your own words, from what was understood of the recording' } elseif ($srtRel) { 'everything heard in the clip' } else { 'none' })
+                headline = $(if ($hookText -and $headSeconds -gt 0) { [pscustomobject]@{ text = [string]$hookText; seconds = [Math]::Round($headSeconds, 2) } } else { $null })
+                bar = $(if ($layer -and $layer.Bar) { [pscustomobject]@{ x = [int]$layer.Bar.Box.X; y = [int]$layer.Bar.Box.Y; w = [int]$layer.Bar.Box.W; h = [int]$layer.Bar.Box.H; title = [string]$rx.Song.title; artist = [string]$rx.Song.artist } } else { $null })
+                ending = [string]$ending; faces = [bool]($job.Faces -and $rxPic); people = $(if ($rxPic) { [int]$rxPic.Layout.People } else { 0 }) }
+            Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "drawn_$layoutName" = $drawn }
+            $res = Test-FinishedClip $file
+            if ($res) { Write-Log "$(Split-Path $file -Leaf): CHECK: $($res.said)"; if ([string]$res.result -ne 'passed') { $script:needLook += $layoutName } }
+        } catch { Write-Log "$(Split-Path $file -Leaf): the check could not be run ($($_.Exception.Message)), so this clip is NOT passed as clean"; $script:needLook += $layoutName
+            try { Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "check_$layoutName" = ([pscustomobject]@{ result = 'needs a look'; said = "The check could not be run ($($_.Exception.Message)). Nobody has listened to this clip."; reasons = @('the check itself failed to run'); checks = @(); listened = $false }) } -OnlyIfExists } catch { Add-SilentError $_ } }
+    }
     foreach ($job in $jobs) {
         Set-ExactCut ([string]$job.Name); $exactStart = $script:exactStart; $exactEnd = $script:exactEnd
         $out = Join-Path $outDir ("{0} {1} {2}.mp4" -f $clip.BaseName, $job.Name, $tag)
@@ -627,6 +683,19 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             }
             if ($starts) { $s0 = [Math]::Max(0.0, ($starts | Sort-Object { [Math]::Abs($_ - ($p - $B)) } | Select-Object -First 1) - 0.25) }
             if ($null -ne $exactStart) { $s0 = [Math]::Max(0.0, [Math]::Min($exactStart, $p - 2)) }          # asked for by the second: no nudging
+            # The Hook cut's first frame gets the same face check as the faces picture (Get-OpeningShift): when the very first
+            # frame hides a face and a frame within the next second does not, the cut opens there. The frame checked is the
+            # one the cut really opens on: the start of the tease, or of the build-up when there is no tease.
+            if ($rxPic) {
+                try {
+                    $fromH = $(if ($tease) { $co0 } else { $s0 }); $openH = Get-OpeningShift $clip.FullName $rxPic.Seats $fromH
+                    Write-Log "$($clip.Name): the Hook cut's first frame: $($openH.Said)"
+                    if ($openH.Shift -gt 0) {
+                        if ($tease) { if (($co1 - ($co0 + $openH.Shift)) -ge 1.0) { $co0 += [double]$openH.Shift; $T0 = $co1 - $co0 } }
+                        elseif ($null -eq $exactStart -or $script:startFromMoment) { $s0 = [Math]::Min($s0 + [double]$openH.Shift, [Math]::Max($s0, $p - 2)) }
+                    }
+                } catch { Write-Log "$($clip.Name): the Hook cut's first frame could not be checked for faces ($($_.Exception.Message))" }
+            }
             $payA = [Math]::Max($s0 + 2, $p - 1.5); $payB = [Math]::Min($clipDur, $p + 3.5)                  # the payoff is shown full screen
             # Resolution: a few seconds of reaction, ending when a sentence ends if one does. Then the clip stops.
             $e = [Math]::Min($clipDur, $p + $R)
@@ -738,13 +807,16 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 $cutSrc = @(); $cutFin = @(); $left = $e - $s0
                 foreach ($cc in (Get-ClipCuts $job.Name)) { $ca = [Math]::Max($s0, [double]$cc.from); $cb = [Math]::Min($e, [double]$cc.to); if ($cb - $ca -ge 0.2 -and $left - ($cb - $ca) -ge 3) { $left -= ($cb - $ca); $cutSrc += [pscustomobject]@{ from = [Math]::Round($ca, 3); to = [Math]::Round($cb, 3) }; $cutFin += , @(($T0 + $ca - $s0), ($T0 + $cb - $s0)) } }
                 if ($cutFin -and -not (Remove-ClipSections $out $cutFin)) { $cutSrc = @(); $cutFin = @() }
-                Save-ClipMap $job.Name $s0 $e $T0 $cutSrc
+                Save-ClipMap $job.Name $s0 $e $T0 $cutSrc $(if ($tease) { $co0 } else { $null })
                 # a sound is pinned to a moment in the found clip ("at"), or, in the opening tease, to a second of the finished clip ("atClip")
                 if ($sounds) { Add-ClipSounds $out @($sounds | ForEach-Object { if ($null -ne $_.atClip) { [pscustomobject]@{ At = [double]$_.atClip; File = [string]$_.file; Volume = [double]$_.volume } } elseif ([double]$_.at -ge $s0 -and [double]$_.at -lt $e - 0.1) { $ta = Get-TimeAfterCuts ($T0 + [double]$_.at - $s0) $cutFin; if ($null -ne $ta) { [pscustomobject]@{ At = $ta; File = [string]$_.file; Volume = [double]$_.volume } } } }) }
                 if ($ending -eq 'wasted') { Add-WastedEnding $out }
                 # sections cut out, sounds added or an ending change how loud the clip is, so it is levelled once more
                 if ($cutFin -or $sounds -or $ending -eq 'wasted') { Write-Log "$(Split-Path $out -Leaf), after the changes above: $((Set-ClipLoudness $out).Said)" }
                 $total = $T0 + $e - $s0; $payAt = $T0 + $p - $s0
+                # what was cut out is not part of the clip's length, and moves anything after it earlier
+                foreach ($cf in @($cutFin)) { $total -= ($cf[1] - $cf[0]) }; $payCut = Get-TimeAfterCuts $payAt $cutFin; if ($null -ne $payCut) { $payAt = $payCut }
+                Invoke-FinishedCheck $out ([string]$job.Name) @($cues | Where-Object { $_.End -gt $s0 -and $_.Start -lt $e }) $(if ($hookText -and $useHook) { [double]$hookSeconds } else { 0.0 }) $rxL
                 if ($isMix) {
                     $names = @{ gameplay = 'camera on top'; fill = 'full screen'; fit = 'whole picture' }; $marks = @($s0) + @($layers | Select-Object -Skip 1 | ForEach-Object { $wins[$_] | ForEach-Object { $_[0]; $_[1] } }) + @($e) | Sort-Object -Unique
                     $parts = @(); for ($q = 0; $q -lt $marks.Count - 1; $q++) { $la = Get-LayoutAt (($marks[$q] + $marks[$q + 1]) / 2); $ta = $T0 + $marks[$q] - $s0; if ($parts -and $parts[-1].L -eq $la) { continue }; $parts += [pscustomobject]@{ L = $la; T = $ta } }
@@ -768,9 +840,11 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         if ($job.Faces -and $rxPic) {
             $zf = @(); if ($rxPic.Shots) { $zf = @($rxPic.Shots | ForEach-Object { Get-ZoomExpression $_ }) }
             $filter = Get-FacesChain '0:v' '' $rxPic.Layout $W $H $zf
-            if ($null -eq $exactStart) {
-                if (-not $rxPic.Open) { $rxPic.Open = Get-OpeningShift $clip.FullName $rxPic.Seats; Write-Log "$($clip.Name): the first frame: $($rxPic.Open.Said)" }
-                if ($rxPic.Open.Shift -gt 0) { $exactStart = [double]$rxPic.Open.Shift }
+            # a start that was asked for by the second is left alone; the start of a moment's first piece is checked like any other
+            if ($null -eq $exactStart -or $script:startFromMoment) {
+                $fromO = $(if ($null -ne $exactStart) { [double]$exactStart } else { 0.0 })
+                if (-not $rxPic.Open) { $rxPic.Open = Get-OpeningShift $clip.FullName $rxPic.Seats $fromO; Write-Log "$($clip.Name): the first frame: $($rxPic.Open.Said)" }
+                if ($rxPic.Open.Shift -gt 0) { $exactStart = $fromO + [double]$rxPic.Open.Shift }
             }
         }
         if ($zooms) {
@@ -832,6 +906,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($ending -eq 'wasted') { Add-WastedEnding $out }
             if ($cutFin -or $sounds -or $ending -eq 'wasted') { Write-Log "$(Split-Path $out -Leaf), after the changes above: $((Set-ClipLoudness $out).Said)" }      # cuts, added sounds and endings change the level
             Write-Log ("{0} -> {1} ({2:N0}s)" -f $clip.Name, (Split-Path $out -Leaf), $sw2.Elapsed.TotalSeconds)
+            Invoke-FinishedCheck $out ([string]$job.Name) @($cuesJ) $(if ($hookText) { [double]$coverSpan } else { 0.0 }) $rxL
         } else {
             Write-Log ("FAILED {0} for {1}: exit {2}: {3}. The clip made before, if there was one, was left as it was." -f $job.Name, $clip.Name, $r.ExitCode, ([string]$r.Error).Trim())
         }
@@ -887,7 +962,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             } catch { Write-Log "FAILED CapCut project for $($clip.Name): $($_.Exception.Message)" }
         }
     }
-    if ($done.Count + $skipped.Count -eq $jobs.Count) { Show-Tip ("Formatted versions ready: {0}" -f $clip.BaseName) }
+    if ($script:needLook) { Show-Tip ("Made, but {0} version(s) need a look before posting: {1}. Made clips says why." -f $script:needLook.Count, $clip.BaseName) }
+    elseif ($done.Count + $skipped.Count -eq $jobs.Count) { Show-Tip ("Formatted versions ready: {0}" -f $clip.BaseName) }
     else { Show-Tip ("Formatting had a problem for {0}. See ClipHotkeys.log." -f $clip.Name) $true }
 } finally {
     if ($srtRel) { Remove-Item (Join-Path $ToolsDir $srtRel) -Force -ErrorAction SilentlyContinue }

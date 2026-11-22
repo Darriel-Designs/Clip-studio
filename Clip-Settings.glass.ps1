@@ -138,6 +138,24 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           </Border>
           <TextBlock Text="4:3 and 1:1 trim the sides so the picture is bigger." Style="{StaticResource Note}"/>
 
+          <TextBlock Text="Reactions: the picture" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
+            <UniformGrid Rows="1">
+              <RadioButton x:Name="RxFaces" GroupName="rxpic" Tag="faces" Content="Faces fill the frame" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="RxCamera" GroupName="rxpic" Tag="camera" Content="Camera on top" Style="{StaticResource Seg}"/>
+            </UniformGrid>
+          </Border>
+          <TextBlock Text="Faces: close-ups of the people, with the song named in a player bar. Camera on top: your camera over the music app." Style="{StaticResource Note}"/>
+
+          <TextBlock Text="Reactions: who is on top" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
+            <UniformGrid Rows="1">
+              <RadioButton x:Name="RxTopLeft" GroupName="rxtop" Tag="left" Content="Person on the left" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="RxTopRight" GroupName="rxtop" Tag="right" Content="Person on the right" Style="{StaticResource Seg}"/>
+            </UniformGrid>
+          </Border>
+          <TextBlock Text="When two close-ups are stacked. Left and right as the camera sees you." Style="{StaticResource Note}"/>
+
           <TextBlock Text="Facecam area (for the Gameplay layout)" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border Style="{StaticResource Group}" Padding="16,14">
             <StackPanel>
@@ -280,6 +298,12 @@ $fitButtons = @((N 'FOrig'), (N 'F43'), (N 'F11'))
 $fitName = switch ([string]$s.fitCrop) { '4:3' { '4:3' } '1:1' { '1:1' } default { 'Original' } }
 ($fitButtons | Where-Object { $_.Content -eq $fitName } | Select-Object -First 1).IsChecked = $true
 
+# The picture of a Reactions clip ("reactionPicture": faces or camera) and who is on top when two close-ups are stacked
+# ("reactionTop": left or right). Neither is among the settings Get-ClipSettings knows, so they are read from the file.
+$rawS = $null; try { if (Test-Path $script:SettingsFile) { $rawS = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json } } catch { Add-SilentError $_ }
+if ($rawS -and ([string]$rawS.reactionPicture).Trim() -match '^(camera|classic|old)') { (N 'RxCamera').IsChecked = $true } else { (N 'RxFaces').IsChecked = $true }
+if ($rawS -and ([string]$rawS.reactionTop).Trim() -match '^r') { (N 'RxTopRight').IsChecked = $true } else { (N 'RxTopLeft').IsChecked = $true }
+
 (N 'Fill').IsChecked = [bool]$s.layoutFill;         (N 'Fit').IsChecked = [bool]$s.layoutFit
 (N 'Gameplay').IsChecked = [bool]$s.layoutGameplay; (N 'Story').IsChecked = [bool]$s.layoutStory
 (N 'Captions').IsChecked = [bool]$s.captions;       (N 'Smart').IsChecked = [bool]$s.smartPicks;  (N 'Kit').IsChecked = [bool]$s.editKit
@@ -309,6 +333,7 @@ function Get-NewSettings {
     $out.layoutFill = $fillOn; $out.layoutFit = $fitOn
     $out.layoutGameplay = [bool](N 'Gameplay').IsChecked; $out.layoutStory = [bool](N 'Story').IsChecked
     $out.fitCrop = ([string]($fitButtons | Where-Object { $_.IsChecked } | Select-Object -First 1).Content).ToLower()
+    $out.reactionPicture = $(if ((N 'RxCamera').IsChecked) { 'camera' } else { 'faces' }); $out.reactionTop = $(if ((N 'RxTopRight').IsChecked) { 'right' } else { 'left' })
     $out.cam = [ordered]@{ x = (Get-Int 'CamX' 0 3840); y = (Get-Int 'CamY' 0 2160); w = (Get-Int 'CamW' 0 3840); h = (Get-Int 'CamH' 0 2160) }
     $out.captions = [bool](N 'Captions').IsChecked; $out.smartPicks = [bool](N 'Smart').IsChecked
     if ($hasAi) { $out.aiPicks = [bool](N 'Ai').IsChecked }

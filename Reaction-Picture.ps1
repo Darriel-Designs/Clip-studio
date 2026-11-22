@@ -136,6 +136,21 @@ function Get-ReactionPictureChoice {
     return 'faces'
 }
 
+# Who is on top when two close-ups are stacked: the person on the 'left' of the camera (the default) or on the 'right'
+# ("reactionTop" in settings.json, chosen in Settings next to the Reactions picture).
+function Get-ReactionTopChoice {
+    $v = ''; try { if ($script:SettingsFile -and (Test-Path -LiteralPath $script:SettingsFile)) { $v = [string](Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-Json).reactionTop } } catch { Add-SilentError $_ }
+    if ($v.Trim() -match '^r') { return 'right' }
+    return 'left'
+}
+# The seats in the order the picture uses them: the FIRST is the top close-up. Everything measured per seat (movement,
+# who is talking, the panels) follows this order, so it is set once, here.
+function Get-SeatOrder($seats, [string]$top = 'left') {
+    $ss = @($seats | Where-Object { $_ } | Sort-Object X)
+    if ($ss.Count -eq 2 -and $top -eq 'right') { return @($ss[1], $ss[0]) }
+    return $ss
+}
+
 # ---------- where the people sit ----------
 # The people on camera as boxes in the pixels of a picture $sw by $sh, left to right, from the understanding.
 # A seat seen in under a third of the looks is somebody passing through, and is left out.
@@ -318,13 +333,17 @@ function Get-SpeakerTurns($cues, $motion, [double]$ratio = 1.8, [double]$floor =
 # slow push in (about 1.2 percent a second, never past half way to the punch-in), cut again every 8 to 14 seconds,
 # on the start of a sung line when there is one near. While a person is known to be talking, their close-up is the
 # tight crop. Returns one list per panel of A, B, Z0, Z1 (the zoom at the two ends of the shot; 1 = the wide shot).
-function Get-PictureShots([double]$length, $panels, $turns = @(), $cutPoints = @()) {
+# $joins: moments where a stretch was cut out of the clip (the second the next piece starts). A shot always starts
+# there, so the picture changes with the join; a cut of the usual kind that falls within 3 seconds of one gives way to it.
+function Get-PictureShots([double]$length, $panels, $turns = @(), $cutPoints = @(), $joins = @()) {
     $ps = @($panels | Where-Object { $_ }); $out = @()
     $marks = @(0.0); $cands = @($cutPoints | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_ } | Sort-Object)
     while ($length - $marks[-1] -gt 14.0) {
         $last = $marks[-1]; $c = @($cands | Where-Object { $_ -ge $last + 8.0 -and $_ -le $last + 14.0 } | Select-Object -First 1)
         $marks += $(if ($c.Count) { $c[0] } else { $last + 11.0 })
     }
+    $must = @($joins | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_ } | Where-Object { $_ -gt 0.5 -and $_ -lt $length - 0.5 } | Sort-Object -Unique)
+    if ($must) { $marks = @(@($marks | Where-Object { $mk = $_; $mk -eq 0.0 -or -not @($must | Where-Object { [Math]::Abs($_ - $mk) -lt 3.0 }).Count }) + $must | Sort-Object -Unique) }
     $marks += $length
     for ($p = 0; $p -lt $ps.Count; $p++) {
         $zoom = [double]$ps[$p].Zoom; $push = 1.0 + ($zoom - 1.0) * 0.5; $shots = @()

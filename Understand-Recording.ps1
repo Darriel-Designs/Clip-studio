@@ -531,6 +531,46 @@ function Write-UnderstandingFile([string]$path, $u) {
     Save-TextSafe $path ("{`r`n" + ($rows -join ",`r`n") + "`r`n}`r`n")
 }
 
+# An understanding made before a song's whole length was kept has the player's clock but no length, and the player bar
+# on a clip then has no progress line. The length is read here from a few looks at the player (its clock plus the time
+# left, on the same row), and saved into the file. Two looks have to agree. Returns $true when the file was changed.
+function Add-MissingSongLength([string]$Recording, $u, [string]$file) {
+    $need = @($u.songs | ForEach-Object { $_ } | Where-Object { $_ -and $_.player -and (-not $_.PSObject.Properties['length'] -or $null -eq $_.length) -and @($_.parts | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.from }).Count })
+    if (-not $need) { return $false }
+    $reader = $null; try { $reader = Get-ScreenReader } catch { Add-SilentError $_ }; if (-not $reader) { return $false }
+    $ff = Get-ClipFfmpeg; if (-not $ff) { return $false }
+    $shot = Join-Path $env:TEMP ("understand-len-{0}.jpg" -f [Guid]::NewGuid().ToString('N')); $changed = $false
+    $vf = @(); if ([int]$u.recording.width -gt 0 -and [int]$u.recording.width -lt 2560) { $vf = @('-vf', 'scale=iw*2:ih*2:flags=lanczos') }
+    try {
+        foreach ($s in $need) {
+            $sums = @(); $bx = $s.player
+            foreach ($p in @($s.parts | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.from -and ([double]$_.end - [double]$_.start) -ge 6 })) {
+                foreach ($frac in 0.3, 0.5, 0.7, 0.2, 0.8) {
+                    if ($sums.Count -ge 3) { break }
+                    $t = [double]$p.start + $frac * ([double]$p.end - [double]$p.start); Remove-Item $shot -Force -ErrorAction SilentlyContinue
+                    [void](Invoke-ClipFfmpeg $ff (@('-hide_banner', '-loglevel', 'error', '-y', '-ss', $t.ToString('0.###', $script:Inv), '-i', $Recording, '-frames:v', '1', '-update', '1') + $vf + @('-q:v', '2', $shot)) 'BelowNormal')
+                    if (-not (Test-Path $shot)) { continue }
+                    $lines = @(); try { $lines = @(Read-ImageText $shot) } catch { Add-SilentError $_ }
+                    # only what sits in and just under the player's own labels
+                    $near = @($lines | Where-Object { $cx = $_.X + $_.W / 2; $cy = $_.Y + $_.H / 2; $cx -ge [double]$bx.x - 0.06 -and $cx -le [double]$bx.x + [double]$bx.w + 0.06 -and $cy -ge [double]$bx.y - 0.03 -and $cy -le [double]$bx.y + [double]$bx.h + 0.08 })
+                    foreach ($c in $near) { $e = ConvertFrom-ClockText $c.Text; if ($null -eq $e) { continue }
+                        $l = $near | Where-Object { $_.Text -match '^-\s?(\d{1,2}):(\d{2})$' -and [Math]::Abs(($_.Y + $_.H / 2) - ($c.Y + $c.H / 2)) -lt 0.015 -and $_.X -gt $c.X } | Select-Object -First 1
+                        if ($l -and $l.Text -match '^-\s?(\d{1,2}):(\d{2})$') { $sums += ($e + [int]$Matches[1] * 60 + [int]$Matches[2]); break } }
+                }
+            }
+            if ($sums.Count -ge 2) { $g = @($sums) | Group-Object | Sort-Object Count -Descending | Select-Object -First 1
+                if ($g.Count -ge 2 -and [int]$g.Name -gt 5) { $s | Add-Member -NotePropertyName length -NotePropertyValue ([int]$g.Name) -Force; $changed = $true } }
+        }
+    } finally { Remove-Item $shot -Force -ErrorAction SilentlyContinue }
+    if ($changed) {
+        $o = [ordered]@{}; foreach ($pr in $u.PSObject.Properties) { $o[$pr.Name] = $pr.Value }
+        $o['notes'] = @($u.notes) + @('The whole length of a song was read from the player afterwards (its clock plus the time left), so its progress line can be drawn on clips.')
+        Write-UnderstandingFile $file $o
+        Write-UnderstandLog "$([IO.Path]::GetFileName($Recording)): the whole length of $(@($need | Where-Object { $null -ne $_.length }).Count) song(s) was read from the player and added to what is understood of the recording"
+    }
+    return $changed
+}
+
 # THE ENTRY POINT. Returns what is understood of the recording (the object read back from understanding.json), making
 # the file first when it is not there or the recording has changed. Returns $null, with the reason in the log, when
 # the stage is switched off or could not run at all; the caller then carries on as it did before.
@@ -542,7 +582,10 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
     # made again when the recording changed, or when what was asked for changed (the words, the screen, naming by sound)
     $asked = "words=$([string]$set.understandWords); screen=$([bool]$set.understandScreen); songBySound=$([bool]$set.songBySound)"
     if (-not $Again -and (Test-Path -LiteralPath $file)) {
-        try { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json; if ([int]$old.version -eq $script:UnderstandVersion -and [string]$old.asked -eq $asked -and [string]$old.recording.name -eq $facts.name -and [long]$old.recording.size -eq [long]$facts.size -and [string]$old.recording.modified -eq $facts.modified) { return $old } } catch { Add-SilentError $_ }
+        try { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json; if ([int]$old.version -eq $script:UnderstandVersion -and [string]$old.asked -eq $asked -and [string]$old.recording.name -eq $facts.name -and [long]$old.recording.size -eq [long]$facts.size -and [string]$old.recording.modified -eq $facts.modified) {
+            # a file made before the song's whole length was kept: it is read now, so the player bar can draw its progress line
+            try { if (Add-MissingSongLength $Recording $old $file) { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { Add-SilentError $_ }
+            return $old } } catch { Add-SilentError $_ }
     }
     $sw = [Diagnostics.Stopwatch]::StartNew(); $notes = New-Object Collections.ArrayList; $tools = [ordered]@{}
     $say = { param($m) [void]$notes.Add([string]$m) }
@@ -581,6 +624,10 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
             $s.player = Get-BoxAround (@($mine | ForEach-Object { $_.Labels }) + @($mine | ForEach-Object { $_.ClockLine }))
             # how long the whole song is: the clock plus the time left, as most looks read it (the progress line in a clip needs it)
             $tk = ConvertTo-PlainKey $s.onScreen.titleLine; if ($tk -and $clock.Totals[$tk]) { $s.length = [int](@($clock.Totals[$tk]) | Group-Object | Sort-Object Count -Descending | Select-Object -First 1).Name }
+            # the title was not read in the looks that had both numbers (or it read differently): the looks inside this song's own stretches still say it
+            if ($null -eq $s.length) { $sums = @($mine | Where-Object { $null -ne $_.Elapsed -and $null -ne $_.Left } | ForEach-Object { [int]$_.Elapsed + [int]$_.Left }); if ($sums.Count) { $s.length = [int](@($sums) | Group-Object | Sort-Object Count -Descending | Select-Object -First 1).Name } }
+            # only the time left was read: the clock at that look is worked out from the stretch the song played
+            if ($null -eq $s.length) { $sums = @(foreach ($k in @($mine | Where-Object { $null -ne $_.Left })) { $kp = $s.parts | Where-Object { $k.T -ge $_.start - 0.5 -and $k.T -le $_.end + 0.5 } | Select-Object -First 1; if ($kp -and $null -ne $kp.from) { [int][Math]::Round([double]$kp.from + ($k.T - [double]$kp.start) + [int]$k.Left) } }); if ($sums.Count -ge 2) { $s.length = [int](@($sums | Sort-Object)[[int]($sums.Count / 2)]) } }
             # lyric lines: the text that changes while the song plays, outside the player's own labels and clock
             $seen = @(); $lyricLines = @()
             foreach ($k in $mine) {

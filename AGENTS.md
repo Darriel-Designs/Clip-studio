@@ -30,6 +30,9 @@ mixed clips, captions or anything the AI does.
 They also understand a made-up reaction recording (talk, a "song" with a drawn player, talk) and find the reaction in it,
 which takes about 12 seconds more. Hearing words and naming a song by its sound are not covered (a made-up recording has
 neither), and every part that needs a tool the PC lacks says SKIPPED on its own line.
+They also write made-up words into that understanding and run the finder and the clip maker once more, so that a moment
+made of pieces is cut, levelled and checked for real, and they check a dozen small made-up finished clips, each with one
+known fault. The whole run takes about 80 seconds. None of it listens to anything.
 
 To see a page without opening the app (writes a PNG, touches nothing):
 
@@ -68,12 +71,13 @@ on the copy with `-SettingsOverride`. Never test on the creator's real clips: ou
 | Background part: tray icon, F7/F8 hotkeys, runs steps after a stream | `ClipHotkeys.ps1`, `After-Stream.ps1` |
 | The window. Each tab is a page loaded as its own module; a page exports `Enter-Page`, `Leave-Page`, `Close-Page` and sets `$script:PageContent` | `Clip-Home.ps1` (shell and Home), `Clip-Review.ps1` (Found clips), `Clip-Library.ps1` (Made clips), `Post-Queue.ps1`, `Clip-Brand.ps1`, `Clip-Socials.ps1`, `Clip-Settings.glass.ps1`, `Clip-Editor.ps1`, `Clip-Ai.ps1` |
 | Understanding a recording first (Reactions) | `Understand-Recording.ps1` (when a song plays, which song, who is on camera, what is said), with `helpers\understand.py` for the parts PowerShell cannot do |
-| Finding moments | `Find-Highlights.ps1` nominates by loudness and speech, or for Reactions from the understanding; `Claude-Picker.ps1` has the AI judge them |
+| Finding moments | `Find-Highlights.ps1` nominates by loudness and speech, or for Reactions from the understanding; `Reaction-Moments.ps1` turns what was understood into moments (a Reactions clip is one), by plain rules; `Claude-Picker.ps1` has the AI judge them |
+| Checking a clip | `Check-Clip.ps1`: the fixed list of checks run on every finished clip before it is shown as made |
 | Making a clip | `Convert-Clip.ps1` (the clip maker: layouts, captions, cover, socials, brightening, endings), `Make-Story.ps1` (AI plans the shots for a mixed clip), `Caption-Styles.ps1`, `Hook-Cover.ps1` (the saved brand, drawing the cover, colour emoji), `Cover-Design.ps1` (the brand system and the cover templates: palette, type pairs, kits, layout, the page check), `Reaction-Layers.ps1` (what a Reactions clip carries: captions from the creator's own words, the music player bar, the written headline), `Reaction-Picture.ps1` (the picture of a Reactions clip: the faces fill the frame, and the close-up of whoever is talking cuts tighter) |
 | Changing a clip | `Change-Clip.ps1` (a request in words, with undo), `Chat-Clip.ps1`, `Make-AiCut.ps1`, `Make-FreeCut.ps1`, `Get-ClipCues.ps1` |
 | Posting | `Draft-Post.ps1` (caption and hashtags), `TikTok-Autopilot.ps1` (drives a browser; risky, see README) |
 | Camera on its own | `Cam-Setup.ps1` (Streamlabs scene and Virtual Webcam), `Cam-Record.ps1` (the recorder) |
-| Shared | `Common.ps1`: settings, safe saving, ffmpeg, speech, socials, the AI seats, content type, camera cut-out, sound level (`Set-ClipLoudness`: every clip `Convert-Clip.ps1` finishes is brought to -14 LUFS, peaks at or under -1.5 dBTP) |
+| Shared | `Common.ps1`: settings, safe saving, ffmpeg, speech, socials, the AI seats, content type, camera cut-out, sound level (`Set-ClipLoudness`: every clip `Convert-Clip.ps1` finishes is brought to -14 LUFS, peaks at or under -1.5 dBTP; when the gain has to follow the sound, the last of the way is made up with a limiter holding the peaks, because loudnorm alone left such clips up to 1.6 under) |
 | Sharing | `Install.ps1`, `Check-Setup.ps1`, `Update-App.ps1`, `Send-Feedback.ps1`, `Publish-Update.ps1`, `Save-Snapshot.ps1` |
 
 Pages talk to workers by starting a hidden PowerShell process and polling for a result file in `%TEMP%`.
@@ -118,6 +122,61 @@ or `guessed`. What could not be found is left empty: a song title is never made 
 Shazam, so it is OFF by default: only `"songBySound": true` in settings.json turns it on, and the setup check and the log
 say in plain words which it is and what it sends. Not built yet: who is speaking when (the file says so).
 
+### A Reactions clip is a moment, made of pieces
+
+When songs were found in a Reactions recording, the finder does not cut windows of time. It makes MOMENTS
+(`Reaction-Moments.ps1`, `Get-ReactionMoments`). A moment has three parts, each with its times in the recording: the part
+of the song that causes the reaction (`songSpan`), the reaction while it plays (`reaction`), and what is said after it
+lands (`after`). It also carries the song, why it stands alone, what the viewer sees and hears in the first three seconds,
+a headline, the PIECES it is made of and every stretch that was CUT with its reason, and who decided each thing
+(`measured`, `the AI` or `you`). It is written per clip in `clips.json` as `moment` (with `heldBack` beside it), and the
+whole list for a recording, made and held back, is in `moments.json` beside the clips.
+
+The rules hold with the AI off and on (the AI's answer is put through them, `ConvertFrom-MomentAnswer`):
+
+- **No song, no clip.** Talk on its own is held back with the reason. When it comes within a minute of the song it
+  follows, it is kept as the close of that song's clip (`Add-MomentClose`), never made into a clip of its own.
+- **A cold viewer must get it.** A line that points at talk the viewer never saw ("like you said") is cut
+  (`Find-MomentBackRefs`); when nothing else is said, the moment is held back.
+- **Dead talk goes.** A pause of 0.9 s or more with nothing said is cut, unless the sound says something is heard in it
+  (a laugh is part of the reaction). Every cut is moved to a quiet point of the real sound (`Set-MomentCutPoints`), and
+  cuts that still land on sound are counted and said.
+- **Length fits the moment.** No set length. The song part is never the bigger part and never the whole song, the clip
+  opens on the song part where a sung line begins, and it ends where a sentence ends as the word times say.
+- **Loudness is a hint, not the nominator.** A song stopping with talk after it is nominated whether loud or quiet. Words
+  said over a song nominate a moment only when the microphone has its own sound track (on a mixed track they cannot be
+  told from the song's at that stage, and the log says so).
+- What the plain rules cannot know (what the reaction is, a headline) is written as `not written`, never made up. With
+  the words not heard at all, the clip is made the old way (the last of the song, then a set length) and says so.
+
+**How the pieces are carried.** The found clip is still ONE stream-copied stretch, from the moment's first piece to its
+last, so it keeps one clock: everything else (captions, lyric lines, the player's clock, the editor, the maps) counts in
+found-clip seconds and needed no change. `Convert-Clip.ps1` reads the pieces (`Get-MomentPiecesInClip`), opens each
+version on the first piece and ends it on the last, and cuts the stretches between them out of the finished version with
+the same step that removes sections asked for in the editor (`Get-ClipCuts`, `Remove-ClipSections`): on whole frames, so
+picture and sound are cut at the same instants, with a 0.04 s fade of the sound either side. The clip is rendered to a
+side file and levelled before and after the cut, as before. The cost: a clip with cuts has its picture encoded twice.
+`map_<layout>` in `clips.json` says what was kept. Gameplay clips never go through any of this.
+
+The judge for moments has its own brief (`Get-MomentBrief`, one text for both routes, sent by `Send-JudgeRequest`). It is
+given the whole understanding and the rule-made moments, and returns the same fields plus a three to six word headline.
+
+### A check on every clip before it is shown as made
+
+`Convert-Clip.ps1` calls `Test-FinishedClip` (`Check-Clip.ps1`) on every finished version, after the last levelling. The
+result goes into `clips.json` as `check_<layout>`: pass, fail or not checked for each check, the value measured, and for
+a picture fail the frame, saved beside the clip as `<clip> check <which>.jpg`. A clip that fails, or could not be
+checked, is `needs a look` with its reasons: Made clips shows that on its card, and the tray tip says so. What the clip
+maker put on the picture is noted first (`drawn_<layout>`), so the check knows which words to look for on the frames.
+
+- Every check FAILS CLOSED: a missing tool or missing data is "not checked", and the clip is not passed as clean.
+- The words on a clip are READ BACK off its frames (the text reader built into Windows) and held against the safe areas
+  and the faces found in the same frame. They are not taken from where the clip maker meant to put them.
+- The song check does not trust the recording's clock alone: the stretch must also sound like music in the finished file.
+- The checks that need the understanding (the song heard, the reaction shown, faces, captions on the creator's own
+  words, the sentence end) run on Reactions clips only, and the result says so on any other clip.
+- **Nobody has listened.** The result says so on every clip. The checks measure; they cannot hear a bad join.
+
 ### What a clip from a Reactions recording carries
 
 `Convert-Clip.ps1` treats a found clip as a Reactions clip when `understanding.json` sits beside it, and then takes the
@@ -148,7 +207,7 @@ understanding beside it (gameplay) is made as it always was.
   dots. With none, nothing is burned in and the clip is marked `needsHeadline` in clips.json. This rule holds for every
   clip, gameplay too.
 - **The picture is the faces** (`Reaction-Picture.ps1`), on a tall clip. Two people on camera: two close-ups stacked,
-  the person on the left on top, each cut from the recording around where the understanding says that person sits
+  the person on the left on top (or on the right: `"reactionTop": "right"`, chosen in Settings), each cut from the recording around where the understanding says that person sits
   (`people.seats`), joined by a soft seam, with the player bar over the seam and the words between the faces. One
   person: one close-up from the top of the frame over a soft copy of itself. The music app is never in the picture: the
   bar is what shows and names the song. Where the camera picture ends is measured on frames of the clip (a straight
@@ -163,7 +222,8 @@ understanding beside it (gameplay) is made as it always was.
   (`Get-SpeakerTurns`). That person's close-up then cuts to a tighter crop for the line. Anything else is left untold:
   both faces are on screen all the time anyway, each on a slow push that is cut again every 8 to 14 seconds
   (`Get-PictureShots`). What was measured is kept with the clip as `picture`, marked as a guess from movement. The clip
-  opens up to a second later when the very first frame hides a face and a later one does not (`Get-OpeningShift`).
+  opens up to a second later when the very first frame hides a face and a later one does not (`Get-OpeningShift`); the
+  Hook cut gets the same check on the frame it really opens on. Where a stretch was cut out, a new shot starts.
 - **The headline has a band of its own** on these clips. A cover template sets its headline low in the picture, which
   is where the lower face and the bar are, so the clip maker hands the cover a band (`Slot`: under the upper chin, above
   the bar) and the template draws itself inside it (`Get-CoverLayer`): smaller label, the shade only in the band, the

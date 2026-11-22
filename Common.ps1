@@ -784,7 +784,7 @@ function Get-FoundClipFiles {
 function Move-ClipsAside([string]$ClipsDir, [string]$RecBase) {
     if (-not (Test-Path -LiteralPath $ClipsDir)) { return $null }
     $items = @(Get-ChildItem -LiteralPath $ClipsDir -File -Filter "$RecBase highlight *.mp4" -ErrorAction SilentlyContinue)
-    foreach ($n in 'Formatted', 'Vertical', 'CapCut', 'clips.json', 'highlights.txt') { $p = Join-Path $ClipsDir $n; if (Test-Path -LiteralPath $p) { $items += Get-Item -LiteralPath $p } }
+    foreach ($n in 'Formatted', 'Vertical', 'CapCut', 'clips.json', 'highlights.txt', 'moments.json') { $p = Join-Path $ClipsDir $n; if (Test-Path -LiteralPath $p) { $items += Get-Item -LiteralPath $p } }
     if (-not $items) { return $null }
     # A file that is playing cannot be moved. Check all of them first, so the set never ends up half moved.
     foreach ($f in @($items | ForEach-Object { if ($_.PSIsContainer) { Get-ChildItem -LiteralPath $_.FullName -Recurse -File } else { $_ } })) {
@@ -881,30 +881,67 @@ function Set-ClipLoudness([string]$File) {
         # (loudnorm reads a measured range of exactly 0 as "not given" and then will not use a steady gain, so 0 is passed as 0.1.)
         $range = [Math]::Min(50, [Math]::Max(11, [Math]::Ceiling([double]$m.LRA) + 1))
         $norm = "loudnorm=I=$(& $n1 $script:LoudTarget):TP=$(& $n1 $script:LoudPeakWork):LRA=$($range):measured_I=$(& $n2 $m.I):measured_TP=$(& $n2 $m.TP):measured_LRA=$(& $n2 ([Math]::Max(0.1, [double]$m.LRA))):measured_thresh=$(& $n2 $m.Thresh):offset=$(& $n2 $(if ($null -ne $m.Offset) { $m.Offset } else { 0.0 })):linear=true:print_format=json"
+        # When its gain follows the sound, loudnorm can also DROP the last part of a tenth of a second (seen: a clip of 59.07 s came
+        # out with 59.00 s of sound, so the picture ran on two frames with none). A quarter second of silence is put after the sound
+        # first; the cut back to the length it had (above) then takes it off again, and nothing of the real sound is lost.
+        $norm = "apad=pad_dur=0.25,$norm"
         # 2. the rehearsal
         $p = Invoke-LoudnessPass $File "$norm,aresample=48000$keep,$($script:LoudMeter)"
         $o = $null; $kind = ''; if ($p) { $o = $p.Meter; if ($p.Norm) { $kind = $p.Norm.Type } }
         if (-not $o -or $null -eq $o.I -or $null -eq $o.TP) { $res.Said = 'the sound could not be levelled (the rehearsal gave no reading), so the clip was left at its own level'; return $res }
         # The correction: up or down to the level, but never so far up that the loudest instant goes over the limit.
-        $fix = [Math]::Min($script:LoudTarget - $o.I, $script:LoudPeakWork - $o.TP); if ([Math]::Abs($fix) -lt 0.05) { $fix = 0.0 }
+        $short = $script:LoudTarget - $o.I
+        $fix = [Math]::Min($short, $script:LoudPeakWork - $o.TP); if ([Math]::Abs($fix) -lt 0.05) { $fix = 0.0 }
+        # When the gain follows the sound, loudnorm's own limiter leaves the peaks AT the limit, so the correction above has no
+        # room and was always nothing: whatever loudnorm fell short by stayed (seen on clips that go from a song to talk: -14.7,
+        # -15.0, -15.6 LUFS). The rest of the way is now made up with a plain lift and a limiter that holds the loudest instants
+        # at the limit. Only the very tops of the loudest instants are touched; the rest of the sound is only made louder.
+        $lift = 0.0; if (($short - $fix) -gt 0.2) { $lift = [Math]::Min(4.0, $short - $fix) }
+        $cap = $script:LoudPeakWork
         # 3. the real run, to a side file
         $side = Get-RenderTempPath $File
-        $write = { param([double]$by) Invoke-ClipFfmpeg $ff @('-hide_banner', '-nostats', '-loglevel', 'error', '-y', '-i', $File, '-map', '0:v:0?', '-c:v', 'copy', '-map', '0:a:0', '-af', ($norm + $(if ($by -ne 0.0) { ",volume=$(& $n2 $by)dB" } else { '' }) + ',aresample=48000' + $keep), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', $side) 'Idle' }
-        $r = & $write $fix
+        $write = { param([double]$by, [double]$more, [double]$top)
+            $af = $norm + $(if ($by -ne 0.0) { ",volume=$(& $n2 $by)dB" } else { '' })
+            if ($more -gt 0.0) { $af += ",volume=$(& $n2 $more)dB,alimiter=limit=$(([Math]::Pow(10.0, $top / 20.0)).ToString('0.####', $inv)):attack=5:release=50:level=false:latency=true" }
+            Invoke-ClipFfmpeg $ff @('-hide_banner', '-nostats', '-loglevel', 'error', '-y', '-i', $File, '-map', '0:v:0?', '-c:v', 'copy', '-map', '0:a:0', '-af', ($af + ',aresample=48000' + $keep), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', $side) 'Idle' }
+        $r = & $write $fix $lift $cap
         # 4. the levelled clip is measured before it takes the finished clip's place. If saving it lifted the loudest instant
-        # over the limit (how much it lifts differs from sound to sound), it is made again, that much lower: three more goes at most.
+        # over the limit (how much it lifts differs from sound to sound), it is made again with the limit that much lower (or,
+        # with no limiter in use, the whole sound that much lower); if the limiter took it under the level, with that much
+        # more lift: four more goes at most.
         $now = $null; if ($r.ExitCode -eq 0) { $now = Get-ClipLoudness $side }
-        for ($go = 0; $go -lt 3 -and $now -and $null -ne $now.TP -and $now.TP -gt $script:LoudPeak; $go++) { $fix = $fix - ($now.TP - $script:LoudPeak) - 0.2; $r = & $write $fix; $now = $null; if ($r.ExitCode -eq 0) { $now = Get-ClipLoudness $side } }
+        for ($go = 0; $go -lt 4 -and $now -and $null -ne $now.TP -and $null -ne $now.I; $go++) {
+            if ($now.TP -gt $script:LoudPeak) { if ($lift -gt 0.0) { $cap = $cap - ($now.TP - $script:LoudPeak) - 0.2 } else { $fix = $fix - ($now.TP - $script:LoudPeak) - 0.2 } }
+            elseif ($lift -gt 0.0 -and ($script:LoudTarget - $now.I) -gt 0.3 -and $lift -lt 6.0) { $lift = [Math]::Min(6.0, $lift + ($script:LoudTarget - $now.I)) }
+            else { break }
+            $r = & $write $fix $lift $cap; $now = $null; if ($r.ExitCode -eq 0) { $now = Get-ClipLoudness $side }
+        }
         if ($r.ExitCode -eq 0 -and (-not $now -or $null -eq $now.I -or $null -eq $now.TP)) { Remove-Item -LiteralPath $side -Force -ErrorAction SilentlyContinue; $res.Said = 'the sound could not be levelled (the levelled clip could not be measured), so the clip was left at its own level'; return $res }
         $why = if ($r.ExitCode -ne 0) { (([string]$r.Error).Trim() -split '\r?\n')[-1] } else { 'the levelled clip could not take its place; the clip may be open in another window' }
         if (-not (Complete-ClipRender $side $File $r.ExitCode)) { $res.Said = "the sound could not be levelled ($why), so the clip was left at its own level"; return $res }
         $res.Changed = $true; $res.After = $now; $res.Mode = $(if ($kind -eq 'linear') { 'steady' } else { 'follows' })
         $how = if ($res.Mode -eq 'steady') { "one steady change of $(if ($now.I -ge $was.I) { '+' })$(& $n1 ($now.I - $was.I)) dB for the whole clip" } else { 'a steady change would have pushed the loud parts over the limit, so the volume follows the sound and the peaks are held down' }
+        if ($lift -gt 0.0) { $how += ". That alone fell $(& $n1 ($short - $fix)) short of the level, so the sound was lifted $(& $n1 $lift) dB more with a limiter holding the loudest instants at the limit" }
         $res.Said = "sound levelled: measured $(& $n1 $now.I) LUFS (it was $(& $n1 $was.I)), loudest instant $(& $n1 $now.TP) dBTP (it was $(& $n1 $was.TP)): $how"
         if ([Math]::Abs($now.I - $script:LoudTarget) -gt 1.0) { $res.Said += ". That is not within 1 of $(& $n1 $script:LoudTarget): any louder and the loud parts would have gone over the limit" }
         if ($now.TP -gt $script:LoudPeak) { $res.Said += ". The loudest instant is still over the limit of $(& $n1 $script:LoudPeak) dBTP after four goes" }
     } catch { Add-SilentError $_; $res.Said = "the sound could not be levelled ($($_.Exception.Message)), so the clip was left at its own level" }
     return $res
+}
+
+# ---------- what the check said about a finished clip ----------
+# Every finished clip is checked before it is shown as made (Check-Clip.ps1), and the result is kept with it in
+# clips.json as "check_<layout>". This is what Made clips shows for one clip. $meta: the clip's entry in clips.json.
+# Mark: '' when it passed (or was made before there was a check), else 'Needs a look'. Tip and Said: the reasons.
+function Get-ClipCheckMark($meta, [string]$layout) {
+    $o = [pscustomobject]@{ Mark = ''; Tip = ''; Said = '' }
+    if (-not $meta -or -not $meta.PSObject.Properties["check_$layout"] -or -not $meta."check_$layout") { return $o }
+    $c = $meta."check_$layout"
+    if ([string]$c.result -eq 'passed') { $o.Tip = 'Passed every check. Nobody has listened.'; $o.Said = "Check: passed all $(@($c.checks).Count) checks on the finished file. Nobody has listened."; return $o }
+    $why = @($c.reasons | ForEach-Object { [string]$_ } | Where-Object { $_ })
+    $o.Mark = 'Needs a look'; $o.Tip = 'Needs a look. ' + ((@($why | Select-Object -First 3)) -join ' | ') + ' Nobody has listened.'
+    $o.Said = "Check: NEEDS A LOOK before posting.`n" + ((@($why | ForEach-Object { "- $_" })) -join "`n") + "`nNobody has listened."
+    return $o
 }
 
 # ---------- which made clips you have watched ----------

@@ -90,6 +90,94 @@ function Get-PickerBrief {
     return (Convert-BriefForContent $system)
 }
 
+# Sends one request to the judge by whichever route is set up (the Claude login, an API key, or the shared gateway)
+# and returns its answer as an object, or $null with the reason in the log. Both judges use it: the one that picks
+# clips by window (Invoke-ClaudePicker) and the one that picks moments (Invoke-MomentJudge). $notes: the page the
+# Claude-login route reads from a file; $content: the same page with its pictures, as the API route sends it.
+function Send-JudgeRequest([string]$system, $schema, $content, [string]$key, [string]$cli, [string]$cliDir, [string]$notes, [string]$recording, [string]$logFile, [string]$listName = 'clips') {
+    function Log([string]$m) { try { Add-Content -Path $logFile -Value ("{0}  [claude] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch {} }
+    $result = $null
+    if ($cli) {
+        # ----- Route 2: the Claude command-line tool, using the signed-in Claude account -----
+        try {
+            $utf8 = New-Object Text.UTF8Encoding($false)
+            [IO.File]::WriteAllText((Join-Path $cliDir 'candidates.md'), $notes, $utf8)
+            [IO.File]::WriteAllText((Join-Path $cliDir 'brief.md'), $system, $utf8)
+            if ($env:CLIP_CLAUDE_DRYRUN) { Log "dry run (command-line route): files written to $cliDir"; return $null }
+            $prompt = 'Read candidates.md in the current folder. Then use the Read tool to look at every picture it names (c01.jpg, c02.jpg and so on): each is a grid of stills from one candidate, stamped with the second. Then give your answer for every candidate, following your instructions.'
+            $cliArgs = @('-p', $prompt, '--output-format', 'json', '--json-schema', ($schema | ConvertTo-Json -Depth 30 -Compress), '--system-prompt-file', (Join-Path $cliDir 'brief.md'), '--tools', 'Read', '--allowedTools', 'Read', '--no-session-persistence')
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $r = Invoke-ClaudeCli $cli $cliArgs $cliDir 900
+            if ($r.TimedOut) { Log 'Claude (your login) did not answer within 15 minutes; using the loudness picker instead'; return $null }
+            $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch {}
+            if (-not $j) { Log "Claude (your login) gave no readable answer (exit $($r.ExitCode)): $(([string]$r.Err + ' ' + [string]$r.Out).Trim().Substring(0, [Math]::Min(300, ([string]$r.Err + ' ' + [string]$r.Out).Trim().Length))); using the loudness picker instead"; return $null }
+            if ($j.is_error) { Log "Claude (your login) could not do it: $([string]$j.result); using the loudness picker instead"; return $null }
+            Log ("{0}: judged by Claude through your Claude login in {1:N0}s ({2} steps). No API charge; it counts toward your plan's usage." -f ([IO.Path]::GetFileName($recording)), $sw.Elapsed.TotalSeconds, $j.num_turns)
+            if ($j.structured_output) { $result = $j.structured_output }
+            else { $txt = ([string]$j.result).Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', ''; try { $result = $txt | ConvertFrom-Json } catch { Log "could not read Claude's answer: $($_.Exception.Message)"; return $null } }
+            if (-not $result -or -not $result.$listName) { Log "Claude's answer had no $listName list; the answer was not used"; return $null }
+        } finally { if (-not $env:CLIP_CLAUDE_DRYRUN) { Remove-Item $cliDir -Recurse -Force -ErrorAction SilentlyContinue } }
+    }
+    if (-not $cli) {
+    # ----- Route 1: the API, with a saved key -----
+    $body = @{
+        model = $script:ClaudeModel
+        max_tokens = 16000
+        thinking = @{ type = 'adaptive' }
+        output_config = @{ effort = 'high'; format = @{ type = 'json_schema'; schema = $schema } }
+        fallbacks = 'default'
+        system = $system
+        messages = @(@{ role = 'user'; content = $content.ToArray() })
+    }
+    $json = $body | ConvertTo-Json -Depth 30 -Compress
+    # For testing: write the request to a file instead of sending it.
+    if ($env:CLIP_CLAUDE_DRYRUN) { [IO.File]::WriteAllText($env:CLIP_CLAUDE_DRYRUN, $json, (New-Object Text.UTF8Encoding($false))); Log "dry run: request written to $($env:CLIP_CLAUDE_DRYRUN)"; return $null }
+
+    # Other AIs, or a pilot with a co-pilot: the request goes through the shared gateway instead.
+    $viaGateway = ($key -eq 'gateway')
+    if ($viaGateway) {
+        try {
+            $sw = [Diagnostics.Stopwatch]::StartNew(); $gw = Invoke-AiMessages $json 900
+            $answer = ([string]$gw.content[0].text).Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', ''
+            $result = $answer | ConvertFrom-Json
+            Log ("{0}: judged by {1} in {2:N0}s" -f ([IO.Path]::GetFileName($recording)), $gw.model, $sw.Elapsed.TotalSeconds)
+            if (-not $result -or -not $result.$listName) { Log "the answer had no $listName list; the answer was not used"; return $null }
+        } catch { Log "the AI could not judge this recording ($($_.Exception.Message)); using the loudness picker instead"; return $null }
+    }
+    if (-not $viaGateway) {
+    # 2. Send it.
+    Add-Type -AssemblyName System.Net.Http
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $client = New-Object System.Net.Http.HttpClient
+    $client.Timeout = [TimeSpan]::FromMinutes(10)
+    try {
+        $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, 'https://api.anthropic.com/v1/messages')
+        [void]$req.Headers.TryAddWithoutValidation('x-api-key', $key)
+        [void]$req.Headers.TryAddWithoutValidation('anthropic-version', '2026-10-21')
+        [void]$req.Headers.TryAddWithoutValidation('anthropic-beta', 'server-side-fallback-2026-07-01')
+        $req.Content = New-Object System.Net.Http.StringContent($json, [Text.Encoding]::UTF8, 'application/json')
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $resp = $client.SendAsync($req).GetAwaiter().GetResult()
+        $text = [Text.Encoding]::UTF8.GetString($resp.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())
+        if (-not $resp.IsSuccessStatusCode) {
+            $detail = try { ($text | ConvertFrom-Json).error.message } catch { $text.Substring(0, [Math]::Min(300, $text.Length)) }
+            Log "API error $([int]$resp.StatusCode): $detail"; return $null
+        }
+    } catch { Log "request failed: $($_.Exception.Message)"; return $null } finally { $client.Dispose() }
+
+    $msg = $text | ConvertFrom-Json
+    $u = $msg.usage
+    $cost = ([double]$u.input_tokens * 4 + [double]$u.output_tokens * 20) / 1000000
+    Log ("{0}: {1} in {2:N0}s, {3} input + {4} output tokens, about `${5:N2}" -f ([IO.Path]::GetFileName($recording)), $msg.model, $sw.Elapsed.TotalSeconds, $u.input_tokens, $u.output_tokens, $cost)
+    if ($msg.stop_reason -eq 'refusal') { Log 'Claude declined this request; using the loudness picker instead'; return $null }
+    if ($msg.stop_reason -eq 'max_tokens') { Log 'answer was cut off; using the loudness picker instead'; return $null }
+    $answer = ($msg.content | Where-Object { $_.type -eq 'text' } | Select-Object -First 1).text
+    try { $result = $answer | ConvertFrom-Json } catch { Log "could not read the answer: $($_.Exception.Message)"; return $null }
+    }
+    }
+    return $result
+}
+
 # $candidates: objects with PeakSec (seconds into the recording). Returns a list of
 #   @{ PeakSec; StartSec; Length; PayoffSec; Score; Title; Reason }  for the moments worth keeping, best first,
 # or $null if Claude could not be used (the caller then falls back to the loudness picker).
@@ -185,87 +273,10 @@ function Invoke-ClaudePicker([string]$recording, $candidates, [double]$recording
                 title = @{ type = 'string' }; reason = @{ type = 'string' }; hook = @{ type = 'string' }; payoff_what = @{ type = 'string' }
             } } } }
     }
-    $result = $null
-    if ($cli) {
-        # ----- Route 2: the Claude command-line tool, using the signed-in Claude account -----
-        try {
-            $utf8 = New-Object Text.UTF8Encoding($false)
-            $head = "Recording: $([IO.Path]::GetFileName($recording)), $([TimeSpan]::FromSeconds($recordingLength).ToString('h\:mm\:ss')) long. $($candidates.Count) candidate moments follow.`n"
-            if ($focus) { $head += "`nThe streamer asked for these kinds of moments in particular: `"$focus`". Prefer candidates that match this and score them higher, and write titles with it in mind. Still reject moments where nothing happens.`n" }
-            [IO.File]::WriteAllText((Join-Path $cliDir 'candidates.md'), ($head + "`n" + $md.ToString()), $utf8)
-            [IO.File]::WriteAllText((Join-Path $cliDir 'brief.md'), $system, $utf8)
-            if ($env:CLIP_CLAUDE_DRYRUN) { Log "dry run (command-line route): files written to $cliDir"; return $null }
-            $prompt = 'Read candidates.md in the current folder. Then use the Read tool to look at every picture it names (c01.jpg, c02.jpg and so on): each is a grid of stills from one candidate, stamped with the second. Then give your answer for every candidate, following your instructions.'
-            $cliArgs = @('-p', $prompt, '--output-format', 'json', '--json-schema', ($schema | ConvertTo-Json -Depth 30 -Compress), '--system-prompt-file', (Join-Path $cliDir 'brief.md'), '--tools', 'Read', '--allowedTools', 'Read', '--no-session-persistence')
-            $sw = [Diagnostics.Stopwatch]::StartNew()
-            $r = Invoke-ClaudeCli $cli $cliArgs $cliDir 900
-            if ($r.TimedOut) { Log 'Claude (your login) did not answer within 15 minutes; using the loudness picker instead'; return $null }
-            $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch {}
-            if (-not $j) { Log "Claude (your login) gave no readable answer (exit $($r.ExitCode)): $(([string]$r.Err + ' ' + [string]$r.Out).Trim().Substring(0, [Math]::Min(300, ([string]$r.Err + ' ' + [string]$r.Out).Trim().Length))); using the loudness picker instead"; return $null }
-            if ($j.is_error) { Log "Claude (your login) could not do it: $([string]$j.result); using the loudness picker instead"; return $null }
-            Log ("{0}: judged by Claude through your Claude login in {1:N0}s ({2} steps). No API charge; it counts toward your plan's usage." -f ([IO.Path]::GetFileName($recording)), $sw.Elapsed.TotalSeconds, $j.num_turns)
-            if ($j.structured_output) { $result = $j.structured_output }
-            else { $txt = ([string]$j.result).Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', ''; try { $result = $txt | ConvertFrom-Json } catch { Log "could not read Claude's answer: $($_.Exception.Message)"; return $null } }
-            if (-not $result -or -not $result.clips) { Log "Claude's answer had no clips list; using the loudness picker instead"; return $null }
-        } finally { if (-not $env:CLIP_CLAUDE_DRYRUN) { Remove-Item $cliDir -Recurse -Force -ErrorAction SilentlyContinue } }
-    }
-    if (-not $cli) {
-    # ----- Route 1: the API, with a saved key -----
-    $body = @{
-        model = $script:ClaudeModel
-        max_tokens = 16000
-        thinking = @{ type = 'adaptive' }
-        output_config = @{ effort = 'high'; format = @{ type = 'json_schema'; schema = $schema } }
-        fallbacks = 'default'
-        system = $system
-        messages = @(@{ role = 'user'; content = $content.ToArray() })
-    }
-    $json = $body | ConvertTo-Json -Depth 30 -Compress
-    # For testing: write the request to a file instead of sending it.
-    if ($env:CLIP_CLAUDE_DRYRUN) { [IO.File]::WriteAllText($env:CLIP_CLAUDE_DRYRUN, $json, (New-Object Text.UTF8Encoding($false))); Log "dry run: request written to $($env:CLIP_CLAUDE_DRYRUN)"; return $null }
-
-    # Other AIs, or a pilot with a co-pilot: the request goes through the shared gateway instead.
-    $viaGateway = ($key -eq 'gateway')
-    if ($viaGateway) {
-        try {
-            $sw = [Diagnostics.Stopwatch]::StartNew(); $gw = Invoke-AiMessages $json 900
-            $answer = ([string]$gw.content[0].text).Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', ''
-            $result = $answer | ConvertFrom-Json
-            Log ("{0}: judged by {1} in {2:N0}s" -f ([IO.Path]::GetFileName($recording)), $gw.model, $sw.Elapsed.TotalSeconds)
-            if (-not $result -or -not $result.clips) { Log 'the answer had no clips list; using the loudness picker instead'; return $null }
-        } catch { Log "the AI could not judge this recording ($($_.Exception.Message)); using the loudness picker instead"; return $null }
-    }
-    if (-not $viaGateway) {
-    # 2. Send it.
-    Add-Type -AssemblyName System.Net.Http
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $client = New-Object System.Net.Http.HttpClient
-    $client.Timeout = [TimeSpan]::FromMinutes(10)
-    try {
-        $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, 'https://api.anthropic.com/v1/messages')
-        [void]$req.Headers.TryAddWithoutValidation('x-api-key', $key)
-        [void]$req.Headers.TryAddWithoutValidation('anthropic-version', '2026-10-21')
-        [void]$req.Headers.TryAddWithoutValidation('anthropic-beta', 'server-side-fallback-2026-07-01')
-        $req.Content = New-Object System.Net.Http.StringContent($json, [Text.Encoding]::UTF8, 'application/json')
-        $sw = [Diagnostics.Stopwatch]::StartNew()
-        $resp = $client.SendAsync($req).GetAwaiter().GetResult()
-        $text = [Text.Encoding]::UTF8.GetString($resp.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())
-        if (-not $resp.IsSuccessStatusCode) {
-            $detail = try { ($text | ConvertFrom-Json).error.message } catch { $text.Substring(0, [Math]::Min(300, $text.Length)) }
-            Log "API error $([int]$resp.StatusCode): $detail"; return $null
-        }
-    } catch { Log "request failed: $($_.Exception.Message)"; return $null } finally { $client.Dispose() }
-
-    $msg = $text | ConvertFrom-Json
-    $u = $msg.usage
-    $cost = ([double]$u.input_tokens * 4 + [double]$u.output_tokens * 20) / 1000000
-    Log ("{0}: {1} in {2:N0}s, {3} input + {4} output tokens, about `${5:N2}" -f ([IO.Path]::GetFileName($recording)), $msg.model, $sw.Elapsed.TotalSeconds, $u.input_tokens, $u.output_tokens, $cost)
-    if ($msg.stop_reason -eq 'refusal') { Log 'Claude declined this request; using the loudness picker instead'; return $null }
-    if ($msg.stop_reason -eq 'max_tokens') { Log 'answer was cut off; using the loudness picker instead'; return $null }
-    $answer = ($msg.content | Where-Object { $_.type -eq 'text' } | Select-Object -First 1).text
-    try { $result = $answer | ConvertFrom-Json } catch { Log "could not read the answer: $($_.Exception.Message)"; return $null }
-    }
-    }
+    $head = "Recording: $([IO.Path]::GetFileName($recording)), $([TimeSpan]::FromSeconds($recordingLength).ToString('h\:mm\:ss')) long. $($candidates.Count) candidate moments follow.`n"
+    if ($focus) { $head += "`nThe streamer asked for these kinds of moments in particular: `"$focus`". Prefer candidates that match this and score them higher, and write titles with it in mind. Still reject moments where nothing happens.`n" }
+    $result = Send-JudgeRequest $system $schema $content $key $cli $cliDir ($head + "`n" + $md.ToString()) $recording $logFile 'clips'
+    if ($null -eq $result) { return $null }
 
     # 3. Turn the answer into clip times in the recording.
     $picked = foreach ($c in $result.clips) {
@@ -281,4 +292,108 @@ function Invoke-ClaudePicker([string]$recording, $candidates, [double]$recording
     }
     # The comma keeps an empty list as a list, so "Claude kept nothing" is not mistaken for "Claude failed".
     return ,@($picked | Sort-Object Score -Descending)
+}
+
+# ---------- the judge for MOMENTS (Reactions recordings that were understood first) ----------
+# A clip of a reaction is a small story (Reaction-Moments.ps1): the part of the song that causes the reaction, the
+# reaction while it plays, and what is said after it lands. This judge is given the whole understanding and the
+# moments the plain rules found, and says which become clips and exactly what is in each. Its answer is then put
+# through the same rules (ConvertFrom-MomentAnswer), so what it cannot do is keep a clip with no song in it.
+$script:MomentBriefReactions = @'
+You are the short-form editor for a creator who makes REACTION videos: they play a song and react to it on camera. A long recording was understood before anything was picked: when each song plays, every line that was heard, and the moments the app found by its plain rules. You are given all of that, with still frames. Decide which moments become clips, and exactly what is in each one.
+
+The owner's standard, in his own words, about a clip he rejected: "thats not a good clip cause it doesnt even show what were reacting to thats not an intelligently made clip and poor judgement". And: "we need to edit with the mindset of what the audience needs and wants to see".
+
+A moment is a small story with three parts, in this order:
+1. THE SONG PART: the part of the song that causes the reaction. The viewer must hear it. Give its seconds (song_start, song_end), inside a stretch where the song plays. Start it where a line of the song begins. It is only as long as it takes to cause the reaction, it is never the bigger part of the clip, and it is never the whole song.
+2. THE REACTION WHILE IT PLAYS: what the creators do on camera during that part (a face, a laugh, singing along, a look at each other). Say what it is in "during", from the frames. If nothing shows, say so plainly.
+3. WHAT IS SAID AFTER IT LANDS: their own words once that part has played (after_start, after_end): the verdict, the specific line about the song. End it where a sentence ends, on the line that lands. Nothing after that line is kept. Never end in the middle of a sentence, and never on a timer.
+
+Rules that are not yours to bend:
+- A moment with no song part is not a clip. Talk on its own, however good, is held back: set keep to false and say in why_held which song's clip it should close, if any. Never keep a verdict without the song that earned it.
+- A cold viewer must get it. A line that points at talk the viewer never saw ("like you said", "as he mentioned earlier") is cut (list it in cuts), or the moment is held back.
+- Cut dead talk. In "cuts" list every stretch of the talk after the song that should come out, by its seconds, with the reason: filler, a false start, a line that adds nothing, a line that only makes sense with earlier talk. Words only ever come out; nothing is moved or put in another order. What is left must still read as something a person would say.
+- Length fits the moment. There is no length to aim for. Never pad a clip and never squeeze one.
+- Quiet moments count as much as loud ones. Read the lines: a dry line said at normal volume can be the best moment in the recording. You may add a moment the app did not find (candidate 0), as long as it has a song part.
+- Two moments close together may each be a clip.
+- Prefer their specific words (the song's name, the bar they quote, the exact verdict) to general ones ("that was crazy").
+- Lines marked (song playing) may be the song's own words. Never treat a lyric as something the creator said.
+
+For every moment you keep, also give:
+- stands_alone: one line on why a stranger who has never seen this channel can follow it.
+- first_three_seconds: what the viewer sees and hears in the first three seconds of the clip. The clip opens on the song part: there is no lead-in.
+- headline: three to six words, burned onto the first seconds in big letters. One specific claim about THIS moment that a viewer could argue with (for example "The final chorus got him", "He called it before the drop"). A whole thought: never trailing off, never ending in dots. Never a line of the song, never the song's title by itself, never the first words somebody said. No hashtags, no emoji, no question, no "wait for it". Do not name the song unless its name was given to you. If you cannot write a claim about this moment, leave it empty: no headline is better than a weak one.
+- score: 1 to 10, how likely a stranger is to watch it to the end.
+
+Return every candidate on the page, with keep true or false, and any moment of your own with candidate 0. All times are seconds into the recording, as on the page.
+'@
+
+# The moment judge's brief, whole. BOTH routes to the AI (the Claude login and the API) are given this one text.
+function Get-MomentBrief {
+    $system = $script:MomentBriefReactions
+    $briefFile = Join-Path $PSScriptRoot 'viral-brief.txt'
+    if (Test-Path $briefFile) { $system += "`n`n" + [IO.File]::ReadAllText($briefFile, [Text.Encoding]::UTF8) }
+    $house = ''; try { $house = Get-HouseRulesText } catch { Add-SilentError $_ }
+    if ($house) { $system += "`n`n" + $house }
+    return (Convert-BriefForContent $system)
+}
+
+# Asks the judge about the moments of one recording. $built: what the rules found (Get-ReactionMoments). Returns the
+# same shape with the judge's answer put through the rules, or $null when the AI could not be used (the caller then
+# keeps the moments as the rules made them, and says so).
+function Invoke-MomentJudge([string]$recording, $understanding, $built, [int]$recSeconds, [string]$logFile, [int]$seconds = 45) {
+    function Log([string]$m) { try { Add-Content -Path $logFile -Value ("{0}  [claude] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch {} }
+    $key = Get-AnthropicKey; $cli = $null
+    if (-not $key) { $st = Get-ClaudeCliStatus; if ($st.LoggedIn) { $cli = $st.Exe } }
+    if (-not $key -and -not $cli) { Log 'no API key saved and no Claude login connected; the moments stay as the plain rules made them'; return $null }
+    if (-not (Test-UnderstoodWords $understanding)) { Log 'the words of this recording were not heard, so there is nothing for the AI to judge moments on; they stay as the plain rules made them'; return $null }
+    $cliDir = $null; if ($cli) { $cliDir = Join-Path $env:TEMP ("clip-claude-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null }
+    $ffmpeg = Get-ClipFfmpeg; $inv = [Globalization.CultureInfo]::InvariantCulture
+    $page = Get-MomentJudgePage $understanding $built $recSeconds
+    $head = "Recording: $([IO.Path]::GetFileName($recording)), $([TimeSpan]::FromSeconds($recSeconds).ToString('h\:mm\:ss')) long."
+    $focus = ''; try { $focus = ([string](Get-ClipSettings).focus).Trim() } catch {}
+    if ($focus) { $head += "`nThe creator asked for these kinds of moments in particular: `"$focus`". Prefer moments that match, and still hold back a moment with no song part." }
+    $content = New-Object Collections.Generic.List[object]; $md = New-Object Text.StringBuilder
+    $content.Add(@{ type = 'text'; text = ($head + "`n`n" + $page) }); [void]$md.AppendLine($page)
+    # stills for each moment the rules found: the song part opening, the middle of it, the moment it lands, the talk after, the end
+    $n = 0
+    foreach ($m in @($built.Moments)) {
+        $n++; $tagN = '{0:00}' -f $n; $k = 0
+        $times = @(([double]$m.songSpan.start + 0.5), (([double]$m.songSpan.start + [double]$m.songSpan.end) / 2), ([double]$m.songSpan.end - 1.0), ([double]$m.after.start + 2.0), ([double]@($m.pieces)[-1].end - 0.5))
+        if ($cli) { [void]$md.AppendLine(''); [void]$md.AppendLine("Stills for candidate $($n): c$tagN.jpg (a grid of frames, each stamped with its second in the recording).") }
+        foreach ($at in $times) {
+            if ($at -lt 0 -or $at -gt $recSeconds) { continue }
+            if ($cli) {
+                $k++; $label = "$($at.ToString('0', $inv)) s"
+                $vf = "scale=640:-2,drawtext=fontfile='C\:/Windows/Fonts/arialbd.ttf':text='$label':x=12:y=10:fontsize=34:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=8"
+                [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([Math]::Max(0, $at)).ToString('0.0', $inv), '-i', $recording, '-frames:v', '1', '-update', '1', '-vf', $vf, '-q:v', '4', (Join-Path $cliDir "c$($tagN)_$k.jpg")))
+            } else {
+                $b64 = Get-FrameBase64 $ffmpeg $recording $at
+                if ($b64) { $content.Add(@{ type = 'text'; text = "Candidate $n at $($at.ToString('0', $inv)) s:" }); $content.Add(@{ type = 'image'; source = @{ type = 'base64'; media_type = 'image/jpeg'; data = $b64 } }) }
+            }
+        }
+        if ($cli -and $k -gt 0) {
+            [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-start_number', '1', '-i', (Join-Path $cliDir "c$($tagN)_%d.jpg"), '-vf', 'tile=3x2', '-frames:v', '1', '-update', '1', '-q:v', '4', (Join-Path $cliDir "c$tagN.jpg")))
+            Get-ChildItem $cliDir -Filter "c$($tagN)_*.jpg" | Remove-Item -Force -ErrorAction SilentlyContinue
+        }
+    }
+    $system = Get-MomentBrief      # one brief for both routes
+    $schema = @{
+        type = 'object'; additionalProperties = $false; required = @('moments')
+        properties = @{ moments = @{ type = 'array'; items = @{
+            type = 'object'; additionalProperties = $false
+            required = @('candidate', 'keep', 'why_held', 'song', 'song_start', 'song_end', 'during', 'after_start', 'after_end', 'cuts', 'stands_alone', 'first_three_seconds', 'headline', 'score')
+            properties = @{
+                candidate = @{ type = 'integer' }; keep = @{ type = 'boolean' }; why_held = @{ type = 'string' }; song = @{ type = 'integer' }
+                song_start = @{ type = 'number' }; song_end = @{ type = 'number' }; during = @{ type = 'string' }; after_start = @{ type = 'number' }; after_end = @{ type = 'number' }
+                cuts = @{ type = 'array'; items = @{ type = 'object'; additionalProperties = $false; required = @('start', 'end', 'why'); properties = @{ start = @{ type = 'number' }; end = @{ type = 'number' }; why = @{ type = 'string' } } } }
+                stands_alone = @{ type = 'string' }; first_three_seconds = @{ type = 'string' }; headline = @{ type = 'string' }; score = @{ type = 'integer' }
+            } } } }
+    }
+    $answer = Send-JudgeRequest $system $schema $content $key $cli $cliDir ($head + "`n`n" + $md.ToString()) $recording $logFile 'moments'
+    if ($null -eq $answer) { return $null }
+    $res = ConvertFrom-MomentAnswer $understanding $built $answer $seconds
+    foreach ($m in @($res.Moments)) { Log ("moment at {0}: KEEP ({1}) {2}" -f (Format-MomentClock ([double]$m.songSpan.start)), $m.decidedBy, $m.headline) }
+    foreach ($h in @($res.Held)) { Log ("moment at {0}: held back - {1}" -f $h.clock, $h.why) }
+    return $res
 }

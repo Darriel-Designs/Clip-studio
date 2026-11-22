@@ -169,8 +169,24 @@ if ($isReaction) {
     try { $und = Get-RecordingUnderstanding $rec.FullName } catch { Write-Log "$($rec.Name): the recording could not be understood first ($($_.Exception.Message))" }
     if ($und) { $reactCands = @(Get-ReactionCandidates $und $db $db.Length) }
     if ($reactCands) { Write-Log "$($rec.Name): understood first: $(@(Get-UnderstoodSongs $und).Count) song(s) found playing, $($reactCands.Count) reaction moment(s) nominated from them" }
+    elseif ($und -and @(Get-UnderstoodSongs $und).Count) { Write-Log "$($rec.Name): understood first: $(@(Get-UnderstoodSongs $und).Count) song(s) found playing, but no talk follows any of them, so there is no reaction to nominate from them." }
     elseif ($und) { Write-Log "$($rec.Name): understood first, but no song was found playing, so there is no reaction to a song to nominate. Moments are being found by loudness instead, as before." }
     else { Write-Log "$($rec.Name): NOT understood first. Moments are being found by loudness alone, as before, and no clip will know which song it is about." }
+}
+
+# Reactions, when songs were found: every clip is a MOMENT (Reaction-Moments.ps1), a small story with the part of the
+# song that causes the reaction, the reaction while it plays and what is said after, made of pieces of the recording
+# with the dead talk cut out. A candidate with no song in it is held back with the reason, with the AI on or off.
+$built = $null; $momentBy = 'the plain rules'; $momentsOn = [bool]($und -and @(Get-UnderstoodSongs $und).Count)
+if ($momentsOn) { . (Join-Path $PSScriptRoot 'Reaction-Layers.ps1'); . (Join-Path $PSScriptRoot 'Reaction-Moments.ps1') }
+# The sound of one stretch of the recording, a hundred readings a second (dBFS), for putting cuts on quiet points.
+function Get-MomentSound([double]$from, [double]$len) {
+    $rawM = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N')); $invM = [Globalization.CultureInfo]::InvariantCulture
+    try {
+        $rM = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $from.ToString('0.###', $invM), '-t', $len.ToString('0.###', $invM), '-i', $rec.FullName, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $rawM)
+        if ($rM.ExitCode -ne 0 -or -not (Test-Path $rawM)) { return $null }
+        return , ([ClipStudio.Envelope]::Db($rawM, 80))
+    } catch { Add-SilentError $_; return $null } finally { if (Test-Path $rawM) { Remove-Item $rawM -Force } }
 }
 
 $taste = Update-Taste
@@ -218,7 +234,13 @@ if ($settings.aiPicks -and ((Get-AnthropicKey) -or (Get-ClaudeCliStatus).LoggedI
         $aiCands | Sort-Object PeakSec | Select-Object @{ n = 'At'; e = { Format-Time $_.PeakSec } }, @{ n = 'NominatedBy'; e = { switch ($_.Why) { 'talk' { 'talking picked up' } 'mic' { 'your mic spiked' } 'reaction' { 'a reaction to a song' } default { 'loudness' } } } }, @{ n = 'Loudness'; e = { [Math]::Round($score[$_.PeakSec], 1) } }
         return
     }
-    if ($aiCands) { $aiPicks = Invoke-ClaudePicker $rec.FullName $aiCands $db.Length $LogFile $und }
+    if ($momentsOn) {
+        # Reactions: the judge is given the whole understanding and the moments the rules found; its answer goes through the same rules
+        $built = Get-ReactionMoments $und $db $db.Length $Seconds @($aiCands | Where-Object { [string]$_.Why -ne 'reaction' })
+        $judged = $null; try { $judged = Invoke-MomentJudge $rec.FullName $und $built $db.Length $LogFile $Seconds } catch { Write-Log "$($rec.Name): the AI could not judge the moments ($($_.Exception.Message))" }
+        if ($judged) { $built = $judged; $momentBy = 'the AI, held to the plain rules' } else { Write-Log "$($rec.Name): the AI did not judge the moments, so they stay as the plain rules made them (see the lines above)" }
+    }
+    elseif ($aiCands) { $aiPicks = Invoke-ClaudePicker $rec.FullName $aiCands $db.Length $LogFile $und }
     if ($null -ne $aiPicks) { $useWords = $false }
 }
 
@@ -228,21 +250,31 @@ $cands = @(foreach ($t in [HighlightFinder]::Pick($score, $pool, $MinGap, 20)) {
     $start = [Math]::Max(0, [Math]::Min($t - $LeadIn, $db.Length - $Seconds))
     [pscustomobject]@{ PeakSec = $t; StartSec = [int]$start; Length = $Seconds; Loud = [Math]::Round($score[$t], 1); Reactions = 0; Talk = 0.0; Text = ''; Source = 'bot'; Final = 0.0; Context = $false }
 })
-# Reactions, with no AI judge: the candidates are the reactions to the songs that were understood. Each clip opens
-# while the song is still playing, so the viewer hears what is being reacted to, and runs on into the reaction.
-# Loud moments away from them only fill what is left.
+# Reactions: the candidates are the moments. With no AI judge they are the ones the plain rules made; loud moments
+# away from a song are put against the same rules (kept as the close of the song's clip they follow, or held back).
+# Each clip opens on the part of the song that causes the reaction, so the viewer hears what is being reacted to.
 $fromSongs = $false
-if ($reactCands -and $null -eq $aiPicks) {
-    $fromSongs = $true; $useWords = $false; $songLead = [int][Math]::Round($Seconds * 0.4)
-    $songCands = @(foreach ($rc in $reactCands) {
-        $start = if ($rc.Kind -eq 'during') { $rc.PeakSec - $LeadIn } else { [Math]::Max($rc.SongStart, $rc.SongEnd - $songLead) }
-        $start = [int][Math]::Max(0, [Math]::Min($start, $db.Length - $Seconds))
-        # ranked by how far the sound of the reaction rises above normal; a moment inside the song ranks under a reaction after it
-        $hi = -100.0; for ($k = [int]$rc.PeakSec; $k -le [Math]::Min($score.Length - 1, [int]$rc.PeakSec + 12); $k++) { if ($score[$k] -gt $hi) { $hi = $score[$k] } }
-        [pscustomobject]@{ PeakSec = [int]$rc.PeakSec; StartSec = $start; Length = $Seconds; Loud = [Math]::Round($score[[Math]::Min($score.Length - 1, [int]$rc.PeakSec)], 1); Reactions = 0; Talk = 0.0; Text = ''; Source = 'bot'
-                           Final = [Math]::Round(1000 + $hi - $(if ($rc.Kind -eq 'during') { 50 } else { 0 }), 2); Context = $true; SongId = [int]$rc.SongId; ReactionKind = [string]$rc.Kind }
+if ($momentsOn) {
+    if (-not $built) { $built = Get-ReactionMoments $und $db $db.Length $Seconds @($cands | ForEach-Object { [pscustomobject]@{ PeakSec = $_.PeakSec; Why = 'loud' } }) }
+    $fromSongs = $true; $useWords = $false
+    $momentList = @($built.Moments); $heldList = @($built.Held)
+    # every cut is moved onto a quiet point, as the sound itself says; a pause with a sound in it is not cut
+    foreach ($mo in $momentList) {
+        if (-not $mo.wordsKnown) { continue }
+        try { $a0 = [Math]::Max(0.0, [double]@($mo.pieces)[0].start - 1.0); $lvM = Get-MomentSound $a0 ([double]@($mo.pieces)[-1].end - $a0 + 2.0); if ($lvM) { [void](Set-MomentCutPoints $mo $lvM $a0) } else { $mo.notes = @($mo.notes) + @('The sound could not be read to put the cuts on quiet points, so they are where the word times say.') } }
+        catch { Write-Log "$($rec.Name): the cuts of one moment could not be put on quiet points ($($_.Exception.Message))" }
+    }
+    # ranked by what is in them, not by how loud they are: the AI's score, else how much is said after the song
+    $ranked = @($momentList | Sort-Object @{ e = { if ($_.PSObject.Properties['score']) { 2000 + 10 * [int]$_.score } else { 1000 + [Math]::Min(200, @(([string]$_.after.words) -split '\s+' | Where-Object { $_ }).Count) } }; Descending = $true }, @{ e = { [double]$_.songSpan.start } })
+    for ($k = $Count; $k -lt $ranked.Count; $k++) { $hx = New-HeldMoment ([double]$ranked[$k].songSpan.start) ([string]$ranked[$k].kind) ([string]$ranked[$k].nominatedBy) "It is a whole moment, but Settings asks for $Count clip(s) from a recording and $Count ranked above it. Raise the number in Settings to get it." ([int]$ranked[$k].song.id); $heldList += $hx }
+    $cands = @(foreach ($mo in @($ranked | Select-Object -First $Count)) {
+        $en = Get-MomentEnvelope $mo; $st = [int][Math]::Max(0, [int]$en.start); $ln = [int][Math]::Max(3, [Math]::Min([int]$en.length, $db.Length - $st)); $pk = [int][Math]::Min($db.Length - 1, [Math]::Round([double]$mo.after.start))
+        [pscustomobject]@{ PeakSec = $pk; StartSec = $st; Length = $ln; Loud = [Math]::Round($score[$pk], 1); Reactions = 0; Talk = 0.0; Text = ''; Source = $(if ([string]$mo.decidedBy -eq 'the AI') { 'opus' } else { 'bot' })
+                           Final = $(if ($mo.PSObject.Properties['score']) { 2000.0 + 10 * [int]$mo.score } else { 1000.0 + [Math]::Min(200, @(([string]$mo.after.words) -split '\s+' | Where-Object { $_ }).Count) }); Context = $true; SongId = [int]$mo.song.id; ReactionKind = [string]$mo.kind; Moment = $mo; Title = [string]$mo.headline }
     })
-    $cands = @($songCands) + @($cands | Where-Object { $l = $_; -not ($songCands | Where-Object { [Math]::Abs($_.StartSec - $l.StartSec) -lt $Seconds }) })
+    Write-Log "$($rec.Name): $($cands.Count) moment(s) to make into clips ($(@($cands | ForEach-Object { @($_.Moment.pieces).Count } | Measure-Object -Sum).Sum) piece(s) in all), $($heldList.Count) candidate(s) held back. Decided by $momentBy."
+    foreach ($hx in $heldList) { Write-Log "$($rec.Name): HELD BACK at $($hx.clock): $($hx.why)" }
+    foreach ($nx in @($built.Notes)) { Write-Log "$($rec.Name): $nx" }
 }
 
 # Context: a clip should open where a thought starts and close where one ends, with the build-up included,
@@ -337,7 +369,11 @@ if ($recStart -and (Test-Path $picksFile)) {
 }
 $highlights = @($yourPicks) + @($chosen)
 $rank = 0; foreach ($h in $highlights) { $rank++; $h | Add-Member -NotePropertyName Rank -NotePropertyValue $rank -Force }
-if (-not $highlights) { Write-Log "no highlights found in $($rec.Name)"; 'No stand-out moments found.'; return }
+if (-not $highlights) {
+    # nothing to make: what was held back, and why, is still written down beside the recording's clips
+    if ($momentsOn -and -not $AnalyzeOnly) { try { Save-MomentsFile (Get-RecordingClipsFolder $rec.FullName) $rec.Name @() $heldList @($built.Notes) $momentBy } catch { Add-SilentError $_ } }
+    Write-Log "no highlights found in $($rec.Name)"; 'No stand-out moments found.'; return
+}
 
 if ($AnalyzeOnly) {
     $highlights | Select-Object Rank, Source, @{ n = 'Start'; e = { Format-Time $_.StartSec } }, Length, @{ n = 'Loudest'; e = { Format-Time $_.PeakSec } }, @{ n = 'FitsSpeech'; e = { $_.Context } }, Loud, Reactions, Talk, Final, @{ n = 'Heard'; e = { if ($_.Text.Length -gt 60) { $_.Text.Substring(0, 60) + '...' } else { $_.Text } } }
@@ -360,7 +396,7 @@ $lines = @("Highlights from $($rec.Name)", "Found $(Get-Date -Format 'yyyy-MM-dd
            "Weights: loudness $($taste.loud), reactions $($taste.reactions), talking $($taste.talk)$(if ($taste.learned) { " (learned from $($taste.kept) posted and $($taste.deleted) deleted clips)" } else { " (defaults; $($taste.kept) posted and $($taste.deleted) deleted so far, needs 5 of each to start learning)" })")
 if ($yourPicks) { $lines += "Of your $($yourPicks.Count) live clips, the bot would have found $botAlsoFound on its own." }
 $lines += @('', 'Rank  Who  Starts at  Loud   Reactions  File')
-$clips = @(); $ledger = @(Read-Ledger); $script:titles = @()
+$clips = @(); $ledger = @(Read-Ledger); $script:titles = @(); $script:madeMoments = @()
 foreach ($h in ($highlights | Sort-Object StartSec)) {
     $name = "{0} highlight {1:00} at {2}.mp4" -f $rec.BaseName, $h.Rank, ((Format-Time $h.StartSec) -replace ':', '-')
     $out = Join-Path $outDir $name
@@ -377,7 +413,14 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
     # song card, the lyrics and the headline later on. $null when the recording was not understood or no song is near.
     $songNote = $null
     if ($und) { $sid = 0; if ($h.PSObject.Properties['SongId']) { $sid = [int]$h.SongId }; $songNote = Get-SongForMoment $und $h.StartSec $h.Length $sid }
-    if ($h.Source -eq 'bot' -and $h.PSObject.Properties['SongId']) {
+    $mo = $null; if ($h.PSObject.Properties['Moment']) { $mo = $h.Moment }
+    if ($mo) {
+        $songObj = Get-UnderstoodSongs $und | Where-Object { [int]$_.id -eq [int]$h.SongId } | Select-Object -First 1
+        $why = "The recording was understood first. This is the reaction to $(Get-SongLabel $songObj): $([int][Math]::Round([double]$mo.songSeconds)) s of the song, then what is said after it$(if (@($mo.cuts).Count) { ", with $(@($mo.cuts).Count) stretch(es) cut out" }). Decided by $(if ([string]$mo.decidedBy -eq 'the AI') { 'the AI, held to the plain rules' } else { 'the plain rules (the AI was not used)' })."
+        if ([string]$mo.standsAloneBy -eq 'the AI') { $why += " Why it stands alone: $([string]$mo.standsAlone)" }
+        $hookNote = if ([string]$mo.headline) { "First three seconds: $([string]$mo.firstThreeSeconds.sees)" } else { 'Not written: the tool knows which song this is about and what is said after it, not what the claim is. Give it a headline in Review.' }
+        $payNote = "$(if ([string]$mo.reaction.what -ne $script:MomentNotWritten) { [string]$mo.reaction.what + ' ' })The song part ends and their words follow, $peakAt into the found clip. It ends on $([string]$mo.after.endsOn)."
+    } elseif ($h.Source -eq 'bot' -and $h.PSObject.Properties['SongId']) {
         $songObj = Get-UnderstoodSongs $und | Where-Object { [int]$_.id -eq [int]$h.SongId } | Select-Object -First 1
         $kindText = switch ([string]$h.ReactionKind) { 'pause' { 'where it was stopped part-way' } 'during' { 'while it played: the loudest moment over the music' } default { 'right after it stopped' } }
         $why = "The recording was understood first. This is the reaction to $(Get-SongLabel $songObj), $kindText."
@@ -399,6 +442,11 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
     }
     $lines += "      Why:    $why"; $lines += '      Hook:   ' + $(if ($title) { '"' + $title + '" - ' } else { '' }) + $hookNote; $lines += "      Payoff: $payNote"
     if ($und) { $lines += '      Song:   ' + $(if ($songNote) { "$(Get-SongLabel $songNote), which $($songNote.relation)" } else { 'no song was found playing in or just before this clip' }) }
+    if ($mo) {
+        $lines += '      Pieces: ' + ((@($mo.pieces | ForEach-Object { "$(Format-MomentClock ([double]$_.start)) to $(Format-MomentClock ([double]$_.end)) ($($_.what))" })) -join ', ') + ". $([Math]::Round([double]$mo.length, 1)) s in all, $([int](100 * [double]$mo.songShare)) percent of it the song."
+        foreach ($cx in @($mo.cuts)) { $lines += "      Cut:    $(Format-MomentClock ([double]$cx.start)) to $(Format-MomentClock ([double]$cx.end)): $($cx.why)" }
+        $lines += "      Ends:   on $([string]$mo.after.endsOn)"
+    }
     $entry = [pscustomobject]@{ clip = [IO.Path]::GetFileNameWithoutExtension($name); title = $title; reason = $(if ($h.PSObject.Properties['Reason']) { [string]$h.Reason } else { '' }); score = $h.Final
                                 why = $why; hookNote = $hookNote; payoffNote = $payNote; payoff = $peakIn; source = $h.Source; loud = $h.Loud }
     if ($und) { $entry | Add-Member -NotePropertyName song -NotePropertyValue $songNote }      # only on a recording that was understood first (Reactions)
@@ -406,11 +454,24 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
     # and whether it still needs a headline: one is only ever written (by the AI, or typed in Found clips), never taken from what was heard
     $entry | Add-Member -NotePropertyName recStart -NotePropertyValue ([double]$h.StartSec); $entry | Add-Member -NotePropertyName recLength -NotePropertyValue ([double]$h.Length)
     $entry | Add-Member -NotePropertyName needsHeadline -NotePropertyValue (-not ([string]$title).Trim())
+    # a Reactions clip: the moment it is (its three parts, the pieces kept and what was cut with the reason for each, who
+    # decided), and the candidates about the same song that were held back. The clip maker cuts the found clip to the pieces.
+    if ($mo) {
+        $entry | Add-Member -NotePropertyName moment -NotePropertyValue (ConvertTo-MomentNote $mo)
+        $entry | Add-Member -NotePropertyName heldBack -NotePropertyValue @($heldList | Where-Object { $null -ne $_.about -and [int]$_.about -eq [int]$mo.song.id })
+        $script:madeMoments += [pscustomobject][ordered]@{ clip = $entry.clip; song = $mo.song; songSpan = $mo.songSpan; after = $mo.after; length = $mo.length; pieces = @($mo.pieces).Count; cuts = @($mo.cuts).Count; decidedBy = $mo.decidedBy }
+    }
     $script:titles += $entry
     $ledger += [pscustomobject]@{ clip = (Join-Path $rec.BaseName $name); recording = $rec.Name; startSec = $h.StartSec; loud = $h.Loud; reactions = $h.Reactions; talk = $h.Talk; source = $h.Source; created = (Get-Date -Format 's'); label = $null }
 }
+if ($momentsOn) {
+    $lines += @('', "Held back (not made into clips): $(if ($heldList) { $heldList.Count } else { 'none' })")
+    foreach ($hx in $heldList) { $lines += "  at $($hx.clock)  $($hx.why)" }
+    $lines += @('', 'Nobody has listened to these clips. They were chosen from word times, the song''s clock and sound levels.')
+    try { Save-MomentsFile $outDir $rec.Name $script:madeMoments $heldList @($built.Notes) $momentBy } catch { Write-Log "$($rec.Name): the list of moments could not be saved ($($_.Exception.Message))" }
+}
 $lines | Set-Content -Path (Join-Path $outDir 'highlights.txt') -Encoding utf8
-if ($script:titles) { [IO.File]::WriteAllText((Join-Path $outDir 'clips.json'), (ConvertTo-Json @($script:titles) -Depth 4), (New-Object Text.UTF8Encoding($false))) }
+if ($script:titles) { [IO.File]::WriteAllText((Join-Path $outDir 'clips.json'), (ConvertTo-Json @($script:titles) -Depth 8), (New-Object Text.UTF8Encoding($false))) }
 Write-Ledger $ledger
 Write-Log "$($rec.Name): cut $($clips.Count) highlight clips ($($yourPicks.Count) from your live clips, words used: $useWords)"
 
@@ -424,7 +485,12 @@ if (-not $NoFormat) {
     $invF = [Globalization.CultureInfo]::InvariantCulture
     foreach ($c in $clips) {
         if ($on.Count -ge 2 -and (Test-Path $storyMaker)) {
-            $p = Start-Process powershell.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$storyMaker`" -Path `"$($c.Path)`" -Formats `"$($on -join ',')`" -PeakOffset $(([double]$c.Peak).ToString('0.0', $invF)) -Quiet"
+            # A Reactions clip that is a moment is the faces from start to end (Convert-Clip.ps1), so there is no switching of
+            # layouts for the AI to plan: the mixed clip is made without the planner, and nothing is sent anywhere for it.
+            # The settings handed to this run are handed on (the Story maker read the saved settings whatever was asked).
+            $moreS = ''; if (@($script:titles | Where-Object { $_.clip -eq [IO.Path]::GetFileNameWithoutExtension($c.Path) -and $_.PSObject.Properties['moment'] }).Count) { $moreS += ' -NoPlan' }
+            if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $moreS += " -SettingsOverride `"$SettingsOverride`"" }
+            $p = Start-Process powershell.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$storyMaker`" -Path `"$($c.Path)`" -Formats `"$($on -join ',')`" -PeakOffset $(([double]$c.Peak).ToString('0.0', $invF)) -Quiet$moreS"
             if ($p.ExitCode -ne 0) { Write-Log "$([IO.Path]::GetFileName($c.Path)): the mixed clip could not be made (see the lines above)" }
         } else { & $converter -Path $c.Path -PeakOffset $c.Peak -Quiet -SettingsOverride $SettingsOverride }
     }

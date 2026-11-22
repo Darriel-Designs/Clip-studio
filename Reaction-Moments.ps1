@@ -1,0 +1,584 @@
+# What a clip of a Reactions recording IS: a small story, not a window of time.
+#
+# A moment has three parts, each with its times in the recording:
+#   songSpan   the part of the song that causes the reaction (the viewer must hear what is being reacted to)
+#   reaction   the reaction while that part plays (the people are in the picture for all of it)
+#   after      what is said once it has landed
+# and it carries the song, one line on why it stands alone, what the viewer sees and hears in the first three
+# seconds, a headline (only ever a written one), the PIECES of the recording the clip is made of and every stretch
+# that was CUT with its reason, and who decided each thing: "measured" (plain rules, below), "the AI" or "you".
+# What the rules cannot honestly fill is left as "not written". Nothing is invented.
+#
+# The rules (they hold with the AI off and with it on; the AI's answer is put through the same rules):
+#   - A moment with no song in it is not a clip. Talk on its own is HELD BACK with the reason, and when it comes
+#     soon after the song it is about, it is kept as the close of that song's clip.
+#   - A cold viewer must get it: a line that points at talk the viewer never saw ("like you said") is cut, and when
+#     nothing is left the moment is held back.
+#   - Dead talk goes: a pause of 0.9 s or more with nothing said, and stretches that are neither the song nor the
+#     creator's words. So a clip is a list of pieces, in the order they happened. Nothing is ever moved.
+#   - Length fits the moment. The song part is never the bigger part of the clip and never the whole song. The clip
+#     opens on the song part (no lead-in) and ends where a sentence ends, as the word times say. There is no set length.
+#   - Loudness is one hint. Moments are nominated from where a song stops and talk follows, and from words.
+# Dot-source after Common.ps1, Understand-Recording.ps1 and Reaction-Layers.ps1. ASCII-only source.
+
+$script:MomentVersion = 1
+$script:MomentNotWritten = 'not written'
+# The numbers are first values taken from the crew's own clipper (reaction-clipper\clip_judge.py POLICY) and rules.
+$script:MomentRules = [pscustomobject]@{
+    PauseCut = 0.9        # a pause this long with nothing said is dead air
+    PadIn = 0.10          # air kept before the first word of a piece
+    PadOut = 0.30         # air kept after the last word of a piece (the ear marks a word a little early)
+    CutGap = 0.25         # a stretch shorter than this is not worth a cut
+    JoinAir = 0.08        # a cut inside a sentence needs at least this much air between the words either side
+    MinPiece = 1.0        # a piece shorter than this is not shown
+    WordMax = 1.2         # the ear runs a sentence's last word on through the silence after it: no word is longer than this
+    SongMin = 5.0         # under this much of the song nobody can tell what is being reacted to
+    SongMax = 30.0        # the most of the song one clip holds when the rules choose
+    SongMaxAsked = 45.0   # ... and when the AI or the creator chooses
+    TalkMax = 45.0        # with nobody to say where the thought ends, talk is looked through this far for a sentence end
+    MinWords = 6          # a clip does not end before this much has been said
+    AttachWithin = 60.0   # talk this soon after a song stopped is taken to be about it
+    CloseMax = 15.0       # the most a close that is attached to a clip may run
+    Fade = 0.04           # the sound fades this long either side of a cut
+    QuietBelow = 12.0     # a cut point is quiet when it is this far (dB) under the level of the talk around it
+}
+$script:MomentBackRefs = '\b(?:like|as) (?:you|he|she|they|we|i) (?:just )?(?:said|mentioned|were saying|was saying|told (?:me|us|you))\b|\bas (?:mentioned|we mentioned|i mentioned)\b|\b(?:you|he|she|they|we|i) (?:said|mentioned) (?:that )?(?:earlier|before)\b|\bgoing back to what\b|\bback to what (?:you|he|she|they) (?:said|were saying|was saying)\b|\bto your point\b|\bremember (?:when|what) (?:you|he|she|we|i) said\b'
+
+if (-not ('ClipStudio.Envelope' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System; using System.IO;
+namespace ClipStudio { public static class Envelope {
+  // How loud the sound is, in dBFS, for every $hop samples of mono 16-bit sound.
+  public static double[] Db(string rawPath, int hop) {
+    byte[] raw = File.ReadAllBytes(rawPath); int n = raw.Length / 2 / hop; double[] o = new double[n];
+    for (int i = 0; i < n; i++) { double s = 0; for (int k = 0; k < hop; k++) { int p = (i * hop + k) * 2; short v = (short)(raw[p] | (raw[p + 1] << 8)); s += (double)v * v; }
+      double rms = Math.Sqrt(s / hop) / 32768.0; o[i] = rms < 0.00001 ? -100.0 : 20.0 * Math.Log10(rms); }
+    return o;
+  }
+} }
+'@
+}
+
+function Format-MomentClock([double]$sec) { $t = [TimeSpan]::FromSeconds([Math]::Max(0.0, $sec)); return ('{0}:{1:00}' -f [int][Math]::Floor($t.TotalMinutes), $t.Seconds) }
+function Get-MomentKey([string]$s) { return (([string]$s).ToLower() -replace "['" + [char]0x2019 + "]", '' -replace '[^a-z0-9]+', ' ').Trim() }
+
+# The creator's own words between two moments of the recording, in order: s, e, w, how. On a mixed sound track that
+# is every word said while no song plays; from the microphone's own track it is every word (Get-CreatorWords).
+function Get-MomentTalkWords($u, [double]$from, [double]$to) {
+    $ws = @(Get-CreatorWords $u $from $to @() $false | Where-Object { $_ })      # already in the order they were said (sorting again could swap two words that start together)
+    return @($ws | ForEach-Object { [pscustomobject]@{ s = [double]$_.s; e = [Math]::Max([double]$_.s + 0.05, [Math]::Min([double]$_.e, [double]$_.s + $script:MomentRules.WordMax)); w = [string]$_.w; how = [string]$_.how } })
+}
+
+# Words -> sentences: s, e, words, text, ended ('stop' a full stop was heard, 'pause' a long pause and no stop,
+# 'end' the talk ends there). When the ear gave no full stops at all, a pause of 0.9 s ends a sentence (a guess).
+function Get-MomentSentences($words) {
+    $ws = @($words | Where-Object { $_ }); $out = @(); if (-not $ws.Count) { return $out }
+    $rxStop = '[.!?]["'')\]]?$'
+    $stops = [bool]@($ws | Where-Object { ([string]$_.w) -match $rxStop }).Count
+    $cur = New-Object Collections.ArrayList
+    for ($i = 0; $i -lt $ws.Count; $i++) {
+        $w = $ws[$i]; [void]$cur.Add($w); $ended = ''
+        $gap = 1e9; if ($i + 1 -lt $ws.Count) { $gap = [double]$ws[$i + 1].s - [double]$w.e }
+        if (([string]$w.w) -match $rxStop) { $ended = 'stop' }
+        elseif ($i + 1 -ge $ws.Count) { $ended = 'end' }
+        elseif (-not $stops -and $gap -ge $script:MomentRules.PauseCut) { $ended = 'pause' }
+        elseif ($gap -ge 2.5) { $ended = 'pause' }
+        if ($ended) {
+            $out += [pscustomobject]@{ s = [double]$cur[0].s; e = [double]$w.e; words = @($cur.ToArray()); ended = $ended; text = ((@($cur | ForEach-Object { [string]$_.w })) -join ' ') }
+            $cur = New-Object Collections.ArrayList
+        }
+    }
+    return @($out)
+}
+
+# The words of a sentence that point at talk the viewer never saw, as runs to take out: First, Last (word numbers in
+# the list given), Phrase (what matched) and Whole ($true when the sentence cannot be said without them).
+function Find-MomentBackRefs($words) {
+    $ws = @($words); $out = @(); if (-not $ws.Count) { return $out }
+    $rules = $script:MomentRules; $sb = New-Object Text.StringBuilder; $at = @()
+    for ($i = 0; $i -lt $ws.Count; $i++) { $k = Get-MomentKey ([string]$ws[$i].w); if (-not $k) { continue }; if ($sb.Length) { [void]$sb.Append(' ') }; $at += [pscustomobject]@{ I = $i; A = $sb.Length; B = $sb.Length + $k.Length }; [void]$sb.Append($k) }
+    $fill = @('um', 'uh', 'erm', 'er', 'uhm'); $joins = @('and', 'but', 'so', 'because', 'then')
+    foreach ($m in [regex]::Matches($sb.ToString(), $script:MomentBackRefs)) {
+        $hit = @($at | Where-Object { $_.B -gt $m.Index -and $_.A -lt $m.Index + $m.Length }); if (-not $hit) { continue }
+        $i0 = [int]$hit[0].I; $i1 = [int]$hit[-1].I; $whole = $false
+        # forward to where the aside ends: a comma or stop, a breath, or a word that starts the next clause
+        $j = $i1
+        while ($j -lt $ws.Count - 1) {
+            if (([string]$ws[$j].w) -match '[,;:.!?]["'')\]]?$') { break }
+            if ($j -gt $i1 -and ([double]$ws[$j + 1].s - [double]$ws[$j].e) -ge $rules.CutGap) { break }
+            if ($j -gt $i1 -and $joins -contains (Get-MomentKey ([string]$ws[$j + 1].w))) { break }
+            if ($j - $i1 -ge 10) { $whole = $true; break }
+            $j++
+        }
+        while ($j + 1 -lt $ws.Count -and $fill -contains (Get-MomentKey ([string]$ws[$j + 1].w))) { $j++ }
+        while ($i0 -gt 0 -and $fill -contains (Get-MomentKey ([string]$ws[$i0 - 1].w))) { $i0-- }
+        # what is left either side must still be worth saying
+        $left = $ws.Count - ($j - $i0 + 1)
+        if ($left -lt 3 -or ($j - $i0 + 1) -gt 0.6 * $ws.Count) { $whole = $true }
+        if ($whole) { $i0 = 0; $j = $ws.Count - 1 }
+        $out += [pscustomobject]@{ First = $i0; Last = $j; Phrase = $m.Value; Whole = $whole }
+    }
+    return @($out)
+}
+
+# Where sung lines begin in a stretch of a song: the words heard under it, parted by a breath.
+function Get-MomentLineStarts($u, [int]$songId, [double]$from, [double]$to) {
+    if (-not $u -or -not $u.PSObject.Properties['transcript'] -or -not $u.transcript) { return @() }
+    $ws = @($u.transcript.words | ForEach-Object { $_ } | Where-Object { $_ -and [int]$_.song -eq $songId -and [double]$_.s -ge $from - 8 -and [double]$_.s -le $to + 1 } | Sort-Object { [double]$_.s })
+    $out = @(); $prevE = -100.0
+    foreach ($w in $ws) { if ([double]$w.s - $prevE -ge 0.6 -and [double]$w.s -ge $from -and [double]$w.s -le $to) { $out += [double]$w.s }; $prevE = [Math]::Min([double]$w.e, [double]$w.s + $script:MomentRules.WordMax) }
+    return @($out)
+}
+function Get-MomentHeardUnderSong($u, [int]$songId, [double]$from, [double]$to) {
+    if (-not $u -or -not $u.PSObject.Properties['transcript'] -or -not $u.transcript) { return '' }
+    return ((@($u.transcript.words | ForEach-Object { $_ } | Where-Object { $_ -and [int]$_.song -eq $songId -and [double]$_.s -ge $from - 0.05 -and [double]$_.s -lt $to } | Sort-Object { [double]$_.s } | ForEach-Object { [string]$_.w })) -join ' ').Trim()
+}
+function Get-MomentSongTotal($song) {
+    if ($song.PSObject.Properties['length'] -and $null -ne $song.length -and [double]$song.length -gt 5) { return [double]$song.length }
+    $t = 0.0; foreach ($p in @($song.parts | ForEach-Object { $_ })) { $t += [Math]::Max(0.0, [double]$p.end - [double]$p.start) }; return $t
+}
+
+# Fills in everything about a moment that follows from its pieces: lengths, the share that is song, the envelope.
+function Update-MomentTotals($m) {
+    $ps = @($m.pieces | Sort-Object { [double]$_.start }); $len = 0.0; $song = 0.0
+    foreach ($p in $ps) {
+        $p.seconds = [Math]::Round([double]$p.end - [double]$p.start, 2); $len += [double]$p.end - [double]$p.start
+        $song += [Math]::Max(0.0, [Math]::Min([double]$p.end, [double]$m.songSpan.end) - [Math]::Max([double]$p.start, [double]$m.songSpan.start))
+    }
+    foreach ($c in @($m.cuts)) { $c.seconds = [Math]::Round([double]$c.end - [double]$c.start, 2) }
+    $m.pieces = @($ps); $m.length = [Math]::Round($len, 2); $m.songSeconds = [Math]::Round($song, 2); $m.songShare = $(if ($len -gt 0) { [Math]::Round($song / $len, 2) } else { 0 })
+    $m.songSpan.seconds = [Math]::Round([double]$m.songSpan.end - [double]$m.songSpan.start, 2)
+    return $m
+}
+
+# ONE moment, built by the rules. $part: the stretch of the song that played ($song.parts). $landAt: where the
+# reaction lands (the song stops, or the first of their words over it). $talkTo: how far the talk about it may run.
+# $ask: what the AI (or the creator) asked for, each optional: SongStart, SongEnd, AfterStart, AfterEnd, Cuts
+# (start, end, why), By ('the AI' or 'you'). It is put through the same rules, and what the rules changed says so.
+# Returns Moment (or $null) and Held (the reason, in plain words, when it is not a clip).
+function New-ReactionMoment {
+    param($u, $song, $part, [double]$landAt, [double]$talkTo, [string]$kind = 'after', [string]$nominatedBy = '', [int]$seconds = 45, $ask = $null)
+    $rules = $script:MomentRules; $res = [pscustomobject]@{ Moment = $null; Held = '' }
+    $ps = [double]$part.start; $pe = [double]$part.end; $who = 'measured'; if ($ask -and [string]$ask.By) { $who = [string]$ask.By }
+    $label = Get-SongLabel $song; $notes = New-Object Collections.ArrayList
+    $songNote = [pscustomobject][ordered]@{ id = [int]$song.id; title = [string]$song.title; artist = [string]$song.artist }
+    $new = { param($a, $b, $what, $why) [pscustomobject][ordered]@{ start = [Math]::Round([double]$a, 2); end = [Math]::Round([double]$b, 2); seconds = 0.0; what = [string]$what; why = [string]$why } }
+    $heard = Test-UnderstoodWords $u
+    if (-not $heard) {
+        # The words of this recording were not heard, so no sentence is known. What can honestly be done: open on the
+        # last of the song and run on into what follows, for the length set in Settings. The moment says so.
+        $lead = [int][Math]::Round($seconds * 0.4); $a = [Math]::Max($ps, $landAt - $lead); $a = [Math]::Floor($a); $b = [Math]::Min([double]$talkTo, $a + $seconds); if ($b - $a -lt 3) { $res.Held = 'there is too little after the song stops to make a clip'; return $res }
+        $m = [pscustomobject][ordered]@{ version = $script:MomentVersion; kind = $kind; nominatedBy = $nominatedBy; decidedBy = 'measured'; song = $songNote
+            songSpan = [pscustomobject][ordered]@{ start = [Math]::Round($a, 2); end = [Math]::Round($landAt, 2); seconds = 0.0; by = 'measured'; why = 'the last of the song before it stops' }
+            reaction = [pscustomobject][ordered]@{ start = [Math]::Round($a, 2); end = [Math]::Round($landAt, 2); what = $script:MomentNotWritten; heardOverIt = ''; by = 'measured' }
+            after = [pscustomobject][ordered]@{ start = [Math]::Round($landAt, 2); end = [Math]::Round($b, 2); words = ''; endsOn = "a set length ($seconds s): the words of this recording were not heard, so no sentence end is known"; endsOnSentence = $false; by = 'measured' }
+            standsAlone = $script:MomentNotWritten; standsAloneBy = ''
+            firstThreeSeconds = [pscustomobject][ordered]@{ sees = $script:MomentNotWritten; hears = "the song ($label)"; by = 'measured' }
+            headline = ''; headlineBy = $script:MomentNotWritten
+            pieces = @((& $new $a $b 'the song, then what follows it' 'one stretch: without the words nothing can be told apart to cut')); cuts = @(); attached = @()
+            length = 0.0; songSeconds = 0.0; songShare = 0.0; cutsOnSound = $null; wordsKnown = $false
+            notes = @('The words of this recording were not heard when it was understood, so this clip was made the plain way: the last of the song, then what follows, for the length set in Settings. Dead talk was not cut and the end is not a sentence end.')
+            envelope = [pscustomobject]@{ start = [int]$a; length = [int][Math]::Ceiling($b - $a) } }
+        $res.Moment = Update-MomentTotals $m; return $res
+    }
+
+    # ---- 3. what is said after it lands ----
+    $from = $landAt - 0.3; if ($ask -and $null -ne $ask.AfterStart) { $from = [Math]::Max($landAt - 0.3, [double]$ask.AfterStart - 0.3) }
+    $all = @(Get-MomentTalkWords $u $from $talkTo | Where-Object { [double]$_.s -ge $from })
+    # Words said WHILE the song plays cannot be told from the song's own on a mixed sound track by the rules. When the AI
+    # (or the creator) names a stretch of them as what is said, that is taken on its word, and the moment says so.
+    $overSongAsked = ($ask -and $landAt -lt $pe - 1.0 -and $null -ne $ask.AfterStart -and $null -ne $ask.AfterEnd -and -not $all)
+    if ($overSongAsked) {
+        $all = @($u.transcript.words | ForEach-Object { $_ } | Where-Object { $_ -and [double]$_.s -ge $from -and [double]$_.s -le [double]$ask.AfterEnd + 1.5 } | ForEach-Object { [pscustomobject]@{ s = [double]$_.s; e = [Math]::Max([double]$_.s + 0.05, [Math]::Min([double]$_.e, [double]$_.s + $rules.WordMax)); w = [string]$_.w; how = 'said by ' + $who } })
+        if ($all) { [void]$notes.Add("The words after it were heard while the song played. $who says they are yours and not the song's: that is a judgement, not something measured.") }
+    }
+    if (-not $all) { $res.Held = "nothing of your own was heard $(if ($landAt -lt $pe - 1.0) { "after that part of $label (words under a song cannot be told from the song's own on one mixed sound track)" } else { "after $label stopped" }), and a reaction with no words after it is not made into a clip by rule"; return $res }
+    $sents = @(Get-MomentSentences $all); $keep = @(); $endSaid = ''; $endOk = $true
+    if ($ask -and $null -ne $ask.AfterEnd) {
+        # asked for to a second: it is moved to the end of the sentence it falls in, so no thought is cut
+        foreach ($s in $sents) { if ($s.s -lt [double]$ask.AfterEnd - 0.2 -or -not $keep) { $keep += $s } }
+        if ($keep -and [Math]::Abs([double]$keep[-1].e - [double]$ask.AfterEnd) -gt 0.6) { [void]$notes.Add("The end asked for ($(Format-MomentClock ([double]$ask.AfterEnd))) fell inside a sentence, so it was moved to that sentence's end.") }
+    } else {
+        $first = [double]$sents[0].s; $count = 0
+        foreach ($s in $sents) {
+            if ($keep -and ($s.e - $first) -gt $rules.TalkMax) { break }
+            $keep += $s; $count += @($s.words).Count
+            if ($count -ge $rules.MinWords -and ($s.e - $first) -ge $rules.SongMin) { break }
+        }
+        # one sentence that runs past the limit with no end heard: it stops at its longest breath, and says so
+        if ($keep.Count -eq 1 -and ($keep[0].e - $keep[0].s) -gt $rules.TalkMax) {
+            $wsL = @($keep[0].words); $best = -1; $bg = 0.0
+            for ($i = 0; $i -lt $wsL.Count - 1; $i++) { $run = [double]$wsL[$i].e - $first; if ($run -lt $rules.SongMin -or $run -gt $rules.TalkMax) { continue }; $g = [double]$wsL[$i + 1].s - [double]$wsL[$i].e; if ($g -gt $bg) { $bg = $g; $best = $i } }
+            if ($best -ge 0) { $cutW = @($wsL[0..$best]); $keep = @([pscustomobject]@{ s = [double]$cutW[0].s; e = [double]$cutW[-1].e; words = $cutW; ended = 'breath'; text = ((@($cutW | ForEach-Object { [string]$_.w })) -join ' ') }) }
+        }
+    }
+    $last = $keep[-1]
+    switch ([string]$last.ended) {
+        'stop' { $endSaid = "a sentence end (a full stop heard after `"$(([string]$last.words[-1].w))`" at $(Format-MomentClock $last.e))" }
+        'end' { $endSaid = "where the talk stops, at $(Format-MomentClock $last.e) (no full stop was heard on the last word)"; $endOk = $true }
+        'pause' { $endSaid = "a long pause after `"$(([string]$last.words[-1].w))`" at $(Format-MomentClock $last.e) (a guess at a sentence end: no full stop was heard)"; $endOk = $false }
+        default { $endSaid = "a breath after `"$(([string]$last.words[-1].w))`" at $(Format-MomentClock $last.e): no sentence end was heard within $([int]$rules.TalkMax) s, so this is NOT a finished thought"; $endOk = $false }
+    }
+
+    # the words of those sentences, each marked when it is to come out, and why
+    $ws = @(); foreach ($s in $keep) { foreach ($w in @($s.words)) { $ws += [pscustomobject]@{ s = [double]$w.s; e = [double]$w.e; w = [string]$w.w; out = ''; by = '' } } }
+    $base = 0
+    foreach ($s in $keep) {
+        $n = @($s.words).Count
+        foreach ($b in @(Find-MomentBackRefs $s.words)) {
+            for ($i = $b.First; $i -le $b.Last; $i++) { if (-not $ws[$base + $i].out) { $ws[$base + $i].out = "it points at talk the viewer never saw (`"$($b.Phrase)`")"; $ws[$base + $i].by = 'measured' } }
+        }
+        $base += $n
+    }
+    foreach ($c in @($(if ($ask) { $ask.Cuts }) | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.start -and [double]$_.end -gt [double]$_.start })) {
+        foreach ($w in $ws) { $mid = ($w.s + $w.e) / 2; if ($mid -ge [double]$c.start -and $mid -le [double]$c.end -and -not $w.out) { $w.out = $(if ([string]$c.why) { [string]$c.why } else { 'it adds nothing' }); $w.by = $who } }
+    }
+    $kept = @($ws | Where-Object { -not $_.out })
+    # when the end of the last sentence was itself cut out, the clip no longer ends where a sentence ends
+    if ($kept.Count -and $ws[-1].out) { $endOk = $false; $endSaid = "the last words kept, `"$([string]$kept[-1].w)`" at $(Format-MomentClock $kept[-1].e): the end of that sentence was cut out ($([string]$ws[-1].out)), so this is not a sentence end" }
+    if ($kept.Count -lt 3) {
+        $why = @($ws | Where-Object { $_.out } | ForEach-Object { $_.out } | Select-Object -Unique) -join '; '
+        $res.Held = $(if ($why) { "what is said after $label stops cannot stand on its own: $why, and nothing else is said" } else { "too little is said after $label stops ($($kept.Count) word(s)) to make a clip" }); return $res
+    }
+
+    # runs of kept words, parted where words came out or nobody spoke for 0.9 s
+    $runs = @(); $cur = $null; $gapWhy = @{}
+    for ($i = 0; $i -lt $ws.Count; $i++) {
+        $w = $ws[$i]; if ($w.out) { continue }
+        $prev = $null; for ($k = $i - 1; $k -ge 0; $k--) { if (-not $ws[$k].out) { $prev = $ws[$k]; break } }
+        $outBetween = @(); for ($k = $i - 1; $k -ge 0 -and $ws[$k].out; $k--) { $outBetween = @($ws[$k]) + $outBetween }
+        $pause = 0.0; if ($prev) { $pause = $w.s - $prev.e }
+        if (-not $cur -or $outBetween -or $pause -ge $rules.PauseCut) {
+            $cur = [pscustomobject]@{ words = (New-Object Collections.ArrayList); gapOut = $outBetween; pause = $pause; prevAny = $(if ($i -gt 0) { $ws[$i - 1] } else { $null }); nextAny = $null }
+            $runs += $cur
+        }
+        [void]$cur.words.Add($w); $cur.nextAny = $(if ($i + 1 -lt $ws.Count) { $ws[$i + 1] } else { $null })
+    }
+    # what is said straight after the last word kept (so the last piece cannot end inside the next word)
+    $afterAll = $all | Where-Object { [double]$_.s -gt $kept[-1].e - 0.01 } | Select-Object -First 1
+
+    # ---- 1. the part of the song that causes it ----
+    $songEnd = [Math]::Min($pe, $landAt); $songStart = $null; $songWhy = ''; $songBy = 'measured'; $moved = $false
+    $talk = 0.0; foreach ($r in $runs) { $talk += ($r.words[-1].e + $rules.PadOut) - ($r.words[0].s - $rules.PadIn) }
+    if ($ask -and $null -ne $ask.SongStart -and $null -ne $ask.SongEnd) {
+        $a = [Math]::Max($ps, [double]$ask.SongStart); $b = [Math]::Min([Math]::Min($pe, $landAt), [double]$ask.SongEnd)
+        if ($b - $a -lt 1.0) { $res.Held = "the song part asked for ($(Format-MomentClock ([double]$ask.SongStart)) to $(Format-MomentClock ([double]$ask.SongEnd))) is not a stretch where $label plays, and a clip that does not play what is reacted to is not made"; return $res }
+        $songStart = $a; $songEnd = $b; $songBy = $who; $songWhy = "the part of the song chosen by $who"
+        if ($songEnd - $songStart -gt $rules.SongMaxAsked) { $songStart = $songEnd - $rules.SongMaxAsked; [void]$notes.Add("The song part asked for was longer than $([int]$rules.SongMaxAsked) s, so its start was cut off.") }
+    } else {
+        $want = [Math]::Min($rules.SongMax, $talk); $songStart = [Math]::Max($ps, $songEnd - $want)
+        $songWhy = 'the last of the song before it stops: as long as the talk it earns, at most ' + [int]$rules.SongMax + ' s'
+    }
+    # never the bigger part, never the whole song
+    if (($songEnd - $songStart) -gt $talk + 0.05) { $songStart = $songEnd - $talk; $moved = $true; $songWhy += '; shortened so the song is not the bigger part of the clip'; if ($songBy -ne 'measured') { [void]$notes.Add('The song part asked for was longer than the talk kept, so its start was cut off: the song is never the bigger part.') } }
+    $total = Get-MomentSongTotal $song
+    if ($total -gt 12 -and ($songEnd - $songStart) -ge 0.9 * $total) { $songStart = $songEnd - 0.5 * $total; $moved = $true; $songWhy += '; shortened so it is never the whole song' }
+    if ($songBy -eq 'measured' -or $moved) {
+        # open on a sung line: the first line that starts at or after that point, when one is near
+        $ls = @(Get-MomentLineStarts $u ([int]$song.id) $songStart ($songStart + 6.0) | Where-Object { $songEnd - $_ -ge [Math]::Max(3.0, 0.6 * ($songEnd - $songStart)) })
+        if ($ls) { $songStart = [Math]::Max($ps, [double]$ls[0] - $rules.PadIn); $songWhy += '; opened where a sung line begins' } else { $songWhy += '; no sung line was heard beginning near its start, so it opens mid-line' }
+    }
+    if ($songEnd - $songStart -lt 3.0) { $res.Held = "too little is said after $label stops ($([Math]::Round($talk, 1)) s of talk) for the song to be heard without becoming the bigger part of the clip"; return $res }
+    if ($songEnd - $songStart -lt $rules.SongMin) { [void]$notes.Add("Only $([Math]::Round($songEnd - $songStart, 1)) s of the song fits, because the talk after it is short. That may be too little to tell what is being reacted to.") }
+
+    # ---- the pieces, and what was cut with the reason for each ----
+    $pieces = @(); $cuts = @()
+    $cut = { param($a, $b, $why, $ckind, $by, $said) if ($b - $a -gt 0.01) { [pscustomobject][ordered]@{ start = [Math]::Round([double]$a, 2); end = [Math]::Round([double]$b, 2); seconds = 0.0; why = [string]$why; kind = [string]$ckind; by = [string]$by; words = [string]$said } } }
+    $at = $songStart; $what = 'the song'; $whyP = $songWhy; $edges = @()
+    for ($q = 0; $q -lt $runs.Count; $q++) {
+        $r = $runs[$q]; $a = $r.words[0].s - $rules.PadIn; $prevWord = $(if ($q -eq 0) { $null } else { $runs[$q - 1].words[-1] })
+        $prevEnd = $(if ($q -eq 0) { $songEnd } elseif ($r.gapOut) { [Math]::Max($prevWord.e, [Math]::Min($prevWord.e + $rules.PadOut, [double]$r.gapOut[0].s + 0.05)) } else { $prevWord.e + $rules.PadOut })
+        $said = ((@($r.gapOut | ForEach-Object { $_.w })) -join ' ')
+        if ($q -eq 0 -and -not $r.gapOut -and ($r.words[0].s - $songEnd) -lt $rules.PauseCut) { $what = 'the song, then your words'; continue }      # the talk follows straight on
+        $room = $(if ($r.gapOut) { 0.15 } else { $rules.CutGap })
+        if ($a - $prevEnd -lt $room) { if ($q -eq 0) { $what = 'the song, then your words' }; continue }      # no room for a cut: the pieces touch
+        $why = if ($r.gapOut) { [string]$r.gapOut[0].out } elseif ($q -eq 0) { "neither the song nor your words: $([Math]::Round($r.words[0].s - $songEnd, 1)) s after the song stops with nothing said" } else { "a pause of $([Math]::Round($r.pause, 1)) s with nothing said" }
+        $pieces += (& $new $at $prevEnd $what $whyP)
+        $made = (& $cut $prevEnd $a $why $(if ($r.gapOut) { 'words' } else { 'pause' }) $(if ($r.gapOut) { [string]$r.gapOut[0].by } else { 'measured' }) $said); $cuts += $made
+        # where each side of this cut may be moved to find a quiet point. The ear's word times are a little early and a
+        # little loose, so each side is looked for a short way either side of where the words say it is.
+        $nextOfPrev = $(if ($q -eq 0) { $null } else { $runs[$q - 1].nextAny })
+        $edges += [pscustomobject]@{ cut = $made; endLo = $(if ($prevWord) { $prevWord.e - 0.05 } else { $null }); endHi = $(if ($prevWord) { [Math]::Min($prevWord.e + 0.6, $(if ($nextOfPrev) { [Math]::Max($prevWord.e, [double]$nextOfPrev.s) + 0.25 } else { $prevWord.e + 0.6 })) } else { $null })
+                                     startLo = [Math]::Max($(if ($r.prevAny) { [double]$r.prevAny.e - 0.05 } else { $prevEnd }), $r.words[0].s - 0.45); startHi = $r.words[0].s + $(if ($r.gapOut) { 0.25 } else { 0.05 }) }
+        $at = $a; $what = 'your words'; $whyP = 'what is said after it lands'
+    }
+    $lastW = $runs[-1].words[-1]; $endAt = $lastW.e + $rules.PadOut; if ($afterAll) { $endAt = [Math]::Max($lastW.e + 0.02, [Math]::Min($endAt, [double]$afterAll.s - 0.02)) }
+    $pieces += (& $new $at $endAt $what $whyP)
+    # the first piece is the song when the talk does not follow straight on
+    if ($pieces.Count -gt 1 -and $pieces[0].what -eq 'the song') { $pieces[0].why = $songWhy }
+    $short = @($pieces | Where-Object { ([double]$_.end - [double]$_.start) -lt $rules.MinPiece })
+    foreach ($sp in $short) { $cuts += (& $cut $sp.start $sp.end "too short to show on its own ($([Math]::Round([double]$sp.end - [double]$sp.start, 1)) s)" 'short' 'measured' '') }
+    $pieces = @($pieces | Where-Object { ([double]$_.end - [double]$_.start) -ge $rules.MinPiece })
+    if (-not $pieces) { $res.Held = 'nothing long enough to show was left after the cuts'; return $res }
+
+    $overSong = Get-MomentHeardUnderSong $u ([int]$song.id) $songStart $songEnd
+    $first3 = Get-MomentHeardUnderSong $u ([int]$song.id) $songStart ($songStart + 3.0)
+    $people = $null; if ($u.PSObject.Properties['people'] -and $u.people) { $people = $u.people.count }
+    $sees = if ($people -ge 1) { "the $(if ($people -eq 1) { 'person' } else { "$people people" }) on camera while the song plays, as found when the recording was understood (the made clip is checked for faces on its first frame)" } else { $script:MomentNotWritten }
+    $hears = "the song ($label) from the first frame" + $(if ($first3) { ": `"$first3`" (as the ear heard it over the music; it may be misheard)" } else { '' })
+    $cutBack = @($cuts | Where-Object { $_.why -match 'never saw' }).Count
+    $m = [pscustomobject][ordered]@{ version = $script:MomentVersion; kind = $kind; nominatedBy = $nominatedBy; decidedBy = $who; song = $songNote
+        songSpan = [pscustomobject][ordered]@{ start = [Math]::Round($songStart, 2); end = [Math]::Round($songEnd, 2); seconds = 0.0; by = $songBy; why = $songWhy }
+        reaction = [pscustomobject][ordered]@{ start = [Math]::Round($songStart, 2); end = [Math]::Round($songEnd, 2); what = $script:MomentNotWritten; heardOverIt = $overSong; by = 'measured' }
+        after = [pscustomobject][ordered]@{ start = [Math]::Round([double]$kept[0].s, 2); end = [Math]::Round($endAt, 2); words = ((@($kept | ForEach-Object { $_.w })) -join ' '); endsOn = $endSaid; endsOnSentence = [bool]$endOk; by = $(if ($ask -and ($null -ne $ask.AfterEnd -or $null -ne $ask.AfterStart)) { $who } else { 'measured' }) }
+        standsAlone = "The song it reacts to plays in it, and no line left in it points at talk the viewer never saw$(if ($cutBack) { " ($cutBack such line(s) cut)" })."; standsAloneBy = 'measured'
+        firstThreeSeconds = [pscustomobject][ordered]@{ sees = $sees; hears = $hears; by = 'measured' }
+        headline = ''; headlineBy = $script:MomentNotWritten
+        pieces = @($pieces); cuts = @($cuts | Sort-Object { [double]$_.start }); attached = @()
+        length = 0.0; songSeconds = 0.0; songShare = 0.0; cutsOnSound = $null; wordsKnown = $true; notes = @($notes); envelope = $null }
+    $m | Add-Member -NotePropertyName edges -NotePropertyValue @($edges)
+    $m | Add-Member -NotePropertyName talkWords -NotePropertyValue @($kept)
+    $m | Add-Member -NotePropertyName nextWordAt -NotePropertyValue $(if ($afterAll) { [double]$afterAll.s } else { $null })
+    $res.Moment = Update-MomentTotals $m; return $res
+}
+
+# A held-back candidate, as it is written down: at (seconds), kind, nominatedBy, why, about (song id or $null), attachedTo.
+function New-HeldMoment([double]$at, [string]$kind, [string]$nominatedBy, [string]$why, $songId = $null) {
+    return [pscustomobject][ordered]@{ at = [Math]::Round($at, 1); clock = (Format-MomentClock $at); kind = $kind; nominatedBy = $nominatedBy; why = $why; about = $songId; attachedTo = $null; decidedBy = 'measured' }
+}
+
+# Talk that was nominated on its own, kept as the CLOSE of the song's clip it follows: the sentence around $at is added
+# as a later piece, and the talk between is cut. Returns '' when it was attached, else why it could not be.
+function Add-MomentClose($u, $m, [double]$at, [double]$talkTo) {
+    $rules = $script:MomentRules; $lastEnd = [double](@($m.pieces)[-1].end)
+    $ws = @(Get-MomentTalkWords $u ($lastEnd - 0.05) $talkTo | Where-Object { [double]$_.s -ge $lastEnd - 0.05 }); if (-not $ws) { return 'no words were heard there' }
+    $sents = @(Get-MomentSentences $ws)
+    $s = $sents | Where-Object { $at -ge $_.s - 1.0 -and $at -le $_.e + 1.0 } | Select-Object -First 1
+    if (-not $s) { $s = $sents | Where-Object { $_.s -ge $at -and $_.s - $at -le 6.0 } | Select-Object -First 1 }
+    if (-not $s) { return 'no sentence was heard at that moment' }
+    if (@($s.words).Count -lt 3) { return "only $(@($s.words).Count) word(s) are said there" }
+    if (($s.e - $s.s) -gt $rules.CloseMax) { return "the sentence there runs $([int]($s.e - $s.s)) s, too long for a close" }
+    if ([string]$s.ended -notin 'stop', 'end') { return 'the sentence there has no end that was heard' }
+    if (@(Find-MomentBackRefs $s.words).Count) { return 'the line there points at talk the viewer never saw' }
+    $a = [Math]::Max($lastEnd, $s.s - $rules.PadIn); $next = $ws | Where-Object { [double]$_.s -gt $s.e - 0.01 } | Select-Object -First 1
+    $b = $s.e + $rules.PadOut; if ($next) { $b = [Math]::Max($s.e + 0.02, [Math]::Min($b, [double]$next.s - 0.02)) }
+    if ($a - $lastEnd -ge $rules.CutGap) {
+        $m.cuts = @($m.cuts) + @([pscustomobject][ordered]@{ start = [Math]::Round($lastEnd, 2); end = [Math]::Round($a, 2); seconds = 0.0; why = "the talk between what is said after the song and its close, left out ($([int]($a - $lastEnd)) s)"; kind = 'between'; by = 'measured'; words = '' })
+        $m.pieces = @($m.pieces) + @([pscustomobject][ordered]@{ start = [Math]::Round($a, 2); end = [Math]::Round($b, 2); seconds = 0.0; what = 'your words (the close)'; why = 'talk nominated on its own, with no song in it: kept as the close of this clip, the song it follows' })
+        $m.edges = @($m.edges) + @([pscustomobject]@{ cut = @($m.cuts)[-1]; endLo = $null; endHi = $null; startLo = [Math]::Max($lastEnd, $s.s - 0.45); startHi = $s.s + 0.05 })
+    } else { @($m.pieces)[-1].end = [Math]::Round($b, 2) }
+    $m.after.endsOn = "a sentence end (the close, `"$([string]$s.words[-1].w)`" at $(Format-MomentClock $s.e))"; $m.after.endsOnSentence = $true
+    $m | Add-Member -NotePropertyName close -NotePropertyValue ([pscustomobject][ordered]@{ start = [Math]::Round($s.s, 2); end = [Math]::Round($b, 2); words = [string]$s.text; by = 'measured'; why = "it comes $([int]($s.s - [double]$m.songSpan.end)) s after the song stopped, so it is taken to be about it (a guess)" }) -Force
+    [void](Update-MomentTotals $m); return ''
+}
+
+# EVERY moment of a Reactions recording, by the rules: the ones that are clips (Moments) and the ones held back with
+# the reason (Held), plus Notes in plain words. $levels: loudness per second (a hint only). $extra: candidates that
+# came from loudness, talk picking up or the microphone (PeakSec, Why): each is placed against the rules.
+function Get-ReactionMoments($u, [double[]]$levels, [int]$recSeconds, [int]$seconds = 45, $extra = @()) {
+    $moments = @(); $held = @(); $notes = @(); $rules = $script:MomentRules
+    $songs = @(Get-UnderstoodSongs $u); $talks = @($u.talk | ForEach-Object { $_ } | Where-Object { $_ })
+    $mic = ($u.PSObject.Properties['transcript'] -and $u.transcript -and [string]$u.transcript.track -eq 'mic')
+    $cands = @(Get-ReactionCandidates $u $levels $recSeconds)
+    foreach ($c in @($cands | Where-Object { $_.Kind -ne 'during' })) {
+        $song = $songs | Where-Object { [int]$_.id -eq [int]$c.SongId } | Select-Object -First 1
+        $part = @($song.parts | ForEach-Object { $_ }) | Where-Object { [Math]::Abs([double]$_.end - [double]$c.SongEnd) -lt 0.01 } | Select-Object -First 1
+        $by = "the song stops there and talk follows (from what was understood of the recording, not from loudness)"
+        $r = New-ReactionMoment -u $u -song $song -part $part -landAt ([double]$c.SongEnd) -talkTo ([double]$c.TalkEnd) -kind ([string]$c.Kind) -nominatedBy $by -seconds $seconds
+        if ($r.Moment) { $r.Moment | Add-Member -NotePropertyName talkStart -NotePropertyValue ([double]$c.SongEnd); $r.Moment | Add-Member -NotePropertyName talkEnd -NotePropertyValue ([double]$c.TalkEnd); $moments += $r.Moment }
+        else { $held += (New-HeldMoment ([double]$c.SongEnd) ([string]$c.Kind) $by $r.Held ([int]$c.SongId)) }
+    }
+    # words said over a song are a moment too, loud or not: only where they can be told from the song's own
+    if ($mic -and (Test-UnderstoodWords $u)) {
+        foreach ($song in $songs) { foreach ($part in @($song.parts | ForEach-Object { $_ })) {
+            $ws = @(Get-MomentTalkWords $u ([double]$part.start + $rules.SongMin) ([double]$part.end - 1.0)); $run = @()
+            for ($i = 0; $i -le $ws.Count; $i++) {
+                if ($i -lt $ws.Count -and (-not $run -or ($ws[$i].s - $run[-1].e) -lt 1.5)) { $run += $ws[$i]; continue }
+                if ($run.Count -ge 4 -and -not @($moments | Where-Object { $run[0].s -ge [double]$_.songSpan.start -and $run[0].s -le [double]@($_.pieces)[-1].end }).Count) {
+                    $by = 'your own words over the song, loud or not (your microphone has its own sound track, so they can be told from the song''s)'
+                    $r = New-ReactionMoment -u $u -song $song -part $part -landAt ([double]$run[0].s) -talkTo ([double]$run[-1].e + 0.5) -kind 'during' -nominatedBy $by -seconds $seconds
+                    if ($r.Moment) { $r.Moment | Add-Member -NotePropertyName talkStart -NotePropertyValue ([double]$run[0].s); $r.Moment | Add-Member -NotePropertyName talkEnd -NotePropertyValue ([double]$run[-1].e + 0.5); $moments += $r.Moment }
+                    else { $held += (New-HeldMoment ([double]$run[0].s) 'during' $by $r.Held ([int]$song.id)) }
+                }
+                $run = @(); if ($i -lt $ws.Count) { $run += $ws[$i] }
+            }
+        } }
+    } elseif ($songs -and (Test-UnderstoodWords $u)) { $notes += 'Words said OVER a song were not used to nominate moments: this recording has one mixed sound track, where they cannot be told from the song''s own words at this stage. Where a song stops and talk follows is nominated whether it is loud or quiet.' }
+
+    # everything nominated some other way (the loudest moment over a song, loudness, the talk picking up, the mic)
+    $others = @($cands | Where-Object { $_.Kind -eq 'during' } | ForEach-Object { [pscustomobject]@{ PeakSec = [double]$_.PeakSec; Why = 'the loudest moment while a song played' } })
+    foreach ($x in @($extra | Where-Object { $_ })) { $others += [pscustomobject]@{ PeakSec = [double]$x.PeakSec; Why = $(switch ([string]$x.Why) { 'talk' { 'the talking picked up' } 'mic' { 'your microphone spiked' } 'you' { 'you clipped it live' } default { 'loudness' } }) } }
+    foreach ($x in $others) {
+        $t = [double]$x.PeakSec; $clock = Format-MomentClock $t
+        $inPiece = $moments | Where-Object { $mm = $_; @($mm.pieces | Where-Object { $t -ge [double]$_.start - 1.0 -and $t -le [double]$_.end + 1.0 }).Count } | Select-Object -First 1
+        if ($inPiece) { $inPiece.notes = @($inPiece.notes) + @("Also nominated by $($x.Why), at $($clock): that moment is already inside this clip."); continue }
+        $song = $null; $part = $null
+        foreach ($s in $songs) { foreach ($p in @($s.parts | ForEach-Object { $_ })) { if ($t -ge [double]$p.start -and $t -lt [double]$p.end) { $song = $s; $part = $p } } }
+        if ($song) {
+            $why = "It is a moment while $(Get-SongLabel $song) plays (at $clock), nominated by $($x.Why). "
+            $why += $(if ($mic) { 'Nothing of your own was heard around it, and a reaction with no words after it is not made into a clip by rule.' } else { 'What was said after it cannot be told from the song''s own words on this recording''s one mixed sound track, so by rule it is not a clip of its own. The AI judge, when it is on, may keep it.' })
+            $h = New-HeldMoment $t 'during' $x.Why $why ([int]$song.id); $held += $h; continue
+        }
+        $talk = $talks | Where-Object { $t -ge [double]$_.start -and $t -lt [double]$_.end } | Select-Object -First 1
+        $about = $null; if ($talk -and $null -ne $talk.about) { $about = [int]$talk.about }
+        $h = New-HeldMoment $t 'talk' $x.Why '' $about
+        if (-not $about) { $h.why = "Talk only, at $($clock): no song plays in it and it is not about a song the tool can name$(if ($talk -and [string]$talk.kind -eq 'before') { ' (it comes before the first song)' }). A clip must show what is being reacted to, so it is held back." ; $held += $h; continue }
+        $m = $moments | Where-Object { [int]$_.song.id -eq $about -and $_.PSObject.Properties['talkStart'] -and [Math]::Abs([double]$_.talkStart - [double]$talk.start) -le 2.0 } | Select-Object -First 1
+        $label = Get-SongLabel ($songs | Where-Object { [int]$_.id -eq $about } | Select-Object -First 1)
+        if (-not $m) { $h.why = "Talk only, at $($clock): no song plays in it. It follows $label, but that song has no clip to attach it to. Held back."; $held += $h; continue }
+        if (-not $m.wordsKnown) { $h.why = "Talk only, at $($clock): no song plays in it. It could not be attached to the clip about $label because the words of this recording were not heard."; $held += $h; continue }
+        if (($t - [double]$talk.start) -gt $rules.AttachWithin) { $h.why = "Talk only, at $($clock): no song plays in it. It comes $([int]($t - [double]$talk.start)) s after $label stopped, too long after to say it is about that song, so it is held back and not attached."; $held += $h; continue }
+        $no = Add-MomentClose $u $m $t ([double]$talk.end)
+        if ($no) { $h.why = "Talk only, at $($clock): no song plays in it. It follows $label but could not be kept as that clip's close ($no). Held back." }
+        else { $h.why = "Talk only, at $($clock): no song plays in it, so it is not a clip of its own. It is kept as the close of the clip about $label, which it follows."; $h.attachedTo = [int]$m.song.id; $m.attached = @($m.attached) + @($h) }
+        $held += $h
+    }
+    return [pscustomobject]@{ Moments = @($moments | Sort-Object { [double]$_.songSpan.start }); Held = @($held); Notes = @($notes) }
+}
+
+# Moves every cut onto a quiet point, as the sound itself says. $env: loudness (dBFS) every $hop seconds from $envStart
+# (seconds into the recording). A pause that is NOT quiet (a laugh, a gasp: something is heard in it) is not cut.
+# Says how many cut points still land on sound (cutsOnSound).
+function Set-MomentCutPoints($m, [double[]]$lv, [double]$envStart, [double]$hop = 0.01) {
+    if (-not $m -or -not $m.wordsKnown -or -not $lv -or $lv.Length -lt 10) { return $m }
+    $rules = $script:MomentRules; $ix = { param([double]$t) [int][Math]::Max(0, [Math]::Min($lv.Length - 1, [Math]::Round(($t - $envStart) / $hop))) }
+    # the level of the talk: the loud tenth of the sound inside their words
+    $inWords = New-Object 'Collections.Generic.List[double]'
+    foreach ($w in @($m.talkWords)) { for ($i = (& $ix ([double]$w.s)); $i -le (& $ix ([double]$w.e)); $i++) { $inWords.Add($lv[$i]) } }
+    if ($inWords.Count -lt 20) { return $m }
+    $sorted = $inWords.ToArray(); [Array]::Sort($sorted); $ref = $sorted[[int]($sorted.Length * 0.9)]
+    $quietest = { param([double]$lo, [double]$hi)
+        $a = & $ix $lo; $b = & $ix $hi; if ($b -lt $a) { $b = $a }; $best = $a; $bv = 1e9
+        for ($i = $a; $i -le $b; $i++) { $v = ($lv[[Math]::Max(0, $i - 1)] + $lv[$i] + $lv[[Math]::Min($lv.Length - 1, $i + 1)]) / 3.0; if ($v -lt $bv - 0.5) { $bv = $v; $best = $i } }
+        [pscustomobject]@{ T = $envStart + $best * $hop; Db = $bv } }
+    $onSound = 0; $drop = @(); $cuts = @($m.cuts); $pieces = @($m.pieces)
+    foreach ($e in @($m.edges)) {
+        $c = $e.cut; if (-not $c -or $cuts -notcontains $c) { continue }
+        if ([string]$c.kind -eq 'pause') {
+            # is it dead? the loud quarter of the sound inside the pause against the level of the talk
+            $a = & $ix ([double]$c.start + 0.05); $b = & $ix ([double]$c.end - 0.05); $seg = @(); for ($i = $a; $i -le $b; $i++) { $seg += $lv[$i] }
+            if ($seg.Count -ge 5) { $ss = @($seg | Sort-Object); $q3 = $ss[[int]($ss.Count * 0.75)]; if ($q3 -gt $ref - $rules.QuietBelow) { $drop += $c; $m.notes = @($m.notes) + @("A pause of $([Math]::Round([double]$c.end - [double]$c.start, 1)) s at $(Format-MomentClock ([double]$c.start)) was NOT cut: something is heard in it (a laugh, a breath, a sound), so it may be part of the reaction."); continue } }
+        }
+        $pBefore = $pieces | Where-Object { [Math]::Abs([double]$_.end - [double]$c.start) -lt 0.011 } | Select-Object -First 1
+        $pAfter = $pieces | Where-Object { [Math]::Abs([double]$_.start - [double]$c.end) -lt 0.011 } | Select-Object -First 1
+        $levels = @()
+        if ($null -ne $e.endLo -and $pBefore) { $q = & $quietest ([double]$e.endLo) ([double]$e.endHi); $pBefore.end = [Math]::Round($q.T, 2); $c.start = $pBefore.end; $levels += $q.Db }
+        if ($null -ne $e.startLo -and $pAfter) { $q = & $quietest ([double]$e.startLo) ([double]$e.startHi); $pAfter.start = [Math]::Round([Math]::Max($q.T, [double]$c.start + 0.05), 2); $c.end = $pAfter.start; $levels += $q.Db }
+        $loud = @($levels | Where-Object { $_ -gt $ref - $rules.QuietBelow }).Count
+        $c | Add-Member -NotePropertyName quiet -NotePropertyValue ($loud -eq 0) -Force
+        $c | Add-Member -NotePropertyName levelDb -NotePropertyValue $(if ($levels) { [Math]::Round(($levels | Measure-Object -Maximum).Maximum, 1) } else { $null }) -Force
+        if ($loud) { $onSound++ }
+    }
+    if ($drop) {
+        # a pause that is kept: the pieces either side of it become one again
+        $keepCuts = @($cuts | Where-Object { $drop -notcontains $_ })
+        foreach ($d in $drop) { $c = $d; $a = $pieces | Where-Object { [Math]::Abs([double]$_.end - [double]$c.start) -lt 0.011 } | Select-Object -First 1; $b = $pieces | Where-Object { [Math]::Abs([double]$_.start - [double]$c.end) -lt 0.011 } | Select-Object -First 1
+            if ($a -and $b) { $a.end = $b.end; if ($a.what -eq 'the song' -and $b.what -match 'words') { $a.what = 'the song, then your words' }; $pieces = @($pieces | Where-Object { $_ -ne $b }) } }
+        $cuts = $keepCuts
+    }
+    # the very end: the quietest point after the last word. The ear marks words a little early, so the next word's own
+    # start is not taken as a wall: the dip between the two words is looked for up to 0.3 s past it.
+    $lw = @($m.talkWords)[-1]; $lastP = $pieces[-1]
+    if ($lw -and -not $m.PSObject.Properties['close'] -and [double]$lastP.end -ge [double]$lw.e) {
+        $hiE = [double]$lw.e + 0.6; if ($m.PSObject.Properties['nextWordAt'] -and $null -ne $m.nextWordAt) { $hiE = [Math]::Min($hiE, [Math]::Max([double]$lw.e + 0.1, [double]$m.nextWordAt + 0.3)) }
+        $q = & $quietest ([double]$lw.e + 0.02) $hiE; $endQuiet = ($q.Db -le $ref - $rules.QuietBelow); $tE = [double]$q.T
+        # a little air after the word, for as long as it stays quiet (up to 0.15 s), so the clip does not stop on the word's last breath
+        if ($endQuiet) { $kE = & $ix $tE; $limE = & $ix ([Math]::Min($hiE, $tE + 0.15)); while ($kE + 1 -le $limE -and $lv[$kE + 1] -le $ref - $rules.QuietBelow) { $kE++ }; $tE = $envStart + $kE * $hop }
+        $lastP.end = [Math]::Round([Math]::Max($tE, [double]$lw.e + 0.02), 2); $m.after.end = $lastP.end
+        $m.after | Add-Member -NotePropertyName endLevelDb -NotePropertyValue ([Math]::Round($q.Db, 1)) -Force; $m.after | Add-Member -NotePropertyName endQuiet -NotePropertyValue $endQuiet -Force
+        if (-not $endQuiet) { $onSound++; $m.notes = @($m.notes) + @("The clip's end could not be put on a quiet point: `"$([string]$lw.w)`" runs straight into what is said next. Listen to the end.") }
+    }
+    $m.pieces = @($pieces); $m.cuts = @($cuts); $m.cutsOnSound = $onSound; $m.edges = @()
+    if ($onSound) { $m.notes = @($m.notes) + @("$onSound cut(s) could not be put on a quiet point: the talk does not stop there. Listen to those joins.") }
+    return (Update-MomentTotals $m)
+}
+
+# The part of the recording a moment's found clip is copied from (whole seconds): from its first piece to its last.
+function Get-MomentEnvelope($m) {
+    if ($m.envelope) { return $m.envelope }
+    $a = [int][Math]::Floor([double]@($m.pieces)[0].start); $b = [double]@($m.pieces)[-1].end
+    return [pscustomobject]@{ start = $a; length = [int][Math]::Ceiling($b - $a + 0.75) }
+}
+# The moment as it is written into clips.json: plain fields only.
+function ConvertTo-MomentNote($m) {
+    $o = [ordered]@{}; foreach ($p in $m.PSObject.Properties) { if ($p.Name -in 'edges', 'talkWords', 'envelope', 'talkStart', 'talkEnd', 'nextWordAt') { continue }; $o[$p.Name] = $p.Value }
+    $o['nobodyListened'] = 'Chosen from word times, the song''s clock and sound levels. Nobody has listened to it.'
+    return [pscustomobject]$o
+}
+# The pieces of a moment on a found clip's own clock (the clip starts $recStart seconds into the recording).
+function Get-MomentPiecesInClip($meta, [double]$recStart, [double]$clipLength) {
+    if (-not $meta -or -not $meta.PSObject.Properties['moment'] -or -not $meta.moment) { return @() }
+    $out = @()
+    foreach ($p in @($meta.moment.pieces | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.start })) {
+        $a = [Math]::Max(0.0, [double]$p.start - $recStart); $b = [Math]::Min($clipLength, [double]$p.end - $recStart); if ($b - $a -ge 0.2) { $out += [pscustomobject]@{ A = $a; B = $b; What = [string]$p.what } }
+    }
+    return @($out | Sort-Object A)
+}
+
+# ---------- the AI judge's part ----------
+# The page the judge reads: each song with when it plays, the lines heard (those under the song say so), and the
+# moments the rules found, kept and held back. Both routes to the AI are given this same text.
+function Get-MomentJudgePage($u, $built, [int]$recSeconds) {
+    $sb = New-Object Text.StringBuilder; $inv = [Globalization.CultureInfo]::InvariantCulture
+    $f = { param([double]$v) $v.ToString('0.0', $inv) }
+    [void]$sb.AppendLine("The recording is $recSeconds seconds long. All times are seconds into the recording.")
+    foreach ($s in (Get-UnderstoodSongs $u)) {
+        $name = 'its name could not be established (do not name it)'; if ([string]$s.title) { $name = Get-SongLabel $s }
+        [void]$sb.AppendLine(''); [void]$sb.AppendLine("== Song $($s.id): $name ==")
+        foreach ($p in @($s.parts | ForEach-Object { $_ })) { [void]$sb.AppendLine("It plays from $(& $f ([double]$p.start)) to $(& $f ([double]$p.end)).") }
+    }
+    [void]$sb.AppendLine(''); [void]$sb.AppendLine('== Everything that was heard, in order =='); [void]$sb.AppendLine('Lines marked (song playing) were heard while a song played and may be the song''s own words. Lines with no mark are the creators'' own.')
+    foreach ($l in @(Get-UnderstoodLines $u 0 $recSeconds)) { [void]$sb.AppendLine(('[{0,6}-{1,6}] {2}' -f (& $f $l.Start), (& $f $l.End), $l.Text)) }
+    [void]$sb.AppendLine(''); [void]$sb.AppendLine('== The moments the app found by its plain rules ==')
+    $n = 0
+    foreach ($m in @($built.Moments)) {
+        $n++
+        [void]$sb.AppendLine("Candidate $($n): song $($m.song.id). Song part $(& $f $m.songSpan.start) to $(& $f $m.songSpan.end). After: $(& $f $m.after.start) to $(& $f $m.after.end): `"$($m.after.words)`". Ends on: $($m.after.endsOn). Cut out: $(if (@($m.cuts).Count) { (@($m.cuts | ForEach-Object { "$(& $f $_.start)-$(& $f $_.end) ($($_.why))" }) -join '; ') } else { 'nothing' }).")
+    }
+    if (-not $n) { [void]$sb.AppendLine('None.') }
+    if (@($built.Held).Count) { [void]$sb.AppendLine(''); [void]$sb.AppendLine('== Held back by the rules (you may bring one back as a moment of your own, with candidate 0, if it has a song part) =='); foreach ($h in @($built.Held)) { [void]$sb.AppendLine("At $(& $f $h.at): $($h.why)") } }
+    return $sb.ToString()
+}
+
+# What the judge's answer means, put through the rules. $answer.moments[]: candidate (the number on the page, or 0 for
+# a moment of its own), keep, why_held, song, song_start, song_end, during, after_start, after_end, cuts[] (start,
+# end, why), stands_alone, first_three_seconds, headline, score. Returns Moments, Held and Notes like Get-ReactionMoments.
+function ConvertFrom-MomentAnswer($u, $built, $answer, [int]$seconds = 45) {
+    $moments = @(); $held = @($built.Held); $notes = @($built.Notes); $songs = @(Get-UnderstoodSongs $u); $talks = @($u.talk | ForEach-Object { $_ } | Where-Object { $_ })
+    $base = @($built.Moments); $seen = @{}
+    foreach ($a in @($answer.moments | ForEach-Object { $_ } | Where-Object { $_ })) {
+        $n = [int]$a.candidate; $old = $null; if ($n -ge 1 -and $n -le $base.Count) { $old = $base[$n - 1]; $seen[$n] = 1 }
+        $at = $(if ($old) { [double]$old.after.start } elseif ($null -ne $a.after_start) { [double]$a.after_start } else { 0.0 })
+        if (-not $a.keep) { $h = New-HeldMoment $at $(if ($old) { [string]$old.kind } else { 'the AI' }) $(if ($old) { [string]$old.nominatedBy } else { 'the AI' }) $(if ([string]$a.why_held) { "The AI held it back: $([string]$a.why_held)" } else { 'The AI held it back and gave no reason.' }) $(if ($old) { [int]$old.song.id } else { $null }); $h.decidedBy = 'the AI'; $held += $h; continue }
+        $sid = $(if ($old) { [int]$old.song.id } else { [int]$a.song }); $song = $songs | Where-Object { [int]$_.id -eq $sid } | Select-Object -First 1
+        $noSong = { param($why) $h = New-HeldMoment $at 'the AI' 'the AI' $why $null; $h.decidedBy = 'measured'; $h }
+        if (-not $song -or $null -eq $a.song_start -or $null -eq $a.song_end) { $held += (& $noSong 'The AI kept a moment with no song part in it. A clip must play what is being reacted to, so by rule it is held back.'); continue }
+        $part = @($song.parts | ForEach-Object { $_ }) | Sort-Object { -([Math]::Min([double]$_.end, [double]$a.song_end) - [Math]::Max([double]$_.start, [double]$a.song_start)) } | Select-Object -First 1
+        if (-not $part -or ([Math]::Min([double]$part.end, [double]$a.song_end) - [Math]::Max([double]$part.start, [double]$a.song_start)) -lt 1.0) { $held += (& $noSong "The AI kept a moment whose song part ($(Format-MomentClock ([double]$a.song_start)) to $(Format-MomentClock ([double]$a.song_end))) is not a stretch where the song plays. Held back by rule."); continue }
+        $land = $(if ($old) { [double]$old.talkStart } else { [Math]::Max([double]$a.song_end, [Math]::Min([double]$part.end, [double]$(if ($null -ne $a.after_start) { $a.after_start } else { $part.end }))) })
+        if (-not $old -and $null -ne $a.after_start -and [double]$a.after_start -ge [double]$part.end - 0.5) { $land = [double]$part.end }
+        $talk = $talks | Where-Object { [double]$_.start -le $land + 2 -and [double]$_.end -gt $land } | Select-Object -First 1
+        $to = $(if ($old) { [double]$old.talkEnd } elseif ($talk) { [double]$talk.end } else { [double]$part.end })
+        $ask = [pscustomobject]@{ By = 'the AI'; SongStart = [double]$a.song_start; SongEnd = [double]$a.song_end; AfterStart = $(if ($null -ne $a.after_start) { [double]$a.after_start } else { $null }); AfterEnd = $(if ($null -ne $a.after_end) { [double]$a.after_end } else { $null }); Cuts = @($a.cuts | ForEach-Object { $_ } | Where-Object { $_ }) }
+        $r = New-ReactionMoment -u $u -song $song -part $part -landAt $land -talkTo $to -kind $(if ($old) { [string]$old.kind } else { 'the AI' }) -nominatedBy $(if ($old) { [string]$old.nominatedBy } else { 'the AI, from the words of the whole recording (not from loudness)' }) -seconds $seconds -ask $ask
+        if (-not $r.Moment) { $h = New-HeldMoment $at 'the AI' 'the AI' "The AI kept it, but the rules do not let it be a clip: $($r.Held)" $sid; $held += $h; continue }
+        $m = $r.Moment; $m | Add-Member -NotePropertyName talkStart -NotePropertyValue $land -Force; $m | Add-Member -NotePropertyName talkEnd -NotePropertyValue $to -Force
+        if (([string]$a.during).Trim()) { $m.reaction.what = ([string]$a.during).Trim(); $m.reaction.by = 'the AI' }
+        if (([string]$a.stands_alone).Trim()) { $m.standsAlone = ([string]$a.stands_alone).Trim(); $m.standsAloneBy = 'the AI' }
+        if (([string]$a.first_three_seconds).Trim()) { $m.firstThreeSeconds = [pscustomobject][ordered]@{ sees = ([string]$a.first_three_seconds).Trim(); hears = $m.firstThreeSeconds.hears; by = 'the AI (what is seen), measured (what is heard)' } }
+        # the headline: three to six words, a whole thought, never a line of the song
+        $hl = (([string]$a.headline) -replace '\s+', ' ').Trim()
+        if ($hl) {
+            $nw = @($hl -split ' ' | Where-Object { $_ }).Count; $lyr = @($song.lyricsSeen | ForEach-Object { $_ } | ForEach-Object { $_.lines } | ForEach-Object { [string]$_ })
+            $bad = Get-HeadlineProblem $hl $lyr ([string]$song.title)
+            if (-not $bad -and ($nw -lt 3 -or $nw -gt 6)) { $bad = "it is $nw words, and a headline is three to six" }
+            if ($bad) { $m.notes = @($m.notes) + @("The AI's headline (`"$hl`") was not used: $bad."); $m.headline = ''; $m.headlineBy = $script:MomentNotWritten } else { $m.headline = $hl; $m.headlineBy = 'the AI' }
+        }
+        $m | Add-Member -NotePropertyName score -NotePropertyValue ([int]$a.score) -Force
+        $moments += $m
+    }
+    # a candidate the judge said nothing about stays as the rules made it, and says so
+    for ($i = 0; $i -lt $base.Count; $i++) { if (-not $seen[$i + 1]) { $base[$i].notes = @($base[$i].notes) + @('The AI gave no answer for this moment, so it stays as the rules made it.'); $moments += $base[$i] } }
+    return [pscustomobject]@{ Moments = @($moments); Held = @($held); Notes = @($notes) }
+}
+
+# The Story list of one recording, beside its clips (moments.json): every moment that was made into a clip and every
+# candidate that was held back with its reason. clips.json carries the same per clip; this file also has the held-back
+# candidates that belong to no clip.
+function Save-MomentsFile([string]$dir, [string]$recName, $made, $held, $notes, [string]$by) {
+    $o = [pscustomobject][ordered]@{ version = $script:MomentVersion; recording = $recName; found = (Get-Date -Format 's'); decidedBy = $by
+        about = 'The moments of this recording. A moment is the part of a song that causes a reaction, the reaction while it plays and what is said after. Times are seconds into the recording. Nobody has listened: this was worked out from word times, the song''s clock and sound levels.'
+        made = @($made | Where-Object { $_ }); heldBack = @($held | Where-Object { $_ }); notes = @($notes | Where-Object { $_ }) }
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Save-TextSafe (Join-Path $dir 'moments.json') (ConvertTo-Json $o -Depth 8)
+}

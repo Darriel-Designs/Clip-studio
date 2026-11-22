@@ -38,6 +38,7 @@ function Get-Made {
         $o = [pscustomobject]@{ Ai = $isAi; Kind = $(if ($isAi -and $m.Groups['layout'].Value -eq 'alt') { 'AI free hand' } elseif ($isAi) { "AI's cut" } else { [string]$LayoutName[$m.Groups['layout'].Value] }); File = $f; Base = $base; Dir = $dir; Layout = $m.Groups['layout'].Value; Tag = $m.Groups['tag'].Value; Meta = $meta
                                 Title = $(if ($meta -and $meta.title) { [string]$meta.title } else { '' }); Rec = $hm.Groups['rec'].Value; Rank = $hm.Groups['rank'].Value; At = ($hm.Groups['at'].Value -replace '-', ':'); Saved = $false; Seen = (Test-ClipSeen $f $seenMap) }
         $o.Saved = Test-Path (Join-Path $posted (Get-SavedName $o))
+        $o | Add-Member -NotePropertyName Check -NotePropertyValue (Get-ClipCheckMark $meta $m.Groups['layout'].Value)      # what the check on the finished file said
         $list += $o
     }
     return @($list | Sort-Object { $_.File.LastWriteTime } -Descending)
@@ -209,17 +210,19 @@ function New-Item2($m) {
     $chip = "<Border CornerRadius='8' Padding='6,1' Margin='0,0,4,4' VerticalAlignment='Center'"
     $kind = "$chip Background='$($c.Track)' BorderBrush='$($c.SecBorder)' BorderThickness='1'><TextBlock Text='$(Esc $m.Kind)' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Text)'/></Border>"
     $badge = if ($m.Saved) { "$chip Background='$($c.Good)' BorderBrush='$($c.Good)' BorderThickness='1'><TextBlock Text='Saved' FontSize='11' FontWeight='SemiBold' Foreground='$($c.GoodText)'/></Border>" } else { '' }
+    # a clip that failed its check (or could not be checked) is not shown as ready: it says so, and the tooltip says why
+    $look = if ($m.Check -and $m.Check.Mark) { "$chip Background='Transparent' BorderBrush='$($c.Warn)' BorderThickness='1'><TextBlock Text='$(Esc $m.Check.Mark)' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Warn)'/></Border>" } else { '' }
     $seenMark = if ($m.Seen) { "<TextBlock Text='Watched' FontSize='11' Foreground='$($c.Faint)' VerticalAlignment='Center' Margin='2,0,4,4'/>" }
                 else { "<StackPanel Orientation='Horizontal' VerticalAlignment='Center' Margin='2,0,4,4'><Ellipse Width='8' Height='8' Fill='$($c.Good)' VerticalAlignment='Center'/><TextBlock Text='New' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Good)' VerticalAlignment='Center' Margin='4,0,0,0'/></StackPanel>" }
     $x = "<StackPanel xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Width='150'>" +
          (Get-ClipThumbXaml $c 150 267 (Get-ThumbImageXaml 150 267)) +
          "<TextBlock FontSize='13' FontWeight='SemiBold' TextWrapping='Wrap' TextTrimming='CharacterEllipsis' LineHeight='18' LineStackingStrategy='BlockLineHeight' Height='36' Margin='2,8,2,0'>$(Get-EmojiXaml $title 13)</TextBlock>" +
-         "<WrapPanel Margin='2,6,0,0'>$kind$badge$seenMark</WrapPanel></StackPanel>"
+         "<WrapPanel Margin='2,6,0,0'>$kind$look$badge$seenMark</WrapPanel></StackPanel>"
     $g = [Windows.Markup.XamlReader]::Parse($x)
     $pic = $null; try { $pic = Load-Image (Get-Thumb $m) } catch { Add-SilentError $_ }
     $g.Children[0].Child.Children[1].Source = $pic      # no picture leaves the quiet tile showing
     $li = New-Object Windows.Controls.ListBoxItem; $li.Content = $g; $li.Tag = $m
-    $li.ToolTip = "$($m.Kind). $($m.Rec.Substring([Math]::Min(5, $m.Rec.Length)).Split(' ')[0]) stream, made $($m.File.LastWriteTime.ToString('h:mm tt'))."
+    $li.ToolTip = "$($m.Kind). $($m.Rec.Substring([Math]::Min(5, $m.Rec.Length)).Split(' ')[0]) stream, made $($m.File.LastWriteTime.ToString('h:mm tt')).$(if ($m.Check -and $m.Check.Tip) { ' ' + $m.Check.Tip })"
     return $li
 }
 
@@ -259,7 +262,7 @@ function Show-Clip($m) {
         elseif ($m.Layout -eq 'mix') { $(if ($meta -and $meta.structureMix) { [string]$meta.structureMix } else { 'One clip that switches between the formats you ticked.' }) + $(if ($meta -and $meta.shotsNote) { "`n" + [string]$meta.shotsNote } else { '' }) }
                              elseif ($m.Layout -eq 'alt') { $(if ($meta -and $meta.altWhy) { 'A second way to cut the same moment: ' + [string]$meta.altWhy + "`n" } else { 'A second way to cut the same moment.' + "`n" }) + $(if ($meta -and $meta.structureAlt) { [string]$meta.structureAlt } else { '' }) }
                              elseif ($m.Layout -eq 'hook' -and $meta -and $meta.structure) { [string]$meta.structure } elseif ($m.Layout -eq 'hook') { 'Hook, bridge, re-hook, payoff, resolution. Timings were not recorded for this one; make it again to see them.' } elseif ($m.Layout -eq 'story') { 'The whole highlight: camera on top, full screen around the big moment.' } else { 'The whole highlight in this layout, start to finish.' }
-    (N 'WhyText').Text = if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'Not recorded.' }
+    (N 'WhyText').Text = $(if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'Not recorded.' }) + $(if ($m.Check -and $m.Check.Said) { "`n`n" + $m.Check.Said } else { '' })
     (N 'StoryText').Text = if ($meta -and $meta.story) { [string]$meta.story } else { 'None written. Add one under Review clips.' }
     (N 'SaveButton').Content = if ($m.Saved) { 'Saved (save again)' } else { 'Save: ready to post' }
     (N 'WatchHead').Text = "Watch: $($m.Kind)"
