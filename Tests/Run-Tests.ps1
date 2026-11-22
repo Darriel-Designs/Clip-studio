@@ -268,8 +268,8 @@ if (-not $ffT -or -not (Test-Path $probeT)) {
         Check 'the sound is in step with the picture: it sits where it sat in the found clip' { $by = Get-SoundShift $foundClip $fin; if ([Math]::Abs($by) -gt 0.03) { throw "the sound moved by $by seconds" } }
         Check 'the clip maker levels the sound in both places, on the side file, before the swap' {
             $t = [IO.File]::ReadAllText((Join-Path $root 'Convert-Clip.ps1'))
-            Equal (([regex]::Matches($t, '(?m)^\s*if \(\$r\.ExitCode -eq 0\) \{ Write-Log "[^\r\n]*\(Set-ClipLoudness \$outTmp\)\.Said\)" \}\r?\n\s*if \(Complete-ClipRender \$outTmp \$out \$r\.ExitCode\)')).Count) 2
-            Equal (([regex]::Matches($t, 'Add-WastedEnding \$out \}\r?\n[^\r\n]*\r?\n?[^\r\n]*\(Set-ClipLoudness \$out\)\.Said')).Count) 2 }
+            Equal (([regex]::Matches($t, '(?m)^\s*if \(\$r\.ExitCode -eq 0\) \{ Write-Log "[^\r\n]*\(Set-StageLevel \$outTmp \(Set-ClipLoudness \$outTmp\)\)\.Said\)" \}\r?\n\s*if \(Complete-ClipRender \$outTmp \$out \$r\.ExitCode\)')).Count) 2
+            Equal (([regex]::Matches($t, 'Add-WastedEnding \$out \}\r?\n[^\r\n]*\r?\n?[^\r\n]*\(Set-StageLevel \$out \(Set-ClipLoudness \$out\)\)\.Said')).Count) 2 }
 
         Write-Output 'Levelling on its own (small made-up clips):'
         $lv = Join-Path $mk 'level'; New-Item -ItemType Directory -Force $lv | Out-Null
@@ -1142,6 +1142,8 @@ Check 'the player bar draws its progress line when the song''s whole length is k
     $u = Copy-TestU; $u.songs[0].title = 'Test Song'; $u.songs[0] | Add-Member -NotePropertyName length -NotePropertyValue 200 -Force; $rx = New-TestRx 100 20 $u; $bar = New-SongBar $rx $noLyrics 1080 1920 @(@{ Out = 0.0; Src = 0.0; Len = 20.0 }); if ($bar.Said -notmatch 'with a progress line on the song''s own clock') { throw $bar.Said }; if (-not @($bar.Events | Where-Object { $_ -match '\\clip\(' }).Count) { throw 'no progress line is drawn' }
     $u.songs[0].length = $null; $bar = New-SongBar (New-TestRx 100 20 $u) $noLyrics 1080 1920 @(@{ Out = 0.0; Src = 0.0; Len = 20.0 }); if ($bar.Said -notmatch 'no progress line \(the song''s length was not read\)') { throw $bar.Said }
     $t = [IO.File]::ReadAllText((Join-Path $root 'Understand-Recording.ps1')); if ($t -notmatch 'Add-MissingSongLength \$Recording \$old \$file') { throw 'an understanding made without the length is not put right' } }
+
+. (Join-Path $PSScriptRoot 'Stages-Tests.ps1')      # the stages of a clip: the record, how it is worked out, and the Stages page
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''

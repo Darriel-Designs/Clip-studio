@@ -20,6 +20,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Reaction-Picture.ps1')
 . (Join-Path $PSScriptRoot 'Reaction-Moments.ps1')
 . (Join-Path $PSScriptRoot 'Check-Clip.ps1')
+. (Join-Path $PSScriptRoot 'Stages.ps1')
 if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $script:SettingsFile = $SettingsOverride }
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$msg) {
@@ -636,6 +637,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($res) { Write-Log "$(Split-Path $file -Leaf): CHECK: $($res.said)"; if ([string]$res.result -ne 'passed') { $script:needLook += $layoutName } }
         } catch { Write-Log "$(Split-Path $file -Leaf): the check could not be run ($($_.Exception.Message)), so this clip is NOT passed as clean"; $script:needLook += $layoutName
             try { Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "check_$layoutName" = ([pscustomobject]@{ result = 'needs a look'; said = "The check could not be run ($($_.Exception.Message)). Nobody has listened to this clip."; reasons = @('the check itself failed to run'); checks = @(); listened = $false }) } -OnlyIfExists } catch { Add-SilentError $_ } }
+        # the record of stages (Stages.ps1): this version's sound level before and after, then where the clip is now and its history
+        try { Save-ClipStageNotes (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName $layoutName } catch { Add-SilentError $_ }
     }
     foreach ($job in $jobs) {
         Set-ExactCut ([string]$job.Name); $exactStart = $script:exactStart; $exactEnd = $script:exactEnd
@@ -800,7 +803,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $sw2 = [Diagnostics.Stopwatch]::StartNew()
             $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
             # sound to -14 LUFS (Set-ClipLoudness in Common.ps1): done on the side file, so the clip that takes the finished clip's place is already levelled
-            if ($r.ExitCode -eq 0) { Write-Log "$(Split-Path $out -Leaf): $((Set-ClipLoudness $outTmp).Said)" }
+            if ($r.ExitCode -eq 0) { Write-Log "$(Split-Path $out -Leaf): $((Set-StageLevel $outTmp (Set-ClipLoudness $outTmp)).Said)" }
             if (Complete-ClipRender $outTmp $out $r.ExitCode) {
                 $done += $job.Name
                 # sections cut out of this version: only what lies inside the part shown, and never so much that under 3 seconds are left
@@ -812,7 +815,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 if ($sounds) { Add-ClipSounds $out @($sounds | ForEach-Object { if ($null -ne $_.atClip) { [pscustomobject]@{ At = [double]$_.atClip; File = [string]$_.file; Volume = [double]$_.volume } } elseif ([double]$_.at -ge $s0 -and [double]$_.at -lt $e - 0.1) { $ta = Get-TimeAfterCuts ($T0 + [double]$_.at - $s0) $cutFin; if ($null -ne $ta) { [pscustomobject]@{ At = $ta; File = [string]$_.file; Volume = [double]$_.volume } } } }) }
                 if ($ending -eq 'wasted') { Add-WastedEnding $out }
                 # sections cut out, sounds added or an ending change how loud the clip is, so it is levelled once more
-                if ($cutFin -or $sounds -or $ending -eq 'wasted') { Write-Log "$(Split-Path $out -Leaf), after the changes above: $((Set-ClipLoudness $out).Said)" }
+                if ($cutFin -or $sounds -or $ending -eq 'wasted') { Write-Log "$(Split-Path $out -Leaf), after the changes above: $((Set-StageLevel $out (Set-ClipLoudness $out)).Said)" }
                 $total = $T0 + $e - $s0; $payAt = $T0 + $p - $s0
                 # what was cut out is not part of the clip's length, and moves anything after it earlier
                 foreach ($cf in @($cutFin)) { $total -= ($cf[1] - $cf[0]) }; $payCut = Get-TimeAfterCuts $payAt $cutFin; if ($null -ne $payCut) { $payAt = $payCut }
@@ -894,7 +897,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $sw2 = [Diagnostics.Stopwatch]::StartNew()
         $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
         # the render above copies the sound as it is; here it is brought to -14 LUFS, on the side file, before the swap (Set-ClipLoudness in Common.ps1)
-        if ($r.ExitCode -eq 0) { Write-Log "$(Split-Path $out -Leaf): $((Set-ClipLoudness $outTmp).Said)" }
+        if ($r.ExitCode -eq 0) { Write-Log "$(Split-Path $out -Leaf): $((Set-StageLevel $outTmp (Set-ClipLoudness $outTmp)).Said)" }
         if (Complete-ClipRender $outTmp $out $r.ExitCode) {
             $done += $job.Name
             $lenP = 0.0; try { $lenP = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
@@ -904,7 +907,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             Save-ClipMap $job.Name $cutA $endP 0 $cutSrc
             if ($sounds) { Add-ClipSounds $out @($sounds | ForEach-Object { if ($null -ne $_.atClip) { [pscustomobject]@{ At = [double]$_.atClip; File = [string]$_.file; Volume = [double]$_.volume } } elseif ([double]$_.at -ge $cutA -and [double]$_.at -lt $endP) { $ta = Get-TimeAfterCuts ([double]$_.at - $cutA) $cutFin; if ($null -ne $ta) { [pscustomobject]@{ At = $ta; File = [string]$_.file; Volume = [double]$_.volume } } } }) }
             if ($ending -eq 'wasted') { Add-WastedEnding $out }
-            if ($cutFin -or $sounds -or $ending -eq 'wasted') { Write-Log "$(Split-Path $out -Leaf), after the changes above: $((Set-ClipLoudness $out).Said)" }      # cuts, added sounds and endings change the level
+            if ($cutFin -or $sounds -or $ending -eq 'wasted') { Write-Log "$(Split-Path $out -Leaf), after the changes above: $((Set-StageLevel $out (Set-ClipLoudness $out)).Said)" }      # cuts, added sounds and endings change the level
             Write-Log ("{0} -> {1} ({2:N0}s)" -f $clip.Name, (Split-Path $out -Leaf), $sw2.Elapsed.TotalSeconds)
             Invoke-FinishedCheck $out ([string]$job.Name) @($cuesJ) $(if ($hookText) { [double]$coverSpan } else { 0.0 }) $rxL
         } else {

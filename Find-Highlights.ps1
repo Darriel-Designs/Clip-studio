@@ -472,6 +472,8 @@ if ($momentsOn) {
 }
 $lines | Set-Content -Path (Join-Path $outDir 'highlights.txt') -Encoding utf8
 if ($script:titles) { [IO.File]::WriteAllText((Join-Path $outDir 'clips.json'), (ConvertTo-Json @($script:titles) -Depth 8), (New-Object Text.UTF8Encoding($false))) }
+# the record of stages (Stages.ps1): each found clip says where it is (Understand, Story and Cut are done) and who decided what
+try { . (Join-Path $PSScriptRoot 'Stages.ps1'); [void](Save-RecordingStages $outDir) } catch { Write-Log "$($rec.Name): the record of stages could not be written ($($_.Exception.Message))" }
 Write-Ledger $ledger
 Write-Log "$($rec.Name): cut $($clips.Count) highlight clips ($($yourPicks.Count) from your live clips, words used: $useWords)"
 
