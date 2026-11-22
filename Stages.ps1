@@ -37,7 +37,7 @@ $script:StageInfo = @{
     understand = @{ title = 'Understand'; scope = 'recording'
         does = 'Watches and listens to the whole recording before anything is picked.'
         refuses = 'A song it cannot name stays blank. It never guesses a name.'
-        notYet = 'Who is speaking when is not worked out yet. A wrong song name cannot be put right here yet.' }
+        notYet = 'Who is speaking is worked out for two people on camera only. A wrong song name cannot be put right here yet.' }
     story = @{ title = 'Story'; scope = 'recording'
         does = 'Picks the moments worth a clip, and holds back the ones that are not.'
         refuses = 'A moment that never shows what is being reacted to, or that only makes sense with talk the viewer never saw.'
@@ -118,10 +118,11 @@ function Get-StageUnderstanding($u) {
     $words = if ($wordCount -and $wordTimes) { 'heard one by one' } elseif ($phraseCount) { 'heard as timed phrases' } else { 'not heard' }
     $people = $null; $peopleBy = ''; if ($u.people -and $null -ne $u.people.count) { $people = [int]$u.people.count; $peopleBy = [string]$u.people.by }
     $told = $false; $speakWhy = ''; if ($u.speakers) { $told = [bool]$u.speakers.told; $speakWhy = [string]$u.speakers.why }
+    $spLines = 0; $spTold = 0; $spBy = ''; if ($u.speakers -and $u.speakers.PSObject.Properties['lines']) { $spLines = [int]$u.speakers.lines; $spTold = [int]$u.speakers.linesTold; $spBy = [string]$u.speakers.method }
     $secs = 0.0; if ($u.recording -and $u.recording.seconds) { $secs = [double]$u.recording.seconds }
     $bySound = ''; if ($u.tools) { $bySound = [string]$u.tools.songBySound }
     return [pscustomobject]@{ Songs = $songs; SongCount = $songs.Count; Named = $named.Count; People = $people; PeopleBy = $peopleBy; Words = $words; WordCount = $wordCount; PhraseCount = $phraseCount
-                              SpeakersTold = $told; SpeakersWhy = $speakWhy; Seconds = $secs; Made = [string]$u.made; Ear = $ear; SongBySound = $bySound
+                              SpeakersTold = $told; SpeakersWhy = $speakWhy; SpeakersLines = $spLines; SpeakersLinesTold = $spTold; SpeakersBy = $spBy; Seconds = $secs; Made = [string]$u.made; Ear = $ear; SongBySound = $bySound
                               Mixed = [bool]($u.transcript -and [string]$u.transcript.track -eq 'mixed') }
 }
 

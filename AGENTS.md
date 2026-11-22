@@ -10,7 +10,8 @@ Read it before changing anything. `CLAUDE.md` points here.
 Clip Studio turns long recordings into short vertical clips on the creator's own Windows PC.
 It finds moments, lets the creator review them, makes captioned 9:16 clips in the creator's brand look,
 and queues them to post. It is plain Windows PowerShell 5.1 scripts with WPF windows. There is no build step.
-One optional Python helper (`helpers\understand.py`) hears words and names songs for the understanding stage.
+Two optional Python helpers work for the understanding stage: `helpers\understand.py` hears words and names songs, and
+`helpers\speakers.py` tells who is speaking when and follows the faces through a clip.
 
 The person who owns it is a streamer, not a programmer. Everything shown on screen is written in plain
 words: no file names, no tool names, no jargon. Keep it that way.
@@ -126,7 +127,26 @@ or `guessed`. What could not be found is left empty: a song title is never made 
 DaVinci Resolve, see below). It is optional, it never downloads anything, and
 `helpers\requirements.txt` lists what it can use. Naming a song by its sound sends a 15 second piece of the song to
 Shazam, so it is OFF by default: only `"songBySound": true` in settings.json turns it on, and the setup check and the log
-say in plain words which it is and what it sends. Not built yet: who is speaking when (the file says so).
+say in plain words which it is and what it sends.
+
+**Who is speaking when** (two people on camera, one mixed sound track): `Get-RecordingSpeakers` (Understand-Recording.ps1)
+runs `helpers\speakers.py who`, which is the method of our own reaction clipper (`talkers.py`) brought into the app. The
+voice decides and the mouths only teach: stretches of talk a second and a half long are turned into voice prints by a
+small speaker model that is already on the PC (NeMo TitaNet small as an .onnx file, run with onnxruntime; `"voiceModel"`
+in settings.json says where it is, else `tools\models\voice\`, else one a neighbouring project keeps); the stretches
+where one mouth is plainly the busy one teach which voice is whose; the line between the two voices then names every
+other stretch. It is trusted only when, on stretches it did not learn from, the voice names the person with the busier
+mouth far more often than chance does, with chance measured on that recording. Sound while a song plays is never named.
+Every word gets `p` (person 1 is on the left of the camera picture, person 2 on the right, 0 is not told), `ph` (how it
+is known: `voice`, `voice and mouth`, `mouth`) and `pc` (how sure, a rough figure); every phrase gets `speaker`,
+`speakerHow`, `speakerSure`; `speakers` in the file has `told`, `why` (the result in plain words, which the Stages tab
+shows), `voice` (how far the voices are trusted) and `turns`. It FAILS CLOSED: a word across two people, a line with
+two voices in it, a stretch the voice is not clear about: all "not told". With the voices learned, a mouth alone names
+nobody (on the trial recording the one line named wrongly was named by a mouth alone: a laugh). With no model on the
+PC, or voices that cannot be trusted, a clearly moving mouth is all there is, and about half the lines stay not told.
+Nothing is fetched and nothing is sent. An understanding made before this has it added without the words being heard
+again (`Add-MissingSpeakers`). `"understandSpeakers": "off"` skips it. Not tried: a recording with the microphone on its
+own sound track (the code then learns from the whole of that track), and three or more people (not told).
 
 ### A Reactions clip is a moment, made of pieces
 
@@ -231,14 +251,36 @@ understanding beside it (gameplay) is made as it always was.
   a camera box too small, a clip that is not 9:16) the camera-on-top picture is made instead and the log says why.
   `"reactionPicture": "camera"` in settings.json keeps camera-on-top by choice; there the lower picture is taken
   around the player the understanding found.
-- **Who the picture goes to.** Who is speaking is NOT in the understanding. What is done without it: for each of the
-  creator's own caption lines the mouth area of each face is measured for movement (`Measure-ReactionPicture`), and a
-  line is given to a person only when that mouth clearly moved, the other did not, and it was not the whole head
-  (`Get-SpeakerTurns`). That person's close-up then cuts to a tighter crop for the line. Anything else is left untold:
-  both faces are on screen all the time anyway, each on a slow push that is cut again every 8 to 14 seconds
-  (`Get-PictureShots`). What was measured is kept with the clip as `picture`, marked as a guess from movement. The clip
-  opens up to a second later when the very first frame hides a face and a later one does not (`Get-OpeningShift`); the
-  Hook cut gets the same check on the frame it really opens on. Where a stretch was cut out, a new shot starts.
+- **The close-ups follow the faces** (two people; the last part of `Reaction-Picture.ps1`). `Get-FaceTracks` has
+  `helpers\speakers.py track` find each face five times a second through the found clip (the face finder that comes
+  with OpenCV for Python), smoothed so a head that is merely alive does not move the picture. `Get-FollowPlan` then
+  steers each close-up: the eyes about a third down its panel, the whole chin inside, and the lower chin at least
+  320 px above the bottom of a 1920 frame (the platform's caption and buttons; the lower panel may end in a soft fill
+  inside that zone when the person sits low in the camera picture). A close-up never leaves the camera picture, never
+  crosses the line half way between the two faces, and is never blown up past 1.25 times. Without Python or OpenCV the
+  faces are taken to stay where the understanding says the people sit, and the log says so.
+  `"reactionFollow": "off"` keeps the still close-ups.
+- **Who the picture goes to.** From the understanding (`speakers.turns`), when it worked out who speaks: the speaker's
+  close-up eases to its tightest and its panel takes a larger share of the frame (the lower panel slides: down while
+  the top person speaks, up while it speaks itself), the listener's eases wider (`Get-SpeakerStates`: a turn under a
+  second moves nothing, and nothing changes twice within 2.5 s). The player bar and the words stay where they are.
+  When the understanding does not tell who speaks, the old measure is used: for each of the creator's own caption
+  lines the mouth area of each face is measured for movement (`Measure-ReactionPicture`), and a line is given to a
+  person only when that mouth clearly moved, the other did not, and it was not the whole head (`Get-SpeakerTurns`).
+  Anything else is left untold. A cut to ONE person filling the frame needs the picture blown up past 1.25 times, so
+  it is OFF unless `"reactionSpeakerCut": "full"` is in settings.json (no control on any page). It was rendered once on
+  the trial: the cut happens, held 3 s or more, but the player bar and the words stay where the two-panel picture has
+  them, so in a full-frame shot of the top person they lie across the mouth and chin. NOT fit to switch on until the
+  bar and the words move with the cut.
+  What was done is kept with the clip as `picture` (`speakerHow`, `turns`, `follow`). The clip opens up to a second
+  later when the very first frame hides a face and a later one does not (`Get-OpeningShift`); the Hook cut gets the
+  same check on the frame it really opens on. One person on camera: as before, a slow push that is cut again every 8
+  to 14 seconds (`Get-PictureShots`); that picture does not follow the face yet.
+- **Captions say who speaks.** A caption line never holds two people's words, and on a line whose speaker is known
+  the word being said lights up in that person's colour: person 1 in the brand's accent, person 2 in its companion
+  (`Get-SpeakerColours`, `Set-CueSpeakerColours`; the colour rides on the line as `Lit`, and as `Tint` for a caption
+  look that lights no word, and `New-AssFile` writes it). In a clip where somebody is known, a line that is not told
+  lights up in plain white, so it cannot be taken for anybody's. `"captionSpeakerColours": "off"` turns it off.
 - **The headline has a band of its own** on these clips. A cover template sets its headline low in the picture, which
   is where the lower face and the bar are, so the clip maker hands the cover a band (`Slot`: under the upper chin, above
   the bar) and the template draws itself inside it (`Get-CoverLayer`): smaller label, the shade only in the band, the
@@ -258,7 +300,9 @@ Python that comes with Resolve 21.1 and later) asks it to add the timeline to th
 is shown and the page says how to import it by hand. **The live import has not been seen working**: only the file was
 made and read back. In the free Resolve other apps are not let in, so there it is always the by-hand way.
 
-The checks added after step 11 are in `Tests\Run-Tests.Part2.ps1`, which `Run-Tests.ps1` runs near its end.
+The checks added after step 11 are in `Tests\Run-Tests.Part2.ps1`, which `Run-Tests.ps1` runs near its end; who is
+speaking and the picture that follows it are checked in `Tests\Speaker-Tests.ps1` (made-up words, voices and faces: no
+voice model is used and nothing is listened to; the part that runs the helper says SKIPPED without Python and numpy).
 
 ### The camera recorded on its own
 

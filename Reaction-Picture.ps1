@@ -11,10 +11,22 @@
 # recording is ever assumed.
 # A close-up is never blown up past 1.25 times the recording's own pixels. A camera too small for that falls back
 # to the camera-on-top layout, and the log says why.
-# Who is talking is NOT in the understanding yet. What is done without it, truthfully: while one of the creator's
-# own caption lines is up, the mouth area of each face is measured for movement; when one mouth clearly moves and the
-# other does not, that person's close-up cuts to a tighter crop for the line. When it cannot be told, nothing is
-# guessed: both faces simply stay on screen, as they do all the time anyway.
+# THE PICTURE FOLLOWS THE FACES AND THE SPEAKER (two people; the last part of this file). Each face is followed through
+# the clip (helpers\speakers.py, the face finder that comes with OpenCV; without it the faces are taken to stay where
+# the understanding says the people sit), and each close-up is steered so the eyes sit about a third down its panel,
+# the whole chin is inside, and the lower chin is at least 320 px above the bottom of a 1920 frame, where the
+# platform's caption and buttons are. The moves are eased, and a head that is merely alive does not move the picture.
+# A close-up never shows the other person's face or anything outside the camera picture, and is never blown up past
+# 1.25 times. Who is speaking comes from the understanding (speakers.turns: by voice). The speaker's close-up eases
+# to its tightest and takes a larger share of the frame, the listener's eases wider and gives way; nothing changes
+# for under two and a half seconds, so it never flickers. When the understanding does not tell who speaks, the old
+# measure is used: the mouth area of each face is measured for movement while one of the creator's own caption lines
+# is up, and a line goes to a person only when that mouth clearly moved and the other did not. When it cannot be
+# told, nothing is guessed: both close-ups stay as they are.
+# A cut to ONE person filling the whole frame needs the picture blown up past 1.25 times, so it is OFF unless
+# settings.json says "reactionSpeakerCut": "full". It is built and was rendered once: the cut happens, but the player
+# bar and the words stay where the two-panel picture has them, so they lie across the lower face of the top person.
+# It is not fit to switch on until they move with the cut. "reactionFollow": "off" keeps the still close-ups of before.
 # "reactionPicture": "camera" in settings.json keeps the old camera-on-top layout.
 # Dot-source after Common.ps1 and Reaction-Layers.ps1. ASCII-only source.
 
@@ -397,7 +409,10 @@ function Get-PanelChain([string]$in, [string]$out, $panel, [string]$zoomExpr, [s
 # The whole picture as filter text: takes the stream labelled $in and ends on the finished picture ($W by $H),
 # with no label after it, the way the other layouts of the clip maker do. $zooms: one zoom text per panel
 # (Get-ZoomExpression), or nothing for a still picture. $x keeps the labels of one use apart from another's.
-function Get-FacesChain([string]$in, [string]$x, $layout, [int]$W, [int]$H, $zooms = @()) {
+# $follow: Plan (Get-FollowPlan) and Shift (seconds to add to this chain's clock to get the clip's): when the plan is
+# good, the picture is the one that follows the faces and the speaker (Get-FollowChain), and $zooms is not used.
+function Get-FacesChain([string]$in, [string]$x, $layout, [int]$W, [int]$H, $zooms = @(), $follow = $null) {
+    if ($follow -and $follow.Plan -and $follow.Plan.Ok) { return (Get-FollowChain $in $x $follow.Plan $W $H ([double]$follow.Shift)) }
     $zs = @($zooms); $z0 = if ($zs.Count -ge 1 -and $zs[0]) { [string]$zs[0] } else { '1' }
     $ramp = { param([int]$w, [int]$h, [int]$fe) "color=c=white:s=$($w)x$($h):d=0.04,format=gray,geq=lum='255*clip(($h-Y)/$fe\,0\,1)'" }
     if ([int]$layout.People -eq 2) {
@@ -412,6 +427,283 @@ function Get-FacesChain([string]$in, [string]$x, $layout, [int]$W, [int]$H, $zoo
     $bw = Get-PicEven $p.Wide.W; $bh = Get-PicEven $p.Wide.H; $bx = Get-PicEven $p.Wide.X; $by = Get-PicEven $p.Wide.Y; $sw4 = Get-PicEven ($W / 4); $sh4 = Get-PicEven ($H / 4)
     return "[$in]split[fa$x][fb$x];[fb$x]crop=$($bw):$($bh):$($bx):$($by),scale=$($sw4):$($sh4):force_original_aspect_ratio=increase,crop=$($sw4):$($sh4),gblur=sigma=9,eq=brightness=-0.30:saturation=0.85,scale=$($W):$($H):flags=bilinear[fg$x];" +
            (Get-PanelChain "fa$x" "ft$x" $p $z0 "t$x") + ";$(& $ramp ([int]$p.OutW) ([int]$p.OutH) ([int]$layout.Feather))[fm$x];[ft$x][fm$x]alphamerge[fq$x];[fg$x][fq$x]overlay=0:0:eof_action=pass,setsar=1"
+}
+
+# ---------- the picture follows the faces and the speaker ----------
+$script:PicUiBottom = 320.0       # of a 1920 frame: the platform's caption and buttons cover this much at the bottom
+$script:PicEyeUp = 0.12           # the eyes are this share of the face finder's box above its middle
+$script:PicChinDown = 0.60        # ... and the chin this share below it
+$script:PicHold = 2.5             # the picture stays as it is at least this long (seconds)
+$script:PicEase = 0.6             # how long a change takes
+
+# What settings.json asks of the faces picture: Follow (the close-ups follow the faces and the speaker; on unless
+# "reactionFollow" is "off") and Full (a cut to the speaker alone, full frame: only with "reactionSpeakerCut": "full",
+# because it blows the picture up past the 1.25 limit).
+function Get-ReactionFollowChoice {
+    $o = [pscustomobject]@{ Follow = $true; Full = $false }
+    try { if ($script:SettingsFile -and (Test-Path -LiteralPath $script:SettingsFile)) { $j = Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-Json; if ([string]$j.reactionFollow -match '^(off|no|false|still)') { $o.Follow = $false }; if ([string]$j.reactionSpeakerCut -match '^full') { $o.Full = $true } } } catch { Add-SilentError $_ }
+    return $o
+}
+
+# Where each face is through the clip. Returns Tracked (the face finder followed them), By (plain words) and Seats:
+# for each seat T (clip seconds), Ex and Ey (where the eyes are, in the recording's pixels) and Fh (the height of the
+# face finder's box). Without the helper, or when it finds nobody, each face is taken to stay where the understanding
+# says the person sits, and By says so.
+function Get-FaceTracks([string]$clipFile, [int]$sw, [int]$sh, [double]$dur, $seats, [double]$fps = 5.0) {
+    $ss = @($seats | Where-Object { $_ })
+    # the seat is the tighter box of the face finder built into Windows: the eyes are about a third down it, and the other finder's box is about 1.2 of it high
+    $still = { param($s) [pscustomobject]@{ T = [double[]]@(0.0); Ex = [double[]]@([double]$s.Cx); Ey = [double[]]@([double]$s.Y + 0.36 * [double]$s.H); Fh = [double[]]@(1.2 * [double]$s.H); Seen = 0.0 } }
+    $res = [pscustomobject]@{ Tracked = $false; By = ''; Seats = @($ss | ForEach-Object { & $still $_ }) }
+    $why = ''
+    try {
+        if (-not (Get-Command Invoke-UnderstandHelper -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Understand-Recording.ps1') }
+        $ff = Get-ClipFfmpeg
+        if (-not $ff -or $dur -le 0.5 -or -not $ss) { $why = 'the clip could not be looked at' }
+        elseif (-not (Get-UnderstandPython) -or -not (Test-Path $script:SpeakerHelper)) { $why = 'Python (or helpers\speakers.py) was not found' }
+        else {
+            $job = [ordered]@{ video = $clipFile; ffmpeg = $ff; width = $sw; height = $sh; from = 0.0; to = $dur; fps = $fps; seats = @($ss | ForEach-Object { [pscustomobject]@{ x = [double]$_.X; y = [double]$_.Y; w = [double]$_.W; h = [double]$_.H } }) }
+            $jobFile = Join-Path $env:TEMP ("clip-track-{0}.json" -f [Guid]::NewGuid().ToString('N'))
+            try {
+                [IO.File]::WriteAllText($jobFile, (ConvertTo-Json -InputObject $job -Depth 5 -Compress), (New-Object Text.UTF8Encoding($false)))
+                $r = Invoke-UnderstandHelper @('track', '--job', $jobFile) ([int][Math]::Max(300, $dur * 6)) $script:SpeakerHelper
+            } finally { Remove-Item $jobFile -Force -ErrorAction SilentlyContinue }
+            if ($r.PSObject.Properties['error'] -and $r.error) { $why = [string]$r.error }
+            elseif (-not $r.ok) { $why = [string]$r.why }
+            else {
+                $got = @($r.seats | ForEach-Object { $_ }); $out = @(); $n = 0
+                for ($i = 0; $i -lt $ss.Count; $i++) {
+                    $g = $null; if ($i -lt $got.Count) { $g = $got[$i] }
+                    if ($g -and @($g.t).Count -ge 3) {
+                        $t = [double[]]@($g.t); $cx = [double[]]@($g.cx); $cy = [double[]]@($g.cy); $h = [double[]]@($g.h); $ey = New-Object double[] $t.Length
+                        for ($k = 0; $k -lt $t.Length; $k++) { $ey[$k] = $cy[$k] - $script:PicEyeUp * $h[$k] }
+                        $out += [pscustomobject]@{ T = $t; Ex = $cx; Ey = $ey; Fh = $h; Seen = [double]$g.seen }; $n++
+                    } else { $out += (& $still $ss[$i]) }
+                }
+                $res.Seats = @($out); $res.Tracked = ($n -gt 0); $res.By = "each face is followed through the clip ($([string]$r.by)); a face was found in $((@($out | ForEach-Object { '{0:N0}%' -f (100 * $_.Seen) }) -join ' and ')) of the looks"
+            }
+        }
+    } catch { Add-SilentError $_; $why = $_.Exception.Message }
+    if (-not $res.Tracked) { $res.By = "the faces are not followed ($why), so each close-up stays where the understanding says that person sits" }
+    return $res
+}
+# One track at second $t: Ex, Ey, Fh (between two looks it is on the straight line between them).
+function Get-TrackAt($track, [double]$t) {
+    $ts = $track.T; $n = $ts.Length
+    if ($n -le 1 -or $t -le $ts[0]) { return @($track.Ex[0], $track.Ey[0], $track.Fh[0]) }
+    if ($t -ge $ts[$n - 1]) { return @($track.Ex[$n - 1], $track.Ey[$n - 1], $track.Fh[$n - 1]) }
+    $lo = 0; $hi = $n - 1; while ($hi - $lo -gt 1) { $m = [int](($lo + $hi) / 2); if ($ts[$m] -le $t) { $lo = $m } else { $hi = $m } }
+    $u = 0.0; if ($ts[$hi] -gt $ts[$lo]) { $u = ($t - $ts[$lo]) / ($ts[$hi] - $ts[$lo]) }
+    return @(($track.Ex[$lo] + ($track.Ex[$hi] - $track.Ex[$lo]) * $u), ($track.Ey[$lo] + ($track.Ey[$hi] - $track.Ey[$lo]) * $u), ($track.Fh[$lo] + ($track.Fh[$hi] - $track.Fh[$lo]) * $u))
+}
+
+# Who the picture leans to, and when. $turns: stretches of one person talking (A, B in clip seconds; Seat: 0 = the top
+# close-up, 1 = the lower one). Returns stretches A, B, Who; between them the picture is even. Calm on purpose:
+#   - a turn under a second does not move the picture; one person's turns under 1.5 s apart are one stretch;
+#   - every stretch lasts at least $hold seconds, and a stretch of the other person that would start sooner waits;
+#   - an even moment shorter than $hold between two stretches is not shown: the earlier stretch runs up to the later.
+# So nothing changes twice within $hold seconds.
+function Get-SpeakerStates($turns, [double]$length, [double]$hold = 0.0) {
+    if ($hold -le 0) { $hold = [double]$script:PicHold }
+    $ts = @($turns | Where-Object { $_ -and ([double]$_.B - [double]$_.A) -gt 0.05 -and [int]$_.Seat -ge 0 -and [int]$_.Seat -le 1 } | Sort-Object { [double]$_.A })
+    $merged = @(); foreach ($t in $ts) { if ($merged.Count -and $merged[-1].Who -eq [int]$t.Seat -and [double]$t.A - $merged[-1].B -lt 1.5) { $merged[-1].B = [Math]::Max($merged[-1].B, [double]$t.B) } else { $merged += [pscustomobject]@{ A = [double]$t.A; B = [double]$t.B; Who = [int]$t.Seat } } }
+    $out = @()
+    foreach ($m in @($merged | Where-Object { $_.B - $_.A -ge 1.0 })) {
+        $a = [Math]::Max(0.0, $m.A - 0.2); $b = [Math]::Min($length, $m.B + 0.5)
+        if ($out.Count) {
+            $last = $out[-1]
+            if ($last.Who -eq $m.Who -and $a - $last.B -lt $hold) { $last.B = [Math]::Max($last.B, $b); continue }
+            if ($a -lt $last.B) { $a = $last.B }                      # the earlier stretch has not had its time yet
+            elseif ($a - $last.B -lt $hold) { $last.B = $a }         # too short an even moment: the earlier stretch runs on
+        } elseif ($a -lt $hold) { $a = 0.0 }                          # the clip opens on it, not on an even moment that ends at once
+        if ($b - $a -lt 1.0) { continue }
+        if ($b - $a -lt $hold) { $b = [Math]::Min($length, $a + $hold) }
+        if ($b - $a -lt 1.0) { continue }
+        $out += [pscustomobject]@{ A = $a; B = $b; Who = $m.Who }
+    }
+    if ($out.Count -and $length - $out[-1].B -lt $hold) { $out[-1].B = $length }
+    return @($out)
+}
+
+# A value that rests at one number per stretch and eases from one to the next. $levels: stretches A, B, V (the value
+# through that stretch); between stretches it is $even. Returns Start (its value as the clip opens) and Steps (At,
+# Len, By: at second At it starts to change by By, over Len seconds).
+function Get-EasedSteps($levels, [double]$even, [double]$length, [double]$ease = 0.0) {
+    if ($ease -le 0) { $ease = [double]$script:PicEase }
+    $cur = $even; $steps = @(); $start = $even; $at = 0.0
+    foreach ($s in @($levels | Where-Object { $_ })) {
+        $v = [double]$s.V
+        if ([double]$s.A -le 0.001) { $start = $v; $cur = $v }
+        else { if ([double]$s.A - $at -gt 0.001 -and $cur -ne $even) { $steps += [pscustomobject]@{ At = $at; Len = $ease; By = $even - $cur }; $cur = $even }
+               if ($v -ne $cur) { $steps += [pscustomobject]@{ At = [double]$s.A; Len = $ease; By = $v - $cur }; $cur = $v } }
+        $at = [double]$s.B
+    }
+    if ($cur -ne $even -and $at -lt $length - 0.05) { $steps += [pscustomobject]@{ At = $at; Len = $ease; By = $even - $cur } }
+    return [pscustomobject]@{ Start = [double]$start; Steps = @($steps) }
+}
+function Get-EasedAt($eased, [double]$t) {
+    $v = [double]$eased.Start
+    foreach ($s in $eased.Steps) { $u = ($t - $s.At) / $s.Len; if ($u -le 0) { continue }; if ($u -ge 1) { $v += $s.By } else { $v += $s.By * (0.5 - 0.5 * [Math]::Cos([Math]::PI * $u)) } }
+    return $v
+}
+# The same value as text ffmpeg works out for each frame. TT stands for the clip's clock (Get-FollowChain puts it in).
+function Get-EasedExpression($eased) {
+    $f = { param([double]$v) $v.ToString('0.####', $script:PicInv) }
+    $e = (& $f $eased.Start)
+    foreach ($s in $eased.Steps) { if ([Math]::Abs($s.By) -lt 0.00005) { continue }; $e += "$(if ($s.By -ge 0) { '+' } else { '-' })$(& $f ([Math]::Abs($s.By)))*(0.5-0.5*cos(PI*clip((TT-$(& $f $s.At))/$(& $f $s.Len)\,0\,1)))" }
+    return $e
+}
+# A list of values, one every $step seconds from 0, as a few straight pieces that stay within $tol of it
+# (the points kept are returned as pairs: second, value).
+function Get-KeyPoints([double[]]$v, [double]$step, [double]$tol) {
+    $n = $v.Length; if ($n -lt 1) { return @() }; if ($n -eq 1) { return @(, @(0.0, $v[0])) }
+    $keep = New-Object bool[] $n; $keep[0] = $true; $keep[$n - 1] = $true
+    $stack = New-Object Collections.Stack; $stack.Push(@(0, ($n - 1)))
+    while ($stack.Count) {
+        $p = $stack.Pop(); $a = [int]$p[0]; $b = [int]$p[1]; if ($b - $a -lt 2) { continue }
+        $worst = 0.0; $at = -1
+        for ($i = $a + 1; $i -lt $b; $i++) { $d = [Math]::Abs($v[$i] - ($v[$a] + ($v[$b] - $v[$a]) * ($i - $a) / ($b - $a))); if ($d -gt $worst) { $worst = $d; $at = $i } }
+        if ($worst -gt $tol) { $keep[$at] = $true; $stack.Push(@($a, $at)); $stack.Push(@($at, $b)) }
+    }
+    return @(for ($i = 0; $i -lt $n; $i++) { if ($keep[$i]) { , @(($i * $step), $v[$i]) } })
+}
+function Get-KeyExpression($points) {
+    $f = { param([double]$v) $v.ToString('0.###', $script:PicInv) }; $ps = @($points)
+    if (-not $ps.Count) { return '0' }
+    $e = (& $f $ps[0][1])
+    for ($i = 1; $i -lt $ps.Count; $i++) {
+        $dt = [double]$ps[$i][0] - [double]$ps[$i - 1][0]; $dv = [double]$ps[$i][1] - [double]$ps[$i - 1][1]; if ($dt -le 0 -or [Math]::Abs($dv) -lt 0.05) { continue }
+        $e += "$(if ($dv -ge 0) { '+' } else { '-' })$(& $f ([Math]::Abs($dv)))*clip((TT-$(& $f $ps[$i - 1][0]))/$(& $f $dt)\,0\,1)"
+    }
+    return $e
+}
+
+# The whole plan of a two-person picture that follows the faces and the speaker.
+#   $layout  Get-FaceLayout's answer (its seam, feather, bar and slot stay as they are; its Slot.Top is moved down
+#            here when a followed chin would reach into it)
+#   $tracks  Get-FaceTracks' Seats, in the order of the panels (top first)
+#   $states  Get-SpeakerStates' answer (who the picture leans to, when)
+#   $region  the camera picture (Get-CameraRegion); $full: a speaker of 3 s or more gets the whole frame (past 1.25)
+# Returns Ok and Why; when Ok: Panels (each: RX, RY, RW, RH (the piece of the recording it is cut from), PW, PH (its
+# canvas), AX, AY (where the eyes are put on the canvas), S, EX, EY (text for ffmpeg: its scale, and where the eyes
+# are in the recording), Soft (its canvas is filled softly where the camera picture ends)), Y0 and D (where the lower
+# canvas starts, and how far it is moved, as text), Feather, MaxScale, MinChinClear (the least distance of the lower
+# chin above the bottom of the frame, in pixels), EyeShare (where the eyes sit down each panel while the picture is
+# even), Share (the top panel's share of the frame: even, while the top person speaks, while the lower one does),
+# Sides (how far left and right each close-up may look), Samples (what was worked out every tenth of a second, for
+# the checks) and Said.
+function Get-FollowPlan($layout, $tracks, $states, [double]$length, $region, [int]$W, [int]$H, [bool]$full = $false, [double]$tol = 2.0) {
+    $bad = { param([string]$why) [pscustomobject]@{ Ok = $false; Why = $why } }
+    if (-not $layout -or -not $layout.Ok -or [int]$layout.People -ne 2) { return (& $bad 'the picture that follows the speaker is made for two people on camera') }
+    $tr = @($tracks | Where-Object { $_ }); if ($tr.Count -ne 2 -or $length -le 0.5) { return (& $bad 'the two faces could not be placed') }
+    $k = $H / 1920.0; $max = [double]$script:PicMaxUpscale; $pw = [double]$W; $fe = [double]$layout.Feather; $seam0 = [double]$layout.Seam; $y0 = $seam0 - $fe / 2
+    $ui = $script:PicUiBottom * $k; $chinDown = [double]$script:PicChinDown; $eyeUp = [double]$script:PicEyeUp
+    $rx0 = [double]$region.X; $ry0 = [double]$region.Y; $rx1 = $rx0 + [double]$region.W; $ry1 = $ry0 + [double]$region.H
+    $barBottom = $(if ([int]$layout.BarY -gt 0) { [double]$layout.BarY + 160.0 * $W / 1080.0 } else { $seam0 })
+    $step = 0.1; $n = [int][Math]::Floor($length / $step) + 1
+    # how big each face usually is, and how far it goes, through the clip
+    $pct = { param([double[]]$a, [double]$p) $s = @($a | Sort-Object); $s[[int][Math]::Min($s.Count - 1, [Math]::Floor($p * $s.Count))] }
+    $fh = @(); $lo = @(); $hi = @()
+    foreach ($t in $tr) { $fh += (& $pct $t.Fh 0.8); $l = New-Object double[] $t.T.Length; $r = New-Object double[] $t.T.Length; for ($i = 0; $i -lt $t.T.Length; $i++) { $l[$i] = $t.Ex[$i] - 0.5 * $t.Fh[$i]; $r[$i] = $t.Ex[$i] + 0.5 * $t.Fh[$i] }; $lo += (& $pct $l 0.05); $hi += (& $pct $r 0.95) }
+    # each close-up keeps to its own person's side: it stops at the line half way between the two faces. When the two sit
+    # too close for that, it stops short of the other face; when even that cannot be done, it is said (Apart).
+    $ax0 = @($rx0, $rx0); $ax1 = @($rx1, $rx1); $apart = 'each close-up keeps to its own side of the line half way between the two faces'
+    $left = 0; if ($tr[1].Ex[0] -lt $tr[0].Ex[0]) { $left = 1 }; $right = 1 - $left; $mid = ($hi[$left] + $lo[$right]) / 2.0
+    $ax1[$left] = [Math]::Min($rx1, $mid); $ax0[$right] = [Math]::Max($rx0, $mid)
+    if (($ax1[$left] - $ax0[$left]) -lt $pw / $max -or ($ax1[$right] - $ax0[$right]) -lt $pw / $max) {
+        $ax1[$left] = [Math]::Min($rx1, $lo[$right] - 0.1 * $fh[$right]); $ax0[$right] = [Math]::Max($rx0, $hi[$left] + 0.1 * $fh[$left]); $apart = 'the two sit too close for a close-up to keep to its own side, so each stops short of the other face'
+        for ($i = 0; $i -lt 2; $i++) { if ($ax1[$i] - $ax0[$i] -lt $pw / $max) { $ax0[$i] = $rx0; $ax1[$i] = $rx1; $apart = 'the two sit too close for a close-up to stop short of the other face' } }
+    }
+    if ($rx1 - $rx0 -lt $pw / ($max * 1.02)) { return (& $bad 'the camera picture is too narrow for a close-up without blowing it up past the limit') }
+    # where the eyes go: a third down each panel as it stands when the picture is even
+    $ayT = [Math]::Round($seam0 / 3.0); $ayB = [Math]::Round(($H - $seam0) / 3.0 + ($seam0 - $y0)); $ay = @($ayT, $ayB)
+    # the three sizes of each close-up: tight for the speaker, wide for the listener, between them when the picture is even
+    $scT = @(); $scE = @(); $scW = @()
+    for ($i = 0; $i -lt 2; $i++) {
+        $seat = $layout.Panels[$i].Seat; $tight = [Math]::Min($max, 420.0 * $k / [double]$seat.H)
+        $needW = $pw / ($ax1[$i] - $ax0[$i]); $tight = [Math]::Max($tight, $needW); $scT += $tight; $scE += [Math]::Max($needW, $tight / 1.12); $scW += [Math]::Max($needW, $tight / 1.25)
+    }
+    # how far the lower close-up moves: down while the top person speaks (its chin stays clear of the platform's
+    # buttons), up while it speaks itself (its forehead stays clear of the player bar, and the seam stays under the bar)
+    $dDown = [Math]::Max(0.0, [Math]::Min(96.0 * $k, ($H - $ui - 10 * $k) - ($y0 + $ayB + $chinDown * $fh[1] * $scW[1])))
+    $dUp = [Math]::Max(0.0, [Math]::Min([Math]::Min(96.0 * $k, $seam0 - $fe / 2 - [double]$layout.BarY), ($y0 + $ayB - (0.5 - $eyeUp) * $fh[1] * $scT[1]) - ($barBottom + 6 * $k)))
+    if ([int]$layout.BarY -le 0) { $dUp = [Math]::Min(96.0 * $k, $dUp) }
+    # a cut to the speaker alone (only when asked for): that person's canvas is the whole frame
+    $given = @($states | Where-Object { $_ }); $sFull = @(0.0, 0.0); $anyFull = $false
+    if ($full) { for ($i = 0; $i -lt 2; $i++) { $sFull[$i] = [Math]::Max($scT[$i], [Math]::Max($H / ($ry1 - $ry0), $pw / ($rx1 - $rx0))) }; $anyFull = [bool]@($given | Where-Object { [double]$_.B - [double]$_.A -ge 3.0 }).Count }
+    $stS = @($given | ForEach-Object { [pscustomobject]@{ A = [double]$_.A; B = [double]$_.B; Who = [int]$_.Who; Full = [bool]($anyFull -and [double]$_.B - [double]$_.A -ge 3.0) } })
+    # the canvases
+    $phT = Get-PicEven $(if ($anyFull) { $H } else { $seam0 + $dDown + $fe / 2 }); $yMin = $(if ($anyFull) { -$fe } else { $y0 - $dUp }); $phB = Get-PicEven ($H - $yMin)
+    # each value over the clip: what it is in an even moment, while the top person speaks, and while the lower one does
+    $mk = { param([double]$even, [double]$top, [double]$bottom, [double]$topFull, [double]$bottomFull)
+        Get-EasedSteps @($stS | ForEach-Object { [pscustomobject]@{ A = $_.A; B = $_.B; V = $(if ($_.Who -eq 0) { if ($_.Full) { $topFull } else { $top } } else { if ($_.Full) { $bottomFull } else { $bottom } }) } }) $even $length }
+    $eS = @((& $mk $scE[0] $scT[0] $scW[0] $sFull[0] $scW[0]), (& $mk $scE[1] $scW[1] $scT[1] $scW[1] $sFull[1]))
+    $eD = & $mk 0.0 $dDown (-$dUp) ($H - $y0) (-$fe - $y0)
+    # every tenth of a second: where each close-up looks
+    $ex = @((New-Object double[] $n), (New-Object double[] $n)); $ey = @((New-Object double[] $n), (New-Object double[] $n))
+    $bx0 = @(1e9, 1e9); $bx1 = @(-1e9, -1e9); $by0 = @(1e9, 1e9); $by1 = @(-1e9, -1e9); $soft = @($false, $false)
+    $maxScale = 0.0; $minChin = 1e9; $samples = New-Object Collections.ArrayList
+    for ($j = 0; $j -lt $n; $j++) {
+        $t = $j * $step; $d = Get-EasedAt $eD $t; $row = [ordered]@{ T = $t; D = $d }
+        for ($i = 0; $i -lt 2; $i++) {
+            $s = Get-EasedAt $eS[$i] $t; if ($s -gt $maxScale) { $maxScale = $s }
+            $p = Get-TrackAt $tr[$i] $t; $px = [double]$p[0]; $py = [double]$p[1]; $ph = [double]$p[2]; $chin = $py + ($chinDown + $eyeUp) * $ph
+            if ($i -eq 0) { $yb = 0.0; $vis = [Math]::Min([double]$phT, $seam0 + $d + $fe / 2); $allow = 0.0; $chinMax = $vis - $fe - 6 * $k }
+            else { $yb = $y0 + $d; $vis = [Math]::Min([double]$phB, $H - $yb); $allow = $ui; $chinMax = $H - $ui - $yb }
+            $vx = $px - ($pw / 2) / $s; $vx = [Math]::Max($ax0[$i], [Math]::Min($ax1[$i] - $pw / $s, $vx))
+            $vy = $py - $ay[$i] / $s
+            $vy = [Math]::Max($vy, $chin - $chinMax / $s)                    # the whole chin inside (the lower one clear of the buttons)
+            $vy = [Math]::Min($vy, $ry1 - ($vis - $allow) / $s)              # not past the bottom of the camera picture (the lower canvas may end in the buttons' zone)
+            $vy = [Math]::Max($vy, $ry0)                                     # never above the camera picture
+            $ex[$i][$j] = $vx + ($pw / 2) / $s; $ey[$i][$j] = $vy + $ay[$i] / $s
+            $vh = [Math]::Min($vis / $s, $ry1 - $vy); if ($vy + $vis / $s -gt $ry1 + 0.5) { $soft[$i] = $true }
+            if ($vx -lt $bx0[$i]) { $bx0[$i] = $vx }; if ($vx + $pw / $s -gt $bx1[$i]) { $bx1[$i] = $vx + $pw / $s }; if ($vy -lt $by0[$i]) { $by0[$i] = $vy }; if ($vy + $vh -gt $by1[$i]) { $by1[$i] = $vy + $vh }
+            $eyeOut = $yb + ($py - $vy) * $s; $chinOut = $yb + ($chin - $vy) * $s
+            if ($i -eq 1 -and $yb -lt $H - 1 -and $H - $chinOut -lt $minChin) { $minChin = $H - $chinOut }
+            $row["S$i"] = $s; $row["X$i"] = $vx; $row["Y$i"] = $vy; $row["W$i"] = $pw / $s; $row["H$i"] = $vh; $row["Eye$i"] = $eyeOut; $row["Chin$i"] = $chinOut; $row["Top$i"] = $yb; $row["Vis$i"] = $vis
+        }
+        [void]$samples.Add([pscustomobject]$row)
+    }
+    # the piece of the recording each close-up is cut from: everything it ever looks at, and no more
+    $panels = @(); $f = { param([double]$v) $v.ToString('0.###', $script:PicInv) }
+    for ($i = 0; $i -lt 2; $i++) {
+        $x0 = [Math]::Max([Math]::Ceiling($ax0[$i] / 2) * 2, [Math]::Floor(($bx0[$i] - 4) / 2) * 2); $x1 = [Math]::Min([Math]::Floor($ax1[$i] / 2) * 2, [Math]::Ceiling(($bx1[$i] + 4) / 2) * 2)
+        $yy0 = [Math]::Max([Math]::Ceiling($ry0 / 2) * 2, [Math]::Floor(($by0[$i] - 4) / 2) * 2); $yy1 = [Math]::Min([Math]::Floor($ry1 / 2) * 2, [Math]::Ceiling(($by1[$i] + 4) / 2) * 2)
+        $panels += [pscustomobject]@{ RX = [int]$x0; RY = [int]$yy0; RW = [int]($x1 - $x0); RH = [int]($yy1 - $yy0); PW = [int]$pw; PH = [int]$(if ($i -eq 0) { $phT } else { $phB }); AX = [int]($pw / 2); AY = [int]$ay[$i]
+                                      S = (Get-EasedExpression $eS[$i]); EX = ''; EY = ''; Soft = [bool]$soft[$i]; Tight = $scT[$i]; Even = $scE[$i]; Wide = $scW[$i]; Full = $sFull[$i]; ExPoints = @(); EyPoints = @() }
+    }
+    # the paths as a few straight pieces; fewer when the text for ffmpeg would get too long
+    for ($try = 0; $try -lt 5; $try++) {
+        $len = 0
+        for ($i = 0; $i -lt 2; $i++) { $panels[$i].ExPoints = @(Get-KeyPoints $ex[$i] $step $tol); $panels[$i].EyPoints = @(Get-KeyPoints $ey[$i] $step $tol); $panels[$i].EX = Get-KeyExpression $panels[$i].ExPoints; $panels[$i].EY = Get-KeyExpression $panels[$i].EyPoints; $len += $panels[$i].EX.Length + $panels[$i].EY.Length + $panels[$i].S.Length }
+        if ($len -le 12000) { break }; $tol *= 1.7
+    }
+    $dExpr = Get-EasedExpression $eD
+    $share = { param([double]$d) [Math]::Round(100.0 * [Math]::Max(0.0, [Math]::Min([double]$H, $seam0 + $d)) / $H) }
+    $evenRow = $samples | Where-Object { [Math]::Abs($_.D) -lt 0.5 } | Select-Object -First 1; $eyeShare = @()
+    if ($evenRow) { $eyeShare = @([Math]::Round($evenRow.Eye0 / $seam0, 2), [Math]::Round(($evenRow.Eye1 - $seam0) / ($H - $seam0), 2)) }
+    # the band for the words starts under the top chin as it is at its lowest
+    $chinTop = ($samples | ForEach-Object { $_.Chin0 } | Measure-Object -Maximum).Maximum
+    if (-not $anyFull -and $layout.Slot -and $chinTop + 30 * $k -gt [double]$layout.Slot.Top) { $layout.Slot.Top = [int][Math]::Min([double]$layout.Slot.Bottom - 110 * $k, $chinTop + 30 * $k) }
+    $said = "the eyes are put a third down each panel; the speaker's close-up eases to $(& $f $scT[0]) and $(& $f $scT[1]) times and the listener's to $(& $f $scW[0]) and $(& $f $scW[1]) (never past $(& $f $max))" +
+            "; the top panel is $(& $share 0)% of the frame, $(& $share $dDown)% while the top person speaks and $(& $share (-$dUp))% while the lower one does; $($stS.Count) stretch(es) lean to a speaker, none shorter than $([double]$script:PicHold) s" +
+            "; the lower chin is never nearer the bottom than $([int]$minChin) px; $apart" + $(if ($anyFull) { "; a speaker of 3 s or more gets the whole frame, blown up $(& $f $sFull[0]) and $(& $f $sFull[1]) times, as settings.json asks" })
+    return [pscustomobject]@{ Ok = $true; Why = ''; Panels = $panels; Y0 = [int]$y0; D = $dExpr; Feather = [int]$fe; MaxScale = $maxScale; MinChinClear = $minChin; EyeShare = $eyeShare
+                              Share = @((& $share 0), (& $share $dDown), (& $share (-$dUp))); DDown = $dDown; DUp = $dUp; States = $stS; AnyFull = $anyFull; Apart = $apart; Sides = @(@($ax0[0], $ax1[0]), @($ax0[1], $ax1[1])); Samples = @($samples); Said = $said }
+}
+# The picture as filter text, the way Get-FacesChain gives it: takes the stream labelled $in and ends on the finished
+# picture with no label after it. $shift: seconds to add to this chain's clock to get the clip's.
+function Get-FollowChain([string]$in, [string]$x, $plan, [int]$W, [int]$H, [double]$shift = 0.0) {
+    $clock = if ([Math]::Abs($shift) -lt 0.0005) { 't' } else { "(t+$($shift.ToString('0.###', $script:PicInv)))" }
+    $use = { param([string]$e) $e -creplace 'TT', $clock }
+    $one = { param($p, [string]$from, [string]$to, [string]$tag)
+        $base = if ($p.Soft) { "scale=$(Get-PicEven ($p.PW / 4)):$(Get-PicEven ($p.PH / 4)):flags=bilinear,gblur=sigma=7,eq=brightness=-0.16,scale=$($p.PW):$($p.PH):flags=bilinear" } else { "scale=$($p.PW):$($p.PH):flags=bilinear" }
+        "[$from]crop=$($p.RW):$($p.RH):$($p.RX):$($p.RY),split[c$tag][z$tag];[c$tag]$base[n$tag];" +
+        "[z$tag]scale=w='2*trunc($($p.RW)*($(& $use $p.S))/2)':h='2*trunc(ow*$($p.RH)/$($p.RW)/2)':eval=frame:flags=bicubic[s$tag];" +
+        "[n$tag][s$tag]overlay=x='$($p.AX)-(($(& $use $p.EX))-$($p.RX))*w/$($p.RW)':y='$($p.AY)-(($(& $use $p.EY))-$($p.RY))*w/$($p.RW)':format=yuv444:eof_action=pass[$to]" }
+    $t = $plan.Panels[0]; $b = $plan.Panels[1]; $fe = [int]$plan.Feather
+    return "[$in]split[fa$x][fb$x];" + (& $one $t "fa$x" "ft$x" "t$x") + ';' + (& $one $b "fb$x" "fo$x" "b$x") + ';' +
+           "[ft$x]pad=$($W):$($H):0:0:black[fp$x];color=c=white:s=$($b.PW)x$($b.PH):d=0.04,format=gray,geq=lum='255*clip(Y/$fe\,0\,1)'[fm$x];[fo$x][fm$x]alphamerge[fq$x];" +
+           "[fp$x][fq$x]overlay=x=0:y='$([int]$plan.Y0)+($(& $use $plan.D))':eof_action=pass,format=yuv420p,setsar=1"
 }
 
 # ---------- the first frame ----------

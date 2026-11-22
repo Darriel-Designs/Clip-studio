@@ -442,7 +442,7 @@ function Show-Facts {
     Add-Fact $p 'Songs found and named' "$($u.Named) of $($u.SongCount)" $(if ($u.Named -lt $u.SongCount) { $c.Warn } else { '' })
     Add-Fact $p 'People on camera' $(if ($null -ne $u.People) { [string]$u.People } else { 'not counted' })
     Add-Fact $p 'Words' $(if ($u.WordCount) { "$($u.WordCount), $($u.Words)" } else { $u.Words }) $(if ($u.Words -eq 'not heard') { $c.Warn } else { '' })
-    Add-Fact $p 'Who is speaking when' $(if ($u.SpeakersTold) { 'worked out' } else { 'not worked out yet' }) $(if ($u.SpeakersTold) { '' } else { $c.Warn })
+    Add-Fact $p 'Who is speaking when' $(if ($u.SpeakersTold -and $u.SpeakersLines -gt 0) { "$($u.SpeakersLinesTold) of $($u.SpeakersLines) lines, by $(if ($u.SpeakersBy -eq 'voice') { 'voice' } else { 'a moving mouth' })" } elseif ($u.SpeakersTold) { 'worked out' } else { 'not told' }) $(if ($u.SpeakersTold) { '' } else { $c.Warn })
     Add-Fact $p 'Sent off this PC' $(if ($u.SongBySound -match '^switched off') { 'nothing' } elseif ($u.SongBySound) { 'a piece of each song, to name it' } else { 'not on record' })
     [void]$p.Children.Add((New-Xaml "<Border $NS Height='1' Background='$($c.Hair)' Margin='0,12,0,0'/>"))
     [void]$p.Children.Add((New-Xaml "<TextBlock $NS Text='$(Esc $(switch (Get-RunWaits) { 'story' { 'A run waits for you after Story: the moments are picked and nothing is cut until you say so. Nothing is posted without your yes.' } 'never' { 'A run does not wait: clips that pass their check go into the post queue. Nothing is posted without your yes.' } default { 'A run waits for you before Post. Nothing is posted without your yes.' } }))' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,8,0,0'/>"))

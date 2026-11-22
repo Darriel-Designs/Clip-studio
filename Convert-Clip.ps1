@@ -126,7 +126,17 @@ if ($rx -and $ratio -eq '9:16') {
                 $regRx = Get-CameraRegion $sw $sh $seatsRx $mRx.V $mRx.H $avoidRx
                 $layRx = Get-FaceLayout $W $H $sw $sh $seatsRx $regRx
                 if ($layRx.Ok) {
-                    $rxPic = [pscustomobject]@{ Layout = $layRx; Motion = $mRx.Motion; Seats = $seatsRx; Region = $regRx; Shots = $null; Open = $null }
+                    $rxPic = [pscustomobject]@{ Layout = $layRx; Motion = $mRx.Motion; Seats = $seatsRx; Region = $regRx; Shots = $null; Open = $null; Top = $topRx; Follow = $null; Tracks = $null; Plan = $null }
+                    # Two people: each face is followed through the clip, so a close-up keeps it in frame and sits right for a phone
+                    # (Reaction-Picture.ps1, the last part). Worked out here with the top person taken as speaking throughout, which is
+                    # when that chin is lowest: it settles where the band for the words starts before the captions are sized.
+                    if ($layRx.People -eq 2) {
+                        $rxPic.Follow = Get-ReactionFollowChoice
+                        if ($rxPic.Follow.Follow) {
+                            try { $rxPic.Tracks = Get-FaceTracks $clip.FullName $sw $sh $lenRx $seatsRx; $rxPic.Plan = Get-FollowPlan $layRx $rxPic.Tracks.Seats @([pscustomobject]@{ A = 0.0; B = $lenRx; Who = 0 }) $lenRx $regRx $W $H $false }
+                            catch { Add-SilentError $_; $rxPic.Plan = $null }
+                        }
+                    }
                     Write-Log ("{0}: the picture is the faces: {1} ({2}). The camera is the part of the recording from {3} to {4} across and {5} to {6} down ({7}: {8}). No close-up is blown up more than {9:N2} times." -f $clip.Name, $(if ($layRx.People -eq 2) { "two close-ups stacked, the person on the $topRx on top" } else { 'one close-up' }), 'from where the understanding says each person sits', $regRx.X, ($regRx.X + $regRx.W), $regRx.Y, ($regRx.Y + $regRx.H), $regRx.How, $regRx.By, (($layRx.Panels | ForEach-Object { $_.SMax } | Measure-Object -Maximum).Maximum))
                 } else { Write-Log "$($clip.Name): the faces picture cannot be made ($($layRx.Why)), so the camera-on-top picture is used" }
             }
@@ -202,6 +212,7 @@ if ($ratio -eq '16:9') {
         Write-Log "$($clip.Name): the lower picture is taken around the player on screen (what is being reacted to), not the middle of the frame"
     }
     function Get-CamTopChain([string]$in, [string]$x) {
+        if ($rxPic -and $script:rxChainFollow) { return (Get-FacesChain $in $x $rxPic.Layout $W $H @() $script:rxChainFollow) }      # ... following the faces and the speaker, on this cut's clock
         if ($rxPic) { return (Get-FacesChain $in $x $rxPic.Layout $W $H $script:rxChainZooms) }      # a Reactions clip: the faces, not a camera strip over the music app
         if ($cut) { return "[$in]crop=$($cfw):$($cfh),scale=$($W):$($H):flags=lanczos,setsar=1" }      # full-screen picture; the cut-out goes on top later
         return "[$in]split[c$x][g$x];[c$x]crop=$($cwid):$($chei):$($cx):$($cy),scale=$($W):$($th):flags=lanczos[top$x];[g$x]crop=$($gw):$($gh)$gpos,scale=$($W):$($bh):flags=lanczos[bot$x];[top$x][bot$x]vstack,setsar=1"
@@ -353,6 +364,8 @@ try {
                 $listen = { $relL = New-ClipCaptions $clip.FullName $capFrom; if ($relL) { $pL = Join-Path $ToolsDir $relL; try { Read-Srt $pL } finally { Remove-Item $pL -Force -ErrorAction SilentlyContinue } } }
                 $rc = Get-ReactionCaptions $rx $rxLyrics $rxLineChars $listen $rxOverSong
                 $rxCues = @($rc.Cues)
+                # a line whose speaker the understanding knows is shown in that person's colour (from the brand); the rest keep the usual look
+                try { $nTint = Set-CueSpeakerColours $rxCues $rxBrand; if ($nTint) { Write-Log "$($clip.Name): captions: $nTint of $($rxCues.Count) line(s) show who speaks: the word being said lights up in that person's colour (person 1 in the brand's accent, person 2 in its companion); a line whose speaker is not told lights up in plain white" } } catch { Add-SilentError $_ }
                 if ($rxCues) { New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null; $srtRel = "work/$([Guid]::NewGuid().ToString('N')).srt"; [IO.File]::WriteAllText((Join-Path $ToolsDir $srtRel), (ConvertTo-SrtText $rxCues)) }
                 Write-Log ("{0}: captions: {1} ({2:N0}s)" -f $clip.Name, $rc.Said, $sw2.Elapsed.TotalSeconds)
             } else {
@@ -395,18 +408,34 @@ try {
         if ($hookText) { Write-Log "$($clip.Name): headline `"$hookText`" ($($pickH.Why))" } else { Write-Log "$($clip.Name): NO headline is put on this clip: $($pickH.Why). It is marked as needing a headline; write one in Found clips." }
         if (-not $PreviewDir) { try { Update-ClipMeta $tf $clip.BaseName @{ needsHeadline = $(if ($hookText) { $null } else { $true }) } -OnlyIfExists } catch { Add-SilentError $_ } }
     }
-    # Who the picture goes to. Who is speaking is not in the understanding, so it is only said where it can be measured:
-    # a caption line goes to a person when that person's mouth clearly moved through it and the other's did not. Their
-    # close-up then cuts to a tighter crop for the line. Everything else keeps both faces as they are, on a slow push.
+    # Who the picture goes to. When the understanding worked out who speaks (speakers.turns: by voice, taught by the
+    # mouths), the picture follows that: the speaker's close-up eases tighter and takes a larger share of the frame.
+    # When it did not, it is only said where it can be measured on the clip: a caption line goes to a person when that
+    # person's mouth clearly moved through it and the other's did not. Everything else keeps both faces as they are.
     if ($rxPic) {
         try {
-            $spk = Get-SpeakerTurns $cues $rxPic.Motion
+            $spk = [pscustomobject]@{ Turns = @(); Told = 0; Breaths = @($cues | Where-Object { $_ }).Count }; $spkFrom = 'mouth'
+            $uSp = $null; if ($rx.U.PSObject.Properties['speakers']) { $uSp = $rx.U.speakers }
+            if ($rxPic.Layout.People -eq 2 -and $uSp -and $uSp.told) {
+                $spkFrom = 'understanding'
+                # person 1 is the one on the left of the camera picture: the top close-up unless Settings puts the right on top
+                $spk.Turns = @(foreach ($tU in @($uSp.turns | ForEach-Object { $_ } | Where-Object { $_ })) { $aU = [double]$tU.start - [double]$rx.Start; $bU = [double]$tU.end - [double]$rx.Start; if ($bU -gt 0.05 -and $aU -lt [double]$rx.Length - 0.05 -and [int]$tU.seat -ge 1 -and [int]$tU.seat -le 2) { [pscustomobject]@{ A = [Math]::Max(0.0, $aU); B = [Math]::Min([double]$rx.Length, $bU); Seat = $(if ($rxPic.Top -eq 'right') { 2 - [int]$tU.seat } else { [int]$tU.seat - 1 }); How = [string]$tU.how } } })
+                $spk.Told = @($cues | Where-Object { $_ -and $_.PSObject.Properties['Speaker'] -and [int]$_.Speaker -gt 0 }).Count
+            } else { $spk = Get-SpeakerTurns $cues $rxPic.Motion }
+            if ($rxPic.Plan) {
+                try {
+                    $statesRx = @(Get-SpeakerStates $spk.Turns ([double]$rx.Length))
+                    $rxPic.Plan = Get-FollowPlan $rxPic.Layout $rxPic.Tracks.Seats $statesRx ([double]$rx.Length) $rxPic.Region $W $H ([bool]$rxPic.Follow.Full)
+                    if ($rxPic.Plan.Ok) { Write-Log "$($clip.Name): the close-ups follow the faces: $($rxPic.Tracks.By); $($rxPic.Plan.Said)" } else { Write-Log "$($clip.Name): the close-ups stay still ($($rxPic.Plan.Why))"; $rxPic.Plan = $null }
+                } catch { Write-Log "$($clip.Name): the close-ups could not be made to follow the faces ($($_.Exception.Message)); they stay still"; $rxPic.Plan = $null }
+            }
             $cutPts = @(); if ($rxLyrics) { $cutPts = @($rxLyrics.lines | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { [double]$_.s }) }
             $rxPic.Shots = @(Get-PictureShots $rx.Length $rxPic.Layout.Panels $spk.Turns $cutPts @($script:mCuts | ForEach-Object { [double]$_.to }))      # the picture is cut again where a stretch was cut out, so a join is a new shot and not a jump
-            $spkSaid = if ($rxPic.Layout.People -lt 2) { 'one person on camera, so there is nobody to cut between: a slow push in, cut again every 8 to 14 seconds' } elseif (-not $spk.Breaths) { 'none of your own words are in this clip, so both faces stay as they are on a slow push' } else { "who is speaking is not known for this recording, so it was measured: of $($spk.Breaths) caption line(s), $($spk.Told) could be given to the person whose mouth clearly moved ($(@($spk.Turns).Count) punch-in(s) to a tighter crop of that person); for the rest both faces stay as they are" }
+            $spkSaid = if ($rxPic.Layout.People -lt 2) { 'one person on camera, so there is nobody to cut between: a slow push in, cut again every 8 to 14 seconds' } elseif ($spkFrom -eq 'understanding') { "who is speaking was worked out when the recording was understood (by $([string]$uSp.method)): of $($spk.Breaths) caption line(s), $($spk.Told) are given to a person and $($spk.Breaths - $spk.Told) are not told; $(@($spk.Turns).Count) stretch(es) of one person talking fall in this clip, and the picture leans to that person" } elseif (-not $spk.Breaths) { 'none of your own words are in this clip, so both faces stay as they are on a slow push' } else { "who is speaking is not known for this recording, so it was measured: of $($spk.Breaths) caption line(s), $($spk.Told) could be given to the person whose mouth clearly moved ($(@($spk.Turns).Count) punch-in(s) to a tighter crop of that person); for the rest both faces stay as they are" }
             Write-Log "$($clip.Name): the picture follows the talk: $spkSaid"
-            Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ picture = ([pscustomobject]@{ layout = $(if ($rxPic.Layout.People -eq 2) { 'two faces stacked' } else { 'one face' }); camera = ([pscustomobject]@{ x = $rxPic.Region.X; y = $rxPic.Region.Y; w = $rxPic.Region.W; h = $rxPic.Region.H; how = $rxPic.Region.How }); speakerHow = 'guessed from mouth movement, line by line; not from the sound'; lines = $spk.Breaths; told = $spk.Told; turns = @($spk.Turns | ForEach-Object { [pscustomobject]@{ from = [Math]::Round($_.A, 2); to = [Math]::Round($_.B, 2); seat = [int]$_.Seat + 1 } }) }) } -OnlyIfExists
-        } catch { Write-Log "$($clip.Name): who the picture goes to could not be worked out ($($_.Exception.Message)); both faces stay on screen"; $rxPic.Shots = $null }
+            Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ picture = ([pscustomobject]@{ layout = $(if ($rxPic.Layout.People -eq 2) { 'two faces stacked' } else { 'one face' }); camera = ([pscustomobject]@{ x = $rxPic.Region.X; y = $rxPic.Region.Y; w = $rxPic.Region.W; h = $rxPic.Region.H; how = $rxPic.Region.How }); speakerHow = $(if ($spkFrom -eq 'understanding') { "worked out when the recording was understood, by $([string]$uSp.method) (the two voices were learned from the recording itself); a line that could not be told is not given to anybody" } else { 'guessed from mouth movement, line by line; not from the sound' }); lines = $spk.Breaths; told = $spk.Told; turns = @($spk.Turns | ForEach-Object { [pscustomobject]@{ from = [Math]::Round($_.A, 2); to = [Math]::Round($_.B, 2); seat = [int]$_.Seat + 1 } })
+                follow = $(if ($rxPic.Plan) { [pscustomobject]@{ tracked = [bool]$rxPic.Tracks.Tracked; by = [string]$rxPic.Tracks.By; said = [string]$rxPic.Plan.Said; topShare = @($rxPic.Plan.Share); mostBlownUp = [Math]::Round([double]$rxPic.Plan.MaxScale, 3); lowerChinClear = [int]$rxPic.Plan.MinChinClear; leans = @($rxPic.Plan.States | ForEach-Object { [pscustomobject]@{ from = [Math]::Round($_.A, 2); to = [Math]::Round($_.B, 2); panel = [int]$_.Who + 1; full = [bool]$_.Full } }) } } else { $null }) }) } -OnlyIfExists
+        } catch { Write-Log "$($clip.Name): who the picture goes to could not be worked out ($($_.Exception.Message)); both faces stay on screen"; $rxPic.Shots = $null; $rxPic.Plan = $null }
     }
     # The song's real cover for the player bar, cut from the player the understanding found on screen. Where it is, is
     # kept with the clip. None found: the bar keeps its drawn note.
@@ -461,7 +490,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     $script:assFilesMore = @()
     # In the faces picture the words and the headline share one band, so while the headline is up the caption lines wait.
     function Get-CuesClearOfCover($list, [double]$from, [double]$to) {
-        return @(foreach ($c in @($list)) { if ([double]$c.End -le $from -or [double]$c.Start -ge $to - 0.05) { $c } elseif ([double]$c.End - $to -ge 0.6) { $n = [pscustomobject]@{ Start = $to; End = [double]$c.End; Text = [string]$c.Text; Words = $null }; if ($c.PSObject.Properties['Words'] -and $c.Words) { $kept = @($c.Words | Where-Object { [double]$_.S -ge $to - 0.05 }); if ($kept.Count) { $n.Text = (($kept | ForEach-Object { [string]$_.W }) -join ' '); $n.Words = $kept; $n.Start = [Math]::Max($to, [double]$kept[0].S) } else { continue } }; $n } })
+        return @(foreach ($c in @($list)) { if ([double]$c.End -le $from -or [double]$c.Start -ge $to - 0.05) { $c } elseif ([double]$c.End - $to -ge 0.6) { $n = [pscustomobject]@{ Start = $to; End = [double]$c.End; Text = [string]$c.Text; Words = $null }; foreach ($pn in 'Tint', 'Lit', 'Speaker') { if ($c.PSObject.Properties[$pn]) { $n | Add-Member -NotePropertyName $pn -NotePropertyValue $c.$pn } }; if ($c.PSObject.Properties['Words'] -and $c.Words) { $kept = @($c.Words | Where-Object { [double]$_.S -ge $to - 0.05 }); if ($kept.Count) { $n.Text = (($kept | ForEach-Object { [string]$_.W }) -join ' '); $n.Words = $kept; $n.Start = [Math]::Max($to, [double]$kept[0].S) } else { continue } }; $n } })
     }
     if (-not $srtRel -and -not $hookText -and -not $socialText -and -not $rx) { $b = Get-BundledFfmpeg; if ($b) { $ffmpeg = $b } }
     if (-not (Test-Nvenc $ffmpeg)) { $videoEnc = @('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'); $encode = $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart') }
@@ -722,7 +751,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $f = { param([double]$x) $x.ToString('0.000', $inv) }
 
             # Captions move with the bridge; the headline is the hook; the re-hook ends just before the payoff.
-            $shifted = @(foreach ($c in $cues) { if ($c.End -gt $s0 + 0.1 -and $c.Start -lt $e - 0.1) { [pscustomobject]@{ Start = [Math]::Max($c.Start, $s0) - $s0 + $T0; End = [Math]::Min($c.End, $e) - $s0 + $T0; Text = $c.Text
+            $shifted = @(foreach ($c in $cues) { if ($c.End -gt $s0 + 0.1 -and $c.Start -lt $e - 0.1) { [pscustomobject]@{ Start = [Math]::Max($c.Start, $s0) - $s0 + $T0; End = [Math]::Min($c.End, $e) - $s0 + $T0; Text = $c.Text; Tint = $(if ($c.PSObject.Properties['Tint']) { $c.Tint }); Lit = $(if ($c.PSObject.Properties['Lit']) { $c.Lit })
                                                                                                                               Words = $(if ($c.PSObject.Properties['Words'] -and $c.Words -and $c.Start -ge $s0 -and $c.End -le $e) { @($c.Words | ForEach-Object { [pscustomobject]@{ S = $_.S - $s0 + $T0; E = $_.E - $s0 + $T0; W = $_.W } }) } else { $null }) } } })
             $extra = @()
             # Re-hook: only a line written for this clip is shown. The stock 'Wait for it...' on every clip reads as filler, so it is left off.
@@ -750,7 +779,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if (-not $camOk -and -not $rxPic) { $palette = @($palette | Where-Object { $_ -ne 'gameplay' }) }
             # A Reactions clip is the faces all the way through: the other layouts would show the music app. Each close-up keeps
             # its own shots (the slow push, the punch-in on whoever talks), moved onto this cut's clock.
-            if ($rxPic) { $palette = @('gameplay'); $script:rxChainZooms = @(); if ($rxPic.Shots) { $script:rxChainZooms = @($rxPic.Shots | ForEach-Object { Get-ZoomExpression $_ $s0 $s0 $e }) } }
+            if ($rxPic) { $palette = @('gameplay'); $script:rxChainZooms = @(); if ($rxPic.Shots) { $script:rxChainZooms = @($rxPic.Shots | ForEach-Object { Get-ZoomExpression $_ $s0 $s0 $e }) }; $script:rxChainFollow = $(if ($rxPic.Plan) { @{ Plan = $rxPic.Plan; Shift = [double]$s0 } } else { $null }) }
             $order = @('gameplay', 'fill', 'fit' | Where-Object { $palette -contains $_ }); if (-not $order) { $order = @('fill') }
             $baseL = $order[0]; $wins = @{}; foreach ($l in $order) { $wins[$l] = @() }
             $shotList = @(); if ($isMix -and $mixMeta) { $shotList = @($(if ($job.Name -eq 'alt') { $mixMeta.altShots } else { $mixMeta.shots }) | ForEach-Object { $_ } | Where-Object { $_ -and $order -contains [string]$_.layout -and [double]$_.to -gt [double]$_.from }) }
@@ -760,7 +789,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             function Get-LayoutAt([double]$t) { for ($q = $layers.Count - 1; $q -ge 1; $q--) { foreach ($w in $wins[$layers[$q]]) { if ($t -ge $w[0] -and $t -lt $w[1]) { return $layers[$q] } } }; return $baseL }
             $mr = switch ([string]$s.fitCrop) { '4:3' { 4 / 3 } '1:1' { 1.0 } default { $sw / $sh } }; $mfw = Even ([Math]::Min($sw, $sh * $mr)); $mbw = Even ($W / 4); $mbh = Even ($H / 4)
             $filter = "[0:v]split=$($layers.Count + $(if ($tease) { 1 } else { 0 }))$(if ($tease) { '[vo]' })$((0..($layers.Count - 1) | ForEach-Object { "[vb$_]" }) -join '');"
-            if ($tease -and $rxPic) { $filter += "[vo]trim=start=$(& $f $co0):end=$(& $f $co1),setpts=PTS-STARTPTS[vot];" + (Get-FacesChain 'vot' 'op' $rxPic.Layout $W $H) + '[open];' }
+            if ($tease -and $rxPic) { $filter += "[vo]trim=start=$(& $f $co0):end=$(& $f $co1),setpts=PTS-STARTPTS[vot];" + (Get-FacesChain 'vot' 'op' $rxPic.Layout $W $H @() $(if ($rxPic.Plan) { @{ Plan = $rxPic.Plan; Shift = [double]$co0 } } else { $null })) + '[open];' }
             elseif ($tease) { $filter += "[vo]trim=start=$(& $f $co0):end=$(& $f $co1),setpts=PTS-STARTPTS,$full[open];" }
             for ($k = 0; $k -lt $layers.Count; $k++) {
                 switch ($layers[$k]) {
@@ -852,7 +881,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         # whoever is known to be talking. It opens on a frame where the faces can be read, when the very first cannot.
         if ($job.Faces -and $rxPic) {
             $zf = @(); if ($rxPic.Shots) { $zf = @($rxPic.Shots | ForEach-Object { Get-ZoomExpression $_ }) }
-            $filter = Get-FacesChain '0:v' '' $rxPic.Layout $W $H $zf
+            $filter = Get-FacesChain '0:v' '' $rxPic.Layout $W $H $zf $(if ($rxPic.Plan) { @{ Plan = $rxPic.Plan; Shift = 0.0 } } else { $null })
             # a start that was asked for by the second is left alone; the start of a moment's first piece is checked like any other
             if ($null -eq $exactStart -or $script:startFromMoment) {
                 $fromO = $(if ($null -ne $exactStart) { [double]$exactStart } else { 0.0 })
