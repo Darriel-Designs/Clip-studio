@@ -84,6 +84,9 @@ Done when: every box is ticked, or has an issue written up for it.
       Advanced, Recording, tracks 1 to 4). Check that game characters are no longer captioned.
 - [ ] **A real AI other than Claude** in the pilot seat, and one as co-pilot. The three preset addresses were
       written from memory; **Test this seat** tells you if one is wrong.
+- [ ] **The camera recorded on its own.** Tested only with a stand-in camera file. Still to do with the real
+      camera: install the Streamlabs Virtual Webcam, press **Set up camera recording** on Home, record a short
+      stream, make a clip, and check the cut-out edges, the lip sync, and the load on the PC while live.
 - [ ] **Sharing, end to end:** `Publish-Update.ps1` from one PC, **Check for updates** on the other, and
       **Send feedback** landing on the project's Issues page.
 

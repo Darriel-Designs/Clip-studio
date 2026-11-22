@@ -27,7 +27,7 @@ $script:EmojiPattern = '(?:[\uD83C-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF\u2B50\u
 function Get-BrandDefaults {
     return [ordered]@{ preset = 'clean'; shape = 'blocks'; block = '#FFFFFF'; text = '#0B0B0D'; highlight = '#FFE600'; highlightText = '#0B0B0D'
                        font = 'Segoe UI Black'; size = 'L'; round = 26; tilt = 0; caps = $false; shadow = $true
-                       emoji = 'sticker'; position = 'upper'; firstFrame = $true }
+                       emoji = 'sticker'; position = 'upper'; firstFrame = $true; camPlace = 'left'; camSize = 'M' }
 }
 function Get-Brand {
     $b = Get-BrandDefaults
@@ -37,6 +37,7 @@ function Get-Brand {
     if ('blocks', 'card', 'outline' -notcontains [string]$b.shape) { $b.shape = 'blocks' }
     if ('M', 'L', 'XL' -notcontains [string]$b.size) { $b.size = 'L' }
     if ('top', 'upper', 'middle' -notcontains [string]$b.position) { $b.position = 'upper' }
+    if ('band', 'left', 'centre', 'right' -notcontains [string]$b.camPlace) { $b.camPlace = 'left' }; if ('S', 'M', 'L' -notcontains [string]$b.camSize) { $b.camSize = 'M' }
     return $b
 }
 function Save-Brand($b) { Save-TextSafe $script:BrandFile ($b | ConvertTo-Json) }

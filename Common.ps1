@@ -66,6 +66,140 @@ function Save-TextSafe([string]$Path, [string]$Text) {
     try { [IO.File]::Delete($tmp) } catch { }
     throw "Could not save $(Split-Path $Path -Leaf): $($last.Exception.Message)"
 }
+# ---------- the camera recorded on its own ----------
+# Streamlabs bakes the camera into the stream picture, so in a clip it can only be moved as a box. When
+# "camRecord" is on, Clip Studio records the camera itself (Cam-Record.ps1) next to the Streamlabs recording:
+# the creator on their green screen, full frame, no game. The clip maker then removes the green and can put the
+# creator anywhere at any size. Camera files live in Videos\Camera and carry real clock times, so they can be
+# lined up with the recording; the fine alignment is done by matching the sound of the creator's voice.
+$script:CamDir = Join-Path ([Environment]::GetFolderPath('MyVideos')) 'Camera'
+# One call to Streamlabs Desktop over its control channel. Returns the answer, or $null when Streamlabs is not running.
+function Invoke-SlobsCall([string]$resource, [string]$method, $callArgs = @()) {
+    $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', 'slobs', [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
+    try {
+        $pipe.Connect(2500); $w = New-Object IO.StreamWriter($pipe); $r = New-Object IO.StreamReader($pipe)
+        $w.WriteLine((@{ jsonrpc = '2.0'; id = 1; method = $method; params = @{ resource = $resource; args = @($callArgs) } } | ConvertTo-Json -Compress -Depth 8)); $w.Flush()
+        $task = $r.ReadLineAsync(); if (-not $task.Wait(8000)) { return $null }
+        return ($task.Result | ConvertFrom-Json)
+    } catch { return $null } finally { $pipe.Dispose() }
+}
+function Get-CamDevices {
+    $ff = Get-FullFfmpeg; if (-not $ff) { return @() }
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $ff; $psi.Arguments = '-hide_banner -list_devices true -f dshow -i dummy'
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($psi); $err = $p.StandardError.ReadToEnd(); [void]$p.WaitForExit(8000)
+    $video = @(); $audio = @()
+    foreach ($m in [regex]::Matches($err, '"([^"]+)"\s+\((video|audio)\)')) { if ($m.Groups[2].Value -eq 'video') { $video += $m.Groups[1].Value } else { $audio += $m.Groups[1].Value } }
+    return [pscustomobject]@{ Video = @($video | Where-Object { $_ -notmatch 'Virtual' }); Audio = $audio }
+}
+function Get-CamSettings {
+    $j = $null; try { $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json } catch { }
+    return [pscustomobject]@{ On = [bool]($j -and $j.camRecord -eq $true); Device = ([string]$j.camDevice).Trim() }
+}
+# The first-frame clock time and length of a camera file, in seconds since 1970 (the files keep real clock times).
+function Get-CamFileTimes([string]$file) {
+    $ff = Get-FullFfmpeg; if (-not $ff) { return $null }
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    try {
+        $o = & (Join-Path (Split-Path $ff) 'ffprobe.exe') -v error -show_entries format=start_time,duration -of csv=p=0 $file | Select-Object -First 1
+        $a = [double]::Parse(($o -split ',')[0], $inv); $b = [double]::Parse(($o -split ',')[1], $inv)
+        return [pscustomobject]@{ Start = $a; End = $(if ($b -gt $a) { $b } else { $a + $b }) }      # with clock times kept, "duration" is the end time
+    } catch { return $null }
+}
+# The camera file that was running at a given clock time, and how far into it that time is.
+# $clock is seconds since 1970.
+function Find-CamTake([double]$clock) {
+    if (-not (Test-Path $script:CamDir)) { return $null }
+    foreach ($f in (Get-ChildItem $script:CamDir -File -Filter 'cam *.mkv' | Sort-Object LastWriteTime -Descending | Select-Object -First 40)) {
+        $t = Get-CamFileTimes $f.FullName; if (-not $t) { continue }
+        if ($t.Start -le $clock -and $t.End -ge $clock + 3) { return [pscustomobject]@{ File = $f.FullName; At = ($clock - $t.Start); Length = ($t.End - $t.Start) } }
+    }
+    return $null
+}
+# When a recording started, as a clock time. The file's creation time is exact; the name is to the second.
+function Get-RecordingStart([string]$recBase) {
+    $folder = [Environment]::GetFolderPath('MyVideos')
+    foreach ($ext in 'mp4', 'mkv', 'mov') { $p = Join-Path $folder "$recBase.$ext"; if (Test-Path $p) { return ([DateTimeOffset](Get-Item $p).CreationTimeUtc).ToUnixTimeMilliseconds() / 1000.0 } }
+    try { $d = [DateTime]::ParseExact($recBase, 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture); return ([DateTimeOffset]$d).ToUnixTimeMilliseconds() / 1000.0 } catch { return $null }
+}
+# How far two sounds are apart. Both are reduced to loudness 100 times a second and slid against each other.
+# Returns the seconds to ADD to $startB so that B lines up with A, or $null when they do not clearly match.
+if (-not ('ClipStudio.Lag' -as [type])) {
+    Add-Type -TypeDefinition @"
+namespace ClipStudio { public static class Lag {
+  public static double[] Envelope(byte[] raw, int step) { int n = raw.Length / 2 / step; double[] e = new double[n]; for (int i = 0; i < n; i++) { double s = 0; for (int k = 0; k < step; k++) { int o = (i * step + k) * 2; short v = (short)(raw[o] | (raw[o + 1] << 8)); s += v < 0 ? -v : v; } e[i] = s / step; } double m = 0; for (int i = 0; i < n; i++) m += e[i]; m /= (n > 0 ? n : 1); for (int i = 0; i < n; i++) e[i] -= m; return e; }
+  public static double[] Best(double[] a, double[] b) { int span = b.Length - a.Length; if (span < 1 || a.Length < 50) return new double[] { 0, 0 }; double na = 0; for (int i = 0; i < a.Length; i++) na += a[i] * a[i]; double best = -2, second = -2; int bestK = 0;
+    for (int k = 0; k <= span; k++) { double c = 0, nb = 0; for (int i = 0; i < a.Length; i++) { double y = b[i + k]; c += a[i] * y; nb += y * y; } double r = (na > 0 && nb > 0) ? c / System.Math.Sqrt(na * nb) : 0; if (r > best) { if (System.Math.Abs(k - bestK) > 15) second = best; best = r; bestK = k; } else if (r > second && System.Math.Abs(k - bestK) > 15) second = r; }
+    return new double[] { bestK, best, second }; } } }
+"@
+}
+function Find-AudioLag([string]$fileA, [double]$startA, [string]$mapA, [string]$fileB, [double]$startB, [double]$length, [double]$maxLag = 2.5) {
+    $ff = Get-FullFfmpeg; if (-not $ff) { return $null }
+    $inv = [Globalization.CultureInfo]::InvariantCulture; $f = { param([double]$x) $x.ToString('0.###', $inv) }
+    $ra = Join-Path $env:TEMP ("clip-lag-" + [Guid]::NewGuid().ToString('N') + '-a.raw'); $rb = $ra -replace '-a\.raw$', '-b.raw'
+    try {
+        $bFrom = [Math]::Max(0.0, $startB - $maxLag); $lead = $startB - $bFrom
+        [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', (& $f $startA), '-t', (& $f $length), '-i', $fileA, '-map', $mapA, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $ra) 'BelowNormal')
+        [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', (& $f $bFrom), '-t', (& $f ($length + $lead + $maxLag)), '-i', $fileB, '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $rb) 'BelowNormal')
+        if (-not (Test-Path $ra) -or -not (Test-Path $rb)) { return $null }
+        $ea = [ClipStudio.Lag]::Envelope([IO.File]::ReadAllBytes($ra), 80); $eb = [ClipStudio.Lag]::Envelope([IO.File]::ReadAllBytes($rb), 80)
+        $r = [ClipStudio.Lag]::Best($ea, $eb)
+        if ($r[1] -lt 0.35 -or ($r[1] - $r[2]) -lt 0.05) { return $null }      # no clear single match (silence, or the camera mic heard something else)
+        return [Math]::Round($r[0] / 100.0 - $lead, 2)
+    } catch { return $null } finally { Remove-Item $ra, $rb -Force -ErrorAction SilentlyContinue }
+}
+# The green of the green screen in a camera file: the average of the clearly green pixels of one frame.
+# Returns @{ Colour = '0xRRGGBB'; Share = part of the picture that is green }, or $null when there is too little green to cut round.
+function Get-CamKey([string]$camFile, [double]$at = 5) {
+    $ff = Get-FullFfmpeg; if (-not $ff) { return $null }
+    $raw = Join-Path $env:TEMP ("clip-key-" + [Guid]::NewGuid().ToString('N') + '.raw')
+    try {
+        [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([string][int]$at), '-i', $camFile, '-frames:v', '1', '-vf', 'scale=96:54', '-pix_fmt', 'rgb24', '-f', 'rawvideo', $raw) 'BelowNormal')
+        if (-not (Test-Path $raw)) { return $null }
+        $b = [IO.File]::ReadAllBytes($raw); $n = 0; $sr = 0; $sg = 0; $sb = 0; $px = [int]($b.Length / 3)
+        for ($i = 0; $i -lt $px; $i++) { $r = $b[$i * 3]; $g = $b[$i * 3 + 1]; $bl = $b[$i * 3 + 2]; if ($g -gt 70 -and $g -gt $r * 1.35 -and $g -gt $bl * 1.35) { $n++; $sr += $r; $sg += $g; $sb += $bl } }
+        if ($px -eq 0 -or $n / $px -lt 0.2) { return $null }
+        return [pscustomobject]@{ Colour = ('0x{0:X2}{1:X2}{2:X2}' -f [int]($sr / $n), [int]($sg / $n), [int]($sb / $n)); Share = [Math]::Round($n / $px, 2) }
+    } catch { return $null } finally { Remove-Item $raw -Force -ErrorAction SilentlyContinue }
+}
+# Everything the clip maker needs to put the cut-out camera on one clip: the camera file, the second in it
+# where this clip starts, and the green to remove. $null when there is no camera file for it, or no green screen.
+# The result is kept with the clip's notes so the sound matching is done once.
+function Get-ClipCam([IO.FileInfo]$clip, $meta) {
+    if ($clip.BaseName -notmatch '^(?<rec>\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}) highlight \d+ at (?<h>\d+)-(?<m>\d{2})-(?<s>\d{2})$') { return $null }
+    $lead = 0.0; if ($meta -and $meta.leadAdded) { $lead = [double]$meta.leadAdded }
+    $c = $null; if ($meta) { $c = $meta.camSync }
+    if ($c -and [string]$c.file -and (Test-Path ([string]$c.file)) -and [Math]::Abs([double]$c.lead - $lead) -lt 0.05) { return [pscustomobject]@{ File = [string]$c.file; At = [double]$c.at; Key = [string]$c.key; Matched = [bool]$c.matched } }
+    $recStart = Get-RecordingStart $Matches['rec']; if ($null -eq $recStart) { return $null }
+    $clipAt = [int]$Matches['h'] * 3600 + [int]$Matches['m'] * 60 + [int]$Matches['s'] - $lead
+    $take = Find-CamTake ($recStart + $clipAt); if (-not $take) { return $null }
+    $at = $take.At
+    $key = Get-CamKey $take.File ([Math]::Max(1, $at + 2)); if (-not $key) { return $null }
+    $map = if ((Get-AudioTrackCount $clip.FullName) -ge 3) { '0:a:1' } else { '0:a:0' }      # the mic track when there is one
+    $lag = Find-AudioLag $clip.FullName 0 $map $take.File $at 25 2.5
+    if ($null -ne $lag) { $at += $lag }
+    $out = [pscustomobject]@{ File = $take.File; At = [Math]::Round($at, 2); Key = $key.Colour; Matched = ($null -ne $lag) }
+    try { Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ camSync = [pscustomobject]@{ file = $out.File; at = $out.At; key = $out.Key; matched = $out.Matched; lead = $lead } } } catch { Add-SilentError $_ }
+    return $out
+}
+# The part of a filter graph that makes the cut-out: takes input $in (the camera file), keeps the listed pieces
+# (each @(from, to) in camera seconds, played one after another), removes the green and sizes it.
+# $place: left, centre or right. $size: S, M or L. Returns @{ Chain = '...[camk]'; X; Y } to overlay at.
+function Get-CamCutout([string]$in, $pieces, [string]$key, [int]$W, [int]$H, [string]$place, [string]$size, [double]$shift = 0) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture; $f = { param([double]$x) $x.ToString('0.###', $inv) }
+    $hC = [int]([Math]::Floor($H * $(switch ($size) { 'S' { 0.34 } 'L' { 0.58 } default { 0.45 } }) / 2) * 2); $wC = [int]([Math]::Floor($hC * 16 / 9 / 2) * 2)
+    $cx = $W * $(switch ($place) { 'right' { 0.73 } 'centre' { 0.5 } default { 0.27 } })
+    $pieces = @($pieces); $chain = ''
+    if ($pieces.Count -eq 1) { $chain = "[$in]trim=start=$(& $f $pieces[0][0]):end=$(& $f $pieces[0][1]),setpts=PTS-STARTPTS" }
+    else {
+        $chain = "[$in]split=$($pieces.Count)" + ((0..($pieces.Count - 1) | ForEach-Object { "[cs$_]" }) -join '') + ';'
+        for ($i = 0; $i -lt $pieces.Count; $i++) { $chain += "[cs$i]trim=start=$(& $f $pieces[$i][0]):end=$(& $f $pieces[$i][1]),setpts=PTS-STARTPTS[ct$i];" }
+        $chain += ((0..($pieces.Count - 1) | ForEach-Object { "[ct$_]" }) -join '') + "concat=n=$($pieces.Count):v=1:a=0"
+    }
+    if ($shift -gt 0) { $chain += ",setpts=PTS+$(& $f $shift)/TB" }      # the piece starts this many seconds into the finished clip
+    $chain += ",scale=$($wC):$($hC):flags=bicubic,format=yuva420p,chromakey=$($key):0.16:0.07,despill=type=green[camk]"
+    return [pscustomobject]@{ Chain = $chain; X = [int]($cx - $wC / 2); Y = ($H - $hC) }
+}
 # ---------- the notes kept with each found clip (clips.json) ----------
 # Several parts of the app change these notes at the same moment (the window, the clip maker, the AI editors).
 # Every change goes through here: one at a time, the newest version is read first, and only the named fields are

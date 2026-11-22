@@ -16,6 +16,8 @@ Windows 10 or 11. Free and open source (MIT licence).
   dark footage brightened.
 - **Your brand.** One page to design the headline cover every clip opens with. It is shown the way a
   viewer meets it: on a phone in the feed, and on your profile page next to your other videos.
+- **Move yourself around.** With a green screen, it can record your camera on its own and place you anywhere
+  over the picture at any size, instead of in a fixed box. (Needs Streamlabs Desktop and its Virtual Webcam.)
 - **You stay in charge.** Review each moment, chat with Claude about the edit, ask for changes in your own
   words, or open the built-in editor.
 - **Hotkeys while live** (with Streamlabs Desktop): F7 saves the last 2 minutes, F8 the last 5.

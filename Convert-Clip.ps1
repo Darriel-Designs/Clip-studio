@@ -124,7 +124,23 @@ if ($ratio -eq '16:9') {
         elseif (-not $PreviewDir) { Write-Log "$($clip.Name): no face found for centring, so the saved camera box is used" }
     }
     $camOk = $cam -and [int]$cam.w -gt 20 -and [int]$cam.h -gt 20
-    if ($camOk) {
+    # The camera recorded on its own (Cam-Record.ps1): when there is one for this clip, the creator is cut out of
+    # their green screen and placed over the full-screen picture, where and as big as the Brand page says.
+    # "Camera on top" then means "the creator over the picture", and no camera box from Streamlabs is needed.
+    $cut = $null
+    if (-not $PreviewDir) {
+        try {
+            $bp = Get-Brand
+            if ([string]$bp.camPlace -ne 'band') {
+                $mc = $null; $tfc = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfc) { $mc = @((Get-Content $tfc -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 }
+                $cc = Get-ClipCam $clip $mc
+                if ($cc) { $cut = @{ File = $cc.File; At = [double]$cc.At; Key = $cc.Key; Place = [string]$bp.camPlace; Size = [string]$bp.camSize }; Write-Log "$($clip.Name): using your camera recording for a cut-out ($(if ($cc.Matched) { 'lined up by the sound of your voice' } else { 'lined up by the clock only, so check the lip sync' }))" }
+            }
+        } catch { Add-SilentError $_ }
+    }
+    $cfw = Even ([Math]::Min($sw, $sh * $W / $H)); $cfh = Even ([Math]::Min($sh, $sw * $H / $W))
+    if ($cut -and -not $camOk) { $camOk = $true; $th = 0 }
+    if ($camOk -and $cam -and [int]$cam.w -gt 20) {
         # Facecam area is stored for a 1920x1080 picture; scale it to this clip.
         $k = $sw / 1920.0
         $cx = Even ([Math]::Max(0, $cam.x * $k)); $cy = Even ([Math]::Max(0, $cam.y * $k))
@@ -136,10 +152,12 @@ if ($ratio -eq '16:9') {
         $gw = Even ([Math]::Min($sw, $sh * $W / $bh)); $gh = Even ([Math]::Min($sh, $sw * $bh / $W))
     }
     function Get-CamTopChain([string]$in, [string]$x) {
+        if ($cut) { return "[$in]crop=$($cfw):$($cfh),scale=$($W):$($H):flags=lanczos,setsar=1" }      # full-screen picture; the cut-out goes on top later
         return "[$in]split[c$x][g$x];[c$x]crop=$($cwid):$($chei):$($cx):$($cy),scale=$($W):$($th):flags=lanczos[top$x];[g$x]crop=$($gw):$($gh),scale=$($W):$($bh):flags=lanczos[bot$x];[top$x][bot$x]vstack,setsar=1"
     }
     if ($s.layoutGameplay) {
-        if ($camOk) { $jobs += @{ Name = 'gameplay'; Filter = (Get-CamTopChain '0:v' ''); Align = 6; Margin = [int]($th + 30); HookAlign = 2; HookMargin = [int]($H - $th + 28) } }   # headline sits just above the line between camera and gameplay
+        if ($cut) { $jobs += @{ Name = 'gameplay'; Filter = (Get-CamTopChain '0:v' ''); Align = 2; Margin = [int]($H * 0.23); HookAlign = 8; HookMargin = [int]($H * 0.11) } }
+        elseif ($camOk) { $jobs += @{ Name = 'gameplay'; Filter = (Get-CamTopChain '0:v' ''); Align = 6; Margin = [int]($th + 30); HookAlign = 2; HookMargin = [int]($H - $th + 28) } }   # headline sits just above the line between camera and gameplay
         else { Write-Log 'Gameplay layout is on but no facecam area is set (Settings > Detect from Streamlabs); skipped that layout' }
     }
     # Story cut: camera on top for the build-up, full-screen gameplay around the big moment, camera back for the reaction.
@@ -150,7 +168,7 @@ if ($ratio -eq '16:9') {
             $inv0 = [Globalization.CultureInfo]::InvariantCulture
             $a = [Math]::Max(0, $PeakOffset - 3); $b = $PeakOffset + 6
             $fw = Even ([Math]::Min($sw, $sh * $W / $H)); $fhh = Even ([Math]::Min($sh, $sw * $H / $W))
-            $jobs += @{ Name = 'story'; Filter = "[0:v]split[s1][s2];$(Get-CamTopChain 's1' 'x')[lay1];[s2]crop=$($fw):$($fhh),scale=$($W):$($H):flags=lanczos,setsar=1[lay2];[lay1][lay2]overlay=enable='between(t,$($a.ToString('0.0', $inv0)),$($b.ToString('0.0', $inv0)))'"; Align = 2; Margin = [int]($H * 0.23); HookAlign = 2; HookMargin = [int]($H - $th + 28) }
+            $jobs += @{ Name = 'story'; Filter = "[0:v]split[s1][s2];$(Get-CamTopChain 's1' 'x')[lay1];[s2]crop=$($fw):$($fhh),scale=$($W):$($H):flags=lanczos,setsar=1[lay2];[lay1][lay2]overlay=enable='between(t,$($a.ToString('0.0', $inv0)),$($b.ToString('0.0', $inv0)))'"; Align = 2; Margin = [int]($H * 0.23); HookAlign = $(if ($cut) { 8 } else { 2 }); HookMargin = $(if ($cut) { [int]($H * 0.11) } else { [int]($H - $th + 28) }) }
         }
     }
     # Hook cut: hook (headline over the seconds just before the payoff, cut off before it lands), bridge (the build-up),
@@ -474,16 +492,16 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             # Captions move with the bridge; the headline is the hook; the re-hook ends just before the payoff.
             $shifted = @(foreach ($c in $cues) { if ($c.End -gt $s0 + 0.1 -and $c.Start -lt $e - 0.1) { [pscustomobject]@{ Start = [Math]::Max($c.Start, $s0) - $s0 + $T0; End = [Math]::Min($c.End, $e) - $s0 + $T0; Text = $c.Text } } })
             $extra = @()
-            if ($tease) { $extra += [pscustomobject]@{ Start = $T0 + 0.1; End = $T0 + 1.7; Text = 'a few seconds earlier'; Align = 8; MarginV = $(if ($camOk) { [int]($th + 26) } else { [int]($H * 0.075) }); Style = 'Note' } }
+            if ($tease) { $extra += [pscustomobject]@{ Start = $T0 + 0.1; End = $T0 + 1.7; Text = 'a few seconds earlier'; Align = 8; MarginV = $(if ($camOk -and -not $cut) { [int]($th + 26) } else { [int]($H * 0.075) }); Style = 'Note' } }
             # Re-hook: only a line written for this clip is shown. The stock 'Wait for it...' on every clip reads as filler, so it is left off.
             $rehook = ([string]$s.rehookText).Trim()
             try { $tfR = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfR) { $tR = @((Get-Content $tfR -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tR -and ([string]$tR.rehook).Trim()) { $rehook = ([string]$tR.rehook).Trim() } } } catch { Add-SilentError $_ }
             if ($rehook -match '^\s*wait for it[\s.!]*$') { $rehook = '' }
             $rs = [Math]::Max($s0 + 2.2, $p - 4.6); $re = $p - 1.2
-            if ($rehook -and $useHook -and $re - $rs -ge 1.2) { $extra += [pscustomobject]@{ Start = $rs - $s0 + $T0; End = $re - $s0 + $T0; Text = $rehook; Align = 2; MarginV = [int]($H - $th + 28); Style = 'ReHook' } }
+            if ($rehook -and $useHook -and $re - $rs -ge 1.2) { $extra += [pscustomobject]@{ Start = $rs - $s0 + $T0; End = $re - $s0 + $T0; Text = $rehook; Align = 2; MarginV = $(if ($cut) { [int]($H * 0.62) } else { [int]($H - $th + 28) }); Style = 'ReHook' } }
             $sc = Get-SocialCue ($T0 + $e - $s0); if ($sc) { $extra += $sc }
             $hookSeconds = if ($tease) { $T0 } else { 3.2 }
-            $hookAlign = if ($tease -or -not $camOk) { 8 } else { 2 }; $hookMargin = if ($tease -or -not $camOk) { [int]$job.HookMargin } else { [int]($H - $th + 28) }
+            $hookAlign = if ($tease -or -not $camOk -or $cut) { 8 } else { 2 }; $hookMargin = if ($tease -or -not $camOk -or $cut) { [int]$job.HookMargin } else { [int]($H - $th + 28) }
             New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
             $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
             New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$job.Margin) -Hook $(if ($cover) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra
@@ -535,10 +553,20 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 New-ZoomItem $zs $ze $z ((Get-LayoutAt $za) -eq 'gameplay')
             })
             if ($zi) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", "[zin];" + (Get-ZoomGraph 'zin' $zi) + ",subtitles=f=$assRel[v]"); Write-Log "$($clip.Name): $($zi.Count) zoom(s) in the Hook cut" }
+            $camArgs = @()
+            if ($cut -and $layers -contains 'gameplay') {
+                $marksC = @($s0) + @($layers | Select-Object -Skip 1 | ForEach-Object { $wins[$_] | ForEach-Object { $_[0]; $_[1] } }) + @($e) | Where-Object { $_ -ge $s0 -and $_ -le $e } | Sort-Object -Unique
+                $on = @(); for ($q = 0; $q -lt $marksC.Count - 1; $q++) { if ($marksC[$q + 1] - $marksC[$q] -gt 0.05 -and (Get-LayoutAt (($marksC[$q] + $marksC[$q + 1]) / 2)) -eq 'gameplay') { $on += "between(t,$(& $f ($T0 + $marksC[$q] - $s0)),$(& $f ($T0 + $marksC[$q + 1] - $s0)))" } }
+                if ($on) {
+                    $co = Get-CamCutout '1:v' @(, @($s0, $e)) $cut.Key $W $H $cut.Place $cut.Size $T0
+                    $filter = $filter.Replace(",subtitles=f=$assRel[v]", "[ccin];$($co.Chain);[ccin][camk]overlay=x=$($co.X):y=$($co.Y):eof_action=pass:enable='$($on -join '+')',subtitles=f=$assRel[v]")
+                    $camArgs = @('-ss', (& $f ([Math]::Max(0.0, $cut.At))), '-t', (& $f ($clipDur + 1)), '-i', $cut.File)
+                }
+            }
             if ($hasAudio) { $maps += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k') }
             if ($cover) { $filter = Add-HookCoverToGraph $filter $cover.Rel $cover.Height $H 0 $hookSeconds $hookAlign $(if ($hookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { $hookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) }
         $filter = Add-Brighten $filter
-            $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-filter_complex', $filter) + $maps + $videoEnc + @('-movflags', '+faststart', $out)
+            $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs + @('-filter_complex', $filter) + $maps + $videoEnc + @('-movflags', '+faststart', $out)
             $sw2 = [Diagnostics.Stopwatch]::StartNew()
             $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
             if ($r.ExitCode -eq 0 -and (Test-Path $out) -and (Get-Item $out).Length -gt 0) {
@@ -590,6 +618,14 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $len2 = 0.0; try { $len2 = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
             $sc = Get-SocialCue $(if ($trimmed -and $shownEnd -gt 0) { $shownEnd } else { $len2 }); if ($sc) { $extra2 += $sc }
         }
+        $camArgs2 = @()
+        if ($cut -and 'gameplay', 'story' -contains [string]$job.Name -and $lenAll -gt 1) {
+            $invC = [Globalization.CultureInfo]::InvariantCulture
+            $co = Get-CamCutout '1:v' @(, @(0.0, $lenAll)) $cut.Key $W $H $cut.Place $cut.Size 0
+            $en = if ([string]$job.Name -eq 'story' -and $PeakOffset -ge 0) { ":enable='not(between(t,$(([Math]::Max(0, $PeakOffset - 3)).ToString('0.0', $invC)),$(($PeakOffset + 6).ToString('0.0', $invC))))'" } else { '' }
+            $filter += "[pcin];$($co.Chain);[pcin][camk]overlay=x=$($co.X):y=$($co.Y):eof_action=pass$en"
+            $camArgs2 = @('-ss', ([Math]::Max(0.0, $cut.At)).ToString('0.###', $invC), '-t', ($lenAll + 1).ToString('0.###', $invC), '-i', $cut.File)
+        }
         if ($srtRel -or $hookText -or $extra2) {
             # Captions in the chosen style plus the headline, as one subtitle file sized for this layout.
             New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
@@ -600,7 +636,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $filter += '[v]'
         if ($cover) { $filter = Add-HookCoverToGraph $filter $cover.Rel $cover.Height $H $cutA ($cutA + 3.5) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) }
         $filter = Add-Brighten $filter
-        $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-filter_complex', $filter, '-map', '[v]', '-map', '0:a:0?') + $encode + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($out)
+        $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs2 + @('-filter_complex', $filter, '-map', '[v]', '-map', '0:a:0?') + $encode + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($out)
         $sw2 = [Diagnostics.Stopwatch]::StartNew()
         $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
         if ($r.ExitCode -eq 0 -and (Test-Path $out) -and (Get-Item $out).Length -gt 0) {

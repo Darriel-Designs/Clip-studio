@@ -114,6 +114,8 @@ $(Get-SegRow 'Tilt' 'tilt' @('-3=Left', '0=Straight', '3=Right'))
           <StackPanel>
 $(Get-SegRow 'Emoji' 'emoji' @('sticker=Sticker', 'plain=Plain') 'Sticker: bigger, tilted, richer colour with a dark cartoon edge. Plain: the standard emoji in line with the words.')
 $(Get-SegRow 'Sits' 'position' @('top=Top', 'upper=Upper', 'middle=Middle') 'Upper is inside the part of the video your profile page shows. Top gets cut off there.')
+$(Get-SegRow 'You' 'camPlace' @('band=Box on top', 'left=Left', 'centre=Middle', 'right=Right') 'Where you go when your camera was recorded on its own (Home, Record my camera on its own): cut out of your green screen and placed over the full picture. Box on top keeps the old camera box. Not shown in the preview.')
+$(Get-SegRow 'Your size' 'camSize' @('S=Small', 'M=Medium', 'L=Large'))
 $(Get-SegRow 'Appears' 'firstFrame' @('yes=On frame one', 'no=Drops in') 'On frame one: the cover is there on the very first frame, which is the picture your profile page shows. Drops in: it slides in a moment after the video starts, so the page shows the bare video.')
           </StackPanel>
         </Border>
@@ -157,7 +159,7 @@ function N([string]$name) { return $win.FindName($name) }
 $bc = New-Object Windows.Media.BrushConverter
 $script:b = Get-Brand; $script:loading = $false; $script:dirty = $false
 $script:samples = $null; $script:pv = $null; $script:pvWanted = $false; $script:pvDir = Join-Path $env:TEMP 'clip-brand-preview'
-$segGroups = 'size', 'caps', 'shape', 'round', 'tilt', 'emoji', 'position', 'firstFrame', 'font'
+$segGroups = 'size', 'caps', 'shape', 'round', 'tilt', 'emoji', 'position', 'firstFrame', 'font', 'camPlace', 'camSize'
 function Get-Radios([string]$group) { $out = @(); $stack = New-Object Collections.Stack; $stack.Push((N 'Page')); while ($stack.Count) { $e = $stack.Pop(); if ($e -is [Windows.Controls.RadioButton]) { if ($e.GroupName -eq $group) { $out += $e }; continue }; foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren($e)) { if ($ch -is [Windows.DependencyObject]) { $stack.Push($ch) } } }; return $out }
 $script:radios = @{}
 
@@ -181,7 +183,7 @@ function Show-Swatches {
 }
 function Show-Form {
     $script:loading = $true
-    foreach ($g in 'size', 'shape', 'round', 'tilt', 'emoji', 'position', 'font') { Set-Value $g $script:b[$g] }
+    foreach ($g in 'size', 'shape', 'round', 'tilt', 'emoji', 'position', 'font', 'camPlace', 'camSize') { Set-Value $g $script:b[$g] }
     Set-Value 'caps' ([bool]$script:b.caps); Set-Value 'firstFrame' ([bool]$script:b.firstFrame)
     Show-Swatches
     $script:loading = $false

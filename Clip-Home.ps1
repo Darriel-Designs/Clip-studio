@@ -272,6 +272,9 @@ $xaml = @"
                 </Border>
               </Grid>
               <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
+              <CheckBox x:Name="CamRec" Style="{StaticResource Switch}" ToolTip="Records your camera as its own file while Streamlabs records, so clips can cut you out of your green screen and place you anywhere at any size (set where on the Brand tab). Needs a green screen and Streamlabs Desktop."><StackPanel><TextBlock Text="Record my camera on its own"/><TextBlock x:Name="CamNote" Text="So clips can move you around freely" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
+              <Button x:Name="CamSetup" Style="{StaticResource Pill}" Height="32" FontSize="13" Content="Set up camera recording" Margin="0,8,0,0" ToolTip="Adds a camera-only scene to Streamlabs and points its Virtual Webcam at it. Your other scenes are not touched. Safe to press again."/>
+              <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
               <TextBlock Text="Split the full recording into parts under 1 GB"/>
               <Border CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,8,0,2">
                 <UniformGrid Rows="1">
@@ -414,6 +417,23 @@ $mode = if ($raw -and $raw.splitAfterStream) { [string]$raw.splitAfterStream } e
 foreach ($n in 'SplitAsk', 'SplitAlways', 'SplitNever') { if ((N $n).Tag -eq $mode) { (N $n).IsChecked = $true } }
 (N 'AutoHl').Add_Click({ Set-RawSetting 'autoHighlights' ([bool](N 'AutoHl').IsChecked) })
 foreach ($n in 'SplitAsk', 'SplitAlways', 'SplitNever') { (N $n).Add_Click({ param($src, $e) Set-RawSetting 'splitAfterStream' ([string]$src.Tag) }) }
+function Show-Cam([string]$say = '') {
+    $cs = Get-CamSettings; (N 'CamRec').IsChecked = $cs.On
+    (N 'CamNote').Text = if ($say) { $say } elseif ($cs.Device) { "Camera: $($cs.Device)" } else { 'Not set up yet: press the button below' }
+}
+Show-Cam
+(N 'CamRec').Add_Click({
+    $cs = Get-CamSettings
+    if ((N 'CamRec').IsChecked -and -not $cs.Device) { (N 'CamRec').IsChecked = $false; Show-Cam 'Set it up first, with the button below'; return }
+    Set-RawSetting 'camRecord' ([bool](N 'CamRec').IsChecked); Write-Log "camera recording: $([bool](N 'CamRec').IsChecked)"; Show-Cam
+})
+(N 'CamSetup').Add_Click({
+    Show-Cam 'Talking to Streamlabs...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
+    $res = Join-Path $env:TEMP ("clipstudio-cam-" + [Guid]::NewGuid().ToString('N') + '.json')
+    $proc = Run-Hidden 'Cam-Setup.ps1' "-ResultFile `"$res`""; [void]$proc.WaitForExit(60000)
+    $r = $null; try { $r = Get-Content $res -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }; Remove-Item $res -Force -ErrorAction SilentlyContinue
+    Show-Cam; Show-Learning $(if ($r) { [string]$r.message } else { 'The camera set-up did not finish. Try again.' })
+})
 (N 'TopicBox').Text = Get-ContentTopic
 (N 'TopicBox').Add_LostFocus({ $v = ([string](N 'TopicBox').Text).Trim(); if ($v -ne (Get-ContentTopic)) { Set-RawSetting 'topic' $v; Write-Log "topic: $v" } })
 $kind = if ($raw -and $raw.contentKind) { [string]$raw.contentKind } else { 'gameplay' }

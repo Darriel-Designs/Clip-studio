@@ -217,7 +217,18 @@ function Test-PostQueueAutoOpen {
 }
 $timer = New-Object Windows.Forms.Timer
 $timer.Interval = 4000
+$script:camProc = $null
 $timer.add_Tick({
+    # The camera on its own: when Streamlabs starts recording, start recording the camera beside it (Cam-Record.ps1
+    # stops by itself when the recording ends). Only when it is switched on in Clip Studio.
+    try {
+        $cj = Get-Content (Join-Path $PSScriptRoot 'settings.json') -Raw | ConvertFrom-Json
+        if ($cj.camRecord -eq $true -and [string]$cj.camDevice -and (-not $script:camProc -or $script:camProc.HasExited) -and (Get-Process 'Streamlabs OBS' -ErrorAction SilentlyContinue)) {
+            if ([string](Invoke-Slobs 'getModel').result.status.horizontal.recording -eq 'recording') {
+                $script:camProc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Cam-Record.ps1')`""
+            }
+        }
+    } catch { $script:camProc = $null }      # Streamlabs not answering: try again on the next tick
     try {
         $folder = Get-RecordingFolder
         Get-ChildItem $folder -File -Filter 'Replay*' | Where-Object { $_.LastWriteTime -ge $script:startTime } | ForEach-Object {
