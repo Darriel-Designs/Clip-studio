@@ -81,6 +81,25 @@ Navigation between pages uses small drop files in `%TEMP%` (`clipstudio-nav.txt`
 - `tools\`: ffmpeg, the speech model, cached pictures. Downloaded by `Install.ps1`, never committed.
 - `ClipHotkeys.log`: what happened, in plain words. `errors.log`: quiet failures.
 
+### The camera recorded on its own
+
+Streamlabs bakes the camera into the stream picture, so by default a clip can only move it as a box.
+With `camRecord` on in settings, `Cam-Record.ps1` records the camera as its own file while Streamlabs records
+(started by `ClipHotkeys.ps1`, stops by itself). The files are in `Videos\Camera` and keep real clock times.
+
+A capture device such as a Cam Link can be read by only one program, and Streamlabs has it. So the recorder
+reads Streamlabs' own Virtual Webcam, which `Cam-Setup.ps1` points at a scene called "Clip Studio camera":
+the camera, full picture, over plain green. The Virtual Webcam has to be installed once from inside Streamlabs.
+
+When a clip is made, `Get-ClipCam` (Common.ps1) finds the camera file that was running at that clock time,
+fine-tunes the position by matching the sound of the voice (`Find-AudioLag`), samples the green (`Get-CamKey`),
+and keeps the answer in the clip's notes as `camSync`. `Convert-Clip.ps1` then treats "camera on top" as
+"the creator cut out over the full picture": `Get-CamCutout` builds the green removal and the placement, which
+comes from the brand pack (`camPlace`: band, left, centre, right; `camSize`: S, M, L).
+
+The green removal is ffmpeg's plain chroma key. A neural keyer (CorridorKey, open source) would give cleaner
+hair and edges; the place to swap it in is `Get-CamCutout`.
+
 ### The AI seats
 
 Any AI can drive the app. `settings.json` holds `ai.pilot`, `ai.copilot` and `ai.copilotRole`
