@@ -1009,3 +1009,56 @@ function Edit-CrewCut([string]$MetaFile, [string]$ClipBase, [string]$Action, [in
     Add-CrewDeskLine $MetaFile $ClipBase 'editor' "cut$n" $did "$((Get-CrewSentence $own.cut.by).TrimEnd('.')) had cut it to $([string]$own.cut.line). Now $(Get-StagePlural @($m.pieces).Count 'piece'), $([int][Math]::Round([double]$m.length)) s. The clip is made again when you hand on." 'editor'
     return [pscustomobject]@{ Ok = $true; Said = "$did Now $(Get-StagePlural @($m.pieces).Count 'piece'), $([int][Math]::Round([double]$m.length)) s. It is made again when you hand on." }
 }
+
+# ---------- the Designer's desk: who is on top, and the two faces ----------
+# Who is on top when two close-ups are stacked is your choice ("reactionTop" in settings.json: the person on the left of
+# the camera, or on the right). It is the same choice as in Settings; the desk only puts it where the picture is decided.
+function Get-CrewTop {
+    $v = ''; try { if ($script:SettingsFile -and (Test-Path -LiteralPath $script:SettingsFile)) { $v = [string](Get-Content -LiteralPath $script:SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json).reactionTop } } catch { Add-SilentError $_ }
+    if ($v.Trim() -match '^r') { return 'right' }; return 'left'
+}
+# What the clip's notes say about its picture, for the desk: Stacked (two close-ups), Top (who it was MADE with on top),
+# Faces (the two sizes, measured when it was made: picture.faces) and Line (the sizes and the split, in plain words).
+function Get-CrewPicture($meta) {
+    $o = [pscustomobject]@{ Stacked = $false; Top = ''; Faces = $null; Line = ''; Split = '' }
+    if (-not $meta -or -not $meta.PSObject.Properties['picture'] -or -not $meta.picture) { return $o }
+    $p = $meta.picture; $o.Stacked = ([string]$p.layout -eq 'two faces stacked'); if (-not $o.Stacked) { return $o }
+    $o.Top = $(if ($p.PSObject.Properties['top'] -and [string]$p.top -match '^r') { 'right' } elseif ($p.PSObject.Properties['top'] -and [string]$p.top) { 'left' } else { '' })
+    if ($p.PSObject.Properties['faces'] -and $p.faces) {
+        $f = $p.faces; $o.Faces = $f; $ic = @(Get-StageList2 $f.inClip); $ir = @(Get-StageList2 $f.inRecording); $z = @(Get-StageList2 $f.zoom); $sp = @(Get-StageList2 $f.split)
+        if ($ic.Count -ge 2) { $o.Line = "Top face $([int][Math]::Round([double]$ic[0])) px, lower face $([int][Math]::Round([double]$ic[1])) px, eye to chin: $([double]$f.apart)% apart." + $(if ($ir.Count -ge 2 -and $z.Count -ge 2) { " In the recording they are $([int][Math]::Round([double]$ir[0])) and $([int][Math]::Round([double]$ir[1])) px, so the top close-up is zoomed $(([double]$z[0]).ToString('0.00', [Globalization.CultureInfo]::InvariantCulture)) times and the lower $(([double]$z[1]).ToString('0.00', [Globalization.CultureInfo]::InvariantCulture))." } else { '' }) }
+        if ($sp.Count -ge 2) { $o.Split = "$([int]$sp[0])% top, $([int]$sp[1])% lower while nobody speaks" }
+    }
+    return $o
+}
+# You choose who is on top, at the Designer's desk. The choice is saved (settings.json, the same one Settings shows), and
+# every clip of this recording that was made the other way round is marked "changed by you, not made again yet" from
+# the Designer on, with a line in its history as you. Hand on makes them again. Returns Ok, Said, Clips.
+function Set-CrewTop([string]$Dir, [string]$Top) {
+    $Top = $(if ([string]$Top -match '^r') { 'right' } else { 'left' }); $was = Get-CrewTop; $mf = Join-Path $Dir 'clips.json'
+    $raw = $null; try { if (Test-Path -LiteralPath $script:SettingsFile) { $raw = Get-Content -LiteralPath $script:SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { Add-SilentError $_ }
+    if (-not $raw) { $raw = [pscustomobject]@{} }
+    if ($raw.PSObject.Properties['reactionTop']) { $raw.reactionTop = $Top } else { $raw | Add-Member -NotePropertyName reactionTop -NotePropertyValue $Top }
+    if ($was -ne $Top -or -not (Test-Path -LiteralPath $script:SettingsFile)) { Save-TextSafe $script:SettingsFile ($raw | ConvertTo-Json -Depth 8) }
+    $changed = @()
+    foreach ($e in (Get-StageList2 (Read-StageJson $mf))) {
+        $pic = Get-CrewPicture $e; if (-not $pic.Stacked) { continue }
+        $made = $(if ($pic.Top) { $pic.Top } else { 'left' }); $dirty = [bool]($e.PSObject.Properties['seatDirty'] -and $e.seatDirty)
+        $desk = @(Get-StageList2 $e.history | Where-Object { [string]$_.key -like 'desk:*' }); $lastTop = [bool]($desk.Count -and [string]$desk[-1].key -like 'desk:designer:top*')
+        if ($made -eq $Top) {
+            # back to the way it was made, and nothing else of yours is waiting on it: it does not have to be made again
+            if ($dirty -and $lastTop -and [string]$e.seatDirty.seat -eq 'designer' -and @($desk | Where-Object { [string]$_.at -ge [string]$e.seatDirty.at -and [string]$_.key -notlike 'desk:designer:top*' }).Count -eq 0) {
+                Update-ClipMeta $mf ([string]$e.clip) @{ seatDirty = $null } -OnlyIfExists
+                Add-CrewDeskLine $mf ([string]$e.clip) 'designer' 'top' "Who is on top: the person on the $Top of the camera, as it was made." 'You put it back, so it does not have to be made again.' ''
+            }
+            continue
+        }
+        if ($dirty -and $lastTop -and [string]$desk[-1].what -match "on the $Top of the camera") { continue }
+        Add-CrewDeskLine $mf ([string]$e.clip) 'designer' 'top' "Who is on top: the person on the $Top of the camera." "It was made with the person on the $made of the camera on top." 'designer'
+        $changed += [string]$e.clip
+    }
+    $word = "The person on the $Top of the camera is on top from now on"
+    if ($changed.Count) { return [pscustomobject]@{ Ok = $true; Clips = $changed; Said = "$word. $(Get-StagePlural $changed.Count 'clip') of this recording $(if ($changed.Count -eq 1) { 'was' } else { 'were' }) made the other way round: changed by you, not made again yet. Press Hand on to make $(if ($changed.Count -eq 1) { 'it' } else { 'them' }) again; the version there is now is set aside first." } }
+    if ($was -eq $Top) { return [pscustomobject]@{ Ok = $true; Clips = @(); Said = "$word already, and every clip of this recording was made that way." } }
+    return [pscustomobject]@{ Ok = $true; Clips = @(); Said = "$word. No clip of this recording has to be made again." }
+}

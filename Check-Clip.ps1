@@ -25,6 +25,11 @@
 #   captions-yours    (Reactions) captions are up only where the creator's own words are
 #   headline          the headline, if there is one, is not a line of the song and reads back whole from the frame
 #   sentence-end      (Reactions) the clip ends where a sentence ends, and not inside a word
+#   faces-even        (Reactions, two faces stacked) the two faces are the same size on the finished file: eye to chin,
+#                     the middle value of each through the clip, within 10 percent of each other
+#   framing           (Reactions, a picture that follows the faces) the eyes sit 25 to 42 percent down their panel, the
+#                     lower chin is at least 320 px above the bottom (of a 1920 frame), and nothing is blown up past 1.25
+#                     times unless the cut to one person, full frame, was asked for
 # Run by itself:  powershell -NoProfile -ExecutionPolicy Bypass -File Check-Clip.ps1 -CheckThis "<finished clip>.mp4"
 # Dot-source after Common.ps1 and Reaction-Layers.ps1. ASCII-only source.
 param([string]$CheckThis)
@@ -72,6 +77,98 @@ function Get-TokenHits($want, $got) {
     $n = 0
     foreach ($w in @($want)) { if ($got -contains $w) { $n++; continue }; if ($w.Length -ge 5) { foreach ($g in @($got)) { if ([Math]::Abs($g.Length - $w.Length) -le 1 -and (Get-EditDistance $w $g) -le 1) { $n++; break } } } }
     return $n
+}
+
+# ---------- the two faces of a stacked Reactions clip, measured on the finished file ----------
+# Looks for both faces through the finished clip, twice a second (helpers\speakers.py: the face finder that comes with
+# OpenCV for Python, the same one that follows the faces when the clip is made). $seam: where the two panels meet
+# while nobody speaks. Returns Ok and Why, Looks (how many frames were looked at), T (their seconds) and Faces (top,
+# lower), each with Found and Finds (one per look: $null, or Cy and H: the middle and the height of the face box in
+# the clip's own pixels). Nothing is guessed: without Python or OpenCV, Ok is false and Why says so.
+function Measure-ClipFaces([string]$File, [int]$W, [int]$H, [double]$len, [double]$seam, [double]$box = 0.0) {
+    $res = [pscustomobject]@{ Ok = $false; Why = ''; Looks = 0; T = @(); Faces = @() }
+    try {
+        $ff = Get-ClipFfmpeg
+        if (-not $ff -or $len -le 0.5 -or $W -lt 16 -or $H -lt 16) { $res.Why = 'the clip could not be looked at'; return $res }
+        if (-not (Get-UnderstandPython) -or -not (Test-Path $script:SpeakerHelper)) { $res.Why = 'Python (or helpers\speakers.py) was not found on this PC, so the faces could not be looked for'; return $res }
+        if ($box -le 0) { $box = 0.19 * $H }
+        $eyes = @(($seam / 3.0), ($seam + ($H - $seam) / 3.0))
+        $job = [ordered]@{ video = $File; ffmpeg = $ff; width = $W; height = $H; from = 0.0; to = $len; fps = 2.0; seats = @($eyes | ForEach-Object { [pscustomobject]@{ x = $W / 2.0 - $box / 2.0; y = $_ - 0.38 * $box; w = $box; h = $box } }) }
+        $jobFile = Join-Path $env:TEMP ("clip-faces-{0}.json" -f [Guid]::NewGuid().ToString('N'))
+        try { [IO.File]::WriteAllText($jobFile, (ConvertTo-Json -InputObject $job -Depth 5 -Compress), (New-Object Text.UTF8Encoding($false))); $r = Invoke-UnderstandHelper @('track', '--job', $jobFile) ([int][Math]::Max(300, $len * 6)) $script:SpeakerHelper }
+        finally { Remove-Item $jobFile -Force -ErrorAction SilentlyContinue }
+        if ($r.PSObject.Properties['error'] -and $r.error) { $res.Why = "the faces could not be looked for ($([string]$r.error))"; return $res }
+        $got = @($r.seats | ForEach-Object { $_ }); $looks = [int][Math]::Floor($len * 2.0); $ts = @()
+        foreach ($g in $got) { if ($g -and @($g.t).Count -gt $ts.Count) { $ts = @($g.t | ForEach-Object { [double]$_ }) } }
+        if ($ts.Count) { $looks = $ts.Count }
+        $faces = @()
+        for ($i = 0; $i -lt 2; $i++) {
+            $finds = New-Object object[] $looks; $n = 0; $g = $null; if ($i -lt $got.Count) { $g = $got[$i] }
+            if ($g -and $g.PSObject.Properties['raw'] -and $g.raw) { $k = 0; foreach ($f in $g.raw) { if ($k -ge $looks) { break }; if ($null -ne $f -and @($f).Count -ge 3) { $finds[$k] = [pscustomobject]@{ Cy = [double]$f[1]; H = [double]$f[2] }; $n++ }; $k++ } }
+            $faces += [pscustomobject]@{ Found = $n; Finds = $finds }
+        }
+        $res.Looks = $looks; $res.T = $ts; $res.Faces = $faces; $res.Ok = $true
+        if (-not $r.ok -and $r.why) { $res.Why = [string]$r.why }
+    } catch { Add-SilentError $_; $res.Why = "the faces could not be looked for ($($_.Exception.Message))" }
+    return $res
+}
+function Get-CheckMiddle($values) { $s = @($values | Sort-Object); if (-not $s.Count) { return $null }; return [double]$s[[int][Math]::Floor(($s.Count - 1) / 2.0)] }
+# Are the two faces the same size? $m: Measure-ClipFaces' answer. Eye to chin is taken as 0.72 of the face box's height,
+# as it is when the clip is made (the finder gives a box, not the eyes and the chin). Returns Result, Value and Said.
+# FAILS CLOSED: a face found on fewer than 4 in 10 of the looks (or on fewer than 6) is "not checked".
+function Get-FacesEvenVerdict($m, [double]$within = 10.0) {
+    $o = [pscustomobject]@{ Result = 'not checked'; Value = ''; Said = ''; Sizes = @() }
+    if (-not $m -or -not $m.Ok) { $o.Said = $(if ($m -and $m.Why) { [string]$m.Why } else { 'the faces could not be looked for' }); return $o }
+    $need = [Math]::Max(6, [int][Math]::Ceiling(0.4 * $m.Looks)); $found = @($m.Faces | ForEach-Object { [int]$_.Found })
+    if ($found.Count -lt 2 -or $found[0] -lt $need -or $found[1] -lt $need) {
+        $o.Value = "the top face was found on $(if ($found.Count) { $found[0] } else { 0 }) and the lower on $(if ($found.Count -gt 1) { $found[1] } else { 0 }) of $($m.Looks) frames"
+        $o.Said = "Both faces have to be found on at least $need of the $($m.Looks) frames looked at before their sizes can be compared, and they were not."; return $o
+    }
+    $sz = @(); foreach ($f in $m.Faces) { $sz += 0.72 * (Get-CheckMiddle @($f.Finds | Where-Object { $_ } | ForEach-Object { $_.H })) }
+    $apart = 100.0 * ([Math]::Max($sz[0], $sz[1]) / [Math]::Max(1.0, [Math]::Min($sz[0], $sz[1])) - 1.0); $o.Sizes = $sz
+    $o.Value = "eye to chin: top $([int][Math]::Round($sz[0])) px, lower $([int][Math]::Round($sz[1])) px ($([Math]::Round($apart, 1))% apart); the middle value of $($found[0]) and $($found[1]) finds on $($m.Looks) frames"
+    if ($apart -le $within) { $o.Result = 'pass'; $o.Said = "The two faces are the same size on the finished clip, within $([int]$within) percent (eye to chin, taken as 0.72 of the face box found on each frame)." }
+    else { $o.Result = 'fail'; $o.Said = "The $(if ($sz[0] -gt $sz[1]) { 'top' } else { 'lower' }) person's face is the bigger one: $([int][Math]::Round($sz[0])) px against $([int][Math]::Round($sz[1])) px eye to chin, $([Math]::Round($apart, 1)) percent apart ($([int]$within) is the most allowed)." }
+    return $o
+}
+# Do the faces sit right in their panels? $m: Measure-ClipFaces' answer. $follow: what the clip maker kept (picture.follow:
+# mostBlownUp, fullAsked, lowerChinClear, seamDown, seamUp, leans). $seam: where the panels meet while nobody speaks.
+# $foundAt: a scriptblock that turns a second of the finished clip into the second of the found clip (or $null), so
+# the panels are taken as they stand at each look (the seam moves while somebody speaks). Returns Result, Value, Said.
+function Get-FramingVerdict($m, $follow, [double]$seam, [int]$H, $foundAt = $null) {
+    $o = [pscustomobject]@{ Result = 'not checked'; Value = ''; Said = '' }; $k = $H / 1920.0; $why = @(); $vals = @()
+    $blown = $null; if ($follow -and $null -ne $follow.mostBlownUp) { $blown = [double]$follow.mostBlownUp }
+    $full = [bool]($follow -and $follow.PSObject.Properties['fullAsked'] -and $follow.fullAsked); if (-not $full -and $follow) { $full = [bool]@($follow.leans | ForEach-Object { $_ } | Where-Object { $_ -and $_.full }).Count }
+    if ($null -ne $blown) { $vals += "blown up $($blown.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture)) times at the most$(if ($full) { ' (the cut to one person, full frame, was asked for)' })"; if ($blown -gt 1.2505 -and -not $full) { $why += "a close-up is blown up $($blown.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture)) times (1.25 is the most)" } }
+    if (-not $m -or -not $m.Ok) { $o.Value = ($vals -join '; '); $o.Said = $(if ($m -and $m.Why) { [string]$m.Why } else { 'the faces could not be looked for' }); if ($why) { $o.Result = 'fail'; $o.Said = (($why -join '; ') + '. Where the eyes and the chin sit was not checked: ' + $o.Said) }; return $o }
+    $need = [Math]::Max(6, [int][Math]::Ceiling(0.4 * $m.Looks)); $found = @($m.Faces | ForEach-Object { [int]$_.Found })
+    if ($found.Count -lt 2 -or $found[0] -lt $need -or $found[1] -lt $need) {
+        $o.Value = ((@($vals) + "the top face was found on $(if ($found.Count) { $found[0] } else { 0 }) and the lower on $(if ($found.Count -gt 1) { $found[1] } else { 0 }) of $($m.Looks) frames") -join '; ')
+        $o.Said = "Both faces have to be found on at least $need of the $($m.Looks) frames looked at before where they sit can be measured, and they were not."; if ($why) { $o.Result = 'fail'; $o.Said = ($why -join '; ') + '. ' + $o.Said }; return $o
+    }
+    $down = 0.0; $up = 0.0; if ($follow -and $follow.PSObject.Properties['seamDown'] -and $null -ne $follow.seamDown) { $down = [double]$follow.seamDown }; if ($follow -and $follow.PSObject.Properties['seamUp'] -and $null -ne $follow.seamUp) { $up = [double]$follow.seamUp }
+    $leans = @(); if ($follow) { $leans = @($follow.leans | ForEach-Object { $_ } | Where-Object { $_ }) }
+    $share = @((New-Object Collections.ArrayList), (New-Object Collections.ArrayList)); $chin = New-Object Collections.ArrayList
+    for ($j = 0; $j -lt $m.Looks; $j++) {
+        $d = 0.0; $t = $(if ($j -lt @($m.T).Count) { [double]$m.T[$j] } else { $j / 2.0 }); $x = $t; if ($foundAt) { $x = & $foundAt $t }
+        if ($null -ne $x) { foreach ($l in $leans) { if ([double]$x -ge [double]$l.from -and [double]$x -lt [double]$l.to -and -not $l.full) { $d = $(if ([int]$l.panel -eq 1) { $down } else { -$up }) } } }
+        $s = $seam + $d
+        for ($i = 0; $i -lt 2; $i++) {
+            $f = $m.Faces[$i].Finds[$j]; if (-not $f) { continue }
+            $eye = [double]$f.Cy - 0.12 * [double]$f.H
+            if ($i -eq 0) { [void]$share[0].Add($eye / [Math]::Max(1.0, $s)) } else { [void]$share[1].Add(($eye - $s) / [Math]::Max(1.0, $H - $s)); [void]$chin.Add($H - ([double]$f.Cy + 0.60 * [double]$f.H)) }
+        }
+    }
+    $e0 = Get-CheckMiddle $share[0]; $e1 = Get-CheckMiddle $share[1]; $cl = Get-CheckMiddle $chin
+    $vals += "the eyes sit $([int][Math]::Round(100 * $e0))% down the top panel and $([int][Math]::Round(100 * $e1))% down the lower one; the lower chin is $([int][Math]::Round($cl)) px above the bottom (the middle values of $($found[0]) and $($found[1]) finds on $($m.Looks) frames)"
+    foreach ($pr in @(@('top', $e0), @('lower', $e1))) { if ([double]$pr[1] -lt 0.25 -or [double]$pr[1] -gt 0.42) { $why += "the $($pr[0]) person's eyes sit $([int][Math]::Round(100 * [double]$pr[1])) percent down their panel (25 to 42 is where they belong)" } }
+    if ($cl -lt 320.0 * $k) { $why += "the lower chin is $([int][Math]::Round($cl)) px above the bottom, inside the $([int](320 * $k)) px the platform's caption and buttons cover" }
+    if ($follow -and $null -ne $follow.lowerChinClear -and [double]$follow.lowerChinClear -lt 319.0 * $k) { $why += "as the clip was planned, the lower chin comes within $([int]$follow.lowerChinClear) px of the bottom" }
+    $o.Value = ($vals -join '; ')
+    if ($why) { $o.Result = 'fail'; $o.Said = (($why -join '; ') + '.'); $o.Said = $o.Said.Substring(0, 1).ToUpper() + $o.Said.Substring(1) }
+    elseif ($null -eq $blown) { $o.Result = 'not checked'; $o.Said = 'Where the eyes and the chin sit is right, but how far the close-ups were blown up was not kept with this clip.' }
+    else { $o.Result = 'pass'; $o.Said = 'The eyes sit 25 to 42 percent down each panel, the lower chin is clear of the bottom 320 px, and no close-up is blown up past 1.25 times' + $(if ($full) { ' except in the cut to one person, which was asked for.' } else { '.' }) }
+    return $o
 }
 
 # Checks one finished clip and writes the result with it. Returns the result (see the top of this file), or $null when
@@ -355,7 +452,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
             $people = 0; if ($drawn -and $drawn.faces) { $people = [int]$drawn.people } elseif ($u.PSObject.Properties['people'] -and $u.people -and $null -ne $u.people.count) { $people = [int]$u.people.count }
             if (-not $faceLooks) { & $add 'face-edge' $names['face-edge'] 'not checked' '' 'the face finder built into Windows could not be used on the frames' }
             else {
-                $cut = @(); $seam = $(if ($drawn -and $drawn.faces -and [int]$drawn.people -eq 2) { 944.0 * $H / 1920.0 } else { -1 })
+                $cut = @(); $seam = $(if ($drawn -and $drawn.faces -and [int]$drawn.people -eq 2) { $(if ($meta -and $meta.PSObject.Properties['picture'] -and $meta.picture -and $meta.picture.PSObject.Properties['faces'] -and $meta.picture.faces -and [int]$meta.picture.faces.seam -gt 0) { [double]$meta.picture.faces.seam } else { 960.0 * $H / 1920.0 }) } else { -1 })
                 foreach ($lk in $faceLooks) { foreach ($f in @($lk.Faces)) {
                     $edgeWhy = @(); if ($f.X -le 0.02 * $W) { $edgeWhy += 'the left edge' }; if ($f.X + $f.W -ge 0.98 * $W) { $edgeWhy += 'the right edge' }; if ($f.Y -le 0.01 * $H) { $edgeWhy += 'the top edge' }; if ($f.Y + $f.H -ge 0.99 * $H) { $edgeWhy += 'the bottom edge' }
                     if ($seam -gt 0 -and $f.Y + $f.H / 2 -gt $seam -and $f.Y -le $seam + 0.008 * $H) { $edgeWhy += 'the top of the lower close-up' }
@@ -368,6 +465,18 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
                 else { & $add 'face-edge' $names['face-edge'] 'pass' $val 'No face that was found touches an edge of the frame or of its close-up.' }
             }
         } catch { & $add 'face-edge' $names['face-edge'] 'not checked' '' "it could not be measured ($($_.Exception.Message))" }
+    }
+
+    # 9b. (two faces stacked) both faces the same size, and sitting right in their panels: measured on the finished file
+    $pic = $null; if ($meta -and $meta.PSObject.Properties['picture'] -and $meta.picture) { $pic = $meta.picture }
+    if ($isRx -and $pic -and $drawn -and $drawn.faces -and [int]$drawn.people -eq 2) {
+        $fm = $null; $seamPx = 960.0 * $H / 1920.0; $boxPx = 0.0
+        if ($pic.PSObject.Properties['faces'] -and $pic.faces) { if ([int]$pic.faces.seam -gt 0) { $seamPx = [double]$pic.faces.seam }; $ic = @($pic.faces.inClip | ForEach-Object { $_ }); if ($ic.Count -ge 2) { $boxPx = (([double]$ic[0] + [double]$ic[1]) / 2.0) / 0.72 } }
+        try { $fm = Measure-ClipFaces $File $W $H $len $seamPx $boxPx } catch { Add-SilentError $_ }
+        try { $v = Get-FacesEvenVerdict $fm; & $add 'faces-even' 'Both faces the same size' $v.Result $v.Value $v.Said } catch { & $add 'faces-even' 'Both faces the same size' 'not checked' '' "it could not be measured ($($_.Exception.Message))" }
+        if ($pic.PSObject.Properties['follow'] -and $pic.follow) {
+            try { $v = Get-FramingVerdict $fm $pic.follow $seamPx $H { param([double]$t) ConvertTo-FoundTime $map $t }; & $add 'framing' 'The faces sit right in their panels' $v.Result $v.Value $v.Said } catch { & $add 'framing' 'The faces sit right in their panels' 'not checked' '' "it could not be measured ($($_.Exception.Message))" }
+        }
     }
 
     # 10. captions only where the creator's own words are

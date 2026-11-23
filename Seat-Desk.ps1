@@ -213,6 +213,47 @@ function Add-EditorDesk($panel) {
     if ($cl.Meta.PSObject.Properties['seatDirty'] -and $cl.Meta.seatDirty) { [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='Changed by you, not made again yet. Press Hand on, at the top of the page, to make the clip with your cut. The version there is now is set aside first, never deleted.' FontSize='12' Foreground='$($c.Warn)' TextWrapping='Wrap' LineHeight='17' Margin='0,12,0,0'/>")) }
     [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='Nobody has listened: the times are word times, and a cut you place is where you put it, not on a quiet point.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,12,0,0'/>"))
 }
+# The Designer's desk: the picture of the desk's clip. Who is on top is yours to choose here (the same choice as in
+# Settings), the two faces' measured sizes and the panel split are shown as they were kept when the clip was made, and
+# under them every clip's own lines of this stage, as before.
+function Add-DesignerDesk($panel) {
+    $d = $script:data; Add-DeskSaid $panel
+    if (-not $d.Clips.Count) { [void]$panel.Children.Add((New-Xaml (Get-QuietXaml 'No clip has reached this stage.'))); return }
+    $cl = Get-DeskClip; $pic = Get-CrewPicture $cl.Meta; $top = Get-CrewTop
+    [void]$panel.Children.Add((New-Xaml (Get-SectionHeadXaml 'WHO IS ON TOP' '0,0,0,8')))
+    $seg = New-Xaml "<Border $NS CornerRadius='12' Background='$($c.Track)' Padding='3'><StackPanel/></Border>"
+    foreach ($pair in @(@('left', 'The person on the left of the camera'), @('right', 'The person on the right of the camera'))) {
+        $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.GroupName = 'desktop'; $rb.Content = $pair[1]; $rb.DataContext = [string]$pair[0]; $rb.IsChecked = ($top -eq $pair[0]); $rb.Height = 30
+        $rb.ToolTip = 'Who has the top close-up when two are stacked. Your choice, for every clip from now on.'; [Windows.Automation.AutomationProperties]::SetName($rb, "On top: $($pair[1])")
+        $rb.Add_Click({ param($src, $e) $t = [string]$src.DataContext; $dir = $script:data.Dir; Invoke-Desk { Set-CrewTop $dir $t } "who is on top: the person on the $t, chosen by you." })
+        [void]$seg.Child.Children.Add($rb)
+    }
+    [void]$panel.Children.Add($seg)
+    [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='When two close-ups are stacked. It is your choice, and the same one as in Settings. The panels are equal while nobody speaks, and each close-up has its own zoom so that both faces come out the same size.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,8,0,0'/>"))
+    [void]$panel.Children.Add((New-Xaml (Get-SectionHeadXaml "THE TWO FACES IN `"$((Get-StageShort (Get-ClipName $cl) 40).ToUpper())`"" '0,16,0,4')))
+    if (-not $pic.Stacked) { [void]$panel.Children.Add((New-Xaml (Get-QuietXaml 'This clip was not made as two close-ups stacked, so there are no two faces to compare.'))) }
+    else {
+        $rows = Get-PairXaml 'Made with on top' $(if ($pic.Top) { "The person on the $($pic.Top) of the camera." } else { 'Not on record: it was made before this was kept. The person on the left, unless Settings said otherwise then.' }) $c.Text 132
+        if ($pic.Faces) {
+            $ic = @(Get-StageList2 $pic.Faces.inClip); $bar = ''
+            if ($ic.Count -ge 2) { $mx = [Math]::Max(1.0, [Math]::Max([double]$ic[0], [double]$ic[1])); foreach ($pr in @(@('Top face', [double]$ic[0]), @('Lower face', [double]$ic[1]))) {
+                $bar += "<Grid Margin='0,6,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='132'/><ColumnDefinition Width='*'/><ColumnDefinition Width='150'/></Grid.ColumnDefinitions><TextBlock Text='$($pr[0])' FontSize='12' Foreground='$($c.Faint)' VerticalAlignment='Center'/>" +
+                        "<Border Grid.Column='1' Height='8' CornerRadius='4' Background='$($c.Hair)'><Border HorizontalAlignment='Left' Width='$([int](220 * $pr[1] / $mx))' CornerRadius='4' Background='$($c.Accent)'/></Border><TextBlock Grid.Column='2' Text='$([int][Math]::Round($pr[1])) px, eye to chin' FontSize='13' Foreground='$($c.Text)' TextAlignment='Right' VerticalAlignment='Center'/></Grid>" } }
+            $rows += $bar
+            $rows += Get-PairXaml 'How far apart' "$([double]$pic.Faces.apart)%. $(if ($pic.Faces.even) { 'The same size, within 5 percent.' } else { 'NOT the same size.' })" $(if ($pic.Faces.even) { $c.Good } else { $c.Warn }) 132
+            if ($pic.Line) { $rows += Get-PairXaml 'How' $pic.Line '' 132 }
+            if ([string]$pic.Faces.said -match ':\s*([^:]+)$') { $rows += Get-PairXaml 'What was done' ((Get-CrewSentence $Matches[1])) $(if ([string]$pic.Faces.shrunk -or -not $pic.Faces.even) { $c.Warn } else { '' }) 132 }
+            if ($pic.Split) { $rows += Get-PairXaml 'The panels' ((Get-CrewSentence $pic.Split)) $c.Text 132 }
+            $rows += Get-PairXaml 'Measured' 'When the clip was made, from the face boxes followed through it. The check measures both faces again on the finished file.' '' 132
+        } else { $rows += Get-PairXaml 'The two faces' 'Not measured: this clip was made before the faces were matched. Make it again and the sizes are kept here.' $c.Warn 132 }
+        $ck = $null; foreach ($v in @($cl.Meta.PSObject.Properties | Where-Object { $_.Name -like 'check_*' })) { $cm = $v.Value; if ($cm) { $x = @(Get-StageList2 $cm.checks | Where-Object { [string]$_.id -eq 'faces-even' }) | Select-Object -First 1; if ($x) { $ck = $x; break } } }
+        if ($ck) { $rows += Get-PairXaml 'On the finished file' "$((Get-CrewSentence ([string]$ck.value)))" $(if ([string]$ck.result -eq 'pass') { $c.Good } elseif ([string]$ck.result -eq 'fail') { $c.Bad } else { $c.Warn }) 132 }
+        [void]$panel.Children.Add((New-Xaml "<StackPanel $NS>$rows</StackPanel>"))
+    }
+    if ($cl.Meta.PSObject.Properties['seatDirty'] -and $cl.Meta.seatDirty) { [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='Changed by you, not made again yet. Press Hand on, at the top of the page, to make the clip again. The version there is now is set aside first, never deleted.' FontSize='12' Foreground='$($c.Warn)' TextWrapping='Wrap' LineHeight='17' Margin='0,12,0,0'/>")) }
+    [void]$panel.Children.Add((New-Xaml "<Border $NS Height='1' Background='$($c.Hair)' Margin='0,16,0,12'/>"))
+    $first = $true; foreach ($x in $d.Clips) { Add-ClipBlock $panel $x 'look' $first; $first = $false }
+}
 # Which clip a per-clip desk is showing: a chip per clip, the open one lit.
 function Show-DeskPick([string]$stage) {
     $p = N 'DeskPick'; $p.Children.Clear(); $d = $script:data

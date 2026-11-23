@@ -177,3 +177,53 @@ Check 'it says why when it cannot be done, and the still close-ups are used' {
 Check 'without the face finder each face is taken to stay where the understanding says the person sits, and that is said' {
     $t = Get-FaceTracks 'no-such-clip.mp4' 3840 1080 0 $seatsF; Equal $t.Tracked 'False'; Equal $t.Seats.Count 2; Equal ([Math]::Round($t.Seats[0].Ex[0], 1)) 437.5; Equal ([Math]::Round($t.Seats[0].Ey[0], 1)) 477.8; if ($t.By -notmatch 'not followed') { throw $t.By }
     $p = Get-FollowPlan (New-SpkLayout) $t.Seats $statesF 40 $regF 1080 1920 $false; Equal $p.Ok 'True'; if ($p.MinChinClear -lt 319.5) { throw 'the chin rule does not hold for the still faces' } }
+
+# ---------- even faces: each close-up has its own zoom, so both faces come out the same size ----------
+if (-not (Get-Command Get-FacesEvenVerdict -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Check-Clip.ps1') }
+Check 'two faces the same size in the recording get the same zoom and come out the same size' {
+    $m = Get-FaceMatch ([double[]]@(300, 300)) ([double[]]@(0.6, 0.6)) ([double[]]@(1.25, 1.25)) 330; Equal ([Math]::Round($m.Scale[0], 3)) 1.1; Equal ([Math]::Round($m.Scale[1], 3)) 1.1; Equal $m.Even 'True'; Equal $m.Shrunk -1; Equal ([Math]::Round($m.EyeChin[0], 1)) 237.6 }
+Check 'people at different distances are zoomed separately: the faces match, and the far one is never blown up past 1.25' {
+    $m = Get-FaceMatch ([double[]]@(300, 200)) ([double[]]@(0.6, 0.6)) ([double[]]@(1.25, 1.25)) 330
+    Equal ([Math]::Round($m.Out[0], 2)) 250; Equal ([Math]::Round($m.Out[1], 2)) 250; Equal ([Math]::Round($m.Scale[1], 3)) 1.25; if ($m.Scale[0] -ge 1.0) { throw "the near face was not shrunk: $($m.Scale[0])" }
+    Equal $m.Shrunk 0; Equal $m.Even 'True'; if ($m.Said -notmatch 'top person''s is shrunk to meet it' -or $m.Said -notmatch 'lower person''s face is the smaller') { throw $m.Said }
+    $r = Get-FaceMatch ([double[]]@(200, 300)) ([double[]]@(0.6, 0.6)) ([double[]]@(1.25, 1.25)) 330; Equal $r.Shrunk 1; Equal ([Math]::Round($r.Apart, 2)) 0 }
+Check 'when the faces cannot be matched (no room to show the near person smaller) it says so, with how far apart they stay' {
+    $m = Get-FaceMatch ([double[]]@(400, 200)) ([double[]]@(1.1, 0.6)) ([double[]]@(1.25, 1.25)) 330
+    Equal $m.Even 'False'; Equal ([Math]::Round($m.Out[0])) 440; Equal ([Math]::Round($m.Out[1])) 250; if ($m.Apart -lt 70) { throw $m.Apart }; if ($m.Said -notmatch 'could NOT be made the same size') { throw $m.Said }; if ($m.Scale[1] -gt 1.2501) { throw 'past the limit' } }
+Check 'the plan that follows the faces gives two people at different distances the same face size, within 5 percent, inside the limit' {
+    $far = @((New-SpkTrack 438 480 350), (New-SpkTrack 1562 500 270)); $p = Get-FollowPlan (New-SpkLayout) $far @() 40 $regF 1080 1920 $false; Equal $p.Ok 'True'
+    if (-not $p.Faces.Even -or $p.Faces.Apart -gt 5.0) { throw "apart $($p.Faces.Apart)" }; if ($p.MaxScale -gt 1.2501) { throw "blown up $($p.MaxScale)" }
+    $r = $p.Samples[100]; $a = 350 * $r.S0; $b = 270 * $r.S1; if ([Math]::Abs($a / $b - 1) -gt 0.05) { throw "as drawn: $a and $b" }; if ($r.S0 -ge $r.S1) { throw 'the far face is not zoomed more than the near one' }
+    if ($p.Said -notmatch 'eye to chin is \d+ px for the top person and \d+ px for the lower one') { throw $p.Said }
+    $q = Get-FollowPlan (New-SpkLayout) $far $statesF 40 $regF 1080 1920 $false; foreach ($s in $q.Samples) { $x = 350 * $s.S0; $y = 270 * $s.S1; if ([Math]::Max($x, $y) / [Math]::Min($x, $y) -gt 1.10) { throw "at $($s.T) the faces are $x and ${y}: more than 10 percent apart while somebody speaks" } } }
+Check 'the two panels are equal while nobody speaks (the seam is half way down), and the notes kept with the clip say the sizes' {
+    Equal (New-SpkLayout).Seam 960; Equal $planF.Share[0] 50; Equal $planF.Seam 960
+    $n = Get-FaceNotes $planF.Faces 'made up' 960 1920; Equal ($n.split -join '/') '50/50'; Equal $n.seam 960; Equal @($n.inClip).Count 2; Equal @($n.zoom).Count 2; if ($n.measure -notmatch 'eye to chin') { throw $n.measure }; Equal $n.even 'True'
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Convert-Clip.ps1')); foreach ($w in 'faces = \$facesRx', 'top = \[string\]\$rxPic\.Top', 'seamDown = ', 'fullAsked = ') { if ($t -notmatch $w) { throw "the clip maker does not keep: $w" } } }
+Check 'the still close-ups are matched too' { $l = Get-FaceLayout 1080 1920 3840 1080 @($seatsF[0], [pscustomobject]@{ X = 1447.0; Y = 400.0; W = 230.0; H = 277.0; Cx = 1562.0; Cy = 538.5 }) $regF; Equal $l.Ok 'True'
+    $a = $l.Panels[0].Face.H; $b = $l.Panels[1].Face.H; if ([Math]::Abs($a / $b - 1) -gt 0.05) { throw "$a and $b" }; foreach ($p in $l.Panels) { if ($p.SMax -gt 1.2501) { throw 'past the limit' } } }
+# the check on the finished file: made-up finds (two faces, 20 looks)
+function New-SpkFinds([double]$hTop, [double]$hLow, [int]$looks = 20, [int]$foundTop = 20, [int]$foundLow = 20, [double]$eyeTop = 330, [double]$eyeLow = 1290) {
+    $mk = { param([double]$h, [int]$n, [double]$eye) $f = New-Object object[] $looks; for ($i = 0; $i -lt $n; $i++) { $f[$i] = [pscustomobject]@{ Cy = $eye + 0.12 * $h; H = $h } }; [pscustomobject]@{ Found = $n; Finds = $f } }
+    return [pscustomobject]@{ Ok = $true; Why = ''; Looks = $looks; T = @(0..($looks - 1) | ForEach-Object { $_ / 2.0 }); Faces = @((& $mk $hTop $foundTop $eyeTop), (& $mk $hLow $foundLow $eyeLow)) }
+}
+Check 'the check on the finished clip: two faces within 10 percent pass, further apart is "needs a look" with both numbers' {
+    $v = Get-FacesEvenVerdict (New-SpkFinds 360 350); Equal $v.Result 'pass'; if ($v.Value -notmatch 'top 259 px, lower 252 px') { throw $v.Value }
+    $v = Get-FacesEvenVerdict (New-SpkFinds 420 340); Equal $v.Result 'fail'; if ($v.Said -notmatch '302 px against 245 px' -or $v.Said -notmatch 'top person') { throw $v.Said } }
+Check 'it FAILS CLOSED: faces found on too few frames, or no face finder, is "not checked", never a pass' {
+    $v = Get-FacesEvenVerdict (New-SpkFinds 360 350 20 20 5); Equal $v.Result 'not checked'; if ($v.Value -notmatch 'lower on 5 of 20') { throw $v.Value }
+    $v = Get-FacesEvenVerdict ([pscustomobject]@{ Ok = $false; Why = 'Python was not found'; Looks = 0; Faces = @() }); Equal $v.Result 'not checked'; if ($v.Said -notmatch 'Python') { throw $v.Said }
+    Equal (Get-FacesEvenVerdict $null).Result 'not checked'; Equal (Get-FramingVerdict $null ([pscustomobject]@{ mostBlownUp = 1.2; leans = @() }) 960 1920).Result 'not checked' }
+Check 'the framing check: eyes 25 to 42 percent down, the lower chin 320 px clear, nothing past 1.25 unless the full cut was asked' {
+    $fo = [pscustomobject]@{ mostBlownUp = 1.24; fullAsked = $false; lowerChinClear = 320; seamDown = 80; seamUp = 76; leans = @() }
+    $v = Get-FramingVerdict (New-SpkFinds 360 350) $fo 960 1920; Equal $v.Result 'pass'; if ($v.Value -notmatch '34% down the top panel and 34% down the lower') { throw $v.Value }
+    $v = Get-FramingVerdict (New-SpkFinds 360 350 20 20 20 120) $fo 960 1920; Equal $v.Result 'fail'; if ($v.Said -notmatch 'top person''s eyes sit 12 percent') { throw $v.Said }
+    $v = Get-FramingVerdict (New-SpkFinds 360 350 20 20 20 330 1400) $fo 960 1920; Equal $v.Result 'fail'; if ($v.Said -notmatch 'lower chin is 268 px above the bottom') { throw $v.Said }
+    $big = [pscustomobject]@{ mostBlownUp = 1.9; fullAsked = $false; lowerChinClear = 320; leans = @() }; $v = Get-FramingVerdict (New-SpkFinds 360 350) $big 960 1920; Equal $v.Result 'fail'; if ($v.Said -notmatch 'blown up 1.90 times') { throw $v.Said }
+    $big.fullAsked = $true; Equal (Get-FramingVerdict (New-SpkFinds 360 350) $big 960 1920).Result 'pass'
+    # while the top person speaks the seam is lower: the lower eyes are held against the panel as it stands then
+    $lean = [pscustomobject]@{ mostBlownUp = 1.2; fullAsked = $false; lowerChinClear = 320; seamDown = 90; seamUp = 76; leans = @([pscustomobject]@{ from = 0; to = 99; panel = 1; full = $false }) }
+    $v = Get-FramingVerdict (New-SpkFinds 360 300 20 20 20 330 1370) $lean 960 1920 { param([double]$t) $t }; Equal $v.Result 'pass' }
+Check 'the two checks are run on a stacked Reactions clip only, from the finished file' { $t = [IO.File]::ReadAllText((Join-Path $root 'Check-Clip.ps1'))
+    foreach ($w in "'faces-even'", "'framing'", 'Measure-ClipFaces \$File', '\[int\]\$drawn\.people -eq 2') { if ($t -notmatch $w) { throw "missing: $w" } }
+    $m = Measure-ClipFaces 'no-such-clip.mp4' 1080 1920 0 960; Equal $m.Ok 'False'; if (-not $m.Why) { throw 'no reason' } }

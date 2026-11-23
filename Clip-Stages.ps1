@@ -739,6 +739,7 @@ function Show-Stage([string]$id) {
         'understand' { Add-UnderstandBody $p }
         'story' { Add-StoryDesk $p }
         'cut' { Add-EditorDesk $p }
+        'look' { Add-DesignerDesk $p }
         'check' { Add-CheckBody $p }
         default {
             if (-not $d.Clips.Count) { [void]$p.Children.Add((New-Xaml (Get-QuietXaml 'No clip has reached this stage.'))) }

@@ -159,10 +159,11 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           <TextBlock Text="Faces: close-ups of the people, with the song named in a player bar. Camera on top: your camera over the music app." Style="{StaticResource Note}"/>
 
           <TextBlock Text="Reactions: who is on top" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="When two close-ups are stacked, who has the top one. The panels are equal and both faces are made the same size. The same choice is on the Designer's desk, on the Stages tab." Style="{StaticResource Note}" Margin="6,0,0,8"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
-              <RadioButton x:Name="RxTopLeft" GroupName="rxtop" Tag="left" Content="Person on the left" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="RxTopRight" GroupName="rxtop" Tag="right" Content="Person on the right" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="RxTopLeft" GroupName="rxtop" Tag="left" Content="The person on the left of the camera" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="RxTopRight" GroupName="rxtop" Tag="right" Content="The person on the right of the camera" Style="{StaticResource Seg}"/>
             </UniformGrid>
           </Border>
           <TextBlock Text="When two close-ups are stacked. Left and right as the camera sees you." Style="{StaticResource Note}"/>

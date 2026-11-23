@@ -274,12 +274,15 @@ function Get-FaceLayout([int]$W, [int]$H, [int]$sw, [int]$sh, $seats, $region) {
     $k = $H / 1920.0; $q = { param([double]$v) [double]($v * $k) }
     $max = [double]$script:PicMaxUpscale
     if ($ss.Count -eq 2) {
-        $seam = & $q 944; $fe = Get-PicEven (& $q 40); $topChin = & $q 548; $botTop = & $q 1026; $faceMax = & $q 420; $barY = [int](& $q 864)
+        $seam = & $q 960; $fe = Get-PicEven (& $q 40); $topChin = & $q 548; $botTop = & $q 1042; $faceMax = & $q 420; $barY = [int](& $q 864)
         $outs = @(@{ Y = 0.0; H = (Get-PicEven ($seam + $fe / 2)) }, @{ Y = [double](Get-PicEven ($seam - $fe / 2)); H = 0.0 }); $outs[1].H = $H - $outs[1].Y
         $panels = @()
+        # both faces the same size: each close-up gets its own zoom (Get-FaceMatch), here on the seats' own boxes (a face is about 1.2 of one high)
+        $needs = @(); $fhs = @(); for ($i = 0; $i -lt 2; $i++) { $needs += [Math]::Max([double]$W / [double]$region.W, [double]$outs[$i].H / [double]$region.H); $fhs += 1.2 * [double]$ss[$i].H }
+        $match = Get-FaceMatch ([double[]]$fhs) ([double[]]$needs) ([double[]]@($max, $max)) (1.2 * $faceMax)
         for ($i = 0; $i -lt 2; $i++) {
             $seat = $ss[$i]; $pw = [double]$W; $ph = [double]$outs[$i].H
-            $sMax = [Math]::Min($max, $faceMax / [double]$seat.H); $need = [Math]::Max($pw / [double]$region.W, $ph / [double]$region.H)
+            $sMax = [double]$match.Scale[$i]; $need = [double]$needs[$i]
             $sBase = [Math]::Max($need, $sMax / [double]$script:PicPunch); if ($sBase -gt $sMax) { $sMax = $sBase }
             if ($sMax -gt $max * 1.02) { return (& $bad ("the camera picture is too small: a close-up would have to be blown up {0:N2} times, and {1:N2} is the most" -f $sMax, $max)) }
             $faceOut = [double]$seat.H * $sMax
@@ -291,7 +294,7 @@ function Get-FaceLayout([int]$W, [int]$H, [int]$sw, [int]$sh, $seats, $region) {
                                           Face = [pscustomobject]@{ X = $fcx - [double]$seat.W * $sMax / 2; Y = $fcy - $faceOut / 2; W = [double]$seat.W * $sMax; H = $faceOut } }
         }
         $slotTop = [int]([Math]::Max($topChin, $panels[0].Face.Y + $panels[0].Face.H) + (& $q 40)); $slotBottom = $barY - [int](& $q 14)
-        return [pscustomobject]@{ Ok = $true; Why = ''; People = 2; Panels = $panels; Seam = [int]$seam; Feather = $fe; Fill = $false; BarY = $barY; LyricsAbove = $true; WordsBottom = $slotBottom
+        return [pscustomobject]@{ Ok = $true; Why = ''; People = 2; Panels = $panels; Seam = [int]$seam; Feather = $fe; Fill = $false; BarY = $barY; LyricsAbove = $true; WordsBottom = $slotBottom; Faces = $match
                                   Slot = [pscustomobject]@{ Top = $slotTop; Bottom = $slotBottom } }
     }
     # one person: one close-up from the top of the frame, as tall as the camera gives at that scale
@@ -435,6 +438,59 @@ $script:PicEyeUp = 0.12           # the eyes are this share of the face finder's
 $script:PicChinDown = 0.60        # ... and the chin this share below it
 $script:PicHold = 2.5             # the picture stays as it is at least this long (seconds)
 $script:PicEase = 0.6             # how long a change takes
+$script:PicFaceEven = 450.0       # of a 1920 frame: how tall each face is aimed to be while the picture is even, as 1.2 times the seat's box (375 px of the seat's own box)
+$script:PicLean = 1.04            # the speaker's close-up is this much tighter than even, the listener's this much wider: the two faces are never 10 percent apart
+
+# ---------- even faces ----------
+# Two people sit at different distances from the camera, so one zoom for both leaves one face bigger. Here each close-up
+# gets its OWN zoom, so that both faces come out the same size in the finished clip.
+# The measure is EYE TO CHIN. The face finder gives a box, not the eyes and the chin, so eye to chin is taken as a fixed
+# share of the tracked box's height (the eyes $script:PicEyeUp above its middle, the chin $script:PicChinDown below it:
+# 0.72 of the box), the same for both people. Matching eye to chin is therefore matching the two box heights.
+#   $faceH  how tall each face box is in the recording (pixels; the middle value through the clip), top person first
+#   $least  the smallest zoom each close-up can have (its piece of the camera picture must still fill the frame's width)
+#   $most   the largest zoom each may have (never past the enlargement limit)
+#   $want   how tall the box is aimed to be in the finished clip
+# A face that cannot reach the other inside the limit is not blown up further: the LARGER one is shrunk to meet it, and
+# that is said. When even that cannot be done (the larger person's side of the camera picture is too narrow to show
+# them smaller), each is brought as near as it goes and how far apart they stay is said.
+# Returns Scale (the zoom of each), Out (each box's height in the finished clip), EyeChin (0.72 of it), Apart (percent
+# between the two), Even (within 5 percent), Shrunk (0 or 1: whose face was made smaller to meet the other, else -1)
+# and Said.
+function Get-FaceMatch([double[]]$faceH, [double[]]$least, [double[]]$most, [double]$want) {
+    $share = [double]$script:PicEyeUp + [double]$script:PicChinDown; $who = @('top', 'lower')
+    $lo = @(0.0, 0.0); $hi = @(0.0, 0.0)
+    for ($i = 0; $i -lt 2; $i++) { $lo[$i] = $faceH[$i] * $least[$i]; $hi[$i] = [Math]::Max($lo[$i], $faceH[$i] * $most[$i]) }
+    $low = [Math]::Max($lo[0], $lo[1]); $high = [Math]::Min($hi[0], $hi[1]); $out = @(0.0, 0.0); $shrunk = -1; $said = ''
+    $n = { param([double]$v) [string][int][Math]::Round($v) }
+    if ($low -le $high) {
+        $f = [Math]::Max($low, [Math]::Min($high, $want)); $out = @($f, $f)
+        if ($want -gt $high + 0.5) {
+            $small = 0; if ($hi[1] -lt $hi[0]) { $small = 1 }
+            # is the other one being held under what it could have been? then it was shrunk to meet the smaller face
+            if ([Math]::Min($want, $hi[1 - $small]) -gt $f * 1.02) { $shrunk = 1 - $small; $said = "the $($who[$small]) person's face is the smaller in the recording and cannot be enlarged past the limit, so the $($who[1 - $small]) person's is shrunk to meet it" }
+            else { $said = 'both faces are as large as the enlargement limit allows' }
+        } elseif ($want -lt $low - 0.5) { $said = 'both faces come out larger than aimed for, because a close-up cannot show more of the camera picture than its own side of it' }
+        else { $said = 'each close-up has its own zoom, so both faces are the same size' }
+    } else {
+        # the one that cannot get big enough goes as big as it may, the one that cannot get small enough as small as it may
+        $a = 0; if ($hi[1] -lt $hi[0]) { $a = 1 }; $out[$a] = $hi[$a]; $out[1 - $a] = $lo[1 - $a]
+        $said = "the two faces could NOT be made the same size: the $($who[$a]) person's cannot be enlarged past the limit, and the $($who[1 - $a]) person's close-up cannot show more of the camera picture than its own side of it"
+    }
+    $scale = @(($out[0] / $faceH[0]), ($out[1] / $faceH[1]))
+    $apart = 100.0 * ([Math]::Max($out[0], $out[1]) / [Math]::Max(1.0, [Math]::Min($out[0], $out[1])) - 1.0)
+    $said = "eye to chin is $(& $n ($share * $out[0])) px for the top person and $(& $n ($share * $out[1])) px for the lower one in the finished clip ($([Math]::Round($apart, 1))% apart; in the recording $(& $n ($share * $faceH[0])) and $(& $n ($share * $faceH[1])) px, zoomed $($scale[0].ToString('0.00', $script:PicInv)) and $($scale[1].ToString('0.00', $script:PicInv)) times): $said"
+    return [pscustomobject]@{ Scale = $scale; Out = $out; EyeChin = @(($share * $out[0]), ($share * $out[1])); Source = @(($share * $faceH[0]), ($share * $faceH[1])); Apart = $apart; Even = ($apart -le 5.0); Shrunk = $shrunk; Said = $said }
+}
+# What is kept with the clip about the two faces (clips.json, picture.faces), in the order top, lower.
+function Get-FaceNotes($match, [string]$from, [double]$seam, [int]$H) {
+    if (-not $match) { return $null }
+    $r = { param([double]$v) [Math]::Round($v, 1) }
+    return [pscustomobject][ordered]@{ measure = 'eye to chin, taken as 0.72 of the height of the face box (the face finder gives a box, not the eyes and the chin)'; from = $from
+        inRecording = @((& $r $match.Source[0]), (& $r $match.Source[1])); zoom = @([Math]::Round($match.Scale[0], 3), [Math]::Round($match.Scale[1], 3)); inClip = @((& $r $match.EyeChin[0]), (& $r $match.EyeChin[1]))
+        apart = [Math]::Round($match.Apart, 1); even = [bool]$match.Even; shrunk = $(if ($match.Shrunk -eq 0) { 'top' } elseif ($match.Shrunk -eq 1) { 'lower' } else { '' }); said = [string]$match.Said
+        seam = [int]$seam; split = @([int][Math]::Round(100.0 * $seam / $H), (100 - [int][Math]::Round(100.0 * $seam / $H))) }
+}
 
 # What settings.json asks of the faces picture: Follow (the close-ups follow the faces and the speaker; on unless
 # "reactionFollow" is "off") and Full (a cut to the speaker alone, full frame: only with "reactionSpeakerCut": "full",
@@ -590,7 +646,7 @@ function Get-KeyExpression($points) {
 # chin above the bottom of the frame, in pixels), EyeShare (where the eyes sit down each panel while the picture is
 # even), Share (the top panel's share of the frame: even, while the top person speaks, while the lower one does),
 # Sides (how far left and right each close-up may look), Samples (what was worked out every tenth of a second, for
-# the checks) and Said.
+# the checks), Faces (Get-FaceMatch: the size both faces are given, each by its own zoom), Seam and Said.
 function Get-FollowPlan($layout, $tracks, $states, [double]$length, $region, [int]$W, [int]$H, [bool]$full = $false, [double]$tol = 2.0) {
     $bad = { param([string]$why) [pscustomobject]@{ Ok = $false; Why = $why } }
     if (-not $layout -or -not $layout.Ok -or [int]$layout.People -ne 2) { return (& $bad 'the picture that follows the speaker is made for two people on camera') }
@@ -616,12 +672,33 @@ function Get-FollowPlan($layout, $tracks, $states, [double]$length, $region, [in
     if ($rx1 - $rx0 -lt $pw / ($max * 1.02)) { return (& $bad 'the camera picture is too narrow for a close-up without blowing it up past the limit') }
     # where the eyes go: a third down each panel as it stands when the picture is even
     $ayT = [Math]::Round($seam0 / 3.0); $ayB = [Math]::Round(($H - $seam0) / 3.0 + ($seam0 - $y0)); $ay = @($ayT, $ayB)
-    # the three sizes of each close-up: tight for the speaker, wide for the listener, between them when the picture is even
-    $scT = @(); $scE = @(); $scW = @()
-    for ($i = 0; $i -lt 2; $i++) {
-        $seat = $layout.Panels[$i].Seat; $tight = [Math]::Min($max, 420.0 * $k / [double]$seat.H)
-        $needW = $pw / ($ax1[$i] - $ax0[$i]); $tight = [Math]::Max($tight, $needW); $scT += $tight; $scE += [Math]::Max($needW, $tight / 1.12); $scW += [Math]::Max($needW, $tight / 1.25)
+    # the three sizes of each close-up: tight for the speaker, wide for the listener, between them when the picture is even.
+    # The EVEN size is worked out for the two together (Get-FaceMatch): each close-up gets its own zoom so that both faces
+    # come out the same size. The speaker's is a little tighter than that and the listener's a little wider, where there is room.
+    $scT = @(); $scE = @(); $scW = @(); $lean = [double]$script:PicLean; $fhMid = @(); foreach ($t in $tr) { $fhMid += (& $pct $t.Fh 0.5) }
+    # how big the faces are aimed to be: as big as the still close-ups made them (the seat's box 375 px tall in a 1920 frame),
+    # said in the tracked box's own terms, because the two face finders do not draw the same box round a face
+    $per = 0.0; for ($i = 0; $i -lt 2; $i++) { $per += $fhMid[$i] / [Math]::Max(1.0, [double]$layout.Panels[$i].Seat.H) / 2.0 }
+    $matchNow = {
+        $nd = @(); $le = @(); $mo = @()
+        for ($i = 0; $i -lt 2; $i++) {
+            $needW = $pw / ($ax1[$i] - $ax0[$i]); $nd += $needW
+            if ($needW * $lean -le $max / $lean) { $le += ($needW * $lean); $mo += ($max / $lean) } else { $le += $needW; $mo += [Math]::Max($needW, $max) }      # no room to lean: the even size may use the whole range
+        }
+        [pscustomobject]@{ Needs = $nd; Match = (Get-FaceMatch ([double[]]$fhMid) ([double[]]$le) ([double[]]$mo) ([double]$script:PicFaceEven / 1.2 * $per * $k)) }
     }
+    $mm = & $matchNow
+    if (-not $mm.Match.Even) {
+        # the nearer person cannot be shown small enough from their own side of the camera picture: that close-up may look
+        # past the line half way between the two, as far as just short of the other face, so that the faces can match
+        $big = 0; if ($mm.Match.Out[1] -gt $mm.Match.Out[0]) { $big = 1 }; $keepA = $ax0[$big]; $keepB = $ax1[$big]
+        if ($big -eq $left) { $ax1[$left] = [Math]::Max($ax1[$left], [Math]::Min($rx1, $lo[$right] - 0.1 * $fh[$right])) } else { $ax0[$right] = [Math]::Min($ax0[$right], [Math]::Max($rx0, $hi[$left] + 0.1 * $fh[$left])) }
+        $m2 = & $matchNow
+        if ($m2.Match.Apart -lt $mm.Match.Apart - 0.5) { $mm = $m2; $apart = "the $(if ($big -eq 0) { 'top' } else { 'lower' }) person's close-up looks past the line half way between the two, and stops short of the other face, so that the two faces can be the same size" }
+        else { $ax0[$big] = $keepA; $ax1[$big] = $keepB }
+    }
+    $needs = @($mm.Needs); $match = $mm.Match
+    for ($i = 0; $i -lt 2; $i++) { $e = [double]$match.Scale[$i]; $scE += $e; $scT += [Math]::Max($e, [Math]::Min([Math]::Max($needs[$i], $max), $e * $lean)); $scW += [Math]::Min($e, [Math]::Max($needs[$i], $e / $lean)) }
     # how far the lower close-up moves: down while the top person speaks (its chin stays clear of the platform's
     # buttons), up while it speaks itself (its forehead stays clear of the player bar, and the seam stays under the bar)
     $dDown = [Math]::Max(0.0, [Math]::Min(96.0 * $k, ($H - $ui - 10 * $k) - ($y0 + $ayB + $chinDown * $fh[1] * $scW[1])))
@@ -684,11 +761,11 @@ function Get-FollowPlan($layout, $tracks, $states, [double]$length, $region, [in
     # the band for the words starts under the top chin as it is at its lowest
     $chinTop = ($samples | ForEach-Object { $_.Chin0 } | Measure-Object -Maximum).Maximum
     if (-not $anyFull -and $layout.Slot -and $chinTop + 30 * $k -gt [double]$layout.Slot.Top) { $layout.Slot.Top = [int][Math]::Min([double]$layout.Slot.Bottom - 110 * $k, $chinTop + 30 * $k) }
-    $said = "the eyes are put a third down each panel; the speaker's close-up eases to $(& $f $scT[0]) and $(& $f $scT[1]) times and the listener's to $(& $f $scW[0]) and $(& $f $scW[1]) (never past $(& $f $max))" +
+    $said = "$($match.Said); the eyes are put a third down each panel; the speaker's close-up eases to $(& $f $scT[0]) and $(& $f $scT[1]) times and the listener's to $(& $f $scW[0]) and $(& $f $scW[1]) (never past $(& $f $max))" +
             "; the top panel is $(& $share 0)% of the frame, $(& $share $dDown)% while the top person speaks and $(& $share (-$dUp))% while the lower one does; $($stS.Count) stretch(es) lean to a speaker, none shorter than $([double]$script:PicHold) s" +
             "; the lower chin is never nearer the bottom than $([int]$minChin) px; $apart" + $(if ($anyFull) { "; a speaker of 3 s or more gets the whole frame, blown up $(& $f $sFull[0]) and $(& $f $sFull[1]) times, as settings.json asks" })
     return [pscustomobject]@{ Ok = $true; Why = ''; Panels = $panels; Y0 = [int]$y0; D = $dExpr; Feather = [int]$fe; MaxScale = $maxScale; MinChinClear = $minChin; EyeShare = $eyeShare
-                              Share = @((& $share 0), (& $share $dDown), (& $share (-$dUp))); DDown = $dDown; DUp = $dUp; States = $stS; AnyFull = $anyFull; Apart = $apart; Sides = @(@($ax0[0], $ax1[0]), @($ax0[1], $ax1[1])); Samples = @($samples); Said = $said }
+                              Share = @((& $share 0), (& $share $dDown), (& $share (-$dUp))); DDown = $dDown; DUp = $dUp; States = $stS; AnyFull = $anyFull; Apart = $apart; Sides = @(@($ax0[0], $ax1[0]), @($ax0[1], $ax1[1])); Samples = @($samples); Said = $said; Faces = $match; Seam = $seam0 }
 }
 # The picture as filter text, the way Get-FacesChain gives it: takes the stream labelled $in and ends on the finished
 # picture with no label after it. $shift: seconds to add to this chain's clock to get the clip's.
