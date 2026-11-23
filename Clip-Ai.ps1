@@ -102,6 +102,28 @@ $(Get-SeatCard 'C' 'Co-pilot' 'A second, different AI beside the pilot. Leave it
           <TextBlock x:Name="RoleNote" Style="{StaticResource Sub}" Margin="4,10,4,0" Text=""/>
         </StackPanel>
       </Grid>
+      <Border Height="1" Background="$($c.Hair)" Margin="0,22,0,16"/>
+      <TextBlock Text="Claude logins" FontSize="18" FontWeight="SemiBold" Margin="4,0,0,2"/>
+      <TextBlock Style="{StaticResource Sub}" Margin="4,0,0,10" Text="Every call to Claude goes to the first login here that is on. When its answer says it is out of usage, it rests until its reset time and the same call goes to the next one. Any other failure is never sent twice."/>
+      <Border Style="{StaticResource Group}">
+        <StackPanel>
+          <StackPanel x:Name="LoginRows"/>
+          <Border Height="1" Background="$($c.Hair)" Margin="0,10,0,10"/>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Sign-ins on this PC" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="2,0,12,0"/>
+            <WrapPanel x:Name="LoginFound" Grid.Column="1"/>
+          </Grid>
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Another folder" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="2,0,12,0"/>
+            <TextBox x:Name="LoginFolder" Grid.Column="1" Style="{StaticResource Txt}" TextWrapping="NoWrap" FontSize="13" ToolTip="The folder that holds a Claude sign-in, for one the app did not find."/>
+            <Button x:Name="LoginAddFolder" Grid.Column="2" Style="{StaticResource PillS}" Tag="&#xE710;" Content="Add this folder" Margin="8,0,0,0"/>
+          </Grid>
+          <TextBlock x:Name="LoginSaid" Style="{StaticResource Sub}" Margin="2,10,0,0" Text=""/>
+          <TextBlock Style="{StaticResource Sub}" Margin="2,6,0,0" Text="Signing in is yours to do, in a terminal: run  set CLAUDE_CONFIG_DIR=&lt;the login's folder&gt;  then  claude, then type /login. The usual sign-in needs no set line. Check sign-in asks the Claude tool about that one login, only when you press it."/>
+        </StackPanel>
+      </Border>
     </StackPanel>
   </Grid>
 </Window>
@@ -170,6 +192,100 @@ function Test-Seat([string]$x) {
     } catch { (N "${x}Status").Text = "No answer: $((([string]$_.Exception.Message) -replace '\s+', ' '))" }
 }
 
+# ---------- Claude logins: the sign-ins the app takes in turn (settings.json "claudeLogins", Common.ps1) ----------
+# Drawing this part reads settings and the app's own note of the logins. Only "Check sign-in" asks the Claude tool
+# anything, and only when it is pressed. Signing in is never done here: the page says how.
+$script:loginSaid = @{}
+function Get-LoginBrush([string]$colour) { return (New-Object Windows.Media.BrushConverter).ConvertFromString($colour) }
+function New-LoginText([string]$text, [double]$size = 12, [string]$colour = '') {
+    $t = New-Object Windows.Controls.TextBlock; $t.Text = $text; $t.FontSize = $size; $t.Foreground = Get-LoginBrush $(if ($colour) { $colour } else { $c.Sub }); $t.VerticalAlignment = 'Center'; $t.TextTrimming = 'CharacterEllipsis'; return $t
+}
+# $what rides on the button as its CommandParameter (a button's Tag is its icon in the theme). $icon: a glyph code, or 0.
+function New-LoginButton([string]$style, [string]$content, [string]$what, [string]$tip, [int]$icon = 0) {
+    $b = New-Object Windows.Controls.Button; $b.Style = $win.FindResource($style); $b.Content = $content; $b.CommandParameter = $what; $b.ToolTip = $tip; $b.Margin = New-Object Windows.Thickness 6, 0, 0, 0
+    if ($icon) { $b.Tag = [string][char]$icon }; return $b
+}
+function Get-LoginEdit { return @(Get-ClaudeLogins | ForEach-Object { [pscustomobject]@{ name = $_.name; folder = $_.folder; on = [bool]$_.on } }) }
+function Save-LoginList($list, [string]$said) {
+    try { Save-ClaudeLogins $list; (N 'LoginSaid').Text = $said; Write-Log "Claude logins: $said" } catch { (N 'LoginSaid').Text = [string]$_.Exception.Message }
+    Show-Logins
+}
+function Get-LoginIndex([string]$key) { $l = @(Get-ClaudeLogins); for ($i = 0; $i -lt $l.Count; $i++) { if ($l[$i].key -eq $key) { return $i } }; return -1 }
+function Get-LoginNewName([string]$folder) {
+    $taken = @(Get-ClaudeLogins | ForEach-Object { $_.name.ToLowerInvariant() })
+    $base = if (-not $folder) { $script:ClaudeUsualName } else { $leaf = (Split-Path $folder -Leaf) -replace '^\.claude[-_. ]*', ''; if ($leaf) { 'Login ' + $leaf.ToUpperInvariant() } else { 'Login' } }
+    $n = $base; $k = 2; while ($taken -contains $n.ToLowerInvariant()) { $n = "$base $k"; $k++ }; return $n
+}
+function Add-Login([string]$folder) {
+    $folder = ([string]$folder).Trim().Trim('"').TrimEnd('\', '/')
+    if ($folder -and -not (Test-Path -LiteralPath $folder -PathType Container)) { (N 'LoginSaid').Text = 'There is no folder there. Type the whole path of the folder that holds the sign-in.'; return }
+    $key = Get-ClaudeLoginKey $folder
+    if (@(Get-ClaudeLogins | Where-Object { $_.key -eq $key }).Count) { (N 'LoginSaid').Text = 'That sign-in is in the list already.'; return }
+    $list = @(Get-LoginEdit); $name = Get-LoginNewName $folder
+    $list += [pscustomobject]@{ name = $name; folder = $folder; on = $true }
+    Save-LoginList $list "$name added, last in the order. Type its own name over it if you like."
+}
+function Show-LoginFound {
+    $w = N 'LoginFound'; $w.Children.Clear()
+    $have = @(Get-ClaudeLogins | ForEach-Object { $_.key })
+    $found = @(Find-ClaudeSignInFolders | Where-Object { $have -notcontains (Get-ClaudeLoginKey $(if ($_.Usual) { '' } else { $_.Folder })) })
+    if (-not $found.Count) { [void]$w.Children.Add((New-LoginText 'Every sign-in found here is in the list.')); return }
+    foreach ($f in $found) {
+        $b = New-LoginButton 'PillS' "Add $($f.Name)" $(if ($f.Usual) { '' } else { $f.Folder }) "$(if ($f.Usual) { 'The usual sign-in' } else { $f.Folder }). Only whether a sign-in is there was looked at." 0xE710
+        $b.Margin = New-Object Windows.Thickness 0, 0, 8, 4
+        $b.Add_Click({ param($src, $e) Add-Login ([string]$src.CommandParameter) }); [void]$w.Children.Add($b)
+    }
+}
+function Show-Logins {
+    $rows = N 'LoginRows'; $rows.Children.Clear()
+    $states = @(Get-ClaudeLoginStates); $n = $states.Count
+    for ($i = 0; $i -lt $n; $i++) {
+        $s = $states[$i]
+        $g = New-Object Windows.Controls.Grid; $g.Margin = New-Object Windows.Thickness 0, $(if ($i) { 6 } else { 0 }), 0, 6
+        foreach ($wd in 52, 200, -1, -2) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $(if ($wd -eq -1) { New-Object Windows.GridLength 1, 'Star' } elseif ($wd -eq -2) { [Windows.GridLength]::Auto } else { New-Object Windows.GridLength $wd }); $g.ColumnDefinitions.Add($cd) }
+        foreach ($h in 0, 1) { $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = [Windows.GridLength]::Auto; $g.RowDefinitions.Add($rd) }
+        $sw = New-Object Windows.Controls.CheckBox; $sw.Style = $win.FindResource('Sw'); $sw.IsChecked = [bool]$s.On; $sw.Tag = $s.Key; $sw.VerticalAlignment = 'Center'; $sw.ToolTip = 'On: this login is asked, in its turn. Off: it is left alone.'
+        $sw.Add_Click({ param($src, $e) $list = @(Get-LoginEdit); $ix = Get-LoginIndex ([string]$src.Tag); if ($ix -lt 0) { return }; $list[$ix].on = [bool]$src.IsChecked; Save-LoginList $list "$($list[$ix].name) is $(if ($list[$ix].on) { 'on' } else { 'off' })." })
+        [void]$g.Children.Add($sw)
+        $tb = New-Object Windows.Controls.TextBox; $tb.Style = $win.FindResource('Txt'); $tb.Text = [string]$s.Name; $tb.Tag = $s.Key; $tb.MaxLength = 40; $tb.FontSize = 13; $tb.TextWrapping = 'NoWrap'; $tb.VerticalAlignment = 'Center'; $tb.ToolTip = 'The name you give this login. It is how the history and the run name it.'
+        $tb.Add_LostFocus({ param($src, $e) $list = @(Get-LoginEdit); $ix = Get-LoginIndex ([string]$src.Tag); if ($ix -lt 0) { return }; $new = ([string]$src.Text).Trim(); if (-not $new -or $new -ceq $list[$ix].name) { $src.Text = $list[$ix].name; return }; $was = $list[$ix].name; $list[$ix].name = $new; Save-LoginList $list "$was is now called $new." })
+        [Windows.Controls.Grid]::SetColumn($tb, 1); [void]$g.Children.Add($tb)
+        $mid = New-Object Windows.Controls.StackPanel; $mid.Margin = New-Object Windows.Thickness 14, 0, 10, 0; $mid.VerticalAlignment = 'Center'
+        $top = New-Object Windows.Controls.WrapPanel
+        $kind = switch ($s.State) { 'ready' { 'ready' } 'out' { 'held' } 'missing' { 'needs you' } default { 'plain' } }
+        [void]$top.Children.Add([Windows.Markup.XamlReader]::Parse((Get-ClipStateChipXaml $c $s.Said $kind '0,0,8,0')))
+        $used = New-LoginText "$(if ($i -eq 0) { 'Asked first. ' } else { "Asked $(@('first', 'second', 'third', 'fourth', 'fifth', 'sixth')[[Math]::Min($i, 5)]). " })$($s.UsedSaid)." 12; [void]$top.Children.Add($used)
+        [void]$mid.Children.Add($top)
+        $where = New-LoginText $s.Where 12 $c.Faint; $where.Margin = New-Object Windows.Thickness 0, 3, 0, 0; $where.ToolTip = $s.Where; [void]$mid.Children.Add($where)
+        [Windows.Controls.Grid]::SetColumn($mid, 2); [void]$g.Children.Add($mid)
+        $bp = New-Object Windows.Controls.StackPanel; $bp.Orientation = 'Horizontal'; $bp.VerticalAlignment = 'Center'
+        foreach ($mv in @(@(0xE74A, -1, 'Ask this one sooner'), @(0xE74B, 1, 'Ask this one later'))) {
+            $b = New-LoginButton 'Round' ([string][char]$mv[0]) "$($s.Key)|$($mv[1])" $mv[2]; $b.FontFamily = New-Object Windows.Media.FontFamily 'Segoe Fluent Icons, Segoe MDL2 Assets'; $b.FontSize = 12
+            $b.IsEnabled = $(if ($mv[1] -lt 0) { $i -gt 0 } else { $i -lt $n - 1 }); if (-not $b.IsEnabled) { $b.Opacity = 0.35 }
+            $b.Add_Click({ param($src, $e) $p = ([string]$src.CommandParameter) -split '\|'; $list = @(Get-LoginEdit); $ix = Get-LoginIndex $p[0]; $to = $ix + [int]$p[1]; if ($ix -lt 0 -or $to -lt 0 -or $to -ge $list.Count) { return }; $t = $list[$ix]; $list[$ix] = $list[$to]; $list[$to] = $t; Save-LoginList $list "$($t.name) is now asked $(@('first', 'second', 'third', 'fourth', 'fifth', 'sixth')[[Math]::Min($to, 5)])." })
+            [void]$bp.Children.Add($b)
+        }
+        $chk = New-LoginButton 'PillS' 'Check sign-in' $s.Key 'Asks the Claude tool whether this one login is signed in. Only when you press it.' 0xE72E
+        $chk.Add_Click({ param($src, $e)
+            $k = [string]$src.CommandParameter; $lg = @(Get-ClaudeLogins | Where-Object { $_.key -eq $k }) | Select-Object -First 1; if (-not $lg) { return }
+            (N 'LoginSaid').Text = "Asking the Claude tool about $($lg.name)..."; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
+            $res = Test-ClaudeLoginSignIn ([string]$lg.folder); $script:loginSaid[$k] = [string]$res.Said
+            Write-Log "Claude logins: Check sign-in for $($lg.name): $(if ($res.LoggedIn) { 'signed in' } else { 'not signed in' })"
+            (N 'LoginSaid').Text = ''; Show-Logins })
+        [void]$bp.Children.Add($chk)
+        $rm = New-LoginButton 'PillS' 'Remove' $s.Key 'Takes this login off the list. Its sign-in on this PC is left as it is.' 0xE74D
+        $rm.Add_Click({ param($src, $e) $list = @(Get-LoginEdit); $ix = Get-LoginIndex ([string]$src.CommandParameter); if ($ix -lt 0) { return }; $gone = $list[$ix].name; $list = @(for ($q = 0; $q -lt $list.Count; $q++) { if ($q -ne $ix) { $list[$q] } }); Save-LoginList $list "$gone is off the list. Its sign-in on this PC is untouched." })
+        [void]$bp.Children.Add($rm)
+        [Windows.Controls.Grid]::SetColumn($bp, 3); [void]$g.Children.Add($bp)
+        $line = ''
+        if ($script:loginSaid.ContainsKey($s.Key)) { $line = $script:loginSaid[$s.Key] } elseif ($s.State -eq 'out' -and $s.OutSaid) { $line = "The Claude tool said: $($s.OutSaid)" }
+        if ($line) { $lt = New-LoginText $line 12 $(if ($s.State -eq 'out') { $c.Warn } else { $c.Sub }); $lt.TextWrapping = 'Wrap'; $lt.TextTrimming = 'None'; $lt.Margin = New-Object Windows.Thickness 0, 6, 0, 0; [Windows.Controls.Grid]::SetRow($lt, 1); [Windows.Controls.Grid]::SetColumn($lt, 1); [Windows.Controls.Grid]::SetColumnSpan($lt, 3); [void]$g.Children.Add($lt) }
+        [void]$rows.Children.Add($g)
+        if ($i -lt $n - 1) { $hr = New-Object Windows.Controls.Border; $hr.Height = 1; $hr.Background = Get-LoginBrush $c.Hair; [void]$rows.Children.Add($hr) }
+    }
+    Show-LoginFound
+}
+
 foreach ($x in 'P', 'C') {
     foreach ($k in $kinds[$x]) { (N "${x}Kind_$k").Add_Click({ param($src, $e) Show-Seat ([string]$src.Name).Substring(0, 1); Mark-Dirty }) }
     foreach ($k in $presets.Keys) { (N "${x}Svc_$k").Add_Click({ param($src, $e) $xx = ([string]$src.Name).Substring(0, 1); $b = $presets[[string]$src.Tag].base; if ($b) { (N "${xx}Base").Text = $b }; Mark-Dirty }) }
@@ -187,12 +303,13 @@ foreach ($x in 'P', 'C') {
 }
 (N 'RoleBackup').Add_Click({ Show-Seat 'C'; Mark-Dirty }); (N 'RoleCheck').Add_Click({ Show-Seat 'C'; Mark-Dirty })
 (N 'SaveButton').Add_Click({ [void](Save-Seats) })
-Show-Form; (N 'StatusText').Text = ''
+(N 'LoginAddFolder').Add_Click({ $f = ([string](N 'LoginFolder').Text).Trim(); if (-not $f) { (N 'LoginSaid').Text = 'Type the folder that holds the sign-in first.'; return }; Add-Login $f; if ((N 'LoginSaid').Text -match ' added, ') { (N 'LoginFolder').Text = '' } })
+Show-Form; (N 'StatusText').Text = ''; Show-Logins
 
 if ($Embedded) {
     $root = N 'Root'; $page = N 'Page'; $root.Children.Remove($page); $page.Margin = New-Object Windows.Thickness 0
     $script:PageContent = $page
-    function Enter-Page { if (-not $script:dirty) { Show-Form; (N 'StatusText').Text = '' } }
+    function Enter-Page { if (-not $script:dirty) { Show-Form; (N 'StatusText').Text = '' }; Show-Logins }
     function Leave-Page { if ($script:dirty) { [void](Save-Seats) } }
     function Close-Page { if ($script:dirty) { try { [void](Save-Seats) } catch { Add-SilentError $_ } } }
     return

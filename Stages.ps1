@@ -166,6 +166,9 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
     # 2 Story
     $heldByYou = ($meta.PSObject.Properties['storyChoice'] -and [string]$meta.storyChoice.choice -eq 'held')
     $keptYou = [bool]($meta.PSObject.Properties['keptOver'] -and $meta.keptOver)      # the rules had held it back, and you kept it
+    # which Claude login the AI's call went through, and a login passed over because it was out of usage (written by the finder)
+    $aiLogin = ''; $aiSwitch = ''; $aiFrom = $(if ($mo -and $mo.PSObject.Properties['aiLogin']) { $mo } elseif ($meta.PSObject.Properties['aiLogin']) { $meta } else { $null })
+    if ($aiFrom) { $aiLogin = [string]$aiFrom.aiLogin; if ($aiFrom.PSObject.Properties['aiSwitch']) { $aiSwitch = [string]$aiFrom.aiSwitch } }
     if ($mo) {
         $who = Get-StageWho ([string]$mo.decidedBy) -Choice
         $songS = 0; if ($null -ne $mo.songSeconds) { $songS = [int][Math]::Round([double]$mo.songSeconds) }
@@ -173,15 +176,19 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
         $what = "Kept this moment as a clip: the reaction to $songLabel ($songS s of the song, then the talk after it, $([int][Math]::Round([double]$mo.length)) s in all)."
         $why = (@([string]$mo.standsAlone, $(if ([string]$mo.nominatedBy) { "Nominated because $([string]$mo.nominatedBy)." } else { '' })) | Where-Object { $_ }) -join ' '
         if ($keptYou) { $who = 'you'; $line = 'Kept by you, though the rules had held it back: ' + $line.Substring(6); $why = "The rule had said: $([string]$meta.keptOver.rule) You overruled it." }
+        if ($who -eq 'the AI' -and $aiLogin) { $why = (@("Story writer, the AI, through $aiLogin.", $why) | Where-Object { $_ }) -join ' ' }
         $st.story = New-StageState 'done' $line $who
         $lines += New-StageLine 'story' $who $what $why $foundAt 'story'
+        if ($who -eq 'the AI' -and $aiSwitch) { $lines += New-StageLine 'story' 'the rules' $aiSwitch 'A Claude login that is out of usage is passed over until it is back.' $foundAt 'story:login' }
     } else {
         $who = if ($source -eq 'you') { 'you' } elseif ($source -eq 'opus') { 'the AI' } else { 'the rules' }
         $at = ''; if ($null -ne $meta.recStart) { $at = " at $(Get-StageClock ([double]$meta.recStart)) of the recording" }
         $line = if ($source -eq 'you') { "Kept: you clipped it live with a hotkey$at." } elseif ($source -eq 'opus') { "Kept: the AI picked this moment$at." } else { "Kept: picked by loudness$at." }
         if ($keptYou) { $who = 'you'; $line = "Kept by you$at, though the rules had held it back." }
         $st.story = New-StageState 'done' $line $who
-        $lines += New-StageLine 'story' $who "Picked this moment$at." ([string]$meta.why) $foundAt 'story'
+        $whyP = [string]$meta.why; if ($who -eq 'the AI' -and $aiLogin) { $whyP = (@("Story writer, the AI, through $aiLogin.", $whyP) | Where-Object { $_ }) -join ' ' }
+        $lines += New-StageLine 'story' $who "Picked this moment$at." $whyP $foundAt 'story'
+        if ($who -eq 'the AI' -and $aiSwitch) { $lines += New-StageLine 'story' 'the rules' $aiSwitch 'A Claude login that is out of usage is passed over until it is back.' $foundAt 'story:login' }
     }
     if ($heldByYou) { $st.story = New-StageState 'held' 'You held this moment back. Its clip is kept, and stays out of the way until you keep it again.' 'you' }
 

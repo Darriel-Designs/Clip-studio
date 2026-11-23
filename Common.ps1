@@ -410,14 +410,224 @@ function New-ClipCaptions([string]$clipPath, [string]$who = 'both') {
 # The Claude Code command-line tool ships inside the Claude desktop app. Signed in once with your Claude account
 # ("claude auth login"), scripts can ask Claude things through your subscription instead of a paid API key.
 function Get-ClaudeCli {
-    $found = @(Get-Item (Join-Path $env:LOCALAPPDATA 'Claude-Data\*\claude-code\*\*\claude.exe') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+    if ($env:CLIP_CLAUDE_EXE) { if (Test-Path -LiteralPath $env:CLIP_CLAUDE_EXE -PathType Leaf) { return [string]$env:CLIP_CLAUDE_EXE }; return $null }      # a stand-in the tests point the app at
+    $found =@(Get-Item (Join-Path $env:LOCALAPPDATA 'Claude-Data\*\claude-code\*\*\claude.exe') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
     if ($found) { return $found[0].FullName }
     $p = Join-Path $env:USERPROFILE '.local\bin\claude.exe'; if (Test-Path $p) { return $p }
     $g = Get-Command claude -ErrorAction SilentlyContinue; if ($g) { return $g.Source }
     return $null
 }
+# ---------- Claude logins: more than one sign-in, the next one used when one is out of usage ----------
+# settings.json "claudeLogins": a list of { name, folder, on }. The name is the creator's own ("Team A"). The folder is
+# where that sign-in is kept (the Claude tool's CLAUDE_CONFIG_DIR); the usual sign-in is the entry with no folder. The
+# order is the order they are asked in. With no list there is one login: the usual sign-in, as before.
+# Which login is out of usage, until when, and when each was last used is kept in Feedback\claude-logins.json.
+# Nothing here reads a sign-in file: a folder is offered when its sign-in file is there, and that is all that is looked at.
+$script:ClaudeLoginsStateFile = ''
+$script:ClaudeLoginLast = $null
+$script:ClaudeUsualName = 'Your Claude login'
+function Get-ClaudeLoginsStateFile { if ($script:ClaudeLoginsStateFile) { return [string]$script:ClaudeLoginsStateFile }; if ($env:CLIP_LOGINS_STATE) { return [string]$env:CLIP_LOGINS_STATE }; return (Join-Path $script:FeedbackDir 'claude-logins.json') }
+function Get-ClaudeLoginKey([string]$folder) { $f = ([string]$folder).Trim().TrimEnd('\', '/'); if (-not $f) { return '(usual)' }; return $f.ToLowerInvariant() }
+function Get-ClaudeLoginName([string]$name, [string]$folder) {
+    $n = (([string]$name) -replace '[\x00-\x1F]', ' ' -replace '\s+', ' ').Trim(); if ($n.Length -gt 40) { $n = $n.Substring(0, 40).Trim() }
+    if ($n) { return $n }; if ($folder) { return (Split-Path $folder -Leaf) }; return $script:ClaudeUsualName
+}
+# The logins, in the order they are asked. Each: name, folder ('' = the usual sign-in), on, key.
+function Get-ClaudeLogins {
+    $raw = $null; try { if (Test-Path -LiteralPath $script:SettingsFile) { $raw = (Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-Json).claudeLogins } } catch { Add-SilentError $_ }
+    return @(ConvertTo-ClaudeLoginList $raw)
+}
+function ConvertTo-ClaudeLoginList($raw) {
+    $out = @(); $seen = @{}
+    foreach ($e in @($raw | ForEach-Object { $_ } | Where-Object { $null -ne $_ })) {
+        $folder = ([string]$e.folder).Trim().TrimEnd('\', '/'); $key = Get-ClaudeLoginKey $folder
+        if ($seen.ContainsKey($key)) { continue }; $seen[$key] = $true
+        $on = $true; if ($e.PSObject.Properties['on'] -and $null -ne $e.on) { $on = [bool]$e.on } elseif ($e -is [hashtable] -and $e.ContainsKey('on')) { $on = [bool]$e['on'] }
+        $out += [pscustomobject][ordered]@{ name = (Get-ClaudeLoginName ([string]$e.name) $folder); folder = $folder; on = $on; key = $key }
+    }
+    if (-not $out.Count) { $out = @([pscustomobject][ordered]@{ name = $script:ClaudeUsualName; folder = ''; on = $true; key = '(usual)' }) }
+    return $out
+}
+# Saves the list into settings.json, keeping every other setting. Throws with a plain reason when it cannot be kept.
+function Save-ClaudeLogins($list) {
+    $clean = @(); $names = @{}
+    foreach ($l in @(ConvertTo-ClaudeLoginList $list)) {
+        $k = $l.name.ToLowerInvariant(); if ($names.ContainsKey($k)) { throw "Two logins are called $($l.name). Give each its own name." }; $names[$k] = $true
+        $clean += [ordered]@{ name = $l.name; folder = $l.folder; on = [bool]$l.on }
+    }
+    $o = [ordered]@{}; if (Test-Path -LiteralPath $script:SettingsFile) { $j = Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-Json; if ($j) { foreach ($pr in $j.PSObject.Properties) { $o[$pr.Name] = $pr.Value } } }
+    $o['claudeLogins'] = $clean
+    Save-ClipSettings $o
+}
+# The folders under the user's own folder that hold a Claude sign-in (named .claude something, with the sign-in file in
+# them). Only whether the file is there is looked at; it is never opened.
+function Find-ClaudeSignInFolders([string]$root = '') {
+    if (-not $root) { $root = [string]$env:CLIP_LOGINS_HOME }; if (-not $root) { $root = [string]$env:USERPROFILE }
+    if (-not $root -or -not (Test-Path -LiteralPath $root -PathType Container)) { return @() }
+    return @(Get-ChildItem -LiteralPath $root -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.claude*' -and (Test-Path -LiteralPath (Join-Path $_.FullName '.credentials.json') -PathType Leaf) } | Sort-Object Name |
+        ForEach-Object { [pscustomobject]@{ Folder = $_.FullName; Name = $_.Name; Usual = ($_.Name -eq '.claude') } })
+}
+# ----- what is remembered about each login -----
+function Read-ClaudeLoginState {
+    $h = @{}; $f = Get-ClaudeLoginsStateFile
+    if ([IO.File]::Exists($f)) { try { $o = [IO.File]::ReadAllText($f) | ConvertFrom-Json; if ($o -and $o.logins) { foreach ($p in $o.logins.PSObject.Properties) { $h[$p.Name] = $p.Value } } } catch { Add-SilentError $_ } }
+    return $h
+}
+function Set-ClaudeLoginState([string]$key, [hashtable]$fields) {
+    $h = Read-ClaudeLoginState; $cur = [ordered]@{}
+    if ($h.ContainsKey($key) -and $h[$key]) { foreach ($p in $h[$key].PSObject.Properties) { $cur[$p.Name] = $p.Value } }
+    foreach ($k in $fields.Keys) { $cur[$k] = $fields[$k] }
+    $h[$key] = [pscustomobject]$cur
+    $o = [ordered]@{ version = 1; about = 'Which Claude login is out of usage and until when, and when each was last used. Written by Clip Studio; safe to delete.'; logins = [ordered]@{} }
+    foreach ($k in ($h.Keys | Sort-Object)) { $o.logins[$k] = $h[$k] }
+    $f = Get-ClaudeLoginsStateFile; $dir = Split-Path $f -Parent; if ($dir -and -not [IO.Directory]::Exists($dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+    Save-TextSafe $f (ConvertTo-Json $o -Depth 5)
+}
+function ConvertFrom-ClaudeStamp($v) { if (-not $v) { return $null }; try { return [datetime]::ParseExact([string]$v, 's', [Globalization.CultureInfo]::InvariantCulture) } catch { return $null } }
+# A time said the way the pages say it: "Tue 5 pm", "Tue 5:30 pm"; further than six days off, "25 Nov 5 pm".
+function Format-ClaudeLoginWhen([datetime]$t, $now = $null) {
+    if ($null -eq $now) { $now = Get-Date }; $inv = [Globalization.CultureInfo]::InvariantCulture
+    $clock = $(if ($t.Minute) { $t.ToString('h:mm', $inv) } else { $t.ToString('%h', $inv) }) + ' ' + $t.ToString('tt', $inv).ToLowerInvariant()
+    $d = ($t.Date - ([datetime]$now).Date).TotalDays
+    if ($d -ge -6 -and $d -le 6) { return $t.ToString('ddd', $inv) + ' ' + $clock }
+    return $t.ToString('d MMM', $inv) + ' ' + $clock
+}
+# Each login with how it stands now: State 'ready', 'out' or 'off', OutUntil, LastUsed, and Said in plain words.
+# Reads settings and the state file only: it never asks the Claude tool anything. $list: a list being edited, else the saved one.
+function Get-ClaudeLoginStates($list = $null, $now = $null) {
+    if ($null -eq $now) { $now = Get-Date }
+    $logins = if ($null -ne $list) { @(ConvertTo-ClaudeLoginList $list) } else { @(Get-ClaudeLogins) }
+    $st = Read-ClaudeLoginState
+    return @(foreach ($l in $logins) {
+        $s = $null; if ($st.ContainsKey($l.key)) { $s = $st[$l.key] }
+        $until = $null; $used = $null; $outSaid = ''
+        if ($s) { $until = ConvertFrom-ClaudeStamp $s.outUntil; $used = ConvertFrom-ClaudeStamp $s.lastUsed; $outSaid = [string]$s.outSaid }
+        $state = if (-not $l.on) { 'off' } elseif ($l.folder -and -not (Test-Path -LiteralPath $l.folder -PathType Container)) { 'missing' } elseif ($until -and $until -gt $now) { 'out' } else { 'ready' }
+        $said = switch ($state) { 'off' { 'Switched off' } 'missing' { 'Folder not found' } 'out' { "Out until $(Format-ClaudeLoginWhen $until $now)" } default { 'Ready' } }
+        [pscustomobject]@{ Name = $l.name; Folder = $l.folder; On = $l.on; Key = $l.key; State = $state; OutUntil = $(if ($state -eq 'out') { $until } else { $null }); OutSaid = $outSaid; LastUsed = $used
+            Said = $said; UsedSaid = $(if ($used) { "Last used $(Format-ClaudeLoginWhen $used $now)" } else { 'Not used yet' }); Where = $(if ($l.folder) { $l.folder } else { 'the usual sign-in' }) }
+    })
+}
+# ----- reading the Claude tool's answer: is this login out of usage? -----
+# The wording comes from the Claude tool's own text (version 2.1.330, read from its program file, never run):
+#   "You've hit your <name> limit . resets Nov 25, 5pm"  (the dot is a middle dot; also "It resets <time>.")
+#   "You've reached your ...", "You're out of usage credits", "You're out of extra usage", "Your org is out of usage ..."
+#   "<model> requires usage credits.", "usage limit reached", and older tools' "Claude AI usage limit reached|<seconds>"
+#   and in its JSON answer: api_error_status 429, api_error_code "usage_limit_reached", error "rate_limit",
+#   api_error_params.rate_limit_info.resetsAt (seconds since 1970).
+# Returns $null for anything else (an answer, a bad answer, a timeout): only a login that is out is ever passed over.
+function Get-ClaudeLimitHit($r, $now = $null) {
+    if ($null -eq $now) { $now = Get-Date }
+    if (-not $r -or $r.TimedOut) { return $null }
+    $out = [string]$r.Out; $err = [string]$r.Err
+    $j = $null; try { if ($out.Trim().StartsWith('{')) { $j = $out | ConvertFrom-Json } } catch { $j = $null }
+    if ($j -and $j.PSObject.Properties['is_error'] -and -not [bool]$j.is_error) { return $null }      # an answer
+    if ($j -and -not $j.PSObject.Properties['is_error'] -and [int]$r.ExitCode -eq 0) { return $null }
+    $said = ''; if ($j -and $j.PSObject.Properties['result']) { $said = [string]$j.result }
+    $text = (@($said, $err, $out) | Where-Object { $_ }) -join "`n"
+    $hit = $false; $short = $false
+    if ($j) {
+        if ([string]$j.api_error_status -eq '429') { $hit = $true; $short = $true }
+        foreach ($f in 'api_error_code', 'error', 'api_error_type', 'subtype') { if ($j.PSObject.Properties[$f] -and [string]$j.$f -match '^(usage_limit_reached|rate_limit|rate_limit_error|rate_limited)$') { $hit = $true; if ([string]$j.$f -match '^usage') { $short = $false } } }
+    }
+    $usage = "(?i)you(?:'|\u2019)?ve (?:hit|reached) your\b[^\r\n]{0,80}?\blimit|you(?:'|\u2019)?ve hit your\b|\busage limit (?:reached|hit)\b|claude(?: ai)? usage limit reached|\blimit reached\b[^\r\n]{0,24}\bresets\b|you(?:'|\u2019)?re out of (?:extra )?usage|your org(?:anization)? is out of usage|\b(?:Fable|Haiku|Mythos|Opus|Sonnet)\b[^\r\n\u00B7]{0,40} requires usage credits"
+    $rate = '(?i)\b429\b[^\r\n]{0,120}?(?:rate.?limit|too many requests|usage|limit)|(?:rate_limit_error|too many requests)[^\r\n]{0,120}?\b429\b|"type"\s*:\s*"rate_limit_error"'
+    if ($text -match $usage) { $hit = $true; $short = $false } elseif ($text -match $rate) { $hit = $true; if (-not $j) { $short = $true } }
+    if (-not $hit) { return $null }
+    $until = $null; $epoch = [datetime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+    try { if ($j -and $j.api_error_params -and $j.api_error_params.rate_limit_info -and $j.api_error_params.rate_limit_info.resetsAt) { $until = $epoch.AddSeconds([double]$j.api_error_params.rate_limit_info.resetsAt).ToLocalTime() } } catch { $until = $null }
+    if (-not $until -and $text -match '(?i)"resets_?at"\s*:\s*(\d{9,10})\b') { $until = $epoch.AddSeconds([double]$Matches[1]).ToLocalTime() }
+    if (-not $until -and $text -match '(?i)usage limit reached\|(\d{9,10})\b') { $until = $epoch.AddSeconds([double]$Matches[1]).ToLocalTime() }
+    if (-not $until) {
+        foreach ($t in @($said, $err, $out)) {
+            if (-not $t) { continue }
+            $m = [regex]::Match($t, '(?i)\bresets\s+(?:at\s+|on\s+)?(.+?)(?=\s*(?:\u00B7|\.(?:\s|$)|\(|\)|"|\\|,?\s+(?:or|to|so|and)\s|\r|\n|$))')
+            if ($m.Success) { $until = ConvertFrom-ClaudeResetText $m.Groups[1].Value $now; if ($until) { break } }
+        }
+    }
+    $known = [bool]$until
+    if (-not $until) { $until = ([datetime]$now).AddMinutes($(if ($short) { 10 } else { 60 })) }
+    if ($until -le $now) { $until = ([datetime]$now).AddMinutes(5) }
+    if ($until -gt ([datetime]$now).AddDays(31)) { $until = ([datetime]$now).AddDays(31) }
+    $first = (@(($said, $err, $out) | Where-Object { ([string]$_).Trim() }) | Select-Object -First 1)
+    $first = (([string]$first) -replace '\s+', ' ').Trim(); if ($first.Length -gt 200) { $first = $first.Substring(0, 200) }
+    return [pscustomobject]@{ Said = $first; Until = $until; UntilKnown = $known }
+}
+# A reset time as the Claude tool writes it, as a local time: "Nov 25, 5pm", "5pm", "5:30 PM", "Tue 5pm", "25 Nov",
+# "in 3h 20m", "2026-11-25 17:00". A time zone in brackets is left out (the tool writes the PC's own time). $null when unread.
+function ConvertFrom-ClaudeResetText([string]$t, $now = $null) {
+    if ($null -eq $now) { $now = Get-Date }; $now = [datetime]$now
+    $s = (([string]$t) -replace '\([^)]*\)', ' ' -replace '\s+', ' ').Trim().TrimEnd('.', ',', ';').Trim()
+    if (-not $s) { return $null }
+    if ($s -match '(?i)^in\s+(?:(\d+)\s*d(?:ays?)?)?\s*(?:(\d+)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?\s*(?:(\d+)\s*s(?:ec(?:ond)?s?)?)?$' -and ($Matches[1] -or $Matches[2] -or $Matches[3] -or $Matches[4])) {
+        return $now.AddDays([int]('0' + $Matches[1])).AddHours([int]('0' + $Matches[2])).AddMinutes([int]('0' + $Matches[3])).AddSeconds([int]('0' + $Matches[4]))
+    }
+    $months = @('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'); $mon = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?'
+    $wd = -1; if ($s -match '(?i)^(sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?,?\s*(.*)$') { $wd = [array]::IndexOf(@('sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'), $Matches[1].ToLowerInvariant()); $s = $Matches[2].Trim() }
+    $y = 0; $mo = 0; $d = 0; $rest = $s
+    if ($s -match "(?i)^$mon\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?:(?:,\s*|\s+)(?:at\s+)?(.*))?$") { $mo = [array]::IndexOf($months, $Matches[1].ToLowerInvariant()) + 1; $d = [int]$Matches[2]; if ($Matches[3]) { $y = [int]$Matches[3] }; $rest = [string]$Matches[4] }
+    elseif ($s -match "(?i)^(\d{1,2})(?:st|nd|rd|th)?\s+$mon(?:,?\s+(\d{4}))?(?:(?:,\s*|\s+)(?:at\s+)?(.*))?$") { $d = [int]$Matches[1]; $mo = [array]::IndexOf($months, $Matches[2].ToLowerInvariant()) + 1; if ($Matches[3]) { $y = [int]$Matches[3] }; $rest = [string]$Matches[4] }
+    elseif ($s -match '^(\d{4})-(\d{2})-(\d{2})(?:[T ](.*))?$') { $y = [int]$Matches[1]; $mo = [int]$Matches[2]; $d = [int]$Matches[3]; $rest = [string]$Matches[4] }
+    $rest = ([string]$rest).Trim() -replace '^(?i)at\s+', ''
+    $h = -1; $mi = 0
+    if ($rest -match '(?i)^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\.?$') { $h = [int]$Matches[1] % 12; if ($Matches[3].ToLowerInvariant() -eq 'p') { $h += 12 }; if ($Matches[2]) { $mi = [int]$Matches[2] } }
+    elseif ($rest -match '^(\d{1,2}):(\d{2})(?::\d{2})?$') { $h = [int]$Matches[1]; $mi = [int]$Matches[2] }
+    elseif ($rest) { return $null }
+    if ($h -gt 23 -or $mi -gt 59) { return $null }
+    try {
+        if ($mo -gt 0) {
+            $yy = $(if ($y) { $y } else { $now.Year }); $at = [datetime]::new($yy, $mo, $d, [Math]::Max(0, $h), $mi, 0)
+            if (-not $y -and $at -lt $now.AddDays(-1)) { $at = $at.AddYears(1) }
+            return $at
+        }
+        if ($h -lt 0 -and $wd -lt 0) { return $null }
+        $at = $now.Date.AddHours([Math]::Max(0, $h)).AddMinutes($mi)
+        if ($wd -ge 0) { while ([int]$at.DayOfWeek -ne $wd -or $at -le $now) { $at = $at.AddDays(1) }; return $at }
+        if ($at -le $now) { $at = $at.AddDays(1) }
+        return $at
+    } catch { return $null }
+}
 # Runs the tool hidden, with a clean set of Claude settings so it uses its own sign-in, and returns what it printed.
+# Every call the app makes goes through here, so every call goes through the logins in turn: the first login that is
+# on and not out is asked; when its answer says it is out of usage, that login is marked out until it is back and the
+# same call is made through the next one. Any other failure (a bad answer, a timeout) is returned as it is and never
+# made again through another login: that would spend twice. With every login out it fails, as before, in plain words.
 function Invoke-ClaudeCli([string]$exe, [string[]]$cliArgs, [string]$workDir = $null, [int]$timeoutSec = 600) {
+    $now = Get-Date; $logins = @(Get-ClaudeLogins | Where-Object { $_.on }); $state = Read-ClaudeLoginState
+    $isOut = { param($l) $s = $null; if ($state.ContainsKey($l.key)) { $s = $state[$l.key] }; $u = $null; if ($s) { $u = ConvertFrom-ClaudeStamp $s.outUntil }; if ($u -and $u -gt $now) { return $u }; return $null }
+    if (@($cliArgs).Count -and [string]$cliArgs[0] -eq 'auth') {      # a sign-in check is not a call: it is asked of the first login in use
+        $first = @($logins | Where-Object { -not (& $isOut $_) }) + @($logins) | Select-Object -First 1
+        return (Invoke-ClaudeCliRun $exe $cliArgs $workDir $timeoutSec $(if ($first) { [string]$first.folder } else { '' }))
+    }
+    $passed = @(); $missing = @()
+    foreach ($lg in $logins) {
+        if ($lg.folder -and -not (Test-Path -LiteralPath $lg.folder -PathType Container)) { $missing += $lg.name; Write-AiLog "Claude: $($lg.name) was passed over: its folder is not on this PC ($($lg.folder))"; continue }
+        $u = & $isOut $lg
+        if ($u) { $passed += [pscustomobject]@{ Name = $lg.name; Until = $u }; continue }
+        $r = Invoke-ClaudeCliRun $exe $cliArgs $workDir $timeoutSec ([string]$lg.folder)
+        $hit = Get-ClaudeLimitHit $r (Get-Date)
+        if ($hit) {
+            try { Set-ClaudeLoginState $lg.key @{ name = $lg.name; outUntil = $hit.Until.ToString('s'); outKnown = [bool]$hit.UntilKnown; outSaid = $hit.Said; outAt = (Get-Date).ToString('s') } } catch { Add-SilentError $_ }
+            Write-AiLog "Claude: $($lg.name) is out of usage until $(Format-ClaudeLoginWhen $hit.Until)$(if (-not $hit.UntilKnown) { ' (the Claude tool gave no time, so that is a guess)' }). The Claude tool said: $($hit.Said)"
+            $passed += [pscustomobject]@{ Name = $lg.name; Until = $hit.Until }; continue
+        }
+        try { Set-ClaudeLoginState $lg.key @{ name = $lg.name; lastUsed = (Get-Date).ToString('s') } } catch { Add-SilentError $_ }
+        $switch = ''; if ($passed.Count) { $switch = ((@($passed | ForEach-Object { "$($_.Name) was out until $(Format-ClaudeLoginWhen $_.Until $now)" })) -join ', and ') + ", so $($lg.name) was used." }
+        if ($switch) { Write-AiLog "Claude: $switch" }
+        $script:ClaudeLoginLast = [pscustomobject]@{ Name = $lg.name; Switch = $switch; AllOut = '' }
+        $r | Add-Member -NotePropertyName Login -NotePropertyValue $lg.name -Force; $r | Add-Member -NotePropertyName Switch -NotePropertyValue $switch -Force; $r | Add-Member -NotePropertyName AllOut -NotePropertyValue $false -Force
+        return $r
+    }
+    $msg = if (-not $logins.Count) { 'No Claude login is switched on. Switch one on under Claude logins, on the Your AI page.' }
+           elseif (-not $passed.Count) { "No Claude login could be used: the folder of $($missing -join ' and ') is not on this PC." }
+           else { 'Every Claude login is out of usage: ' + ((@($passed | ForEach-Object { "$($_.Name) is back $(Format-ClaudeLoginWhen $_.Until $now)" })) -join '; ') + '.' + $(if ($missing.Count) { " The folder of $($missing -join ' and ') is not on this PC." } else { '' }) }
+    Write-AiLog "Claude: $msg"
+    $script:ClaudeLoginLast = [pscustomobject]@{ Name = ''; Switch = ''; AllOut = $msg }
+    $json = [ordered]@{ type = 'result'; subtype = 'error'; is_error = $true; result = $msg } | ConvertTo-Json -Compress
+    return [pscustomobject]@{ ExitCode = 1; Out = $json; Err = $msg; TimedOut = $false; Login = ''; Switch = ''; AllOut = $true }
+}
+# One run of the tool through one login ($configDir '' = the usual sign-in). Every other CLAUDE* and ANTHROPIC* setting is removed.
+function Invoke-ClaudeCliRun([string]$exe, [string[]]$cliArgs, [string]$workDir = $null, [int]$timeoutSec = 600, [string]$configDir = '') {
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $exe
     $psi.Arguments = ($cliArgs | ForEach-Object { if ($_ -match '[\s"]' -or $_ -eq '') { '"' + (($_ -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' } else { $_ } }) -join ' '
@@ -426,6 +636,7 @@ function Invoke-ClaudeCli([string]$exe, [string[]]$cliArgs, [string]$workDir = $
     try { $psi.StandardOutputEncoding = [Text.Encoding]::UTF8; $psi.StandardErrorEncoding = [Text.Encoding]::UTF8 } catch {}
     if ($workDir) { $psi.WorkingDirectory = $workDir }
     foreach ($k in @($psi.EnvironmentVariables.Keys)) { if ($k -match '^(CLAUDE|ANTHROPIC)') { $psi.EnvironmentVariables.Remove($k) } }
+    if ($configDir) { $psi.EnvironmentVariables['CLAUDE_CONFIG_DIR'] = $configDir }      # this login's own sign-in
     $p = [Diagnostics.Process]::Start($psi)
     try {
         $p.StandardInput.Close()
@@ -442,6 +653,29 @@ function Get-ClaudeCliStatus {
     $loggedIn = $false; $method = 'none'
     try { $r = Invoke-ClaudeCli $exe @('auth', 'status') $null 30; $j = $r.Out | ConvertFrom-Json; $loggedIn = [bool]$j.loggedIn; $method = [string]$j.authMethod } catch {}
     return [pscustomobject]@{ Installed = $true; LoggedIn = $loggedIn; Exe = $exe; Method = $method }
+}
+# How to sign a login in: the creator's own act, in a terminal. The app never signs in for anyone.
+function Get-ClaudeSignInHowTo([string]$folder) {
+    if ($folder) { return "To sign in: open a terminal and run: set CLAUDE_CONFIG_DIR=$folder then claude, then /login" }
+    return 'To sign in: open a terminal and run: claude, then /login'
+}
+# "Check sign-in" for ONE login: asks the Claude tool "auth status" with that login's folder. Only ever run when the
+# creator presses the button; never when a page opens, never when a page is drawn. Returns LoggedIn, Method and Said.
+function Test-ClaudeLoginSignIn([string]$folder) {
+    $exe = Get-ClaudeCli
+    if (-not $exe) { return [pscustomobject]@{ LoggedIn = $false; Method = 'none'; Said = 'The Claude tool was not found on this PC.' } }
+    $j = $null; $r = $null
+    try { $r = Invoke-ClaudeCliRun $exe @('auth', 'status') $null 30 $folder; $j = $r.Out | ConvertFrom-Json } catch { $j = $null }
+    if ($j -and [bool]$j.loggedIn) { return [pscustomobject]@{ LoggedIn = $true; Method = [string]$j.authMethod; Said = "Signed in$(if ([string]$j.authMethod) { " ($([string]$j.authMethod))" })." } }
+    $why = if ($r -and $r.TimedOut) { 'The Claude tool did not answer.' } else { 'Not signed in.' }
+    return [pscustomobject]@{ LoggedIn = $false; Method = 'none'; Said = "$why $(Get-ClaudeSignInHowTo $folder)" }
+}
+# For the setup check: the logins by name and folder, and the sign-in folders found on this PC. Nothing else.
+function Get-ClaudeLoginSetupText {
+    $l = @(Get-ClaudeLogins); $f = @(Find-ClaudeSignInFolders)
+    $t = 'In this order: ' + ((@($l | ForEach-Object { "$($_.name) ($(if ($_.folder) { $_.folder } else { 'the usual sign-in' })$(if (-not $_.on) { ', switched off' }))" })) -join '; ') + '.'
+    $t += ' Sign-in folders found on this PC: ' + $(if ($f.Count) { (@($f | ForEach-Object { $_.Folder })) -join '; ' } else { 'none' }) + '.'
+    return $t
 }
 
 # ---------- running editing commands an AI wrote (AI free hand) ----------

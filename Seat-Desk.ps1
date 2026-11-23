@@ -62,10 +62,15 @@ function Show-ThisRun {
         if ($l.Calls) { Add-Fact $p 'On' $l.On; Add-Fact $p 'Sent off this PC' "the words heard, once ($($l.Lines) lines of text); $(Get-StagePlural $l.Stills 'still picture')" $c.Warn }
         else { Add-Fact $p 'Sent off this PC' 'nothing'; if ($l.NotAsked) { [void]$p.Children.Add((New-Xaml "<TextBlock $NS Text='$(Esc $l.NotAsked)' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,6,0,0'/>")) } }
         if ($l.Stayed.Count) { Add-Fact $p 'Stayed on this PC' ($l.Stayed -join ', ') }
+        if ($l.Login) { Add-Fact $p 'Claude login used' $l.Login }
+        foreach ($sw in @($l.Switches)) { [void]$p.Children.Add((New-Xaml "<TextBlock $NS Text='$(Esc $sw)' FontSize='12' Foreground='$($c.Warn)' TextWrapping='Wrap' LineHeight='17' Margin='0,6,0,0'/>")) }
     } else {
         [void]$p.Children.Add((New-Xaml (Get-QuietXaml 'This recording was made before the app kept a count for the seats, so no call is on record for it. The next run writes one.')))
     }
     if ($u) { Add-Fact $p 'Naming a song by its sound' $(if ($u.SongBySound -match '^switched off') { 'off: nothing sent' } elseif ($u.SongBySound) { 'on: a piece of each song was sent' } else { 'not on record' }) }
+    # the Claude logins as they stand now (read from settings and the app's own note of them: nothing is asked of the Claude tool)
+    $lgs = @(); try { $lgs = @(Get-ClaudeLoginStates) } catch { Add-SilentError $_ }
+    if ($lgs.Count -gt 1 -or @($lgs | Where-Object { $_.State -ne 'ready' }).Count) { foreach ($lg in $lgs) { Add-Fact $p "Claude login: $($lg.Name)" "$($lg.Said). $($lg.UsedSaid)." $(if ($lg.State -eq 'out') { $c.Warn } elseif ($lg.State -eq 'off') { $c.Sub } else { '' }) } }
     [void]$p.Children.Add((New-Xaml "<Border $NS Height='1' Background='$($c.Hair)' Margin='0,12,0,0'/>"))
     $waits = switch (Get-RunWaits) { 'story' { 'A run waits for you after Story.' } 'never' { 'A run does not wait: clips that pass their check go into the post queue.' } default { 'A run waits for you before Post.' } }
     $ws = @(Get-CrewWaitSeats | ForEach-Object { Get-CrewSeatName $_ }); if ($ws.Count) { $waits += " It also stops at: $($ws -join ', ')." }

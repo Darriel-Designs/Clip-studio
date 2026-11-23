@@ -112,7 +112,8 @@ function Send-JudgeRequest([string]$system, $schema, $content, [string]$key, [st
             $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch {}
             if (-not $j) { Log "Claude (your login) gave no readable answer (exit $($r.ExitCode)): $(([string]$r.Err + ' ' + [string]$r.Out).Trim().Substring(0, [Math]::Min(300, ([string]$r.Err + ' ' + [string]$r.Out).Trim().Length))); using the loudness picker instead"; return $null }
             if ($j.is_error) { Log "Claude (your login) could not do it: $([string]$j.result); using the loudness picker instead"; return $null }
-            Log ("{0}: judged by Claude through your Claude login in {1:N0}s ({2} steps). No API charge; it counts toward your plan's usage." -f ([IO.Path]::GetFileName($recording)), $sw.Elapsed.TotalSeconds, $j.num_turns)
+            Log ("{0}: judged by Claude through your Claude login{3} in {1:N0}s ({2} steps). No API charge; it counts toward your plan's usage." -f ([IO.Path]::GetFileName($recording)), $sw.Elapsed.TotalSeconds, $j.num_turns, $(if ($r.PSObject.Properties['Login'] -and [string]$r.Login) { " ($([string]$r.Login))" } else { '' }))
+            if ($r.PSObject.Properties['Switch'] -and [string]$r.Switch) { Log ([string]$r.Switch) }
             if ($j.structured_output) { $result = $j.structured_output }
             else { $txt = ([string]$j.result).Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', ''; try { $result = $txt | ConvertFrom-Json } catch { Log "could not read Claude's answer: $($_.Exception.Message)"; return $null } }
             if (-not $result -or -not $result.$listName) { Log "Claude's answer had no $listName list; the answer was not used"; return $null }
@@ -275,7 +276,9 @@ function Invoke-ClaudePicker([string]$recording, $candidates, [double]$recording
     }
     $head = "Recording: $([IO.Path]::GetFileName($recording)), $([TimeSpan]::FromSeconds($recordingLength).ToString('h\:mm\:ss')) long. $($candidates.Count) candidate moments follow.`n"
     if ($focus) { $head += "`nThe streamer asked for these kinds of moments in particular: `"$focus`". Prefer candidates that match this and score them higher, and write titles with it in mind. Still reject moments where nothing happens.`n" }
+    $script:ClaudeLoginLast = $null; $script:PickerLogin = $null
     $result = Send-JudgeRequest $system $schema $content $key $cli $cliDir ($head + "`n" + $md.ToString()) $recording $logFile 'clips'
+    if ($cli -and $script:ClaudeLoginLast -and [string]$script:ClaudeLoginLast.Name) { $script:PickerLogin = $script:ClaudeLoginLast }      # which Claude login picked: the finder writes it with each clip
     if ($null -eq $result) { return $null }
 
     # 3. Turn the answer into clip times in the recording.
@@ -344,7 +347,7 @@ function Get-MomentBrief {
 function Invoke-MomentJudge([string]$recording, $understanding, $built, [int]$recSeconds, [string]$logFile, [int]$seconds = 45) {
     function Log([string]$m) { try { Add-Content -Path $logFile -Value ("{0}  [claude] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch {} }
     # what this call sends, counted as it is built (the run's ledger reads it: Seats.ps1). Route stays empty until a request is really being made.
-    $script:JudgeSent = [pscustomobject]@{ Route = ''; Lines = 0; Stills = 0 }
+    $script:JudgeSent = [pscustomobject]@{ Route = ''; Lines = 0; Stills = 0; Login = ''; Switch = '' }
     $key = Get-AnthropicKey; $cli = $null
     if (-not $key) { $st = Get-ClaudeCliStatus; if ($st.LoggedIn) { $cli = $st.Exe } }
     if (-not $key -and -not $cli) { Log 'no API key saved and no Claude login connected; the moments stay as the plain rules made them'; return $null }
@@ -394,9 +397,13 @@ function Invoke-MomentJudge([string]$recording, $understanding, $built, [int]$re
                 stands_alone = @{ type = 'string' }; first_three_seconds = @{ type = 'string' }; headline = @{ type = 'string' }; score = @{ type = 'integer' }
             } } } }
     }
+    $script:ClaudeLoginLast = $null
     $answer = Send-JudgeRequest $system $schema $content $key $cli $cliDir ($head + "`n`n" + $md.ToString()) $recording $logFile 'moments'
+    # which Claude login the call went through, and a login passed over because it was out of usage: for the ledger and the history
+    if ($cli -and $script:ClaudeLoginLast -and [string]$script:ClaudeLoginLast.Name) { $script:JudgeSent.Login = [string]$script:ClaudeLoginLast.Name; $script:JudgeSent.Switch = [string]$script:ClaudeLoginLast.Switch; $script:JudgeSent.Route = "your Claude plan, through $($script:JudgeSent.Login)" }
     if ($null -eq $answer) { return $null }
     $res = ConvertFrom-MomentAnswer $understanding $built $answer $seconds
+    if ($script:JudgeSent.Login) { foreach ($m in @($res.Moments)) { $m | Add-Member -NotePropertyName aiLogin -NotePropertyValue $script:JudgeSent.Login -Force; $m | Add-Member -NotePropertyName aiSwitch -NotePropertyValue $script:JudgeSent.Switch -Force } }
     foreach ($m in @($res.Moments)) { Log ("moment at {0}: KEEP ({1}) {2}" -f (Format-MomentClock ([double]$m.songSpan.start)), $m.decidedBy, $m.headline) }
     foreach ($h in @($res.Held)) { Log ("moment at {0}: held back - {1}" -f $h.clock, $h.why) }
     return $res

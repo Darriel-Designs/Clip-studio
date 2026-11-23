@@ -19,5 +19,17 @@
     "rehookText":  "",
     "splitAfterStream":  "ask",
     "contentKind":  "gameplay",
-    "topic":  ""
+    "topic":  "",
+    "claudeLogins":  [
+                         {
+                             "name":  "First login",
+                             "folder":  "",
+                             "on":  true
+                         },
+                         {
+                             "name":  "Second login",
+                             "folder":  "C:\\Users\\you\\.claude-second",
+                             "on":  false
+                         }
+                     ]
 }

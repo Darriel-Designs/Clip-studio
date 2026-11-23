@@ -680,7 +680,7 @@ Check 'an accent too pale for the card is flagged, and its punch words are boxed
 Check 'only type pairs this PC can draw are offered' { $n = @(Get-BrandPairNames); if ($n -notcontains 'swiss') { throw 'the pair that needs nothing is missing' }; foreach ($k in $n) { if (-not (Test-BrandFont $script:BrandTypePairs[$k].need)) { throw $k } }; if (Test-BrandFont 'No Such Typeface 123') { throw 'a made-up face was found' } }
 Check 'a kit whose lettering is missing still gets a real pair' { $old = $script:InstalledFontNames; $script:InstalledFontNames = @('Arial'); try { $b = Set-BrandKit (Get-BrandDefaults) 'nightshift'; Equal $b.pair 'swiss'; Equal $b.template 'marquee' } finally { $script:InstalledFontNames = $old } }
 Check 'a pair sets the lettering of the captions too' { $b = Set-BrandPair (Get-BrandDefaults) 'bold'; Equal $b.font 'Archivo Black'; Equal $b.caps 'False'; $b = Set-BrandPair $b 'swiss'; Equal $b.font 'Segoe UI Semibold'; Equal (Set-BrandPair $b 'nonsense').pair 'swiss' }
-Check 'the monogram comes from the name, or the handle' { Equal (Get-BrandMonogram 'North Room' '') 'NR'; Equal (Get-BrandMonogram 'darriel' '') 'DA'; Equal (Get-BrandMonogram '' '@late_show') 'LS'; Equal (Get-BrandMonogram '' '') '' }
+Check 'the monogram comes from the name, or the handle' { Equal (Get-BrandMonogram 'North Room' '') 'NR'; Equal (Get-BrandMonogram 'daylight' '') 'DA'; Equal (Get-BrandMonogram '' '@late_show') 'LS'; Equal (Get-BrandMonogram '' '') '' }
 
 Write-Output 'Cover templates: layout:'
 Check 'the safe box is the middle 3:4 of an upright clip' { $s = Get-CoverSafeBox 1080 1920; Equal $s.U 1; Equal $s.X 0; Equal $s.Y 240; Equal $s.CanvasW 1080; Equal $s.CanvasH 1920 }
@@ -1147,6 +1147,7 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Run-Tests.Part2.ps1')      # the checks added after step 11 (they use everything set up above)
 . (Join-Path $PSScriptRoot 'Stages-Tests.ps1')      # the stages of a clip: the record, how it is worked out, and the Stages page
 . (Join-Path $PSScriptRoot 'Speaker-Tests.ps1')      # who is speaking when, and the picture that follows the faces and the speaker
+. (Join-Path $PSScriptRoot 'Logins-Tests.ps1')      # Claude logins: the next one asked when one is out of usage (a stand-in Claude tool, never the real one)
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''

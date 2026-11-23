@@ -555,23 +555,26 @@ function Read-CrewRun([string]$Dir) {
 }
 # One call a seat made (or did not make), written down when it happened. $Lines and $Stills are what was counted as the
 # request was built. $Outcome: 'answered', 'no answer', 'not asked'. Starts a new ledger when $NewRun.
-function Add-CrewLedgerCall([string]$Dir, [string]$Seat, [string]$Outcome, [string]$Route = '', [int]$Lines = 0, [int]$Stills = 0, [string]$Why = '', [switch]$NewRun) {
+# $Login: the Claude login the call went through, by its name; $Switch: a login passed over because it was out of usage, in words.
+function Add-CrewLedgerCall([string]$Dir, [string]$Seat, [string]$Outcome, [string]$Route = '', [int]$Lines = 0, [int]$Stills = 0, [string]$Why = '', [string]$Login = '', [string]$Switch = '', [switch]$NewRun) {
     if (-not $Dir) { return }
     if (-not [IO.Directory]::Exists($Dir)) { New-Item -ItemType Directory -Force $Dir | Out-Null }
     $o = Read-CrewRun $Dir
     if (-not $o -or $NewRun) { $o = [pscustomobject][ordered]@{ version = 1; about = 'The seats of one run: every call a seat made to an AI and what it sent, as counted when it was made.'; started = (Get-Date).ToString('s'); limit = (Get-CrewLimits).calls; calls = @(); stayed = @() } }
-    $o.calls = @(Get-CrewList $o.calls) + @([pscustomobject][ordered]@{ seat = $Seat; at = (Get-Date).ToString('s'); outcome = $Outcome; route = $Route; lines = $Lines; stills = $Stills; why = $Why })
+    $call = [ordered]@{ seat = $Seat; at = (Get-Date).ToString('s'); outcome = $Outcome; route = $Route; lines = $Lines; stills = $Stills; why = $Why }
+    if ($Login) { $call.login = $Login }; if ($Switch) { $call.switched = $Switch }
+    $o.calls = @(Get-CrewList $o.calls) + @([pscustomobject]$call)
     $o.stayed = @($script:CrewOrder[0..6] | Where-Object { -not (Get-CrewSeatWorker $_).Sends })
     Save-TextSafe (Get-CrewRunFile $Dir) (ConvertTo-Json $o -Depth 6)
 }
 # What "This run" shows: read from the ledger. Known is false for a recording made before there was one.
 function Get-CrewRunLedger([string]$Dir) {
     $o = Read-CrewRun $Dir
-    $res = [pscustomobject]@{ Known = [bool]$o; Calls = 0; Limit = (Get-CrewLimits).calls; On = ''; Lines = 0; Stills = 0; Stayed = @(); NotAsked = ''; Started = '' }
+    $res = [pscustomobject]@{ Known = [bool]$o; Calls = 0; Limit = (Get-CrewLimits).calls; On = ''; Lines = 0; Stills = 0; Stayed = @(); NotAsked = ''; Started = ''; Login = ''; Switches = @() }
     if (-not $o) { return $res }
     $made = @(Get-CrewList $o.calls | Where-Object { [string]$_.outcome -ne 'not asked' })
     $res.Calls = $made.Count; if ($o.limit) { $res.Limit = [int]$o.limit }; $res.Started = [string]$o.started
-    foreach ($c in $made) { $res.Lines += [int]$c.lines; $res.Stills += [int]$c.stills; if ([string]$c.route) { $res.On = [string]$c.route } }
+    foreach ($c in $made) { $res.Lines += [int]$c.lines; $res.Stills += [int]$c.stills; if ([string]$c.route) { $res.On = [string]$c.route }; if ($c.PSObject.Properties['login'] -and [string]$c.login) { $res.Login = [string]$c.login }; if ($c.PSObject.Properties['switched'] -and [string]$c.switched) { $res.Switches += [string]$c.switched } }
     $na = Get-CrewList $o.calls | Where-Object { [string]$_.outcome -eq 'not asked' } | Select-Object -Last 1; if ($na -and -not $made.Count) { $res.NotAsked = [string]$na.why }
     $res.Stayed = @(Get-CrewList $o.stayed | ForEach-Object { Get-CrewSeatName ([string]$_) })
     return $res

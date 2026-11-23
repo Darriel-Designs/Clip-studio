@@ -283,13 +283,13 @@ if ($crewAi -and $settings.aiPicks -and ((Get-AnthropicKey) -or (Get-ClaudeCliSt
         # Reactions: the judge is given the whole understanding and the moments the rules found; its answer goes through the same rules
         $built = Get-ReactionMoments $und $db $db.Length $Seconds @($aiCands | Where-Object { [string]$_.Why -ne 'reaction' })
         $judged = $null; try { $judged = Invoke-MomentJudge $rec.FullName $und $built $db.Length $LogFile $Seconds } catch { Write-Log "$($rec.Name): the AI could not judge the moments ($($_.Exception.Message))" }
-        try { $js = $script:JudgeSent; if ($js -and [string]$js.Route -and -not $env:CLIP_CLAUDE_DRYRUN) { $crewCall = @{ Outcome = $(if ($judged) { 'answered' } else { 'no answer' }); Why = ''; Route = [string]$js.Route; Lines = [int]$js.Lines; Stills = [int]$js.Stills } } elseif ($env:CLIP_CLAUDE_DRYRUN) { $crewCall.Why = 'A dry run: the request was written to a file and not sent.' } elseif ($js) { $crewCall.Why = 'No AI is connected, or the words of the recording were not heard, so there was nothing to ask.' } } catch { Add-SilentError $_ }
+        try { $js = $script:JudgeSent; if ($js -and [string]$js.Route -and -not $env:CLIP_CLAUDE_DRYRUN) { $crewCall = @{ Outcome = $(if ($judged) { 'answered' } else { 'no answer' }); Why = ''; Route = [string]$js.Route; Lines = [int]$js.Lines; Stills = [int]$js.Stills; Login = [string]$js.Login; Switch = [string]$js.Switch } } elseif ($env:CLIP_CLAUDE_DRYRUN) { $crewCall.Why = 'A dry run: the request was written to a file and not sent.' } elseif ($js) { $crewCall.Why = 'No AI is connected, or the words of the recording were not heard, so there was nothing to ask.' } } catch { Add-SilentError $_ }
         if ($judged) { $built = $judged; $momentBy = 'the AI, held to the plain rules' } else { Write-Log "$($rec.Name): the AI did not judge the moments, so they stay as the plain rules made them (see the lines above)" }
     }
     elseif ($aiCands) { $aiPicks = Invoke-ClaudePicker $rec.FullName $aiCands $db.Length $LogFile $und }
     if ($null -ne $aiPicks) { $useWords = $false }
 }
-if (-not $AnalyzeOnly -and -not $CandidatesOnly) { try { Add-CrewLedgerCall (Get-RecordingClipsFolder $rec.FullName) 'story' ([string]$crewCall.Outcome) ([string]$crewCall.Route) ([int]$crewCall.Lines) ([int]$crewCall.Stills) ([string]$crewCall.Why) -NewRun } catch { Add-SilentError $_ } }
+if (-not $AnalyzeOnly -and -not $CandidatesOnly) { try { Add-CrewLedgerCall (Get-RecordingClipsFolder $rec.FullName) 'story' ([string]$crewCall.Outcome) ([string]$crewCall.Route) ([int]$crewCall.Lines) ([int]$crewCall.Stills) ([string]$crewCall.Why) ([string]$crewCall.Login) ([string]$crewCall.Switch) -NewRun } catch { Add-SilentError $_ } }
 
 # ---------- 2. Candidates by loudness, then re-rank by what was said ----------
 $pool = if ($useWords) { $Count + 4 } else { $Count }
@@ -558,6 +558,7 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
     }
     $entry = [pscustomobject]@{ clip = [IO.Path]::GetFileNameWithoutExtension($name); title = $title; reason = $(if ($h.PSObject.Properties['Reason']) { [string]$h.Reason } else { '' }); score = $h.Final
                                 why = $why; hookNote = $hookNote; payoffNote = $payNote; payoff = $peakIn; source = $h.Source; loud = $h.Loud }
+    if ($h.Source -eq 'opus' -and $script:PickerLogin) { $entry | Add-Member -NotePropertyName aiLogin -NotePropertyValue ([string]$script:PickerLogin.Name); $entry | Add-Member -NotePropertyName aiSwitch -NotePropertyValue ([string]$script:PickerLogin.Switch) }      # which Claude login picked it
     if ($und) { $entry | Add-Member -NotePropertyName song -NotePropertyValue $songNote }      # only on a recording that was understood first (Reactions)
     # where the clip sits in the recording (the clip maker lines the understood words, the song's clock and the lyric lines up with it),
     # and whether it still needs a headline: one is only ever written (by the AI, or typed in Found clips), never taken from what was heard
