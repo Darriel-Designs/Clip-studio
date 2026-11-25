@@ -22,8 +22,10 @@
 #   songs[]                  every song found playing, in order:
 #       id                   1, 2, 3 ...
 #       title, artist, album the name, or "" when it could not be established (a name is never guessed)
-#       titleHow, titleBy    how the name is known and from what; titleDoubt when the screen and the sound disagree
-#       onScreen             the two lines read above the player's clock (titleLine, artistLine), as read
+#       titleHow, titleBy    how the name is known and from what; titleDoubt when the screen and the sound disagree, or when
+#                            the line read does not read as real words (then the title is left empty)
+#       onScreen             the two lines read at the top of the player, beside the album art (titleLine, artistLine), as read:
+#                            the lines that stay the same for as long as the song plays (lyric lines change), never the lyrics
 #       bySound              what naming it by its sound gave (title, artist), or why that was not done
 #       parts[]              each stretch it played: start, end (seconds into the recording), from, to (the song's own
 #                            clock at those moments, when a player clock was read), how, by
@@ -215,6 +217,85 @@ function ConvertTo-PlainKey([string]$s) { return (([string]$s).ToLower() -replac
 # 1:25 -> 85. The reader often sees a zero as the letter o (0:00 comes back as o:oo), so that is allowed for.
 function ConvertFrom-ClockText([string]$s) { $s = ([string]$s).Trim(); if ($s -cmatch '^[0-9oO]{1,2}:[0-9oO]{2}$' -and $s -match '[0-9:]') { $s = $s -replace '[oO]', '0'; if ($s -match '^(\d{1,2}):(\d{2})$') { return [int]$Matches[1] * 60 + [int]$Matches[2] } }; return $null }
 
+# How many single-letter changes turn one short text into the other.
+function Get-LineEditDistance([string]$a, [string]$b) {
+    $n = $a.Length; $m = $b.Length; if (-not $n) { return $m }; if (-not $m) { return $n }
+    $prev = New-Object 'int[]' ($m + 1); $cur = New-Object 'int[]' ($m + 1); for ($j = 0; $j -le $m; $j++) { $prev[$j] = $j }
+    for ($i = 1; $i -le $n; $i++) {
+        $cur[0] = $i
+        for ($j = 1; $j -le $m; $j++) { $c = 1; if ($a[$i - 1] -ceq $b[$j - 1]) { $c = 0 }; $cur[$j] = [Math]::Min([Math]::Min($prev[$j] + 1, $cur[$j - 1] + 1), $prev[$j - 1] + $c) }
+        $t = $prev; $prev = $cur; $cur = $t
+    }
+    return $prev[$m]
+}
+# The same line of text, read twice: the letters agree but for a slip or two of the text reader ("Be" for "Bc").
+function Test-SimilarText([string]$a, [string]$b) {
+    $x = ConvertTo-PlainKey $a; $y = ConvertTo-PlainKey $b; if (-not $x -or -not $y) { return $false }; if ($x -eq $y) { return $true }
+    $m = [Math]::Max($x.Length, $y.Length); if ([Math]::Abs($x.Length - $y.Length) -gt 0.25 * $m) { return $false }
+    return ((Get-LineEditDistance $x $y) -le 0.2 * $m)
+}
+# $cand[$i] is the lines read inside the player (above its clock) at look $i. Returns the title line and the artist line
+# under it for that look, as Title, Artist and Score, or $null. Only a line that the look before or after reads again in
+# about the same place can be one (a lyric line changes from look to look); the two must sit one under the other; the
+# pair seen in the most of the looks around wins (a lyric that holds still while the song is paused is seen in few).
+function Get-StableLabelPair($cand, [int]$i, [int]$reach = 6) {
+    $lines = @($cand[$i]); if ($lines.Count -lt 2) { return $null }
+    $near = { param($l, $j) foreach ($m in @($cand[$j])) { if ([Math]::Abs($l.Y - $m.Y) -le 0.035 -and (Test-SimilarText ([string]$l.Text) ([string]$m.Text))) { return $true } }; return $false }
+    $info = @()
+    foreach ($l in @($lines | Sort-Object Y)) {
+        $adj = $false; foreach ($j in ($i - 1), ($i + 1)) { if ($j -ge 0 -and $j -lt @($cand).Count -and (& $near $l $j)) { $adj = $true } }
+        if (-not $adj) { continue }
+        $c = 0; for ($j = [Math]::Max(0, $i - $reach); $j -le [Math]::Min(@($cand).Count - 1, $i + $reach); $j++) { if ($j -ne $i -and (& $near $l $j)) { $c++ } }
+        $info += [pscustomobject]@{ Line = $l; Seen = $c }
+    }
+    $best = $null
+    for ($k = 0; $k + 1 -lt $info.Count; $k++) {
+        $a = $info[$k].Line; $b = $info[$k + 1].Line; $gap = $b.Y - ($a.Y + $a.H)
+        if ($gap -gt [Math]::Max($a.H, $b.H) -or $gap -lt -0.01) { continue }
+        $score = [Math]::Min($info[$k].Seen, $info[$k + 1].Seen)
+        if (-not $best -or $score -gt $best.Score) { $best = [pscustomobject]@{ Title = $a; Artist = $b; Score = $score } }
+    }
+    return $best
+}
+# Looks that read one text a little differently each time are given the reading seen most often (a dash beats none,
+# then the longer): $prop is 'Title' or 'ArtistLine'.
+function Set-CanonicalReadings($looks, [string]$prop) {
+    $clusters = @()
+    foreach ($k in $looks) {
+        $t = [string]$k.$prop; if (-not $t) { continue }
+        $c = $clusters | Where-Object { Test-SimilarText $_.Key $t } | Select-Object -First 1
+        if (-not $c) { $c = [pscustomobject]@{ Key = $t; Texts = (New-Object Collections.ArrayList) }; $clusters += $c }
+        [void]$c.Texts.Add($t)
+    }
+    foreach ($c in $clusters) {
+        $pick = [string](@($c.Texts | Group-Object | Sort-Object @{ e = { $_.Count }; Descending = $true }, @{ e = { if ($_.Name -match '[\u2013\u2014]') { 1 } else { 0 } }; Descending = $true }, @{ e = { $_.Name.Length }; Descending = $true })[0].Name)
+        foreach ($k in $looks) { if ([string]$k.$prop -and (Test-SimilarText $c.Key ([string]$k.$prop))) { $k.$prop = $pick } }
+    }
+}
+# Is this text made of real words? '' when it is, else the reason in plain words. A title read off a screen that is
+# mostly symbols, digits or broken fragments is not a title. A real word is letters (with an inner ' or -), or a plain
+# number; "12!here'd", "- out tho", ",yncbody" are fragments; a long run of letters with no vowel is a fragment too.
+# A letter is any letter of any language (accented ones too), and an accented vowel is a vowel.
+function Get-WordsDoubt([string]$text) {
+    $t = ([string]$text).Trim(); if (-not $t) { return 'nothing was read' }
+    $tokens = @($t -split '\s+' | Where-Object { $_ }); $broken = 0; $alpha = 0
+    foreach ($k in $tokens) {
+        $c = $k.TrimStart([char]39, [char]0x2019, [char]34, '(').TrimEnd([char]39, [char]0x2019, [char]34, ')', ',', '.', '!', '?', ':', ';')      # a quote or bracket may open a word; a stop may close it; anything else in front is a fragment
+        if ($c -eq '&' -or $c -eq '+') { continue }
+        if ($c -cmatch '^[0-9]{1,4}$') { continue }
+        if ($c -cmatch '^\p{L}+([''\u2019-]\p{L}+)*$') {
+            # any letter counts, accented ones too; for the vowel test the accents are taken off first (e with an acute is an e)
+            $bare = -join @($c.Normalize([Text.NormalizationForm]::FormD).ToCharArray() | Where-Object { [Globalization.CharUnicodeInfo]::GetUnicodeCategory($_) -ne [Globalization.UnicodeCategory]::NonSpacingMark })
+            if ($c.Length -ge 4 -and $bare -notmatch '[AEIOUYaeiouy\u00C6\u00E6\u00D8\u00F8\u0152\u0153]') { $broken++ } elseif ($c.Length -ge 2) { $alpha++ }; continue
+        }
+        $broken++
+    }
+    $flat = ($t -replace '\s', ''); $letters = ([regex]::Matches($flat, '\p{L}')).Count
+    if ($alpha -eq 0) { return 'it holds no real word of two letters or more' }
+    if ($broken * 6 -gt $tokens.Count) { return "$broken of its $($tokens.Count) pieces are symbols, digits mixed into letters, or broken fragments" }
+    if ($letters -lt 0.6 * $flat.Length) { return 'most of its characters are symbols or digits, not letters' }
+    return ''
+}
 # Finds a media player's clock in what was read off the screen: text like 1:25 that sits in one place and moves on
 # by about as many seconds as passed between two looks. A clock on the wall (one minute a minute) does not pass.
 # Returns $null when there is none, else what each look says: T, Elapsed, Title, ArtistLine, and where things sit.
@@ -235,19 +316,31 @@ function Find-PlayerClock($samples) {
     foreach ($s in $samples) { foreach ($l in $s.Lines) { if ($l.Text -match '^-\s?(\d{1,2}):(\d{2})$' -and [Math]::Abs(($l.Y + $l.H / 2) - $clock.Y) -lt 0.015 -and ($l.X + $l.W / 2) -gt $clock.X) { $leftHits += [pscustomobject]@{ T = $s.T; Left = [int]$Matches[1] * 60 + [int]$Matches[2]; X = $l.X + $l.W } } } }
     if ($leftHits) { $leftX = ($leftHits | Measure-Object X -Maximum).Maximum }
     $x0 = $clock.X - 0.04; $x1 = if ($null -ne $leftX) { $leftX + 0.02 } else { $clock.X + 0.25 }
-    # The player's labels: the two lines of words just above the clock, within the player's width. The nearer one is
-    # the artist line, the one above it the title. They are found from where the clock is in THAT look, because a
-    # player shifts its labels and its clock together (measured: Apple Music moves them 20 pixels when the mouse is over it).
-    $looks = @()
-    foreach ($s in $samples) {
+    # The player's labels: its title and the artist line under it. They are the lines that STAY THE SAME for as long as a
+    # song plays (and keep their place); a lyric line changes from one look to the next. So a line within the player's
+    # width and above its clock counts as a label only when the look before or after it reads the same line in about
+    # the same place (Get-StableLabelPair), and of those the pair that stays longest wins, the topmost on a tie: the
+    # title block sits beside the album art at the top of the player, however much lyric lies between it and the clock.
+    # (Measured on a lyric view: the two lines just above the clock were LYRIC lines, and a lyric was read as the title.)
+    # A line seen in one look only is never taken for a name: no stable pair, no title.
+    $sa = @($samples); $cand = @()
+    foreach ($s in $sa) {
         $h = $clock.Hits | Where-Object { $_.T -eq $s.T } | Select-Object -First 1
         $refY = if ($h) { $h.Y } else { $clock.Y }
-        $above = @($s.Lines | Where-Object { $cx = $_.X + $_.W / 2; $cy = $_.Y + $_.H / 2; $cx -ge $x0 -and $cx -le $x1 -and $cy -lt $refY - 0.015 -and $cy -gt $refY - 0.2 -and $_.Text -match '[A-Za-z]{3}' } | Sort-Object Y -Descending)
+        $cand += ,@($s.Lines | Where-Object { $cx = $_.X + $_.W / 2; $cy = $_.Y + $_.H / 2; $cx -ge $x0 -and $cx -le $x1 -and $cy -lt $refY - 0.015 -and $_.Text -match '[A-Za-z]{3}' })
+    }
+    $looks = @()
+    for ($i = 0; $i -lt $sa.Count; $i++) {
+        $s = $sa[$i]
+        $h = $clock.Hits | Where-Object { $_.T -eq $s.T } | Select-Object -First 1
+        $pair = Get-StableLabelPair $cand $i
         $title = ''; $artistLine = ''; $labels = @()
-        if ($above.Count -ge 2) { $artistLine = $above[0].Text; $title = $above[1].Text; $labels = @($above[0], $above[1]) } elseif ($above.Count -eq 1) { $title = $above[0].Text; $labels = @($above[0]) }
+        if ($pair) { $title = [string]$pair.Title.Text; $artistLine = [string]$pair.Artist.Text; $labels = @($pair.Artist, $pair.Title) }
         $lf = $leftHits | Where-Object { $_.T -eq $s.T } | Select-Object -First 1
         $looks += [pscustomobject]@{ T = $s.T; Elapsed = $(if ($h) { $h.E } else { $null }); Left = $(if ($lf) { $lf.Left } else { $null }); Title = $title; ArtistLine = $artistLine; Labels = $labels; ClockLine = $(if ($h) { $h.Line } else { $null }); Sample = $s }
     }
+    # one title read a little differently in different looks ("Let Me Love U Better", "Lct Me Love U Better") is one title: the reading seen most often
+    Set-CanonicalReadings $looks 'Title'; Set-CanonicalReadings $looks 'ArtistLine'
     # a look where only one label was read: when that one is a line seen as the artist line in other looks, it is the artist line, not a title
     $artistKeys = @($looks | Where-Object { $_.ArtistLine } | Group-Object { ConvertTo-PlainKey $_.ArtistLine } | Where-Object { $_.Count -ge 2 } | ForEach-Object { $_.Name })
     foreach ($k in $looks) { if ($k.Title -and -not $k.ArtistLine -and $artistKeys -contains (ConvertTo-PlainKey $k.Title)) { $k.ArtistLine = $k.Title; $k.Title = '' } }
@@ -652,9 +745,33 @@ function Set-SongNames($songs) {
             if (Compare-SongNames $snd $scr) { $s.title = $snd; $s.artist = [string]$s.bySound.artist; $s.album = $scrAlbum; $s.titleHow = 'measured'; $s.titleBy = 'named by its sound (Shazam), and the same title was read on the player on screen' }
             else { $s.title = ''; $s.artist = ''; $s.titleHow = ''; $s.titleBy = ''; $s.titleDoubt = "The player on screen reads `"$scr`" but its sound was recognised as `"$snd`" by $([string]$s.bySound.artist). Left empty for a person to settle." }
         } elseif ($snd) { $s.title = $snd; $s.artist = [string]$s.bySound.artist; $s.titleHow = 'measured'; $s.titleBy = 'named by its sound (Shazam); no title was read on screen' }
-        elseif ($scr) { $s.title = $scr; $s.artist = $scrArtist; $s.album = $scrAlbum; $s.titleHow = 'read'; $s.titleBy = 'read on the player on screen (the line above the artist line, over the clock); not checked by sound' }
+        elseif ($scr) {
+            $doubt = Get-WordsDoubt $scr
+            if ($doubt) { $s.title = ''; $s.artist = ''; $s.album = ''; $s.titleHow = ''; $s.titleBy = 'not established: the title line read on the player did not read as real words'; $s.titleDoubt = "The title line read off the player on screen, `"$scr`", is not a title: $doubt. Left empty, never guessed." }
+            else {
+                $artDoubt = ''; if ($scrArtist) { $artDoubt = Get-WordsDoubt $scrArtist }
+                if ($artDoubt) { $scrArtist = ''; $scrAlbum = '' }
+                $s.title = $scr; $s.artist = $scrArtist; $s.album = $scrAlbum; $s.titleHow = 'read'; $s.titleBy = 'read on the player on screen (the title line at the top of the player, one of the two lines that stay the same while the song plays); not checked by sound' + $(if ($artDoubt) { '; the artist line read beside it did not read as a name, so no artist is given' } else { '' })
+            }
+        }
         else { $s.title = ''; $s.artist = ''; $s.titleHow = ''; $s.titleBy = 'not established: no player title was read and its sound was not recognised' }
+        # An album that is the title cut short by the player's width is not an album. The rule: the album is a shorter
+        # start of the title, of three words or more, that stops INSIDE a word of the title ("Let Me Love U Be" in front of
+        # "Let Me Love U Better"). An album that ends on a whole word of the title ("Asleep" in "Asleep Talking") is real, and
+        # so is one equal to the title (a single named like its album).
+        if ([string]$s.album -and [string]$s.title -and (Test-AlbumIsCutTitle ([string]$s.album) ([string]$s.title))) {
+            $cut = [string]$s.album; $s.album = ''
+            $s.titleBy = ([string]$s.titleBy + "; the album read beside the artist (`"$cut`") is the title cut short by the width of the player, so no album is given")
+        }
     }
+}
+# Is this album only the start of the title, cut off in the middle of a word by the player's width? See Set-SongNames.
+function Test-AlbumIsCutTitle([string]$album, [string]$title) {
+    $plain = { param($x) ((([string]$x).ToLower() -replace '\(.*?\)', ' ') -replace '[^\p{L}\p{N}]+', ' ').Trim() }
+    $a = & $plain $album; $t = & $plain $title
+    if (-not $a -or $a.Length -ge $t.Length -or -not $t.StartsWith($a)) { return $false }
+    if (@($a -split ' ').Count -lt 3) { return $false }
+    return ($t[$a.Length] -ne ' ')
 }
 
 function Write-UnderstandingFile([string]$path, $u) {

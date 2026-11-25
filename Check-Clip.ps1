@@ -24,6 +24,8 @@
 #   face-edge         (Reactions) no face found is cut by the edge of the frame, and nobody goes missing
 #   captions-yours    (Reactions) captions are up only where the creator's own words are
 #   headline          the headline, if there is one, is not a line of the song and reads back whole from the frame
+#   song-card         (Reactions) the song card shows the title the understanding established, and nothing else; a song with
+#                     no established title (or a doubtful one) has no card, and a card on it FAILS
 #   sentence-end      (Reactions) the clip ends where a sentence ends, and not inside a word
 #   faces-even        (Reactions, two faces stacked) the two faces are the same size on the finished file: eye to chin,
 #                     the middle value of each through the clip, within 10 percent of each other
@@ -171,6 +173,85 @@ function Get-FramingVerdict($m, $follow, [double]$seam, [int]$H, $foundAt = $nul
     return $o
 }
 
+# ---------- the song card ----------
+# Is the card on screen at second $t of the finished clip? The clip maker records (drawn.bar) when it waits ('from': the
+# headline is up over it until then) and the stretches it steps aside for a spoken caption or a chin ('gone': a, b). A card
+# is only looked for, and only counted against a face, on a frame where it is shown. No note: it is shown throughout.
+function Test-BarShownAt($bar, [double]$t) {
+    if (-not $bar) { return $false }
+    if ($bar.PSObject.Properties['from'] -and $null -ne $bar.from -and $t -lt [double]$bar.from) { return $false }
+    if ($bar.PSObject.Properties['gone']) { foreach ($g in @($bar.gone | ForEach-Object { $_ })) { if ($g -and $t -ge [double]$g.a - 0.02 -and $t -le [double]$g.b + 0.02) { return $false } } }
+    return $true
+}
+# The clip maker notes the card's waiting and stepping aside on the clock of the version as it was made (before the cuts
+# between the pieces, with the opening tease first: clock 'version'). This gives the same note on the finished clip's own
+# clock, through the clip's map (found-clip seconds s0, T0, the cuts). A note on any other clock is returned as it is.
+function Convert-BarClock($bar, $map) {
+    if (-not $bar -or -not $map -or -not $bar.PSObject.Properties['clock'] -or [string]$bar.clock -ne 'version') { return $bar }
+    $fin = { param([double]$tv) if ($tv -lt [double]$map.T0) { return $tv }; $x = [double]$map.s0 + $tv - [double]$map.T0; foreach ($cc in @($map.cuts | ForEach-Object { $_ } | Where-Object { $_ })) { if ($x -gt [double]$cc.from -and $x -lt [double]$cc.to) { $x = [double]$cc.from } }; $f = ConvertTo-FinishedTime $map $x; if ($null -eq $f) { return $tv }; return [double]$f }
+    $o = [ordered]@{}; foreach ($p in $bar.PSObject.Properties) { $o[$p.Name] = $p.Value }
+    if ($bar.PSObject.Properties['from'] -and $null -ne $bar.from) { $o['from'] = & $fin ([double]$bar.from) }
+    if ($bar.PSObject.Properties['gone']) { $o['gone'] = @($bar.gone | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ a = (& $fin ([double]$_.a)); b = (& $fin ([double]$_.b)) } }) }
+    $o['clock'] = 'finished'
+    return [pscustomobject]$o
+}
+# The stretches (A, B in seconds of a finished clip $len long) in which the card is shown.
+function Get-BarShownSpans($bar, [double]$len) {
+    $out = @(); if (-not $bar) { return $out }
+    $at = 0.0; if ($bar.PSObject.Properties['from'] -and $null -ne $bar.from) { $at = [double]$bar.from }
+    $gs = @(); if ($bar.PSObject.Properties['gone']) { $gs = @($bar.gone | ForEach-Object { $_ } | Where-Object { $_ } | Sort-Object { [double]$_.a }) }
+    foreach ($g in $gs) { if ([double]$g.a - 0.02 -gt $at) { $out += [pscustomobject]@{ A = $at; B = [double]$g.a - 0.02 } }; $at = [Math]::Max($at, [double]$g.b + 0.02) }
+    if ($len - $at -gt 0.05) { $out += [pscustomobject]@{ A = $at; B = $len } }
+    return $out
+}
+# Does the song card on a finished clip show the title the understanding established? $song: the song as understood
+# (title, artist, titleDoubt) or $null; $bar: what the clip maker recorded it drew (drawn.bar: x, y, w, h, title, artist)
+# or $null when it drew none; $reads: for each frame looked at, the words read inside the card's box (T, Lines), or $null
+# when the text reader is not there; $drawnKnown: false when the clip maker's note is missing. Returns Result (pass, fail
+# or not checked), Value, Said (plain words) and BadAt (the second of a frame that failed, or $null).
+# A song with no established title, or a doubtful one, has NO card: a card on it fails. A name is never guessed.
+function Get-SongCardVerdict($song, $bar, $reads, [bool]$drawnKnown = $true) {
+    $o = [ordered]@{ Result = 'not checked'; Value = ''; Said = ''; BadAt = $null }
+    if (-not $drawnKnown) { $o.Said = 'what the clip maker put on this clip was not kept with it'; return [pscustomobject]$o }
+    $title = ''; $artist = ''; $doubt = ''
+    if ($song) {
+        $title = ([string]$song.title).Trim(); $artist = ([string]$song.artist).Trim()
+        if ($song.PSObject.Properties['titleDoubt']) { $doubt = ([string]$song.titleDoubt).Trim() }
+        if ($title -and -not $doubt) { $why = Get-WordsDoubt $title; if ($why) { $doubt = "the title `"$title`" does not read as real words ($why)" } }
+    }
+    $cardTitle = ''; $cardArtist = ''; if ($bar) { $cardTitle = ([string]$bar.title).Trim(); $cardArtist = ([string]$bar.artist).Trim() }
+    if (-not $title -or $doubt) {
+        $why = $(if ($doubt) { $doubt } elseif ($song) { 'no title could be established for it' } else { 'no song belongs to this clip' })
+        if ($bar) {
+            $o.Result = 'fail'; $o.Value = "a song card reading `"$cardTitle`" on a song with no sure title"
+            $byCard = ''; if ($cardArtist) { $byCard = ' by "' + $cardArtist + '"' }
+            $o.Said = "This song has no sure title ($why), so the clip should carry no song card, but it shows one reading `"$cardTitle`"$byCard. A name is never guessed."
+        } else { $o.Result = 'pass'; $o.Value = 'no sure title, no card'; $o.Said = 'The song has no sure title and the clip carries no song card, which is right: a name is never guessed.' }
+        return [pscustomobject]$o
+    }
+    if (-not $bar) { $o.Result = 'fail'; $o.Value = "no song card; the title is `"$title`""; $o.Said = "The song is `"$title`", but this clip carries no song card to show it."; return [pscustomobject]$o }
+    if ((Get-RxKey $cardTitle) -ne (Get-RxKey $title)) {
+        $o.Result = 'fail'; $o.Value = "card `"$cardTitle`", title `"$title`""; $o.Said = "The song card says `"$cardTitle`", but the title established for this song is `"$title`"."; return [pscustomobject]$o
+    }
+    if ((Get-RxKey $cardArtist) -ne (Get-RxKey $artist)) {
+        $o.Result = 'fail'; $o.Value = "card artist `"$cardArtist`", artist `"$artist`""; $none = ''; if (-not $artist) { $none = ' (none)' }; $o.Said = "The song card names the artist as `"$cardArtist`", but the artist established for this song is `"$artist`"$none."; return [pscustomobject]$o
+    }
+    $skipped = 0
+    if ($null -ne $reads) {      # only frames where the card is shown: it waits for the headline and steps aside for a caption
+        $allReads = @($reads | Where-Object { $_ }); $reads = @($allReads | Where-Object { Test-BarShownAt $bar ([double]$_.T) }); $skipped = $allReads.Count - $reads.Count
+        if ($allReads.Count -and -not $reads.Count) { $o.Value = "title `"$title`" in the record; the card was away on all $($allReads.Count) frames looked at"; $o.Said = 'The card is recorded as showing the right title, but it was not on screen on any frame looked at (it waits for the headline and steps aside for a caption), so it could not be read back.'; return [pscustomobject]$o }
+    }
+    if ($null -eq $reads) { $o.Value = "title `"$title`" in the record"; $o.Said = "The card is recorded as showing `"$title`", but the text reader built into Windows is not available, so the card could not be read back off the frames."; return [pscustomobject]$o }
+    $want = @(Get-CheckTokens $title); $need = [Math]::Max(1, [int][Math]::Ceiling(0.6 * $want.Count))
+    $seen = @($reads | Where-Object { $_ -and @($_.Lines).Count }); $hit = @(); $miss = @()
+    foreach ($r in $seen) { $got = @(); foreach ($ln in @($r.Lines)) { $got += @(Get-CheckTokens ([string]$ln)) }; if ((Get-TokenHits $want $got) -ge $need) { $hit += $r } else { $miss += $r } }
+    if (-not $seen.Count) { $o.Value = "title `"$title`" in the record; no words read in the card"; $o.Said = 'The card is recorded as showing the right title, but no words could be read inside it on any frame looked at.'; return [pscustomobject]$o }
+    $o.Value = "title `"$title`": read back in the card on $($hit.Count) of $($seen.Count) frames"; if ($skipped) { $o.Value += "; $skipped frame(s) with the card away not looked at" }
+    if ($hit.Count * 2 -ge $seen.Count) { $o.Result = 'pass'; $by = ''; if ($artist) { $by = ' by ' + $artist }; $o.Said = "The song card shows `"$title`"$by, the title established for this song."; return [pscustomobject]$o }
+    $o.Result = 'fail'; $o.BadAt = [double]$miss[0].T; $o.Said = "The song card should show `"$title`", but on the frame at $(([double]$miss[0].T).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)) s it reads `"$((@($miss[0].Lines) | Select-Object -First 3) -join ' | ')`"."
+    return [pscustomobject]$o
+}
+
 # Checks one finished clip and writes the result with it. Returns the result (see the top of this file), or $null when
 # the file is not a finished clip of the app's. -NoSave: do not write anything (the result is only returned).
 function Test-FinishedClip([string]$File, [switch]$NoSave) {
@@ -190,7 +271,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     $ff = Get-ClipFfmpeg; $probe = $null; if ($ff) { $probe = Join-Path (Split-Path $ff) 'ffprobe.exe' }
     $names = [ordered]@{ 'song-heard' = 'The song is heard in the clip'; 'song-first' = 'The song is heard inside the first 3 seconds'; 'reaction-shown' = 'The reaction shows while the song plays'; 'first-frame' = 'The first frame is not black and has a face'; 'black-frozen' = 'No black or frozen stretch'
         'loudness' = 'Loudness'; 'picture-sound' = 'Picture and sound the same length'; 'safe-areas' = 'Words inside the safe areas'; 'words-over-face' = 'No words over a face'; 'face-edge' = 'No face cut by the edge'
-        'captions-yours' = 'Captions only where your words are'; 'headline' = 'The headline'; 'sentence-end' = 'The clip ends where a sentence ends' }
+        'captions-yours' = 'Captions only where your words are'; 'headline' = 'The headline'; 'song-card' = 'The song card shows the song''s title'; 'sentence-end' = 'The clip ends where a sentence ends' }
     if (-not $ff -or -not (Test-Path $probe)) {
         foreach ($k in $names.Keys) { & $add $k $names[$k] 'not checked' '' 'the video tool (ffmpeg) was not found on this PC' }
     } else {
@@ -371,7 +452,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     # ---- the words put on the clip, read back off its frames ----
     $caps = @(); if ($drawn) { $caps = @($drawn.captions | ForEach-Object { $_ } | Where-Object { $_ -and [string]$_.text }) }
     $head = $null; if ($drawn -and $drawn.headline -and [string]$drawn.headline.text) { $head = $drawn.headline }
-    $bar = $null; if ($drawn -and $drawn.bar) { $bar = $drawn.bar }
+    $bar = $null; if ($drawn -and $drawn.bar) { $bar = Convert-BarClock $drawn.bar $map }
     $z = Get-ClipSafeZone $W $H; $letter = Get-CaptionLetterHeight $H
     $capAt = @()      # each caption line on the finished clip's own clock
     foreach ($c in $caps) { $fa = $null; $fb = $null; if ($map) { $fa = ConvertTo-FinishedTime $map ([double]$c.s + 0.02); $fb = ConvertTo-FinishedTime $map ([double]$c.e - 0.02) } else { $fa = [double]$c.s; $fb = [double]$c.e }
@@ -381,7 +462,9 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     if ($pickC.Count -gt 5) { $pickC = @(0, [int]($pickC.Count / 4), [int]($pickC.Count / 2), [int](3 * $pickC.Count / 4), ($pickC.Count - 1) | Select-Object -Unique | ForEach-Object { $pickC[$_] }) }
     foreach ($c in $pickC) { $capLooks += (& $look (($c.A + $c.B) / 2)) }
     $headLook = $null; if ($head) { $headLook = & $look ([Math]::Min($headTo / 2, 1.5)) }
-    $allLooks = @(@($first) + @($songLooks) + @($capLooks) + @($headLook) | Where-Object { $_ -and $_.Ok } | Sort-Object T -Unique)
+    # the card, when it steps aside for the captions, is looked for in the middle of the longest stretches it is shown
+    $cardLooks = @(); if ($bar -and $isRx) { foreach ($cs in @(Get-BarShownSpans $bar $len | Where-Object { $_.B - $_.A -ge 0.8 } | Sort-Object { $_.B - $_.A } -Descending | Select-Object -First 3)) { $cardLooks += (& $look (($cs.A + $cs.B) / 2)) } }
+    $allLooks = @(@($first) + @($songLooks) + @($capLooks) + @($headLook) + @($cardLooks) | Where-Object { $_ -and $_.Ok } | Sort-Object T -Unique)
     # the song's own lines, as read off the screen: big words in the footage that are these are the music app's lyric view, not captions
     $lyricTokens = @(); if ($meta -and $meta.PSObject.Properties['lyrics'] -and $meta.lyrics) { $lyricTokens = @($meta.lyrics.lines | ForEach-Object { $_ } | ForEach-Object { Get-CheckTokens ([string]$_.text); Get-CheckTokens ([string]$_.next) }) + @($meta.lyrics.words | ForEach-Object { [string]$_ }) }
     if ($isRx) { $lyricTokens += @($u.songs | ForEach-Object { $_ } | ForEach-Object { $_.lyricsSeen } | ForEach-Object { $_ } | ForEach-Object { $_.lines } | ForEach-Object { Get-CheckTokens ([string]$_) }) }
@@ -436,7 +519,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
             $hits = @(); $tested = 0
             foreach ($lk in $faceLooks) {
                 $boxes = @($overlay | Where-Object { $_.Look -eq $lk } | ForEach-Object { [pscustomobject]@{ X = $_.Line.X; Y = $_.Line.Y; W = $_.Line.W; H = $_.Line.H; What = "the $($_.Kind) `"$($_.Line.Text)`"" } })
-                if ($bar) { $boxes += [pscustomobject]@{ X = [double]$bar.x; Y = [double]$bar.y; W = [double]$bar.w; H = [double]$bar.h; What = 'the player bar' } }
+                if ($bar -and (Test-BarShownAt $bar $lk.T)) { $boxes += [pscustomobject]@{ X = [double]$bar.x; Y = [double]$bar.y; W = [double]$bar.w; H = [double]$bar.h; What = 'the player bar' } }
                 foreach ($f in @($lk.Faces)) { foreach ($b in $boxes) { $tested++
                     $ix = [Math]::Max(0.0, [Math]::Min($f.X + $f.W, $b.X + $b.W) - [Math]::Max($f.X, $b.X)); $iy = [Math]::Max(0.0, [Math]::Min($f.Y + $f.H, $b.Y + $b.H) - [Math]::Max($f.Y, $b.Y))
                     $share = ($ix * $iy) / [Math]::Max(1.0, $f.W * $f.H); if ($share -ge 0.03) { $hits += [pscustomobject]@{ Look = $lk; Why = "$($b.What) covers $([int](100 * $share)) percent of a face at $($lk.T.ToString('0.0', $inv)) s" } } } }
@@ -523,6 +606,23 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
             }
         }
     } catch { & $add 'headline' $names['headline'] 'not checked' '' "it could not be measured ($($_.Exception.Message))" }
+
+    # 11b. the song card shows the title the understanding established, and nothing else (Reactions)
+    if ($isRx) {
+        try {
+            $cardSong = $null; if ($meta -and $meta.PSObject.Properties['song'] -and $meta.song) { $cardSong = @($u.songs | ForEach-Object { $_ } | Where-Object { $_ -and [int]$_.id -eq [int]$meta.song.id }) | Select-Object -First 1 }
+            $cardReads = $null
+            if ($drawn -and $readable) {
+                $cardReads = @()
+                if ($bar) { foreach ($lk in $allLooks) { if (-not $lk.Read) { continue }
+                    $inCard = @($lk.Lines | Where-Object { $cx = $_.X + $_.W / 2; $cy = $_.Y + $_.H / 2; $cx -ge [double]$bar.x - 10 -and $cx -le [double]$bar.x + [double]$bar.w + 10 -and $cy -ge [double]$bar.y - 10 -and $cy -le [double]$bar.y + [double]$bar.h + 10 } | ForEach-Object { [string]$_.Text })
+                    $cardReads += [pscustomobject]@{ T = $lk.T; Lines = $inCard } } }
+            }
+            $cv = Get-SongCardVerdict $cardSong $bar $cardReads ([bool]$drawn)
+            $cf = ''; if ($cv.Result -eq 'fail' -and $null -ne $cv.BadAt) { $cf = & $save (@($allLooks | Where-Object { [Math]::Abs($_.T - [double]$cv.BadAt) -lt 0.001 }) | Select-Object -First 1) 'song-card' }
+            & $add 'song-card' $names['song-card'] $cv.Result $cv.Value $cv.Said $cf
+        } catch { & $add 'song-card' $names['song-card'] 'not checked' '' "it could not be measured ($($_.Exception.Message))" }
+    }
 
     # 12. the clip ends where a sentence ends
     if ($isRx) {

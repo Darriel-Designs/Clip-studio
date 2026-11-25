@@ -29,7 +29,7 @@ function New-SeDir([string]$name, [string]$result = 'passed', [string[]]$fail = 
 }
 # Sets which measured checks failed on a made-up clip (ids from Check-Clip.ps1); every other check passes. 'said:<text>' gives the first one its words.
 function Set-SeCheck($clip, [string[]]$fail, [string]$when = '') {
-    $names = @{ 'song-first' = 'The song is heard inside the first 3 seconds'; 'sentence-end' = 'The clip ends where a sentence ends'; 'loudness' = 'Loudness'; 'headline' = 'The headline'; 'safe-areas' = 'Words inside the safe areas'; 'reaction-shown' = 'The reaction shows while the song plays'; 'picture-sound' = 'Picture and sound the same length'; 'first-frame' = 'The first frame is not black and has a face' }
+    $names = @{ 'song-first' = 'The song is heard inside the first 3 seconds'; 'sentence-end' = 'The clip ends where a sentence ends'; 'loudness' = 'Loudness'; 'headline' = 'The headline'; 'safe-areas' = 'Words inside the safe areas'; 'reaction-shown' = 'The reaction shows while the song plays'; 'picture-sound' = 'Picture and sound the same length'; 'first-frame' = 'The first frame is not black and has a face'; 'song-card' = 'The song card shows the song''s title' }
     $said = 'It failed.'; $ids = @(); foreach ($f in $fail) { if ($f -like 'said:*') { $said = $f.Substring(5) } else { $ids += $f } }
     $notRun = @($ids | Where-Object { $_ -like 'notrun:*' } | ForEach-Object { $_.Substring(7) }); $ids = @($ids | Where-Object { $_ -notlike 'notrun:*' })
     $checks = @(); foreach ($k in $names.Keys) { $r = 'pass'; if ($ids -contains $k) { $r = 'fail' } elseif ($notRun -contains $k) { $r = 'not checked' }; $checks += [pscustomobject]@{ id = $k; name = $names[$k]; result = $r; value = 'measured value'; said = $(if ($r -eq 'pass') { 'x' } else { $said }); frame = '' } }
@@ -250,8 +250,8 @@ Check 'when the Editor''s and the Designer''s seats both wait for you, handing o
 
 Write-Output 'Seats, step 4: send-back by the app:'
 Check 'the fixed table: each measured check goes to the seat whose stage it belongs to, and no AI chooses' {
-    $want = [ordered]@{ 'song-heard' = 'editor'; 'song-first' = 'editor'; 'sentence-end' = 'editor'; 'black-frozen' = 'editor'; 'first-frame' = 'editor'; 'reaction-shown' = 'editor'; 'safe-areas' = 'designer'; 'words-over-face' = 'designer'; 'face-edge' = 'designer'; 'captions-yours' = 'designer'; 'headline' = 'designer'; 'loudness' = 'sound'; 'picture-sound' = '' }
-    foreach ($k in $want.Keys) { Equal $script:CrewCheckSeat[$k].seat $want[$k] }; Equal $script:CrewCheckSeat.Count 13
+    $want = [ordered]@{ 'song-heard' = 'editor'; 'song-first' = 'editor'; 'sentence-end' = 'editor'; 'black-frozen' = 'editor'; 'first-frame' = 'editor'; 'reaction-shown' = 'editor'; 'safe-areas' = 'designer'; 'words-over-face' = 'designer'; 'face-edge' = 'designer'; 'captions-yours' = 'designer'; 'headline' = 'designer'; 'song-card' = 'designer'; 'loudness' = 'sound'; 'picture-sound' = '' }
+    foreach ($k in $want.Keys) { Equal $script:CrewCheckSeat[$k].seat $want[$k] }; Equal $script:CrewCheckSeat.Count 14
     $ids = [regex]::Matches([IO.File]::ReadAllText((Join-Path $root 'Check-Clip.ps1')), "\`$names = \[ordered\]@\{[\s\S]*?'sentence-end' = ") | Select-Object -First 1; foreach ($k in $want.Keys) { if ($ids.Value -notmatch "'$k' = ") { throw "the check list has no $k" } } }
 Check 'where a refused clip goes: the Editor for the song not first, the Designer for words outside the safe areas, Sound for the level' {
     $c = New-StClip; Set-SeCheck $c @('song-first', 'said:The song is first heard at second 9.'); $t = Get-CrewSendBackTarget $c; Equal $t.Kind 'back'; Equal $t.Seat 'editor'; Equal $t.Ground 'song-first'; Equal $t.Reason 'The song is first heard at second 9.'; if ($t.Fix -notmatch 'Open on the song part') { throw $t.Fix }
@@ -266,6 +266,15 @@ Check 'no reaction on screen goes to the Editor, and to the Story writer the sec
 Check 'a check that could not run, and picture and sound of different lengths, go to nobody' {
     $c = New-StClip; Set-SeCheck $c @('notrun:sentence-end'); $t = Get-CrewSendBackTarget $c; Equal $t.Kind 'wait'; Equal $t.Seat ''; if ($t.Why -notmatch 'could not be run, so it goes to nobody: it waits for you') { throw $t.Why }
     Set-SeCheck $c @('picture-sound'); $t = Get-CrewSendBackTarget $c; Equal $t.Kind 'again'; Equal $t.Seat '' }
+Check 'a clip whose only failed check is the song card goes back to the Designer, with the fix in plain words' {
+    $c = New-StClip; Set-SeCheck $c @('song-card', 'said:The card shows "OUT THO MORNING" but the song''s title is "Asleep Talking".'); $t = Get-CrewSendBackTarget $c
+    Equal $t.Kind 'back'; Equal $t.Seat 'designer'; Equal $t.Ground 'song-card'; if ($t.Fix -notmatch 'established title and artist, or no card') { throw $t.Fix }; if ($t.Why -match 'belongs to no seat') { throw $t.Why } }
+Check 'the rules answer for the Designer on the song card: it can be made again, at the look stage' {
+    $c = New-StClip; $a = Get-CrewRulesAnswer $c 'designer' 'song-card'; Equal $a.Can 'True'; Equal $a.Stage 'look'; if (-not $a.Said -or $a.Said -notmatch 'song card') { throw "said: $($a.Said)" } }
+Check 'the same song-card reason is never sent to the Designer twice: the cap holds for it' {
+    Reset-Seats; $c = New-StClip; Equal (Test-CrewSendBackAllowed $c 'designer' 'song-card').Ok 'True'
+    $c | Add-Member -NotePropertyName sendBacks -NotePropertyValue @([pscustomobject]@{ n = 1; by = 'measured'; seat = 'designer'; ground = 'song-card' }) -Force
+    $a = Test-CrewSendBackAllowed $c 'designer' 'song-card'; Equal $a.Ok 'False'; if ($a.Why -notmatch 'never sent to the same seat twice') { throw $a.Why }; Reset-Seats }
 Check 'the caps: twice by the app, never the same reason to the same seat twice, and one more round after a send-back of yours' {
     Reset-Seats; $c = New-StClip; Equal (Test-CrewSendBackAllowed $c 'editor' 'song-first').Ok 'True'
     $c | Add-Member -NotePropertyName sendBacks -NotePropertyValue @([pscustomobject]@{ n = 1; by = 'measured'; seat = 'editor'; ground = 'song-first' }) -Force

@@ -604,6 +604,7 @@ $script:CrewCheckSeat = [ordered]@{
     'face-edge'       = @{ seat = 'designer'; fix = 'Frame the picture so no face is cut by the edge.' }
     'captions-yours'  = @{ seat = 'designer'; fix = 'Caption only the creator''s own words.' }
     'headline'        = @{ seat = 'designer'; fix = 'Set the headline so it reads back whole.' }
+    'song-card'       = @{ seat = 'designer'; fix = 'Show the song card only with the song''s established title and artist, or no card at all.' }
     'loudness'        = @{ seat = 'sound'; fix = 'Level it again to -14.' }
     'picture-sound'   = @{ seat = ''; fix = 'Make the clip again once.' }
 }
@@ -660,6 +661,7 @@ function Get-CrewRulesAnswer($meta, [string]$Seat, [string]$Ground) {
         'loudness' { $o.Can = $true; $o.Stage = 'sound'; $o.Said = 'Levelled again.' }
         'headline' { if ($Seat -eq 'story') { $o.Can = $true; $o.Stage = 'look'; $o.Values = @{ title = ''; needsHeadline = $true }; $o.Said = 'The headline was taken off. A new one is only ever written, never made up.' } else { $o.Said = 'The rules made the headline as the brand asks and it still does not read back whole.' } }
         'picture-sound' { $o.Can = $true; $o.Stage = 'cut'; $o.Said = 'Made again.' }
+        'song-card' { $o.Can = $true; $o.Stage = 'look'; $o.Said = 'The look was made again: the song card is drawn from the song as it is understood now, with its established title and artist, or left off when there is none.' }
         default { $o.Said = 'Made again the same way, the clip would come out the same.' }
     }
     return $o
