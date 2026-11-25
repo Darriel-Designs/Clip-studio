@@ -211,6 +211,12 @@ maker put on the picture is noted first (`drawn_<layout>`), so the check knows w
 - The words on a clip are READ BACK off its frames (the text reader built into Windows) and held against the safe areas
   and the faces found in the same frame. They are not taken from where the clip maker meant to put them.
 - The song check does not trust the recording's clock alone: the stretch must also sound like music in the finished file.
+- Words over a face (`Get-WordsOnFaceVerdict`): a caption fails only when it reaches a face's eye line (the face box's
+  top plus 0.30 of its height) or lower, so it may stand over hair and forehead; a headline or the player bar fails when
+  it covers 3 percent of a face. The headline fails when its recorded capitals are under 80 px.
+- The song card (`song-card`, `Get-SongCardVerdict`): the card shows the title the understanding established and
+  nothing else; a card on a song with no established, or a doubtful, title fails. With it a one-person Reactions clip
+  runs 14 checks and a two-person one 16 (the list is at the top of Check-Clip.ps1).
 - The checks that need the understanding (the song heard, the reaction shown, faces, captions on the creator's own
   words, the sentence end) run on Reactions clips only, and the result says so on any other clip.
 - **Nobody has listened.** The result says so on every clip. The checks measure; they cannot hear a bad join.
@@ -239,7 +245,15 @@ understanding beside it (gameplay) is made as it always was.
   glass, its paper the lettering (in the brand's own headline face), its accent the progress line (`Get-SongBarLook`).
   Its tile is the song's REAL cover, cut from the player on screen: the still, square picture above the title the
   understanding read (`Get-SongArtBox` in Reaction-Picture.ps1; where it was found is kept with the clip as `art`). No
-  such picture: the tile is a drawn note.
+  such picture: the tile is a drawn note. On a one-person clip the card is the short one, with no lyric rows (they would
+  open upward over the chin and mouth); it waits while the headline is up where the card would stand, and steps aside
+  while a caption stands in its place or the chin is down in it. In an OVER clip (below) it stands in the slot at the
+  top whenever no caption is up for 2.0 s or more.
+- **The song is named by 3.5 s.** When the full card is not on screen for good by 3.5 s (`Get-CardFirstShown`,
+  `Test-SlimSongLine`), a slim one-row line, the title in capitals, a middle dot, the artist, rides as the last row of
+  the headline: the card title's face, capitals 36 to 40 px, no cover, no bar. The headline's band reserves the height
+  it really takes (`Get-SlimRoom`). It is burned in after the cover (`Add-SlimAfterCover` in Convert-Clip.ps1), so the
+  cover's shade does not dim it.
 - **The headline is one that was written** (`Select-ClipHeadline`): the clip's title (the AI's, or one saved in Found
   clips), else the text typed for that run. Never the first words heard, a line of the song, or a sentence cut off with
   dots. With none, nothing is burned in and the clip is marked `needsHeadline` in clips.json. This rule holds for every
@@ -247,7 +261,8 @@ understanding beside it (gameplay) is made as it always was.
 - **The picture is the faces** (`Reaction-Picture.ps1`), on a tall clip. Two people on camera: two close-ups stacked,
   the person on the left on top (or on the right: `"reactionTop": "right"`, chosen in Settings), each cut from the recording around where the understanding says that person sits
   (`people.seats`), joined by a soft seam, with the player bar over the seam and the words between the faces. One
-  person: one close-up from the top of the frame over a soft copy of itself. The music app is never in the picture: the
+  person: one close-up that fills the whole frame, edge to edge, with no soft copy and no bars (`Get-FaceLayout`,
+  `OwnBand`). The music app is never in the picture: the
   bar is what shows and names the song. Where the camera picture ends is measured on frames of the clip (a straight
   edge that runs the whole height or width and stays put, `Get-CameraRegion`); no side is assumed. A close-up is never
   blown up past 1.25 times (`Get-FaceLayout`). When that cannot be done (nobody found on camera, three or more people,
@@ -263,6 +278,26 @@ understanding beside it (gameplay) is made as it always was.
   crosses the line half way between the two faces, and is never blown up past 1.25 times. Without Python or OpenCV the
   faces are taken to stay where the understanding says the people sit, and the log says so.
   `"reactionFollow": "off"` keeps the still close-ups.
+  One person: the full-frame close-up follows the face across and down (`Set-OnePersonPan`, `Get-OnePanPath`), eased
+  and held to 360 px a second in the frame, the face kept 40 px inside the sides where the camera picture allows. Its
+  enlargement (the tight pick) is the loosest that lifts the chin, as seen, clear of the foot band for nine tenths of the
+  clip, never past 1.25 times. While the face is followed, the slow push of `Get-PictureShots` is not drawn (the log
+  still names it).
+- **One person: one clip, one place for its words** (`Set-OneWordsPicture` in Convert-Clip.ps1, helpers in
+  Reaction-Layers.ps1). The creator often sits low in the camera picture, and when he leans in there is no room under
+  his chin at any enlargement. So a one-person clip is decided ONCE, before the render, as UNDER or OVER, and its words
+  never change place inside it. `"lowChinWords"` in settings.json: `above` (the default) or `below` (always UNDER).
+  Every caption line, the headline and the card are tested at the tight pick for room under the chin, at their real
+  heights (caption rows counted in the real font, `Get-CaptionRows`; the headline at 80 px capitals, the slim line
+  included when it will ride). 0 or 1 without room: UNDER. 2 or more, or the headline itself without room: OVER.
+  - UNDER: the words, the headline and the card under his chin, the tight pick, exactly the look before this rule.
+  - OVER: every word in one slot at the top, over his hair. Captions keep ONE bottom edge for the whole clip (B: at
+    most 480 px, and never lower than his eye line less 20 px, `Get-OneSlotBottom`); a second row grows upward and
+    nothing rises above 250 px (a line is set smaller if it would). The picture is ONE enlargement for the whole clip,
+    the looser of 1.00 and what fills the frame (`Get-OneOverPan`), with the top of his face box aimed 30 px under B
+    (lower still while the headline is up); where the camera picture's edge stops that, he stands higher. The headline
+    stands in the slot, in a band from 250 px to his face box less 30 px and never taller than 320 px, so it sits high.
+  - What was decided is kept with the clip: `wordsKind`, `slotBottom`, `noRoom` in `drawn_<layout>`, and said in the log.
 - **Who the picture goes to.** From the understanding (`speakers.turns`), when it worked out who speaks: the speaker's
   close-up eases to its tightest and its panel takes a larger share of the frame (the lower panel slides: down while
   the top person speaks, up while it speaks itself), the listener's eases wider (`Get-SpeakerStates`: a turn under a
@@ -289,6 +324,9 @@ understanding beside it (gameplay) is made as it always was.
   the bar) and the template draws itself inside it (`Get-CoverLayer`): smaller label, the shade only in the band, the
   masthead's strip on the headline, the keyline's frame round the band. While the headline is up the caption lines and
   the lyric line wait. A text with no headline in it (empty, or only a series and a number) draws NO cover at all.
+  In a band the headline keeps capitals of at least 80 px (`CoverSlotMinCaps`), in at most two lines: the accent rule is
+  made thinner, then dropped, before the letters get smaller; a smaller one is said in the log, and the `headline`
+  check fails it.
 
 ### Open in DaVinci Resolve
 

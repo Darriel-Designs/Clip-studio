@@ -551,9 +551,10 @@ try {
             if ($needSlim -and $o.Args.ContainsKey('RawStyles')) {
                 $fs = $slimFs; $y = [int]([double]$o.Slot.Bottom + [double]$script:SlimGap * $kk)
                 $fit = ''; $need = Get-CaptionTextWidth ([string]$o.Bar.Look.Head) ([double]$fs) $slimText; $room = $W - 2.0 * [Math]::Max(70, $z.Left); if ($need -gt $room) { $fit = "\fscx$([int][Math]::Max(60, [Math]::Floor(100 * $room / $need)))" }
-                $o.Args.RawStyles = @($o.Args.RawStyles) + @("Style: SongLine,$($o.Bar.Look.Head),$fs,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,$([int][Math]::Max(2, [Math]::Round(4 * $kk))),$([int][Math]::Max(1, [Math]::Round(2 * $kk))),8,70,70,0,1")
-                $o.Args.RawEvents = @($o.Args.RawEvents) + @("Dialogue: 6,$(ConvertTo-AssTime ([double]$coverTime[0])),$(ConvertTo-AssTime ([double]$coverTime[1])),SongLine,,0,0,0,,{\an8\pos($([int]($W / 2)),$y)\fad(0,240)$fit}$(ConvertTo-AssText $slimText)")
-                $o.Slim = [pscustomobject]@{ Text = $slimText; Y = $y; FirstShown = $fsn; Fs = $fs; Room = $slimRoom }
+                $slimStyle = "Style: SongLine,$($o.Bar.Look.Head),$fs,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,$([int][Math]::Max(2, [Math]::Round(4 * $kk))),$([int][Math]::Max(1, [Math]::Round(2 * $kk))),8,70,70,0,1"
+                $slimEvent = "Dialogue: 6,$(ConvertTo-AssTime ([double]$coverTime[0])),$(ConvertTo-AssTime ([double]$coverTime[1])),SongLine,,0,0,0,,{\an8\pos($([int]($W / 2)),$y)\fad(0,240)$fit}$(ConvertTo-AssText $slimText)"
+                $o.Args.RawStyles = @($o.Args.RawStyles) + @($slimStyle); $o.Args.RawEvents = @($o.Args.RawEvents) + @($slimEvent)      # with a drawn headline (a cover) Add-SlimAfterCover takes these two out and burns them in after the cover
+                $o.Slim = [pscustomobject]@{ Text = $slimText; Y = $y; FirstShown = $fsn; Fs = $fs; Room = $slimRoom; Style = $slimStyle; Event = $slimEvent }
                 if (-not $rxSaid['slim']) { $rxSaid['slim'] = 1; Write-Log ("{0}: a slim song line `"{1}`" rides as the last row of the headline block (ASS size {2}, capitals about {3:N0} px, it reserves {4:N0} px: its gap and the row it takes), because the full song card is {5}" -f $clip.Name, $slimText, $fs, ([double]$fs * [double]$script:SlimCapRatio), $slimRoom, $(if ($null -eq $fsn) { 'never on screen for good in this clip' } else { 'first on screen for good at {0:N1} s, later than 3.5 s' -f [double]$fsn })) }
             } elseif (-not $rxSaid['slim']) { $rxSaid['slim'] = 1; Write-Log ("{0}: no slim song line: {1}" -f $clip.Name, $(if (-not $o.Bar) { 'there is no song card, so no song is named' } else { 'the full song card is on screen for good at {0:N1} s, by 3.5 s' -f [double]$fsn })) }
         }
@@ -582,6 +583,22 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         return $script:slotCovers[$key]
     }
     $script:assFilesMore = @()
+    # The slim song line rides as the last row of the headline, but the cover (the drawn headline, with its dark shade) is laid over
+    # the picture AFTER the captions' file is burned in, so a slim line kept in that file sits under the shade and reads grey (round 4,
+    # clip 05). When the cover was really added ($before is the filter without it, $after with it), the slim line is written to a file
+    # of its own and burned in after the cover, and taken out of the captions' file. On any failure the line stays where it was.
+    function Add-SlimAfterCover([string]$before, [string]$after, $layer, [string]$mainRel) {
+        if ($after -eq $before -or -not $layer -or -not $layer.Slim -or -not $layer.Slim.PSObject.Properties['Style'] -or -not $layer.Slim.Style) { return $after }
+        if (([regex]::Matches($after, '\[v\]')).Count -ne 1) { return $after }
+        try {
+            $rel = "work/$([Guid]::NewGuid().ToString('N'))-slim.ass"; $script:assFilesMore += $rel
+            New-AssFile -OutPath (Join-Path $ToolsDir $rel) -Cues @() -W $W -H $H -RawStyles @([string]$layer.Slim.Style) -RawEvents @([string]$layer.Slim.Event)
+            $enc = New-Object Text.UTF8Encoding($false); $main = Join-Path $ToolsDir $mainRel
+            $kept = @([IO.File]::ReadAllLines($main, $enc) | Where-Object { $_ -ne [string]$layer.Slim.Style -and $_ -ne [string]$layer.Slim.Event })
+            [IO.File]::WriteAllText($main, (($kept -join [Environment]::NewLine) + [Environment]::NewLine), $enc)
+            return $after.Replace('[v]', ",subtitles=f=$rel[v]")
+        } catch { Add-SilentError $_; return $after }
+    }
     # In the faces picture the words and the headline share one band, so while the headline is up the caption lines wait.
     function Get-CuesClearOfCover($list, [double]$from, [double]$to) {
         return @(foreach ($c in @($list)) { if ([double]$c.End -le $from -or [double]$c.Start -ge $to - 0.05) { $c } elseif ([double]$c.End - $to -ge 0.6) { $n = [pscustomobject]@{ Start = $to; End = [double]$c.End; Text = [string]$c.Text; Words = $null }; foreach ($pn in 'Tint', 'Lit', 'Speaker', 'Place', 'BottomY', 'FsOver') { if ($c.PSObject.Properties[$pn]) { $n | Add-Member -NotePropertyName $pn -NotePropertyValue $c.$pn } }; if ($c.PSObject.Properties['Words'] -and $c.Words) { $kept = @($c.Words | Where-Object { [double]$_.S -ge $to - 0.05 }); if ($kept.Count) { $n.Text = (($kept | ForEach-Object { [string]$_.W }) -join ' '); $n.Words = $kept; $n.Start = [Math]::Max($to, [double]$kept[0].S) } else { continue } }; $n } })
@@ -1033,7 +1050,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($hasAudio) { $maps += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k') }
             if ($rxL.Bar) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel[v]") }      # the picture behind the player bar is softened, so the bar reads as glass
             if ($rxL.Bar -and $rxL.Bar.ArtRel) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", ",subtitles=f=$assRel$(Get-SongBarArt $rxL.Bar)[v]") }      # the song's real cover on the bar's tile
-            if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H 0 $hookSeconds $hookAlign $(if ($hookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { $hookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }
+            $fNoCover = $filter; if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H 0 $hookSeconds $hookAlign $(if ($hookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { $hookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }; $filter = Add-SlimAfterCover $fNoCover $filter $rxL $assRel
         $filter = Add-Brighten $filter
             # rendered to a side file: the finished clip is only replaced once the new one is known to be good (Complete-ClipRender in Common.ps1)
             $outTmp = Get-RenderTempPath $out
@@ -1133,7 +1150,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $filter += "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel$(Get-SongBarArt $rxL.Bar)"
         }
         $filter += '[v]'
-        if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H $cutA ($cutA + $coverSpan) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($job.Faces -and $rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }
+        $fNoCover = $filter; if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H $cutA ($cutA + $coverSpan) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($job.Faces -and $rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }; $filter = Add-SlimAfterCover $fNoCover $filter $rxL $assRel
         $filter = Add-Brighten $filter
         $outTmp = Get-RenderTempPath $out      # a side file, swapped in only when the render worked
         $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs2 + @('-filter_complex', $filter, '-map', '[v]', '-map', '0:a:0?') + $encode + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($outTmp)
