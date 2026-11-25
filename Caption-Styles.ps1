@@ -94,6 +94,8 @@ function New-AssFile {
         $text = ConvertTo-AssText $c.Text
         if (-not $text) { continue }
         $a = [double]$c.Start; $e = [Math]::Max($a + 0.2, [double]$c.End)
+        # a line placed ABOVE the speaker's face (one person who leans in: Place 'above', TopY the top of its box) is set from the top centre at that spot; every other line keeps the style's own place
+        $ap = ''; if ($c.PSObject.Properties['Place'] -and [string]$c.Place -eq 'above' -and $c.PSObject.Properties['TopY'] -and $null -ne $c.TopY) { $ap = "{\an8\pos($([int]($W / 2)),$([int]$c.TopY))}" }
         # a line may carry its own colours (Lit: the word being said; Tint: the whole line, in a look that lights no word),
         # as a Reactions clip gives the lines whose speaker is known; any other line keeps the look's own white and yellow
         $baseC = '&H00FFFFFF&'; $litC = '&H0000E6FF&'; $tint = ''
@@ -101,10 +103,10 @@ function New-AssFile {
         if ($Style -ne 'word' -and $c.PSObject.Properties['Tint'] -and [string]$c.Tint -match '^&H[0-9A-Fa-f]{8}&$') { $tint = "{\c$([string]$c.Tint)}" }
         switch ($Style) {
             'pop' {
-                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,{\fscx78\fscy78\t(0,110,\fscx104\fscy104)\t(110,170,\fscx100\fscy100)}$tint$($text.ToUpper())")
+                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,$ap{\fscx78\fscy78\t(0,110,\fscx104\fscy104)\t(110,170,\fscx100\fscy100)}$tint$($text.ToUpper())")
             }
             'glow' {
-                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,{\blur7}$tint$text")
+                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,$ap{\blur7}$tint$text")
             }
             'word' {
                 # Whisper gives phrase timings, not word timings, so each word gets a share of the phrase by its length.
@@ -116,12 +118,12 @@ function New-AssFile {
                 for ($i = 0; $i -lt $words.Count; $i++) {
                     $t2 = if ($i -eq $words.Count - 1) { $e } elseif ($own) { [Math]::Min($e, [Math]::Max($t + 0.04, [double]$own[$i + 1].S)) } else { $t + ($e - $a) * ($words[$i].Length + 1) / $total }
                     $parts = for ($k = 0; $k -lt $words.Count; $k++) { if ($k -eq $i) { "{\c$litC}" + $words[$k] + "{\c$baseC}" } else { $words[$k] } }
-                    [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $t),$(ConvertTo-AssTime $t2),Cap,,0,0,0,,$tint$($parts -join ' ')")
+                    [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $t),$(ConvertTo-AssTime $t2),Cap,,0,0,0,,$ap$tint$($parts -join ' ')")
                     $t = $t2
                 }
             }
             default {
-                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,$tint$text")
+                [void]$sb.AppendLine("Dialogue: 0,$(ConvertTo-AssTime $a),$(ConvertTo-AssTime $e),Cap,,0,0,0,,$ap$tint$text")
             }
         }
     }

@@ -48,7 +48,9 @@ function Get-SocialCue([double]$length) {
     return [pscustomobject]@{ Start = $from; End = $length; Text = $socialText; Align = $(if ([string]$soc.position -eq 'top') { 8 } else { 2 }); MarginV = $(if ($H -gt $W) { if ([string]$soc.position -eq 'top') { [int]($H * 0.075) } else { [int]($H * 0.185) } } else { 44 }); Style = 'Social'; Raw = $socialRaw }      # vertical: clear of TikTok's own caption and buttons, and just under the spoken captions
 }
 # Settings that Get-ClipSettings may not know about yet are read straight from the file.
-foreach ($k in 'layoutHook', 'rehookText', 'hookTease', 'bridgeSeconds', 'resolutionSeconds', 'ending', 'captionFrom', 'layoutMix', 'mixVariant', 'mixLayouts', 'mixHook', 'faceCentre', 'clipStart', 'clipEnd', 'autoBrighten') { if (-not $s.PSObject.Properties[$k]) { $v = $null; try { $v = (Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).$k } catch { Add-SilentError $_ }; $s | Add-Member -NotePropertyName $k -NotePropertyValue $v -Force } }
+foreach ($k in 'layoutHook', 'rehookText', 'hookTease', 'bridgeSeconds', 'resolutionSeconds', 'ending', 'captionFrom', 'layoutMix', 'mixVariant', 'mixLayouts', 'mixHook', 'faceCentre', 'clipStart', 'clipEnd', 'autoBrighten', 'lowChinWords') { if (-not $s.PSObject.Properties[$k]) { $v = $null; try { $v = (Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).$k } catch { Add-SilentError $_ }; $s | Add-Member -NotePropertyName $k -NotePropertyValue $v -Force } }
+# Where words go on a one-person clip while he leans in and there is no room under his chin: 'above' (the default) puts them over his hair and loosens the picture; 'below' keeps the round 2 look.
+$lowAbove = ([string]$s.lowChinWords -ne 'below')
 if ($PreviewDir) { $s.layoutFill = $true; $s.layoutFit = $true; $s.layoutGameplay = $true; $s.layoutStory = $true; $s.layoutHook = $true; $PeakOffset = 0 }   # a preview shows every layout
 $ffmpeg = Get-ClipFfmpeg
 # ---------- dark footage: lift the game picture, leave the camera alone ----------
@@ -480,17 +482,19 @@ try {
         $one = [bool]($lay -and $lay.OwnBand -and [int]$lay.People -eq 1)      # one person fills the frame: the short card, no lyric rows, and the captions take its place
         if ($lay -and $lay.OwnBand) { $place = @{ Y = [int]$lay.BarY; LyricsAbove = (-not $one) }; $quiet = @($capCues | Where-Object { $_ } | ForEach-Object { , @([double]$_.Start, [double]$_.End) }); if ($coverTime) { $quiet += , @([double]$coverTime[0], [double]$coverTime[1]) } }      # the lyric line gives way to a spoken caption, and to the headline
         $o.Args = @{ CapSize = $rxCapSize; MarginL = [Math]::Max(70, $z.Left); MarginR = [Math]::Max(70, $z.Right) }
-        $hideTo = 0.0; if ($lay -and $lay.OwnBand -and $coverTime -and [int]$lay.Slot.Bottom -gt [int]$lay.BarY -and [int]$lay.Slot.Top -lt [int]$lay.BarY + [int](160 * $H / 1920.0)) { $hideTo = [double]$coverTime[1] }      # the headline's band is where the bar is: the bar waits until the headline is gone
+        $wp = $null; if ($one -and $script:wordPlan -and $script:wordPlan.Active) { $wp = $script:wordPlan }      # words above his face are in play (low-chin words: above)
+        $headUp = [bool]($wp -and [string]$wp.Head.Place -eq 'above' -and $coverTime)      # the headline stands above his face, so it is nowhere near the card
+        $hideTo = 0.0; if ($lay -and $lay.OwnBand -and $coverTime -and -not $headUp -and [int]$lay.Slot.Bottom -gt [int]$lay.BarY -and [int]$lay.Slot.Top -lt [int]$lay.BarY + [int](160 * $H / 1920.0)) { $hideTo = [double]$coverTime[1] }      # the headline's band is where the bar is: the bar waits until the headline is gone
         $barLyrics = $rxLyrics; $goneCard = @()
         if ($one) {
             $barLyrics = [pscustomobject]@{ lines = @(); words = @(); note = 'one person fills the frame, so the card has no lyric rows: they open upward over the chin and mouth' }
             # the card gives way (a) while a caption is up: the caption stands in the card's own place, and (b) while the chin, as seen, is down in the card by more than 25 px (past what the words-over-face check lets through)
-            $cs = @(); foreach ($cc in @($capCues | Where-Object { $_ })) { $cs += , @([double]$cc.Start, [double]$cc.End) }
+            $cs = @(); foreach ($cc in @($capCues | Where-Object { $_ })) { if ($wp -and $cc.PSObject.Properties['Place'] -and [string]$cc.Place -eq 'above') { continue }; $cs += , @([double]$cc.Start, [double]$cc.End) }      # a caption above his face does not stand in the card's place
             $chinSpans = @()
             if ($lay.PSObject.Properties['Pan'] -and $lay.Pan) {
                 $endAll = 0.0; foreach ($sgP in @($segments)) { $endAll = [Math]::Max($endAll, [double]$sgP.Out + [double]$sgP.Len) }
                 for ($tt = 0.0; $tt -lt $endAll; $tt += 0.2) {
-                    foreach ($sgP in @($segments)) { if ($tt -ge [double]$sgP.Out - 0.001 -and $tt -lt [double]$sgP.Out + [double]$sgP.Len) { $src = [double]$sgP.Src + $tt - [double]$sgP.Out; if ((Get-PanChinMax $lay.Pan ($src - 0.1) ($src + 0.1)) -gt [double]$lay.BarY + 25.0 * $H / 1920.0) { $chinSpans += , @($tt, [Math]::Min($endAll, $tt + 0.2)) }; break } }
+                    foreach ($sgP in @($segments)) { if ($tt -ge [double]$sgP.Out - 0.001 -and $tt -lt [double]$sgP.Out + [double]$sgP.Len) { $src = [double]$sgP.Src + $tt - [double]$sgP.Out; if ((Get-PanChinMax $lay.Pan ($src - 0.1) ($src + 0.1)) -gt [double]$lay.BarY + $(if ($wp) { -15.0 } else { 25.0 }) * $H / 1920.0) { $chinSpans += , @($tt, [Math]::Min($endAll, $tt + 0.2)) }; break } }      # with words above his face the card also steps aside when the chin is within 15 px of its top (the face finder's box reaches lower than the chin as seen)
                 }
             }
             $goneCard = @(Get-CardGoneSpans (@($cs) + @(Get-CardGoneSpans $chinSpans 0.0 0.1)) 0.08 0.7)
@@ -515,6 +519,29 @@ try {
         }
         if ($lay) { $o.Slot = [pscustomobject]@{ Top = $slotTop; Bottom = [int]$(if ($o.Bar -and -not $lay.OwnBand) { [Math]::Min([int]$lay.Slot.Bottom, $o.Bar.Box.Y - [int](14 * $H / 1920.0)) } else { [int]$lay.Slot.Bottom }) } }
         elseif ($o.Bar) { $o.Slot = [pscustomobject]@{ Top = [int]$z.Top; Bottom = [int]($o.Bar.Box.Y - 16 * $H / 1920.0) } }
+        # One person, words above his face (low-chin words: above): where the headline stands, and whether a slim song line rides as the
+        # last row of the headline because the full card is not on screen for good by 3.5 s (the song is named by 3.5 s in every clip that has one).
+        Add-Member -InputObject $o -NotePropertyName HeadPlace -NotePropertyValue 'under' -Force; Add-Member -InputObject $o -NotePropertyName Slim -NotePropertyValue $null -Force
+        if ($wp -and $coverTime -and $o.Slot) {
+            $kk = $H / 1920.0; $endL = 0.0; foreach ($sgP in @($segments)) { $endL = [Math]::Max($endL, [double]$sgP.Out + [double]$sgP.Len) }
+            $fsn = $null; $slimText = ''; if ($o.Bar) { $fsn = Get-CardFirstShown $o.Bar $endL; $slimText = Get-SlimSongText ([string]$rx.Song.title) ([string]$rx.Song.artist) }
+            $needSlim = Test-SlimSongLine $slimText $fsn 3.5; $slimRoom = $(if ($needSlim) { [double]$script:SlimRoom } else { 0.0 })
+            $o.HeadPlace = [string]$wp.Head.Place
+            if ($o.HeadPlace -eq 'above') {
+                $fa = 1e9; $fb = -1e9; foreach ($sgP in @($segments)) { $oa = [Math]::Max([double]$coverTime[0], [double]$sgP.Out); $ob = [Math]::Min([double]$coverTime[1], [double]$sgP.Out + [double]$sgP.Len); if ($ob -gt $oa) { $fa = [Math]::Min($fa, [double]$sgP.Src + $oa - [double]$sgP.Out); $fb = [Math]::Max($fb, [double]$sgP.Src + $ob - [double]$sgP.Out) } }
+                $band = Get-OneHeadlineBand ([double[]]$lay.Pan.FaceTop) ([double]$lay.Pan.Step) $fa $fb $kk $slimRoom
+                if ($band.Ok) { $o.Slot = [pscustomobject]@{ Top = [int]$band.Top; Bottom = [int]$band.Bottom; MaxLines = 2 }; if (-not $rxSaid['headabove']) { $rxSaid['headabove'] = 1; Write-Log ("{0}: the headline stands ABOVE his face, in the band from {1} px down to {2} px (his face box starts at {3:N0} px at its highest while the headline is up, less 30 px{4}), and holds that place for its whole time" -f $clip.Name, $band.Top, $band.Bottom, $band.FaceTop, $(if ($needSlim) { ", less the room for the slim song line" } else { '' })) } }
+                else { $o.HeadPlace = 'under'; if (-not $rxSaid['headabove']) { $rxSaid['headabove'] = 1; Write-Log "$($clip.Name): the headline would stand above his face, but the band there is under 300 px tall ($([int]($band.Bottom - $band.Top)) px), so it stays under his chin and its capitals may be under 80 px" } }
+            } elseif ($needSlim) { $o.Slot = [pscustomobject]@{ Top = [int]$o.Slot.Top; Bottom = [int][Math]::Max([double]$o.Slot.Top + 110.0 * $kk, [double]$o.Slot.Bottom - $slimRoom * $kk) } }
+            if ($needSlim -and $o.Args.ContainsKey('RawStyles')) {
+                $capPx = [double]$script:SlimCapPx * $kk; $fs = [int][Math]::Round($capPx / [double]$script:SlimCapRatio); $y = [int]([double]$o.Slot.Bottom + 14.0 * $kk)
+                $fit = ''; $need = $slimText.Length * $fs * 0.60; $room = $W - 2.0 * [Math]::Max(70, $z.Left); if ($need -gt $room) { $fit = "\fscx$([int][Math]::Max(60, [Math]::Floor(100 * $room / $need)))" }
+                $o.Args.RawStyles = @($o.Args.RawStyles) + @("Style: SongLine,$($o.Bar.Look.Head),$fs,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,$([int][Math]::Max(2, [Math]::Round(4 * $kk))),$([int][Math]::Max(1, [Math]::Round(2 * $kk))),8,70,70,0,1")
+                $o.Args.RawEvents = @($o.Args.RawEvents) + @("Dialogue: 6,$(ConvertTo-AssTime ([double]$coverTime[0])),$(ConvertTo-AssTime ([double]$coverTime[1])),SongLine,,0,0,0,,{\an8\pos($([int]($W / 2)),$y)\fad(0,240)$fit}$(ConvertTo-AssText $slimText)")
+                $o.Slim = [pscustomobject]@{ Text = $slimText; Y = $y; FirstShown = $fsn }
+                if (-not $rxSaid['slim']) { $rxSaid['slim'] = 1; Write-Log ("{0}: a slim song line `"{1}`" rides as the last row of the headline, because the full song card is {2}" -f $clip.Name, $slimText, $(if ($null -eq $fsn) { 'never on screen for good in this clip' } else { 'first on screen for good at {0:N1} s, later than 3.5 s' -f [double]$fsn })) }
+            } elseif (-not $rxSaid['slim']) { $rxSaid['slim'] = 1; Write-Log ("{0}: no slim song line: {1}" -f $clip.Name, $(if (-not $o.Bar) { 'there is no song card, so no song is named' } else { 'the full song card is on screen for good at {0:N1} s, by 3.5 s' -f [double]$fsn })) }
+        }
         return $o
     }
     $assFiles = @()
@@ -530,7 +557,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         if (-not $script:slotCovers.ContainsKey($key)) {
             $cv = $null; try { $cv = New-HookCover $hookText $W (Join-Path $ToolsDir 'work') $brand -NoRecord -Slot $slot } catch { Add-SilentError $_ }
             if ($cv) { $cv.Rel = 'work/' + (Split-Path $cv.Path -Leaf); $script:assFilesMore += $cv.Rel } else { $cv = $cover }
-            Write-Log "$($clip.Name): the headline's band is $([int]$slot.Top) to $([int]$slot.Bottom) down the frame ($(if ($script:bandChin) { "under the chin as it is while the headline is up, which is $([int]$script:bandChin) px down, above the lower face and the player card" } else { 'the room kept for it by the layout, away from every face it knows of' }))"
+            Write-Log "$($clip.Name): the headline's band is $([int]$slot.Top) to $([int]$slot.Bottom) down the frame ($(if ($slot.PSObject.Properties['MaxLines']) { 'above his face: from 250 px to his face box as seen less 30 px, in at most two lines' } elseif ($script:bandChin) { "under the chin as it is while the headline is up, which is $([int]$script:bandChin) px down, above the lower face and the player card" } else { 'the room kept for it by the layout, away from every face it knows of' }))"
             if ($cv -and $cv.ContainsKey('InSlot') -and $cv.InSlot) {
                 Write-Log "$($clip.Name): the headline is set in $([int]$cv.FontSize) px letters (the brand's own size for it: $([int]$cv.MaxFs)), $([int]$cv.Lines) line(s), capital letters about $([int]$cv.CapPx) px tall$(if ($cv.Level) { ", with the $($cv.Level) above it to win room" })"
                 if ($cv.CapPx -lt [int]$script:CoverSlotMinCaps) { Write-Log "$($clip.Name): THE HEADLINE IS SMALLER THAN IT SHOULD BE: the band holds only $([int]$cv.Room) px, and capital letters of $([int]$script:CoverSlotMinCaps) px need more; these are about $([int]$cv.CapPx) px. The headline was not made smaller silently: the layout needs more room for it (the person framed lower, or the headline over the chest) and that is the owner's call" }
@@ -542,7 +569,50 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     $script:assFilesMore = @()
     # In the faces picture the words and the headline share one band, so while the headline is up the caption lines wait.
     function Get-CuesClearOfCover($list, [double]$from, [double]$to) {
-        return @(foreach ($c in @($list)) { if ([double]$c.End -le $from -or [double]$c.Start -ge $to - 0.05) { $c } elseif ([double]$c.End - $to -ge 0.6) { $n = [pscustomobject]@{ Start = $to; End = [double]$c.End; Text = [string]$c.Text; Words = $null }; foreach ($pn in 'Tint', 'Lit', 'Speaker') { if ($c.PSObject.Properties[$pn]) { $n | Add-Member -NotePropertyName $pn -NotePropertyValue $c.$pn } }; if ($c.PSObject.Properties['Words'] -and $c.Words) { $kept = @($c.Words | Where-Object { [double]$_.S -ge $to - 0.05 }); if ($kept.Count) { $n.Text = (($kept | ForEach-Object { [string]$_.W }) -join ' '); $n.Words = $kept; $n.Start = [Math]::Max($to, [double]$kept[0].S) } else { continue } }; $n } })
+        return @(foreach ($c in @($list)) { if ([double]$c.End -le $from -or [double]$c.Start -ge $to - 0.05) { $c } elseif ([double]$c.End - $to -ge 0.6) { $n = [pscustomobject]@{ Start = $to; End = [double]$c.End; Text = [string]$c.Text; Words = $null }; foreach ($pn in 'Tint', 'Lit', 'Speaker', 'Place', 'TopY') { if ($c.PSObject.Properties[$pn]) { $n | Add-Member -NotePropertyName $pn -NotePropertyValue $c.$pn } }; if ($c.PSObject.Properties['Words'] -and $c.Words) { $kept = @($c.Words | Where-Object { [double]$_.S -ge $to - 0.05 }); if ($kept.Count) { $n.Text = (($kept | ForEach-Object { [string]$_.W }) -join ' '); $n.Words = $kept; $n.Start = [Math]::Max($to, [double]$kept[0].S) } else { continue } }; $n } })
+    }
+    # ---------- one person who leans in: the words choose the picture (round 3) ----------
+    # While he leans in there is no room under his chin, so the words go ABOVE his brow and the picture goes looser for as long as
+    # they are there. The order is fixed and there is no loop: the tight crop (Set-OnePersonPan, kept as it is) -> the stretches
+    # with no room under the chin -> the place of each caption line and of the headline -> the stretches the picture is loose for
+    # -> the eased path -> his face as seen on that path -> the fit of each line (a line that fits neither place stands on his
+    # chest and is counted). $foundCues: the caption lines of this version (Start, End in seconds of the found clip); the headline
+    # is up from $headFrom to $headTo of the found clip, and hides the lines under it when $hide. With "lowChinWords": "below" in
+    # settings nothing is changed (the round 2 look). Leaves $script:wordPlan for Get-RxLayer and the record, and Place and TopY on
+    # each cue.
+    $script:wordPlan = $null
+    function Set-OneWordsPicture($foundCues, [double]$headFrom, [double]$headTo, [bool]$hasHead, [bool]$hide) {
+        $script:wordPlan = $null
+        if (-not $rxPic -or -not $rxPic.Layout.OwnBand -or [int]$rxPic.Layout.People -ne 1) { return }
+        $lay = $rxPic.Layout
+        if (-not $lay.PSObject.Properties['PanBase'] -or -not $lay.PanBase) { return }
+        $base = $lay.PanBase; $lay.Pan = $base
+        $k = $H / 1920.0; $step = [double]$base.Step; $pa = $base.Path; $spanText = { param($sp) if (-not @($sp).Count) { 'none' } else { (@($sp | ForEach-Object { '{0:N1} s to {1:N1} s' -f [double]$_[0], [double]$_[1] }) -join ', ') } }
+        $cl = @($foundCues | Where-Object { $_ -and ([string]$_.Text).Trim() -and -not ($hasHead -and $hide -and [double]$_.Start -lt $headTo - 0.05 -and [double]$_.End - $headTo -lt 0.6 -and [double]$_.End -gt $headFrom) } | Sort-Object { [double]$_.Start })
+        if (-not $lowAbove) {
+            $allUnder = @($cl | ForEach-Object { [pscustomobject]@{ Start = [double]$_.Start; End = [double]$_.End; Text = [string]$_.Text; Wish = 'under'; Place = 'under'; Top = 0; Bottom = 0; LipMiss = $false } })
+            $script:wordPlan = [pscustomobject]@{ Active = $false; Lean = @(); Loose = @(); Head = [pscustomobject]@{ Place = 'under'; Chin = 0.0 }; Fit = [pscustomobject]@{ Places = $allUnder; Switches = @(); Chest = 0; LipMiss = 0; Above = 0; Under = $allUnder.Count }; Pan = $lay.Pan; Loosened = $false; HeadFrom = $headFrom; HeadTo = $headTo }
+            return
+        }
+        $capTop = [double]$lay.WordsBottom - 1.25 * [double]$rxCapSize
+        $lean = @(Get-OneLeanSpans ([double[]]$pa.Chin) $step $capTop $k)
+        $wish = @(Get-OnePlaceWish $cl $lean $true)
+        $hp = [pscustomobject]@{ Place = 'under'; Chin = 0.0 }; if ($hasHead) { $hp = Get-OneHeadlinePlace ([double[]]$pa.Chin) $step $headFrom ([double]$lay.Slot.Bottom) $k $true }
+        $loose = @(); foreach ($wl in $wish) { if ($wl.Place -eq 'above') { $loose += , @([Math]::Max(0.0, $wl.Start - 0.2), ($wl.End + 0.2)) } }      # (not $w: PowerShell names are not case sensitive, and $W is the frame's width)
+        if ([string]$hp.Place -eq 'above') { $loose += , @([Math]::Max(0.0, $headFrom - 0.2), ($headTo + 0.2)) }
+        $loose = @(Join-OneSpans $loose 2.0)
+        $lp = $null
+        if ($loose.Count) { try { $lp = Get-OneLoosePan $base $W $H $loose ([Math]::Max([double]$base.SFill, 1.0)) } catch { Add-SilentError $_; Write-Log "$($clip.Name): the picture could not be made looser ($($_.Exception.Message)), so it stays at the tight crop" } }
+        if ($lp) { $lay.Pan = $lp }
+        $pan = $lay.Pan; $face = [pscustomobject]@{ Step = $step; Chin = $pan.Chin; FaceTop = $pan.FaceTop; Lip = $pan.Lip }
+        $fit = Get-OneWordFit $wish $face ([double]$lay.WordsBottom) ([double]$rxCapSize) $rxLineChars $k
+        $byKey = @{}; foreach ($p in $fit.Places) { $byKey["$([double]$p.Start)|$([double]$p.End)"] = $p }
+        foreach ($c in @($foundCues)) { $key = "$([double]$c.Start)|$([double]$c.End)"; if ($byKey.ContainsKey($key)) { $p = $byKey[$key]; Add-Member -InputObject $c -NotePropertyName Place -NotePropertyValue ([string]$p.Place) -Force; Add-Member -InputObject $c -NotePropertyName TopY -NotePropertyValue $(if ($p.Place -eq 'above') { [int]$p.Top } else { $null }) -Force } }
+        $script:wordPlan = [pscustomobject]@{ Active = $true; Lean = @($lean); Loose = @($loose); Head = $hp; Fit = $fit; Pan = $pan; Loosened = [bool]$lp; HeadFrom = $headFrom; HeadTo = $headTo }
+        $sMin = $(if ($lp) { $lp.SMin } else { $base.S }); $sMax = $(if ($lp) { $lp.SMax } else { $base.S }); $slide = $(if ($lp) { "{0:N0} px a second at the fastest for the crop's corner and {1:N0} for his face across the frame" -f $lp.Speed, $lp.EyeSlide } else { "{0:N0} px a second at the fastest" -f $base.Speed })
+        Write-Log ("{0}: words and picture (low-chin words: above): there is no room under his chin for a caption in {1} stretch(es) of the clip ({2}); the headline goes {3} (his chin is {4:N0} px down at its first 0.4 s); {5} caption line(s): {6} above his face, {7} under his chin, {8} on his chest" -f $clip.Name, $lean.Count, (& $spanText $lean), $hp.Place, $hp.Chin, @($fit.Places).Count, $fit.Above, $fit.Under, $fit.Chest)
+        Write-Log ("{0}: the picture is loose (toward {1:N2} times) for {2}: it eases over at least 0.8 s, never a jump; the enlargement runs from {3:N2} to {4:N2} times, the picture slides {5}" -f $clip.Name, [Math]::Max([double]$base.SFill, 1.0), (& $spanText $loose), $sMin, $sMax, $slide)
+        Write-Log ("{0}: switches between above and under: {1}; chest lines (more than 3 in a clip is a miss): {2}, of which {3} lie over his lower lip" -f $clip.Name, $(if (@($fit.Switches).Count) { (@($fit.Switches | ForEach-Object { 'at {0:N1} s to {1}' -f $_.T, $_.To }) -join ', ') } else { 'none' }), $fit.Chest, $fit.LipMiss)
     }
     if (-not $srtRel -and -not $hookText -and -not $socialText -and -not $rx) { $b = Get-BundledFfmpeg; if ($b) { $ffmpeg = $b } }
     if (-not (Test-Nvenc $ffmpeg)) { $videoEnc = @('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'); $encode = $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart') }
@@ -708,9 +778,12 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     function Invoke-FinishedCheck([string]$file, [string]$layoutName, $capList, [double]$headSeconds, $layer) {
         try {
             $drawn = [pscustomobject][ordered]@{
-                captions = @($capList | Where-Object { $_ -and ([string]$_.Text).Trim() } | ForEach-Object { [pscustomobject]@{ s = [Math]::Round([double]$_.Start, 2); e = [Math]::Round([double]$_.End, 2); text = [string]$_.Text } })
+                captions = @($capList | Where-Object { $_ -and ([string]$_.Text).Trim() } | ForEach-Object { [pscustomobject]@{ s = [Math]::Round([double]$_.Start, 2); e = [Math]::Round([double]$_.End, 2); text = [string]$_.Text; place = $(if ($_.PSObject.Properties['Place'] -and [string]$_.Place) { [string]$_.Place } else { 'under' }) } })
+                captionPlaces = @($(if ($script:wordPlan) { $script:wordPlan.Fit.Places | ForEach-Object { [pscustomobject]@{ start = [Math]::Round([double]$_.Start, 2); end = [Math]::Round([double]$_.End, 2); place = [string]$_.Place } } }))
+                captionSwitches = @($(if ($script:wordPlan) { $script:wordPlan.Fit.Switches | ForEach-Object { [pscustomobject]@{ t = [Math]::Round([double]$_.T, 2); from = [string]$_.From; to = [string]$_.To } } }))
+                captionChest = $(if ($script:wordPlan) { [int]$script:wordPlan.Fit.Chest } else { 0 })
                 captionsFrom = $(if ($hasOwn) { 'lines typed in the editor' } elseif ($rx) { 'your own words, from what was understood of the recording' } elseif ($srtRel) { 'everything heard in the clip' } else { 'none' })
-                headline = $(if ($hookText -and $headSeconds -gt 0) { [pscustomobject]@{ text = [string]$hookText; seconds = [Math]::Round($headSeconds, 2) } } else { $null })
+                headline = $(if ($hookText -and $headSeconds -gt 0) { [pscustomobject]@{ text = [string]$hookText; seconds = [Math]::Round($headSeconds, 2); capPx = $(if ($layer -and $layer.PSObject.Properties['HeadCapPx']) { $layer.HeadCapPx } else { $null }); place = $(if ($layer -and $layer.PSObject.Properties['HeadPlace']) { [string]$layer.HeadPlace } else { 'under' }); songLine = $(if ($layer -and $layer.PSObject.Properties['Slim'] -and $layer.Slim) { [string]$layer.Slim.Text } else { '' }) } } else { $null })
                 bar = $(if ($layer -and $layer.Bar) { [pscustomobject]@{ x = [int]$layer.Bar.Box.X; y = [int]$layer.Bar.Box.Y; w = [int]$layer.Bar.Box.W; h = [int]$layer.Bar.Box.H; title = [string]$rx.Song.title; artist = [string]$rx.Song.artist; clock = 'version'; from = [Math]::Round([double]$layer.Bar.HideUntil, 2); gone = @($layer.Bar.CardGone | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ a = [Math]::Round([double]$_[0], 2); b = [Math]::Round([double]$_[1], 2) } }) } } else { $null })
                 ending = [string]$ending; faces = [bool]($job.Faces -and $rxPic); people = $(if ($rxPic) { [int]$rxPic.Layout.People } else { 0 }) }
             Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "drawn_$layoutName" = $drawn }
@@ -802,8 +875,10 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if (-not $useHook) { $s0 = $(if ($null -ne $exactStart) { [Math]::Min($exactStart, [Math]::Max(0.0, $clipDur - 3)) } else { 0.0 }); $e = $(if ($null -ne $exactEnd) { [Math]::Max($s0 + 3, [Math]::Min($clipDur, $exactEnd)) } else { $clipDur }); $payA = [Math]::Max(0.0, $p - 1.5); $payB = [Math]::Min($clipDur, $p + 3.5) }      # the whole clip, start to end
             $f = { param([double]$x) $x.ToString('0.000', $inv) }
 
+            # One person who leans in: where the words go and how loose the picture is while they are there (the cues get Place and TopY)
+            if ($rxPic) { $hsW = $(if ($tease) { $T0 } else { 3.2 }); $hFr = $(if ($tease) { $co0 } else { $s0 }); Set-OneWordsPicture @($cues | Where-Object { $_.End -gt $s0 + 0.1 -and $_.Start -lt $e - 0.1 }) $hFr ($hFr + $hsW) ([bool]$hookText) (-not $tease) }
             # Captions move with the bridge; the headline is the hook; the re-hook ends just before the payoff.
-            $shifted = @(foreach ($c in $cues) { if ($c.End -gt $s0 + 0.1 -and $c.Start -lt $e - 0.1) { [pscustomobject]@{ Start = [Math]::Max($c.Start, $s0) - $s0 + $T0; End = [Math]::Min($c.End, $e) - $s0 + $T0; Text = $c.Text; Tint = $(if ($c.PSObject.Properties['Tint']) { $c.Tint }); Lit = $(if ($c.PSObject.Properties['Lit']) { $c.Lit })
+            $shifted = @(foreach ($c in $cues) { if ($c.End -gt $s0 + 0.1 -and $c.Start -lt $e - 0.1) { [pscustomobject]@{ Start = [Math]::Max($c.Start, $s0) - $s0 + $T0; End = [Math]::Min($c.End, $e) - $s0 + $T0; Text = $c.Text; Tint = $(if ($c.PSObject.Properties['Tint']) { $c.Tint }); Lit = $(if ($c.PSObject.Properties['Lit']) { $c.Lit }); Place = $(if ($c.PSObject.Properties['Place']) { $c.Place }); TopY = $(if ($c.PSObject.Properties['TopY']) { $c.TopY })
                                                                                                                               Words = $(if ($c.PSObject.Properties['Words'] -and $c.Words -and $c.Start -ge $s0 -and $c.End -le $e) { @($c.Words | ForEach-Object { [pscustomobject]@{ S = $_.S - $s0 + $T0; E = $_.E - $s0 + $T0; W = $_.W } }) } else { $null }) } } })
             $extra = @()
             # Re-hook: only a line written for this clip is shown. The stock 'Wait for it...' on every clip reads as filler, so it is left off.
@@ -819,7 +894,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
             $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
             $rxL = Get-RxLayer (@($(if ($tease) { @{ Out = 0.0; Src = $co0; Len = $T0 } })) + @(@{ Out = $T0; Src = $s0; Len = ($e - $s0) })) 2 ([int]$job.Margin) ([bool]$rxPic) $shifted $(if ($hookText) { , @(0.0, [double]$hookSeconds) }); $rxA = $rxL.Args
-            $coverJ = Get-CoverFor $rxL.Slot
+            $coverJ = Get-CoverFor $rxL.Slot; Add-Member -InputObject $rxL -NotePropertyName HeadCapPx -NotePropertyValue $(if ($coverJ -and $coverJ -is [hashtable] -and $coverJ.ContainsKey('CapPx')) { [int]$coverJ.CapPx } else { $null }) -Force
             New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$rxL.MarginV) -Hook $(if ($coverJ) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra @rxA
 
             $full = "crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"
@@ -933,7 +1008,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         # whoever is known to be talking. It opens on a frame where the faces can be read, when the very first cannot.
         if ($job.Faces -and $rxPic) {
             $zf = @(); if ($rxPic.Shots) { $zf = @($rxPic.Shots | ForEach-Object { Get-ZoomExpression $_ }) }
-            $filter = Get-FacesChain '0:v' '' $rxPic.Layout $W $H $zf $(if ($rxPic.Plan) { @{ Plan = $rxPic.Plan; Shift = 0.0 } } else { $null })
+            $filter = Get-FacesChain '0:v' '' $rxPic.Layout $W $H $zf $(if ($rxPic.Plan) { @{ Plan = $rxPic.Plan; Shift = 0.0 } } else { $null }); $faceChainOld = $filter
             # a start that was asked for by the second is left alone; the start of a moment's first piece is checked like any other
             if ($null -eq $exactStart -or $script:startFromMoment) {
                 $fromO = $(if ($null -ne $exactStart) { [double]$exactStart } else { 0.0 })
@@ -954,6 +1029,11 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $lenAll = 0.0; try { $lenAll = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
         if ($lenAll -gt 0) { $cutA = [Math]::Min($cutA, [Math]::Max(0.0, $lenAll - 3)); if ($null -ne $exactEnd -and $exactEnd -lt $lenAll - 0.2) { $cutB = [Math]::Max($cutA + 3, $exactEnd) } }
         $trimmed = ($cutA -gt 0.05 -or $null -ne $cutB); $shownEnd = $(if ($null -ne $cutB) { $cutB } else { $lenAll })
+        # One person who leans in: where the words go and how loose the picture is while they are there (the cues get Place and TopY, and the picture is made again)
+        if ($job.Faces -and $rxPic -and $rxPic.Layout.OwnBand -and [int]$rxPic.Layout.People -eq 1) {
+            Set-OneWordsPicture @($cues | Where-Object { $_.End -gt $cutA + 0.1 -and ($null -eq $cutB -or $_.Start -lt $cutB - 0.1) }) $cutA ($cutA + 3.5) ([bool]$hookText) $true
+            if ($script:wordPlan -and $faceChainOld) { $filter = $filter.Replace($faceChainOld, (Get-FacesChain '0:v' '' $rxPic.Layout $W $H @() $null)) }
+        }
         $extra2 = @()
         $coverSpan = 3.5; $cuesJ = $cues
         if ($job.Faces -and $rxPic -and $hookText) { $cuesJ = @(Get-CuesClearOfCover $cues $cutA ($cutA + $coverSpan)) }      # the headline and the words share the band between the faces
@@ -972,7 +1052,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         }
         $capAlign = $(if ($job.Align -eq 6) { 8 } else { 2 })
         $rxL = Get-RxLayer @(@{ Out = 0.0; Src = 0.0; Len = $(if ($lenAll -gt 0) { $lenAll } else { 3600.0 }) }) $capAlign ([int]$job.Margin) ([bool]$job.Faces) $cuesJ $(if ($hookText) { , @([double]$cutA, [double]($cutA + $coverSpan)) }); $rxA = $rxL.Args
-        $coverJ = Get-CoverFor $rxL.Slot
+        $coverJ = Get-CoverFor $rxL.Slot; Add-Member -InputObject $rxL -NotePropertyName HeadCapPx -NotePropertyValue $(if ($coverJ -and $coverJ -is [hashtable] -and $coverJ.ContainsKey('CapPx')) { [int]$coverJ.CapPx } else { $null }) -Force
         if ($srtRel -or $hookText -or $extra2 -or $rxL.Bar) {
             # Captions in the chosen style plus the headline, as one subtitle file sized for this layout.
             New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null

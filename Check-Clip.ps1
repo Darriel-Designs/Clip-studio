@@ -252,6 +252,14 @@ function Get-SongCardVerdict($song, $bar, $reads, [bool]$drawnKnown = $true) {
     return [pscustomobject]$o
 }
 
+# The headline's capital letters (round 3): a headline drawn in a band of its own records how tall its capitals are (capPx), and the
+# brand needs them at least $script:CoverSlotMinCaps (80) px tall. Returns $null when it is fine or was not recorded, else Value and Said.
+function Get-HeadlineCapVerdict($head) {
+    if (-not $head -or -not $head.PSObject.Properties['capPx'] -or $null -eq $head.capPx -or [string]$head.capPx -eq '') { return $null }
+    $min = 80; if ($null -ne $script:CoverSlotMinCaps) { $min = [int]$script:CoverSlotMinCaps }
+    $px = [int]$head.capPx; if ($px -ge $min) { return $null }
+    return [pscustomobject]@{ Value = "capitals $px px"; Said = "The headline's capital letters are $px px tall, under the $min px the brand needs." }
+}
 # Checks one finished clip and writes the result with it. Returns the result (see the top of this file), or $null when
 # the file is not a finished clip of the app's. -NoSave: do not write anything (the result is only returned).
 function Test-FinishedClip([string]$File, [switch]$NoSave) {
@@ -595,8 +603,9 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
         else {
             $lyr = @(); $st = ''; if ($meta -and $meta.PSObject.Properties['lyrics'] -and $meta.lyrics) { $lyr = @($meta.lyrics.lines | ForEach-Object { $_ } | ForEach-Object { [string]$_.text }) }
             if ($isRx) { foreach ($s in @($u.songs | ForEach-Object { $_ })) { if ($meta -and $meta.song -and [int]$s.id -eq [int]$meta.song.id) { $st = [string]$s.title; $lyr += @($s.lyricsSeen | ForEach-Object { $_ } | ForEach-Object { $_.lines } | ForEach-Object { [string]$_ }) } } }
-            $prob = Get-HeadlineProblem ([string]$head.text) $lyr $st; $want = @(Get-CheckTokens ([string]$head.text))
-            if ($prob) { & $add 'headline' $names['headline'] 'fail' "`"$([string]$head.text)`"" "The headline cannot stand: $prob." (& $save $headLook 'headline') }
+            $prob = Get-HeadlineProblem ([string]$head.text) $lyr $st; $want = @(Get-CheckTokens ([string]$head.text)); $capBad = Get-HeadlineCapVerdict $head
+            if ($capBad) { & $add 'headline' $names['headline'] 'fail' $capBad.Value $capBad.Said (& $save $headLook 'headline') }
+            elseif ($prob) { & $add 'headline' $names['headline'] 'fail' "`"$([string]$head.text)`"" "The headline cannot stand: $prob." (& $save $headLook 'headline') }
             elseif (-not $headLook -or -not $headLook.Read) { & $add 'headline' $names['headline'] 'not checked' "`"$([string]$head.text)`"" 'The headline is not a line of the song, but it could not be read back off the frame (the text reader built into Windows is not available).' }
             else {
                 $got = @($headLook.Lines | ForEach-Object { Get-CheckTokens $_.Text }); $n = Get-TokenHits $want $got; $val = "`"$([string]$head.text)`": $n of $($want.Count) words read back off the frame at $($headLook.T.ToString('0.0', $inv)) s"

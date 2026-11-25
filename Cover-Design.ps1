@@ -236,10 +236,11 @@ function Measure-CoverLines([string]$Text, [double]$wide, [double]$wideCaps, [bo
 # The letter size a headline gets in a template: the biggest that keeps it inside the template's box and line count
 # without breaking a word. Returns @{ FontSize; Lines; Fits; MaxFs; PerLine }. Fits is $false when even the smallest
 # readable size overflows. $Box: another box than the template's own (a layout that gives the headline its own band).
-function Get-CoverFit([string]$Text, $Brand, [string]$Template, $Box = $null, [double]$Lh = 0) {
+function Get-CoverFit([string]$Text, $Brand, [string]$Template, $Box = $null, [double]$Lh = 0, [int]$MaxLines = 0) {
     if (-not $Template) { $Template = [string]$Brand.template }; if (-not $script:CoverTemplates.Contains($Template)) { $Template = 'marquee' }
     $t = $script:CoverTemplates[$Template]; $p = Get-BrandPair $Brand
     if ($Box) { $t = @{ box = $Box; maxFs = $t.maxFs; lines = $t.lines } }
+    if ($MaxLines -gt 0 -and $MaxLines -lt [int]$t.lines) { $t = @{ box = $t.box; maxFs = $t.maxFs; lines = $MaxLines } }      # a band that asks for at most this many lines (the headline above his face: two)
     $plain = Get-CoverPlainText $Text; $caps = [bool]$Brand.caps
     $scale = switch ([string]$Brand.size) { 'M' { 0.88 } 'XL' { 1.12 } default { 1.0 } }
     $max = [int]($t.maxFs * [Math]::Max(0.85, [Math]::Min(1.3, 0.60 / [double]$p.wide)) * $scale)
@@ -354,7 +355,8 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
         $slotTop = [int]([double]$Slot.Top / $sb.U) - $sy; $slotFoot = [int]([double]$Slot.Bottom / $sb.U) - $sy; $lift = if ($tpl -eq 'keyline') { 27 } else { 0 }
         $bh = [int][Math]::Max(60, $slotFoot - $slotTop - $chrome)
         $box = @{ X = $box.X; W = $box.W; Y = $slotFoot - $lift - $bh; H = $bh }
-        $fit = Get-CoverFit $tag.Text $Brand $tpl $box; $fs = [int]$fit.FontSize
+        $ml = 0; if ($Slot.PSObject.Properties['MaxLines']) { $ml = [int]$Slot.MaxLines }
+        $fit = Get-CoverFit $tag.Text $Brand $tpl $box 0 $ml; $fs = [int]$fit.FontSize
         # The headline is read at arm's length: when the band is too short for capitals CoverSlotMinCaps tall, the accent rule above the
         # headline is made thinner and set closer, then dropped, and the lines are set closer, before the letters are made smaller than that.
         $floorFs = [int][Math]::Ceiling($script:CoverSlotMinCaps / $script:CoverCapRatio)
@@ -362,7 +364,7 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
             $extra = if ($tagged) { [int](80 * $cm) } else { 0 }; $bestFs = $fs
             foreach ($lv in @(@{ N = 'thin rule'; Rule = 9; Gap = 8; Lh = 1.04; On = $true }, @{ N = 'no rule'; Rule = 0; Gap = 0; Lh = 1.0; On = $false })) {
                 $bh2 = [int][Math]::Max(60, $slotFoot - $slotTop - $lv.Rule - $lv.Gap - $extra); $box2 = @{ X = $t.box.X; W = $t.box.W; Y = $slotFoot - $lift - $bh2; H = $bh2 }
-                $fit2 = Get-CoverFit $tag.Text $Brand $tpl $box2 ([double]$lv.Lh)
+                $fit2 = Get-CoverFit $tag.Text $Brand $tpl $box2 ([double]$lv.Lh) $ml
                 if ([int]$fit2.FontSize -gt $bestFs) { $bestFs = [int]$fit2.FontSize; $fit = $fit2; $fs = $bestFs; $box = $box2; $lhU = [double]$lv.Lh; $ruleH = [int]$lv.Rule; $ruleGap = [int]$lv.Gap; $ruleOn = [bool]$lv.On; $levelName = [string]$lv.N }
                 if ($bestFs -ge $floorFs) { break }
             }

@@ -570,3 +570,104 @@ function New-SongBar($rx, $lyrics, [int]$W, [int]$H, $segments, $brand = $null, 
     return [pscustomobject]@{ Styles = $styles; Events = $evOut; HideUntil = $hideUntil; CardGone = @($gone); Box = $box; Said = $said; LyricEvents = $lyricShown; CompactH = $compactH; TallSpans = @($tall)
                               PaneC = [pscustomobject]@{ Y = $y0; H = $compactH }; PaneT = [pscustomobject]@{ Y = $paneTY; H = $box.H }; TitleY = $y0; ArtRel = $art; TileX = $tx0; TileY = $ty0; TileSize = $tile; Look = $look }
 }
+
+# ---------- one person: where each word goes (round 3) ----------
+# While he leans in there is no room under his chin, so a caption line stands ABOVE his brow instead (over his hair), and the
+# headline too. The place is chosen once for a whole line and held; it changes only between lines, and never within 2.0 s of
+# the last change. These functions are pure (no ffmpeg, no files): lines and numbers in, places out. Lines carry Start and End
+# (seconds of the found clip) and may carry Text. Pixels are of a 1920 frame; $k is the frame's height over 1920.
+$script:SlimCapPx = 36.0          # the slim song line's capital letters are about this tall in a 1920 frame (34 to 40)
+$script:SlimCapRatio = 0.53      # a capital's height over the ASS font size (the size is the whole line height); measured on a render
+$script:SlimRoom = 60.0           # the room the slim line takes at the foot of the headline's band: a 14 px gap and its row
+# What each line wishes for, before the picture is looser: 'above' when it touches (within 0.2 s) a lean stretch, else 'under'.
+# An 'under' run between two 'above' lines that is under 2.0 s (from the end of one to the start of the next) becomes 'above',
+# and a line that would switch within 2.0 s of the last switch stays where it was. With $above $false every line is 'under'
+# (the round 2 behaviour). Returns the lines in time order with Place; Switches (T, From, To) are worked out by Get-OneSwitches.
+function Get-OnePlaceWish($lines, $lean, [bool]$above = $true) {
+    $ls = @($lines | Where-Object { $_ } | Sort-Object { [double]$_.Start }); $out = @(); $pl = New-Object string[] $ls.Count
+    for ($i = 0; $i -lt $ls.Count; $i++) {
+        $pl[$i] = 'under'
+        if ($above) { foreach ($sp in @($lean | Where-Object { $_ })) { if ([double]$ls[$i].End + 0.2 -gt [double]$sp[0] -and [double]$ls[$i].Start - 0.2 -lt [double]$sp[1]) { $pl[$i] = 'above'; break } } }
+    }
+    if ($above) {
+        $prev = -1
+        for ($i = 0; $i -lt $ls.Count; $i++) { if ($pl[$i] -eq 'above') { if ($prev -ge 0 -and $i -gt $prev + 1 -and [double]$ls[$i].Start - [double]$ls[$prev].End -lt 2.0) { for ($q = $prev + 1; $q -lt $i; $q++) { $pl[$q] = 'above' } }; $prev = $i } }
+        $cur = $pl[0]; $last = $null
+        for ($i = 1; $i -lt $ls.Count; $i++) {
+            if ($pl[$i] -ne $cur) { if ($null -ne $last -and [double]$ls[$i].Start - $last -lt 2.0) { $pl[$i] = $cur } else { $last = [double]$ls[$i].Start; $cur = $pl[$i] } }
+        }
+    }
+    for ($i = 0; $i -lt $ls.Count; $i++) { $txt = ''; if ($ls[$i].PSObject.Properties['Text']) { $txt = [string]$ls[$i].Text }; $out += [pscustomobject]@{ Start = [double]$ls[$i].Start; End = [double]$ls[$i].End; Text = $txt; Place = $pl[$i] } }
+    return @($out)
+}
+# The switches between 'above' and 'under' in a list of placed lines (a 'chest' line stands under the chin, so it is 'under').
+function Get-OneSwitches($placed) {
+    $sw = @(); $ps = @($placed | Where-Object { $_ } | Sort-Object { [double]$_.Start }); $cur = ''
+    foreach ($p in $ps) { $now = $(if ([string]$p.Place -eq 'above') { 'above' } else { 'under' }); if ($cur -and $now -ne $cur) { $sw += [pscustomobject]@{ T = [double]$p.Start; From = $cur; To = $now } }; $cur = $now }
+    return @($sw)
+}
+# The fit test on the numbers of the picture that will really be used (per step of $face.Step seconds: Chin, FaceTop, Lip, as
+# seen, px down the frame). Over a line (its stretch less and plus 0.2 s):
+#   above - the upper band (250 px down to the face box's top less 30 px, at its least) is at least 300 px tall and holds the
+#           caption's box, whose top is 20 px under the band's top;
+#   under - the chin, as seen, plus 12 px is at or above the top of the box standing on $wordsBottom;
+#   neither fits - 'chest': it stands under the chin (its bottom at $wordsBottom) and is COUNTED; LipMiss says its top is above
+#           the lower lip (it lies over his mouth), which is a miss.
+# The box is 1.25 times $capSize tall for each line of text ($lineChars letters to a line). Returns Places (Start, End, Text,
+# Wish, Place, Top, Bottom, LipMiss), Switches, Chest, LipMiss, Above, Under.
+function Get-OneWordFit($wish, $face, [double]$wordsBottom, [double]$capSize, [int]$lineChars, [double]$k = 1.0) {
+    $places = @(); $step = [double]$face.Step; $n = @($face.Chin).Count
+    foreach ($w in @($wish | Where-Object { $_ })) {
+        $j0 = [int][Math]::Max(0, [Math]::Floor(([double]$w.Start - 0.2) / $step)); $j1 = [int][Math]::Min($n - 1, [Math]::Ceiling(([double]$w.End + 0.2) / $step)); if ($j1 -lt $j0) { $j0 = [Math]::Max(0, $n - 1); $j1 = $j0 }
+        $chinMax = -1e9; $topMin = 1e9; $lipMax = -1e9
+        for ($j = $j0; $j -le $j1; $j++) { if ([double]$face.Chin[$j] -gt $chinMax) { $chinMax = [double]$face.Chin[$j] }; if ([double]$face.FaceTop[$j] -lt $topMin) { $topMin = [double]$face.FaceTop[$j] }; if ([double]$face.Lip[$j] -gt $lipMax) { $lipMax = [double]$face.Lip[$j] } }
+        $rows = 1; if ($lineChars -gt 0 -and ([string]$w.Text).Length -gt $lineChars) { $rows = [int][Math]::Ceiling(([string]$w.Text).Length / [double]$lineChars) }
+        $boxH = 1.25 * $capSize * $rows; $place = 'chest'; $top = $wordsBottom - $boxH; $bottom = $wordsBottom
+        if ([string]$w.Place -eq 'above') {
+            $bandTop = 250.0 * $k; $bandBottom = $topMin - 30.0 * $k
+            if ($bandBottom - $bandTop -ge 300.0 * $k -and $bandBottom - ($bandTop + 20.0 * $k) -ge $boxH) { $place = 'above'; $top = $bandTop + 20.0 * $k; $bottom = $top + $boxH }
+        } elseif ($chinMax + 12.0 * $k -le $top) { $place = 'under' }
+        $miss = ($place -eq 'chest' -and $top -lt $lipMax)
+        $places += [pscustomobject]@{ Start = [double]$w.Start; End = [double]$w.End; Text = [string]$w.Text; Wish = [string]$w.Place; Place = $place; Top = [int][Math]::Round($top); Bottom = [int][Math]::Round($bottom); LipMiss = [bool]$miss }
+    }
+    return [pscustomobject]@{ Places = @($places); Switches = @(Get-OneSwitches $places); Chest = @($places | Where-Object { $_.Place -eq 'chest' }).Count; LipMiss = @($places | Where-Object { $_.LipMiss }).Count; Above = @($places | Where-Object { $_.Place -eq 'above' }).Count; Under = @($places | Where-Object { $_.Place -eq 'under' }).Count }
+}
+# Both steps at once: the wish, then the fit.
+function Get-OneWordPlaces($lines, $lean, $face, [double]$wordsBottom, [double]$capSize, [int]$lineChars, [double]$k = 1.0, [bool]$above = $true) {
+    return (Get-OneWordFit @(Get-OnePlaceWish $lines $lean $above) $face $wordsBottom $capSize $lineChars $k)
+}
+# Where the headline goes, by his face at the headline's first 0.4 s (its place is then held for its whole time): 'under' when
+# there is room for its band under the chin, as now (the chin, as seen, plus 12 px at or above the foot of the band less the
+# 215 px that capitals 80 px tall need, with a margin), else 'above'. Returns Place and Chin (the lowest in those 0.4 s).
+function Get-OneHeadlinePlace([double[]]$chin, [double]$step, [double]$from, [double]$slotBottom, [double]$k = 1.0, [bool]$above = $true) {
+    $m = -1e9; for ($j = 0; $j -lt $chin.Length; $j++) { $t = $j * $step; if ($t -ge $from - 0.001 -and $t -le $from + 0.4 + 0.001 -and $chin[$j] -gt $m) { $m = $chin[$j] } }
+    if ($m -lt -1e8) { $m = 0.0 }
+    $place = 'under'; if ($above -and $m -gt $slotBottom - (215.0 + 12.0) * $k) { $place = 'above' }
+    return [pscustomobject]@{ Place = $place; Chin = $m }
+}
+# The headline's band above his face: from 250 px down to the face box's top as seen (its least over $a to $b seconds) less 30 px,
+# and less the slim song line's room ($slimRoom px, with its gap) when that is to ride under the headline. Ok: it is at least 300 px tall.
+function Get-OneHeadlineBand([double[]]$faceTop, [double]$step, [double]$a, [double]$b, [double]$k = 1.0, [double]$slimRoom = 0.0) {
+    $m = 1e9; for ($j = 0; $j -lt $faceTop.Length; $j++) { $t = $j * $step; if ($t -ge $a - 0.2 -and $t -le $b + 0.2 -and $faceTop[$j] -lt $m) { $m = $faceTop[$j] } }
+    if ($m -gt 1e8) { return [pscustomobject]@{ Top = 0; Bottom = 0; Ok = $false; FaceTop = 0.0 } }
+    $top = 250.0 * $k; $bottom = $m - 30.0 * $k - $slimRoom * $k
+    return [pscustomobject]@{ Top = [int][Math]::Round($top); Bottom = [int][Math]::Round($bottom); Ok = ($bottom + $slimRoom * $k - $top -ge 300.0 * $k); FaceTop = $m }
+}
+# When the full song card is first on screen for good, in seconds of the version ($bar from New-SongBar: HideUntil, the wait for
+# the headline, and CardGone, the stretches it steps aside for), or $null when it never is within $length seconds.
+function Get-CardFirstShown($bar, [double]$length) {
+    if (-not $bar) { return $null }
+    $gone = @(); if ($bar.PSObject.Properties['CardGone']) { $gone = @($bar.CardGone | Where-Object { $_ } | ForEach-Object { , @([double]$_[0], [double]$_[1]) }) }
+    if ($bar.PSObject.Properties['HideUntil'] -and [double]$bar.HideUntil -gt 0.05) { $gone += , @(0.0, [double]$bar.HideUntil) }
+    $t = 0.0; for ($pass = 0; $pass -le $gone.Count; $pass++) { $moved = $false; foreach ($g in $gone) { if ([double]$g[0] -le $t + 0.02 -and [double]$g[1] -gt $t) { $t = [double]$g[1]; $moved = $true } }; if (-not $moved) { break } }
+    if ($t -ge $length - 0.3) { return $null }
+    return $t
+}
+# Whether a slim song line is needed: there is a song to name, and the full card is not on screen for good by $by seconds ($firstShown $null: never).
+function Test-SlimSongLine([string]$text, $firstShown, [double]$by = 3.5) { return [bool]($text -and ($null -eq $firstShown -or [double]$firstShown -gt $by)) }
+# The slim one-row song line that rides as the last row of the headline: TITLE, a space, the middle dot, a space, the artist.
+function Get-SlimSongText([string]$title, [string]$artist) {
+    $t = $title.Trim().ToUpper(); $a = $artist.Trim()
+    if (-not $t) { return '' }; if (-not $a) { return $t }
+    return $t + ' ' + [char]0x00B7 + ' ' + $a
+}
