@@ -1243,6 +1243,7 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'SongCard-Tests.ps1')      # the right lines of a music player are the title and the artist, a title is real words, and the song card is held to the title
 . (Join-Path $PSScriptRoot 'Logins-Tests.ps1')      # Claude logins: the next one asked when one is out of usage (a stand-in Claude tool, never the real one)
 . (Join-Path $PSScriptRoot 'Round4-Tests.ps1')      # one person, one clip, one place for its words: UNDER or OVER decided once, the fixed slot, the eye line, the slim song line
+. (Join-Path $PSScriptRoot 'Round5-Tests.ps1')      # round 5: the shade's foot, the side of the frame, swears starred and muted, the headline check, one slim-line rule, the words setting, the home count
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''

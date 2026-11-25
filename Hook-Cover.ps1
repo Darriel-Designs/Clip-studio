@@ -118,7 +118,9 @@ function Invoke-EdgeShot([string]$HtmlPath, [string]$PngPath, [int]$Width, [int]
 # such as GTA) and money amounts. Emoji are wrapped so they can be drawn as stickers.
 function ConvertTo-HookHtml([string]$text) {
     $script:hkEmoji = @(); $held = [regex]::Replace($text.Trim(), $script:EmojiPattern, { param($m) $script:hkEmoji += , $m.Value; [string][char](0xE000 + $script:hkEmoji.Count - 1) })
-    $enc = { param($t) [Net.WebUtility]::HtmlEncode([string]$t) }
+    # a swear is starred word by word AFTER the *punch* markup is read, so its star is never taken for markup (Caption-Styles.ps1)
+    $star = [bool](Get-Command ConvertTo-StarredSwears -ErrorAction SilentlyContinue)
+    $enc = { param($t) $t = [string]$t; if ($star) { $t = ConvertTo-StarredSwears $t }; [Net.WebUtility]::HtmlEncode($t) }
     $out = New-Object Text.StringBuilder
     foreach ($piece in [regex]::Split($held, '(\*[^*]+\*)')) {
         if (-not $piece) { continue }

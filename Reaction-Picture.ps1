@@ -602,7 +602,24 @@ function Get-FaceTracks([string]$clipFile, [int]$sw, [int]$sh, [double]$dur, $se
                     if ($g -and @($g.t).Count -ge 3) {
                         $t = [double[]]@($g.t); $cx = [double[]]@($g.cx); $cy = [double[]]@($g.cy); $h = [double[]]@($g.h); $ey = New-Object double[] $t.Length
                         for ($k = 0; $k -lt $t.Length; $k++) { $ey[$k] = $cy[$k] - $script:PicEyeUp * $h[$k] }
-                        $out += [pscustomobject]@{ T = $t; Ex = $cx; Ey = $ey; Fh = $h; Seen = [double]$g.seen }; $n++
+                        # Rx: where the face really was at each look, unsmoothed (the helper's raw finds; the smoothed x where a look found
+                        # nothing or something a face away). The side guard steers by it: the smoothing averages a quick bob away (round 5).
+                        $rxx = [double[]]$cx.Clone(); $rw = @(); if ($g.PSObject.Properties['raw'] -and $g.raw) { $rw = @($g.raw) }
+                        # a raw find is used only when it passes the helper's own cleaning (clean_track: 0.6 to 2.4 times the usual face height,
+                        # within a face of the middle of the five looks around it) and is within 0.35 of a face height of the smoothed track (a bob
+                        # is 0.2 to 0.3 of one; clip 04 measured a false find, a face on the screen beside him, pulling the crop away)
+                        if ($rw.Count -eq $t.Length) {
+                            $okR = @(); for ($k = 0; $k -lt $t.Length; $k++) { $fr = $rw[$k]; if ($fr -and @($fr).Count -ge 3 -and [double]$fr[2] -gt 0) { $okR += $k } }
+                            if ($okR.Count -ge 5) {
+                                $hs = @($okR | ForEach-Object { [double]$rw[$_][2] } | Sort-Object); $usual = [double]$hs[[int][Math]::Floor(($hs.Count - 1) / 2)]
+                                for ($q = 0; $q -lt $okR.Count; $q++) {
+                                    $k = $okR[$q]; $fx = [double]$rw[$k][0]; $fhk = [double]$rw[$k][2]
+                                    $nb = @($okR[[Math]::Max(0, $q - 2)..[Math]::Min($okR.Count - 1, $q + 2)] | ForEach-Object { [double]$rw[$_][0] } | Sort-Object); $med = [double]$nb[[int][Math]::Floor(($nb.Count - 1) / 2)]
+                                    if ($fhk -ge 0.6 * $usual -and $fhk -le 2.4 * $usual -and [Math]::Abs($fx - $med) -le $usual -and [Math]::Abs($fx - $cx[$k]) -le 0.35 * $h[$k]) { $rxx[$k] = $fx }
+                                }
+                            }
+                        }
+                        $out += [pscustomobject]@{ T = $t; Ex = $cx; Ey = $ey; Fh = $h; Seen = [double]$g.seen; Rx = $rxx }; $n++
                     } else { $out += (& $still $ss[$i]) }
                 }
                 $res.Seats = @($out); $res.Tracked = ($n -gt 0); $res.By = "each face is followed through the clip ($([string]$r.by)); a face was found in $((@($out | ForEach-Object { '{0:N0}%' -f (100 * $_.Seen) }) -join ' and ')) of the looks"
@@ -611,6 +628,13 @@ function Get-FaceTracks([string]$clipFile, [int]$sw, [int]$sh, [double]$dur, $se
     } catch { Add-SilentError $_; $why = $_.Exception.Message }
     if (-not $res.Tracked) { $res.By = "the faces are not followed ($why), so each close-up stays where the understanding says that person sits" }
     return $res
+}
+# The face's unsmoothed x at second $t (Rx, see Get-FaceTracks), on the straight line between two looks.
+function Get-TrackRawX($track, [double]$t) {
+    $ts = $track.T; $n = $ts.Length; $r = $track.Rx
+    if ($n -le 1 -or $t -le $ts[0]) { return [double]$r[0] }; if ($t -ge $ts[$n - 1]) { return [double]$r[$n - 1] }
+    $lo = 0; $hi = $n - 1; while ($hi - $lo -gt 1) { $m = [int](($lo + $hi) / 2); if ($ts[$m] -le $t) { $lo = $m } else { $hi = $m } }
+    $u = 0.0; if ($ts[$hi] -gt $ts[$lo]) { $u = ($t - $ts[$lo]) / ($ts[$hi] - $ts[$lo]) }; return [double]($r[$lo] + ($r[$hi] - $r[$lo]) * $u)
 }
 # One track at second $t: Ex, Ey, Fh (between two looks it is on the straight line between them).
 function Get-TrackAt($track, [double]$t) {
@@ -691,6 +715,15 @@ function Get-KeyPoints([double[]]$v, [double]$step, [double]$tol) {
         if ($worst -gt $tol) { $keep[$at] = $true; $stack.Push(@($a, $at)); $stack.Push(@($at, $b)) }
     }
     return @(for ($i = 0; $i -lt $n; $i++) { if ($keep[$i]) { , @(($i * $step), $v[$i]) } })
+}
+# A path as an ffmpeg expression that ffmpeg will take (round 5): its key points 3 px apart, as always, unless that writes more than
+# $script:PanExprMax characters as ffmpeg reads them. Measured: ffmpeg's crop refused an x of 97 terms, 3480 characters ('Failed to configure input
+# pad'), and took 96 terms, 3442; clips 01 and 02 passed that once the side guard added its small moves. Then the points are taken
+# further apart (4, 6, 8, 12, 16 px) until it fits. A path that fits at 3 px is written exactly as before.
+$script:PanExprMax = 3300      # as ffmpeg reads it: each TT counted as up to 10 characters, the clock Get-PanChain puts in for it, such as (t+12.345)
+function Get-PanKeyExpression([double[]]$v, [double]$step) {
+    $e = ''; foreach ($tol in 3.0, 4.0, 6.0, 8.0, 12.0, 16.0) { $e = Get-KeyExpression @(Get-KeyPoints $v $step $tol); if ($e.Length + 8 * ([regex]::Matches($e, 'TT')).Count -le $script:PanExprMax) { return $e } }
+    return $e
 }
 function Get-KeyExpression($points) {
     $f = { param([double]$v) $v.ToString('0.###', $script:PicInv) }; $ps = @($points)
@@ -888,6 +921,31 @@ function Get-PanLimited([double[]]$v, [double]$d) {
     }
     return $o
 }
+# The side guard (round 5, clip 02 at 6.4 s): the eased path waits while the face is inside its dead zone and averages a quick
+# bob away, so a big face (at 1.00 a 4K camera's face box is 650 to 790 px of a 1080 frame) that bobs to one side for under a
+# second had its edge cut by the frame's. Wherever the face's whole box (as wide as it is tall, the box the face check measures)
+# would come nearer a side than $script:PanSideGuard px (just outside that check's 2 percent of the width), the crop's centre is pulled just far enough, then held to the same speed limit ($d per step,
+# as two envelopes worked both ways, so the move starts early enough). Where the face never comes that near nothing changes.
+# A face wider than the frame less the guard is centred. The camera picture's edge still wins (Get-OnePanPath clamps after this):
+# when he has left the camera picture, nothing can show him.
+$script:PanSideGuard = 24.0       # px of a 1080 frame: the face's whole box keeps at least this far from each side, when the camera has room (the check fails a face within 2 percent, 21.6 px)
+function Get-PanSideGuarded([double[]]$cx, [double[]]$ex, [double[]]$fh, [double]$cw, [double]$se, [double]$d) {
+    $n = $cx.Length; $g = [double]$script:PanSideGuard / $se; $lo = New-Object double[] $n; $hi = New-Object double[] $n; $bad = $false
+    for ($j = 0; $j -lt $n; $j++) {
+        $hw = 0.5 * $fh[$j]; $lo[$j] = $ex[$j] + $hw + $g - $cw / 2.0; $hi[$j] = $ex[$j] - $hw - $g + $cw / 2.0
+        if ($lo[$j] -gt $hi[$j]) { $lo[$j] = $ex[$j]; $hi[$j] = $ex[$j] }
+        if ($cx[$j] -lt $lo[$j] - 0.5 -or $cx[$j] -gt $hi[$j] + 0.5) { $bad = $true }
+    }
+    if (-not $bad) { return $cx }
+    # Two envelopes, each within the speed limit: the most each step's centre may be (its own bound, or a step near it plus $d per
+    # step between) and the least. The eased path is within the limit already, so clamped between them it still is, and it meets
+    # the guard wherever the two do not cross (they cross only where the camera has no room, and the upper one wins there).
+    $U = [double[]]$hi.Clone(); $L = [double[]]$lo.Clone()
+    for ($j = 1; $j -lt $n; $j++) { $U[$j] = [Math]::Min($U[$j], $U[$j - 1] + $d); $L[$j] = [Math]::Max($L[$j], $L[$j - 1] - $d) }
+    for ($j = $n - 2; $j -ge 0; $j--) { $U[$j] = [Math]::Min($U[$j], $U[$j + 1] + $d); $L[$j] = [Math]::Max($L[$j], $L[$j + 1] - $d) }
+    $o = New-Object double[] $n; for ($j = 0; $j -lt $n; $j++) { $o[$j] = [Math]::Min($U[$j], [Math]::Max($L[$j], $cx[$j])) }
+    return $o
+}
 # The crop for one enlargement $s over the whole track: X, Y (corner in the recording, per step), Chin (as seen, px down the
 # frame), Side (the face's nearest edge to a side of the frame, px), Speed (the fastest slide, px per second in the frame).
 #   $aim (round 4, an OVER clip): per step, where the top of his face box is aimed to stand, px down the finished frame, in place of
@@ -910,6 +968,8 @@ function Get-OnePanPath($track, $region, [int]$W, [int]$H, [double]$s, [double]$
     }
     $cx = Get-PanSmooth $cx $step 0.3; $cy = Get-PanSmooth $cy $step 0.3
     $dmax = [double]$script:PanSpeedMax / $se * $step; $cx = Get-PanLimited $cx $dmax
+    $exr = $ex; if ($track.PSObject.Properties['Rx'] -and $track.Rx -and @($track.Rx).Count -eq @($track.T).Count) { $exr = New-Object double[] $n; for ($j = 0; $j -lt $n; $j++) { $exr[$j] = Get-TrackRawX $track ($j * $step) } }
+    $cx = Get-PanSideGuarded $cx $exr $fh $cw $se $dmax
     if ($aim -and $aim.Length) { $cy = Get-PanLimited $cy $dmax }
     $X = New-Object double[] $n; $Y = New-Object double[] $n; $chin = New-Object double[] $n; $side = New-Object double[] $n; $speed = 0.0; $ftop = New-Object double[] $n; $lip = New-Object double[] $n; $eyel = New-Object double[] $n
     for ($j = 0; $j -lt $n; $j++) {
@@ -951,7 +1011,7 @@ function Set-OnePersonPan($layout, $track, $region, [int]$W, [int]$H, $headWindo
     }
     $hcPick = Get-PanWindowChin $pick $headWindows
     $pa = $pick; $s = [double]$pa.S; $step = [double]$pa.Step
-    $xe = Get-KeyExpression @(Get-KeyPoints $pa.X $step 3.0); $ye = Get-KeyExpression @(Get-KeyPoints $pa.Y $step 3.0)
+    $xe = Get-PanKeyExpression $pa.X $step; $ye = Get-PanKeyExpression $pa.Y $step
     Add-Member -InputObject $layout -NotePropertyName Pan -NotePropertyValue ([pscustomobject]@{ Cw = $pa.Cw; Ch = $pa.Ch; X = $xe; Y = $ye; S = $s; Chin = $pa.Chin; Step = $step; Side = $pa.Side; Speed = $pa.Speed; FaceTop = $pa.FaceTop; Lip = $pa.Lip; EyeLine = $pa.EyeLine; Path = $pa; Track = $track; Region = $region; SFill = $sFill }) -Force
     Add-Member -InputObject $layout -NotePropertyName PanBase -NotePropertyValue $layout.Pan -Force      # the tight pick (the UNDER look); Set-OneWordsPicture may swap $layout.Pan for the one loose pan of an OVER clip
     $pn = $layout.Panels[0]; $pn.Zoom = 1.0; $pn.SBase = $s; $pn.SMax = $s
@@ -997,7 +1057,7 @@ function Get-OneOverPan($base, [int]$W, [int]$H, [double]$sLoose, [double[]]$aim
     if (-not $base -or -not $base.PSObject.Properties['Path'] -or -not $base.Path) { return $null }
     $s = [Math]::Max([double]$base.SFill, $sLoose); $step = [double]$base.Step
     $pa = Get-OnePanPath $base.Track $base.Region $W $H $s $step $aim
-    $xe = Get-KeyExpression @(Get-KeyPoints $pa.X $step 3.0); $ye = Get-KeyExpression @(Get-KeyPoints $pa.Y $step 3.0)
+    $xe = Get-PanKeyExpression $pa.X $step; $ye = Get-PanKeyExpression $pa.Y $step
     return [pscustomobject]@{ Cw = $pa.Cw; Ch = $pa.Ch; X = $xe; Y = $ye; S = [double]$pa.S; Chin = $pa.Chin; Step = $step; Side = $pa.Side; Speed = $pa.Speed; FaceTop = $pa.FaceTop; Lip = $pa.Lip; EyeLine = $pa.EyeLine; Path = $pa; Track = $base.Track; Region = $base.Region; SFill = $base.SFill }
 }
 

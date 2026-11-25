@@ -168,6 +168,15 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           </Border>
           <TextBlock Text="When two close-ups are stacked. Left and right as the camera sees you." Style="{StaticResource Note}"/>
 
+          <TextBlock Text="Reactions: where the words go when you lean in" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
+            <UniformGrid Rows="1">
+              <RadioButton x:Name="LowOver" GroupName="lowchin" Tag="above" Content="Over your hair" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="LowUnder" GroupName="lowchin" Tag="below" Content="Under your chin" Style="{StaticResource Seg}"/>
+            </UniformGrid>
+          </Border>
+          <TextBlock Text="One person on camera: when you sit close and there is no room under your chin, the words go in one place for the whole clip. Over your hair: every word at the top of the frame. Under your chin: always under it, as before." Style="{StaticResource Note}"/>
+
           <TextBlock Text="Facecam area (for the Gameplay layout)" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border Style="{StaticResource Group}" Padding="16,14">
             <StackPanel>
@@ -315,6 +324,8 @@ $fitName = switch ([string]$s.fitCrop) { '4:3' { '4:3' } '1:1' { '1:1' } default
 $rawS = $null; try { if (Test-Path $script:SettingsFile) { $rawS = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json } } catch { Add-SilentError $_ }
 if ($rawS -and ([string]$rawS.reactionPicture).Trim() -match '^(camera|classic|old)') { (N 'RxCamera').IsChecked = $true } else { (N 'RxFaces').IsChecked = $true }
 if ($rawS -and ([string]$rawS.reactionTop).Trim() -match '^r') { (N 'RxTopRight').IsChecked = $true } else { (N 'RxTopLeft').IsChecked = $true }
+# Where the words go on a one-person clip when he leans in ("lowChinWords": above or below; missing means above). Convert-Clip.ps1 reads it.
+if ($rawS -and ([string]$rawS.lowChinWords).Trim() -eq 'below') { (N 'LowUnder').IsChecked = $true } else { (N 'LowOver').IsChecked = $true }
 # Where a run waits for you ("runWaits": story, post or never; Get-RunWaits in Common.ps1). Before Post unless chosen.
 switch (Get-RunWaits) { 'story' { (N 'WaitStory').IsChecked = $true } 'never' { (N 'WaitNever').IsChecked = $true } default { (N 'WaitPost').IsChecked = $true } }
 
@@ -348,6 +359,7 @@ function Get-NewSettings {
     $out.layoutGameplay = [bool](N 'Gameplay').IsChecked; $out.layoutStory = [bool](N 'Story').IsChecked
     $out.fitCrop = ([string]($fitButtons | Where-Object { $_.IsChecked } | Select-Object -First 1).Content).ToLower()
     $out.reactionPicture = $(if ((N 'RxCamera').IsChecked) { 'camera' } else { 'faces' }); $out.reactionTop = $(if ((N 'RxTopRight').IsChecked) { 'right' } else { 'left' })
+    $out.lowChinWords = $(if ((N 'LowUnder').IsChecked) { 'below' } else { 'above' })
     $out.runWaits = $(if ((N 'WaitStory').IsChecked) { 'story' } elseif ((N 'WaitNever').IsChecked) { 'never' } else { 'post' })
     $out.cam = [ordered]@{ x = (Get-Int 'CamX' 0 3840); y = (Get-Int 'CamY' 0 2160); w = (Get-Int 'CamW' 0 3840); h = (Get-Int 'CamH' 0 2160) }
     $out.captions = [bool](N 'Captions').IsChecked; $out.smartPicks = [bool](N 'Smart').IsChecked

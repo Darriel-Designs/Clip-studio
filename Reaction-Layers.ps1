@@ -386,6 +386,27 @@ function Get-CardGoneSpans($spans, [double]$pad = 0.08, [double]$join = 0.7) {
         if ($out.Count -and $a - [double]$out[-1][1] -lt $join) { $out[-1][1] = [Math]::Max([double]$out[-1][1], $b) } else { $out += , @([Math]::Max(0.0, $a), $b) } }
     return $out
 }
+# One rule for when the one-person song card is hidden, and so for whether the slim song line rides (round 5): the drawing
+# (Get-RxLayer in Convert-Clip.ps1, then New-SongBar) and the choice between UNDER and OVER (Set-OneWordsPicture) all call these,
+# so the choice can never count a slim line the drawing then leaves out (round 4, clip 02), or the other way round.
+#   Get-CardStepAside: the stretches the card steps aside for. OVER: while captions are up, gaps under 2.0 s joined. UNDER: while a
+#     caption is up or the chin is down in the card ($chinSpans), padded 0.08 s and joined over 0.7 s.
+#   Get-CardHidden: those with the wait for the headline ($hideUntil) put in front, joined over 0.6 s, as New-SongBar draws them.
+#   Test-SlimRides: the slim line rides when the full card is not on screen for good by $by seconds.
+function Get-CardStepAside($capSpans, $chinSpans, [bool]$over) {
+    if ($over) { return @(Get-CardGoneSpans $capSpans 0.0 2.0) }
+    return @(Get-CardGoneSpans (@($capSpans) + @(Get-CardGoneSpans $chinSpans 0.0 0.1)) 0.08 0.7)
+}
+function Get-CardHidden($cardGone, [double]$hideUntil) {
+    $gone = @(Get-CardGoneSpans $cardGone 0.0 0.0); if (-not $gone.Count) { return @() }
+    $all2 = @(); if ($hideUntil -gt 0.05) { $all2 += , @(0.0, $hideUntil) }; foreach ($g in $gone) { $all2 += , @([double]$g[0], [double]$g[1]) }
+    return @(Get-CardGoneSpans $all2 0.0 0.6)
+}
+function Test-SlimRides($capSpans, $chinSpans, [bool]$over, [double]$hideUntil, [double]$length, [double]$by = 3.5) {
+    $aside = @(Get-CardStepAside $capSpans $chinSpans $over)      # collected first: one stretch passed on bare would be two loose numbers
+    $bar = [pscustomobject]@{ HideUntil = $hideUntil; CardGone = @(Get-CardHidden $aside $hideUntil) }
+    return [bool](Test-SlimSongLine 'song' (Get-CardFirstShown $bar $length) $by)
+}
 # ffmpeg's enable expression for "the card is on screen now" given the stretches it is gone for, or '' when there are none.
 function Get-SongBarShownExpr($bar) {
     if (-not $bar -or -not $bar.PSObject.Properties['CardGone'] -or -not @($bar.CardGone).Count) { return '' }
@@ -561,10 +582,9 @@ function New-SongBar($rx, $lyrics, [int]$W, [int]$H, $segments, $brand = $null, 
     $said += $(if ($art) { ', with the song''s real cover, cut from the player on screen' } else { ', with a drawn note for a cover (no cover picture was found on the player)' })
     $said += $(if (-not $hasClock) { ', with no progress line (no player clock was read)' } elseif (-not $total) { ', with the song''s clock but no progress line (the song''s length was not read)' } else { ', with a progress line on the song''s own clock' })
     $said += $(if ($lyricShown) { "; $($lines.Count) lyric line(s) read off the screen are shown while it plays" } else { "; no lyric line is shown ($(if ([string]$lyrics.note) { [string]$lyrics.note } else { 'none were read' }))" })
-    $evOut = @($ev); $gone = @(Get-CardGoneSpans $cardGone 0.0 0.0)
-    if ($gone.Count) {      # caption stretches (and the wait for the headline, as the first stretch): one pass for all
-        $all2 = @(); if ($hideUntil -gt 0.05) { $all2 += , @(0.0, $hideUntil) }; foreach ($g in $gone) { $all2 += , @([double]$g[0], [double]$g[1]) }
-        $gone = @(Get-CardGoneSpans $all2 0.0 0.6); $evOut = @(Hide-SongBarSpans $evOut $gone)
+    $evOut = @($ev); $gone = @(Get-CardHidden $cardGone $hideUntil)
+    if ($gone.Count) {      # caption stretches (and the wait for the headline, as the first stretch): one pass for all (Get-CardHidden)
+        $evOut = @(Hide-SongBarSpans $evOut $gone)
         $said += "; it gives way while a spoken caption is up, which stands in the same place ($($gone.Count) stretch(es) in all)"
     } elseif ($hideUntil -gt 0.05) { $evOut = @(Hide-SongBarEvents $evOut $hideUntil) }
     return [pscustomobject]@{ Styles = $styles; Events = $evOut; HideUntil = $hideUntil; CardGone = @($gone); Box = $box; Said = $said; LyricEvents = $lyricShown; CompactH = $compactH; TallSpans = @($tall)

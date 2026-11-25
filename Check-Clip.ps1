@@ -74,6 +74,41 @@ function Get-ShownStretches($map) {
     return @($out)
 }
 function Get-CheckTokens([string]$s) { return @((Get-RxKey $s) -split ' ' | Where-Object { $_ }) }
+# The headline read back off one frame (round 5). Two things the text reader built into Windows does, measured on clips 02 and 03:
+#   - a single letter is not read reliably ("R&B" is the tokens "r" and "b", and was never read, not even black on white), so
+#     only words of two or more letters are counted, unless the headline has nothing else;
+#   - the short accent rule set close above the first line makes it drop that line's first words ("HE THOUGHT"), so when the
+#     first reading falls short the frame is read again from just above the headline lines it did read (the rule left out),
+#     and the readings are put together. A word cut off or covered is in neither, so it still fails.
+# $lines: the frame's lines (Text, Y, H in px of the frame); $file: the frame. Returns Want (the words counted), N (read back).
+function Get-HeadlineReadBack([string]$text, $lines, [string]$file) {
+    $all = @(Get-CheckTokens $text); $want = @($all | Where-Object { $_.Length -ge 2 }); if (-not $want.Count) { $want = $all }
+    $got = @($lines | ForEach-Object { Get-CheckTokens $_.Text }); $n = Get-TokenHits $want $got
+    if ($n -lt [Math]::Ceiling(0.8 * $want.Count) -and $file -and (Test-Path $file)) {
+        $mine = @($lines | Where-Object { @(Get-CheckTokens $_.Text | Where-Object { $want -contains $_ }).Count })
+        if ($mine.Count) {
+            $top = [int][Math]::Max(0, (($mine | ForEach-Object { [double]$_.Y } | Measure-Object -Minimum).Minimum) - 6)
+            $foot = [int](($mine | ForEach-Object { [double]$_.Y + [double]$_.H } | Measure-Object -Maximum).Maximum + 8)
+            $crop = Join-Path ([IO.Path]::GetDirectoryName($file)) ([IO.Path]::GetFileNameWithoutExtension($file) + '-head.png')
+            $bmp = $null; $part = $null
+            try {
+                Add-Type -AssemblyName System.Drawing; $bmp = New-Object Drawing.Bitmap $file; $foot = [Math]::Min($bmp.Height, $foot)
+                if ($foot - $top -gt 20) {
+                    # the crop is set on a dark canvas with a margin round it: read tight to the letters, the reader still dropped
+                    # "HE THOUGHT" (round 5, clip 03); with 24 px or 120 px of margin it read every line, so both are read
+                    foreach ($pad in 24, 120) {
+                        $part = New-Object Drawing.Bitmap $bmp.Width, ($foot - $top + 2 * $pad); $g = [Drawing.Graphics]::FromImage($part)
+                        try { $g.Clear([Drawing.Color]::FromArgb(16, 16, 18)); $g.DrawImage($bmp, (New-Object Drawing.Rectangle 0, $pad, $bmp.Width, ($foot - $top)), (New-Object Drawing.Rectangle 0, $top, $bmp.Width, ($foot - $top)), [Drawing.GraphicsUnit]::Pixel) } finally { $g.Dispose() }
+                        $part.Save($crop, [Drawing.Imaging.ImageFormat]::Png); $part.Dispose(); $part = $null
+                        $got += @(Read-ImageText $crop | ForEach-Object { Get-CheckTokens ([string]$_.Text) }); $n = Get-TokenHits $want $got
+                        if ($n -ge [Math]::Ceiling(0.8 * $want.Count)) { break }
+                    }
+                }
+            } catch { Add-SilentError $_ } finally { if ($part) { $part.Dispose() }; if ($bmp) { $bmp.Dispose() }; Remove-Item $crop -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    return [pscustomobject]@{ Want = $want; N = $n }
+}
 # How many of the words in $want were read in $got (a word read nearly right counts: one letter out in five).
 function Get-TokenHits($want, $got) {
     $n = 0
@@ -622,7 +657,8 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
             elseif ($prob) { & $add 'headline' $names['headline'] 'fail' "`"$([string]$head.text)`"" "The headline cannot stand: $prob." (& $save $headLook 'headline') }
             elseif (-not $headLook -or -not $headLook.Read) { & $add 'headline' $names['headline'] 'not checked' "`"$([string]$head.text)`"" 'The headline is not a line of the song, but it could not be read back off the frame (the text reader built into Windows is not available).' }
             else {
-                $got = @($headLook.Lines | ForEach-Object { Get-CheckTokens $_.Text }); $n = Get-TokenHits $want $got; $val = "`"$([string]$head.text)`": $n of $($want.Count) words read back off the frame at $($headLook.T.ToString('0.0', $inv)) s"
+                $headShown = [string]$head.text; if (Get-Command ConvertTo-StarredSwears -ErrorAction SilentlyContinue) { $headShown = ConvertTo-StarredSwears $headShown }      # the frame shows it starred
+                $rb = Get-HeadlineReadBack $headShown $headLook.Lines $headLook.File; $want = @($rb.Want); $n = [int]$rb.N; $val ="`"$([string]$head.text)`": $n of $($want.Count) words read back off the frame at $($headLook.T.ToString('0.0', $inv)) s"
                 if ($n -ge [Math]::Ceiling(0.8 * $want.Count)) { & $add 'headline' $names['headline'] 'pass' $val 'The headline is not a line of the song and reads back whole.' }
                 elseif ($n -ge 1) { & $add 'headline' $names['headline'] 'fail' $val 'Only part of the headline could be read on the frame, so it may be cut off or covered.' (& $save $headLook 'headline') }
                 else { & $add 'headline' $names['headline'] 'not checked' $val 'None of the headline could be read back off the frame, so it could not be checked for being cut off.' (& $save $headLook 'headline') }

@@ -210,6 +210,11 @@ maker put on the picture is noted first (`drawn_<layout>`), so the check knows w
 - Every check FAILS CLOSED: a missing tool or missing data is "not checked", and the clip is not passed as clean.
 - The words on a clip are READ BACK off its frames (the text reader built into Windows) and held against the safe areas
   and the faces found in the same frame. They are not taken from where the clip maker meant to put them.
+  The headline passes when 8 in 10 of its words of two letters or more are read back (`Get-HeadlineReadBack`): the
+  reader does not read a single letter reliably (the r and b of R&B), and it drops the first words of a line set close
+  under the accent rule, so a short first reading is read again from just above the headline lines it did read, set
+  on a dark canvas with a margin round it (the reader drops words read tight to the crop's edge).
+  A word cut off or covered is in neither reading, so it still fails.
 - The song check does not trust the recording's clock alone: the stretch must also sound like music in the finished file.
 - Words over a face (`Get-WordsOnFaceVerdict`): a caption fails only when it reaches a face's eye line (the face box's
   top plus 0.30 of its height) or lower, so it may stand over hair and forehead; a headline or the player bar fails when
@@ -249,8 +254,8 @@ understanding beside it (gameplay) is made as it always was.
   open upward over the chin and mouth); it waits while the headline is up where the card would stand, and steps aside
   while a caption stands in its place or the chin is down in it. In an OVER clip (below) it stands in the slot at the
   top whenever no caption is up for 2.0 s or more.
-- **The song is named by 3.5 s.** When the full card is not on screen for good by 3.5 s (`Get-CardFirstShown`,
-  `Test-SlimSongLine`), a slim one-row line, the title in capitals, a middle dot, the artist, rides as the last row of
+- **The song is named by 3.5 s.** When the full card is not on screen for good by 3.5 s (`Test-SlimRides`, the
+  one rule the choice and the drawing both call), a slim one-row line, the title in capitals, a middle dot, the artist, rides as the last row of
   the headline: the card title's face, capitals 36 to 40 px, no cover, no bar. The headline's band reserves the height
   it really takes (`Get-SlimRoom`). It is burned in after the cover (`Add-SlimAfterCover` in Convert-Clip.ps1), so the
   cover's shade does not dim it.
@@ -279,14 +284,18 @@ understanding beside it (gameplay) is made as it always was.
   faces are taken to stay where the understanding says the people sit, and the log says so.
   `"reactionFollow": "off"` keeps the still close-ups.
   One person: the full-frame close-up follows the face across and down (`Set-OnePersonPan`, `Get-OnePanPath`), eased
-  and held to 360 px a second in the frame, the face kept 40 px inside the sides where the camera picture allows. Its
+  and held to 360 px a second in the frame, the face kept 40 px inside the sides where the camera picture allows; a
+  face that bobs to a side faster than the easing follows is still kept 24 px off it (`Get-PanSideGuarded`, steered
+  by where the face really was at each look, the helper's unsmoothed finds, kept as `Rx` by `Get-FaceTracks`), within
+  the same speed limit, while the camera picture has room. Its
   enlargement (the tight pick) is the loosest that lifts the chin, as seen, clear of the foot band for nine tenths of the
   clip, never past 1.25 times. While the face is followed, the slow push of `Get-PictureShots` is not drawn (the log
   still names it).
 - **One person: one clip, one place for its words** (`Set-OneWordsPicture` in Convert-Clip.ps1, helpers in
   Reaction-Layers.ps1). The creator often sits low in the camera picture, and when he leans in there is no room under
   his chin at any enlargement. So a one-person clip is decided ONCE, before the render, as UNDER or OVER, and its words
-  never change place inside it. `"lowChinWords"` in settings.json: `above` (the default) or `below` (always UNDER).
+  never change place inside it. `"lowChinWords"` in settings.json (on the Settings page: Over your hair or Under your chin): `above` (the
+  default) or `below` (always UNDER).
   Every caption line, the headline and the card are tested at the tight pick for room under the chin, at their real
   heights (caption rows counted in the real font, `Get-CaptionRows`; the headline at 80 px capitals, the slim line
   included when it will ride). 0 or 1 without room: UNDER. 2 or more, or the headline itself without room: OVER.
@@ -319,9 +328,18 @@ understanding beside it (gameplay) is made as it always was.
   (`Get-SpeakerColours`, `Set-CueSpeakerColours`; the colour rides on the line as `Lit`, and as `Tint` for a caption
   look that lights no word, and `New-AssFile` writes it). In a clip where somebody is known, a line that is not told
   lights up in plain white, so it cannot be taken for anybody's. `"captionSpeakerColours": "off"` turns it off.
+- **Swears are starred and muted** (his rule for his own pages). In the captions and the headline the first vowel of a
+  swear's root becomes a star (f*cking, sh*t, b*tch; `ConvertTo-StarredSwears` in Caption-Styles.ps1), so the word
+  keeps its length, timing and colour; in the headline it is starred after the punch markup is read. A swear he says
+  is also silent in the sound for that word (`Get-SwearSpans`, `Get-SwearMuteFilter`): its own start to end, 20 ms
+  fades outside it, no tone, the song under it silent too, done last on the finished file after its final levelling
+  (`Add-SwearMute` in Convert-Clip.ps1; the levelling reacts to a silent spot). The captions are only his words, so a swear sung in the
+  song is not touched. `"starSwears": false` in settings.json turns both off.
 - **The headline has a band of its own** on these clips. A cover template sets its headline low in the picture, which
   is where the lower face and the bar are, so the clip maker hands the cover a band (`Slot`: under the upper chin, above
-  the bar) and the template draws itself inside it (`Get-CoverLayer`): smaller label, the shade only in the band, the
+  the bar) and the template draws itself inside it (`Get-CoverLayer`): smaller label, the shade only in the band and fading out
+  at its foot, over 16 px under his chin and over 40 px in the OVER slot (where it also rises from above the slot's
+  top, as there is no face there), the
   masthead's strip on the headline, the keyline's frame round the band. While the headline is up the caption lines and
   the lyric line wait. A text with no headline in it (empty, or only a series and a number) draws NO cover at all.
   In a band the headline keeps capitals of at least 80 px (`CoverSlotMinCaps`), in at most two lines: the accent rule is

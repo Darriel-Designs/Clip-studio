@@ -34,6 +34,63 @@ function ConvertTo-AssTime([double]$sec) {
 }
 function ConvertTo-AssText([string]$t) { return (($t -replace '\\', '') -replace '\{', '(' -replace '\}', ')' -replace "`r?`n", ' ').Trim() }
 
+# Swears in the words drawn on a clip are starred (his rule of 10-28 for his own pages: "Keep the words, no bleep, captions
+# starred"): the first vowel of the swear's root becomes a star (f*cking, sh*t, b*tch, motherf*cker, bullsh*t), so the word keeps
+# its length, its timing and its colour. Captions and the headline only; the sound is never touched and no bleep is added.
+# On unless settings.json says "starSwears": false (Convert-Clip sets $script:StarSwears from it; unset means on).
+# Each pattern matches the one vowel to star, with the rest of the root around it; a slur is not in this list (that is a
+# different question from swearing, and is left to the creator).
+$script:SwearVowels = @(
+    '(?<=f)u(?=ck)',                                                                                   # fuck, fucking, fucked, motherfucker
+    '(?<=\b(?:bull|horse|dip|bat|ape)?sh)i(?=t(?:s|ty|tier|ted|ting|ter|ters|head|heads|hole|holes|show)?\b)',   # shit, shitty, bullshit
+    '(?<=\bb)i(?=tch(?:es|y|ing|ed|in)?\b)',                                                            # bitch
+    '(?<=\bc)u(?=nts?\b)',                                                                              # cunt
+    '(?<=\bp)u(?=ss(?:y|ies)\b)',                                                                       # pussy
+    '(?<=\bd)i(?=ck(?:s|head|heads)?\b)',                                                               # dick
+    '(?<=\bc)o(?=ck(?:s|sucker|suckers)?\b)',                                                           # cock
+    '\ba(?=ssholes?\b)',                                                                                # asshole
+    '(?<=\bb)a(?=stards?\b)'                                                                            # bastard
+)
+function Test-StarSwears { return ($script:StarSwears -ne $false) }
+# His word of 11-25 (W-0471, "Yes, starred and muted"): a swear HE says is also silent in the sound for that word only. The
+# captions are his own words (never the song's), so a swear sung in the song is not touched. The span is the word's own start
+# to end when the line has word times (Words: S, E for these very words), else the same share of the line the Word look lights.
+# Returns pairs (seconds on the cues' clock), merged where they touch; none when starring is off.
+function Get-SwearSpans($Cues) {
+    $out = @(); if (-not (Test-StarSwears)) { return @() }
+    foreach ($c in @($Cues | Where-Object { $_ })) {
+        $text = ConvertTo-AssText ([string]$c.Text); if (-not $text) { continue }
+        $words = @($text -split ' ' | Where-Object { $_ }); if (-not $words.Count) { continue }
+        $a = [double]$c.Start; $e = [Math]::Max($a + 0.2, [double]$c.End)
+        $own = $null; if ($c.PSObject.Properties['Words'] -and $c.Words) { $ow = @($c.Words | ForEach-Object { $_ }); if ($ow.Count -eq $words.Count) { $own = $ow } }
+        $total = ($words | ForEach-Object { $_.Length + 1 } | Measure-Object -Sum).Sum; $t = $a
+        for ($i = 0; $i -lt $words.Count; $i++) {
+            $t2 = if ($i -eq $words.Count - 1) { $e } elseif ($own) { [Math]::Min($e, [Math]::Max($t + 0.04, [double]$own[$i + 1].S)) } else { $t + ($e - $a) * ($words[$i].Length + 1) / $total }
+            if ((ConvertTo-StarredSwears $words[$i] -Force) -ne $words[$i]) {
+                if ($own -and $own[$i].PSObject.Properties['E'] -and [double]$own[$i].E -gt [double]$own[$i].S) { $out += , @([double]$own[$i].S, [double]$own[$i].E) } else { $out += , @($t, $t2) }
+            }
+            $t = $t2
+        }
+    }
+    $out = @($out | Sort-Object { $_[0] }); $m = @()
+    foreach ($p in $out) { if ($m.Count -and $p[0] -le $m[-1][1] + 0.04) { $m[-1][1] = [Math]::Max($m[-1][1], $p[1]) } else { $m += , @($p[0], $p[1]) } }
+    return $m      # callers take it as @(Get-SwearSpans ...): a list of pairs
+}
+# The audio filter that silences those spans: the gain is 0 from each span's start to its end and rises back over $Fade
+# seconds either side (outside the span, so the whole word is silent); no tone, nothing laid over it. The sound is cut into
+# 1 ms frames first so the gain is worked out every millisecond. '' when there is nothing to mute.
+function Get-SwearMuteFilter($Spans, [double]$Fade = 0.02) {
+    $ps = @($Spans | Where-Object { $_ -and [double]$_[1] -gt [double]$_[0] }); if (-not $ps.Count) { return '' }
+    $inv = [Globalization.CultureInfo]::InvariantCulture; $f = { param([double]$x) $x.ToString('0.####', $inv) }
+    $terms = @($ps | ForEach-Object { $mid = ([double]$_[0] + [double]$_[1]) / 2.0; $half = ([double]$_[1] - [double]$_[0]) / 2.0; "clip((abs(t-$(& $f $mid))-$(& $f $half))/$(& $f $Fade)\,0\,1)" })
+    return "asetnsamples=n=48:p=0,volume=volume='$($terms -join '*')':eval=frame"
+}
+function ConvertTo-StarredSwears([string]$t, [switch]$Force) {
+    if (-not $t -or (-not $Force -and -not (Test-StarSwears))) { return $t }
+    foreach ($p in $script:SwearVowels) { $t = [regex]::Replace($t, $p, '*', [Text.RegularExpressions.RegexOptions]::IgnoreCase) }
+    return $t
+}
+
 # A headline is never made from what was heard (it used to be: the first words said at the big moment, cut off with
 # dots). A clip gets the title written for it, or the text the creator typed, or no headline: Select-ClipHeadline in
 # Reaction-Layers.ps1.
@@ -84,14 +141,14 @@ function New-AssFile {
     foreach ($x in @($Extra)) {
         if (-not $x -or -not ($x.Text -or $x.Raw)) { continue }
         $st = if ($x.Style -eq 'ReHook') { 'ReHook' } elseif ($x.Style -eq 'Social') { 'Social' } else { 'Hook' }
-        [void]$sb.AppendLine("Dialogue: 2,$(ConvertTo-AssTime ([double]$x.Start)),$(ConvertTo-AssTime ([double]$x.End)),$st,,0,0,$([int]$x.MarginV),,{\an$([int]$x.Align)$(if ($NoFade) { '' } else { if ($st -eq 'Social') { '\fad(160,0)' } else { '\fad(120,180)' } })}$(if ($x.Raw) { [string]$x.Raw } else { ConvertTo-AssText ([string]$x.Text) })")
+        [void]$sb.AppendLine("Dialogue: 2,$(ConvertTo-AssTime ([double]$x.Start)),$(ConvertTo-AssTime ([double]$x.End)),$st,,0,0,$([int]$x.MarginV),,{\an$([int]$x.Align)$(if ($NoFade) { '' } else { if ($st -eq 'Social') { '\fad(160,0)' } else { '\fad(120,180)' } })}$(if ($x.Raw) { [string]$x.Raw } else { ConvertTo-StarredSwears (ConvertTo-AssText ([string]$x.Text)) })")
     }
     if ($Hook) {
-        [void]$sb.AppendLine("Dialogue: 1,$(ConvertTo-AssTime 0),$(ConvertTo-AssTime $HookSeconds),Hook,,0,0,0,,$(if ($NoFade) { '' } else { '{\fad(120,280)}' })$(ConvertTo-AssText $Hook)")
+        [void]$sb.AppendLine("Dialogue: 1,$(ConvertTo-AssTime 0),$(ConvertTo-AssTime $HookSeconds),Hook,,0,0,0,,$(if ($NoFade) { '' } else { '{\fad(120,280)}' })$(ConvertTo-StarredSwears (ConvertTo-AssText $Hook))")
     }
     foreach ($re in @($RawEvents)) { if ($re) { [void]$sb.AppendLine([string]$re) } }
     foreach ($c in @($Cues)) {
-        $text = ConvertTo-AssText $c.Text
+        $text = ConvertTo-StarredSwears (ConvertTo-AssText $c.Text)      # a swear keeps its length, so word shares and lit words are unchanged
         if (-not $text) { continue }
         $a = [double]$c.Start; $e = [Math]::Max($a + 0.2, [double]$c.End)
         # a line of an OVER clip (one person, every word in the slot at the top: Place 'over', BottomY the one bottom edge B) is written bottom-anchored at B,

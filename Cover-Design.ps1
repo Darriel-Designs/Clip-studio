@@ -398,8 +398,19 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     if ($inSlot -and $shade) {
         $bc = if ($treat -eq 'tint') { $cA } else { $cI }; $ba = if ($treat -eq 'tint') { 0.88 } else { $sa }; $s1 = $sy + $slotFoot; $s0 = $sy + $slotTop
         # the band is where no face is: the shade rises inside it (never above its top, where the upper chin is) and is gone at its foot (the lower face starts just under it)
-        $rEnd = [Math]::Max($topY - 14, $s0 + 12); $rA = [Math]::Max($s0, $rEnd - 136); $rMid = [Math]::Round(($rA + $rEnd) / 2.0)
-        $shade = "linear-gradient(to bottom,$(ConvertTo-CssRgba $bc 0) $($rA)px,$(ConvertTo-CssRgba $bc ($ba * 0.5)) $($rMid)px,$(ConvertTo-CssRgba $bc $ba) $($rEnd)px,$(ConvertTo-CssRgba $bc $ba) $($s1 - 4)px,$(ConvertTo-CssRgba $bc 0) $($s1 + 12)px)"
+        # Where the words begin in the band, without the 380 px floor a whole-picture cover uses: a band high in the frame (the
+        # one-person OVER slot, 250 to 480-570 px) ends above that floor, and a rise that ended below the band's foot put the stops
+        # out of order (606 px, then 547), which the browser draws as a one-row cut at 606 (round 5). The rise always ends by the foot.
+        $wTop = $sy + [int]($box.Y + $box.H - $below - $fit.Lines * $fit.FontSize * $lhU - $above)
+        # The one-person OVER slot (the only band that sets MaxLines) has the top of the frame above it, no face: its rise may start
+        # above the band's top, so the shade has no edge there either. A band under his chin keeps its rise inside the band.
+        $rEnd = [Math]::Min([Math]::Max($wTop - 14, $s0 + 12), $s1 - 4)
+        $rA = if ($ml -gt 0) { [Math]::Max(0, $rEnd - 136) } else { [Math]::Max($s0, $rEnd - 136) }; $rMid = [Math]::Round(($rA + $rEnd) / 2.0)
+        # the foot: under his chin the shade is gone 12 px under the band (the lower face starts just under it). In the OVER slot his face
+        # box starts 30 px under the band, and a 16 px fade still read as a soft line across his hair (round 5, clip 03, looked at), so
+        # there it eases out over 40 px: full to 12 px above the foot, gone 28 px under it.
+        $foot = if ($ml -gt 0) { "$(ConvertTo-CssRgba $bc $ba) $([Math]::Max($rEnd, $s1 - 12))px,$(ConvertTo-CssRgba $bc ($ba * 0.55)) $($s1 + 6)px,$(ConvertTo-CssRgba $bc ($ba * 0.18)) $($s1 + 18)px,$(ConvertTo-CssRgba $bc 0) $($s1 + 28)px" } else { "$(ConvertTo-CssRgba $bc $ba) $($s1 - 4)px,$(ConvertTo-CssRgba $bc 0) $($s1 + 12)px" }
+        $shade = "linear-gradient(to bottom,$(ConvertTo-CssRgba $bc 0) $($rA)px,$(ConvertTo-CssRgba $bc ($ba * 0.5)) $($rMid)px,$(ConvertTo-CssRgba $bc $ba) $($rEnd)px,$foot)"
     }
     # the colour the headline is set in, and what is behind it
     $onCard = ($tpl -eq 'card'); $behind = if ($onCard) { $cP } elseif ($treat -eq 'tint') { $cA } else { $cI }

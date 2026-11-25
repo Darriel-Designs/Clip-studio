@@ -296,7 +296,7 @@ function New-RecItem($r) {
 }
 $script:sig = ''
 function Refresh-Recs([switch]$Force) {
-    $recs = Get-Recordings
+    $recs = @(Get-Recordings)      # a list even with one recording, so the heading has its count (PowerShell 5.1 gives none for one object)
     $sig = ($recs | ForEach-Object { "$($_.File.Name)|$($_.File.Length)|$($_.Highlights)|$($_.Parts)|$(Test-Path (Get-RecThumb $_.File))" }) -join ';'
     if (-not $Force -and $sig -eq $script:sig) { return }
     $script:sig = $sig

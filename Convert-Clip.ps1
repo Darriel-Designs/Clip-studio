@@ -48,9 +48,11 @@ function Get-SocialCue([double]$length) {
     return [pscustomobject]@{ Start = $from; End = $length; Text = $socialText; Align = $(if ([string]$soc.position -eq 'top') { 8 } else { 2 }); MarginV = $(if ($H -gt $W) { if ([string]$soc.position -eq 'top') { [int]($H * 0.075) } else { [int]($H * 0.185) } } else { 44 }); Style = 'Social'; Raw = $socialRaw }      # vertical: clear of TikTok's own caption and buttons, and just under the spoken captions
 }
 # Settings that Get-ClipSettings may not know about yet are read straight from the file.
-foreach ($k in 'layoutHook', 'rehookText', 'hookTease', 'bridgeSeconds', 'resolutionSeconds', 'ending', 'captionFrom', 'layoutMix', 'mixVariant', 'mixLayouts', 'mixHook', 'faceCentre', 'clipStart', 'clipEnd', 'autoBrighten', 'lowChinWords') { if (-not $s.PSObject.Properties[$k]) { $v = $null; try { $v = (Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).$k } catch { Add-SilentError $_ }; $s | Add-Member -NotePropertyName $k -NotePropertyValue $v -Force } }
+foreach ($k in 'layoutHook', 'rehookText', 'hookTease', 'bridgeSeconds', 'resolutionSeconds', 'ending', 'captionFrom', 'layoutMix', 'mixVariant', 'mixLayouts', 'mixHook', 'faceCentre', 'clipStart', 'clipEnd', 'autoBrighten', 'lowChinWords', 'starSwears') { if (-not $s.PSObject.Properties[$k]) { $v = $null; try { $v = (Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).$k } catch { Add-SilentError $_ }; $s | Add-Member -NotePropertyName $k -NotePropertyValue $v -Force } }
 # Where words go on a one-person clip while he leans in and there is no room under his chin: 'above' (the default) puts them over his hair and loosens the picture; 'below' keeps the round 2 look.
 $lowAbove = ([string]$s.lowChinWords -ne 'below')
+# Swears in the captions and the headline are starred, and muted in his own voice, unless settings.json says "starSwears": false (Caption-Styles.ps1).
+$script:StarSwears = ($s.starSwears -ne $false)
 if ($PreviewDir) { $s.layoutFill = $true; $s.layoutFit = $true; $s.layoutGameplay = $true; $s.layoutStory = $true; $s.layoutHook = $true; $PeakOffset = 0 }   # a preview shows every layout
 $ffmpeg = Get-ClipFfmpeg
 # ---------- dark footage: lift the game picture, leave the camera alone ----------
@@ -494,7 +496,7 @@ try {
             $chinSpans = @()
             if ($over) {
                 # OVER: the card stands in the slot (its top at 250 px) whenever no caption is up for at least 2.0 s at a time, and not while the headline is up; it never steps aside for the chin, which is far below it
-                $goneCard = @(Get-CardGoneSpans $cs 0.0 2.0)
+                $goneCard = @(Get-CardStepAside $cs @() $true)
                 $barLyrics = [pscustomobject]@{ lines = @(); words = @(); note = 'one person fills the frame, so the card has no lyric rows' }
                 if (-not $rxSaid['capchin']) { $rxSaid['capchin'] = 1; Write-Log "$($clip.Name): the song card stands in the slot with its top at $([int]$place.Y) px whenever no caption is up for 2.0 s or more and the headline is not up: it steps aside for $($goneCard.Count) stretch(es)" }
             }
@@ -505,7 +507,7 @@ try {
                         foreach ($sgP in @($segments)) { if ($tt -ge [double]$sgP.Out - 0.001 -and $tt -lt [double]$sgP.Out + [double]$sgP.Len) { $src = [double]$sgP.Src + $tt - [double]$sgP.Out; if ((Get-PanChinMax $lay.Pan ($src - 0.1) ($src + 0.1)) -gt [double]$lay.BarY + 25.0 * $H / 1920.0) { $chinSpans += , @($tt, [Math]::Min($endAll, $tt + 0.2)) }; break } }
                     }
                 }
-                $goneCard = @(Get-CardGoneSpans (@($cs) + @(Get-CardGoneSpans $chinSpans 0.0 0.1)) 0.08 0.7)
+                $goneCard = @(Get-CardStepAside $cs $chinSpans $false)
                 # a caption whose top would still meet the chin as seen at that moment: said in plain words (no crop within the limit prevents it); the caption's top is its real box (Get-CaptionBoxH), not a guess
                 if (-not $rxSaid['capchin'] -and $lay.PSObject.Properties['Pan'] -and $lay.Pan -and $cs.Count) {
                     $rxSaid['capchin'] = 1; $capTop = [double]$lay.WordsBottom - (Get-CaptionBoxH 1 ([double]$rxCapSize)); $meet = 0; $deep = 0.0
@@ -536,7 +538,8 @@ try {
         if ($wp -and [string]$wp.Setting -eq 'above' -and $coverTime -and $o.Slot) {
             $kk = $H / 1920.0; $endL = 0.0; foreach ($sgP in @($segments)) { $endL = [Math]::Max($endL, [double]$sgP.Out + [double]$sgP.Len) }
             $fsn = $null; $slimText = ''; if ($o.Bar) { $fsn = Get-CardFirstShown $o.Bar $endL; $slimText = Get-SlimSongText ([string]$rx.Song.title) ([string]$rx.Song.artist) }
-            $needSlim = Test-SlimSongLine $slimText $fsn 3.5; $slimFs = Get-SlimFontSize $kk; $slimRoom = $(if ($needSlim) { Get-SlimRoom $slimFs $kk } else { 0.0 })
+            $needSlim = [bool]($slimText -and (Test-SlimRides $cs $chinSpans ([bool]$over) $hideTo $endL 3.5));      # the one rule the choice uses too (Reaction-Layers.ps1)
+            $slimFs = Get-SlimFontSize $kk; $slimRoom = $(if ($needSlim) { Get-SlimRoom $slimFs $kk } else { 0.0 })
             if ($over) {
                 $o.HeadPlace = 'over'
                 $fa = 1e9; $fb = -1e9; foreach ($sgP in @($segments)) { $oa = [Math]::Max([double]$coverTime[0], [double]$sgP.Out); $ob = [Math]::Min([double]$coverTime[1], [double]$sgP.Out + [double]$sgP.Len); if ($ob -gt $oa) { $fa = [Math]::Min($fa, [double]$sgP.Src + $oa - [double]$sgP.Out); $fb = [Math]::Max($fb, [double]$sgP.Src + $ob - [double]$sgP.Out) } }
@@ -624,6 +627,13 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $spanText = { param($sp) if (-not @($sp).Count) { 'none' } else { (@($sp | ForEach-Object { '{0:N1} s to {1:N1} s' -f [double]$_[0], [double]$_[1] }) -join ', ') } }
         $cl = @($foundCues | Where-Object { $_ -and ([string]$_.Text).Trim() -and -not ($hasHead -and $hide -and [double]$_.Start -lt $headTo - 0.05 -and [double]$_.End - $headTo -lt 0.6 -and [double]$_.End -gt $headFrom) } | Sort-Object { [double]$_.Start })
         if ($endT -le 0) { $endT = $headTo + 3.0; foreach ($c in $cl) { $endT = [Math]::Max($endT, [double]$c.End) } }
+        # the captions as the drawing will have them: trimmed at the headline's end as Get-CuesClearOfCover trims them (a word said under
+        # the headline is not shown), so the card's stretches, and with them the slim line, are worked out from the very lines drawn (round 5, clip 02)
+        # a line keeps its word times on the clip's clock only when it starts at or after the clip's start and ends by its end (the
+        # cues are shifted that way below); without them clearing trims the line rather than dropping it, so the same is done here
+        # (round 5, clip 06: "crazy." starts before the clip, is drawn from 3.2 s, and hides the card)
+        $clW = @(foreach ($c in $cl) { if ($c.PSObject.Properties['Words'] -and $c.Words -and -not ([double]$c.Start -ge $headFrom -and [double]$c.End -le $endT)) { $n = [pscustomobject]@{ Start = [double]$c.Start; End = [double]$c.End; Text = [string]$c.Text; Words = $null }; $n } else { $c } })
+        $clCard = $(if ($hasHead -and $hide) { @(Get-CuesClearOfCover $clW $headFrom $headTo) } else { $clW })
         # the items that need room, at the tight pick, at their real heights
         $zS = Get-ClipSafeZone $W $H; $rowRoom = [double]($W - [Math]::Max(70, $zS.Left) - [Math]::Max(70, $zS.Right)); $font = Get-CaptionFontName
         $items = @(); $rowsBy = @{}
@@ -641,10 +651,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         if ($hasHead -and $rx -and $rx.Song) {
             try {
                 $chinSp = @(); for ($j = 0; $j -lt @($base.Chin).Count; $j++) { $tS = $j * $step; if ((Get-PanChinMax $base ($tS - 0.1) ($tS + 0.1)) -gt [double]$lay.BarY + 25.0 * $k) { $chinSp += , @(($tS - $headFrom), ($tS + $step - $headFrom)) } }
-                $capRel = @($cl | ForEach-Object { , @(([double]$_.Start - $headFrom), ([double]$_.End - $headFrom)) })
-                $goneU0 = @(Get-CardGoneSpans (@($capRel) + @(Get-CardGoneSpans $chinSp 0.0 0.1) + @(, @(0.0, ($headTo - $headFrom)))) 0.08 0.7)      # the wait for the headline is joined with what follows it, as the card's own stretches are (clip 05: headline to 3.2 s, a caption from 3.68 s: the card never shows)
-                $firstU = Get-CardFirstShown ([pscustomobject]@{ HideUntil = ($headTo - $headFrom); CardGone = $goneU0 }) ($endT - $headFrom)
-                if (Test-SlimSongLine 'song' $firstU 3.5) { $slimUnder = Get-SlimRoom (Get-SlimFontSize $k) $k }
+                $capRel = @($clCard | ForEach-Object { , @(([double]$_.Start - $headFrom), ([double]$_.End - $headFrom)) })
+                if (Test-SlimRides $capRel $chinSp $false ($headTo - $headFrom) ($endT - $headFrom)) { $slimUnder = Get-SlimRoom (Get-SlimFontSize $k) $k }      # the drawing's own rule (Reaction-Layers.ps1)
             } catch { Add-SilentError $_ }
         }
         $headNeedUnder = [double]($headLines * $fsHead * 1.0 * $k + $slimUnder)
@@ -670,7 +678,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         # ---- OVER ----
         $nSteps = @($pa.X).Count; $capAim = [double]$script:OverFaceTopAim * $k
         $slimFs = Get-SlimFontSize $k; $slimNeed = $false
-        try { $barPre = [pscustomobject]@{ HideUntil = $headTo - $headFrom; CardGone = @(Get-CardGoneSpans @($cl | ForEach-Object { , @([double]$_.Start - $headFrom, [double]$_.End - $headFrom) }) 0.0 2.0) }; $slimNeed = [bool](Test-SlimSongLine ' ' (Get-CardFirstShown $barPre ($endT - $headFrom)) 3.5) } catch { Add-SilentError $_ }
+        try { $slimNeed = [bool](Test-SlimRides @($clCard | ForEach-Object { , @(([double]$_.Start - $headFrom), ([double]$_.End - $headFrom)) }) @() $true ($headTo - $headFrom) ($endT - $headFrom)) } catch { Add-SilentError $_ }
         $slimPx = $(if ($slimNeed) { Get-SlimRoom $slimFs $k } else { 0.0 })
         $headAim = [double]($script:OverSlotTop * $k + $headNeed * $k + $slimPx + $script:OverHeadGap * $k)
         $aim = Get-OneAimSeries $nSteps $step $capAim $(if ($hasHead) { $headAim } else { 0.0 }) $headFrom $headTo
@@ -794,6 +802,29 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         Remove-Item $tmpOut -Force -ErrorAction SilentlyContinue; Write-Log "FAILED cutting sections from $(Split-Path $file -Leaf): exit $($r.ExitCode): $($r.Error)"; return $false
     }
     # Where a second of the finished clip ends up once ranges are removed ($null if it was inside one).
+    # A span (pair of seconds before the cuts) after the cut pieces are taken out: an end inside a cut piece goes to that piece's edge;
+    # $null when nothing of it is left. $fps > 0: each piece is first put on whole frames the way Remove-ClipSections takes it out (its
+    # start up, its end down), so a time after it lands where the finished file has it (round 5: unrounded, a mute ended up to a frame early).
+    function Convert-SpanAfterCuts($span, $ranges, [double]$fps = 0.0) {
+        $a = [double]$span[0]; $b = [double]$span[1]
+        if ($fps -gt 1) { $ranges = @(foreach ($rg in @($ranges)) { $ra = [Math]::Ceiling([double]$rg[0] * $fps - 1e-6) / $fps; $rb = [Math]::Floor([double]$rg[1] * $fps + 1e-6) / $fps; if ($rb - $ra -ge 0.1) { , @($ra, $rb) } }) }
+        foreach ($rg in @($ranges)) { if ($a -gt $rg[0] -and $a -lt $rg[1]) { $a = [double]$rg[1] }; if ($b -gt $rg[0] -and $b -lt $rg[1]) { $b = [double]$rg[0] } }
+        if ($b -le $a) { return }
+        $fa = Get-TimeAfterCuts $a $ranges; $fb = Get-TimeAfterCuts $b $ranges; if ($null -eq $fa -or $null -eq $fb -or $fb -le $fa) { return }
+        return , @($fa, $fb)
+    }
+    # The swears he says, muted in the finished file's sound (Get-SwearMuteFilter: silent for the word, 20 ms fades, no tone). Last of
+    # all, after the final levelling, so nothing round them moves; the picture is copied as it is. On any failure the clip is left as it was.
+    # $spans: on the clip's clock before the cut pieces ($cuts) were taken out; they are carried through them here, on whole frames.
+    function Add-SwearMute([string]$file, $spans, $cuts = @()) {
+        $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }; $probe = Join-Path (Split-Path $full) 'ffprobe.exe'
+        $fps = 30.0; try { $fr = [string](& $probe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 $file | Select-Object -First 1); if ($fr -match '^(\d+)/(\d+)') { if ([int]$Matches[2] -gt 0) { $fps = [int]$Matches[1] / [double][int]$Matches[2] } } } catch { Add-SilentError $_ }
+        $ps = @(@(foreach ($sp in @($spans | Where-Object { $_ })) { Convert-SpanAfterCuts $sp $cuts $fps }) | Where-Object { $_ }); $mf = Get-SwearMuteFilter $ps; if (-not $mf) { return }
+        $tmpOut = [IO.Path]::Combine((Split-Path $file), ('~mute ' + [Guid]::NewGuid().ToString('N') + '.mp4'))
+        $r = Invoke-ClipFfmpeg $full @('-hide_banner', '-loglevel', 'error', '-y', '-i', $file, '-map', '0:v:0', '-c:v', 'copy', '-map', '0:a:0', '-af', $mf, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', $tmpOut) 'Idle' $ToolsDir
+        if ($r.ExitCode -eq 0 -and (Test-Path $tmpOut) -and (Get-Item $tmpOut).Length -gt 0) { Move-Item -LiteralPath $tmpOut -Destination $file -Force; Write-Log "$(Split-Path $file -Leaf): $($ps.Count) swear(s) of his starred in the captions and muted in the sound ($((@($ps | ForEach-Object { '{0:N2}-{1:N2} s' -f $_[0], $_[1] })) -join ', '), on the finished clip's clock, 20 ms fades, no tone, after the levelling)" }
+        else { Remove-Item $tmpOut -Force -ErrorAction SilentlyContinue; Write-Log "FAILED muting the swears in $(Split-Path $file -Leaf): exit $($r.ExitCode): $($r.Error). The clip keeps its sound as it was." }
+    }
     function Get-TimeAfterCuts([double]$t, $ranges) { $gone = 0.0; foreach ($rg in @($ranges)) { if ($t -ge $rg[1]) { $gone += $rg[1] - $rg[0] } elseif ($t -gt $rg[0]) { return $null } }; return $t - $gone }
     # $openFrom: where in the found clip the opening seconds (T0) come from, when the version opens on a tease.
     function Save-ClipMap([string]$layoutName, [double]$s0v, [double]$ev, [double]$t0v, $cutList = @(), $openFrom = $null) {
@@ -1031,6 +1062,11 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 $filter += ",subtitles=f=$assRel[v]"
                 if ($hasAudio) { $filter += ";[0:a]atrim=start=$(& $f $s0):end=$(& $f $e),asetpts=PTS-STARTPTS[a]" }
             }
+            # a swear he says is starred in the captions and silent in the sound for that word only (his word of 11-25, W-0471;
+            # Caption-Styles.ps1). The spans are taken here, on this graph's clock; the sound is muted LAST, on the finished file after its
+            # final levelling (Add-SwearMute), because the -14 LUFS levelling reacts to silent spots and moved the sound round them by up
+            # to 1.6 dB (round 5, measured)
+            $muteSpans = @(); if ($hasAudio) { try { $muteSpans = @(Get-SwearSpans $shifted) } catch { Add-SilentError $_; $muteSpans = @() } }
             $zi = @(foreach ($z in $zooms) {
                 $za = [double]$z.at; if ($za -lt $s0 -or $za -ge $e - 0.3) { continue }
                 $zs = $T0 + $za - $s0; $ze = [Math]::Min($T0 + $e - $s0, $zs + [Math]::Min(8.0, [Math]::Max(0.4, [double]$z.seconds)))
@@ -1071,6 +1107,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 if ($ending -eq 'wasted') { Add-WastedEnding $out }
                 # sections cut out, sounds added or an ending change how loud the clip is, so it is levelled once more
                 if ($cutFin -or $sounds -or $ending -eq 'wasted') { Write-Log "$(Split-Path $out -Leaf), after the changes above: $((Set-StageLevel $out (Set-ClipLoudness $out)).Said)" }
+                if ($muteSpans.Count) { try { Add-SwearMute $out $muteSpans $cutFin } catch { Add-SilentError $_; Write-Log "FAILED muting the swears in $(Split-Path $out -Leaf): $($_.Exception.Message). The clip keeps its sound as it was." } }
                 $total = $T0 + $e - $s0; $payAt = $T0 + $p - $s0
                 # what was cut out is not part of the clip's length, and moves anything after it earlier
                 foreach ($cf in @($cutFin)) { $total -= ($cf[1] - $cf[0]) }; $payCut = Get-TimeAfterCuts $payAt $cutFin; if ($null -ne $payCut) { $payAt = $payCut }
@@ -1153,6 +1190,9 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $fNoCover = $filter; if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H $cutA ($cutA + $coverSpan) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($job.Faces -and $rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }; $filter = Add-SlimAfterCover $fNoCover $filter $rxL $assRel
         $filter = Add-Brighten $filter
         $outTmp = Get-RenderTempPath $out      # a side file, swapped in only when the render worked
+        # a swear he says is silent in the sound for that word (Caption-Styles.ps1): the spans on the recording's clock, moved to the clip's
+        # (it starts at $cutA) and muted last, after the final levelling (Add-SwearMute)
+        $muteJ = @(); try { $muteJ = @(Get-SwearSpans $cuesJ | ForEach-Object { , @(([double]$_[0] - $(if ($trimmed) { $cutA } else { 0.0 })), ([double]$_[1] - $(if ($trimmed) { $cutA } else { 0.0 }))) }) } catch { Add-SilentError $_; $muteJ = @() }
         $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs2 + @('-filter_complex', $filter, '-map', '[v]', '-map', '0:a:0?') + $encode + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($outTmp)
         $sw2 = [Diagnostics.Stopwatch]::StartNew()
         $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
@@ -1168,6 +1208,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($sounds) { Add-ClipSounds $out @($sounds | ForEach-Object { if ($null -ne $_.atClip) { [pscustomobject]@{ At = [double]$_.atClip; File = [string]$_.file; Volume = [double]$_.volume } } elseif ([double]$_.at -ge $cutA -and [double]$_.at -lt $endP) { $ta = Get-TimeAfterCuts ([double]$_.at - $cutA) $cutFin; if ($null -ne $ta) { [pscustomobject]@{ At = $ta; File = [string]$_.file; Volume = [double]$_.volume } } } }) }
             if ($ending -eq 'wasted') { Add-WastedEnding $out }
             if ($cutFin -or $sounds -or $ending -eq 'wasted') { Write-Log "$(Split-Path $out -Leaf), after the changes above: $((Set-StageLevel $out (Set-ClipLoudness $out)).Said)" }      # cuts, added sounds and endings change the level
+            if ($muteJ.Count) { try { Add-SwearMute $out $muteJ $cutFin } catch { Add-SilentError $_; Write-Log "FAILED muting the swears in $(Split-Path $out -Leaf): $($_.Exception.Message). The clip keeps its sound as it was." } }
             Write-Log ("{0} -> {1} ({2:N0}s)" -f $clip.Name, (Split-Path $out -Leaf), $sw2.Elapsed.TotalSeconds)
             Invoke-FinishedCheck $out ([string]$job.Name) @($cuesJ) $(if ($hookText) { [double]$coverSpan } else { 0.0 }) $rxL
         } else {
