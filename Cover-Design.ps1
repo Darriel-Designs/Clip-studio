@@ -100,6 +100,10 @@ $script:CoverTemplates = [ordered]@{
     classic  = @{ label = 'Classic';  says = 'The headline on blocks, a card or outlined letters, set by hand. The look from before templates.';   box = @{ X = 90;  Y = 86;  W = 900; H = 520 }; anchor = 'top';    align = 'center'; maxFs = 96;  lines = 3; treat = 'none' }
 }
 $script:CoverMinFs = 58      # below this a headline cannot be read on a profile tile
+# In a band of its own over a moving picture (a Reactions clip) the headline is read at arm's length on a phone: its capital
+# letters must stand at least this many pixels tall in a 1920 frame. Anton's capitals are CoverCapRatio of the font size tall (measured).
+$script:CoverSlotMinCaps = 80
+$script:CoverCapRatio = 0.86
 
 # ---------- starter kits ----------
 # One click to a respectable page: a palette, a type pair and a template that were chosen to go together.
@@ -232,20 +236,20 @@ function Measure-CoverLines([string]$Text, [double]$wide, [double]$wideCaps, [bo
 # The letter size a headline gets in a template: the biggest that keeps it inside the template's box and line count
 # without breaking a word. Returns @{ FontSize; Lines; Fits; MaxFs; PerLine }. Fits is $false when even the smallest
 # readable size overflows. $Box: another box than the template's own (a layout that gives the headline its own band).
-function Get-CoverFit([string]$Text, $Brand, [string]$Template, $Box = $null) {
+function Get-CoverFit([string]$Text, $Brand, [string]$Template, $Box = $null, [double]$Lh = 0) {
     if (-not $Template) { $Template = [string]$Brand.template }; if (-not $script:CoverTemplates.Contains($Template)) { $Template = 'marquee' }
     $t = $script:CoverTemplates[$Template]; $p = Get-BrandPair $Brand
     if ($Box) { $t = @{ box = $Box; maxFs = $t.maxFs; lines = $t.lines } }
     $plain = Get-CoverPlainText $Text; $caps = [bool]$Brand.caps
     $scale = switch ([string]$Brand.size) { 'M' { 0.88 } 'XL' { 1.12 } default { 1.0 } }
     $max = [int]($t.maxFs * [Math]::Max(0.85, [Math]::Min(1.3, 0.60 / [double]$p.wide)) * $scale)
-    $fs = $max; $m = $null; $per = 0
+    $fs = $max; $m = $null; $per = 0; $lhF = if ($Lh -gt 0) { $Lh } else { [double]$p.lh }
     while ($true) {
         $room = $t.box.W * 0.96 / $fs; $per = [int][Math]::Floor($room / $(if ($caps) { [double]$p.wideCaps } else { [double]$p.wide }))
         $m = Measure-CoverLines $plain ([double]$p.wide) ([double]$p.wideCaps) $caps $room
-        if (-not $m.Broken -and $m.Lines -le $t.lines -and ($m.Lines * $fs * [double]$p.lh) -le $t.box.H) { return @{ FontSize = $fs; Lines = $m.Lines; Fits = $true; MaxFs = $max; PerLine = $per } }
+        if (-not $m.Broken -and $m.Lines -le $t.lines -and ($m.Lines * $fs * $lhF) -le $t.box.H) { return @{ FontSize = $fs; Lines = $m.Lines; Fits = $true; MaxFs = $max; PerLine = $per } }
         if ($fs -le $script:CoverMinFs) { break }
-        $fs = [Math]::Max($script:CoverMinFs, [int]($fs * 0.94))
+        $fs = [Math]::Max($script:CoverMinFs, [int]($fs * $(if ($Box) { 0.98 } else { 0.94 })))      # a band of its own is stepped finely: every pixel of it counts
     }
     return @{ FontSize = $fs; Lines = $m.Lines; Fits = $false; MaxFs = $max; PerLine = $per }
 }
@@ -338,9 +342,10 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     $cA = [string]$Brand.accent; $cI = [string]$Brand.ink; $cP = [string]$Brand.paper; $onA = Get-ReadableOn $cA $cI $cP
     $enc = { param($s) [Net.WebUtility]::HtmlEncode([string]$s) }
     $treat = [string]$Brand.treat; if ('none', 'scrim', 'tint' -notcontains $treat) { $treat = [string]$t.treat }
-    $fs = [int]$fit.FontSize; $r = [int]$Brand.round; $cw = $sb.CanvasW; $ch = $sb.CanvasH; $sy = $sb.Y; $sx = $sb.X
+    $fs = [int]$fit.FontSize; $designedFs = $fs; $r = [int]$Brand.round; $cw = $sb.CanvasW; $ch = $sb.CanvasH; $sy = $sb.Y; $sx = $sb.X
     $box = $t.box
     $inSlot = [bool]($Slot -and ([double]$Slot.Bottom - [double]$Slot.Top) -ge 150 * $sb.U); $slotTop = 0; $slotFoot = 0
+    $lhU = [double]$p.lh; $ruleH = 0; $ruleGap = 0; $ruleOn = $true; $levelName = ''
     $cm = 1.0; $barS = 0      # in a band the label, the strip and the paddings are set smaller, so the room goes to the headline
     if ($inSlot) {
         $tagged = [bool]($tag.Label -or $tag.NumberText)
@@ -350,6 +355,18 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
         $bh = [int][Math]::Max(60, $slotFoot - $slotTop - $chrome)
         $box = @{ X = $box.X; W = $box.W; Y = $slotFoot - $lift - $bh; H = $bh }
         $fit = Get-CoverFit $tag.Text $Brand $tpl $box; $fs = [int]$fit.FontSize
+        # The headline is read at arm's length: when the band is too short for capitals CoverSlotMinCaps tall, the accent rule above the
+        # headline is made thinner and set closer, then dropped, and the lines are set closer, before the letters are made smaller than that.
+        $floorFs = [int][Math]::Ceiling($script:CoverSlotMinCaps / $script:CoverCapRatio)
+        if ($tpl -eq 'marquee' -and $fs -lt $floorFs) {
+            $extra = if ($tagged) { [int](80 * $cm) } else { 0 }; $bestFs = $fs
+            foreach ($lv in @(@{ N = 'thin rule'; Rule = 9; Gap = 8; Lh = 1.04; On = $true }, @{ N = 'no rule'; Rule = 0; Gap = 0; Lh = 1.0; On = $false })) {
+                $bh2 = [int][Math]::Max(60, $slotFoot - $slotTop - $lv.Rule - $lv.Gap - $extra); $box2 = @{ X = $t.box.X; W = $t.box.W; Y = $slotFoot - $lift - $bh2; H = $bh2 }
+                $fit2 = Get-CoverFit $tag.Text $Brand $tpl $box2 ([double]$lv.Lh)
+                if ([int]$fit2.FontSize -gt $bestFs) { $bestFs = [int]$fit2.FontSize; $fit = $fit2; $fs = $bestFs; $box = $box2; $lhU = [double]$lv.Lh; $ruleH = [int]$lv.Rule; $ruleGap = [int]$lv.Gap; $ruleOn = [bool]$lv.On; $levelName = [string]$lv.N }
+                if ($bestFs -ge $floorFs) { break }
+            }
+        }
     }
     # A wide or square picture has no profile crop to sit inside, so a cover that is set from the left starts at the
     # picture's own left edge (a spine down the middle of a widescreen frame is not a spine).
@@ -362,7 +379,7 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     # A short headline leaves more of the picture alone; a long one is still on a shade from its first line.
     $above = switch ($tpl) { 'marquee' { 48 + $(if ($hasTag -or $hasNum) { 80 } else { 0 }) } 'wash' { $(if ($hasTag -or $hasNum) { 124 } else { 0 }) } default { 0 } }
     $below = if ($tpl -eq 'keyline') { 46 } else { 0 }
-    $topY = $sy + [Math]::Max(380, [int]($box.Y + $box.H - $below - $fit.Lines * $fit.FontSize * [double]$p.lh - $above))
+    $topY = $sy + [Math]::Max(380, [int]($box.Y + $box.H - $below - $fit.Lines * $fit.FontSize * $lhU - $above))
     $sa = Get-CoverShadeAlpha $cI $cP $cA
     $low = "linear-gradient(to bottom,$(ConvertTo-CssRgba $cI 0) $($topY - 250)px,$(ConvertTo-CssRgba $cI ($sa * 0.45)) $($topY - 120)px,$(ConvertTo-CssRgba $cI $sa) $($topY - 12)px,$(ConvertTo-CssRgba $cI ([Math]::Min(0.94, $sa + 0.08))) 100%)"
     $high = "linear-gradient(to bottom,$(ConvertTo-CssRgba $cI 0.86) 0,$(ConvertTo-CssRgba $cI 0.82) $($sy + 300)px,$(ConvertTo-CssRgba $cI 0.5) $($sy + 620)px,$(ConvertTo-CssRgba $cI 0) $($sy + 920)px)"
@@ -377,8 +394,10 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     if ($treat -eq 'tint' -and (Get-ColourLum $cA) -gt 0.45) { $shade = "linear-gradient(to bottom,$(ConvertTo-CssRgba $cA 0.2) 0,$(ConvertTo-CssRgba $cA 0.2) $($topY - 270)px,$(ConvertTo-CssRgba $cA 0.62) $($topY - 120)px,$(ConvertTo-CssRgba $cA 0.9) $($topY - 12)px,$(ConvertTo-CssRgba $cA 0.94) 100%)" }
     # in a band of its own the shade does not run to the bottom of the picture: it rises to full strength under the words and ends with the band
     if ($inSlot -and $shade) {
-        $bc = if ($treat -eq 'tint') { $cA } else { $cI }; $ba = if ($treat -eq 'tint') { 0.88 } else { $sa }; $s1 = $sy + $slotFoot
-        $shade = "linear-gradient(to bottom,$(ConvertTo-CssRgba $bc 0) $($topY - 150)px,$(ConvertTo-CssRgba $bc ($ba * 0.5)) $($topY - 70)px,$(ConvertTo-CssRgba $bc $ba) $($topY - 14)px,$(ConvertTo-CssRgba $bc $ba) $($s1 + 6)px,$(ConvertTo-CssRgba $bc 0) $($s1 + 60)px)"
+        $bc = if ($treat -eq 'tint') { $cA } else { $cI }; $ba = if ($treat -eq 'tint') { 0.88 } else { $sa }; $s1 = $sy + $slotFoot; $s0 = $sy + $slotTop
+        # the band is where no face is: the shade rises inside it (never above its top, where the upper chin is) and is gone at its foot (the lower face starts just under it)
+        $rEnd = [Math]::Max($topY - 14, $s0 + 12); $rA = [Math]::Max($s0, $rEnd - 136); $rMid = [Math]::Round(($rA + $rEnd) / 2.0)
+        $shade = "linear-gradient(to bottom,$(ConvertTo-CssRgba $bc 0) $($rA)px,$(ConvertTo-CssRgba $bc ($ba * 0.5)) $($rMid)px,$(ConvertTo-CssRgba $bc $ba) $($rEnd)px,$(ConvertTo-CssRgba $bc $ba) $($s1 - 4)px,$(ConvertTo-CssRgba $bc 0) $($s1 + 12)px)"
     }
     # the colour the headline is set in, and what is behind it
     $onCard = ($tpl -eq 'card'); $behind = if ($onCard) { $cP } elseif ($treat -eq 'tint') { $cA } else { $cI }
@@ -393,7 +412,7 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     elseif ((Get-ColourContrast $cA $behind) -ge 3) { $punch = "$s .hd b{font-weight:inherit;color:$cA}" }
     else { $punch = & $boxed $cA $onA }
     $emoji = ((Get-HookCoverCss $Brand $fs $s) -split "`n" | Where-Object { $_ -match '\.e\{' }) -join "`n"
-    $headCss = "font-family:$($p.stack);font-weight:$($p.weight);$(if ($p.stretch) { "font-stretch:$($p.stretch);" })font-size:${fs}px;line-height:$($p.lh);letter-spacing:$($p.track);$(if ($Brand.caps) { 'text-transform:uppercase;' })text-wrap:balance;color:$ink;$glow"
+    $headCss = "font-family:$($p.stack);font-weight:$($p.weight);$(if ($p.stretch) { "font-stretch:$($p.stretch);" })font-size:${fs}px;line-height:$lhU;letter-spacing:$($p.track);$(if ($Brand.caps) { 'text-transform:uppercase;' })text-wrap:balance;color:$ink;$glow"
     $tagLen = [Math]::Max(1, ([string]$tag.Label).Length + $(if ($tag.NumberText) { 1 + $tag.NumberText.Length } else { 0 })); $tagWide = if ([string]$p.subCss -match 'uppercase') { 0.86 } else { 0.5 }
     $subFs = { param([double]$px, [double]$room = 800) [int][Math]::Max(26, [Math]::Min($px * [double]$p.subScale, $room / ($tagLen * $tagWide))) }
     $subCss = "font-family:'$($p.sub)','Segoe UI',sans-serif;$($p.subCss);line-height:1;white-space:nowrap"
@@ -410,8 +429,10 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     switch ($tpl) {
         'marquee' {
             $line = ''
+            $rh = if ($levelName) { $ruleH } else { [int](14 * $cm) }; $rg = if ($levelName) { $ruleGap } else { [int](34 * $cm) }
+            $ruleHtml = ''; if ($ruleOn) { $ruleHtml = "<div style=`"width:132px;height:${rh}px;background:$cA;margin-bottom:${rg}px;border-radius:$([int]($r * 0.14))px`"></div>" }
             if ($hasTag -or $hasNum) { $line = "<div style=`"$subCss;font-size:$(& $subFs (52 * $cm) $box.W)px;color:$cP;margin-bottom:$([int](24 * $cm))px;$glow`">$label$numLit</div>" }
-            $body = "<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px;width:$($box.W)px;display:flex;flex-direction:column;align-items:flex-start`">$line<div style=`"width:132px;height:$([int](14 * $cm))px;background:$cA;margin-bottom:$([int](34 * $cm))px;border-radius:$([int]($r * 0.14))px`"></div>$head</div>"
+            $body = "<div style=`"position:absolute;left:$($box.X)px;bottom:${bottom}px;width:$($box.W)px;display:flex;flex-direction:column;align-items:flex-start`">$line$ruleHtml$head</div>"
         }
         'masthead' {
             $bar = if ($hasTag -or $hasNum) { 136 } else { 28 }
@@ -468,12 +489,12 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
     $css = "$punch`n$emoji`n"; $shadeHtml = ''
     if ($shade) { $shadeHtml = "<div style=`"position:absolute;left:0;top:0;width:100%;height:100%;background:$shade`"></div>" }
     $html = "<div class=`"cv $Scope`" style=`"position:absolute;left:0;top:0;width:${cw}px;height:${ch}px;overflow:hidden`">$shadeHtml<div style=`"position:absolute;left:${sx}px;top:${sy}px;width:1080px;height:1440px`">$body$mark</div></div>"
-    return @{ Css = $css; Html = $html; CanvasW = $cw; CanvasH = $ch; U = $sb.U; Fit = $fit; Tag = $tag }
+    return @{ Css = $css; Html = $html; CanvasW = $cw; CanvasH = $ch; U = $sb.U; Fit = $fit; Designed = $designedFs; Tag = $tag; InSlot = $inSlot; Level = $levelName; CapPx = [int][Math]::Round([double]$fit.FontSize * $script:CoverCapRatio * $sb.U); Room = $(if ($inSlot) { [int]($slotFoot - $slotTop) } else { 0 }) }
 }
 
 # A whole page holding one cover layer for a picture $W x $H, ready for Edge to draw with a see-through background.
 function Get-CoverPageHtml([string]$Text, $Brand, [int]$W, [int]$H, $Number, $Slot = $null) {
-    $L = Get-CoverLayer $Text $Brand $W $H 'c0' $Number $Slot
+    $L = Get-CoverLayer $Text $Brand $W $H 'c0' $Number $Slot; $script:LastCoverLayer = $L
     $k = ([double]$L.U).ToString('0.#####', [Globalization.CultureInfo]::InvariantCulture)
     return "<!doctype html><html><head><meta charset=`"utf-8`"><style>`n$(Get-BrandFontFaceCss)html,body{margin:0;background:transparent;width:${W}px;height:${H}px;overflow:hidden}`n.stage{position:absolute;left:0;top:0;width:$($L.CanvasW)px;height:$($L.CanvasH)px;transform:scale($k);transform-origin:0 0}`n$($L.Css)</style></head><body><div class=`"stage`">$($L.Html)</div>$($script:CoverFitScript)</body></html>"
 }
@@ -498,7 +519,9 @@ function New-HookCoverLayer([string]$Text, [int]$W, [int]$H, [string]$OutDir, $B
         Add-Type -AssemblyName System.Drawing
         $bmp = New-Object Drawing.Bitmap $png; $bw = $bmp.Width; $bh = $bmp.Height; $bmp.Dispose()
         if ($bw -ne $W -or $bh -lt $H) { Remove-Item $png -Force -ErrorAction SilentlyContinue; return $null }      # a picture of the wrong size would sit in the wrong place
-        return @{ Path = $png; Width = $bw; Height = $bh; Layer = $true }
+        $made = @{ Path = $png; Width = $bw; Height = $bh; Layer = $true }
+        $ll = $script:LastCoverLayer; if ($ll -and $ll.InSlot) { $made.InSlot = $true; $made.FontSize = [int]$ll.Fit.FontSize; $made.CapPx = [int]$ll.CapPx; $made.Lines = [int]$ll.Fit.Lines; $made.Level = [string]$ll.Level; $made.Room = [int]$ll.Room; $made.Fits = [bool]$ll.Fit.Fits; $made.MaxFs = [int]$ll.Designed }
+        return $made
     } catch { Add-SilentError $_; return $null }
 }
 

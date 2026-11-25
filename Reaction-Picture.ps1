@@ -127,6 +127,48 @@ namespace ClipStudio { public static class PictureMath {
       } finally { bmp.UnlockBits(d); }
     }
   }
+  // The cover art when it sits BESIDE the title, to its left (Apple Music's lyric view: a small square at the top left, the title and
+  // the artist to its right). (px, py, pw, ph): where the title was read. Looks in the rows from a little above the title to a good
+  // way under it (the title and the artist, not the lyrics further down), from the player's left edge outward, for the first block of busy columns that is nearly square and has text
+  // right beside it in its own rows. Text (a wide, short block) and anything not square are never taken. Returns x, y, w, h or null.
+  public static int[] ArtBoxBeside(string path, int px, int py, int pw, int ph) {
+    using (Bitmap bmp = new Bitmap(path)) {
+      int W = bmp.Width, H = bmp.Height;
+      int y0 = Math.Max(0, py - (int)(H * 0.06)), y1 = Math.Min(H, py + (int)(H * 0.12)), x0 = Math.Max(0, px - (int)(H * 0.08)), x1 = Math.Min(W, px + pw);
+      int hh = y1 - y0, ww = x1 - x0; if (hh < 100 || ww < 200) return null;
+      BitmapData d = bmp.LockBits(new Rectangle(0, 0, W, H), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+      try {
+        byte[] g = new byte[ww * hh]; byte[] row = new byte[d.Stride];
+        for (int y = 0; y < hh; y++) { Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)(y0 + y) * d.Stride), row, 0, d.Stride); for (int x = 0; x < ww; x++) { int p = (x0 + x) * 3; g[y * ww + x] = (byte)((row[p] * 114 + row[p + 1] * 587 + row[p + 2] * 299) / 1000); } }
+        bool[] m = new bool[ww * hh];
+        for (int y = 1; y < hh - 1; y++) for (int x = 1; x < ww - 1; x++) m[y * ww + x] = Math.Abs(g[y * ww + x + 1] - g[y * ww + x - 1]) + Math.Abs(g[(y + 1) * ww + x] - g[(y - 1) * ww + x]) > 20;
+        int[] col = new int[ww]; for (int x = 0; x < ww; x++) { int c = 0; for (int y = 0; y < hh; y++) if (m[y * ww + x]) c++; col[x] = c; }
+        // clusters of busy columns, a gap of up to a few letters wide bridged: a title line is one cluster, the cover another
+        int gapMax = (int)(H * 0.011), minS = (int)(H * 0.04), maxS = (int)(H * 0.22), rowGap = (int)(H * 0.007), st = -1, last = -1;
+        for (int x = 0; x <= ww; x++) {
+          bool on = x < ww && col[x] >= 3;
+          if (on) { if (st < 0) st = x; last = x; }
+          if (st >= 0 && (x == ww || (!on && x - last > gapMax))) {
+            int a = st, b = last; st = -1; int bw = b - a + 1; if (bw < minS) continue; if (bw > maxS) return null;
+            // rows through the block: the longest run where a few in a hundred columns stand out, a short gap bridged
+            int bestA = 0, bestB = 0, s = -1, lastOn = -1;
+            for (int y = 0; y <= hh; y++) {
+              bool r = false; if (y < hh) { int c = 0; for (int xx = a; xx <= b; xx++) if (m[y * ww + xx]) c++; r = c > bw * 0.02; }
+              if (r) { if (s < 0) s = y; lastOn = y; }
+              else if (s >= 0 && (y - lastOn > rowGap || y == hh)) { if (lastOn + 1 - s > bestB - bestA) { bestA = s; bestB = lastOn + 1; } s = -1; }
+            }
+            int bh = bestB - bestA; if (bh < minS) continue;
+            double ratio = bw / (double)bh; if (ratio < 0.8 || ratio > 1.25) continue;
+            int near = 0; for (int y = bestA; y < bestB; y++) for (int xx = Math.Min(ww - 1, b + gapMax); xx < ww; xx++) if (m[y * ww + xx]) near++;
+            if (near < 40) continue;      // nothing written beside it: not the cover of a player
+            int side = Math.Max(bw, bh), cx = (a + b) / 2, cy = (bestA + bestB) / 2;
+            return new int[] { x0 + Math.Max(0, cx - side / 2), y0 + Math.Max(0, cy - side / 2), side, side };
+          }
+        }
+        return null;
+      } finally { bmp.UnlockBits(d); }
+    }
+  }
   // How different two frames are inside a box (0 to 255): a cover stays still, a video does not.
   public static double BoxChange(string pathA, string pathB, int x, int y, int w, int h) {
     using (Bitmap A = new Bitmap(pathA)) using (Bitmap B = new Bitmap(pathB)) {
@@ -294,10 +336,36 @@ function Get-FaceLayout([int]$W, [int]$H, [int]$sw, [int]$sh, $seats, $region) {
                                           Face = [pscustomobject]@{ X = $fcx - [double]$seat.W * $sMax / 2; Y = $fcy - $faceOut / 2; W = [double]$seat.W * $sMax; H = $faceOut } }
         }
         $slotTop = [int]([Math]::Max($topChin, $panels[0].Face.Y + $panels[0].Face.H) + (& $q 40)); $slotBottom = $barY - [int](& $q 14)
-        return [pscustomobject]@{ Ok = $true; Why = ''; People = 2; Panels = $panels; Seam = [int]$seam; Feather = $fe; Fill = $false; BarY = $barY; LyricsAbove = $true; WordsBottom = $slotBottom; Faces = $match
-                                  Slot = [pscustomobject]@{ Top = $slotTop; Bottom = $slotBottom } }
+        # The words stand above the bar (WordsBottom). The HEADLINE has the whole gap between the two faces, from under the upper
+        # chin to just above the lower face: it is up only a few seconds, and the bar stays under its shade, which is what
+        # keeps it off the lower face (the lower face starts under the bar, where the bar's own room ends).
+        $headBottom = [int]([Math]::Min($botTop, [double]$panels[1].Face.Y) - (& $q 16))
+        return [pscustomobject]@{ Ok = $true; Why = ''; People = 2; OwnBand = $true; Panels = $panels; Seam = [int]$seam; Feather = $fe; Fill = $false; BarY = $barY; LyricsAbove = $true; WordsBottom = $slotBottom; Faces = $match
+                                  Slot = [pscustomobject]@{ Top = $slotTop; Bottom = [int][Math]::Max($slotBottom, $headBottom) } }
     }
-    # one person: one close-up from the top of the frame, as tall as the camera gives at that scale
+    # one person, and the camera gives a whole 9:16 frame at no more than the enlargement limit (a 3840x2160 recording
+    # gives a 1215x2160 piece): the close-up fills the WHOLE frame, edge to edge. No soft copy of itself, no bars.
+    # The piece is taken from the foot of the camera picture upward, which puts the eyes about a third of the way
+    # down; that leaves the room under the chin (down to the platform's own caption, 400 px from the bottom) for
+    # the headline, the words and the player bar. The bar is the short one, at the foot of the safe area, with NO lyric
+    # rows (they opened upward over the chin and mouth). The captions and the card share the foot of the safe area (the
+    # short bar's own box, WordsBottom is its bottom): a caption stands there while it is up and the card gives way.
+    $seat = $ss[0]; $pw = [double]$W
+    $sFill = [Math]::Max($pw / [double]$region.W, [double]$H / [double]$region.H)
+    if ($sFill -le $max * 1.02) {
+        $eyeFrac = 0.35; $rb = [double]$region.Y + [double]$region.H; $eyeY = [double]$seat.Cy - [double]$script:PicEyeUp * [double]$seat.H
+        $sWant = if ($rb - $eyeY -gt 1.0) { (1.0 - $eyeFrac) * [double]$H / ($rb - $eyeY) } else { $max }
+        $sBase = [Math]::Max($sFill, [Math]::Min($sWant, $max / 1.03)); $sMax = [Math]::Max($sBase, [Math]::Min($max, $sBase * 1.03)); $ph = [double]$H
+        $fyW = $eyeFrac * [double]$H + [double]$script:PicEyeUp * [double]$seat.H * $sBase; $fyT = $eyeFrac * [double]$H + [double]$script:PicEyeUp * [double]$seat.H * $sMax
+        $wide = Get-PanelCrop $seat $region $pw $ph ($pw / 2) $fyW $sBase; $tight = Get-PanelCrop $seat $wide $pw $ph ($pw / 2) $fyT $sMax
+        $faceOut = [double]$seat.H * $sMax; $fcx = ([double]$seat.Cx - $tight.X) * $sMax; $fcy = ([double]$seat.Cy - $tight.Y) * $sMax
+        $panel = [pscustomobject]@{ Seat = $seat; OutX = 0; OutY = 0; OutW = [int]$pw; OutH = [int]$ph; Wide = $wide; Tight = $tight; SBase = $sBase; SMax = $sMax; Zoom = $sMax / $sBase
+                                    Face = [pscustomobject]@{ X = $fcx - [double]$seat.W * $sMax / 2; Y = $fcy - $faceOut / 2; W = [double]$seat.W * $sMax; H = $faceOut } }
+        $barOne = Get-SongBarBox $W $H $false; $zOne = Get-ClipSafeZone $W $H; $slotTop = [int]($panel.Face.Y + $faceOut + (& $q 26))
+        return [pscustomobject]@{ Ok = $true; Why = ''; People = 1; OwnBand = $true; Panels = @($panel); Seam = 0; Feather = Get-PicEven (& $q 60); Fill = $false; BarY = [int]$barOne.Y; LyricsAbove = $false; WordsBottom = [int]($barOne.Y + $barOne.H)
+                                  Slot = [pscustomobject]@{ Top = $slotTop; Bottom = [int]($H - $zOne.Bottom) } }
+    }
+    # one person, the camera too small to fill the frame without blowing it up: one close-up from the top of the frame, as tall as the camera gives at that scale
     $seat = $ss[0]; $faceMax = & $q 560; $pw = [double]$W
     $sMax = [Math]::Min($max, $faceMax / [double]$seat.H); $sBase = [Math]::Max($pw / [double]$region.W, $sMax / 1.06); if ($sBase -gt $sMax) { $sMax = $sBase }
     if ($sMax -gt $max * 1.02) { return (& $bad ("the camera picture is too small: a close-up would have to be blown up {0:N2} times, and {1:N2} is the most" -f $sMax, $max)) }
@@ -416,6 +484,7 @@ function Get-PanelChain([string]$in, [string]$out, $panel, [string]$zoomExpr, [s
 # good, the picture is the one that follows the faces and the speaker (Get-FollowChain), and $zooms is not used.
 function Get-FacesChain([string]$in, [string]$x, $layout, [int]$W, [int]$H, $zooms = @(), $follow = $null) {
     if ($follow -and $follow.Plan -and $follow.Plan.Ok) { return (Get-FollowChain $in $x $follow.Plan $W $H ([double]$follow.Shift)) }
+    if ($layout.PSObject.Properties['Pan'] -and $layout.Pan) { return (Get-PanChain $in $x $layout.Pan $W $H $(if ($follow) { [double]$follow.Shift } else { 0.0 })) }      # one person filling the frame, the close-up following the face
     $zs = @($zooms); $z0 = if ($zs.Count -ge 1 -and $zs[0]) { [string]$zs[0] } else { '1' }
     $ramp = { param([int]$w, [int]$h, [int]$fe) "color=c=white:s=$($w)x$($h):d=0.04,format=gray,geq=lum='255*clip(($h-Y)/$fe\,0\,1)'" }
     if ([int]$layout.People -eq 2) {
@@ -436,6 +505,7 @@ function Get-FacesChain([string]$in, [string]$x, $layout, [int]$W, [int]$H, $zoo
 $script:PicUiBottom = 320.0       # of a 1920 frame: the platform's caption and buttons cover this much at the bottom
 $script:PicEyeUp = 0.12           # the eyes are this share of the face finder's box above its middle
 $script:PicChinDown = 0.60        # ... and the chin this share below it
+$script:PicChinSeen = 0.53        # the chin AS SEEN (the foot of the goatee) is this share below the box's middle: measured on frames, the box's own foot is the visible chin, and PicChinDown is a margin for framing, too low to lay a headline by
 $script:PicHold = 2.5             # the picture stays as it is at least this long (seconds)
 $script:PicEase = 0.6             # how long a change takes
 $script:PicFaceEven = 450.0       # of a 1920 frame: how tall each face is aimed to be while the picture is even, as 1.2 times the seat's box (375 px of the seat's own box)
@@ -736,7 +806,7 @@ function Get-FollowPlan($layout, $tracks, $states, [double]$length, $region, [in
             if ($vx -lt $bx0[$i]) { $bx0[$i] = $vx }; if ($vx + $pw / $s -gt $bx1[$i]) { $bx1[$i] = $vx + $pw / $s }; if ($vy -lt $by0[$i]) { $by0[$i] = $vy }; if ($vy + $vh -gt $by1[$i]) { $by1[$i] = $vy + $vh }
             $eyeOut = $yb + ($py - $vy) * $s; $chinOut = $yb + ($chin - $vy) * $s
             if ($i -eq 1 -and $yb -lt $H - 1 -and $H - $chinOut -lt $minChin) { $minChin = $H - $chinOut }
-            $row["S$i"] = $s; $row["X$i"] = $vx; $row["Y$i"] = $vy; $row["W$i"] = $pw / $s; $row["H$i"] = $vh; $row["Eye$i"] = $eyeOut; $row["Chin$i"] = $chinOut; $row["Top$i"] = $yb; $row["Vis$i"] = $vis
+            $row["FaceTop$i"] = $yb + ($py - (0.5 - $eyeUp) * $ph - $vy) * $s; $row["ChinSeen$i"] = $yb + ($py + ($eyeUp + [double]$script:PicChinSeen) * $ph - $vy) * $s; $row["S$i"] = $s; $row["X$i"] = $vx; $row["Y$i"] = $vy; $row["W$i"] = $pw / $s; $row["H$i"] = $vh; $row["Eye$i"] = $eyeOut; $row["Chin$i"] = $chinOut; $row["Top$i"] = $yb; $row["Vis$i"] = $vis
         }
         [void]$samples.Add([pscustomobject]$row)
     }
@@ -761,6 +831,8 @@ function Get-FollowPlan($layout, $tracks, $states, [double]$length, $region, [in
     # the band for the words starts under the top chin as it is at its lowest
     $chinTop = ($samples | ForEach-Object { $_.Chin0 } | Measure-Object -Maximum).Maximum
     if (-not $anyFull -and $layout.Slot -and $chinTop + 30 * $k -gt [double]$layout.Slot.Top) { $layout.Slot.Top = [int][Math]::Min([double]$layout.Slot.Bottom - 110 * $k, $chinTop + 30 * $k) }
+    # ... and ends above the lower face as it is at its highest, so the headline never lies over a face
+    if (-not $anyFull -and $layout.Slot) { $lowTop = ($samples | ForEach-Object { $_.FaceTop1 } | Measure-Object -Minimum).Minimum; if ($null -ne $lowTop -and $lowTop - 16 * $k -lt [double]$layout.Slot.Bottom) { $layout.Slot.Bottom = [int][Math]::Min([double]$layout.Slot.Bottom, [Math]::Max([double]$layout.Slot.Top + 1, $lowTop - 16 * $k)) } }
     $said = "$($match.Said); the eyes are put a third down each panel; the speaker's close-up eases to $(& $f $scT[0]) and $(& $f $scT[1]) times and the listener's to $(& $f $scW[0]) and $(& $f $scW[1]) (never past $(& $f $max))" +
             "; the top panel is $(& $share 0)% of the frame, $(& $share $dDown)% while the top person speaks and $(& $share (-$dUp))% while the lower one does; $($stS.Count) stretch(es) lean to a speaker, none shorter than $([double]$script:PicHold) s" +
             "; the lower chin is never nearer the bottom than $([int]$minChin) px; $apart" + $(if ($anyFull) { "; a speaker of 3 s or more gets the whole frame, blown up $(& $f $sFull[0]) and $(& $f $sFull[1]) times, as settings.json asks" })
@@ -781,6 +853,127 @@ function Get-FollowChain([string]$in, [string]$x, $plan, [int]$W, [int]$H, [doub
     return "[$in]split[fa$x][fb$x];" + (& $one $t "fa$x" "ft$x" "t$x") + ';' + (& $one $b "fb$x" "fo$x" "b$x") + ';' +
            "[ft$x]pad=$($W):$($H):0:0:black[fp$x];color=c=white:s=$($b.PW)x$($b.PH):d=0.04,format=gray,geq=lum='255*clip(Y/$fe\,0\,1)'[fm$x];[fo$x][fm$x]alphamerge[fq$x];" +
            "[fp$x][fq$x]overlay=x=0:y='$([int]$plan.Y0)+($(& $use $plan.D))':eof_action=pass,format=yuv420p,setsar=1"
+}
+
+# ---------- one person, filling the frame: the close-up follows the face ----------
+# A face that fills a whole 9:16 frame has little room to move: a head that leans over would leave the frame, or sink
+# onto the words. So the piece of the recording follows the face (helpers\speakers.py, the same face finder as for two
+# people), and never leaves the camera picture. Without the tracks (no Python) the still close-up Get-FaceLayout made
+# stays as it is. Changes $layout in place: Pan (Cw, Ch, X, Y: the crop and where its corner is at each moment, as text
+# for ffmpeg), the panel's scale, and where the headline's band starts. Returns Ok, Why, Said.
+#   ACROSS: the crop is made to lead the face back in before its edge reaches the frame's, not after: the face's own
+#   edges (its width is $script:PanFaceWide of the box's height) are kept $script:PanSideMargin px from each side of
+#   the frame, and the crop moves only when the face would leave the inner 55 percent of the room it has (so a head
+#   that is merely alive does not move the picture). The path is worked out on the whole track, so it knows where the
+#   face is going; it is then eased (a Gaussian of 0.3 s) and held to $script:PanSpeedMax px per second in the frame.
+#   HOW TIGHT: the loosest crop at which the chin, as seen, is clear of the foot band (the card and the captions stand
+#   in it) for nine tenths of the clip, and never past the enlargement limit or a face over half the frame tall. A
+#   looser crop keeps the face off the sides; a tighter one lifts the chin: this is the loosest that still clears it.
+$script:PanFaceWide = 0.90        # the face as seen is this share of the tracked box's height wide (headphones and a turned head make it wider than the skin)
+$script:PanSideMargin = 40.0      # px of a 1080 frame: the face keeps at least this far from each side
+$script:PanSpeedMax = 360.0       # px per second in the finished frame: the fastest the crop may slide (a third of the frame's width a second)
+$script:PanFootClear = 10.0       # px of a 1920 frame: the chin, as seen, stays this far above the foot band (the card's top)
+function Get-PanSmooth([double[]]$v, [double]$step, [double]$sigma) {
+    $n = $v.Length; $o = New-Object double[] $n; $r = [int][Math]::Ceiling(3.0 * $sigma / $step); if ($r -lt 1 -or $n -lt 3) { return $v }
+    $w = New-Object double[] (2 * $r + 1); $ws = 0.0; for ($i = -$r; $i -le $r; $i++) { $w[$i + $r] = [Math]::Exp(-0.5 * ($i * $step / $sigma) * ($i * $step / $sigma)); $ws += $w[$i + $r] }
+    for ($j = 0; $j -lt $n; $j++) { $a = 0.0; for ($i = -$r; $i -le $r; $i++) { $q = [Math]::Min($n - 1, [Math]::Max(0, $j + $i)); $a += $w[$i + $r] * $v[$q] }; $o[$j] = $a / $ws }
+    return $o
+}
+# A speed limit on a path: no step bigger than $d, worked forward and then backward so a move starts early enough.
+function Get-PanLimited([double[]]$v, [double]$d) {
+    $n = $v.Length; $o = [double[]]$v.Clone()
+    for ($pass = 0; $pass -lt 2; $pass++) {
+        for ($j = 1; $j -lt $n; $j++) { if ($o[$j] -gt $o[$j - 1] + $d) { $o[$j] = $o[$j - 1] + $d } elseif ($o[$j] -lt $o[$j - 1] - $d) { $o[$j] = $o[$j - 1] - $d } }
+        for ($j = $n - 2; $j -ge 0; $j--) { if ($o[$j] -gt $o[$j + 1] + $d) { $o[$j] = $o[$j + 1] + $d } elseif ($o[$j] -lt $o[$j + 1] - $d) { $o[$j] = $o[$j + 1] - $d } }
+    }
+    return $o
+}
+# The crop for one enlargement $s over the whole track: X, Y (corner in the recording, per step), Chin (as seen, px down the
+# frame), Side (the face's nearest edge to a side of the frame, px), Speed (the fastest slide, px per second in the frame).
+function Get-OnePanPath($track, $region, [int]$W, [int]$H, [double]$s, [double]$step = 0.2) {
+    $pw = [double]$W; $cw = [int](Get-PicEven ($pw / $s)); $cw = [int][Math]::Min($cw, (Get-PicEven $region.W)); $se = $pw / $cw
+    $ch = [int](Get-PicEven ([double]$cw * $H / $pw)); $ch = [int][Math]::Min($ch, (Get-PicEven $region.H))
+    $len = [double]$track.T[@($track.T).Count - 1]; $n = [int][Math]::Floor($len / $step) + 1
+    $eyeFrac = 0.35; $below = [double]$script:PicEyeUp + [double]$script:PicChinSeen; $m = [double]$script:PanSideMargin / $se
+    $ex = New-Object double[] $n; $ey = New-Object double[] $n; $fh = New-Object double[] $n
+    for ($j = 0; $j -lt $n; $j++) { $p = Get-TrackAt $track ($j * $step); $ex[$j] = [double]$p[0]; $ey[$j] = [double]$p[1]; $fh[$j] = [double]$p[2] }
+    $cx = New-Object double[] $n; $cy = New-Object double[] $n; $dzy = 0.04 * $H / $se
+    for ($j = 0; $j -lt $n; $j++) {
+        $hw = 0.5 * [double]$script:PanFaceWide * $fh[$j]; $room = [Math]::Max(0.0, $cw / 2.0 - $hw - $m); $ain = 0.55 * $room; $ty = $ey[$j] - $eyeFrac * $ch
+        if ($j -eq 0) { $cx[0] = $ex[0]; $cy[0] = $ty } else {
+            $cx[$j] = [Math]::Min($ex[$j] + $ain, [Math]::Max($ex[$j] - $ain, $cx[$j - 1]))
+            $cy[$j] = [Math]::Min($ty + $dzy, [Math]::Max($ty - $dzy, $cy[$j - 1])) }
+    }
+    $cx = Get-PanSmooth $cx $step 0.3; $cy = Get-PanSmooth $cy $step 0.3
+    $dmax = [double]$script:PanSpeedMax / $se * $step; $cx = Get-PanLimited $cx $dmax
+    $X = New-Object double[] $n; $Y = New-Object double[] $n; $chin = New-Object double[] $n; $side = New-Object double[] $n; $speed = 0.0
+    for ($j = 0; $j -lt $n; $j++) {
+        $X[$j] = [Math]::Max([double]$region.X, [Math]::Min([double]$region.X + [double]$region.W - $cw, $cx[$j] - $cw / 2.0))
+        $Y[$j] = [Math]::Max([double]$region.Y, [Math]::Min([double]$region.Y + [double]$region.H - $ch, $cy[$j]))
+        $chin[$j] = ($ey[$j] - $Y[$j] + $below * $fh[$j]) * $se
+        $hw = 0.5 * [double]$script:PanFaceWide * $fh[$j]; $side[$j] = ($cw / 2.0 - [Math]::Abs($ex[$j] - ($X[$j] + $cw / 2.0)) - $hw) * $se
+        if ($j -gt 0) { $v = [Math]::Abs($X[$j] - $X[$j - 1]) * $se / $step; if ($v -gt $speed) { $speed = $v } }
+    }
+    return [pscustomobject]@{ S = $se; Cw = $cw; Ch = $ch; Step = $step; X = $X; Y = $Y; Chin = $chin; Side = $side; Speed = $speed }
+}
+# The lowest the chin, as seen, gets in the stretches $windows (pairs of seconds of the found clip) of a path, 0 for none.
+function Get-PanWindowChin($pa, $windows) {
+    $m = 0.0; foreach ($w in @($windows | Where-Object { $_ })) { for ($j = 0; $j -lt $pa.Chin.Length; $j++) { $t = $j * [double]$pa.Step; if ($t -ge [double]$w[0] - 0.2 -and $t -le [double]$w[1] + 0.2 -and $pa.Chin[$j] -gt $m) { $m = $pa.Chin[$j] } } }
+    return $m
+}
+function Set-OnePersonPan($layout, $track, $region, [int]$W, [int]$H, $headWindows = @()) {
+    $res = [pscustomobject]@{ Ok = $false; Why = ''; Said = '' }
+    if (-not $layout -or -not $layout.OwnBand -or [int]$layout.People -ne 1 -or -not $track -or @($track.T).Count -lt 3) { $res.Why = 'the face was not followed through the clip'; return $res }
+    $k = $H / 1920.0; $max = [double]$script:PicMaxUpscale; $pw = [double]$W
+    $sFill = [Math]::Max($pw / [double]$region.W, [double]$H / [double]$region.H)
+    $fhs = @($track.Fh | Sort-Object); $n = $fhs.Count; $fhMed = [double]$fhs[[int][Math]::Floor(0.5 * ($n - 1))]; $fh90 = [double]$fhs[[int][Math]::Min($n - 1, [Math]::Floor(0.9 * $n))]
+    if ($fhMed -lt 20) { $res.Why = 'the followed face is too small to steer by'; return $res }
+    $sHi = [Math]::Max($sFill, [Math]::Min($max, 0.50 * $H / $fh90))      # the tightest: the limit, or a face half the frame tall
+    $limit = [double]$layout.BarY - [double]$script:PanFootClear * $k       # the chin, as seen, stays above this (the card's top less a margin)
+    # The headline is up in $headWindows (pairs: seconds of the found clip) in the band under the chin, and its capitals need
+    # about 215 px there (80 px letters): the chin, as seen, stays above the foot of the safe area less that and a margin.
+    $headLimit = [double]$layout.Slot.Bottom - (215.0 + 12.0) * $k
+    $pick = $null; $why = ''
+    for ($s = $sFill; $s -le $sHi + 0.0001; $s += 0.01) {
+        $pa = Get-OnePanPath $track $region $W $H ([Math]::Min($s, $sHi)); $cs = @($pa.Chin | Sort-Object); $c90 = [double]$cs[[int][Math]::Min($cs.Count - 1, [Math]::Floor(0.9 * $cs.Count))]
+        $hc = Get-PanWindowChin $pa $headWindows
+        if ($c90 -le $limit -and $hc -le $headLimit) { $pick = $pa; break }
+        if ($s + 0.01 -gt $sHi + 0.0001) { $pick = $pa
+            if ($c90 -gt $limit) { $why = ("no crop within the limit lifts the chin clear of the foot band for nine tenths of the clip (at {0:N2} times the chin is at or under {1:N0} px for nine tenths of it, and the band starts at {2:N0})" -f $pa.S, $c90, $limit) }
+            if ($hc -gt $headLimit) { $why += $(if ($why) { '; ' } else { '' }) + ("while the headline is up the chin is as low as {0:N0} px at the tightest crop, so its band (needs {1:N0} px or lower) is short and the headline's capitals will be under 80 px" -f $hc, $headLimit) } }
+    }
+    $hcPick = Get-PanWindowChin $pick $headWindows
+    $pa = $pick; $s = [double]$pa.S; $step = [double]$pa.Step
+    $xe = Get-KeyExpression @(Get-KeyPoints $pa.X $step 3.0); $ye = Get-KeyExpression @(Get-KeyPoints $pa.Y $step 3.0)
+    Add-Member -InputObject $layout -NotePropertyName Pan -NotePropertyValue ([pscustomobject]@{ Cw = $pa.Cw; Ch = $pa.Ch; X = $xe; Y = $ye; S = $s; Chin = $pa.Chin; Step = $step; Side = $pa.Side; Speed = $pa.Speed }) -Force
+    $pn = $layout.Panels[0]; $pn.Zoom = 1.0; $pn.SBase = $s; $pn.SMax = $s
+    $chinMax = ($pa.Chin | Measure-Object -Maximum).Maximum; $sideMin = ($pa.Side | Measure-Object -Minimum).Minimum; $under = @($pa.Side | Where-Object { $_ -lt [double]$script:PanSideMargin }).Count
+    $inBand = @($pa.Chin | Where-Object { $_ -gt $limit }).Count
+    $layout.Slot.Top = [int][Math]::Min([double]$layout.Slot.Bottom - 150.0 * $k, $chinMax + 12.0 * $k)      # until the clip maker knows which seconds the headline is up for: then Get-PanChinMax
+    $res.Ok = $true
+    $res.Said = ("the close-up follows the face across and down (the face finder that comes with OpenCV), blown up {0:N2} times at most {1:N2}: the loosest crop that lifts the chin, as seen, clear of the foot band (above {2:N0} px) for nine tenths of the clip, so the face is as far from the sides as that allows; the lowest the chin gets is {3:N0} px down and it is in the band for {4} of {5} looks (the card steps aside then, and a caption there is noted); the headline's band starts at {6} px unless the seconds the headline is up allow it higher (the chin while it is up: {12:N0} px at most); the face is never nearer a side than {7:N0} px (kept at {8:N0} or more in all but {9} of {5} looks); the crop slides at {10:N0} px a second at the fastest (limit {11:N0})" -f $s, $max, $limit, $chinMax, $inBand, $pa.Chin.Count, $layout.Slot.Top, $sideMin, [double]$script:PanSideMargin, $under, $pa.Speed, [double]$script:PanSpeedMax, $hcPick)
+    if ($why) { $res.Said += "; NOTE: $why" }
+    return $res
+}
+# The lowest the chin gets (pixels down the finished frame) in the stretch $a to $b seconds of the found clip, or 0 when
+# the picture does not follow the face. The headline's band starts under it.
+function Get-PanChinMax($pan, [double]$a, [double]$b) {
+    if (-not $pan -or -not $pan.Chin) { return 0.0 }
+    $m = 0.0; for ($j = 0; $j -lt @($pan.Chin).Count; $j++) { $t = $j * [double]$pan.Step; if ($t -ge $a - 0.2 -and $t -le $b + 0.2 -and [double]$pan.Chin[$j] -gt $m) { $m = [double]$pan.Chin[$j] } }
+    return $m
+}
+# The same for two people: the lowest the TOP person's chin is as seen (pixels down the finished frame) in the stretch $a to $b
+# seconds of the found clip, from the plan's samples, or 0 when there is no plan. The headline's band starts under it.
+function Get-FollowChinMax($plan, [double]$a, [double]$b) {
+    if (-not $plan -or -not $plan.Ok -or -not $plan.Samples) { return 0.0 }
+    $m = 0.0; foreach ($r in @($plan.Samples)) { if ([double]$r.T -ge $a - 0.1 -and [double]$r.T -le $b + 0.1 -and $r.PSObject.Properties['ChinSeen0'] -and [double]$r.ChinSeen0 -gt $m) { $m = [double]$r.ChinSeen0 } }
+    return $m
+}
+# The picture of that close-up as filter text (the way Get-FacesChain gives it). $shift: seconds to add to this chain's clock to get the clip's.
+function Get-PanChain([string]$in, [string]$x, $pan, [int]$W, [int]$H, [double]$shift = 0.0) {
+    $clock = if ([Math]::Abs($shift) -lt 0.0005) { 't' } else { "(t+$($shift.ToString('0.###', $script:PicInv)))" }
+    $xe = ([string]$pan.X) -creplace 'TT', $clock; $ye = ([string]$pan.Y) -creplace 'TT', $clock
+    return "[$in]crop=$($pan.Cw):$($pan.Ch):x='$xe':y='$ye',scale=$($W):$($H):flags=lanczos,setsar=1"
 }
 
 # ---------- the first frame ----------
@@ -823,9 +1016,15 @@ function Get-SongArtBox([string]$clipFile, $playerBox, [int]$sw, [int]$sh, [doub
         foreach ($pr in @(@($a, ($dur * 0.2)), @($b, ($dur * 0.8)))) { [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([double]$pr[1]).ToString('0.###', $script:PicInv), '-i', $clipFile, '-frames:v', '1', '-update', '1', $pr[0]) 'BelowNormal') }
         if (-not (Test-Path $a) -or -not (Test-Path $b)) { return $null }
         $px = [int]([double]$playerBox.x * $sw); $py = [int]([double]$playerBox.y * $sh); $pw = [int]([double]$playerBox.w * $sw); $ph = [int]([double]$playerBox.h * $sh)
-        $box = [ClipStudio.PictureMath]::ArtBox($a, $px, $py, $pw, $ph); if (-not $box) { $box = [ClipStudio.PictureMath]::ArtBox($b, $px, $py, $pw, $ph) }; if (-not $box) { return $null }
+        $box = [ClipStudio.PictureMath]::ArtBox($a, $px, $py, $pw, $ph); if (-not $box) { $box = [ClipStudio.PictureMath]::ArtBox($b, $px, $py, $pw, $ph) }
+        $how = 'the square picture above the title on the player, still from one end of the clip to the other'
+        if (-not $box) {      # the player that keeps its cover beside the title, to the left of it (Apple Music's lyric view)
+            $box = [ClipStudio.PictureMath]::ArtBoxBeside($a, $px, $py, $pw, $ph); if (-not $box) { $box = [ClipStudio.PictureMath]::ArtBoxBeside($b, $px, $py, $pw, $ph) }
+            $how = 'the square picture to the left of the title on the player, still from one end of the clip to the other'
+        }
+        if (-not $box) { return $null }
         if ([ClipStudio.PictureMath]::BoxChange($a, $b, $box[0], $box[1], $box[2], $box[3]) -gt 6.0) { return $null }      # it moves: a video, not a cover
-        return [pscustomobject]@{ x = [Math]::Round($box[0] / [double]$sw, 4); y = [Math]::Round($box[1] / [double]$sh, 4); w = [Math]::Round($box[2] / [double]$sw, 4); h = [Math]::Round($box[3] / [double]$sh, 4); how = 'measured'; by = 'the square picture above the title on the player, still from one end of the clip to the other' }
+        return [pscustomobject]@{ x = [Math]::Round($box[0] / [double]$sw, 4); y = [Math]::Round($box[1] / [double]$sh, 4); w = [Math]::Round($box[2] / [double]$sw, 4); h = [Math]::Round($box[3] / [double]$sh, 4); how = 'measured'; by = $how }
     } catch { Add-SilentError $_; return $null }
     finally { Remove-Item $a, $b -Force -ErrorAction SilentlyContinue }
 }

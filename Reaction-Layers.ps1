@@ -341,7 +341,8 @@ function Get-SongBarBlend($bar) {
     $pc = $bar.PaneC; $pt = $bar.PaneT; $fi = { param([double]$v) $v.ToString('0.000', $script:RxInv) }
     $yc = $pc.Y + $i; $hc = [int]([Math]::Floor(($pc.H - 2 * $i) / 2) * 2); $yt = $pt.Y + $i; $ht = [int]([Math]::Floor(($pt.H - 2 * $i) / 2) * 2)
     $spans = @($bar.TallSpans | Where-Object { $_ })
-    if (-not $spans -or $ht - $hc -lt 8) { return ",split[sbb1][sbb2];[sbb2]crop=$($w):$($hc):$($x):$($yc),gblur=sigma=18[sbb3];[sbb1][sbb3]overlay=$($x):$($yc)" }
+    $shownEn = Get-SongBarShownExpr $bar; if ($shownEn) { $shownEn = ":enable='$shownEn'" }      # the glass goes with the card when a caption takes its place
+    if (-not $spans -or $ht - $hc -lt 8) { return ",split[sbb1][sbb2];[sbb2]crop=$($w):$($hc):$($x):$($yc),gblur=sigma=18[sbb3];[sbb1][sbb3]overlay=$($x):$($yc)$shownEn" }
     # softened behind the whole open pane while a lyric line shows, and behind the closed pane the rest of the time
     $en = ($spans | ForEach-Object { "between(t,$(& $fi $_[0]),$(& $fi $_[1]))" }) -join '+'
     return ",split=3[sbb1][sbb2][sbb4];[sbb2]crop=$($w):$($hc):$($x):$($yc),gblur=sigma=18[sbb3];[sbb4]crop=$($w):$($ht):$($x):$($yt),gblur=sigma=18[sbb5];[sbb1][sbb3]overlay=$($x):$($yc):enable='not($en)'[sbb6];[sbb6][sbb5]overlay=$($x):$($yt):enable='$en'"
@@ -350,7 +351,76 @@ function Get-SongBarBlend($bar) {
 # burned in), or '' when the bar has no cover picture and keeps its drawn note.
 function Get-SongBarArt($bar) {
     if (-not $bar -or -not [string]$bar.ArtRel) { return '' }
-    return "[sba0];movie=$($bar.ArtRel)[sba1];[sba0][sba1]overlay=$([int]$bar.TileX):$([int]$bar.TileY)"
+    $wait = ''; if ($bar.PSObject.Properties['HideUntil'] -and [double]$bar.HideUntil -gt 0.05) { $wait = ":enable='gte(t,$(([double]$bar.HideUntil).ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)))'" }      # the cover waits while the headline is up over the bar
+    $shownEn = Get-SongBarShownExpr $bar; if ($shownEn) { $wait = ":enable='$shownEn'" }      # (CardGone carries the wait for the headline too)
+    return "[sba0];movie=$($bar.ArtRel)[sba1];[sba0][sba1]overlay=$([int]$bar.TileX):$([int]$bar.TileY)$wait"
+}
+# While the headline is up over the bar (a layout with no free room for it anywhere else), the bar waits: every line it
+# is made of is invisible until $until seconds and is shown from then on, in its own alpha. Nothing is re-timed, so the
+# progress line and the clock are where they would have been. An event that ends before $until is dropped.
+function Hide-SongBarEvents($events, [double]$until) {
+    $out = New-Object Collections.ArrayList; $inv = [Globalization.CultureInfo]::InvariantCulture
+    $secs = { param([string]$t) $p = $t -split '[:.]'; [double]$p[0] * 3600 + [double]$p[1] * 60 + [double]$p[2] + [double]$p[3] / 100.0 }
+    foreach ($e in @($events)) {
+        $s = [string]$e
+        if ($s -notmatch '^Dialogue: \d+,(\d+:\d\d:\d\d\.\d\d),(\d+:\d\d:\d\d\.\d\d),') { [void]$out.Add($s); continue }
+        $a = & $secs $Matches[1]; $b = & $secs $Matches[2]
+        if ($a -ge $until - 0.005) { [void]$out.Add($s); continue }
+        if ($b -le $until + 0.005) { continue }
+        $i = $s.IndexOf('{'); $j = if ($i -ge 0) { $s.IndexOf('}', $i) } else { -1 }
+        if ($i -lt 0 -or $j -lt 0) { [void]$out.Add($s); continue }
+        $tags = $s.Substring($i + 1, $j - $i - 1); $at = [int][Math]::Round(($until - $a) * 1000)
+        $m1 = [regex]::Matches($tags, '\\1a&H([0-9A-Fa-f]{2})&'); $a1 = if ($m1.Count) { $m1[$m1.Count - 1].Groups[1].Value } else { '00' }
+        $m3 = [regex]::Matches($tags, '\\3a&H([0-9A-Fa-f]{2})&'); $hide = '\1a&HFF&'; $back = "\1a&H$($a1)&"
+        if ($m3.Count) { $hide += '\3a&HFF&'; $back += "\3a&H$($m3[$m3.Count - 1].Groups[1].Value)&" }
+        [void]$out.Add($s.Substring(0, $j) + $hide + "\t($at,$($at + 20),$back)" + $s.Substring($j))
+    }
+    return @($out)
+}
+# The card gives way to a spoken caption (one person fills the frame, and the caption stands where the card does): the
+# stretches of the finished clip, in seconds, when a caption is up (pairs, any order), are joined when under $join
+# seconds apart (the card does not flicker between two words), and each is padded by $pad. Returns sorted pairs.
+function Get-CardGoneSpans($spans, [double]$pad = 0.08, [double]$join = 0.7) {
+    $out = @(); foreach ($sp in @($spans | Where-Object { $_ -and [double]$_[1] -gt [double]$_[0] } | Sort-Object { [double]$_[0] })) {
+        $a = [double]$sp[0] - $pad; $b = [double]$sp[1] + $pad
+        if ($out.Count -and $a - [double]$out[-1][1] -lt $join) { $out[-1][1] = [Math]::Max([double]$out[-1][1], $b) } else { $out += , @([Math]::Max(0.0, $a), $b) } }
+    return $out
+}
+# ffmpeg's enable expression for "the card is on screen now" given the stretches it is gone for, or '' when there are none.
+function Get-SongBarShownExpr($bar) {
+    if (-not $bar -or -not $bar.PSObject.Properties['CardGone'] -or -not @($bar.CardGone).Count) { return '' }
+    $fi = { param([double]$v) $v.ToString('0.###', $script:RxInv) }
+    return 'not(' + ((@($bar.CardGone) | ForEach-Object { "between(t,$(& $fi $_[0]),$(& $fi $_[1]))" }) -join '+') + ')'
+}
+# The same as Hide-SongBarEvents for any number of stretches: every line of the card is invisible inside each stretch
+# in $spans (pairs, seconds) and comes back, in its own alpha, when it ends. Nothing is re-timed. A line wholly inside
+# one stretch is dropped.
+function Hide-SongBarSpans($events, $spans) {
+    $out = New-Object Collections.ArrayList
+    $secs = { param([string]$t) $p = $t -split '[:.]'; [double]$p[0] * 3600 + [double]$p[1] * 60 + [double]$p[2] + [double]$p[3] / 100.0 }
+    $gs = @($spans | Where-Object { $_ -and [double]$_[1] -gt [double]$_[0] } | Sort-Object { [double]$_[0] })
+    foreach ($e in @($events)) {
+        $s = [string]$e
+        if ($s -notmatch '^Dialogue: \d+,(\d+:\d\d:\d\d\.\d\d),(\d+:\d\d:\d\d\.\d\d),') { [void]$out.Add($s); continue }
+        $a = & $secs $Matches[1]; $b = & $secs $Matches[2]
+        $hit = @($gs | Where-Object { [double]$_[0] -lt $b - 0.005 -and [double]$_[1] -gt $a + 0.005 })
+        if (-not $hit.Count) { [void]$out.Add($s); continue }
+        if (@($hit | Where-Object { [double]$_[0] -le $a + 0.005 -and [double]$_[1] -ge $b - 0.005 }).Count) { continue }
+        $i = $s.IndexOf('{'); $j = if ($i -ge 0) { $s.IndexOf('}', $i) } else { -1 }
+        if ($i -lt 0 -or $j -lt 0) { [void]$out.Add($s); continue }
+        $tags = $s.Substring($i + 1, $j - $i - 1)
+        $m1 = [regex]::Matches($tags, '\\1a&H([0-9A-Fa-f]{2})&'); $a1 = if ($m1.Count) { $m1[$m1.Count - 1].Groups[1].Value } else { '00' }
+        $m3 = [regex]::Matches($tags, '\\3a&H([0-9A-Fa-f]{2})&'); $hide = '\1a&HFF&'; $back = "\1a&H$($a1)&"
+        if ($m3.Count) { $hide += '\3a&HFF&'; $back += "\3a&H$($m3[$m3.Count - 1].Groups[1].Value)&" }
+        $add = ''
+        foreach ($g in $hit) {
+            $g0 = [Math]::Max([double]$g[0], $a); $g1 = [Math]::Min([double]$g[1], $b)
+            if ($g0 -le $a + 0.005) { $add += $hide } else { $at = [int][Math]::Round(($g0 - $a) * 1000); $add += "\t($at,$($at + 20),$hide)" }
+            if ($g1 -lt $b - 0.005) { $at = [int][Math]::Round(($g1 - $a) * 1000); $add += "\t($at,$($at + 20),$back)" }
+        }
+        [void]$out.Add($s.Substring(0, $j) + $add + $s.Substring($j))
+    }
+    return @($out)
 }
 # What the bar is drawn in: the brand's own three colours and its type pair, so the bar belongs to the same brand
 # as the cover. Ink is the glass, paper the lettering, the accent the progress line and the edge of the tile.
@@ -377,7 +447,7 @@ function Get-SongBarLook($brand) {
 #           open upward from the title row instead of downward). Without it: just above the bottom safe area.
 #   $quiet  stretches of the finished clip (pairs: start, end) when a spoken caption is up: the lyric line gives way.
 #   $art    the song's real cover as a picture ffmpeg can read (path relative to its folder), the size of the tile.
-function New-SongBar($rx, $lyrics, [int]$W, [int]$H, $segments, $brand = $null, $place = $null, $quiet = @(), [string]$art = '') {
+function New-SongBar($rx, $lyrics, [int]$W, [int]$H, $segments, $brand = $null, $place = $null, $quiet = @(), [string]$art = '', [double]$hideUntil = 0.0, $cardGone = @()) {
     if (-not $rx -or -not $rx.Song) { return $null }
     $title = ([string]$rx.Song.title).Trim(); if (-not $title) { return $null }
     $artist = ([string]$rx.Song.artist).Trim(); $album = ([string]$rx.Song.album).Trim()
@@ -491,6 +561,12 @@ function New-SongBar($rx, $lyrics, [int]$W, [int]$H, $segments, $brand = $null, 
     $said += $(if ($art) { ', with the song''s real cover, cut from the player on screen' } else { ', with a drawn note for a cover (no cover picture was found on the player)' })
     $said += $(if (-not $hasClock) { ', with no progress line (no player clock was read)' } elseif (-not $total) { ', with the song''s clock but no progress line (the song''s length was not read)' } else { ', with a progress line on the song''s own clock' })
     $said += $(if ($lyricShown) { "; $($lines.Count) lyric line(s) read off the screen are shown while it plays" } else { "; no lyric line is shown ($(if ([string]$lyrics.note) { [string]$lyrics.note } else { 'none were read' }))" })
-    return [pscustomobject]@{ Styles = $styles; Events = @($ev); Box = $box; Said = $said; LyricEvents = $lyricShown; CompactH = $compactH; TallSpans = @($tall)
+    $evOut = @($ev); $gone = @(Get-CardGoneSpans $cardGone 0.0 0.0)
+    if ($gone.Count) {      # caption stretches (and the wait for the headline, as the first stretch): one pass for all
+        $all2 = @(); if ($hideUntil -gt 0.05) { $all2 += , @(0.0, $hideUntil) }; foreach ($g in $gone) { $all2 += , @([double]$g[0], [double]$g[1]) }
+        $gone = @(Get-CardGoneSpans $all2 0.0 0.6); $evOut = @(Hide-SongBarSpans $evOut $gone)
+        $said += "; it gives way while a spoken caption is up, which stands in the same place ($($gone.Count) stretch(es) in all)"
+    } elseif ($hideUntil -gt 0.05) { $evOut = @(Hide-SongBarEvents $evOut $hideUntil) }
+    return [pscustomobject]@{ Styles = $styles; Events = $evOut; HideUntil = $hideUntil; CardGone = @($gone); Box = $box; Said = $said; LyricEvents = $lyricShown; CompactH = $compactH; TallSpans = @($tall)
                               PaneC = [pscustomobject]@{ Y = $y0; H = $compactH }; PaneT = [pscustomobject]@{ Y = $paneTY; H = $box.H }; TitleY = $y0; ArtRel = $art; TileX = $tx0; TileY = $ty0; TileSize = $tile; Look = $look }
 }

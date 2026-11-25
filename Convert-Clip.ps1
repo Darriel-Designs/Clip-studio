@@ -137,6 +137,17 @@ if ($rx -and $ratio -eq '9:16') {
                             catch { Add-SilentError $_; $rxPic.Plan = $null }
                         }
                     }
+                    elseif ($layRx.OwnBand) {
+                        # one person filling the frame: the close-up follows the face, so a head that leans over stays in the picture and off the words
+                        $rxPic.Follow = Get-ReactionFollowChoice
+                        if ($rxPic.Follow.Follow) {
+                            try {
+                                $rxPic.Tracks = Get-FaceTracks $clip.FullName $sw $sh $lenRx $seatsRx
+                                if ($rxPic.Tracks.Tracked) { $headWin = @(, @(0.0, 3.4)); try { foreach ($spH in @(Get-SongSpansInClip $rx.Song $rx.Start $rx.Length | Where-Object { $_.Playing } | Select-Object -First 1)) { $headWin += , @([double]$spH.A, [double]$spH.A + 2.6) } } catch { Add-SilentError $_ }; $panRx = Set-OnePersonPan $layRx $rxPic.Tracks.Seats[0] $regRx $W $H $headWin; Write-Log "$($clip.Name): $(if ($panRx.Ok) { $panRx.Said } else { 'the close-up stays still: ' + $panRx.Why })" }
+                                else { Write-Log "$($clip.Name): the close-up stays where the understanding says the person sits ($($rxPic.Tracks.By))" }
+                            } catch { Add-SilentError $_ }
+                        }
+                    }
                     Write-Log ("{0}: the picture is the faces: {1} ({2}). The camera is the part of the recording from {3} to {4} across and {5} to {6} down ({7}: {8}). No close-up is blown up more than {9:N2} times." -f $clip.Name, $(if ($layRx.People -eq 2) { "two close-ups stacked, the person on the $topRx on top" } else { 'one close-up' }), 'from where the understanding says each person sits', $regRx.X, ($regRx.X + $regRx.W), $regRx.Y, ($regRx.Y + $regRx.H), $regRx.How, $regRx.By, (($layRx.Panels | ForEach-Object { $_.SMax } | Measure-Object -Maximum).Maximum))
                 } else { Write-Log "$($clip.Name): the faces picture cannot be made ($($layRx.Why)), so the camera-on-top picture is used" }
             }
@@ -219,7 +230,7 @@ if ($ratio -eq '16:9') {
     }
     $rxSlotMargin = 0; if ($rxPic) { $rxSlotMargin = [int]($H - $rxPic.Layout.Slot.Bottom) }
     if ($rxPic -and ($s.layoutGameplay -or $s.layoutStory)) {
-        $jobs += @{ Name = 'gameplay'; Faces = $true; Filter = (Get-FacesChain '0:v' '' $rxPic.Layout $W $H); Align = 2; Margin = $(if ($rxPic.Layout.People -eq 2) { [int]($H - $rxPic.Layout.WordsBottom) } else { [int]($H * 0.23) }); HookAlign = 2; HookMargin = $rxSlotMargin }
+        $jobs += @{ Name = 'gameplay'; Faces = $true; Filter = (Get-FacesChain '0:v' '' $rxPic.Layout $W $H); Align = 2; Margin = $(if ($rxPic.Layout.OwnBand) { [int]($H - $rxPic.Layout.WordsBottom) } else { [int]($H * 0.23) }); HookAlign = 2; HookMargin = $rxSlotMargin }
         if ($s.layoutStory) { Write-Log "$($clip.Name): no Story cut for a Reactions clip (it goes to the full-screen picture, which here is the music app); the faces picture is made instead" }
     }
     elseif ($s.layoutGameplay) {
@@ -246,14 +257,14 @@ if ($ratio -eq '16:9') {
         else {
             $hfw = Even ([Math]::Min($sw, $sh * $W / $H)); $hfh = Even ([Math]::Min($sh, $sw * $H / $W))
             # Filter here is the opening shot (used for the Settings preview); the real cut is built in the convert loop.
-            $jobs += @{ Name = 'hook'; Complex = $true; Filter = "[0:v]crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = $(if ($rxPic -and $rxPic.Layout.People -eq 2) { [int]($H - $rxPic.Layout.WordsBottom) } else { [int]($H * 0.23) }); HookAlign = $(if ($rxPic) { 2 } else { 8 }); HookMargin = $(if ($rxPic) { $rxSlotMargin } else { [int]($H * 0.11) }); Faces = [bool]$rxPic }
+            $jobs += @{ Name = 'hook'; Complex = $true; Filter = "[0:v]crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = $(if ($rxPic -and $rxPic.Layout.OwnBand) { [int]($H - $rxPic.Layout.WordsBottom) } else { [int]($H * 0.23) }); HookAlign = $(if ($rxPic) { 2 } else { 8 }); HookMargin = $(if ($rxPic) { $rxSlotMargin } else { [int]($H * 0.11) }); Faces = [bool]$rxPic }
         }
     }
     # Story mix: ONE clip that switches between the chosen layouts as the story needs (camera on top, full-screen game,
     # the whole picture with blurred bars). The shot list comes from clips.json; "alt" is the alternate version of it.
     if ($s.layoutMix) {
         $hfw = Even ([Math]::Min($sw, $sh * $W / $H)); $hfh = Even ([Math]::Min($sh, $sw * $H / $W))
-        $jobs += @{ Name = $(if ([string]$s.mixVariant -eq 'alt') { 'alt' } else { 'mix' }); Complex = $true; Mix = $true; Filter = "[0:v]crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = $(if ($rxPic -and $rxPic.Layout.People -eq 2) { [int]($H - $rxPic.Layout.WordsBottom) } else { [int]($H * 0.23) }); HookAlign = $(if ($rxPic) { 2 } else { 8 }); HookMargin = $(if ($rxPic) { $rxSlotMargin } else { [int]($H * 0.11) }); Faces = [bool]$rxPic }
+        $jobs += @{ Name = $(if ([string]$s.mixVariant -eq 'alt') { 'alt' } else { 'mix' }); Complex = $true; Mix = $true; Filter = "[0:v]crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"; Align = 2; Margin = $(if ($rxPic -and $rxPic.Layout.OwnBand) { [int]($H - $rxPic.Layout.WordsBottom) } else { [int]($H * 0.23) }); HookAlign = $(if ($rxPic) { 2 } else { 8 }); HookMargin = $(if ($rxPic) { $rxSlotMargin } else { [int]($H * 0.11) }); Faces = [bool]$rxPic }
     }
 }
 # ---------- Preview: one still of every layout, with sample captions and headline ----------
@@ -321,7 +332,7 @@ try {
             try { $rxBrand = Get-Brand } catch { Add-SilentError $_ }
             $letter = Get-CaptionLetterHeight $H; $rxCapSize = Get-CapFontSize (Get-CaptionFontName) $letter; $rxLineChars = Get-CaptionLineChars $W $H $letter
             # between two stacked faces there is room for one line of words at this size, or two: never so many that they reach the chin above
-            if ($rxPic -and $rxPic.Layout.People -eq 2 -and 2.1 * $rxCapSize -gt ($rxPic.Layout.Slot.Bottom - $rxPic.Layout.Slot.Top)) { $rxLineChars = [Math]::Max(6, [int](($rxLineChars + 2) / 2)) }
+            if ($rxPic -and $rxPic.Layout.OwnBand -and 2.1 * $rxCapSize -gt ($rxPic.Layout.WordsBottom - $rxPic.Layout.Slot.Top)) { $rxLineChars = [Math]::Max(6, [int](($rxLineChars + 2) / 2)) }
             try { if ([string](Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).captionOverSong -eq 'off') { $rxOverSong = $false } } catch { Add-SilentError $_ }
             $rxAbout = if (-not $rx.Song) { 'no song is near it' } elseif ([string]$rx.Song.title) { 'about "' + [string]$rx.Song.title + '"' } else { 'about a song that could not be named' }
             Write-Log "$($clip.Name): a Reactions clip, made from what was understood of the recording (it starts $([int]$rx.Start) seconds in; $rxAbout)"
@@ -466,14 +477,43 @@ try {
         if (-not $rx) { return $o }
         $z = Get-ClipSafeZone $W $H
         $place = $null; $quiet = @(); $lay = $(if ($faces -and $rxPic) { $rxPic.Layout } else { $null })
-        if ($lay -and $lay.People -eq 2) { $place = @{ Y = [int]$lay.BarY; LyricsAbove = $true }; $quiet = @($capCues | Where-Object { $_ } | ForEach-Object { , @([double]$_.Start, [double]$_.End) }); if ($coverTime) { $quiet += , @([double]$coverTime[0], [double]$coverTime[1]) } }      # the lyric line gives way to a spoken caption, and to the headline
+        $one = [bool]($lay -and $lay.OwnBand -and [int]$lay.People -eq 1)      # one person fills the frame: the short card, no lyric rows, and the captions take its place
+        if ($lay -and $lay.OwnBand) { $place = @{ Y = [int]$lay.BarY; LyricsAbove = (-not $one) }; $quiet = @($capCues | Where-Object { $_ } | ForEach-Object { , @([double]$_.Start, [double]$_.End) }); if ($coverTime) { $quiet += , @([double]$coverTime[0], [double]$coverTime[1]) } }      # the lyric line gives way to a spoken caption, and to the headline
         $o.Args = @{ CapSize = $rxCapSize; MarginL = [Math]::Max(70, $z.Left); MarginR = [Math]::Max(70, $z.Right) }
-        try { $o.Bar = New-SongBar $rx $rxLyrics $W $H $segments $rxBrand $place $quiet $rxArtRel } catch { Write-Log "$($clip.Name): the song card could not be drawn ($($_.Exception.Message))" }
+        $hideTo = 0.0; if ($lay -and $lay.OwnBand -and $coverTime -and [int]$lay.Slot.Bottom -gt [int]$lay.BarY -and [int]$lay.Slot.Top -lt [int]$lay.BarY + [int](160 * $H / 1920.0)) { $hideTo = [double]$coverTime[1] }      # the headline's band is where the bar is: the bar waits until the headline is gone
+        $barLyrics = $rxLyrics; $goneCard = @()
+        if ($one) {
+            $barLyrics = [pscustomobject]@{ lines = @(); words = @(); note = 'one person fills the frame, so the card has no lyric rows: they open upward over the chin and mouth' }
+            # the card gives way (a) while a caption is up: the caption stands in the card's own place, and (b) while the chin, as seen, is down in the card by more than 25 px (past what the words-over-face check lets through)
+            $cs = @(); foreach ($cc in @($capCues | Where-Object { $_ })) { $cs += , @([double]$cc.Start, [double]$cc.End) }
+            $chinSpans = @()
+            if ($lay.PSObject.Properties['Pan'] -and $lay.Pan) {
+                $endAll = 0.0; foreach ($sgP in @($segments)) { $endAll = [Math]::Max($endAll, [double]$sgP.Out + [double]$sgP.Len) }
+                for ($tt = 0.0; $tt -lt $endAll; $tt += 0.2) {
+                    foreach ($sgP in @($segments)) { if ($tt -ge [double]$sgP.Out - 0.001 -and $tt -lt [double]$sgP.Out + [double]$sgP.Len) { $src = [double]$sgP.Src + $tt - [double]$sgP.Out; if ((Get-PanChinMax $lay.Pan ($src - 0.1) ($src + 0.1)) -gt [double]$lay.BarY + 25.0 * $H / 1920.0) { $chinSpans += , @($tt, [Math]::Min($endAll, $tt + 0.2)) }; break } }
+                }
+            }
+            $goneCard = @(Get-CardGoneSpans (@($cs) + @(Get-CardGoneSpans $chinSpans 0.0 0.1)) 0.08 0.7)
+            # a caption whose top would still meet the chin as seen at that moment: said in plain words (no crop within the limit prevents it)
+            if (-not $rxSaid['capchin'] -and $lay.PSObject.Properties['Pan'] -and $lay.Pan -and $cs.Count) {
+                $rxSaid['capchin'] = 1; $capTop = [double]$lay.WordsBottom - 1.25 * [double]$rxCapSize; $meet = 0; $deep = 0.0
+                foreach ($cc in $cs) { foreach ($sgP in @($segments)) { if ([double]$cc[0] -ge [double]$sgP.Out - 0.001 -and [double]$cc[0] -lt [double]$sgP.Out + [double]$sgP.Len) { $wa = [double]$sgP.Src + [double]$cc[0] - [double]$sgP.Out; $cm = Get-PanChinMax $lay.Pan $wa ($wa + [double]$cc[1] - [double]$cc[0]); if ($cm -gt $capTop + 10.0 * $H / 1920.0) { $meet++; $deep = [Math]::Max($deep, $cm) }; break } } }
+                Write-Log "$($clip.Name): captions stand with their bottom at $([int]$lay.WordsBottom) px and their top at about $([int]$capTop) px; $meet of $($cs.Count) caption lines are up while the chin, as seen, is lower than that top$(if ($meet) { " (as low as $([int]$deep) px): there the words lie over the chin" }); the card steps aside for $($goneCard.Count) stretch(es)"
+            }
+        }
+        try { $o.Bar = New-SongBar $rx $barLyrics $W $H $segments $rxBrand $place $quiet $rxArtRel $hideTo $goneCard } catch { Write-Log "$($clip.Name): the song card could not be drawn ($($_.Exception.Message))" }
         if ($o.Bar) { $o.Args.RawStyles = $o.Bar.Styles; $o.Args.RawEvents = $o.Bar.Events; if (-not $rxSaid['bar']) { $rxSaid['bar'] = 1; Write-Log "$($clip.Name): $($o.Bar.Said)" } }
         elseif (-not $rxSaid['bar']) { $rxSaid['bar'] = 1; Write-Log "$($clip.Name): no song card: $(if (-not $rx.Song) { 'no song belongs to this clip' } else { 'the song''s name could not be established when the recording was understood, and a name is never guessed' })" }
-        if ($lay -and $lay.People -eq 2) { $o.MarginV = [int]($H - $lay.WordsBottom) }
+        if ($lay -and $lay.OwnBand) { $o.MarginV = [int]($H - $lay.WordsBottom) }
         elseif ($align -eq 2) { $o.MarginV = [Math]::Max($margin, $(if ($o.Bar) { $H - $o.Bar.Box.Y + [int](26 * $H / 1920.0) } else { $z.Bottom })) } else { $o.MarginV = [Math]::Max($margin, $z.Top) }
-        if ($lay) { $o.Slot = [pscustomobject]@{ Top = [int]$lay.Slot.Top; Bottom = [int]$(if ($o.Bar) { [Math]::Min([int]$lay.Slot.Bottom, $o.Bar.Box.Y - [int](14 * $H / 1920.0)) } else { [int]$lay.Slot.Bottom }) } }
+        $slotTop = if ($lay) { [int]$lay.Slot.Top } else { 0 }
+        # a face (or two) that is followed: the band starts under the top chin AS IT IS WHILE THE HEADLINE IS UP (not under the lowest it ever gets in the whole clip)
+        $followPlan = $null; if ($faces -and $rxPic -and $rxPic.Plan -and $rxPic.Plan.Ok) { $followPlan = $rxPic.Plan }
+        if ($lay -and $coverTime -and (($lay.PSObject.Properties['Pan'] -and $lay.Pan) -or $followPlan)) {
+            $cm0 = 0.0; foreach ($sgP in @($segments)) { $oa = [Math]::Max([double]$coverTime[0], [double]$sgP.Out); $ob = [Math]::Min([double]$coverTime[1], [double]$sgP.Out + [double]$sgP.Len); if ($ob -gt $oa) { $wa = [double]$sgP.Src + $oa - [double]$sgP.Out; $wb = [double]$sgP.Src + $ob - [double]$sgP.Out; $cm0 = [Math]::Max($cm0, $(if ($followPlan) { Get-FollowChinMax $followPlan $wa $wb } else { Get-PanChinMax $lay.Pan $wa $wb })) } }
+            if ($cm0 -gt 0) { $slotTop = [int][Math]::Min([double]$lay.Slot.Bottom - $(if ($followPlan) { 110.0 } else { 150.0 }) * $H / 1920.0, $cm0 + 12.0 * $H / 1920.0); $script:bandChin = [int]$cm0 }
+        }
+        if ($lay) { $o.Slot = [pscustomobject]@{ Top = $slotTop; Bottom = [int]$(if ($o.Bar -and -not $lay.OwnBand) { [Math]::Min([int]$lay.Slot.Bottom, $o.Bar.Box.Y - [int](14 * $H / 1920.0)) } else { [int]$lay.Slot.Bottom }) } }
         elseif ($o.Bar) { $o.Slot = [pscustomobject]@{ Top = [int]$z.Top; Bottom = [int]($o.Bar.Box.Y - 16 * $H / 1920.0) } }
         return $o
     }
@@ -490,6 +530,11 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         if (-not $script:slotCovers.ContainsKey($key)) {
             $cv = $null; try { $cv = New-HookCover $hookText $W (Join-Path $ToolsDir 'work') $brand -NoRecord -Slot $slot } catch { Add-SilentError $_ }
             if ($cv) { $cv.Rel = 'work/' + (Split-Path $cv.Path -Leaf); $script:assFilesMore += $cv.Rel } else { $cv = $cover }
+            Write-Log "$($clip.Name): the headline's band is $([int]$slot.Top) to $([int]$slot.Bottom) down the frame ($(if ($script:bandChin) { "under the chin as it is while the headline is up, which is $([int]$script:bandChin) px down, above the lower face and the player card" } else { 'the room kept for it by the layout, away from every face it knows of' }))"
+            if ($cv -and $cv.ContainsKey('InSlot') -and $cv.InSlot) {
+                Write-Log "$($clip.Name): the headline is set in $([int]$cv.FontSize) px letters (the brand's own size for it: $([int]$cv.MaxFs)), $([int]$cv.Lines) line(s), capital letters about $([int]$cv.CapPx) px tall$(if ($cv.Level) { ", with the $($cv.Level) above it to win room" })"
+                if ($cv.CapPx -lt [int]$script:CoverSlotMinCaps) { Write-Log "$($clip.Name): THE HEADLINE IS SMALLER THAN IT SHOULD BE: the band holds only $([int]$cv.Room) px, and capital letters of $([int]$script:CoverSlotMinCaps) px need more; these are about $([int]$cv.CapPx) px. The headline was not made smaller silently: the layout needs more room for it (the person framed lower, or the headline over the chest) and that is the owner's call" }
+            }
             $script:slotCovers[$key] = $cv
         }
         return $script:slotCovers[$key]
@@ -666,7 +711,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 captions = @($capList | Where-Object { $_ -and ([string]$_.Text).Trim() } | ForEach-Object { [pscustomobject]@{ s = [Math]::Round([double]$_.Start, 2); e = [Math]::Round([double]$_.End, 2); text = [string]$_.Text } })
                 captionsFrom = $(if ($hasOwn) { 'lines typed in the editor' } elseif ($rx) { 'your own words, from what was understood of the recording' } elseif ($srtRel) { 'everything heard in the clip' } else { 'none' })
                 headline = $(if ($hookText -and $headSeconds -gt 0) { [pscustomobject]@{ text = [string]$hookText; seconds = [Math]::Round($headSeconds, 2) } } else { $null })
-                bar = $(if ($layer -and $layer.Bar) { [pscustomobject]@{ x = [int]$layer.Bar.Box.X; y = [int]$layer.Bar.Box.Y; w = [int]$layer.Bar.Box.W; h = [int]$layer.Bar.Box.H; title = [string]$rx.Song.title; artist = [string]$rx.Song.artist } } else { $null })
+                bar = $(if ($layer -and $layer.Bar) { [pscustomobject]@{ x = [int]$layer.Bar.Box.X; y = [int]$layer.Bar.Box.Y; w = [int]$layer.Bar.Box.W; h = [int]$layer.Bar.Box.H; title = [string]$rx.Song.title; artist = [string]$rx.Song.artist; clock = 'version'; from = [Math]::Round([double]$layer.Bar.HideUntil, 2); gone = @($layer.Bar.CardGone | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ a = [Math]::Round([double]$_[0], 2); b = [Math]::Round([double]$_[1], 2) } }) } } else { $null })
                 ending = [string]$ending; faces = [bool]($job.Faces -and $rxPic); people = $(if ($rxPic) { [int]$rxPic.Layout.People } else { 0 }) }
             Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "drawn_$layoutName" = $drawn }
             $res = Test-FinishedClip $file
@@ -770,10 +815,10 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $sc = Get-SocialCue ($T0 + $e - $s0); if ($sc) { $extra += $sc }
             $hookSeconds = if ($tease) { $T0 } else { 3.2 }
             $hookAlign = if ($tease -or -not $camOk -or $cut) { 8 } else { 2 }; $hookMargin = if ($tease -or -not $camOk -or $cut) { [int]$job.HookMargin } else { [int]($H - $th + 28) }
-            if ($rxPic) { $hookAlign = 2; $hookMargin = $rxSlotMargin; if ($hookText -and $useHook) { $shifted = @(Get-CuesClearOfCover $shifted 0 $hookSeconds) } }      # the headline goes between the faces, and the words wait for it
+            if ($rxPic) { $hookAlign = 2; $hookMargin = $rxSlotMargin; if ($hookText) { $shifted = @(Get-CuesClearOfCover $shifted 0 $hookSeconds) } }      # the headline goes between the faces, and the words wait for it
             New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
             $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
-            $rxL = Get-RxLayer (@($(if ($tease) { @{ Out = 0.0; Src = $co0; Len = $T0 } })) + @(@{ Out = $T0; Src = $s0; Len = ($e - $s0) })) 2 ([int]$job.Margin) ([bool]$rxPic) $shifted $(if ($hookText -and $useHook) { , @(0.0, [double]$hookSeconds) }); $rxA = $rxL.Args
+            $rxL = Get-RxLayer (@($(if ($tease) { @{ Out = 0.0; Src = $co0; Len = $T0 } })) + @(@{ Out = $T0; Src = $s0; Len = ($e - $s0) })) 2 ([int]$job.Margin) ([bool]$rxPic) $shifted $(if ($hookText) { , @(0.0, [double]$hookSeconds) }); $rxA = $rxL.Args
             $coverJ = Get-CoverFor $rxL.Slot
             New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$rxL.MarginV) -Hook $(if ($coverJ) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra @rxA
 
@@ -786,7 +831,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if (-not $camOk -and -not $rxPic) { $palette = @($palette | Where-Object { $_ -ne 'gameplay' }) }
             # A Reactions clip is the faces all the way through: the other layouts would show the music app. Each close-up keeps
             # its own shots (the slow push, the punch-in on whoever talks), moved onto this cut's clock.
-            if ($rxPic) { $palette = @('gameplay'); $script:rxChainZooms = @(); if ($rxPic.Shots) { $script:rxChainZooms = @($rxPic.Shots | ForEach-Object { Get-ZoomExpression $_ $s0 $s0 $e }) }; $script:rxChainFollow = $(if ($rxPic.Plan) { @{ Plan = $rxPic.Plan; Shift = [double]$s0 } } else { $null }) }
+            if ($rxPic) { $palette = @('gameplay'); $script:rxChainZooms = @(); if ($rxPic.Shots) { $script:rxChainZooms = @($rxPic.Shots | ForEach-Object { Get-ZoomExpression $_ $s0 $s0 $e }) }; $script:rxChainFollow = $(if ($rxPic.Plan) { @{ Plan = $rxPic.Plan; Shift = [double]$s0 } } elseif ($rxPic.Layout.PSObject.Properties['Pan'] -and $rxPic.Layout.Pan) { @{ Plan = $null; Shift = [double]$s0 } } else { $null }) }
             $order = @('gameplay', 'fill', 'fit' | Where-Object { $palette -contains $_ }); if (-not $order) { $order = @('fill') }
             $baseL = $order[0]; $wins = @{}; foreach ($l in $order) { $wins[$l] = @() }
             $shotList = @(); if ($isMix -and $mixMeta) { $shotList = @($(if ($job.Name -eq 'alt') { $mixMeta.altShots } else { $mixMeta.shots }) | ForEach-Object { $_ } | Where-Object { $_ -and $order -contains [string]$_.layout -and [double]$_.to -gt [double]$_.from }) }
@@ -796,7 +841,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             function Get-LayoutAt([double]$t) { for ($q = $layers.Count - 1; $q -ge 1; $q--) { foreach ($w in $wins[$layers[$q]]) { if ($t -ge $w[0] -and $t -lt $w[1]) { return $layers[$q] } } }; return $baseL }
             $mr = switch ([string]$s.fitCrop) { '4:3' { 4 / 3 } '1:1' { 1.0 } default { $sw / $sh } }; $mfw = Even ([Math]::Min($sw, $sh * $mr)); $mbw = Even ($W / 4); $mbh = Even ($H / 4)
             $filter = "[0:v]split=$($layers.Count + $(if ($tease) { 1 } else { 0 }))$(if ($tease) { '[vo]' })$((0..($layers.Count - 1) | ForEach-Object { "[vb$_]" }) -join '');"
-            if ($tease -and $rxPic) { $filter += "[vo]trim=start=$(& $f $co0):end=$(& $f $co1),setpts=PTS-STARTPTS[vot];" + (Get-FacesChain 'vot' 'op' $rxPic.Layout $W $H @() $(if ($rxPic.Plan) { @{ Plan = $rxPic.Plan; Shift = [double]$co0 } } else { $null })) + '[open];' }
+            if ($tease -and $rxPic) { $filter += "[vo]trim=start=$(& $f $co0):end=$(& $f $co1),setpts=PTS-STARTPTS[vot];" + (Get-FacesChain 'vot' 'op' $rxPic.Layout $W $H @() $(if ($rxPic.Plan) { @{ Plan = $rxPic.Plan; Shift = [double]$co0 } } elseif ($rxPic.Layout.PSObject.Properties['Pan'] -and $rxPic.Layout.Pan) { @{ Plan = $null; Shift = [double]$co0 } } else { $null })) + '[open];' }
             elseif ($tease) { $filter += "[vo]trim=start=$(& $f $co0):end=$(& $f $co1),setpts=PTS-STARTPTS,$full[open];" }
             for ($k = 0; $k -lt $layers.Count; $k++) {
                 switch ($layers[$k]) {
@@ -865,7 +910,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 $total = $T0 + $e - $s0; $payAt = $T0 + $p - $s0
                 # what was cut out is not part of the clip's length, and moves anything after it earlier
                 foreach ($cf in @($cutFin)) { $total -= ($cf[1] - $cf[0]) }; $payCut = Get-TimeAfterCuts $payAt $cutFin; if ($null -ne $payCut) { $payAt = $payCut }
-                Invoke-FinishedCheck $out ([string]$job.Name) @($cues | Where-Object { $_.End -gt $s0 -and $_.Start -lt $e }) $(if ($hookText -and $useHook) { [double]$hookSeconds } else { 0.0 }) $rxL
+                Invoke-FinishedCheck $out ([string]$job.Name) @($cues | Where-Object { $_.End -gt $s0 -and $_.Start -lt $e }) $(if ($hookText) { [double]$hookSeconds } else { 0.0 }) $rxL
                 if ($isMix) {
                     $names = @{ gameplay = 'camera on top'; fill = 'full screen'; fit = 'whole picture' }; $marks = @($s0) + @($layers | Select-Object -Skip 1 | ForEach-Object { $wins[$_] | ForEach-Object { $_[0]; $_[1] } }) + @($e) | Sort-Object -Unique
                     $parts = @(); for ($q = 0; $q -lt $marks.Count - 1; $q++) { $la = Get-LayoutAt (($marks[$q] + $marks[$q + 1]) / 2); $ta = $T0 + $marks[$q] - $s0; if ($parts -and $parts[-1].L -eq $la) { continue }; $parts += [pscustomobject]@{ L = $la; T = $ta } }
