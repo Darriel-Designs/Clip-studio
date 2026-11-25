@@ -571,87 +571,129 @@ function New-SongBar($rx, $lyrics, [int]$W, [int]$H, $segments, $brand = $null, 
                               PaneC = [pscustomobject]@{ Y = $y0; H = $compactH }; PaneT = [pscustomobject]@{ Y = $paneTY; H = $box.H }; TitleY = $y0; ArtRel = $art; TileX = $tx0; TileY = $ty0; TileSize = $tile; Look = $look }
 }
 
-# ---------- one person: where each word goes (round 3) ----------
-# While he leans in there is no room under his chin, so a caption line stands ABOVE his brow instead (over his hair), and the
-# headline too. The place is chosen once for a whole line and held; it changes only between lines, and never within 2.0 s of
-# the last change. These functions are pure (no ffmpeg, no files): lines and numbers in, places out. Lines carry Start and End
-# (seconds of the found clip) and may carry Text. Pixels are of a 1920 frame; $k is the frame's height over 1920.
-$script:SlimCapPx = 36.0          # the slim song line's capital letters are about this tall in a 1920 frame (34 to 40)
-$script:SlimCapRatio = 0.53      # a capital's height over the ASS font size (the size is the whole line height); measured on a render
-$script:SlimRoom = 60.0           # the room the slim line takes at the foot of the headline's band: a 14 px gap and its row
-# What each line wishes for, before the picture is looser: 'above' when it touches (within 0.2 s) a lean stretch, else 'under'.
-# An 'under' run between two 'above' lines that is under 2.0 s (from the end of one to the start of the next) becomes 'above',
-# and a line that would switch within 2.0 s of the last switch stays where it was. With $above $false every line is 'under'
-# (the round 2 behaviour). Returns the lines in time order with Place; Switches (T, From, To) are worked out by Get-OneSwitches.
-function Get-OnePlaceWish($lines, $lean, [bool]$above = $true) {
-    $ls = @($lines | Where-Object { $_ } | Sort-Object { [double]$_.Start }); $out = @(); $pl = New-Object string[] $ls.Count
-    for ($i = 0; $i -lt $ls.Count; $i++) {
-        $pl[$i] = 'under'
-        if ($above) { foreach ($sp in @($lean | Where-Object { $_ })) { if ([double]$ls[$i].End + 0.2 -gt [double]$sp[0] -and [double]$ls[$i].Start - 0.2 -lt [double]$sp[1]) { $pl[$i] = 'above'; break } } }
-    }
-    if ($above) {
-        $prev = -1
-        for ($i = 0; $i -lt $ls.Count; $i++) { if ($pl[$i] -eq 'above') { if ($prev -ge 0 -and $i -gt $prev + 1 -and [double]$ls[$i].Start - [double]$ls[$prev].End -lt 2.0) { for ($q = $prev + 1; $q -lt $i; $q++) { $pl[$q] = 'above' } }; $prev = $i } }
-        $cur = $pl[0]; $last = $null
-        for ($i = 1; $i -lt $ls.Count; $i++) {
-            if ($pl[$i] -ne $cur) { if ($null -ne $last -and [double]$ls[$i].Start - $last -lt 2.0) { $pl[$i] = $cur } else { $last = [double]$ls[$i].Start; $cur = $pl[$i] } }
+# ---------- one person: one clip, one place for its words (round 4) ----------
+# A one-person clip (OwnBand, one person, the picture following the face) is decided ONCE, before the render, as UNDER (the
+# words under his chin: the round 2 look) or OVER (every word in one fixed slot at the top of the frame, over his hair).
+# Words never change place inside a clip. These functions are pure (no ffmpeg, no files): lines and numbers in, numbers out.
+# Lines carry Start and End (seconds of the found clip) and Text. Pixels are of a 1920 frame; $k is the frame's height over 1920.
+$script:SlimCapPx = 38.0          # the slim song line's capital letters are about this tall in a 1920 frame (36 to 40), measured on a render
+$script:SlimCapRatio = 0.485      # a capital's height over the ASS font size of the slim line; measured on a render (round 3's 0.53 made 33 px capitals)
+$script:SlimRowH = 0.85           # from the top of the slim line's box to the foot of its ink and edge: 0.85 of its ASS font size (measured on clip 05: ink 25 to 62 px under y at size 78, plus the 4 px edge, so a row of 38 px capitals reaches 66 px)
+$script:SlimGap = 14.0            # px between the headline's band and the slim line
+$script:CapBoxFirst = 0.75        # a caption row's box (letters, a descender and the edge) is this much of the font size above the foot of its line, measured on a render of clip 04 (ink 101 px up at font size 140)
+$script:CapRowPitch = 1.00        # one more row adds this much of the font size
+$script:OverSlotTop = 250.0       # the top of the slot: nothing above it (the platform's own bar)
+$script:OverSlotMaxB = 480.0      # the caption bottom edge B is never lower than this
+$script:OverFaceTopAim = 510.0    # px: the top of his face box is aimed here while captions are up: B at its highest (480) plus 30 px
+$script:OverHeadGap = 30.0        # px between the headline band's foot and the top of his face box
+$script:OverHeadMaxH = 320.0      # px: the headline's band in the slot is never taller than this: two lines at the brand's own largest size (138 px, set 1.04 apart) and its rule, 304 px, rounded up. A taller band sets the headline at its foot, low over his forehead, where the check's face finder (which reaches higher than the tracker) found it on 5 to 7 percent of his face (round 4, clip 01 at 1.5 s)
+# What the slim song line reserves under the headline's band: its gap and the row it really takes at font size $fs (px of the frame).
+function Get-SlimRoom([double]$fs, [double]$k = 1.0) { return [double]($script:SlimGap * $k + $script:SlimRowH * $fs) }
+# The ASS font size of the slim line for capitals of $script:SlimCapPx in a frame $k times a 1920 one.
+function Get-SlimFontSize([double]$k = 1.0) { return [int][Math]::Round([double]$script:SlimCapPx * $k / [double]$script:SlimCapRatio) }
+# How wide a text is, in px, set in $font at ASS font size $fs (the ASS size is the whole line height, ascent and descent). The
+# font is asked through System.Drawing; when it cannot be asked, a width per letter that holds for a condensed brand face.
+$script:CapMeter = @{}
+function Get-CaptionTextWidth([string]$font, [double]$fs, [string]$text) {
+    if (-not $text) { return 0.0 }
+    try {
+        if (-not $script:CapMeter.ContainsKey($font)) {
+            Add-Type -AssemblyName System.Drawing
+            $fam = New-Object Drawing.FontFamily($font); $st = [Drawing.FontStyle]::Regular; if (-not $fam.IsStyleAvailable($st)) { $st = [Drawing.FontStyle]::Bold }
+            $line = ($fam.GetCellAscent($st) + $fam.GetCellDescent($st)) / [double]$fam.GetEmHeight($st)
+            $bmp = New-Object Drawing.Bitmap 1, 1; $g = [Drawing.Graphics]::FromImage($bmp); $g.PageUnit = [Drawing.GraphicsUnit]::Pixel
+            $script:CapMeter[$font] = @{ Fam = $fam; Style = $st; Line = $line; G = $g; Fonts = @{} }
         }
+        $m = $script:CapMeter[$font]; $em = [Math]::Round($fs / $m.Line, 1); $key = [string]$em
+        if (-not $m.Fonts.ContainsKey($key)) { $m.Fonts[$key] = New-Object Drawing.Font($m.Fam, [single]$em, $m.Style, [Drawing.GraphicsUnit]::Pixel) }
+        return [double]$m.G.MeasureString($text, $m.Fonts[$key], [Drawing.PointF]::Empty, [Drawing.StringFormat]::GenericTypographic).Width
+    } catch { Add-SilentError $_; return [double]($text.Length * $fs * 0.42) }
+}
+# How many rows a caption line really takes when New-AssFile writes it: the words laid out one after another in the room between
+# the side margins, a new row when the next word does not fit (a word wider than a row is broken). This is the count the fit tests
+# use. (Round 3 counted rows as the text's length over Get-CaptionLineChars, which assumes a heavy wide face about 0.95 of the
+# capitals' height per letter: the brand's own Anton is about half that, so a line of 12 to 20 letters took one row but was counted
+# as two, and clip 04's 23 of 28 lines read as "on the chest" though they stood where round 2 put them.)
+function Get-CaptionRows([string]$text, [string]$font, [double]$fs, [double]$room) {
+    $words = @(([string]$text).Trim() -split '\s+' | Where-Object { $_ }); if (-not $words.Count) { return 1 }
+    $space = Get-CaptionTextWidth $font $fs 'a a'; $space = $space - 2.0 * (Get-CaptionTextWidth $font $fs 'a')
+    $rows = 1; $used = 0.0
+    foreach ($wd in $words) {
+        $u = Get-CaptionTextWidth $font $fs $wd
+        if ($u -gt $room) { if ($used -gt 0) { $rows++ }; $n = [int][Math]::Floor($u / $room); $rows += $n; $used = $u - $n * $room; continue }
+        if ($used -le 0) { $used = $u } elseif ($used + $space + $u -le $room) { $used += $space + $u } else { $rows++; $used = $u }
     }
-    for ($i = 0; $i -lt $ls.Count; $i++) { $txt = ''; if ($ls[$i].PSObject.Properties['Text']) { $txt = [string]$ls[$i].Text }; $out += [pscustomobject]@{ Start = [double]$ls[$i].Start; End = [double]$ls[$i].End; Text = $txt; Place = $pl[$i] } }
+    return [int]$rows
+}
+# The box of a caption of $rows rows standing on a line at its foot: from its ink's top (with the edge) to that line, in px.
+function Get-CaptionBoxH([int]$rows, [double]$fs) { return [double]($fs * ($script:CapBoxFirst + $script:CapRowPitch * ([Math]::Max(1, $rows) - 1))) }
+# Items that need room (a caption line, the headline, the card): each Name, From, To (seconds of the found clip), BoxH, Stand (the
+# line the item's foot stands on, px down the frame). An item has NO ROOM when, at any step in its seconds (less and plus 0.2 s),
+# the chin as seen plus 12 px is under the top of its box when it stands on Stand (that is, the chin is down in it). $chin: one
+# per step of $step seconds. Returns the items with NoRoom (and the lowest chin, Chin).
+function Get-OneNoRoom($items, [double[]]$chin, [double]$step, [double]$k = 1.0) {
+    $out = @(); $n = $chin.Length
+    foreach ($it in @($items | Where-Object { $_ })) {
+        $j0 = [int][Math]::Max(0, [Math]::Floor(([double]$it.From - 0.2) / $step)); $j1 = [int][Math]::Min($n - 1, [Math]::Ceiling(([double]$it.To + 0.2) / $step)); if ($j1 -lt $j0) { $j0 = [Math]::Max(0, $n - 1); $j1 = $j0 }
+        $cm = -1e9; for ($j = $j0; $j -le $j1; $j++) { if ($chin[$j] -gt $cm) { $cm = $chin[$j] } }
+        $top = [double]$it.Stand - [double]$it.BoxH
+        $out += [pscustomobject]@{ Name = [string]$it.Name; Kind = [string]$it.Kind; From = [double]$it.From; To = [double]$it.To; BoxH = [double]$it.BoxH; Stand = [double]$it.Stand; Chin = $cm; NoRoom = [bool]($cm + 12.0 * $k -gt $top) }
+    }
     return @($out)
 }
-# The switches between 'above' and 'under' in a list of placed lines (a 'chest' line stands under the chin, so it is 'under').
-function Get-OneSwitches($placed) {
-    $sw = @(); $ps = @($placed | Where-Object { $_ } | Sort-Object { [double]$_.Start }); $cur = ''
-    foreach ($p in $ps) { $now = $(if ([string]$p.Place -eq 'above') { 'above' } else { 'under' }); if ($cur -and $now -ne $cur) { $sw += [pscustomobject]@{ T = [double]$p.Start; From = $cur; To = $now } }; $cur = $now }
-    return @($sw)
+# UNDER or OVER: with the setting 'below' always UNDER; with 'above' (the default) UNDER for 0 or 1 items with no room, else OVER.
+# One exception: when the item with no room is the headline itself, the clip is OVER, because an UNDER clip's headline must keep
+# capitals of 80 px or more (round 4, point 5), and with no room under the chin it cannot (SABLE-OPS's reading of the brief).
+function Get-OneWordsKind([string]$setting, [int]$noRoom, [bool]$headNoRoom = $false) {
+    if ($setting -eq 'below') { return 'under' }
+    if ($noRoom -le 1 -and -not $headNoRoom) { return 'under' }
+    return 'over'
 }
-# The fit test on the numbers of the picture that will really be used (per step of $face.Step seconds: Chin, FaceTop, Lip, as
-# seen, px down the frame). Over a line (its stretch less and plus 0.2 s):
-#   above - the upper band (250 px down to the face box's top less 30 px, at its least) is at least 300 px tall and holds the
-#           caption's box, whose top is 20 px under the band's top;
-#   under - the chin, as seen, plus 12 px is at or above the top of the box standing on $wordsBottom;
-#   neither fits - 'chest': it stands under the chin (its bottom at $wordsBottom) and is COUNTED; LipMiss says its top is above
-#           the lower lip (it lies over his mouth), which is a miss.
-# The box is 1.25 times $capSize tall for each line of text ($lineChars letters to a line). Returns Places (Start, End, Text,
-# Wish, Place, Top, Bottom, LipMiss), Switches, Chest, LipMiss, Above, Under.
-function Get-OneWordFit($wish, $face, [double]$wordsBottom, [double]$capSize, [int]$lineChars, [double]$k = 1.0) {
-    $places = @(); $step = [double]$face.Step; $n = @($face.Chin).Count
-    foreach ($w in @($wish | Where-Object { $_ })) {
-        $j0 = [int][Math]::Max(0, [Math]::Floor(([double]$w.Start - 0.2) / $step)); $j1 = [int][Math]::Min($n - 1, [Math]::Ceiling(([double]$w.End + 0.2) / $step)); if ($j1 -lt $j0) { $j0 = [Math]::Max(0, $n - 1); $j1 = $j0 }
-        $chinMax = -1e9; $topMin = 1e9; $lipMax = -1e9
-        for ($j = $j0; $j -le $j1; $j++) { if ([double]$face.Chin[$j] -gt $chinMax) { $chinMax = [double]$face.Chin[$j] }; if ([double]$face.FaceTop[$j] -lt $topMin) { $topMin = [double]$face.FaceTop[$j] }; if ([double]$face.Lip[$j] -gt $lipMax) { $lipMax = [double]$face.Lip[$j] } }
-        $rows = 1; if ($lineChars -gt 0 -and ([string]$w.Text).Length -gt $lineChars) { $rows = [int][Math]::Ceiling(([string]$w.Text).Length / [double]$lineChars) }
-        $boxH = 1.25 * $capSize * $rows; $place = 'chest'; $top = $wordsBottom - $boxH; $bottom = $wordsBottom
-        if ([string]$w.Place -eq 'above') {
-            $bandTop = 250.0 * $k; $bandBottom = $topMin - 30.0 * $k
-            if ($bandBottom - $bandTop -ge 300.0 * $k -and $bandBottom - ($bandTop + 20.0 * $k) -ge $boxH) { $place = 'above'; $top = $bandTop + 20.0 * $k; $bottom = $top + $boxH }
-        } elseif ($chinMax + 12.0 * $k -le $top) { $place = 'under' }
-        $miss = ($place -eq 'chest' -and $top -lt $lipMax)
-        $places += [pscustomobject]@{ Start = [double]$w.Start; End = [double]$w.End; Text = [string]$w.Text; Wish = [string]$w.Place; Place = $place; Top = [int][Math]::Round($top); Bottom = [int][Math]::Round($bottom); LipMiss = [bool]$miss }
+# The one bottom edge B of the captions of an OVER clip: the least of 480 and, over the seconds captions are up, the eye line less
+# 20 px; never so high that one row does not fit under 250 px (then B = 250 + one row, and Raised says so). $eye: the eye line per
+# step. $spans: pairs of seconds the captions are up. Returns B, Raised, EyeLeast (the least eye line over those seconds).
+function Get-OneSlotBottom([double[]]$eye, [double]$step, $spans, [double]$oneRow, [double]$k = 1.0) {
+    $m = 1e9; $n = $eye.Length
+    foreach ($sp in @($spans | Where-Object { $_ })) {
+        $j0 = [int][Math]::Max(0, [Math]::Floor(([double]$sp[0] - 0.05) / $step)); $j1 = [int][Math]::Min($n - 1, [Math]::Ceiling(([double]$sp[1] + 0.05) / $step))
+        for ($j = $j0; $j -le $j1; $j++) { if ($eye[$j] -lt $m) { $m = $eye[$j] } }
     }
-    return [pscustomobject]@{ Places = @($places); Switches = @(Get-OneSwitches $places); Chest = @($places | Where-Object { $_.Place -eq 'chest' }).Count; LipMiss = @($places | Where-Object { $_.LipMiss }).Count; Above = @($places | Where-Object { $_.Place -eq 'above' }).Count; Under = @($places | Where-Object { $_.Place -eq 'under' }).Count }
+    $b = $script:OverSlotMaxB * $k; if ($m -lt 1e8) { $b = [Math]::Min($b, $m - 20.0 * $k) }
+    $raised = $false; $floor = $script:OverSlotTop * $k + $oneRow; if ($b -lt $floor) { $b = $floor; $raised = $true }
+    return [pscustomobject]@{ B = [double]$b; Raised = $raised; EyeLeast = $(if ($m -lt 1e8) { $m } else { 0.0 }) }
 }
-# Both steps at once: the wish, then the fit.
-function Get-OneWordPlaces($lines, $lean, $face, [double]$wordsBottom, [double]$capSize, [int]$lineChars, [double]$k = 1.0, [bool]$above = $true) {
-    return (Get-OneWordFit @(Get-OnePlaceWish $lines $lean $above) $face $wordsBottom $capSize $lineChars $k)
+# A caption's size in an OVER clip: its rows grow upward from B, and nothing may rise above 250 px. Returns the ASS font size to
+# write (the same as $fs when the box fits, else the largest in steps of 5 percent down to 60 percent that does), the rows it then
+# takes, and Fit ($false when even the smallest does not).
+function Get-OneOverFit([string]$text, [string]$font, [double]$fs, [double]$room, [double]$b, [double]$k = 1.0) {
+    $avail = $b - $script:OverSlotTop * $k
+    for ($f = 1.0; $f -ge 0.595; $f -= 0.05) {
+        $s = [int][Math]::Round($fs * $f); $rows = Get-CaptionRows $text $font $s $room
+        if ((Get-CaptionBoxH $rows $s) -le $avail) { return [pscustomobject]@{ Fs = $s; Rows = $rows; Fit = $true; Scale = [Math]::Round($f, 2) } }
+    }
+    $s = [int][Math]::Round($fs * 0.6); return [pscustomobject]@{ Fs = $s; Rows = (Get-CaptionRows $text $font $s $room); Fit = $false; Scale = 0.6 }
 }
-# Where the headline goes, by his face at the headline's first 0.4 s (its place is then held for its whole time): 'under' when
-# there is room for its band under the chin, as now (the chin, as seen, plus 12 px at or above the foot of the band less the
-# 215 px that capitals 80 px tall need, with a margin), else 'above'. Returns Place and Chin (the lowest in those 0.4 s).
-function Get-OneHeadlinePlace([double[]]$chin, [double]$step, [double]$from, [double]$slotBottom, [double]$k = 1.0, [bool]$above = $true) {
-    $m = -1e9; for ($j = 0; $j -lt $chin.Length; $j++) { $t = $j * $step; if ($t -ge $from - 0.001 -and $t -le $from + 0.4 + 0.001 -and $chin[$j] -gt $m) { $m = $chin[$j] } }
-    if ($m -lt -1e8) { $m = 0.0 }
-    $place = 'under'; if ($above -and $m -gt $slotBottom - (215.0 + 12.0) * $k) { $place = 'above' }
-    return [pscustomobject]@{ Place = $place; Chin = $m }
+# The aim of the top of his face box per step for an OVER clip: $capAim everywhere, and while the headline is up ($from to $to, eased
+# in and out over 0.4 s so the crop is led there) at least $headAim, which holds the headline's band and the slim line over him.
+function Get-OneAimSeries([int]$n, [double]$step, [double]$capAim, [double]$headAim, [double]$from, [double]$to) {
+    $a = New-Object double[] $n
+    for ($j = 0; $j -lt $n; $j++) { $t = $j * $step; $v = $capAim; if ($headAim -gt $capAim -and $t -ge $from - 0.4 -and $t -le $to + 0.4) { $u = 1.0; if ($t -lt $from) { $u = 1.0 - ($from - $t) / 0.4 } elseif ($t -gt $to) { $u = 1.0 - ($t - $to) / 0.4 }; $v = $capAim + ($headAim - $capAim) * [Math]::Max(0.0, [Math]::Min(1.0, $u)) }; $a[$j] = $v }
+    return $a
+}
+# An UNDER clip's headline band when a slim song line rides as its last row: the band's foot is lifted by what the slim line reserves,
+# so the whole block (band and slim line) ends at or above 1520 px. $top, $bottom: the band the layout gave (px down the frame).
+function Get-UnderSlimBottom([double]$top, [double]$bottom, [double]$slimRoom, [double]$k = 1.0) {
+    $limit = [Math]::Min($bottom, 1520.0 * $k)
+    return [double][Math]::Max($top + 110.0 * $k, $limit - $slimRoom)
 }
 # The headline's band above his face: from 250 px down to the face box's top as seen (its least over $a to $b seconds) less 30 px,
-# and less the slim song line's room ($slimRoom px, with its gap) when that is to ride under the headline. Ok: it is at least 300 px tall.
+# and less the slim song line's room ($slimRoom, px of the frame, with its gap) when that is to ride under the headline. Ok: it is at
+# least 150 px tall (the least a cover is drawn in a band of its own for).
 function Get-OneHeadlineBand([double[]]$faceTop, [double]$step, [double]$a, [double]$b, [double]$k = 1.0, [double]$slimRoom = 0.0) {
     $m = 1e9; for ($j = 0; $j -lt $faceTop.Length; $j++) { $t = $j * $step; if ($t -ge $a - 0.2 -and $t -le $b + 0.2 -and $faceTop[$j] -lt $m) { $m = $faceTop[$j] } }
     if ($m -gt 1e8) { return [pscustomobject]@{ Top = 0; Bottom = 0; Ok = $false; FaceTop = 0.0 } }
-    $top = 250.0 * $k; $bottom = $m - 30.0 * $k - $slimRoom * $k
-    return [pscustomobject]@{ Top = [int][Math]::Round($top); Bottom = [int][Math]::Round($bottom); Ok = ($bottom + $slimRoom * $k - $top -ge 300.0 * $k); FaceTop = $m }
+    $top = $script:OverSlotTop * $k; $bottom = [Math]::Min($m - $script:OverHeadGap * $k - $slimRoom, $top + $script:OverHeadMaxH * $k)
+    return [pscustomobject]@{ Top = [int][Math]::Round($top); Bottom = [int][Math]::Round($bottom); Ok = ($bottom + $slimRoom - $top -ge 150.0 * $k); FaceTop = $m }
 }
 # When the full song card is first on screen for good, in seconds of the version ($bar from New-SongBar: HideUntil, the wait for
 # the headline, and CardGone, the stretches it steps aside for), or $null when it never is within $length seconds.

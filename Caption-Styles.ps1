@@ -94,8 +94,9 @@ function New-AssFile {
         $text = ConvertTo-AssText $c.Text
         if (-not $text) { continue }
         $a = [double]$c.Start; $e = [Math]::Max($a + 0.2, [double]$c.End)
-        # a line placed ABOVE the speaker's face (one person who leans in: Place 'above', TopY the top of its box) is set from the top centre at that spot; every other line keeps the style's own place
-        $ap = ''; if ($c.PSObject.Properties['Place'] -and [string]$c.Place -eq 'above' -and $c.PSObject.Properties['TopY'] -and $null -ne $c.TopY) { $ap = "{\an8\pos($([int]($W / 2)),$([int]$c.TopY))}" }
+        # a line of an OVER clip (one person, every word in the slot at the top: Place 'over', BottomY the one bottom edge B) is written bottom-anchored at B,
+        # so a second row grows upward; FsOver is a smaller size when its rows would otherwise rise above the slot. Every other line keeps the style's own place
+        $ap = ''; if ($c.PSObject.Properties['Place'] -and [string]$c.Place -eq 'over' -and $c.PSObject.Properties['BottomY'] -and $null -ne $c.BottomY) { $ap = "{\an2\pos($([int]($W / 2)),$([int]$c.BottomY))$(if ($c.PSObject.Properties['FsOver'] -and $null -ne $c.FsOver -and [int]$c.FsOver -gt 0) { '\fs' + [int]$c.FsOver })}" }
         # a line may carry its own colours (Lit: the word being said; Tint: the whole line, in a look that lights no word),
         # as a Reactions clip gives the lines whose speaker is known; any other line keeps the look's own white and yellow
         $baseC = '&H00FFFFFF&'; $litC = '&H0000E6FF&'; $tint = ''

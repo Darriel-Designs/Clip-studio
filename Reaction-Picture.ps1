@@ -484,7 +484,6 @@ function Get-PanelChain([string]$in, [string]$out, $panel, [string]$zoomExpr, [s
 # good, the picture is the one that follows the faces and the speaker (Get-FollowChain), and $zooms is not used.
 function Get-FacesChain([string]$in, [string]$x, $layout, [int]$W, [int]$H, $zooms = @(), $follow = $null) {
     if ($follow -and $follow.Plan -and $follow.Plan.Ok) { return (Get-FollowChain $in $x $follow.Plan $W $H ([double]$follow.Shift)) }
-    if ($layout.PSObject.Properties['Pan'] -and $layout.Pan -and $layout.Pan.PSObject.Properties['Var'] -and $layout.Pan.Var) { return (Get-PanVarChain $in $x $layout.Pan $W $H $(if ($follow) { [double]$follow.Shift } else { 0.0 })) }      # the close-up goes looser while he leans in and the words are above his face
     if ($layout.PSObject.Properties['Pan'] -and $layout.Pan) { return (Get-PanChain $in $x $layout.Pan $W $H $(if ($follow) { [double]$follow.Shift } else { 0.0 })) }      # one person filling the frame, the close-up following the face
     $zs = @($zooms); $z0 = if ($zs.Count -ge 1 -and $zs[0]) { [string]$zs[0] } else { '1' }
     $ramp = { param([int]$w, [int]$h, [int]$fe) "color=c=white:s=$($w)x$($h):d=0.04,format=gray,geq=lum='255*clip(($h-Y)/$fe\,0\,1)'" }
@@ -891,7 +890,10 @@ function Get-PanLimited([double[]]$v, [double]$d) {
 }
 # The crop for one enlargement $s over the whole track: X, Y (corner in the recording, per step), Chin (as seen, px down the
 # frame), Side (the face's nearest edge to a side of the frame, px), Speed (the fastest slide, px per second in the frame).
-function Get-OnePanPath($track, $region, [int]$W, [int]$H, [double]$s, [double]$step = 0.2) {
+#   $aim (round 4, an OVER clip): per step, where the top of his face box is aimed to stand, px down the finished frame, in place of
+#   "the eyes 0.35 of the way down"; the crop's height is then eased and held to the same speed limit as its width. Without it
+#   the path is exactly what it was. FaceTop, Lip, EyeLine (the face box top plus 0.30 of its height as seen) are per step too.
+function Get-OnePanPath($track, $region, [int]$W, [int]$H, [double]$s, [double]$step = 0.2, [double[]]$aim = $null) {
     $pw = [double]$W; $cw = [int](Get-PicEven ($pw / $s)); $cw = [int][Math]::Min($cw, (Get-PicEven $region.W)); $se = $pw / $cw
     $ch = [int](Get-PicEven ([double]$cw * $H / $pw)); $ch = [int][Math]::Min($ch, (Get-PicEven $region.H))
     $len = [double]$track.T[@($track.T).Count - 1]; $n = [int][Math]::Floor($len / $step) + 1
@@ -901,22 +903,25 @@ function Get-OnePanPath($track, $region, [int]$W, [int]$H, [double]$s, [double]$
     $cx = New-Object double[] $n; $cy = New-Object double[] $n; $dzy = 0.04 * $H / $se
     for ($j = 0; $j -lt $n; $j++) {
         $hw = 0.5 * [double]$script:PanFaceWide * $fh[$j]; $room = [Math]::Max(0.0, $cw / 2.0 - $hw - $m); $ain = 0.55 * $room; $ty = $ey[$j] - $eyeFrac * $ch
+        if ($aim -and $aim.Length) { $aj = $aim[[Math]::Min($j, $aim.Length - 1)]; $ty = $ey[$j] - (0.5 - [double]$script:PicEyeUp) * $fh[$j] - $aj / $se }
         if ($j -eq 0) { $cx[0] = $ex[0]; $cy[0] = $ty } else {
             $cx[$j] = [Math]::Min($ex[$j] + $ain, [Math]::Max($ex[$j] - $ain, $cx[$j - 1]))
             $cy[$j] = [Math]::Min($ty + $dzy, [Math]::Max($ty - $dzy, $cy[$j - 1])) }
     }
     $cx = Get-PanSmooth $cx $step 0.3; $cy = Get-PanSmooth $cy $step 0.3
     $dmax = [double]$script:PanSpeedMax / $se * $step; $cx = Get-PanLimited $cx $dmax
-    $X = New-Object double[] $n; $Y = New-Object double[] $n; $chin = New-Object double[] $n; $side = New-Object double[] $n; $speed = 0.0; $ftop = New-Object double[] $n; $lip = New-Object double[] $n
+    if ($aim -and $aim.Length) { $cy = Get-PanLimited $cy $dmax }
+    $X = New-Object double[] $n; $Y = New-Object double[] $n; $chin = New-Object double[] $n; $side = New-Object double[] $n; $speed = 0.0; $ftop = New-Object double[] $n; $lip = New-Object double[] $n; $eyel = New-Object double[] $n
     for ($j = 0; $j -lt $n; $j++) {
         $X[$j] = [Math]::Max([double]$region.X, [Math]::Min([double]$region.X + [double]$region.W - $cw, $cx[$j] - $cw / 2.0))
         $Y[$j] = [Math]::Max([double]$region.Y, [Math]::Min([double]$region.Y + [double]$region.H - $ch, $cy[$j]))
         $chin[$j] = ($ey[$j] - $Y[$j] + $below * $fh[$j]) * $se
         $ftop[$j] = ($ey[$j] - (0.5 - [double]$script:PicEyeUp) * $fh[$j] - $Y[$j]) * $se; $lip[$j] = ($ey[$j] + ([double]$script:PicEyeUp + 0.25) * $fh[$j] - $Y[$j]) * $se      # the lower lip: 0.25 of the box below its middle (read off round2-options-framing.jpg by SABLE-OPS)
+        $eyel[$j] = $ftop[$j] + 0.30 * ($chin[$j] - $ftop[$j])      # the eye line: the face box top plus 0.30 of the box's height as seen
         $hw = 0.5 * [double]$script:PanFaceWide * $fh[$j]; $side[$j] = ($cw / 2.0 - [Math]::Abs($ex[$j] - ($X[$j] + $cw / 2.0)) - $hw) * $se
         if ($j -gt 0) { $v = [Math]::Abs($X[$j] - $X[$j - 1]) * $se / $step; if ($v -gt $speed) { $speed = $v } }
     }
-    return [pscustomobject]@{ S = $se; Cw = $cw; Ch = $ch; Step = $step; X = $X; Y = $Y; Chin = $chin; Side = $side; Speed = $speed; FaceTop = $ftop; Lip = $lip }
+    return [pscustomobject]@{ S = $se; Cw = $cw; Ch = $ch; Step = $step; X = $X; Y = $Y; Chin = $chin; Side = $side; Speed = $speed; FaceTop = $ftop; Lip = $lip; EyeLine = $eyel }
 }
 # The lowest the chin, as seen, gets in the stretches $windows (pairs of seconds of the found clip) of a path, 0 for none.
 function Get-PanWindowChin($pa, $windows) {
@@ -947,8 +952,8 @@ function Set-OnePersonPan($layout, $track, $region, [int]$W, [int]$H, $headWindo
     $hcPick = Get-PanWindowChin $pick $headWindows
     $pa = $pick; $s = [double]$pa.S; $step = [double]$pa.Step
     $xe = Get-KeyExpression @(Get-KeyPoints $pa.X $step 3.0); $ye = Get-KeyExpression @(Get-KeyPoints $pa.Y $step 3.0)
-    Add-Member -InputObject $layout -NotePropertyName Pan -NotePropertyValue ([pscustomobject]@{ Cw = $pa.Cw; Ch = $pa.Ch; X = $xe; Y = $ye; S = $s; Chin = $pa.Chin; Step = $step; Side = $pa.Side; Speed = $pa.Speed; FaceTop = $pa.FaceTop; Lip = $pa.Lip; Path = $pa; Track = $track; Region = $region; SFill = $sFill }) -Force
-    Add-Member -InputObject $layout -NotePropertyName PanBase -NotePropertyValue $layout.Pan -Force      # the tight pick; the words-first plan (Set-OneWordsPicture) may swap $layout.Pan for a looser one while he leans in
+    Add-Member -InputObject $layout -NotePropertyName Pan -NotePropertyValue ([pscustomobject]@{ Cw = $pa.Cw; Ch = $pa.Ch; X = $xe; Y = $ye; S = $s; Chin = $pa.Chin; Step = $step; Side = $pa.Side; Speed = $pa.Speed; FaceTop = $pa.FaceTop; Lip = $pa.Lip; EyeLine = $pa.EyeLine; Path = $pa; Track = $track; Region = $region; SFill = $sFill }) -Force
+    Add-Member -InputObject $layout -NotePropertyName PanBase -NotePropertyValue $layout.Pan -Force      # the tight pick (the UNDER look); Set-OneWordsPicture may swap $layout.Pan for the one loose pan of an OVER clip
     $pn = $layout.Panels[0]; $pn.Zoom = 1.0; $pn.SBase = $s; $pn.SMax = $s
     $chinMax = ($pa.Chin | Measure-Object -Maximum).Maximum; $sideMin = ($pa.Side | Measure-Object -Minimum).Minimum; $under = @($pa.Side | Where-Object { $_ -lt [double]$script:PanSideMargin }).Count
     $inBand = @($pa.Chin | Where-Object { $_ -gt $limit }).Count
@@ -979,120 +984,21 @@ function Get-PanChain([string]$in, [string]$x, $pan, [int]$W, [int]$H, [double]$
     return "[$in]crop=$($pan.Cw):$($pan.Ch):x='$xe':y='$ye',scale=$($W):$($H):flags=lanczos,setsar=1"
 }
 
-# ---------- one person: the picture follows the words (round 3) ----------
-# When he leans in, his chin is down where a caption stands under it, at any enlargement the platform allows, so there is
-# no room under the chin. The words then go ABOVE his brow, over his hair, and while they are there the picture goes
-# looser (toward enlargement 1.00) so there is hair to put them on. The tight pick of Set-OnePersonPan is kept as it is
-# (it is the look while he sits back); everything here is a pure helper or builds on it. Stretches are pairs of seconds
-# of the found clip.
-function Get-OneSmooth([double]$u) { if ($u -le 0) { return 0.0 }; if ($u -ge 1) { return 1.0 }; return [double]($u * $u * (3.0 - 2.0 * $u)) }
-# Stretches joined when under $join seconds apart, then dropped when shorter than $min seconds. Returns sorted pairs.
-function Join-OneSpans($spans, [double]$join, [double]$min = 0.0) {
-    $out = @()
-    foreach ($sp in @($spans | Where-Object { $_ -and [double]$_[1] -gt [double]$_[0] } | Sort-Object { [double]$_[0] })) {
-        if ($out.Count -and [double]$sp[0] - [double]$out[-1][1] -lt $join) { $out[-1][1] = [Math]::Max([double]$out[-1][1], [double]$sp[1]) } else { $out += , @([double]$sp[0], [double]$sp[1]) }
-    }
-    return @($out | Where-Object { [double]$_[1] - [double]$_[0] -ge $min })
-}
-# When there is no room under the chin for a one-line caption: per step the chin, as seen, plus 12 px is under the top of
-# a caption that stands under the chin ($capTop: WordsBottom less 1.25 times the caption size). Gaps under 2.0 s are joined,
-# stretches under 0.6 s dropped. $k: the frame's height over 1920.
-function Get-OneLeanSpans([double[]]$chin, [double]$step, [double]$capTop, [double]$k = 1.0) {
-    $raw = @(); $a = -1.0
-    for ($j = 0; $j -lt $chin.Length; $j++) {
-        $lean = ($chin[$j] + 12.0 * $k) -gt $capTop
-        if ($lean -and $a -lt 0) { $a = $j * $step }
-        if (-not $lean -and $a -ge 0) { $raw += , @($a, ($j * $step)); $a = -1.0 }
-    }
-    if ($a -ge 0) { $raw += , @($a, ($chin.Length * $step)) }
-    return @(Join-OneSpans $raw 2.0 0.6)
-}
-# How loose the picture is at each of $n steps: 0 = the tight pick, 1 = the loose one. 1 inside each stretch, and it eases
-# to 0 by a smoothstep over $ease seconds (at least 0.8) before the stretch and after it, so it is fully loose when the first
-# word above his face appears and never jumps.
-function Get-OneLooseWeight($spans, [int]$n, [double]$step, [double]$ease = 0.8) {
-    if ($ease -lt 0.8) { $ease = 0.8 }
-    $w = New-Object double[] $n
-    for ($j = 0; $j -lt $n; $j++) {
-        $t = $j * $step; $best = 0.0
-        foreach ($sp in @($spans | Where-Object { $_ })) {
-            $a = [double]$sp[0]; $b = [double]$sp[1]
-            $v = 0.0; if ($t -ge $a -and $t -le $b) { $v = 1.0 } elseif ($t -lt $a) { $v = Get-OneSmooth (($t - ($a - $ease)) / $ease) } else { $v = Get-OneSmooth (1.0 - ($t - $b) / $ease) }
-            if ($v -gt $best) { $best = $v }
-        }
-        $w[$j] = $best
-    }
-    return $w
-}
-# The crop through the clip when the enlargement changes from step to step ($sv: one per step, never under what fills the
-# frame). The same rules as Get-OnePanPath (the eyes 0.35 of the way down, the face kept off the sides, a Gaussian of 0.3 s,
-# the speed limit of $script:PanSpeedMax px a second in the frame), worked out with each step's own crop size. Returns the
-# corner (X, Y) and the real enlargement (S) per step, and per step, as seen (px down the 1920 frame): Chin, FaceTop (the
-# top of the face finder's box) and Lip (the lower lip, 0.25 of the box under its middle).
-function Get-OneVarPath($track, $region, [int]$W, [int]$H, [double[]]$sv, [double]$step = 0.2) {
-    $pw = [double]$W; $n = $sv.Length; $eyeFrac = 0.35; $below = [double]$script:PicEyeUp + [double]$script:PicChinSeen
-    $sFill = [Math]::Max($pw / [double]$region.W, [double]$H / [double]$region.H)
-    $ex = New-Object double[] $n; $ey = New-Object double[] $n; $fh = New-Object double[] $n; $se = New-Object double[] $n; $cwv = New-Object double[] $n; $chv = New-Object double[] $n
-    for ($j = 0; $j -lt $n; $j++) { $p = Get-TrackAt $track ($j * $step); $ex[$j] = [double]$p[0]; $ey[$j] = [double]$p[1]; $fh[$j] = [double]$p[2]; $se[$j] = [Math]::Max($sFill, [double]$sv[$j]); $cwv[$j] = $pw / $se[$j]; $chv[$j] = $cwv[$j] * $H / $pw }
-    $cx = New-Object double[] $n; $cy = New-Object double[] $n
-    for ($j = 0; $j -lt $n; $j++) {
-        $hw = 0.5 * [double]$script:PanFaceWide * $fh[$j]; $m = [double]$script:PanSideMargin / $se[$j]; $room = [Math]::Max(0.0, $cwv[$j] / 2.0 - $hw - $m); $ain = 0.55 * $room; $ty = $ey[$j] - $eyeFrac * $chv[$j]; $dzy = 0.04 * $H / $se[$j]
-        if ($j -eq 0) { $cx[0] = $ex[0]; $cy[0] = $ty } else {
-            $cx[$j] = [Math]::Min($ex[$j] + $ain, [Math]::Max($ex[$j] - $ain, $cx[$j - 1]))
-            $cy[$j] = [Math]::Min($ty + $dzy, [Math]::Max($ty - $dzy, $cy[$j - 1])) }
-    }
-    $cx = Get-PanSmooth $cx $step 0.3; $cy = Get-PanSmooth $cy $step 0.3
-    $seMax = ($se | Measure-Object -Maximum).Maximum; $cx = Get-PanLimited $cx ([double]$script:PanSpeedMax / $seMax * $step)
-    $X = New-Object double[] $n; $Y = New-Object double[] $n; $chin = New-Object double[] $n; $side = New-Object double[] $n; $ftop = New-Object double[] $n; $lip = New-Object double[] $n; $speed = 0.0; $eyeSlide = 0.0
-    for ($j = 0; $j -lt $n; $j++) {
-        $X[$j] = [Math]::Max([double]$region.X, [Math]::Min([double]$region.X + [double]$region.W - $cwv[$j], $cx[$j] - $cwv[$j] / 2.0))
-        $Y[$j] = [Math]::Max([double]$region.Y, [Math]::Min([double]$region.Y + [double]$region.H - $chv[$j], $cy[$j]))
-        $chin[$j] = ($ey[$j] - $Y[$j] + $below * $fh[$j]) * $se[$j]
-        $ftop[$j] = ($ey[$j] - (0.5 - [double]$script:PicEyeUp) * $fh[$j] - $Y[$j]) * $se[$j]
-        $lip[$j] = ($ey[$j] + ([double]$script:PicEyeUp + 0.25) * $fh[$j] - $Y[$j]) * $se[$j]
-        $hw = 0.5 * [double]$script:PanFaceWide * $fh[$j]; $side[$j] = ($cwv[$j] / 2.0 - [Math]::Abs($ex[$j] - ($X[$j] + $cwv[$j] / 2.0)) - $hw) * $se[$j]
-        if ($j -gt 0) {
-            $v = [Math]::Abs(($X[$j] + $cwv[$j] / 2.0) - ($X[$j - 1] + $cwv[$j - 1] / 2.0)) * 0.5 * ($se[$j] + $se[$j - 1]) / $step; if ($v -gt $speed) { $speed = $v }      # how fast the middle of the crop slides across the frame (a change of enlargement moves the corner but not the middle)
-            $e0 = ($ex[$j - 1] - $X[$j - 1]) * $se[$j - 1]; $e1 = ($ex[$j] - $X[$j]) * $se[$j]; $v2 = [Math]::Abs($e1 - $e0) / $step; if ($v2 -gt $eyeSlide) { $eyeSlide = $v2 }
-        }
-    }
-    return [pscustomobject]@{ Step = $step; S = $se; Cw = $cwv; Ch = $chv; X = $X; Y = $Y; Chin = $chin; FaceTop = $ftop; Lip = $lip; Side = $side; Speed = $speed; EyeSlide = $eyeSlide }
-}
-# The looser pan for the stretches in $loose (pairs: seconds of the found clip, the words above his face and the headline if
-# it is up there, each already widened). $base: the tight pan Set-OnePersonPan made ($layout.PanBase). Returns a pan that
-# carries what Get-PanChinMax and the card read (Chin, Step), plus Var and the text for ffmpeg (Get-PanVarChain), or $null
-# when there is nothing to loosen (no stretch, or the tight pick is already as loose as 'loose' is).
-function Get-OneLoosePan($base, [int]$W, [int]$H, $loose, [double]$sLoose) {
-    if (-not $base -or -not $base.PSObject.Properties['Path'] -or -not $base.Path -or -not @($loose).Count) { return $null }
-    $sT = [double]$base.S; $sL = [Math]::Max([double]$base.SFill, $sLoose); if ($sL -ge $sT - 0.005) { return $null }
-    $step = [double]$base.Step; $n = @($base.Path.X).Count
-    $wt = Get-OneLooseWeight $loose $n $step 0.8
-    $sv = New-Object double[] $n; for ($j = 0; $j -lt $n; $j++) { $sv[$j] = $sT + [double]$wt[$j] * ($sL - $sT) }
-    $pa = Get-OneVarPath $base.Track $base.Region $W $H $sv $step
-    $rg = $base.Region; $cwMax = ($pa.Cw | Measure-Object -Maximum).Maximum; $chMax = ($pa.Ch | Measure-Object -Maximum).Maximum
-    $x0 = ($pa.X | Measure-Object -Minimum).Minimum; $y0 = ($pa.Y | Measure-Object -Minimum).Minimum
-    $x1 = 0.0; $y1 = 0.0; for ($j = 0; $j -lt $n; $j++) { $x1 = [Math]::Max($x1, $pa.X[$j] + $pa.Cw[$j]); $y1 = [Math]::Max($y1, $pa.Y[$j] + $pa.Ch[$j]) }
-    $rx = [Math]::Max([Math]::Ceiling([double]$rg.X / 2) * 2, [Math]::Floor(($x0 - 4) / 2) * 2); $ry = [Math]::Max([Math]::Ceiling([double]$rg.Y / 2) * 2, [Math]::Floor(($y0 - 4) / 2) * 2)
-    $rx1 = [Math]::Min([Math]::Floor(([double]$rg.X + [double]$rg.W) / 2) * 2, [Math]::Ceiling(($x1 + 4) / 2) * 2); $ry1 = [Math]::Min([Math]::Floor(([double]$rg.Y + [double]$rg.H) / 2) * 2, [Math]::Ceiling(($y1 + 4) / 2) * 2)
-    $tol = 3.0; $xe = ''; $ye = ''; $ce = ''
-    for ($try = 0; $try -lt 5; $try++) {
-        $xe = Get-KeyExpression @(Get-KeyPoints $pa.X $step $tol); $ye = Get-KeyExpression @(Get-KeyPoints $pa.Y $step $tol); $ce = Get-KeyExpression @(Get-KeyPoints $pa.Cw $step ($tol * 0.7))
-        if ($xe.Length + $ye.Length + $ce.Length -le 9000) { break }; $tol *= 1.7
-    }
-    $smin = ($pa.S | Measure-Object -Minimum).Minimum; $smax = ($pa.S | Measure-Object -Maximum).Maximum
-    return [pscustomobject]@{ Var = $true; Cw = [int]$base.Cw; Ch = [int]$base.Ch; S = $smax; SMin = $smin; SMax = $smax; Step = $step; Chin = $pa.Chin; FaceTop = $pa.FaceTop; Lip = $pa.Lip; Side = $pa.Side; Speed = $pa.Speed; EyeSlide = $pa.EyeSlide
-                              RX = [int]$rx; RY = [int]$ry; RW = [int]($rx1 - $rx); RH = [int]($ry1 - $ry); XExpr = $xe; YExpr = $ye; CwExpr = $ce; Loose = @($loose); Weights = $wt; Path = $pa }
-}
-# The picture of that looser close-up as filter text (the way Get-PanChain gives it): the camera piece is cut once and split;
-# one layer is the piece at the loose size (never seen but where the other cannot reach), the other is scaled frame by frame
-# by the enlargement of that moment and laid so the crop's corner is at 0,0 (w over RW is the scale it really has).
-function Get-PanVarChain([string]$in, [string]$x, $pan, [int]$W, [int]$H, [double]$shift = 0.0) {
-    $clock = if ([Math]::Abs($shift) -lt 0.0005) { 't' } else { "(t+$($shift.ToString('0.###', $script:PicInv)))" }
-    $use = { param([string]$e) $e -creplace 'TT', $clock }
-    return "[$in]crop=$($pan.RW):$($pan.RH):$($pan.RX):$($pan.RY),split[pvc$x][pvz$x];" +
-           "[pvc$x]scale=$($W):$($H):force_original_aspect_ratio=increase:flags=bilinear,crop=$($W):$($H)[pvn$x];" +
-           "[pvz$x]scale=w='2*trunc($($pan.RW)*$($W)/($(& $use $pan.CwExpr))/2)':h='2*trunc(ow*$($pan.RH)/$($pan.RW)/2)':eval=frame:flags=bicubic[pvs$x];" +
-           "[pvn$x][pvs$x]overlay=x='-(($(& $use $pan.XExpr))-$($pan.RX))*w/$($pan.RW)':y='-(($(& $use $pan.YExpr))-$($pan.RY))*w/$($pan.RW)':format=yuv444:eof_action=pass,format=yuv420p,setsar=1"
+# ---------- one person: an OVER clip (round 4) ----------
+# A one-person clip is decided ONCE, before the render, as UNDER (the tight pick of Set-OnePersonPan, the words under his chin:
+# the round 2 look) or OVER (every word in one fixed slot at the top of the frame, over his hair). For an OVER clip the picture
+# is ONE enlargement for the whole clip, no zooming in and out, and he is framed so the top of his face box stands at an aim
+# the slot sets (Set-OneWordsPicture in Convert-Clip.ps1 decides and calls this).
+# The one loose pan of an OVER clip: $base is the tight pick ($layout.PanBase). The enlargement is the loosest the camera allows
+# up to $sLoose (1.00), never under what fills the frame; $aim is the per-step aim of the face box top (px down the frame).
+# Where the camera picture's edge stops the crop lowering him he simply stands higher: the path says so in FaceTop and EyeLine.
+# Returns a pan like Set-OnePersonPan's (so Get-PanChain draws it and Get-PanChinMax reads it), or $null with no base.
+function Get-OneOverPan($base, [int]$W, [int]$H, [double]$sLoose, [double[]]$aim) {
+    if (-not $base -or -not $base.PSObject.Properties['Path'] -or -not $base.Path) { return $null }
+    $s = [Math]::Max([double]$base.SFill, $sLoose); $step = [double]$base.Step
+    $pa = Get-OnePanPath $base.Track $base.Region $W $H $s $step $aim
+    $xe = Get-KeyExpression @(Get-KeyPoints $pa.X $step 3.0); $ye = Get-KeyExpression @(Get-KeyPoints $pa.Y $step 3.0)
+    return [pscustomobject]@{ Cw = $pa.Cw; Ch = $pa.Ch; X = $xe; Y = $ye; S = [double]$pa.S; Chin = $pa.Chin; Step = $step; Side = $pa.Side; Speed = $pa.Speed; FaceTop = $pa.FaceTop; Lip = $pa.Lip; EyeLine = $pa.EyeLine; Path = $pa; Track = $base.Track; Region = $base.Region; SFill = $base.SFill }
 }
 
 # ---------- the first frame ----------

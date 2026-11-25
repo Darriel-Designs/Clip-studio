@@ -20,7 +20,7 @@
 #   picture-sound     the picture and the sound are the same length, within a frame and a half
 #   safe-areas        the words put on the clip (captions, the player bar, the headline), read back off its frames, sit
 #                     outside the top 250 px, the bottom 400 px and the right rail from 940 px across (on a 1080 x 1920 clip)
-#   words-over-face   none of those words, and not the player bar, lies over a face found in the same frame
+#   words-over-face   no caption reaches the eye line of a face found in the same frame (it may stand over hair and forehead), and no headline or the player bar lies over 3 percent of a face
 #   face-edge         (Reactions) no face found is cut by the edge of the frame, and nobody goes missing
 #   captions-yours    (Reactions) captions are up only where the creator's own words are
 #   headline          the headline, if there is one, is not a line of the song and reads back whole from the frame
@@ -259,6 +259,21 @@ function Get-HeadlineCapVerdict($head) {
     $min = 80; if ($null -ne $script:CoverSlotMinCaps) { $min = [int]$script:CoverSlotMinCaps }
     $px = [int]$head.capPx; if ($px -ge $min) { return $null }
     return [pscustomobject]@{ Value = "capitals $px px"; Said = "The headline's capital letters are $px px tall, under the $min px the brand needs." }
+}
+# Words on a face (round 4). A CAPTION may stand over a face's hair and forehead: it fails only when its box reaches the eye line (the
+# face box's top plus 0.30 of its height) or lower, over the face. A headline or a card (the player bar) still fails when it covers
+# 3 percent of the face box. $f: the face box (X, Y, W, H); $b: the words' box (X, Y, W, H, What, Kind: caption, headline, bar).
+# $at: the second, for the words. Returns $null when it is fine, else one plain sentence.
+function Get-WordsOnFaceVerdict($f, $b, [double]$at) {
+    $ix = [Math]::Max(0.0, [Math]::Min($f.X + $f.W, $b.X + $b.W) - [Math]::Max($f.X, $b.X)); $iy = [Math]::Max(0.0, [Math]::Min($f.Y + $f.H, $b.Y + $b.H) - [Math]::Max($f.Y, $b.Y))
+    $share = ($ix * $iy) / [Math]::Max(1.0, $f.W * $f.H)
+    if ([string]$b.Kind -eq 'caption') {
+        $eyeLine = $f.Y + 0.30 * $f.H
+        if ($ix -gt 0 -and $iy -gt 0 -and $b.Y + $b.H -ge $eyeLine) { return "$($b.What) reaches the eye line of a face ($([int]($b.Y + $b.H)) px, the eye line is at $([int]$eyeLine) px) at $($at.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)) s" }
+        return $null
+    }
+    if ($share -ge 0.03) { return "$($b.What) covers $([int](100 * $share)) percent of a face at $($at.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)) s" }
+    return $null
 }
 # Checks one finished clip and writes the result with it. Returns the result (see the top of this file), or $null when
 # the file is not a finished clip of the app's. -NoSave: do not write anything (the result is only returned).
@@ -526,14 +541,13 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
         else {
             $hits = @(); $tested = 0
             foreach ($lk in $faceLooks) {
-                $boxes = @($overlay | Where-Object { $_.Look -eq $lk } | ForEach-Object { [pscustomobject]@{ X = $_.Line.X; Y = $_.Line.Y; W = $_.Line.W; H = $_.Line.H; What = "the $($_.Kind) `"$($_.Line.Text)`"" } })
-                if ($bar -and (Test-BarShownAt $bar $lk.T)) { $boxes += [pscustomobject]@{ X = [double]$bar.x; Y = [double]$bar.y; W = [double]$bar.w; H = [double]$bar.h; What = 'the player bar' } }
+                $boxes = @($overlay | Where-Object { $_.Look -eq $lk } | ForEach-Object { [pscustomobject]@{ X = $_.Line.X; Y = $_.Line.Y; W = $_.Line.W; H = $_.Line.H; What = "the $($_.Kind) `"$($_.Line.Text)`""; Kind = [string]$_.Kind } })
+                if ($bar -and (Test-BarShownAt $bar $lk.T)) { $boxes += [pscustomobject]@{ X = [double]$bar.x; Y = [double]$bar.y; W = [double]$bar.w; H = [double]$bar.h; What = 'the player bar'; Kind = 'bar' } }
                 foreach ($f in @($lk.Faces)) { foreach ($b in $boxes) { $tested++
-                    $ix = [Math]::Max(0.0, [Math]::Min($f.X + $f.W, $b.X + $b.W) - [Math]::Max($f.X, $b.X)); $iy = [Math]::Max(0.0, [Math]::Min($f.Y + $f.H, $b.Y + $b.H) - [Math]::Max($f.Y, $b.Y))
-                    $share = ($ix * $iy) / [Math]::Max(1.0, $f.W * $f.H); if ($share -ge 0.03) { $hits += [pscustomobject]@{ Look = $lk; Why = "$($b.What) covers $([int](100 * $share)) percent of a face at $($lk.T.ToString('0.0', $inv)) s" } } } }
+                    $why = Get-WordsOnFaceVerdict $f $b ([double]$lk.T); if ($why) { $hits += [pscustomobject]@{ Look = $lk; Why = $why } } } }
             }
             if ($hits) { & $add 'words-over-face' $names['words-over-face'] 'fail' "$($hits.Count) case(s) on $($faceLooks.Count) frames" ((@($hits | Select-Object -First 3 | ForEach-Object { $_.Why })) -join '; ') (& $save $hits[0].Look 'words-over-face') }
-            else { & $add 'words-over-face' $names['words-over-face'] 'pass' "$tested pairs of a face and something drawn, on $($faceLooks.Count) frames: none covers 3 percent of a face" 'Nothing put on the clip lies over a face that was found.' }
+            else { & $add 'words-over-face' $names['words-over-face'] 'pass' "$tested pairs of a face and something drawn, on $($faceLooks.Count) frames: no caption reaches an eye line, and no headline or bar covers 3 percent of a face" 'No caption reaches the eye line of a face that was found, and no headline or bar lies over one.' }
         }
     } catch { & $add 'words-over-face' $names['words-over-face'] 'not checked' '' "it could not be measured ($($_.Exception.Message))" }
 
