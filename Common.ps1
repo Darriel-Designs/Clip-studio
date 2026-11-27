@@ -1258,7 +1258,7 @@ function Get-ClipCheckMark($meta, [string]$layout) {
 $script:SeenFile = Join-Path $PSScriptRoot 'seen-clips.json'
 function Get-MadeClipFiles {
     return @(Get-ChildItem (Get-HighlightsRoot) -Recurse -File -Filter '*.mp4' -ErrorAction SilentlyContinue |
-        Where-Object { $_.DirectoryName -match '\\Formatted$' -and $_.BaseName -match ' (hook|gameplay|story|fill|fit|mix|alt|captioned) \d+x\d+$' })
+        Where-Object { $_.DirectoryName -match '\\Formatted$' -and $_.BaseName -match ' (hook|gameplay|story|fill|fit|mix|alt|captioned) \d+x\d+( v\d+)?$' })
 }
 function Get-SeenMap {
     $map = @{}

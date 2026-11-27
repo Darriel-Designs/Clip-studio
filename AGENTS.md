@@ -41,7 +41,7 @@ To see a page without opening the app (writes a PNG, touches nothing):
 powershell -NoProfile -ExecutionPolicy Bypass -File Clip-Home.ps1 -Preview out.png -Page home
 ```
 
-Pages: `home review stages library post brand socials settings editor ai seats`.
+Pages: `home review stages library records post brand socials resolve settings editor ai seats` (`records` is the Library tab, `library` is Made clips).
 
 To make a test clip, copy a found clip and its `clips.json` into a scratch folder and run `Convert-Clip.ps1`
 on the copy with `-SettingsOverride`. Never test on the creator's real clips: output goes next to the input.
@@ -86,6 +86,7 @@ on the copy with `-SettingsOverride`. Never test on the creator's real clips: ou
 | Posting | `Draft-Post.ps1` (caption and hashtags), `TikTok-Autopilot.ps1` (drives a browser; risky, see README) |
 | Camera on its own | `Cam-Setup.ps1` (Streamlabs scene and Virtual Webcam), `Cam-Record.ps1` (the recorder) |
 | Shared | `Common.ps1`: settings, safe saving, ffmpeg, speech, socials, the AI seats, content type, camera cut-out, sound level (`Set-ClipLoudness`: every clip `Convert-Clip.ps1` finishes is brought to -14 LUFS, peaks at or under -1.5 dBTP; when the gain has to follow the sound, the last of the way is made up with a limiter holding the peaks, because loudnorm alone left such clips up to 1.6 under. The whole sound is never turned down for the sake of one loud instant: an instant over the limit is held by a limiter (`Get-LoudNextGo`), and the first 0.03 s of the sound are faded in, because a sound that starts at full level makes the AAC encoder overshoot inside its first frame, by an amount that does not follow the volume: that left a Hook cut at -15.6) |
+| The clip machine (round 1) | `Clip-Record.ps1`: one RECORD per clip, inside its entry in `clips.json` under `record`; the render rule (`Test-ClipMakeAllowed`), versions, the build stamp, the stages, the numbers, the Library rows and the Mac page. `Library-Page.ps1` (the Library tab), `Resolve-Tab.ps1` with `Resolve-Window.ps1` (the Resolve tab). See "The clip machine" below |
 | Handing a clip to an editor | `Resolve-Timeline.ps1` (Open in DaVinci Resolve: a timeline file of the clip's pieces, cut from the recording), with `helpers\resolve_import.py` (asks a Resolve that is already open to add it) |
 | Sharing | `Install.ps1`, `Check-Setup.ps1`, `Update-App.ps1`, `Send-Feedback.ps1`, `Publish-Update.ps1`, `Save-Snapshot.ps1` |
 
@@ -345,6 +346,43 @@ understanding beside it (gameplay) is made as it always was.
   In a band the headline keeps capitals of at least 80 px (`CoverSlotMinCaps`), in at most two lines: the accent rule is
   made thinner, then dropped, before the letters get smaller; a smaller one is said in the log, and the `headline`
   check fails it.
+
+### The clip machine: one record per clip (round 1)
+
+His words (11-27): a clip is a saved RECORD first, nothing finished is rebuilt without his word, the app has a Library of every
+clip and a Resolve tab. `Clip-Record.ps1` holds all of it; nothing else writes a record.
+
+- **The record** lives inside the clip's own entry in `clips.json`, under `record`, so there is one truth. It holds only what the
+  entry did not: the source by identity (recording and found clip: name, size, time), fps and audio offset (each `measured` or
+  `not measured`), the profile, `options` (Director-style effects turned on for THIS clip, W-0535; empty means none), the stage
+  and every change of it (`stages`: when, by, why, his word), `versions` (each finished file and his notes against it), `built`
+  (the build stamp of every make: file, layout, size, record rev, the app's VERSION, the found clip, the settings SHA1, his word),
+  `numbers` (likes, saves, shares, views, typed in) and `notFilled` (what could not be filled, in plain words). Pieces, why this
+  moment, layout, graphics and mix stay in their own fields; `Get-ClipRecord` shows the whole view and names each part's field.
+  The schema is written out at the top of `Clip-Record.ps1`. Every write goes through `Update-ClipMeta` under one lock and adds 1 to `rev`.
+- **Stages**, set only by the record's functions, never guessed: found, designed (pieces and a written headline), built (a version
+  was made), his notes, approved and rendered (each only with `hisWord`: a W-number or his quote), posted. A clip that had no
+  record gets one FROM DISK (`Add-MissingClipRecords`, run by the Library on entry): posted, built, designed or found from what is
+  there; never approved or rendered, and `notFilled` says so.
+- **The render rule** (`Convert-Clip.ps1`, its `-HisWord`): a make reads the record. No record, no make: one sentence, exit 2,
+  nothing written. Approved, rendered or posted without `-HisWord`: refused the same way. With it, the make is a NEW VERSION:
+  every file it writes into Formatted carries ` v<N>` before the extension (`Get-ClipNextVersion`), so no earlier file is opened
+  for writing. Below approved a make is exactly as before (round 5's clip 04 and the two-person clip were re-made byte-identical).
+  The finder gives every clip it writes a record before anything is made (`New-ClipRecord`); so does `Make-AiCut.ps1`, which
+  also refuses to replace an approved AI cut. The check, Made clips and the post queue read ` v<N>` names. Trap: the layout-keyed
+  fields (`check_<layout>`, `drawn_`, `map_`, `level_`) belong to the newest version of that layout.
+- **The Library tab** (`Library-Page.ps1`, tag `records`): one row per record across every recording, newest change first, filter
+  by stage and by recording, the numbers typed in place (`Set-ClipRecordNumbers` refuses anything but whole numbers 0 or more),
+  and a finished clip plays in the page's own player. Made clips is unchanged (it is one card per finished FILE).
+- **The Resolve tab** (`Resolve-Tab.ps1`, `Resolve-Window.ps1`, tag `resolve`): pressed, it finds Resolve's main window (process
+  `Resolve`), fits it to the page area under the app's tab bar in screen pixels, and brings it to the front; it fits it again when
+  the app window moves or changes size; leaving the tab brings the app back. Not open: one line, "DaVinci Resolve is not open."
+  It never starts, closes or sends anything to Resolve. `CLIPSTUDIO_RESOLVE_MATCH` (a window title) is for the tests' stand-in
+  window only. Measured on a stand-in at 100 percent scale: 0 px off on every side; other scales and a second monitor not measured.
+- **The Mac page** (`Export-LibraryPage`): one self-contained `index.html` (data inline, no outside file, no path, nothing from
+  settings) in a `Library page` folder beside the Highlights folder, written again after every record write. Serving it to the
+  Mac is not built (it would open a port).
+- The window is 1452 px wide (was 1276) so the ten tabs fit beside the wordmark.
 
 ### Open in DaVinci Resolve
 

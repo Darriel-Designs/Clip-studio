@@ -315,7 +315,7 @@ function Get-WordsOnFaceVerdict($f, $b, [double]$at) {
 function Test-FinishedClip([string]$File, [switch]$NoSave) {
     if (-not (Test-Path -LiteralPath $File)) { return $null }
     $fi = Get-Item -LiteralPath $File; $inv = [Globalization.CultureInfo]::InvariantCulture
-    $nm = [regex]::Match($fi.BaseName, '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$')
+    $nm = [regex]::Match($fi.BaseName, '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)(?: v\d+)?$')
     # the plain vertical versions (Convert-Vertical.ps1) are finished clips too: Vertical\<clip> blur.mp4 and <clip> crop.mp4
     if (-not $nm.Success -and $fi.DirectoryName -match '\\Vertical$') { $nm = [regex]::Match($fi.BaseName, '^(?<base>.+) (?<layout>blur|crop)$') }
     if (-not $nm.Success) { return $null }

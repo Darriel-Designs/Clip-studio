@@ -303,6 +303,7 @@ if (-not $ffT -or -not (Test-Path $probeT)) {
         Check 'a silent recording still becomes a finished clip' {
             $d = Join-Path (Get-HighlightsRoot) 'quiet one'; New-Item -ItemType Directory -Force $d | Out-Null; $c = Join-Path $d 'quiet one highlight 01 at 0-00-10.mp4'
             Run-Ff @('-f', 'lavfi', '-i', 'testsrc=s=1280x720:r=30:d=4', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', $c)
+            [IO.File]::WriteAllText((Join-Path $d 'clips.json'), '[{"clip":"quiet one highlight 01 at 0-00-10"}]'); . (Join-Path $root 'Clip-Record.ps1'); [void](New-ClipRecord (Join-Path $d 'clips.json') 'quiet one highlight 01 at 0-00-10')      # the clip machine: no record, no make
             [void](Run-Script 'Convert-Clip.ps1' @('-Path', $c, '-Quiet', '-SettingsOverride', $mkSet))
             $o = Join-Path $d 'Formatted\quiet one highlight 01 at 0-00-10 fill 9x16.mp4'; if (-not (Test-Path -LiteralPath $o)) { throw 'no finished clip was made' }
             $s2 = @(Get-Streams $o); Equal "$(($s2 | Where-Object { $_.codec_type -eq 'video' }).width)" '1080'; if (-not ($s2 | Where-Object { $_.codec_type -eq 'audio' })) { throw 'the sound track is gone' }; if ((Get-Measured $o).I -gt -60) { throw 'the silence was turned up' } }
@@ -1244,6 +1245,8 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Logins-Tests.ps1')      # Claude logins: the next one asked when one is out of usage (a stand-in Claude tool, never the real one)
 . (Join-Path $PSScriptRoot 'Round4-Tests.ps1')      # one person, one clip, one place for its words: UNDER or OVER decided once, the fixed slot, the eye line, the slim song line
 . (Join-Path $PSScriptRoot 'Round5-Tests.ps1')      # round 5: the shade's foot, the side of the frame, swears starred and muted, the headline check, one slim-line rule, the words setting, the home count
+. (Join-Path $PSScriptRoot 'Machine-Tests.ps1')      # the clip machine, round 1: one record per clip, the render rule, the Mac page, the 30 s smoke test
+. (Join-Path $PSScriptRoot 'Library-Tests.ps1')      # the clip machine, round 1: the Library tab and the Resolve tab (a stand-in window, never Resolve)
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''

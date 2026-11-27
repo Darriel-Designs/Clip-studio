@@ -10,7 +10,8 @@ param([Parameter(Mandatory = $true)][string]$Path, [switch]$Quiet,
       [double]$PeakOffset = -1,   # seconds into the clip where the big moment is (used by the Story cut)
       [string]$PreviewDir,        # instead of converting: draw one still of every layout into this folder (used by Settings)
       [double]$PreviewAt = -1,    # which second of the clip the preview stills come from (-1 = a third of the way in)
-      [string]$SettingsOverride)  # read settings from this file instead of settings.json (lets Settings preview unsaved choices)
+      [string]$SettingsOverride,  # read settings from this file instead of settings.json (lets Settings preview unsaved choices)
+      [string]$HisWord = '')      # his own word (a W-number or what he said): the only way an approved, rendered or posted clip is made again, and then as a NEW VERSION beside the old files (Clip-Record.ps1)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
@@ -21,6 +22,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Reaction-Moments.ps1')
 . (Join-Path $PSScriptRoot 'Check-Clip.ps1')
 . (Join-Path $PSScriptRoot 'Stages.ps1')
+. (Join-Path $PSScriptRoot 'Clip-Record.ps1')
 if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $script:SettingsFile = $SettingsOverride }
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$msg) {
@@ -38,6 +40,12 @@ function Show-Tip([string]$text, [bool]$isError = $false) {
     } catch { Add-SilentError $_ }
 }
 function Even([double]$x) { return [int]([Math]::Floor($x / 2) * 2) }
+# What a finished version leaves on the clip's record (Clip-Record.ps1): the build stamp and the stage. A failure is said plainly and never loses the made file.
+function Save-RecordBuild([string]$file, [string]$layoutName) {
+    if ($PreviewDir) { return }
+    try { [void](Add-ClipRecordBuild (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName $file $layoutName $HisWord ([string]$script:SettingsFile)) }
+    catch { Add-SilentError $_; Write-Log "$(Split-Path $file -Leaf): the record of this version could not be written ($($_.Exception.Message)). The finished clip is kept." }
+}
 
 $s = Get-ClipSettings
 $soc = $null; $socialText = ''; $socialRaw = ''; try { $soc = Get-Socials; $socialText = Get-SocialTag $soc; $socialRaw = Get-SocialTagAss $soc } catch { Add-SilentError $_ }
@@ -91,6 +99,15 @@ function Add-Brighten([string]$graph) {
 if (-not $ffmpeg) { Write-Log 'ffmpeg not found'; exit 1 }
 if (-not (Test-Path $Path)) { Write-Log "clip not found: $Path"; exit 1 }
 $clip = Get-Item $Path
+# The render rule (Clip-Record.ps1): a make reads the clip's record. No record, no make. A clip that is approved, rendered or posted is made again only on his word,
+# and then as a NEW VERSION beside the old files (" v1", " v2" before the extension), so no earlier finished file is ever opened for writing. Below approved the make is as it always was.
+$makeNewVersion = $false
+if (-not $PreviewDir) {
+    $gate = $null; try { $gate = Test-ClipMakeAllowed (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName $HisWord } catch { Add-SilentError $_ }
+    if (-not $gate) { $gate = [pscustomobject]@{ Allowed = $false; NewVersion = $false; Refusal = 'The record of this clip could not be read, so it was not made.' } }
+    if (-not $gate.Allowed) { Write-Log "$($clip.Name): $($gate.Refusal)"; Write-Output $gate.Refusal; Show-Tip $gate.Refusal $true; exit 2 }
+    $makeNewVersion = [bool]$gate.NewVersion
+}
 
 $shapes = @{ '9:16' = @(1080, 1920); '16:9' = @(1920, 1080); '1:1' = @(1080, 1080); '4:5' = @(1080, 1350) }
 $ratio = if ($shapes.ContainsKey([string]$s.ratio)) { [string]$s.ratio } else { '9:16' }
@@ -316,6 +333,7 @@ if (-not $jobs -and -not $s.editKit) { Write-Log "nothing to make for $($clip.Na
 
 $outDir = Join-Path $clip.DirectoryName 'Formatted'
 if ($jobs) { New-Item -ItemType Directory -Force $outDir | Out-Null }
+$verN = 0; if ($makeNewVersion) { $verN = Get-ClipNextVersion $outDir $clip.BaseName; Write-Log "$($clip.Name): made again on his word, as version $verN beside the earlier files: nothing already finished is written over" }
 $videoEnc = @('-c:v', 'h264_nvenc', '-preset', 'p5', '-rc', 'vbr', '-cq', '21', '-b:v', '0', '-maxrate', '20M', '-bufsize', '40M', '-pix_fmt', 'yuv420p')
 $encode = $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart')
 
@@ -909,6 +927,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "drawn_$layoutName" = $drawn }
             $res = Test-FinishedClip $file
             if ($res) { Write-Log "$(Split-Path $file -Leaf): CHECK: $($res.said)"; if ([string]$res.result -ne 'passed') { $script:needLook += $layoutName } }
+            elseif ($verN -gt 0) { Write-Log "$(Split-Path $file -Leaf): the check does not read the name of a new version yet, so this clip is NOT passed as clean"; $script:needLook += $layoutName }
         } catch { Write-Log "$(Split-Path $file -Leaf): the check could not be run ($($_.Exception.Message)), so this clip is NOT passed as clean"; $script:needLook += $layoutName
             try { Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "check_$layoutName" = ([pscustomobject]@{ result = 'needs a look'; said = "The check could not be run ($($_.Exception.Message)). Nobody has listened to this clip."; reasons = @('the check itself failed to run'); checks = @(); listened = $false }) } -OnlyIfExists } catch { Add-SilentError $_ } }
         # the record of stages (Stages.ps1): this version's sound level before and after, then where the clip is now and its history
@@ -917,6 +936,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     foreach ($job in $jobs) {
         Set-ExactCut ([string]$job.Name); $exactStart = $script:exactStart; $exactEnd = $script:exactEnd
         $out = Join-Path $outDir ("{0} {1} {2}.mp4" -f $clip.BaseName, $job.Name, $tag)
+        if ($verN -gt 0) { $out = Join-Path $outDir ((Get-ClipVersionName $outDir ("{0} {1} {2}" -f $clip.BaseName, $job.Name, $tag) $verN) + '.mp4') }      # a new version: the name the files below are all made from (the check pictures, the side files) carries it
         $filter = $job.Filter
         if ($job.Complex) {
             # ----- Hook cut: hook > bridge > re-hook > payoff > resolution -----
@@ -1112,6 +1132,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 # what was cut out is not part of the clip's length, and moves anything after it earlier
                 foreach ($cf in @($cutFin)) { $total -= ($cf[1] - $cf[0]) }; $payCut = Get-TimeAfterCuts $payAt $cutFin; if ($null -ne $payCut) { $payAt = $payCut }
                 Invoke-FinishedCheck $out ([string]$job.Name) @($cues | Where-Object { $_.End -gt $s0 -and $_.Start -lt $e }) $(if ($hookText) { [double]$hookSeconds } else { 0.0 }) $rxL
+                Save-RecordBuild $out ([string]$job.Name)
                 if ($isMix) {
                     $names = @{ gameplay = 'camera on top'; fill = 'full screen'; fit = 'whole picture' }; $marks = @($s0) + @($layers | Select-Object -Skip 1 | ForEach-Object { $wins[$_] | ForEach-Object { $_[0]; $_[1] } }) + @($e) | Sort-Object -Unique
                     $parts = @(); for ($q = 0; $q -lt $marks.Count - 1; $q++) { $la = Get-LayoutAt (($marks[$q] + $marks[$q + 1]) / 2); $ta = $T0 + $marks[$q] - $s0; if ($parts -and $parts[-1].L -eq $la) { continue }; $parts += [pscustomobject]@{ L = $la; T = $ta } }
@@ -1211,13 +1232,14 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($muteJ.Count) { try { Add-SwearMute $out $muteJ $cutFin } catch { Add-SilentError $_; Write-Log "FAILED muting the swears in $(Split-Path $out -Leaf): $($_.Exception.Message). The clip keeps its sound as it was." } }
             Write-Log ("{0} -> {1} ({2:N0}s)" -f $clip.Name, (Split-Path $out -Leaf), $sw2.Elapsed.TotalSeconds)
             Invoke-FinishedCheck $out ([string]$job.Name) @($cuesJ) $(if ($hookText) { [double]$coverSpan } else { 0.0 }) $rxL
+            Save-RecordBuild $out ([string]$job.Name)
         } else {
             Write-Log ("FAILED {0} for {1}: exit {2}: {3}. The clip made before, if there was one, was left as it was." -f $job.Name, $clip.Name, $r.ExitCode, ([string]$r.Error).Trim())
         }
     }
     # CapCut edit kit: the same clip as separate pieces, so each can be moved, resized and restyled in an editor.
     if ($s.editKit) {
-        $kitDir = Join-Path (Join-Path $clip.DirectoryName 'CapCut') $clip.BaseName
+        $kitDir = Join-Path (Join-Path $clip.DirectoryName 'CapCut') ($clip.BaseName + $(if ($verN -gt 0) { " v$verN" } else { '' }))
         New-Item -ItemType Directory -Force $kitDir | Out-Null
         $made = @()
         if ($srtRel) { Copy-Item (Join-Path $ToolsDir $srtRel) (Join-Path $kitDir 'captions.srt') -Force; $made += 'captions.srt' }
@@ -1261,6 +1283,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 $draftName = $clip.BaseName
                 $tf = Join-Path $clip.DirectoryName 'clips.json'
                 if (Test-Path $tf) { $t = @((Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($t -and ([string]$t.title).Trim()) { $draftName = "$(([string]$t.title).Trim()) - $($clip.BaseName -replace ' highlight \d+ at .*$', '')" } }
+                if ($verN -gt 0) { $draftName += " v$verN" }
                 $out = & (Join-Path $PSScriptRoot 'New-CapCutDraft.ps1') -KitPath $kitDir -Name $draftName
                 Write-Log ("{0}: {1}" -f $clip.Name, ($out | Select-Object -First 1))
             } catch { Write-Log "FAILED CapCut project for $($clip.Name): $($_.Exception.Message)" }

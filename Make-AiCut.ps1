@@ -13,6 +13,7 @@ param([Parameter(Mandatory = $true)][string]$Path, [string]$Formats = '', [doubl
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Picker.ps1')
+. (Join-Path $PSScriptRoot 'Clip-Record.ps1')      # the clip machine: every clip has a record; an approved clip is never re-made without his word
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $utf8 = New-Object Text.UTF8Encoding($false)
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
@@ -156,6 +157,7 @@ You cannot play the video. You have the transcript with times, the reason the mo
 
     # ---------- 4. its own settings, then make it ----------
     $metaFile = Join-Path $aiDir 'clips.json'
+    $gate = Test-ClipMakeAllowed $metaFile $base ''; if (-not $gate.Allowed -and $gate.Stage) { Write-Log "$base : not made again: $($gate.Refusal)"; Finish $false $gate.Refusal }      # an approved AI cut keeps its record and its file
     $e = @{}      # this clip's notes are started afresh: they go in through Update-ClipMeta like everyone else's (-Replace), one writer at a time
     foreach ($k in 'why', 'reason', 'story', 'score', 'rank', 'leadAdded', 'tailAdded', 'captionFrom', 'captionStyle') { $v = S $k; if ($null -ne $v) { $e[$k] = $v } }
     $e.title = $headline; $e.rehook = $rehook; $e.payoff = $payoff; $e.hookTease = [bool]$plan.open_on_tease; $e.ending = $ending
@@ -163,6 +165,7 @@ You cannot play the video. You have the transcript with times, the reason the mo
     $e.clipStart_mix = $start; $e.clipEnd_mix = $end; $e.cuts_mix = @($cuts)
     $e.shotsNote = $note; $e.aiCut = $true; $e.aiNote = $note; $e.aiWishes = @($wishes); $e.aiMade = (Get-Date -Format 'yyyy-MM-dd HH:mm'); $e.status = 'made'
     Update-ClipMeta $metaFile $base $e -Replace
+    try { [void](New-ClipRecord $metaFile $base) } catch { Write-Log "$base : the clip's record could not be written ($($_.Exception.Message)), so it will not be made" }
     foreach ($w in $wishes) { try { [void](Add-AppIdea ("AI's cut of '$headline' wanted: $w") 'AI''s cut') } catch { Add-SilentError $_ } }
     Write-Log "$base : planned by $how - $(if ($hookShape) { 'hook shape' } else { 'played straight' }), source $start to $end, $($cuts.Count) cut(s), $($shots.Count) shot(s), $($zooms.Count) zoom(s), $($sounds.Count) sound(s), ending $ending$(if ($wishes) { ", $($wishes.Count) wish(es) sent to the builder" }). $note"
 

@@ -79,7 +79,7 @@ function Save-RecordingToPost([string]$Dir, [string[]]$Clips = @()) {
         $base = [string]$e.clip; if (-not $base -or ($Clips.Count -and $Clips -notcontains $base) -or [string]$e.status -eq 'saved') { continue }
         $saved = 0
         foreach ($f in @(Get-ChildItem -LiteralPath $fm -File -Filter '*.mp4' -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith("$base ") })) {
-            if ($f.BaseName.Substring($base.Length) -notmatch '^ (hook|gameplay|story|fill|fit|mix|alt|captioned) \d+x\d+$') { continue }; $lay = $Matches[1]
+            if ($f.BaseName.Substring($base.Length) -notmatch '^ (hook|gameplay|story|fill|fit|mix|alt|captioned) \d+x\d+( v\d+)?$') { continue }; $lay = $Matches[1]
             $g = Get-ClipPostGate $e $lay; if (-not $g.Ok -or $g.Anyway) { continue }      # only what passed by itself: the run never overrules a check
             $title = ([string]$e.title).Trim() -replace '[\\/:*?"<>|]', ''; $name = $(if ($title) { "$title ($(Get-StageLayoutLabel $lay)).mp4" } else { $f.Name })
             if ((Save-ClipToPost $f.FullName (Get-PostedFolder) $name $mf $base $lay).Ok) { $saved++; $n++ }

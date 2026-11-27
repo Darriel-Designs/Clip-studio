@@ -40,7 +40,7 @@ $hostH = 800; try { Add-Type -AssemblyName System.Windows.Forms; $hostH = [int][
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Clip Studio" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="CanResize"
-        Width="1276" Height="$($hostH + 204)" MinWidth="1276" MinHeight="620" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
+        Width="1452" Height="$($hostH + 204)" MinWidth="1452" MinHeight="620" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
         FontFamily="$($c.Font)" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <WindowChrome.WindowChrome><WindowChrome CaptionHeight="0" ResizeBorderThickness="36" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
   <Window.Resources>
@@ -57,7 +57,7 @@ $(Get-ClipThemeXaml $c)
       <Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($c.Rim1)" Offset="0"/><GradientStop Color="$($c.Rim2)" Offset="0.4"/><GradientStop Color="$($c.Rim2)" Offset="0.75"/><GradientStop Color="$($c.Rim1)" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
     </Border>
 
-    <Grid Margin="26,20,26,22" Width="1164" HorizontalAlignment="Center" RenderOptions.ClearTypeHint="Enabled" TextOptions.TextRenderingMode="ClearType">
+    <Grid Margin="26,20,26,22" Width="1340" HorizontalAlignment="Center" RenderOptions.ClearTypeHint="Enabled" TextOptions.TextRenderingMode="ClearType">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid Margin="0,0,0,16">
         <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="13" Background="$($c.Track)" Padding="3">
@@ -73,6 +73,7 @@ $(Get-ClipThemeXaml $c)
                 </Ellipse>
               </StackPanel>
             </RadioButton>
+            <RadioButton x:Name="NavRecords" GroupName="nav" Tag="records" AutomationProperties.Name="Library" Style="{StaticResource Seg}" MinWidth="80" ToolTip="Every clip at every stage, with how it did once posted."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Library" VerticalAlignment="Center"/></StackPanel></RadioButton>
             <RadioButton x:Name="NavPost" GroupName="nav" Tag="post" Style="{StaticResource Seg}" MinWidth="90" ToolTip="Clips saved as ready to post, one at a time onto TikTok." AutomationProperties.Name="Post">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE724;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Post" VerticalAlignment="Center"/>
@@ -83,6 +84,7 @@ $(Get-ClipThemeXaml $c)
             </RadioButton>
             <RadioButton x:Name="NavBrand" GroupName="nav" Tag="brand" AutomationProperties.Name="Brand" Style="{StaticResource Seg}" MinWidth="80" ToolTip="Your look: the cover and headline style every clip gets."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Brand" VerticalAlignment="Center"/></StackPanel></RadioButton>
             <RadioButton x:Name="NavSocials" GroupName="nav" Tag="socials" AutomationProperties.Name="My socials" Style="{StaticResource Seg}" MinWidth="90" ToolTip="Your handles, and the tag shown on your clips."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="My socials" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavResolve" GroupName="nav" Tag="resolve" AutomationProperties.Name="Resolve" Style="{StaticResource Seg}" MinWidth="80" ToolTip="DaVinci Resolve, fitted in here under the tabs."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Resolve" VerticalAlignment="Center"/></StackPanel></RadioButton>
             <RadioButton x:Name="NavSettings" GroupName="nav" Tag="settings" AutomationProperties.Name="Settings" Style="{StaticResource Seg}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Settings" VerticalAlignment="Center"/></StackPanel></RadioButton>
           </StackPanel>
         </Border>
@@ -484,8 +486,8 @@ function Test-RecordingBusy($file) {
 })
 # ---------- pages: Review and Settings load inside this window ----------
 $script:pages = @{ home = (N 'HomePage') }; $script:mods = @{}; $script:curPage = 'home'
-$pageFiles = @{ review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1'; stages = 'Clip-Stages.ps1'; seats = 'Clip-Seats.ps1' }
-$navNames = 'NavHome', 'NavReview', 'NavStages', 'NavMade', 'NavPost', 'NavBrand', 'NavSocials', 'NavSettings'
+$pageFiles = @{ records = 'Library-Page.ps1'; resolve = 'Resolve-Tab.ps1'; review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1'; stages = 'Clip-Stages.ps1'; seats = 'Clip-Seats.ps1' }
+$navNames = 'NavHome', 'NavReview', 'NavStages', 'NavMade', 'NavRecords', 'NavPost', 'NavBrand', 'NavSocials', 'NavResolve', 'NavSettings'
 # Green light on the Post tab while clips are waiting in Highlights\Posted.
 function Update-MadeDot {
     $n = 0; try { $n = Get-UnseenMadeCount } catch { Add-SilentError $_ }
