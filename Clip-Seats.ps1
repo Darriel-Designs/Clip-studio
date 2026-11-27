@@ -34,17 +34,17 @@ foreach ($id in $seatIds) {
         $r = ''; foreach ($k in 'ai', 'rules', 'you') { if ($may -contains $k) { $r += "<RadioButton x:Name=`"Who_${id}_$k`" GroupName=`"who_$id`" Tag=`"${id}:$k`" Content=`"$($script:CrewWhoWord[$k])`" Style=`"{StaticResource Seg}`" Padding=`"11,6`" AutomationProperties.Name=`"$($i.name): $($script:CrewWhoWord[$k])`"/>" } }
         "<Border CornerRadius=`"12`" Background=`"$($c.Track)`" Padding=`"3`" HorizontalAlignment=`"Left`" VerticalAlignment=`"Center`"><StackPanel Orientation=`"Horizontal`">$r</StackPanel></Border>"
     } else { "<Border CornerRadius=`"12`" Background=`"$($c.Track)`" Padding=`"12,8`" HorizontalAlignment=`"Left`" VerticalAlignment=`"Center`"><StackPanel Orientation=`"Horizontal`"><TextBlock Text=`"&#xE72E;`" FontFamily=`"$iconFont`" FontSize=`"12`" Foreground=`"$($c.Faint)`" VerticalAlignment=`"Center`" Margin=`"0,1,8,0`"/><TextBlock Text=`"$($i.lock)`" FontSize=`"13`" Foreground=`"$($c.Sub)`"/></StackPanel></Border>" }
-    $stayTip = if ($may.Count) { 'On: this seat never sends anything. The rules do its job, and its desk says so.' } else { 'Always on: this seat is worked by the app itself and never sends anything.' }
-    $waitTip = if ($script:CrewWaitable -contains $id) { 'On: a run stops at this seat and waits for you at its desk, until you hand on.' } elseif ($id -eq 'poster') { 'Always on: nothing is ever posted without your yes.' } else { 'Not built yet: a run cannot stop at this seat.' }
+    $stayTip = if ($may.Count) { 'On: this job never sends anything. The rules do it, and its desk says so.' } else { 'Always on: this job is done by the app itself and never sends anything.' }
+    $waitTip = if ($script:CrewWaitable -contains $id) { 'On: a run stops at this job and waits for you at its desk, until you hand on.' } elseif ($id -eq 'poster') { 'Always on: nothing is ever posted without your yes.' } else { 'Not built yet: a run cannot stop at this job.' }
     $rowsXaml += @"
             <Grid x:Name="Row_$id">
               <Border x:Name="RowBack_$id" BorderBrush="$($c.Hair)" BorderThickness="0,1,0,0" Background="Transparent"/>
               <Border x:Name="RowBar_$id" Width="3" HorizontalAlignment="Left" Background="Transparent"/>
               <Grid Margin="16,10,16,10">
                 $cols
-                <Button x:Name="Pick_$id" Tag="$id" Cursor="Hand" Background="Transparent" BorderThickness="0" HorizontalAlignment="Left" VerticalAlignment="Center" FocusVisualStyle="{StaticResource FocusBox}" AutomationProperties.Name="Show the brief of $($i.name)" ToolTip="$([Security.SecurityElement]::Escape($i.job)) Press to see and change its brief.">
+                <Button x:Name="Pick_$id" Tag="$id" Cursor="Hand" Background="Transparent" BorderThickness="0" HorizontalAlignment="Left" VerticalAlignment="Center" FocusVisualStyle="{StaticResource FocusBox}" AutomationProperties.Name="Show the plan of $($i.name)" ToolTip="$([Security.SecurityElement]::Escape($i.job)) Press to see and change its plan.">
                   <Button.Template><ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate></Button.Template>
-                  <StackPanel><TextBlock Text="$($i.name)" FontSize="15" FontWeight="SemiBold" Foreground="$($c.Text)"/><TextBlock Text="$(if ($stage) { (Get-StageTitle $stage).ToUpper() } else { 'THE ROUTING' })" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" Margin="0,2,0,0"/></StackPanel>
+                  <StackPanel><TextBlock Text="$($i.name)" FontSize="15" FontWeight="SemiBold" Foreground="$($c.Text)"/><TextBlock Text="$(if ($stage) { (Get-StageTitle $stage).ToUpper() } else { 'KEEPS TRACK' })" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" Margin="0,2,0,0"/></StackPanel>
                 </Button>
                 <Grid Grid.Column="1">$who</Grid>
                 <CheckBox x:Name="Stay_$id" Grid.Column="2" Tag="$id" Style="{StaticResource Sw}" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="$($i.name) stays on this PC" ToolTip="$stayTip"/>
@@ -71,7 +71,7 @@ function Get-LimitRow([string]$name, [string]$label, [string]$tag, [bool]$first)
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Seats" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
+        Title="Who does what" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         SizeToContent="WidthAndHeight" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
         FontFamily="$($c.Font)" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
@@ -88,13 +88,13 @@ $(Get-ClipThemeXaml $c)
           <StackPanel Orientation="Horizontal">
             <Button x:Name="CrumbBack" Style="{StaticResource Link}" Content="Settings" FontWeight="Normal" VerticalAlignment="Center" ToolTip="Back to Settings"/>
             <TextBlock Text="&#xE76C;" FontFamily="$iconFont" FontSize="8" Foreground="$($c.Faint)" VerticalAlignment="Center" Margin="8,1,8,0"/>
-            <TextBlock Text="Seats" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <TextBlock Text="Who does what" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
           </StackPanel>
-          <TextBlock Text="Seats" Style="{StaticResource Title}" Margin="0,4,0,0"/>
+          <TextBlock Text="Who does what" Style="{StaticResource Title}" Margin="0,4,0,0"/>
           <TextBlock x:Name="PageSub" Text="" Style="{StaticResource Sub}" FontSize="13" Margin="0,4,0,0" LineHeight="19"/>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button x:Name="StagesButton" Tag="&#xE8FD;" Style="{StaticResource Pill}" Content="See them on Stages" Margin="0,0,8,0" ToolTip="The Stages tab shows each seat's desk and the notes passed along."/>
+          <Button x:Name="StagesButton" Tag="&#xE8FD;" Style="{StaticResource Pill}" Content="See them on Stages" Margin="0,0,8,0" ToolTip="The Stages tab shows each job's desk and the notes passed along."/>
           <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Blue}" Content="Save" Width="120"/>
         </StackPanel>
       </Grid>
@@ -106,8 +106,8 @@ $(Get-ClipThemeXaml $c)
             <StackPanel>
               <Grid Margin="16,0,16,8">
                 $cols
-                <TextBlock Text="Seat" FontSize="12" Foreground="$($c.Sub)" VerticalAlignment="Bottom"/>
-                <TextBlock Grid.Column="1" Text="Who sits here" FontSize="12" Foreground="$($c.Sub)" VerticalAlignment="Bottom"/>
+                <TextBlock Text="Job" FontSize="12" Foreground="$($c.Sub)" VerticalAlignment="Bottom"/>
+                <TextBlock Grid.Column="1" Text="Who works on it" FontSize="12" Foreground="$($c.Sub)" VerticalAlignment="Bottom"/>
                 <TextBlock Grid.Column="2" Text="Stays on this PC" FontSize="12" Foreground="$($c.Sub)" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Bottom"/>
                 <TextBlock Grid.Column="3" Text="Wait for me here" FontSize="12" Foreground="$($c.Sub)" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Bottom"/>
                 <TextBlock Grid.Column="4" Text="What leaves this PC, as it is set" FontSize="12" Foreground="$($c.Sub)" VerticalAlignment="Bottom" Margin="8,0,0,0"/>
@@ -120,10 +120,10 @@ $rowsXaml
             <Border Style="{StaticResource Group}" Padding="16,12,16,12" VerticalAlignment="Top">
               <StackPanel>
                 <TextBlock Text="Limits" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,4"/>
-$(Get-LimitRow 'LimClips' 'Clips that get the seats in one run' '1:1:30' $true)
+$(Get-LimitRow 'LimClips' 'Clips worked on in one run' '1:1:30' $true)
 $(Get-LimitRow 'LimBacks' 'Times the app may send a clip back by itself' '1:0:5' $false)
 $(Get-LimitRow 'LimCalls' 'Calls to the AI in one run, at most' '5:1:400' $false)
-                <TextBlock Text="At a limit the rules finish the job, and the page says so. The same reason is never sent to the same seat twice." Style="{StaticResource Sub}" LineHeight="17" Margin="0,8,0,0"/>
+                <TextBlock Text="At a limit the rules finish the job, and the page says so. The same reason is never sent to the same job twice." Style="{StaticResource Sub}" LineHeight="17" Margin="0,8,0,0"/>
               </StackPanel>
             </Border>
             <Border Grid.Column="2" Style="{StaticResource Group}" Padding="16,12,16,14" VerticalAlignment="Top">
@@ -140,10 +140,10 @@ $(Get-LimitRow 'LimCalls' 'Calls to the AI in one run, at most' '5:1:400' $false
           <StackPanel>
             <Grid><TextBlock x:Name="BriefTitle" Text="" FontSize="17" FontWeight="SemiBold"/><Border x:Name="BriefChip" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid>
             <TextBlock x:Name="BriefSub" Text="" Style="{StaticResource Sub}" LineHeight="17" Margin="0,4,0,10"/>
-            <TextBox x:Name="BriefBox" Style="{StaticResource Txt}" FontSize="13" AcceptsReturn="True" Height="300" VerticalScrollBarVisibility="Auto" MaxLength="12000" AutomationProperties.Name="The brief of this seat"/>
+            <TextBox x:Name="BriefBox" Style="{StaticResource Txt}" FontSize="13" AcceptsReturn="True" Height="300" VerticalScrollBarVisibility="Auto" MaxLength="12000" AutomationProperties.Name="The plan of this job"/>
             <Grid Margin="0,10,0,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Button x:Name="BriefBack" Tag="&#xE72C;" Style="{StaticResource PillS}" Content="Put the app's brief back" ToolTip="The text goes back to the one the app ships with. Yours is dropped when you press Save."/>
+              <Button x:Name="BriefBack" Tag="&#xE72C;" Style="{StaticResource PillS}" Content="Put the app's plan back" ToolTip="The text goes back to the one the app ships with. Yours is dropped when you press Save."/>
               <TextBlock x:Name="BriefCount" Grid.Column="1" Text="" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,0,0"/>
             </Grid>
             <Border Style="{StaticResource Hair}" Margin="0,14,0,12"/>
@@ -151,11 +151,11 @@ $(Get-LimitRow 'LimCalls' 'Calls to the AI in one run, at most' '5:1:400' $false
             <TextBlock x:Name="RulesSub" Text="" Style="{StaticResource Sub}" Margin="0,2,0,8"/>
             <StackPanel x:Name="SeatRules"/>
             <StackPanel x:Name="RulePanel">
-              <TextBox x:Name="RuleNew" Style="{StaticResource Txt}" FontSize="13" MaxLength="300" Margin="0,2,0,0" AutomationProperties.Name="A new rule for this seat" ToolTip="One rule, in plain words. It is kept for this seat alone."/>
-              <Button x:Name="RuleAdd" Style="{StaticResource Link}" Content="Add it as a rule for this seat" Margin="0,6,0,0"/>
+              <TextBox x:Name="RuleNew" Style="{StaticResource Txt}" FontSize="13" MaxLength="300" Margin="0,2,0,0" AutomationProperties.Name="A new rule for this job" ToolTip="One rule, in plain words. It is kept for this job alone."/>
+              <Button x:Name="RuleAdd" Style="{StaticResource Link}" Content="Add it as a rule for this job" Margin="0,6,0,0"/>
             </StackPanel>
             <Border Style="{StaticResource Hair}" Margin="0,14,0,10"/>
-            <TextBlock Text="Holds whatever the brief says" FontSize="13" FontWeight="SemiBold" Foreground="$($c.Sub)"/>
+            <TextBlock Text="Holds whatever the plan says" FontSize="13" FontWeight="SemiBold" Foreground="$($c.Sub)"/>
             <StackPanel x:Name="SeatHolds"/>
           </StackPanel>
         </Border>
@@ -191,10 +191,10 @@ function Show-Leaves([string]$id) {
     $bold = 'Nothing.'; $rest = ''
     if ($w.Sends) { $bold = [string]$s.leaves; $rest = 'No video and no sound.' }
     elseif (-not $s.may.Count) { $rest = [string]$s.leaves }
-    elseif ($s.who -eq 'you') { $rest = $(if ($id -eq 'poster') { 'You write the captions. Nothing is ever posted without your yes.' } else { 'You do this seat''s work, at its desk.' }) }
-    elseif ($s.who -eq 'rules') { $rest = 'The rules do this seat''s job.' }
-    elseif ($s.stays) { $rest = 'It stays on this PC: the rules do this seat''s job.' }
-    elseif ($w.NotBuilt) { $rest = $(if ($id -eq 'poster') { 'Not built yet as a seat: captions are drafted on the Post page, as before.' } else { 'Not built yet: the rules do this seat''s job. The AI has no call for this seat.' }) }
+    elseif ($s.who -eq 'you') { $rest = $(if ($id -eq 'poster') { 'You write the captions. Nothing is ever posted without your yes.' } else { 'You do this job, at its desk.' }) }
+    elseif ($s.who -eq 'rules') { $rest = 'The rules do this job.' }
+    elseif ($s.stays) { $rest = 'It stays on this PC: the rules do this job.' }
+    elseif ($w.NotBuilt) { $rest = $(if ($id -eq 'poster') { 'Not built yet: captions are drafted on the Post page, as before.' } else { 'Not built yet: the rules do this job. The AI has no call for this job.' }) }
     else { $rest = '"Let the AI pick and trim" is off in Settings, so no AI is asked.' }
     $r1 = New-Object Windows.Documents.Run $bold; $r1.FontWeight = 'SemiBold'; $r1.Foreground = Get-Brush $(if ($w.Sends) { $c.Warn } else { $c.Text }); [void]$t.Inlines.Add($r1)
     if ($rest) { $r2 = New-Object Windows.Documents.Run (' ' + $rest); $r2.Foreground = Get-Brush $(if ($w.NotBuilt) { $c.Warn } else { $c.Sub }); [void]$t.Inlines.Add($r2) }
@@ -210,7 +210,7 @@ function Show-Cost {
     Add-Fact $p "Calls for $clips clips" $(if ($calls) { '1' } else { 'none' })
     Add-Fact $p 'If every clip is sent back' $(if ($calls) { 'still 1: the rules answer a send-back' } else { 'none' })
     Add-Fact $p 'Paid by' $(if ($calls) { 'your own AI, as set on the AI page' } else { 'nothing to pay' })
-    Add-Fact $p 'Still pictures sent' $(if ($calls) { '5 for each moment the rules find' } else { 'none' })
+    Add-Fact $p 'Still pictures sent' $(if ($calls) { '5 for each clip the rules find' } else { 'none' })
     $nb = @('editor', 'designer', 'gate', 'poster' | Where-Object { (Get-CrewSeatWorker $_ (Get-PageSeat $_)).NotBuilt } | ForEach-Object { Get-CrewSeatName $_ })
     (N 'CostNote').Text = 'Worked out from the choices on this page, not measured. What a run really sent is on the Stages tab, under This run.' + $(if ($nb.Count) { " Set to the AI and not built yet, so they add nothing: $($nb -join ', ')." } else { '' })
 }
@@ -223,10 +223,10 @@ function Show-Seat([string]$id) {
     $script:open = $id; $s = Get-CrewSeat $id; $the = Get-CrewThe $id; Set-RowLook
     $text = [string]$s.brief; if ($script:briefs.ContainsKey($id)) { $text = [string]$script:briefs[$id] }
     $script:quiet = $true; (N 'BriefBox').Text = $text; $script:quiet = $false
-    (N 'BriefTitle').Text = "$($s.name)'s brief"; Show-BriefState
-    (N 'RulesTitle').Text = "$($s.name)'s own rules"; (N 'RulesSub').Text = $(if ($id -eq 'ops') { 'Ops takes no rules of yours: its caps are the limits on this page.' } else { "From your notes. For $the and no other seat." })
+    (N 'BriefTitle').Text = "$($s.name)'s plan"; Show-BriefState
+    (N 'RulesTitle').Text = "$($s.name)'s own rules"; (N 'RulesSub').Text = $(if ($id -eq 'ops') { 'The app takes no rules of yours: its limits are on this page.' } else { "From your notes. For $the and no other job." })
     $p = N 'SeatRules'; $p.Children.Clear()
-    if (-not $s.rules.Count -and $id -ne 'ops') { [void]$p.Children.Add((New-Xaml "<TextBlock $NS Text='None yet. A note you write when you send a clip back can be made a rule for this seat.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,0,0,6'/>")) }
+    if (-not $s.rules.Count -and $id -ne 'ops') { [void]$p.Children.Add((New-Xaml "<TextBlock $NS Text='None yet. A note you write when you send a clip back can be made a rule for this job.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,0,0,6'/>")) }
     foreach ($r in $s.rules) {
         $g = New-Xaml ("<Border $NS CornerRadius='8' Padding='10,6,6,6' Margin='0,0,0,6' Background='$($c.Field)' BorderBrush='$($c.FieldBorder)' BorderThickness='1'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><TextBlock Text='$(Esc $r)' FontSize='13' TextWrapping='Wrap' LineHeight='18' VerticalAlignment='Center'/></Grid></Border>")
         $b = New-Object Windows.Controls.Button; $b.Style = $win.FindResource('Round'); $b.Width = 24; $b.Height = 24; $b.Margin = New-Object Windows.Thickness 6, 0, 0, 0; $b.VerticalAlignment = 'Top'; $b.ToolTip = 'Delete this rule'; $b.DataContext = [string]$r
@@ -242,9 +242,9 @@ function Show-Seat([string]$id) {
 # Whose text is in the box now (the app's, yours as saved, or yours not saved yet), and how long it is.
 function Show-BriefState {
     $s = Get-CrewSeat $script:open; $text = ([string](N 'BriefBox').Text).Trim(); $isApp = ($text -ceq ([string]$s.briefApp).Trim()); $saved = ($text -ceq ([string]$s.brief).Trim())
-    (N 'BriefChip').Child = New-Xaml (Get-ClipStateChipXaml $c $(if ($isApp) { 'The app''s brief' } elseif ($saved) { 'Your version' } else { 'Your version, not saved' }) $(if ($isApp) { 'plain' } elseif ($saved) { 'the AI' } else { 'held' }) '0,0,0,0')
+    (N 'BriefChip').Child = New-Xaml (Get-ClipStateChipXaml $c $(if ($isApp) { 'The app''s plan' } elseif ($saved) { 'Your version' } else { 'Your version, not saved' }) $(if ($isApp) { 'plain' } elseif ($saved) { 'the AI' } else { 'held' }) '0,0,0,0')
     $when = ''; if ($s.briefIs -eq 'yours' -and $saved -and [string]$s.briefChanged) { try { $when = ' You changed it on ' + ([DateTime]::Parse([string]$s.briefChanged, [Globalization.CultureInfo]::InvariantCulture)).ToString('d MMMM', [Globalization.CultureInfo]::InvariantCulture) + '.' } catch { $when = '' } }
-    (N 'BriefSub').Text = "$(Get-CrewBriefUse $script:open $s)$when A changed brief is used for every recording until you put the app's back."
+    (N 'BriefSub').Text = "$(Get-CrewBriefUse $script:open $s)$when A changed plan is used for every recording until you put the app's back."
     (N 'BriefCount').Text = "$(Get-CrewWordCount $text) words here, $($s.briefAppWords) in the app's"; (N 'BriefBack').IsEnabled = (-not $isApp)
 }
 function Mark-Dirty { if ($script:quiet) { return }; $script:dirty = $true; (N 'SaveButton').Content = 'Save'; (N 'StatusText').Text = 'Not saved yet. Press Save to keep the choices on this page.' }
@@ -261,8 +261,8 @@ function Show-All {
     foreach ($id in $seatIds) { Show-Leaves $id }
     Show-Cost; Show-Seat $script:open
     $n = 0; try { $n = @(Get-HouseRules).Count } catch { Add-SilentError $_ }
-    (N 'PageSub').Text = 'Who works each stage of a clip. The AI here is your own, as set on the AI page. A seat the AI does not work is worked by the plain rules, or by you. Today the AI has a call for the Story writer only; the other seats say "not built yet" when set to the AI.'
-    if (-not $script:dirty) { (N 'StatusText').Text = "Your house rules still go to every AI call. There $(if ($n -eq 1) { 'is 1' } else { "are $n" }), on Home. A seat's own rules are for that seat alone." }
+    (N 'PageSub').Text = 'Who works each stage of a clip. The AI here is your own, as set on the AI page. A job the AI does not do is done by the plain rules, or by you. Today the AI has a call for the Story writer only; the other jobs say "not built yet" when set to the AI.'
+    if (-not $script:dirty) { (N 'StatusText').Text = "Your house rules still go to every AI call. There $(if ($n -eq 1) { 'is 1' } else { "are $n" }), on Home. A job's own rules are for that job alone." }
 }
 # A seat that is yours always waits for you: the switch follows the choice and says so.
 function Sync-Wait([string]$id) {
@@ -279,7 +279,7 @@ function Save-All {
             $st = [bool](N "Stay_$id").IsChecked; if ($st -ne [bool]$s.stays) { Set-CrewSeatStays $id $st; $said += "$($s.name) $(if ($st) { 'stays on this PC' } else { 'may send' })" }
             if ($s.canWait) { $you = [bool]((N "Who_${id}_you") -and (N "Who_${id}_you").IsChecked); $wt = [bool]((N "Wait_$id").IsChecked -and -not $you); if ($wt -ne [bool]((Get-CrewSeat $id).wait)) { Set-CrewSeatWait $id $wt; $said += "$($s.name) $(if ($wt) { 'waits for you' } else { 'does not wait' })" } }
         }
-        foreach ($id in @($script:briefs.Keys)) { $s = Get-CrewSeat $id; $t = ([string]$script:briefs[$id]).Trim(); if ($t -cne ([string]$s.brief).Trim()) { if (Set-CrewBrief $id $t) { $said += "$($s.name)'s brief is yours now" } else { $said += "$($s.name)'s brief is the app's again" } } }
+        foreach ($id in @($script:briefs.Keys)) { $s = Get-CrewSeat $id; $t = ([string]$script:briefs[$id]).Trim(); if ($t -cne ([string]$s.brief).Trim()) { if (Set-CrewBrief $id $t) { $said += "$($s.name)'s plan is yours now" } else { $said += "$($s.name)'s plan is the app's again" } } }
         $l = Get-CrewLimits; $a = Get-Int 'LimClips' 1 30; $b = Get-Int 'LimBacks' 0 5; $c3 = Get-Int 'LimCalls' 1 400
         if ($a -ne $l.clips -or $b -ne $l.sendBacks -or $c3 -ne $l.calls) { Set-CrewLimits $a $b $c3; $said += 'the limits' }
         $script:briefs = @{}; $script:dirty = $false; (N 'SaveButton').Content = 'Saved'

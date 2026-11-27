@@ -67,10 +67,10 @@ function Invoke-Slobs([string]$method) {
     } finally { $pipe.Dispose() }
 }
 
-function Show-Tip([string]$text, [bool]$isError = $false) {
+function Show-Tip([string]$text, [bool]$isError = $false, [string]$logText = '') {
     $icon = if ($isError) { [Windows.Forms.ToolTipIcon]::Error } else { [Windows.Forms.ToolTipIcon]::Info }
     $script:tray.ShowBalloonTip(4000, 'Clip Studio', $text, $icon)
-    Write-Log $text
+    Write-Log $(if ($logText) { $logText } else { $text })      # the log keeps the app's own wording when it differs from what is shown
 }
 
 # Every clip you save live is remembered, so the highlight finder can learn what you think is worth clipping.
@@ -173,7 +173,7 @@ $postItem.add_Click({
     $h = Join-Path $PSScriptRoot 'Clip-Home.ps1'
     if (Test-Path $h) { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$h`" -Page post" }
 })
-$galleryItem = $menu.Items.Add('Open highlights gallery')
+$galleryItem = $menu.Items.Add('Open clips gallery')
 $galleryItem.add_Click({
     $g = Join-Path $PSScriptRoot 'New-Gallery.ps1'
     if (Test-Path $g) { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$g`" -Open" }
@@ -243,7 +243,7 @@ $timer.add_Tick({
                         Show-Tip "Stream finished: working on $($_.Name)"
                     } elseif (Test-Path $finder) {
                         Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$finder`" -Path `"$($_.FullName)`""
-                        Show-Tip "Finding highlights in $($_.Name)"
+                        Show-Tip "Finding clips in $($_.Name)" $false "Finding highlights in $($_.Name)"
                     }
                 }
             } else { $script:replaySizes[$_.FullName] = $_.Length; $script:stableTicks[$_.FullName] = 0 }

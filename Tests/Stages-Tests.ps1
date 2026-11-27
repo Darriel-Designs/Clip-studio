@@ -108,9 +108,9 @@ Check 'a line you write is kept with your name on it, and a stage or a who that 
     $threw = $false; try { Add-ClipHistory $stMeta $stB 'polish' 'you' 'x' } catch { $threw = $true }; Equal $threw 'True'; $threw = $false; try { Add-ClipHistory $stMeta $stB 'story' 'somebody' 'x' } catch { $threw = $true }; Equal $threw 'True' }
 Check 'your call at Story: holding a moment back holds it at Post, keeping it again lifts the hold, and both are in the history as you' {
     Equal (Set-ClipStoryChoice $stMeta $stB 'held') 'True'; $b = (Read-StClips)[1]; Equal $b.stages.story.state 'held'; Equal $b.stages.story.by 'you'; Equal $b.stages.post.state 'held'; Equal $b.stage 'story'
-    $l = @($b.history | Where-Object { $_.who -eq 'you' -and $_.what -eq 'Held this moment back.' }); Equal $l.Count 1; if (-not [string]$l[0].at) { throw 'no time' }
-    Equal (Set-ClipStoryChoice $stMeta $stB 'held') 'False'; Equal @((Read-StClips)[1].history | Where-Object { $_.what -eq 'Held this moment back.' }).Count 1
-    Equal (Set-ClipStoryChoice $stMeta $stB 'kept' 'It is the one.') 'True'; $b = (Read-StClips)[1]; Equal $b.stages.story.state 'done'; Equal $b.stage 'look'; $k = @($b.history | Where-Object { $_.what -eq 'Kept this moment again.' }); Equal $k.Count 1; Equal $k[0].who 'you'; Equal $k[0].why 'It is the one.'
+    $l = @($b.history | Where-Object { $_.who -eq 'you' -and $_.what -eq 'Held this clip back.' }); Equal $l.Count 1; if (-not [string]$l[0].at) { throw 'no time' }
+    Equal (Set-ClipStoryChoice $stMeta $stB 'held') 'False'; Equal @((Read-StClips)[1].history | Where-Object { $_.what -eq 'Held this clip back.' }).Count 1
+    Equal (Set-ClipStoryChoice $stMeta $stB 'kept' 'It is the one.') 'True'; $b = (Read-StClips)[1]; Equal $b.stages.story.state 'done'; Equal $b.stage 'look'; $k = @($b.history | Where-Object { $_.what -eq 'Kept this clip again.' }); Equal $k.Count 1; Equal $k[0].who 'you'; Equal $k[0].why 'It is the one.'
     $threw = $false; try { [void](Set-ClipStoryChoice $stMeta $stB 'maybe') } catch { $threw = $true }; Equal $threw 'True' }
 Check 'the record is written only through Update-ClipMeta, and the finder and the clip maker each write it in one place' {
     $t = [IO.File]::ReadAllText((Join-Path $root 'Stages.ps1')); foreach ($bad in 'WriteAllText', 'WriteAllLines', 'Set-Content', 'Out-File', 'Save-TextSafe', 'Add-Content') { if ($t -match "(?m)^[^#\r\n]*\b$bad\b") { throw "Stages.ps1 writes a file with $bad" } }
@@ -120,7 +120,7 @@ Check 'the record is written only through Update-ClipMeta, and the finder and th
 Check 'one recording as its stages: the rail, the held-back moments with their reasons, and what needs you' {
     $r = Get-RecordingStages $stDir; Equal $r.Clips.Count 2; Equal $r.Held.Count 1; Equal $r.Held[0].why 'By rule it is not a clip of its own.'; Equal $r.Kind 'Reactions'
     foreach ($id in $script:StageOrder) { $x = $r.Rail.$id; foreach ($f in 'state', 'head', 'sub', 'knows') { if (-not [string]$x.$f) { throw "$id has no $f" } } }
-    Equal $r.Rail.understand.state 'done'; Equal $r.Rail.story.head '2 moments kept'; Equal $r.Rail.story.sub '1 held back'; if ($r.Rail.story.knows -notmatch 'plain rules') { throw $r.Rail.story.knows }
+    Equal $r.Rail.understand.state 'done'; Equal $r.Rail.story.head '2 clips kept'; Equal $r.Rail.story.sub '1 held back'; if ($r.Rail.story.knows -notmatch 'plain rules') { throw $r.Rail.story.knows }
     Equal $r.Rail.post.state 'needs you'; Equal $r.Rail.check.state 'not done yet'; Equal @($r.Needs | Where-Object { $_.Kind -eq 'ready' }).Count 1
     Update-ClipMeta $stMeta $stA @{ check_gameplay = (New-StCheck 'needs a look' '2031-01-02T08:00:00') }; $r = Get-RecordingStages $stDir; Equal $r.Rail.check.state 'needs you'; Equal $r.Rail.check.head '1 stopped here'; Equal @($r.Needs | Where-Object { $_.Kind -eq 'stopped' -and $_.Stage -eq 'check' }).Count 1
     Equal $r.Clips[0].Kept 'True'; Equal @($r.Clips[0].History | Where-Object { $_.key -eq 'check:gameplay' }).Count 3 }

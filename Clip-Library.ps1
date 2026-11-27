@@ -14,7 +14,7 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 $videos = Get-RecordingFolder; $hlRoot = Get-HighlightsRoot; $posted = Get-PostedFolder
 $tmp = Join-Path $env:TEMP 'clip-review'; New-Item -ItemType Directory -Force (Join-Path $tmp 'made-thumbs') | Out-Null
 $ffmpeg = Get-ClipFfmpeg
-$LayoutName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Alternate'; captioned = 'Captioned' }
+$LayoutName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Other version'; captioned = 'Captioned' }
 
 function Read-Meta([string]$dir) {
     $f = Join-Path $dir 'clips.json'
@@ -150,7 +150,7 @@ $(Get-ClipThemeXaml $c)
           </UniformGrid>
           <UniformGrid Rows="1" Margin="0,10,0,0">
             <Button x:Name="EditButton" Tag="&#xE70F;" Style="{StaticResource Pill}" Content="Edit clip" Margin="0,0,5,0" Height="34" ToolTip="Open this clip in the editor: fix caption lines, add sounds, make it start earlier or end later."/>
-            <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="34" ToolTip="Sends this file to the Recycle Bin. The source highlight is kept."/>
+            <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="34" ToolTip="Sends this file to the Recycle Bin. The found clip it was made from is kept."/>
           </UniformGrid>
           <Button x:Name="ResolveButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Open in Resolve" Margin="0,10,0,0" Height="34" ToolTip="Hands this clip to DaVinci Resolve as a timeline you can cut again: each piece is its own clip on the recording, and the finished clip lies on a second track for reference. Captions, the player bar, the headline, the close-ups and the levelled sound are not carried over. If Resolve is not open, the timeline file is shown instead."/>
           <TextBlock Text="Ask for changes" Style="{StaticResource Head}" Margin="4,16,0,7"/>
@@ -208,7 +208,7 @@ function Get-Thumb($m) {
 }
 function Esc([string]$s) { return [Security.SecurityElement]::Escape($s) }
 function New-Item2($m) {
-    $title = if ($m.Title) { $m.Title } else { "Highlight $([int]$m.Rank)" }
+    $title = if ($m.Title) { $m.Title } else { "Clip $([int]$m.Rank)" }
     # A card: the clip's picture (phone-shaped), its headline on two lines at most, then small chips.
     # The chips: what kind of clip, Saved once it is ready to post, and a green New until it has been watched.
     $chip = "<Border CornerRadius='8' Padding='6,1' Margin='0,0,4,4' VerticalAlignment='Center'"
@@ -259,13 +259,13 @@ function Show-Clip($m) {
     (N 'UndoButton').IsEnabled = [bool]$m -and -not $script:chg -and $m.Meta -and ((($m.Meta."prev_$($m.Layout)") -and ([string]$m.Meta."prev_$($m.Layout)".file -eq $m.File.Name)) -or ($m.Meta.prev -and ([string]$m.Meta.prev.file -eq $m.File.Name))) -and (Test-Path (Join-Path (Join-Path $m.File.DirectoryName 'Previous') $m.File.Name))
     if (-not $m) { $media.Stop(); $media.Source = $null; (N 'TitleText').Text = ''; (N 'KindText').Text = ''; (N 'StructText').Text = ''; (N 'WhyText').Text = ''; (N 'StoryText').Text = ''; (N 'WatchHead').Text = 'Watch'; Set-PlayLook $false; Set-Empty 'MediaEmpty' 'E714' 'Nothing to watch yet.' 'A made clip plays here.'; return }
     $meta = $m.Meta
-    Set-EmojiText (N 'TitleText') $(if ($m.Title) { $m.Title } else { "Highlight $([int]$m.Rank) (no headline yet)" }) 17
-    (N 'KindText').Text = "$($m.Kind), $($m.Tag -replace 'x', ':'). From highlight $([int]$m.Rank) of the $($m.Rec) stream, at $($m.At). Made $($m.File.LastWriteTime.ToString('ddd h:mm tt')), $('{0:N0}' -f ($m.File.Length / 1MB)) MB."
+    Set-EmojiText (N 'TitleText') $(if ($m.Title) { $m.Title } else { "Clip $([int]$m.Rank) (no headline yet)" }) 17
+    (N 'KindText').Text = "$($m.Kind), $($m.Tag -replace 'x', ':'). From found clip $([int]$m.Rank) of the $($m.Rec) stream, at $($m.At). Made $($m.File.LastWriteTime.ToString('ddd h:mm tt')), $('{0:N0}' -f ($m.File.Length / 1MB)) MB."
     (N 'StructText').Text = if ($m.Ai -and $m.Layout -eq 'alt') { "Made free-hand by the AI editor with its own editing commands, no template. The editor, chat and markers cannot change this one.`n" + $(if ($meta -and $meta.freeNote) { [string]$meta.freeNote + "`n" } else { '' }) + $(if ($meta -and $meta.freeSteps) { 'How it was built: ' + ((@($meta.freeSteps | ForEach-Object { $_ }) | ForEach-Object { [string]$_ }) -join '; ') + '.' } else { '' }) + $(if ($meta -and $meta.freeWishes) { "`nIt still wanted: " + ((@($meta.freeWishes | ForEach-Object { $_ }) | ForEach-Object { [string]$_ }) -join ' ') } else { '' }) }
-        elseif ($m.Ai) { "The AI editor's own cut of this moment, made by its own judgement.`n" + $(if ($meta -and $meta.aiNote) { [string]$meta.aiNote + "`n" } else { '' }) + $(if ($meta -and $meta.structureMix) { [string]$meta.structureMix } else { '' }) + $(if ($meta -and $meta.aiWishes) { "`nIt also wanted, but has no tool for yet: " + ((@($meta.aiWishes | ForEach-Object { $_ }) | ForEach-Object { [string]$_ }) -join ' ') } else { '' }) }
+        elseif ($m.Ai) { "The AI editor's own cut of this clip, made by its own judgement.`n" + $(if ($meta -and $meta.aiNote) { [string]$meta.aiNote + "`n" } else { '' }) + $(if ($meta -and $meta.structureMix) { [string]$meta.structureMix } else { '' }) + $(if ($meta -and $meta.aiWishes) { "`nIt also wanted, but has no tool for yet: " + ((@($meta.aiWishes | ForEach-Object { $_ }) | ForEach-Object { [string]$_ }) -join ' ') } else { '' }) }
         elseif ($m.Layout -eq 'mix') { $(if ($meta -and $meta.structureMix) { [string]$meta.structureMix } else { 'One clip that switches between the formats you ticked.' }) + $(if ($meta -and $meta.shotsNote) { "`n" + [string]$meta.shotsNote } else { '' }) }
-                             elseif ($m.Layout -eq 'alt') { $(if ($meta -and $meta.altWhy) { 'A second way to cut the same moment: ' + [string]$meta.altWhy + "`n" } else { 'A second way to cut the same moment.' + "`n" }) + $(if ($meta -and $meta.structureAlt) { [string]$meta.structureAlt } else { '' }) }
-                             elseif ($m.Layout -eq 'hook' -and $meta -and $meta.structure) { [string]$meta.structure } elseif ($m.Layout -eq 'hook') { 'Hook, bridge, re-hook, payoff, resolution. Timings were not recorded for this one; make it again to see them.' } elseif ($m.Layout -eq 'story') { 'The whole highlight: camera on top, full screen around the big moment.' } else { 'The whole highlight in this layout, start to finish.' }
+                             elseif ($m.Layout -eq 'alt') { $(if ($meta -and $meta.altWhy) { 'A second way to cut the same clip: ' + [string]$meta.altWhy + "`n" } else { 'A second way to cut the same clip.' + "`n" }) + $(if ($meta -and $meta.structureAlt) { [string]$meta.structureAlt } else { '' }) }
+                             elseif ($m.Layout -eq 'hook' -and $meta -and $meta.structure) { [string]$meta.structure } elseif ($m.Layout -eq 'hook') { 'Hook, bridge, re-hook, payoff, resolution. Timings were not recorded for this one; make it again to see them.' } elseif ($m.Layout -eq 'story') { 'The whole clip: camera on top, full screen around the big moment.' } else { 'The whole clip in this layout, start to finish.' }
     (N 'WhyText').Text = $(if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'Not recorded.' }) + $(if ($m.Check -and $m.Check.Said) { "`n`n" + $m.Check.Said } else { '' })
     (N 'StoryText').Text = if ($meta -and $meta.story) { [string]$meta.story } else { 'None written. Add one on Found clips.' }
     (N 'SaveButton').Content = if ($m.Saved) { 'In Post (add again)' } else { 'Ready to post' }; $script:saveAnyway = $null
@@ -322,7 +322,7 @@ foreach ($n in 'FAll', 'FNew', 'FSaved') { (N $n).Add_Click({ Refresh-List -Forc
 (N 'FolderButton').Add_Click({ if ($script:cur) { Start-Process explorer.exe "/select,`"$($script:cur.File.FullName)`"" } })
 (N 'DeleteButton').Add_Click({
     $m = $script:cur; if (-not $m) { return }
-    if ((N 'DeleteButton').Content -ne 'Press again to delete') { (N 'DeleteButton').Content = 'Press again to delete'; Set-Status 'This sends the file to the Recycle Bin. The source highlight is kept, so the clip can be made again.'; return }
+    if ((N 'DeleteButton').Content -ne 'Press again to delete') { (N 'DeleteButton').Content = 'Press again to delete'; Set-Status 'This sends the file to the Recycle Bin. The found clip it was made from is kept, so it can be made again.'; return }
     (N 'DeleteButton').Content = 'Delete clip'
     try {
         $media.Stop(); $media.Close(); $media.Source = $null
@@ -338,7 +338,7 @@ foreach ($n in 'FAll', 'FNew', 'FSaved') { (N $n).Add_Click({ Refresh-List -Forc
     $m = $script:cur; if (-not $m -or $script:chg) { return }
     Set-Status 'Sending this clip to CapCut...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     try {
-        $name = "$(if ($m.Title) { $m.Title } else { "Highlight $([int]$m.Rank)" }) ($($m.Kind))"
+        $name = "$(if ($m.Title) { $m.Title } else { "Clip $([int]$m.Rank)" }) ($($m.Kind))"
         $msg = Send-ClipToCapCut $m.File.FullName $name
         Set-Meta $m.Dir $m.Base @{ status = 'capcut' }; Write-Log "$($m.File.Name): sent to CapCut as made"
         Set-Status $msg

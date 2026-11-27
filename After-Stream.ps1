@@ -45,7 +45,7 @@ try {
     if ($Do) { $wantSplit = ($Do -contains 'split') -and $needSplit }
     elseif ($needSplit -and $splitMode -eq 'always') { $wantSplit = $true }
     elseif ($needSplit -and $splitMode -eq 'ask') {
-        $body = "$($rec.Name) is $gb GB." + $(if ($hl) { ' Highlights are being found in the background.' } else { '' }) + ' Split the full recording into parts under 1 GB as well?'
+        $body = "$($rec.Name) is $gb GB." + $(if ($hl) { ' Clips are being found in the background.' } else { '' }) + ' Split the full recording into parts under 1 GB as well?'
         $ans = Show-GlassDialog -Title 'Stream recording finished' -Body $body -Detail 'Your original is kept. The parts go in a folder next to it.' -Glyph $script:Glyph.Cut -Primary 'Split' -Secondary 'Not Now' -IconPath $Icon
         $wantSplit = ($ans -eq 'Primary')
         Write-Log "$($rec.Name): split into parts? $(if ($wantSplit) { 'yes' } else { 'not now' })"

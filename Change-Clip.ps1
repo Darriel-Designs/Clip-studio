@@ -23,7 +23,7 @@ function Finish([bool]$ok, [string]$summary, [string]$cannot = '', [string]$newF
     if ($ResultFile) { [IO.File]::WriteAllText($ResultFile, ($r | ConvertTo-Json), $utf8) } else { $r | Format-List | Out-String | Write-Output }
     exit $(if ($ok) { 0 } else { 1 })
 }
-$LayoutName = @{ hook = 'Hook cut'; gameplay = 'Gameplay'; story = 'Story cut'; fill = 'Fill'; fit = 'Fit'; mix = 'Story mix'; alt = 'Alternate'; captioned = 'Captioned' }
+$LayoutName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Other version'; captioned = 'Captioned' }
 $LayoutKey = @{ hook = 'layoutHook'; gameplay = 'layoutGameplay'; story = 'layoutStory'; fill = 'layoutFill'; fit = 'layoutFit' }
 $Kept = 'title', 'rehook', 'payoff', 'captionStyle', 'captions', 'bridgeSeconds', 'resolutionSeconds', 'hookTease', 'structure', 'ending', 'captionFixes', 'zooms', 'captionFrom', 'shots', 'altShots', 'captionCues', 'sounds'
 

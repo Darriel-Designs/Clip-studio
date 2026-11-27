@@ -21,7 +21,8 @@ $tmp = Join-Path $env:TEMP 'clip-review'; New-Item -ItemType Directory -Force (J
 $ffmpeg = Get-ClipFfmpeg
 $tag = ([string]$s.ratio) -replace ':', 'x'; if (-not $tag) { $tag = '9x16' }
 $Layouts = [ordered]@{ gameplay = 'Camera on top'; fill = 'Full screen'; fit = 'Whole picture'; hook = 'Hook cut'; story = 'Story cut' }      # three plain views first, then the two ready-made recipes
-$MadeName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Alternate' }     # every kind of finished clip
+$RawName = "Before it's made"      # the found clip, before any version of it is made
+$MadeName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Other version' }     # every kind of finished clip
 $LayoutKey = @{ hook = 'layoutHook'; gameplay = 'layoutGameplay'; story = 'layoutStory'; fill = 'layoutFill'; fit = 'layoutFit' }
 
 # ---------- what is known about each clip (clips.json next to it) ----------
@@ -132,11 +133,11 @@ $(Get-ClipThemeXaml $c)
             <Button x:Name="LaterButton" Grid.Column="4" Style="{StaticResource Pill}" Height="34" FontSize="12" Margin="6,0,0,0" Content="+15 s end" ToolTip="Pulls 15 more seconds from the full recording onto the END of this clip. Press again for more."/>
           </Grid>
           <Grid Margin="0,10,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Button x:Name="PayoffButton" Tag="&#xE7C1;" Style="{StaticResource Pill}" Height="34" Content="Payoff is here" ToolTip="Pause on the big moment, then press this. The cuts are built around it."/>
             <TextBlock x:Name="PayoffText" Grid.Column="1" Text="" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,10,0"/>
-            <Border Grid.Column="2" CornerRadius="12" Background="$($c.Track)" Padding="3" ToolTip="Switch between the raw clip and the versions already made"><StackPanel x:Name="Versions" Orientation="Horizontal"/></Border>
           </Grid>
+          <Border HorizontalAlignment="Left" CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,10,0,0" ToolTip="Switch between the clip before it is made and the versions already made"><WrapPanel x:Name="Versions" Orientation="Horizontal"/></Border>
 
           <Grid Margin="0,10,0,0" x:Name="TrackRow">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -220,7 +221,7 @@ $formatCards
               <RadioButton x:Name="EditFree" GroupName="who" Content="AI free hand" Style="{StaticResource Seg}" ToolTip="The AI editor writes its own edit from scratch with no template, so it can do things the app has no button for. About ten minutes, and it uses more of your Claude usage."/>
             </UniformGrid>
           </Border>
-          <Button x:Name="AiCutButton" Tag="&#xE99A;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI's cut: let the AI edit it" Margin="0,18,0,0" ToolTip="The AI editor makes the best clip it can from this moment by its own judgement: where it starts and ends, what to cut, layouts, zooms, headline, ending. Your ticked formats guide it but do not limit it. It appears under Made clips as AI's cut, next to your own versions."/>
+          <Button x:Name="AiCutButton" Tag="&#xE99A;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI's cut: let the AI edit it" Margin="0,18,0,0" ToolTip="The AI editor makes the best clip it can from this clip by its own judgement: where it starts and ends, what to cut, layouts, zooms, headline, ending. Your ticked formats guide it but do not limit it. It appears under Made clips as AI's cut, next to your own versions."/>
         <Button x:Name="FreeCutButton" Tag="&#xE945;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI free hand (slower)" Margin="0,8,0,0" ToolTip="The AI editor gets the footage and writes its own editing commands, with no template at all, like handing the video to the Claude app. It can do things the app has no button for. Takes around ten minutes and uses more of your Claude usage. It appears under Made clips as AI free hand."/>
         <Button x:Name="MakeButton" Tag="&#xE8C6;" Style="{StaticResource Blue}" Content="Make clip" Margin="0,10,0,0"/>
           <Grid Margin="0,10,0,0">
@@ -285,7 +286,7 @@ function Get-Thumb($clip) {
 }
 function New-ListItem($clip) {
     $meta = Get-ClipMeta $clip
-    $title = if ($meta -and $meta.title) { [string]$meta.title } else { "Highlight $($clip.Rank)" }
+    $title = if ($meta -and $meta.title) { [string]$meta.title } else { "Clip $($clip.Rank)" }
     $st = if ($meta) { [string]$meta.status } else { '' }
     $look = $statusLook[$st]
     $badge = if ($st -and $statusLabel[$st]) { "<Border Grid.Column='1' CornerRadius='8' Background='$($look.Bg)' BorderBrush='$($look.Line)' BorderThickness='1' Padding='6,1' VerticalAlignment='Center' Margin='8,0,0,0'><TextBlock Text='$($statusLabel[$st])' FontSize='11' FontWeight='SemiBold' Foreground='$($look.Fg)'/></Border>" } else { '' }
@@ -323,14 +324,13 @@ function Play-File([string]$file, [double]$at = 0) {
 }
 function Build-Versions {
     $panel = N 'Versions'; $panel.Children.Clear()
-    $items = [ordered]@{ 'Raw clip' = $script:cur.Path }
+    $items = [ordered]@{ $RawName = $script:cur.Path }
     $made = Get-MadeFiles $script:cur
-    $short = @{ hook = 'Hook'; gameplay = 'Game'; story = 'Story'; fill = 'Fill'; fit = 'Fit'; mix = 'Mix'; alt = 'Alt' }
-    foreach ($l in $made.Keys) { $items[$short[$l]] = $made[$l] }
+    foreach ($l in $made.Keys) { $items[[string]$MadeName[$l]] = $made[$l] }
     $first = $true
     foreach ($k in $items.Keys) {
         $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.Content = $k; $rb.Tag = $items[$k]; $rb.GroupName = 'ver'; $rb.IsChecked = $first; $first = $false
-        $rb.Add_Click({ param($src, $e) $script:solo = $false; (N 'HearBoth').IsChecked = $true; Play-File ([string]$src.Tag) $(if ($src.Content -eq 'Raw clip') { [Math]::Max(0, $script:payoff - 6) } else { 0 }); (N 'WatchHead').Text = "Watch: $($src.Content)" })
+        $rb.Add_Click({ param($src, $e) $script:solo = $false; (N 'HearBoth').IsChecked = $true; Play-File ([string]$src.Tag) $(if ($src.Content -eq $RawName) { [Math]::Max(0, $script:payoff - 6) } else { 0 }); (N 'WatchHead').Text = "Watch: $($src.Content)" })
         [void]$panel.Children.Add($rb)
     }
     (N 'SaveButton').IsEnabled = ($made.Count -gt 0)
@@ -355,7 +355,7 @@ function Select-Clip($clip) {
     (N 'WhyText').Text = if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'No note was kept for this clip. It was found before the tool started recording its reasons.' }
     (N 'HookNote').Text = $(if ($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim()) { 'NEEDS A HEADLINE: none was written for this clip, so none is put on it. Type one in the box below. ' } else { '' }) + $(if ($meta -and $meta.hookNote) { [string]$meta.hookNote } else { 'Not recorded.' })
     (N 'PayoffNote').Text = if ($meta -and $meta.payoffNote) { [string]$meta.payoffNote } else { "Assumed to be $(Fmt $script:payoff) into the clip. Mark it yourself with Payoff is here." }
-    (N 'WatchHead').Text = 'Watch: Raw clip'
+    (N 'WatchHead').Text = "Watch: $RawName"
     $script:solo = $false; $script:hasTracks = ((Get-AudioTrackCount $clip.Path) -ge 3)
     $script:quietSeg = $true
     (N 'HearBoth').IsChecked = $true
@@ -408,7 +408,7 @@ function Finish-Job {
             Build-Versions
             if ($fresh) {
                 $msg = "Made: $((($fresh | ForEach-Object { $MadeName[$_] }) -join ', ')). It is under the Made clips tab."
-                if ($job.Mixed -and $made.Contains('alt') -and (Get-Item $made['alt']).LastWriteTime -ge $job.Started.AddSeconds(-2)) { $msg = "Made one clip that uses your formats together, plus an Alternate cut of the same moment. Both are under the Made clips tab." }
+                if ($job.Mixed -and $made.Contains('alt') -and (Get-Item $made['alt']).LastWriteTime -ge $job.Started.AddSeconds(-2)) { $msg = "Made one clip that uses your formats together, plus an Other version of the same clip. Both are under the Made clips tab." }
                 elseif ($job.Mixed) { $msg = "Made one clip that uses your formats together. It is under the Made clips tab." }
                 if ($Embedded) {
                     # take the user straight to the finished clip in the Made clips tab
@@ -449,7 +449,7 @@ $seek.Add_PreviewMouseLeftButtonDown({ $script:drag = $true })
 $seek.Add_PreviewMouseLeftButtonUp({ $media.Position = [TimeSpan]::FromSeconds($seek.Value); $script:drag = $false })
 $seek.Add_ValueChanged({ if ($script:drag) { $media.Position = [TimeSpan]::FromSeconds($seek.Value) } })
 (N 'PayoffButton').Add_Click({
-    if (-not $script:cur -or ($media.Source.LocalPath -ne $script:cur.Path -and -not $script:solo)) { Set-Status 'Switch back to Raw clip to mark the payoff.'; return }
+    if (-not $script:cur -or ($media.Source.LocalPath -ne $script:cur.Path -and -not $script:solo)) { Set-Status "Switch back to $RawName to mark the payoff."; return }
     $script:payoff = [Math]::Round($media.Position.TotalSeconds, 1); Show-Payoff; Save-Fields; Start-FormatPreview
     Set-Status "Payoff set at $(Fmt $script:payoff). The cuts are built around this moment."
 })
@@ -479,7 +479,7 @@ function Start-MakeFromForm {
     $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Make-FreeCut.ps1')`" -Path `"$($script:cur.Path)`" -PeakOffset $($script:payoff.ToString('0.0', $inv)) -ResultFile `"$res`" -Quiet"
     $script:aiJob = @{ Proc = $proc; Result = $res }
     (N 'AiCutButton').IsEnabled = $false; (N 'FreeCutButton').IsEnabled = $false; (N 'FreeCutButton').Content = 'The AI is editing free-hand...'
-    Set-Status 'The AI editor is building its own edit of this moment from scratch. This one takes around ten minutes. You can keep reviewing other clips meanwhile; it will show under Made clips as AI free hand.'
+    Set-Status 'The AI editor is building its own edit of this clip from scratch. This one takes around ten minutes. You can keep reviewing other clips meanwhile; it will show under Made clips as AI free hand.'
 })
 # AI's cut: the AI editor makes its own version of this moment. It runs on the side, so reviewing can carry on.
 $script:aiJob = $null
@@ -490,7 +490,7 @@ $script:aiJob = $null
     $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Make-AiCut.ps1')`" -Path `"$($script:cur.Path)`" -Formats `"$($fm -join ',')`" -PeakOffset $($script:payoff.ToString('0.0', $inv)) -ResultFile `"$res`" -Quiet"
     $script:aiJob = @{ Proc = $proc; Result = $res }
     (N 'AiCutButton').IsEnabled = $false; (N 'FreeCutButton').IsEnabled = $false; (N 'AiCutButton').Content = 'The AI is cutting it...'
-    Set-Status 'The AI editor is making its own cut of this moment. It takes a few minutes. You can keep reviewing other clips meanwhile; it will show under Made clips as AI''s cut.'
+    Set-Status 'The AI editor is making its own cut of this clip. It takes a few minutes. You can keep reviewing other clips meanwhile; it will show under Made clips as AI''s cut.'
 })
 # What the chat does once the plan is agreed: put it in the form and make the clip, with no extra button to press.
 function Invoke-ChatPlan([string]$json, $clip) {
@@ -503,13 +503,13 @@ function Invoke-ChatPlan([string]$json, $clip) {
     # Only a clip you have made and are looking at goes to CapCut, exactly as made.
     if (-not $script:cur) { return }
     $made = Get-MadeFiles $script:cur
-    if ($made.Count -eq 0) { Set-Status 'Make the clip first. Then pick the version you want next to "Raw clip" and press Send to CapCut.'; return }
-    $pick = $null; foreach ($rb in @((N 'Versions').Children)) { if ($rb.IsChecked -and $rb.Content -ne 'Raw clip') { $pick = [string]$rb.Tag } }
-    if (-not $pick) { Set-Status 'Pick which made version to send: press one of the made versions next to "Raw clip" (Mix, Hook, Game, Story, Fill, Fit or Alt), then press Send to CapCut.'; return }
+    if ($made.Count -eq 0) { Set-Status "Make the clip first. Then pick the version you want next to $RawName and press Send to CapCut."; return }
+    $pick = $null; foreach ($rb in @((N 'Versions').Children)) { if ($rb.IsChecked -and $rb.Content -ne $RawName) { $pick = [string]$rb.Tag } }
+    if (-not $pick) { Set-Status "Pick which made version to send: press one of the made versions next to $RawName ($((($MadeName.Values | Sort-Object) -join ', '))), then press Send to CapCut."; return }
     Save-Fields; Set-Status 'Sending this version to CapCut...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     try {
         $layout = ([regex]::Match([IO.Path]::GetFileNameWithoutExtension($pick), ' (hook|gameplay|story|fill|fit|mix|alt) \d+x\d+$')).Groups[1].Value
-        $title = ([string](N 'TitleBox').Text).Trim(); if (-not $title) { $title = "Highlight $($script:cur.Rank)" }
+        $title = ([string](N 'TitleBox').Text).Trim(); if (-not $title) { $title = "Clip $($script:cur.Rank)" }
         $msg = Send-ClipToCapCut $pick "$title ($($MadeName[$layout]))"
         Set-ClipMeta $script:cur @{ status = 'capcut' }; Refresh-ListItem $script:cur; Write-Log "$($script:cur.Base): $layout version sent to CapCut as made"
         Set-Status $msg
@@ -649,7 +649,7 @@ foreach ($n in 'HearBoth', 'HearMe', 'HearGame') {
     (N $n).Add_Click({ param($src, $e)
         if ($script:quietSeg -or -not $script:cur) { return }
         $who = [string]$src.Tag; $pos = 0.0; try { $pos = $media.Position.TotalSeconds } catch { Add-SilentError $_ }
-        foreach ($rb in @((N 'Versions').Children)) { if ($rb.Content -eq 'Raw clip') { $rb.IsChecked = $true } }; (N 'WatchHead').Text = 'Watch: Raw clip'
+        foreach ($rb in @((N 'Versions').Children)) { if ($rb.Content -eq $RawName) { $rb.IsChecked = $true } }; (N 'WatchHead').Text = "Watch: $RawName"
         if ($who -eq 'both') { $script:solo = $false; Play-File $script:cur.Path $pos; Set-Status ''; return }
         if (-not $script:hasTracks) { $script:quietSeg = $true; (N 'HearBoth').IsChecked = $true; $script:quietSeg = $false; Set-Status 'This clip has one mixed sound track, so your mic and the game cannot be played apart. It was recorded before separate tracks were turned on. Clips from recordings made from now on can be.'; return }
         # the same picture with just that one sound, copied without re-encoding so it is instant
@@ -794,7 +794,7 @@ function Show-Stream([string]$rec) {
     $has = ($l.Items.Count -gt 0)
     foreach ($b in 'MakeButton', 'CapCutButton', 'SkipButton', 'DeleteButton', 'EarlierButton', 'LaterButton', 'PayoffButton', 'PlayButton') { (N $b).IsEnabled = $has }
     if ($has) { Set-Empty 'EmptyBox'; Set-Empty 'MediaEmpty'; $l.SelectedIndex = 0 }
-    else { try { $media.Stop(); $media.Source = $null } catch { Add-SilentError $_ }; (N 'SaveButton').IsEnabled = $false; if ($clips.Count) { Show-NoClips 'No found clips for this stream.' } else { Show-NoClips 'No found clips yet.' 'On Home, pick a recording and press Find highlights. The clips appear here when it is done.' } }
+    else { try { $media.Stop(); $media.Source = $null } catch { Add-SilentError $_ }; (N 'SaveButton').IsEnabled = $false; if ($clips.Count) { Show-NoClips 'No found clips for this stream.' } else { Show-NoClips 'No found clips yet.' 'On Home, pick a recording and press Find clips. The clips appear here when it is done.' } }
 }
 # Which stream to open on: the one asked for, else the newest that still has clips you have not dealt with, else the newest.
 function Get-StartStream([string]$want) {
@@ -861,12 +861,12 @@ if ($Embedded) {
         if (Test-Path $wf) { try { $want = ([IO.File]::ReadAllText($wf)).Trim() } catch { Add-SilentError $_ }; Remove-Item $wf -Force -ErrorAction SilentlyContinue }
         $timer.Start()
         if ($want -and @(Get-Recs) -notcontains $want) {
-            Show-Stream (Get-StartStream ''); Set-Status "No clips have been found yet for the $(Get-RecLabel $want) recording, so this is the newest stream that has some. To search that recording, select it on Home and press Find highlights."
+            Show-Stream (Get-StartStream ''); Set-Status "No clips have been found yet for the $(Get-RecLabel $want) recording, so this is the newest stream that has some. To search that recording, select it on Home and press Find clips."
         } elseif ($want -and $want -ne $script:recFilter) { Show-Stream $want }
         elseif ($changed -or $null -eq $script:recFilter) { Show-Stream $(if ($script:recFilter -and @(Get-Recs) -contains $script:recFilter) { $script:recFilter } else { Get-StartStream '' }) }
         elseif ((N 'List').Items.Count -and (N 'List').SelectedIndex -lt 0) { (N 'List').SelectedIndex = 0 }
         # coming back to the tab: load the raw clip again (the list of made versions may have changed too)
-        if ($script:cur -and -not $media.Source -and (Test-Path -LiteralPath $script:cur.Path)) { try { Build-Versions; (N 'HearBoth').IsChecked = $true; (N 'WatchHead').Text = 'Watch: Raw clip'; Play-File $script:cur.Path ([Math]::Max(0, $script:payoff - 6)) } catch { Add-SilentError $_ } }
+        if ($script:cur -and -not $media.Source -and (Test-Path -LiteralPath $script:cur.Path)) { try { Build-Versions; (N 'HearBoth').IsChecked = $true; (N 'WatchHead').Text = "Watch: $RawName"; Play-File $script:cur.Path ([Math]::Max(0, $script:payoff - 6)) } catch { Add-SilentError $_ } }
     }    function Leave-Page {
         if ($script:cur) { try { Save-Fields } catch { Add-SilentError $_ } }
         # let go of the video file, so another tab can remake or replace it

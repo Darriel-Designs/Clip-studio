@@ -19,7 +19,7 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 $tmp = Join-Path $env:TEMP 'clip-review'; New-Item -ItemType Directory -Force (Join-Path $tmp 'strips') | Out-Null
 $ffmpeg = Get-ClipFfmpeg
 $soundDir = Join-Path $script:ToolsDir 'sounds'; New-Item -ItemType Directory -Force $soundDir | Out-Null
-$LayoutName = @{ hook = 'Hook cut'; gameplay = 'Gameplay'; story = 'Story cut'; fill = 'Fill'; fit = 'Fit'; mix = 'Story mix'; alt = 'Alternate'; captioned = 'Captioned' }
+$LayoutName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Other version'; captioned = 'Captioned' }
 
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
@@ -45,7 +45,7 @@ $(Get-ClipThemeXaml $c)
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal">
           <Button x:Name="ResetButton" Tag="&#xE711;" Style="{StaticResource PillS}" Content="Drop my edits" Margin="0,0,8,0" ToolTip="Forget everything changed on this page since the clip was opened."/>
-          <Button x:Name="AiButton" Tag="&#xE99A;" Style="{StaticResource PillS}" Content="Send markers to the AI" Margin="0,0,8,0" IsEnabled="False" ToolTip="The AI editor reads the note on each marker and changes the clip at those moments."/>
+          <Button x:Name="AiButton" Tag="&#xE99A;" Style="{StaticResource PillS}" Content="Send markers to the AI" Margin="0,0,8,0" IsEnabled="False" ToolTip="The AI editor reads the note on each marker and changes the clip at those spots."/>
           <Button x:Name="UndoButton" Tag="&#xE81C;" Style="{StaticResource PillS}" Content="Previous version" Margin="0,0,8,0" ToolTip="Go back to the version from before the last time this clip was made again."/>
           <Button x:Name="ApplyButton" Tag="&#xE8C6;" Style="{StaticResource BlueS}" Content="Make the clip again" MinWidth="190"/>
         </StackPanel>
@@ -119,7 +119,7 @@ $(Get-ClipThemeXaml $c)
         <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource RedS}" Content="Delete" Margin="0,0,12,0" MinWidth="78" ToolTip="Delete the selected piece, caption line or sound (Delete key). The clip closes up over the gap."/>
         <Button x:Name="StartHere" Tag="&#xE90C;" Style="{StaticResource PillS}" Content="Delete left" Margin="0,0,4,0" ToolTip="Delete everything before the playhead: the clip starts here."/>
         <Button x:Name="EndHere" Tag="&#xE90D;" Style="{StaticResource PillS}" Content="Delete right" Margin="0,0,12,0" ToolTip="Delete everything after the playhead: the clip ends here."/>
-        <Button x:Name="MarkButton" Tag="&#xE7C1;" Style="{StaticResource PillS}" Content="Marker" Margin="0,0,12,0" ToolTip="Put a marker at the playhead and type what the AI should change at that moment (M)."/>
+        <Button x:Name="MarkButton" Tag="&#xE7C1;" Style="{StaticResource PillS}" Content="Marker" Margin="0,0,12,0" ToolTip="Put a marker at the playhead and type what the AI should change at that spot (M)."/>
         <Button x:Name="StartEarlier" Tag="&#xE72B;" Style="{StaticResource PillS}" Content="+2 s at start" Margin="0,0,4,0" ToolTip="Start 2 seconds earlier. Pulls footage from the full recording if the found clip has no more."/>
         <Button x:Name="EndLater" Tag="&#xE72A;" Style="{StaticResource PillS}" Content="+2 s at end" ToolTip="End 2 seconds later. Pulls footage from the full recording if the found clip has no more."/>
       </StackPanel>
@@ -543,7 +543,7 @@ function Show-Props {
         [void](Add-PropButton 'Put this part back' { $k = $script:sel.Index; $script:cuts = @(for ($q = 0; $q -lt $script:cuts.Count; $q++) { if ($q -ne $k) { $script:cuts[$q] } }); $script:sel = $null; Refresh-All })
     } elseif ($s -and $s.Kind -eq 'mark' -and $s.Index -lt $script:marks.Count) {
         $mk = $script:marks[$s.Index]; (N 'PropHead').Text = "Marker $($s.Index + 1)"
-        $f = Get-SoundFin $mk; [void](Add-PropText $(if ($null -ne $f) { "At $(Fmt (ToShown $f)) in the clip. What should the AI change here?" } else { 'This moment is not in the clip right now.' }) 13 1.0)
+        $f = Get-SoundFin $mk; [void](Add-PropText $(if ($null -ne $f) { "At $(Fmt (ToShown $f)) in the clip. What should the AI change here?" } else { 'This spot is not in the clip right now.' }) 13 1.0)
         $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 9; $bd.Background = Brush $c.Field; $bd.BorderBrush = Brush $c.Focus; $bd.BorderThickness = New-Object Windows.Thickness 1; $bd.Margin = New-Object Windows.Thickness 0, 0, 0, 8; $bd.Padding = New-Object Windows.Thickness 8, 6, 8, 6
         $tx = New-Object Windows.Controls.TextBox; $tx.Text = [string]$mk.note; $tx.Background = [Windows.Media.Brushes]::Transparent; $tx.BorderThickness = New-Object Windows.Thickness 0; $tx.Foreground = Brush $c.Text; $tx.CaretBrush = Brush $c.Text; $tx.FontSize = 14; $tx.MaxLength = 300; $tx.TextWrapping = 'Wrap'; $tx.AcceptsReturn = $false; $tx.MinHeight = 66; $tx.Tag = $s.Index
         $tx.Add_TextChanged({ param($src, $e) $k = [int]$src.Tag; if ($k -lt $script:marks.Count -and [string]$script:marks[$k].note -ne [string]$src.Text) { $o = $script:marks[$k]; $script:marks[$k] = [pscustomobject]@{ at = $o.at; atClip = $o.atClip; note = [string]$src.Text }; Show-AiButton } })
@@ -681,7 +681,7 @@ function Add-Marker {
     if ($script:playing) { $media.Pause(); $script:playing = $false; Set-PlayLook $false }
     $script:marks = @($script:marks) + (New-MarkAt $script:lastPos '')
     Select-Thing @{ Kind = 'mark'; Index = $script:marks.Count - 1 } -NoSeek; Refresh-All; Focus-Note
-    Set-Status 'Marker added. Type what should change at this moment, then press "Send markers to the AI".'
+    Set-Status 'Marker added. Type what should change at this spot, then press "Send markers to the AI".'
 }
 # The AI editor gets every marker that has a note. Edits of your own that are not made yet are made first, so it works on the clip you see.
 function Start-AskJob {

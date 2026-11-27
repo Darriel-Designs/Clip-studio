@@ -256,4 +256,64 @@ Check 'the new scripts parse, are plain ASCII and have the line endings of their
         $f = Join-Path $root $n; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); if ($e.Count) { throw "$n line $($e[0].Extent.StartLineNumber): $($e[0].Message)" }
         $b = [IO.File]::ReadAllBytes($f); if ($b.Length -ge 3 -and $b[0] -eq 0xEF) { throw "$n has a byte-order mark" }; foreach ($x in $b) { if ($x -gt 127) { throw "$n is not ASCII" } }
         $lf = 0; $crlf = 0; for ($i = 0; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10) { if ($i -gt 0 -and $b[$i - 1] -eq 13) { $crlf++ } else { $lf++ } } }; if ($lf) { throw "$n has $lf lines ending in LF alone" } } }
+# ---------- flow pass 2: Home's activity list in his words, one set of layout names, one main button ----------
+$script:flowAct = $null
+function Get-ActivityFn {
+    if (-not $script:flowAct) {
+        $f = Join-Path $root 'Clip-Home.ps1'; $e = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e)
+        $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'ConvertTo-ActivityLine' }, $true)
+        if (-not $fn) { throw 'Clip-Home.ps1 has no ConvertTo-ActivityLine' }
+        $script:flowAct = [scriptblock]::Create($fn.Extent.Text + "`n" + 'ConvertTo-ActivityLine $args[0]')
+    }
+    return $script:flowAct
+}
+function Get-ActivityOf([string]$line) { return (& (Get-ActivityFn) $line) }
+Check 'Home''s activity list says what happened in his words: made, levelled, checked, Resolve' {
+    $mk = '2026-11-27 16:29:26  [format] 2032-04-05 06-07-08 highlight 01 at 0-01-32.mp4 -> 2032-04-05 06-07-08 highlight 01 at 0-01-32 fill 9x16.mp4 (4s)'
+    Equal (Get-ActivityOf $mk) '4:29 pm  Clip 1 made (Full screen)'
+    Equal (Get-ActivityOf ($mk -replace ' fill ', ' mix ')) '4:29 pm  Clip 1 made (Mixed)'
+    Equal (Get-ActivityOf ($mk -replace ' fill ', ' gameplay ')) '4:29 pm  Clip 1 made (Camera on top)'
+    Equal (Get-ActivityOf ($mk -replace ' fill ', ' alt ')) '4:29 pm  Clip 1 made (Other version)'
+    Equal (Get-ActivityOf '2026-11-27 16:31:41  [format] rule rec highlight 01 at 0-00-05 fill 9x16.mp4: sound levelled: measured -14.0 LUFS (it was -21.9), loudest instant -12.8 dBTP (it was -20.0): one steady change of +7.9 dB for the whole clip') '4:31 pm  Clip 1: sound levelled'
+    Equal (Get-ActivityOf '2026-11-27 16:31:42  [format] rule rec highlight 02 at 0-00-05 fill 9x16.mp4: CHECK: passed all 7 checks. Nobody has listened.') '4:31 pm  Clip 2 passed its checks'
+    Equal (Get-ActivityOf '2026-11-27 16:29:27  [format] 2032-04-05 06-07-08 highlight 03 at 0-01-32 fill 9x16.mp4: CHECK: NEEDS A LOOK: 4 failed, 0 not checked, of 14. The reaction shows') '4:29 pm  Clip 3 needs a look'
+    Equal (Get-ActivityOf '2026-11-27 16:32:13  [resolve] DaVinci Resolve was brought in under the tabs.') '4:32 pm  DaVinci Resolve brought in'
+    Equal (Get-ActivityOf '2026-11-27 16:32:13  [resolve] fitted to 1452 x 800 at 10, 20') '4:32 pm  DaVinci Resolve brought in' }
+Check 'the activity list: the finder''s own lines, held-back clips, the hours of the day, and no word of "highlight" or "moment"' {
+    Equal (Get-ActivityOf '2026-11-27 16:29:28  [highlights] 2032-04-05 06-07-08.mp4: highlights done') '4:29 pm  Finished finding clips'
+    Equal (Get-ActivityOf '2026-11-27 16:29:20  [highlights] 2032-04-05 06-07-08.mp4: cut 1 highlight clips (0 from your live clips, words used: False)') '4:29 pm  1 clip cut from the recording'
+    Equal (Get-ActivityOf '2026-11-27 16:29:20  [highlights] 2032-04-05 06-07-08.mp4: cut 3 highlight clips (0 from your live clips, words used: False)') '4:29 pm  3 clips cut from the recording'
+    Equal (Get-ActivityOf '2026-11-27 16:30:40  [highlights] 2032-04-05 06-07-08.mp4: HELD BACK at 0:20: It is a moment while "Test Song" by Some Artist') '4:30 pm  A possible clip at 0:20 was held back'
+    Equal (Get-ActivityOf '2026-11-27 16:30:44  [highlights] 2032-04-05 06-07-08.mp4: 2 moment(s) to make into clips (3 piece(s) in all), 1 candidate(s) held back. Decided by the plain rules.') '4:30 pm  2 clips picked, 1 held back'
+    Equal (Get-ActivityOf '2026-11-27 16:30:35  [highlights] 2032-04-05 06-07-08.mp4: understood first: 1 song(s) found playing, 1 reaction moment(s) nominated from them') '4:30 pm  Listened to the whole recording first: 1 song found'
+    Equal (Get-ActivityOf '2026-11-27 16:31:03  [seats] run1: handed on by you from the Gate to the Poster. Handed on to the Poster. Nothing is posted without your yes.') '4:31 pm  Handed on to the next step by you'
+    Equal (Get-ActivityOf '2026-11-27 00:05:00  [highlights] x.mp4: highlights done') '12:05 am  Finished finding clips'
+    Equal (Get-ActivityOf '2026-11-27 12:30:00  [highlights] x.mp4: highlights done') '12:30 pm  Finished finding clips'
+    Equal (Get-ActivityOf '2026-11-27 09:07:00  [highlights] x.mp4: highlights done') '9:07 am  Finished finding clips'
+    Equal (Get-ActivityOf '2026-11-27 16:30:00  Saved last 5 minutes: replay.mp4') '4:30 pm  Saved the last 5 minutes of the stream'
+    Equal (Get-ActivityOf '2026-11-27 16:30:00  Finding highlights in 2026-11-27 16-00-00.mkv') '4:30 pm  Finding clips in the new recording'
+    $log = Join-Path $root 'ClipHotkeys.log'
+    if (Test-Path $log) { foreach ($l in @(Get-Content $log -Tail 600 -Encoding UTF8)) { $o = Get-ActivityOf $l; if ($o -and $o -match 'highlight|moment|\.mp4|\.mkv|\d{4}-\d\d-\d\d|[A-Za-z]:\\') { throw "shown as: $o  (from: $($l.Substring(0, [Math]::Min(120, $l.Length))))" } } } }
+Check 'the activity list: a line no rule knows has its numbers, paths and file names taken out; step notes of making a clip are left out' {
+    $o = Get-ActivityOf '2026-11-27 16:30:00  [seats] something new went sideways in C:\Videos\Highlights\a b.mp4 after 12 tries at 4.5 s'; if ($o -notmatch '^4:30 pm  ') { throw "not shown: $o" }; if (($o -replace '^4:30 pm  ', '') -match '\d|\\|\.mp4') { throw "numbers or paths left in: $o" }
+    Equal (Get-ActivityOf '2026-11-27 16:30:00  [format] a.mp4: the faces picture cannot be made (nobody was found), so the camera-on-top picture is used') $null
+    Equal (Get-ActivityOf '2026-11-27 16:30:00  [seats] x: 1 2') $null
+    Equal (Get-ActivityOf 'not a log line') $null
+    Equal (Get-ActivityOf '2026-11-27 16:30:00  [home] topic: GTA 6') $null }
+Check 'one set of layout names on every page: Hook cut, Full screen, Whole picture, Camera on top, Story cut, Mixed, Other version' {
+    $want = 'alt=Other version;fill=Full screen;fit=Whole picture;gameplay=Camera on top;hook=Hook cut;mix=Mixed;story=Story cut'
+    foreach ($p in @(@('Clip-Review.ps1', 'MadeName'), @('Clip-Library.ps1', 'LayoutName'), @('Clip-Editor.ps1', 'LayoutName'))) {
+        $t = [IO.File]::ReadAllText((Join-Path $root $p[0])); $m = [regex]::Match($t, '\$' + $p[1] + ' = @\{([^}]*)\}'); if (-not $m.Success) { throw "$($p[0]) has no $($p[1])" }
+        $pairs = @([regex]::Matches($m.Groups[1].Value, "(\w+) = '([^']*)'") | Where-Object { $_.Groups[1].Value -ne 'captioned' } | ForEach-Object { "$($_.Groups[1].Value)=$($_.Groups[2].Value)" } | Sort-Object)
+        Equal ($pairs -join ';') $want }
+    $s = [IO.File]::ReadAllText((Join-Path $root 'Clip-Settings.glass.ps1'))
+    foreach ($pv in @(@('hook', 'Hook cut'), @('gameplay', 'Camera on top'), @('story', 'Story cut'), @('fill', 'Full screen'), @('fit', 'Whole picture'), @('source', "Before it's made"))) { if ($s -notmatch ('Tag="' + $pv[0] + '" Content="' + [regex]::Escape($pv[1]) + '"')) { throw "Settings preview chip $($pv[0]) is not called $($pv[1])" } }
+    $r = [IO.File]::ReadAllText((Join-Path $root 'Clip-Review.ps1')); if ($r -match "'Raw clip'" -or $r -notmatch 'RawName = "Before it''s made"') { throw 'Found clips still calls the found clip Raw clip' } }
+Check 'Home has one main button for a recording; Find clips and Split into parts sit under More' {
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1'))
+    $i = $t.IndexOf('<Expander x:Name="FoldMore"'); if ($i -lt 0) { throw 'no More expander' }; $j = $t.IndexOf('</Expander>', $i)
+    $inside = $t.Substring($i, $j - $i); $before = $t.Substring(0, $i)
+    foreach ($n in 'HlButton', 'SplitButton') { if ($inside -notmatch "x:Name=`"$n`"") { throw "$n is not under More" } }
+    if ($inside -match 'x:Name="BothButton"' -or $before -notmatch 'x:Name="BothButton"') { throw 'the main button is not outside More' }
+    if ($inside -notmatch 'Content="Find clips"' -or $t -match 'Content="Find highlights"') { throw 'Find clips is not called that' } }
 if ($libSandbox) { Remove-Item $libSandbox -Recurse -Force -ErrorAction SilentlyContinue }

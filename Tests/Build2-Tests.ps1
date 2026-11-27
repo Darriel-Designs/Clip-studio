@@ -60,7 +60,7 @@ Check 'a clip that was never checked is refused; so is one whose check could not
     $g = Get-ClipPostGate (Read-StageMeta $pqMeta $pqNone) 'hook'; Equal $g.Ok 'False'; Equal $g.Kind 'not checked'; if ($g.Why -notmatch 'has not been checked') { throw $g.Why }
     $m = New-StClip 'X' 'x'; $m | Add-Member -NotePropertyName check_hook -NotePropertyValue ([pscustomobject]@{ result = 'needs a look'; reasons = @('the check itself failed to run'); checks = @() })
     $g = Get-ClipPostGate $m 'hook'; Equal $g.Ok 'False'; Equal $g.Kind 'not checked'; Equal (Get-ClipPostGate $null 'hook').Ok 'False' }
-Check 'a moment you held back is refused though its clip passed' { $g = Get-ClipPostGate (Read-StageMeta $pqMeta $pqHeld) 'hook'; Equal $g.Ok 'False'; Equal $g.Kind 'held'; Equal $g.Why 'You held this moment back at Story.' }
+Check 'a moment you held back is refused though its clip passed' { $g = Get-ClipPostGate (Read-StageMeta $pqMeta $pqHeld) 'hook'; Equal $g.Ok 'False'; Equal $g.Kind 'held'; Equal $g.Why 'You held this clip back at Story.' }
 Check 'saving a refused clip as ready to post saves nothing and says why; a passed clip is saved and it is on record where it came from' {
     $r = Save-ClipToPost (Get-PqFile $pqBad) $pqPosted 'It failed (Hook cut).mp4' $pqMeta $pqBad 'hook'; Equal $r.Ok 'False'; if ($r.Said -notmatch '^Not saved as ready to post\. It failed its check') { throw $r.Said }
     if (Test-Path -LiteralPath (Join-Path $pqPosted 'It failed (Hook cut).mp4')) { throw 'the refused clip was saved all the same' }
@@ -243,7 +243,7 @@ else {
         Check 'a held-back moment kept while the run waits is cut with the rest, as you' {
             $o = Run-Script 'Find-Highlights.ps1' @('-Path', $urRec, '-SettingsOverride', $wSet, '-StopAfterStory'); if ($o -notmatch 'Stopped after Story') { throw "it said: $o" }
             $sj = Read-StoryWaiting $wDir; $sj.held = @(@($sj.held | ForEach-Object { $_ } | Where-Object { $_ }) + (New-WHeld)); Save-StoryWaiting $wDir $sj
-            $at = 20.0; Equal (Set-StoryHeldKeep $wDir $at $true) 'True'; Equal (Get-RecordingStages $wDir).Rail.story.head '2 moments waiting for your yes'
+            $at = 20.0; Equal (Set-StoryHeldKeep $wDir $at $true) 'True'; Equal (Get-RecordingStages $wDir).Rail.story.head '2 clips waiting for your yes'
             $o = Run-Script 'Find-Highlights.ps1' @('-Path', $urRec, '-SettingsOverride', $wSet, '-FromCut', '-NoFormat'); if ($o -notmatch 'Done: 2 highlights') { throw "it said: $o" }
             $e = @(Get-WEntries); Equal $e.Count 2; Equal @($e | Where-Object { $_.PSObject.Properties['keptOver'] -and $_.stages.story.by -eq 'you' }).Count 1; Equal @($e | Where-Object { -not $_.PSObject.Properties['keptOver'] -and $_.stages.story.by -eq 'the rules' }).Count 1 }
     } finally { $env:CLIPSTUDIO_RECORDINGS = $wOld.r; $env:CLIP_BRAND_FILE = $wOld.b; $env:CLIP_SOCIALS_FILE = $wOld.s }

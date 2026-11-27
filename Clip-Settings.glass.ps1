@@ -15,9 +15,9 @@ $hasAi =($s.PSObject.Properties.Name -contains 'aiPicks')
 $c = Get-ClipTheme; $light = [bool]$c.Light
 $capNote = if (Test-CaptionSupport) { 'Adds roughly as long as the clip itself to the conversion time.' } else { 'Caption tools are not installed, so this has no effect yet.' }
 $hasKey = [bool]($env:ANTHROPIC_API_KEY -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User') -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'Machine'))
-$focusNote = if ($hasKey) { 'Claude reads Moments to include as you wrote it.' } else { 'No Claude API key is set, so Moments to include works by listening for those words in what is said. Simple words work best.' }
+$focusNote = if ($hasKey) { 'Claude reads Clips to include as you wrote it.' } else { 'No Claude API key is set, so Clips to include works by listening for those words in what is said. Simple words work best.' }
 $aiVis = if ($hasAi) { 'Visible' } else { 'Collapsed' }
-$smartTitle = if ($hasAi) { 'Without Claude: use what was said' } else { 'Use what was said to choose highlights' }
+$smartTitle = if ($hasAi) { 'Without Claude: use what was said' } else { 'Use what was said to choose clips' }
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -115,13 +115,13 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           <TextBlock Text="Where a run waits for you" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
-              <RadioButton x:Name="WaitStory" GroupName="runwaits" Tag="story" Content="After Story" Style="{StaticResource Seg}" ToolTip="The moments are picked and nothing is cut. You look at them on the Stages tab, then press Hand on to the Editor."/>
+              <RadioButton x:Name="WaitStory" GroupName="runwaits" Tag="story" Content="After Story" Style="{StaticResource Seg}" ToolTip="The clips are picked and nothing is cut. You look at them on the Stages tab, then press Hand on to the Editor."/>
               <RadioButton x:Name="WaitPost" GroupName="runwaits" Tag="post" Content="Before Post" Style="{StaticResource Seg}" ToolTip="Clips are made and checked. You watch them and save the ones to post."/>
               <RadioButton x:Name="WaitNever" GroupName="runwaits" Tag="never" Content="Never" Style="{StaticResource Seg}" ToolTip="Clips that pass their check are put in the post queue by themselves. Posting is still yours to press."/>
             </UniformGrid>
           </Border>
-          <TextBlock Text="After Story: you approve the moments before anything is cut. Before Post: the usual. Never: checked clips go straight to the post queue. A clip that fails a check always stops, and nothing is posted without your yes." Style="{StaticResource Note}"/>
-          <Button x:Name="SeatsButton" Style="{StaticResource Pill}" Content="Seats: who works each stage" Height="36" Margin="0,12,0,0" ToolTip="Who works each stage of a clip (the AI, the plain rules, or you), which seats stay on this PC, which wait for you, each seat's brief and its own rules, and the limits of a run."/>
+          <TextBlock Text="After Story: you approve the clips before anything is cut. Before Post: the usual. Never: checked clips go straight to the post queue. A clip that fails a check always stops, and nothing is posted without your yes." Style="{StaticResource Note}"/>
+          <Button x:Name="SeatsButton" Style="{StaticResource Pill}" Content="Who does what" Height="36" Margin="0,12,0,0" ToolTip="Who works on each step of a clip (the AI, the plain rules, or you), what stays on this PC, what waits for you, each one's plan and its own rules, and the limits of a run."/>
 
           <TextBlock Text="Layouts to make" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border Style="{StaticResource Group}">
@@ -137,9 +137,9 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
               <CheckBox x:Name="Story" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Story cut"/><TextBlock Text="Camera on top, full screen at the big moment" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
             </StackPanel>
           </Border>
-          <TextBlock Text="Hook cut and Story cut need automatic highlights." Style="{StaticResource Note}"/>
+          <TextBlock Text="Hook cut and Story cut need clips found automatically." Style="{StaticResource Note}"/>
 
-          <TextBlock Text="Fit layout: how much of the picture to show" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Whole picture: how much of the picture to show" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
               <RadioButton x:Name="FOrig" GroupName="fit" Content="Original" Style="{StaticResource Seg}"/>
@@ -189,7 +189,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
               <Button x:Name="Detect" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Detect from Streamlabs" Height="36" Margin="0,14,0,0"/>
             </StackPanel>
           </Border>
-          <TextBlock x:Name="DetectNote" Text="Read from your Streamlabs scene. Frame preview shows it in green." Style="{StaticResource Note}"/>
+          <TextBlock x:Name="DetectNote" Text="Read from your Streamlabs scene. The Before it's made preview shows it in green." Style="{StaticResource Note}"/>
         </StackPanel>
 
         <StackPanel Grid.Column="2">
@@ -227,14 +227,14 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Automatic highlights from full recordings" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Finding clips by itself in full recordings" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
-              <TextBlock Text="Moments to include, like: police chases, crashes, when I yell" Style="{StaticResource Sub}" Margin="0,10,0,6"/>
+              <TextBlock Text="Clips to include, like: police chases, crashes, when I yell" Style="{StaticResource Sub}" Margin="0,10,0,6"/>
               <TextBox x:Name="Focus" Style="{StaticResource Txt}" Height="44" MaxLength="300" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10" ToolTip="$focusNote"/>
               <Border Style="{StaticResource Hair}"/>
               <Grid Margin="0,9">
-                <TextBlock Text="Highlights per recording" VerticalAlignment="Center"/>
+                <TextBlock Text="Clips per recording" VerticalAlignment="Center"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                   <Button Style="{StaticResource Round}" Content="&#x2212;" Tag="Count:-1:1:30"/>
                   <TextBox x:Name="Count" Style="{StaticResource Num}" Width="54" Margin="6,0"/>
@@ -243,7 +243,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
               </Grid>
               <Border Style="{StaticResource Hair}"/>
               <Grid Margin="0,9">
-                <StackPanel VerticalAlignment="Center"><TextBlock Text="Length of each highlight"/><TextBlock Text="Seconds" Style="{StaticResource Sub}"/></StackPanel>
+                <StackPanel VerticalAlignment="Center"><TextBlock Text="Length of each clip"/><TextBlock Text="Seconds" Style="{StaticResource Sub}"/></StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                   <Button Style="{StaticResource Round}" Content="&#x2212;" Tag="Seconds:-5:15:180"/>
                   <TextBox x:Name="Seconds" Style="{StaticResource Num}" Width="54" Margin="6,0"/>
@@ -251,7 +251,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
                 </StackPanel>
               </Grid>
               <Border Style="{StaticResource Hair}" Visibility="$aiVis"/>
-              <CheckBox x:Name="Ai" Style="{StaticResource Switch}" Visibility="$aiVis"><StackPanel><TextBlock Text="Let Claude pick and trim highlights"/><TextBlock Text="Needs Claude connected on the Home tab" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
+              <CheckBox x:Name="Ai" Style="{StaticResource Switch}" Visibility="$aiVis"><StackPanel><TextBlock Text="Let Claude pick and trim clips"/><TextBlock Text="Needs Claude connected on the Home tab" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
               <Border Style="{StaticResource Hair}"/>
               <CheckBox x:Name="Smart" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="$smartTitle"/><TextBlock Text="Slower" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
             </StackPanel>
@@ -267,13 +267,13 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
             </Grid>
           </Border>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,10,0,0">
-            <UniformGrid Rows="1">
-              <RadioButton x:Name="PvHook" Padding="3,6" FontSize="12" GroupName="pv" Tag="hook" Content="Hook" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvGameplay" Padding="3,6" FontSize="12" GroupName="pv" Tag="gameplay" Content="Game" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvStory" Padding="3,6" FontSize="12" GroupName="pv" Tag="story" Content="Story" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvFill" Padding="3,6" FontSize="12" GroupName="pv" Tag="fill" Content="Fill" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvFit" Padding="3,6" FontSize="12" GroupName="pv" Tag="fit" Content="Fit" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvSource" Padding="3,6" FontSize="12" GroupName="pv" Tag="source" Content="Frame" Style="{StaticResource Seg}"/>
+            <UniformGrid Columns="3">
+              <RadioButton x:Name="PvHook" Padding="3,6" FontSize="12" GroupName="pv" Tag="hook" Content="Hook cut" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvGameplay" Padding="3,6" FontSize="12" GroupName="pv" Tag="gameplay" Content="Camera on top" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvStory" Padding="3,6" FontSize="12" GroupName="pv" Tag="story" Content="Story cut" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvFill" Padding="3,6" FontSize="12" GroupName="pv" Tag="fill" Content="Full screen" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvFit" Padding="3,6" FontSize="12" GroupName="pv" Tag="fit" Content="Whole picture" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvSource" Padding="3,6" FontSize="12" GroupName="pv" Tag="source" Content="Before it's made" Style="{StaticResource Seg}"/>
             </UniformGrid>
           </Border>
           <TextBlock x:Name="PreviewNote" Text="A still from your newest clip, drawn with the settings on the left, saved or not." Style="{StaticResource Note}"/>
@@ -403,7 +403,7 @@ function Show-PreviewImage {
     if ($info) {
         $what = switch ($which) {
             'hook' { 'How the Hook cut opens: a flash of the payoff with your headline. Then the build-up, the re-hook line, the payoff and your reaction.' }
-            'story' { 'Story cut starts like Game and switches to this full-screen view at the big moment.' }
+            'story' { 'Story cut starts like Camera on top and switches to this full-screen view at the big moment.' }
             'source' { 'The untouched frame. The green box is your facecam area.' }
             default { 'Sample caption and headline; real ones come from what is said.' }
         }

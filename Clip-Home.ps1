@@ -121,11 +121,13 @@ $(Get-ClipThemeXaml $c)
           <Border CornerRadius="16" Background="$($c.Group)" Padding="6" Height="330">
             <ListBox x:Name="Recs" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource Item}"/>
           </Border>
-          <UniformGrid Rows="1" Margin="0,12,0,0">
-            <Button x:Name="BothButton" Tag="&#xE945;" Style="{StaticResource Blue}" Content="Process stream" Margin="0,0,6,0" ToolTip="Find highlights and split into parts under 1 GB, for the selected recording."/>
-            <Button x:Name="HlButton" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Find highlights" Margin="3,0,3,0" ToolTip="Search the selected recording for clips. Clips already found or made for it are kept: they are set aside, not deleted."/>
-            <Button x:Name="SplitButton" Tag="&#xE8C6;" Style="{StaticResource Pill}" Content="Split into parts" Margin="6,0,0,0" ToolTip="Cut the selected recording into parts under 1 GB, with no quality change."/>
-          </UniformGrid>
+          <Button x:Name="BothButton" Tag="&#xE945;" Style="{StaticResource Blue}" Content="Process stream" Margin="0,12,0,0" ToolTip="Finds the clips in the selected recording and, if it is over 1 GB and not split yet, cuts it into parts under 1 GB. This is what happens by itself after a stream."/>
+          <Expander x:Name="FoldMore" Style="{StaticResource Fold}" Header="More: only find clips, or only split" Margin="0,2,0,0" IsExpanded="False">
+            <UniformGrid Rows="1">
+              <Button x:Name="HlButton" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Find clips" Margin="0,0,4,0" ToolTip="Search the selected recording for clips, and nothing else. Clips already found or made for it are kept: they are set aside, not deleted."/>
+              <Button x:Name="SplitButton" Tag="&#xE8C6;" Style="{StaticResource Pill}" Content="Split into parts" Margin="4,0,0,0" ToolTip="Cut the selected recording into parts under 1 GB, with no quality change."/>
+            </UniformGrid>
+          </Expander>
           <Grid Margin="0,10,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock x:Name="RecNote" Text="" Style="{StaticResource Sub}" Margin="4,0,12,0" LineHeight="18" VerticalAlignment="Center"/>
@@ -179,9 +181,9 @@ $(Get-ClipThemeXaml $c)
           <TextBlock Text="After each stream" Style="{StaticResource Head}" Margin="4,18,0,7"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
-              <CheckBox x:Name="AutoHl" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Find highlights automatically"/><TextBlock Text="Cut, captioned and formatted as set in Settings" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
+              <CheckBox x:Name="AutoHl" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Find clips automatically"/><TextBlock Text="Cut, captioned and formatted as set in Settings" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
               <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
-              <TextBlock Text="What you make" ToolTip="Tells Claude what a good moment looks like for your kind of video, and how to write the headline and caption."/>
+              <TextBlock Text="What you make" ToolTip="Tells Claude what a good clip looks like for your kind of video, and how to write the headline and caption."/>
               <Border CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,8,0,2">
                 <UniformGrid Rows="1">
                   <RadioButton x:Name="KindGameplay" GroupName="kind" Tag="gameplay" Content="Gameplay" Style="{StaticResource Seg}"/>
@@ -230,7 +232,7 @@ $(Get-ClipThemeXaml $c)
                 <Button x:Name="KeyTest" Tag="&#xE73E;" Style="{StaticResource Pill}" Content="Test" Margin="4,0,4,0"/>
                 <Button x:Name="KeyRemove" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Remove" Margin="4,0,0,0"/>
               </UniformGrid>
-              <TextBlock x:Name="KeyNote" Style="{StaticResource Sub}" Margin="0,10,0,0" LineHeight="17" Text="Connected, Claude judges each moment, writes the headline and trims the clip. Your Claude login counts toward your plan's usage. An API key is billed separately (console.anthropic.com)."/>
+              <TextBlock x:Name="KeyNote" Style="{StaticResource Sub}" Margin="0,10,0,0" LineHeight="17" Text="Connected, Claude judges each clip, writes the headline and trims the clip. Your Claude login counts toward your plan's usage. An API key is billed separately (console.anthropic.com)."/>
               </StackPanel>
             </StackPanel>
           </Border>
@@ -329,18 +331,69 @@ function Update-Buttons {
 function Get-Jobs {
     return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match ([regex]::Escape($PSScriptRoot) + '\\(Find-Highlights|Convert-Clip|After-Stream|Splitter\\ClipSplitter)\.ps1') } | ForEach-Object { [regex]::Match($_.CommandLine, '(Find-Highlights|Convert-Clip|After-Stream|ClipSplitter)\.ps1').Groups[1].Value })
 }
-# One log line as a short sentence: the time, no file names, no tool tags.
-function Format-Activity([string]$line) {
-    $t = $line -replace '^\d{4}-\d{2}-\d{2} (\d{2}:\d{2}):\d{2}\s+', '$1  ' -replace '\[[a-z ]+\]\s*', ''
-    if ($t -match '^(\d{2}:\d{2})  .*? -> .*?highlight 0?(\d+) at [\d-]+ (\w+) \d+x\d+\.mp4') { return "$($Matches[1])  Made clip $($Matches[2]) ($($Matches[3]))" }
-    $t = $t -replace '\d{4}-\d{2}-\d{2} (\d{2})-(\d{2})-\d{2} highlight 0?(\d+) at [\d-]+( (\w+) \d+x\d+)?(\.mp4)?', 'clip $3 of the $1:$2 stream'
-    $t = $t -replace '\d{4}-\d{2}-\d{2} (\d{2})-(\d{2})-\d{2}(\.mp4)?', 'the $1:$2 stream' -replace '\s+:', ':'
-    return $t
+# One log line as a sentence in his words, for the Activity list. Only what is SHOWN changes: the log file keeps every line as the app wrote it.
+# Returns $null for a line that is not shown (detail only the app needs). A line no rule knows has its numbers, paths and file names taken out,
+# or is left out when nothing plain is left; the technical step notes of making a clip (format, story, understand, vertical) are left out unless a rule knows them.
+function ConvertTo-ActivityLine([string]$line) {
+    if ($line -notmatch '^\d{4}-\d{2}-\d{2} (\d{2}):(\d{2}):\d{2}\s+(?:\[([a-z ]+)\]\s*)?(.*)$') { return $null }
+    $hr = [int]$Matches[1]; $min = [string]$Matches[2]; $tag = [string]$Matches[3]; $msg = ([string]$Matches[4]).Trim()
+    $when = '{0}:{1} {2}' -f $(if ($hr % 12) { $hr % 12 } else { 12 }), $min, $(if ($hr -ge 12) { 'pm' } else { 'am' })
+    $layout = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Other version'; blur = 'Whole picture'; crop = 'Full screen' }
+    $of = 'A clip'; if ($msg -match 'highlight 0?(\d+) at') { $of = "Clip $($Matches[1])" }
+    $say = $null; $known = $true
+    if ($msg -match ' -> .*?highlight 0?\d+ at [\d-]+ (\w+) \d+x\d+( v\d+)?\.mp4') {
+        $lay = [string]$Matches[1]; $again = [bool]$Matches[2]
+        $say = "$of made$(if ($again) { ' again' }) ($(if ($layout.ContainsKey($lay)) { $layout[$lay] } else { $lay }))"
+    }
+    elseif ($msg -match 'sound levelled') { $say = "${of}: sound levelled" }
+    elseif ($msg -match 'sound was already at the level') { $say = "${of}: sound was already right" }
+    elseif ($msg -match 'CHECK: passed all') { $say = "$of passed its checks" }
+    elseif ($msg -match 'CHECK: NEEDS A LOOK') { $say = "$of needs a look" }
+    elseif ($msg -match 'made again on his word, as version (\d+)') { $say = "$of made again (version $($Matches[1]))" }
+    elseif ($msg -match 'This clip has no record yet') { $say = "$of was not made: it has no record yet" }
+    elseif ($msg -match 'is approved, so it is not made again') { $say = "$of is approved, so it was not made again" }
+    elseif ($msg -match 'FAILED finding highlights in .*?\.(mp4|mkv|mov): (.*)$') { $why = ([string]$Matches[2] -replace 'highlights?', 'clip' -replace 'moments?', 'clip').TrimEnd('.'); $say = "Finding clips failed: $why." }
+    elseif ($msg -match ': highlights done$') { $say = 'Finished finding clips' }
+    elseif ($msg -match 'cut (\d+) highlight clips') { $k = [int]$Matches[1]; $say = "$k clip$(if ($k -ne 1) { 's' }) cut from the recording" }
+    elseif ($msg -match 'understood first: (\d+) song') { $k = [int]$Matches[1]; $say = "Listened to the whole recording first: $k song$(if ($k -ne 1) { 's' }) found" }
+    elseif ($msg -match 'NOT understood first') { $say = 'Picking clips by how loud the recording is' }
+    elseif ($msg -match '(\d+) moment\(s\) to make into clips.*?(\d+) candidate\(s\) held back') { $k = [int]$Matches[1]; $h = [int]$Matches[2]; $say = "$k clip$(if ($k -ne 1) { 's' }) picked$(if ($h) { ", $h held back" })" }
+    elseif ($msg -match 'the clips found and made before were kept') { $say = 'Clips from before were kept, set aside' }
+    elseif ($msg -match 'the run waits after Story.*?(\d+) moment\(s\) picked') { $k = [int]$Matches[1]; $say = "Waiting for you: $k clip$(if ($k -ne 1) { 's' }) picked, nothing cut yet" }
+    elseif ($msg -match 'carrying on from Story: (\d+) moment') { $k = [int]$Matches[1]; $say = "Carrying on: $k clip$(if ($k -ne 1) { 's' }) to cut" }
+    elseif ($msg -match 'HELD BACK at (\d+:\d+)') { $say = "A possible clip at $($Matches[1]) was held back" }
+    elseif ($msg -match 'moment at (\d+:\d+): held back') { $say = "A possible clip at $($Matches[1]) was held back" }
+    elseif ($msg -match 'keeping the moment at (\d+:\d+) that was held back') { $say = "A possible clip at $($Matches[1]) was kept, as you asked" }
+    elseif ($msg -match 'judged by Claude') { $say = 'Claude picked the clips' }
+    elseif ($tag -eq 'understand' -and $msg -match 'understood in \d+s') { $say = 'Understood the recording' }
+    elseif ($tag -eq 'seats' -and $msg -match 'sent back to the (\w+) by you, with the note "([^"]*)"') { $say = "$of sent back to the $(([string]$Matches[1]).ToLower()): $($Matches[2])" }
+    elseif ($tag -eq 'seats' -and $msg -match 'handed on by you from the (\w+) to the (\w+)') { $say = 'Handed on to the next step by you' }
+    elseif ($msg -match '^ops: .*Sent back to the (\w+)') { $say = "$of sent back to the $(([string]$Matches[1]).ToLower()) by the app" }
+    elseif ($tag -eq 'story' -and $msg -match 'shot list') { $say = "${of}: planned its shots" }
+    elseif ($tag -eq 'resolve' -and $msg -match 'fitted to|brought in under the tabs') { $say = 'DaVinci Resolve brought in' }
+    elseif ($tag -eq 'home' -and $msg -match 'started from home \((.*)\)') { $say = $(if ($Matches[1] -eq 'split') { 'Splitting the recording into parts' } elseif ($Matches[1] -match 'split') { 'Finding clips and splitting the recording' } else { 'Finding clips' }) + ' started' }
+    elseif ($tag -eq 'stream' -and $msg -match 'finding highlights') { $say = 'Finding clips in the new recording' }
+    elseif ($tag -eq 'stream' -and $msg -match ': done - (.*)$') { $say = "Done: $([string]$Matches[1] -replace 'highlights?', 'clips' -replace 'moments?', 'clips')" }
+    elseif ($tag -eq 'stream' -and $msg -match ': finished \(') { $say = 'A recording finished' }
+    elseif ($msg -match '^Saved last (\d+) minutes') { $say = "Saved the last $($Matches[1]) minutes of the stream" }
+    elseif ($msg -match '^Stream finished: working on') { $say = 'A stream finished: working on the recording' }
+    elseif ($msg -match '^Finding highlights in') { $say = 'Finding clips in the new recording' }
+    elseif ($msg -match 'new clip in Highlights\\Posted') { $say = 'A new clip is ready in the Post tab' }
+    elseif ($msg -match 'Words said OVER a song|candidate \d+ at|camera centred|captions transcribed|captions from|headline "|dark footage|zoom\(s\)|section\(s\) cut|WASTED ending|queued vertical conversion|understanding the recording first is switched off|the whole length of \d+ song|^ops: .*not worked by the seats') { $say = $null }
+    else { $known = $false }
+    if ($known) { if ($say) { return "$when  $say" }; return $null }
+    # No rule knows it: the notes of the steps of making a clip are left out; anything else is shown with its numbers, paths and file names taken out.
+    if ($tag -in 'format', 'story', 'understand', 'vertical', 'home', 'brand', 'socials', 'claude') { return $null }
+    $t = $msg -replace '\([^)]*\)', '' -replace '^ops:\s*', '' -replace '\bOps\b', 'The app' -replace '[A-Za-z]:\\\S*', '' -replace '\S*\\\S*', '' -replace '\S+\.(mp4|mkv|mov|json|ps1|png|jpg|log|csv|txt)\b', '' -replace '\d{4}-\d{2}-\d{2}( \d{2}-\d{2}-\d{2})?', ''
+    $t = $t -replace '\bhighlights\b', 'clips' -replace '\bhighlight\b', 'clip' -replace '\bmoments\b', 'clips' -replace '\bmoment\b', 'clip'
+    $t = $t -replace '[-+]?\d+([.:]\d+)*[A-Za-z%]*', '' -replace '\(\s*\)', '' -replace '\s+', ' ' -replace '\s+([:;,.])', '$1' -replace '^[\s:;,.-]+', ''
+    if (($t -replace '[^A-Za-z]', '').Length -lt 10) { return $null }
+    return "$when  $($t.Trim())"
 }
 function Refresh-Status {
     $tray = [bool](Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match ([regex]::Escape($PSScriptRoot) + '\\ClipHotkeys\.ps1') })
     $jobs = Get-Jobs
-    $work = if ($jobs -contains 'Find-Highlights') { 'Finding highlights now.' } elseif ($jobs -contains 'Convert-Clip') { 'Editing clips now.' } elseif ($jobs -contains 'ClipSplitter') { 'Splitting a recording now.' } else { 'Idle.' }
+    $work = if ($jobs -contains 'Find-Highlights') { 'Finding clips now.' } elseif ($jobs -contains 'Convert-Clip') { 'Editing clips now.' } elseif ($jobs -contains 'ClipSplitter') { 'Splitting a recording now.' } else { 'Idle.' }
     (N 'StatusLine').Text = "$(if ($tray) { 'Running: F7 saves the last 2 minutes, F8 the last 5.' } else { 'The background part is not running, so hotkeys and automatic steps are off.' }) $work"
     try { (N 'StatusDot').Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (@($jobs).Count) { $c.Accent } elseif ($tray) { $c.Good } else { $c.Faint })) } catch { Add-SilentError $_ }
     try {
@@ -354,7 +407,7 @@ function Refresh-Status {
             } else { (N 'BusyX').BeginAnimation([Windows.Media.TranslateTransform]::XProperty, $null) }
         }
     } catch { Add-SilentError $_ }
-    $lines = @(Get-Content $LogFile -Tail 60 -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^\d{4}-' -and $_ -notmatch '\[(home|brand|socials)\]|candidate \d+ at|camera centred|captions transcribed|captions from|headline "|dark footage|zoom\(s\)|section\(s\) cut|WASTED ending' } | Select-Object -Last 5 | ForEach-Object { Format-Activity $_ })
+    $lines = @(Get-Content $LogFile -Tail 60 -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { ConvertTo-ActivityLine $_ } | Where-Object { $_ } | Select-Object -Last 5)
     (N 'Activity').Text = $lines -join "`n"
 }
 
@@ -569,7 +622,7 @@ function Start-ForSelected([string]$do, [string]$what) {
     (N 'RecNote').Text = "$what started for $($it.Tag.File.Name). You will get a window when it is done; progress shows under Activity."
 }
 (N 'BothButton').Add_Click({ $it = (N 'Recs').SelectedItem; if ($it) { Start-ForSelected $(if ($it.Tag.File.Length -gt 1e9 -and $it.Tag.Parts -eq 0) { 'highlights,split' } else { 'highlights' }) 'Processing' } })
-(N 'HlButton').Add_Click({ Start-ForSelected 'highlights' 'Finding highlights' })
+(N 'HlButton').Add_Click({ Start-ForSelected 'highlights' 'Finding clips' })
 (N 'SplitButton').Add_Click({ Start-ForSelected 'split' 'Splitting' })
 (N 'CloseButton').Add_Click({ $win.Close() })
 
