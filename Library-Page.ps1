@@ -153,12 +153,12 @@ function Get-ShownRows {
     return @($with) + @($without)
 }
 function New-RowItem($r) {
-    $title = if ($r.Title) { [string]$r.Title } else { 'not written' }
+    $noHead = (-not $r.Title -or [string]$r.Title -eq 'not written'); $title = if ($noHead) { 'No headline yet' } else { [string]$r.Title }      # a clip with no headline says so in plain words, in the grey of other secondary text
     $ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'"
     $box = { param($name, $tip) "<Border Grid.Column='{0}' CornerRadius='8' Background='$($c.Track)' Padding='6,0' Height='30' Margin='0,0,6,0' VerticalAlignment='Center' BorderBrush='$($c.SecBorder)' BorderThickness='1'><TextBox x:Name='$name' Background='Transparent' BorderThickness='0' Foreground='$($c.Text)' CaretBrush='$($c.Text)' FontSize='13' VerticalContentAlignment='Center' MaxLength='12' ToolTip='$tip'/></Border>" }
     $chip = Get-ClipStateChipXaml $c (Get-StageWord ([string]$r.Stage)) $(if ($StageKind.ContainsKey([string]$r.Stage)) { $StageKind[[string]$r.Stage] } else { 'plain' }) '0,0,0,0'
     $x = "<Grid $ns Height='46'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='104'/><ColumnDefinition Width='118'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='62'/></Grid.ColumnDefinitions>" +
-         "<StackPanel VerticalAlignment='Center' Margin='0,0,10,0'><TextBlock FontSize='13' FontWeight='SemiBold' TextTrimming='CharacterEllipsis' ToolTip='$(Esc $title)'>$(Get-EmojiXaml $title 13)</TextBlock>" +
+         "<StackPanel VerticalAlignment='Center' Margin='0,0,10,0'>$(if ($noHead) { "<TextBlock FontSize='13' Foreground='$($c.Sub)' Text='$(Esc $title)'/>" } else { "<TextBlock FontSize='13' FontWeight='SemiBold' TextTrimming='CharacterEllipsis' ToolTip='$(Esc $title)'>$(Get-EmojiXaml $title 13)</TextBlock>" })" +
          "<TextBlock Text='$(Esc ([string]$r.Recording))' FontSize='11' Foreground='$($c.Sub)' TextTrimming='CharacterEllipsis' Margin='0,1,0,0'/></StackPanel>" +
          "<Grid Grid.Column='1' VerticalAlignment='Center' HorizontalAlignment='Left'>$chip</Grid>" +
          "<TextBlock Grid.Column='2' Text='$(Esc (Format-When $r.LastChange))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center'/>" +
@@ -190,7 +190,7 @@ function Save-Row($li) {
     if (-not $li -or -not $li.Tag) { return }
     $r = $li.Tag; $res = Save-RowNumbers $r (Get-RowTexts $li)
     if (-not $res.Ok) { Show-Said $res.Said 'bad'; return }
-    $title = if ($r.Title) { [string]$r.Title } else { 'This clip' }
+    $title = if ($r.Title -and [string]$r.Title -ne 'not written') { [string]$r.Title } else { 'this clip' }
     Refresh-Rows -Force -Except (Get-RowKey $r)
     Show-Said "Saved the numbers for $title." 'good'
 }
@@ -253,7 +253,8 @@ function Show-Row($r) {
     try { $media.Stop(); $media.Close() } catch { Add-SilentError $_ }
     $media.Source = $null; $script:playing = $false; Set-PlayLook $false; $seek.Value = 0; (N 'TimeText').Text = '0:00 / 0:00'
     if (-not $r) { (N 'TitleText').Text = ''; (N 'KindText').Text = ''; (N 'WatchHead').Text = 'Watch'; Set-Empty 'MediaEmpty' 'E714' 'Nothing to watch yet.' 'Pick a clip in the list.'; return }
-    Set-EmojiText (N 'TitleText') $(if ($r.Title) { [string]$r.Title } else { 'No headline written yet' }) 14
+    Set-EmojiText (N 'TitleText') $(if ($r.Title -and [string]$r.Title -ne 'not written') { [string]$r.Title } else { 'No headline yet' }) 14
+    $hasHead = ($r.Title -and [string]$r.Title -ne 'not written'); (N 'TitleText').Foreground = $brushes.ConvertFromString($(if ($hasHead) { $c.Text } else { $c.Sub })); (N 'TitleText').FontWeight = $(if ($hasHead) { 'SemiBold' } else { 'Normal' })
     (N 'KindText').Text = "$(Get-StageWord ([string]$r.Stage)). Recording: $($r.Recording)."
     (N 'WatchHead').Text = 'Watch'
     if ($r.Finished -and (Test-Path -LiteralPath ([string]$r.Finished))) {

@@ -472,7 +472,7 @@ select { font:inherit; font-size:14px; color:var(--ink); background:var(--card);
     if (!rs.length) { list.appendChild(el('div', 'empty', rows.length ? 'Nothing matches that filter.' : 'No clips are on record yet.')); return; }
     rs.forEach(function (r) {
       var row = el('div', 'row'), left = el('div', '');
-      left.appendChild(el('div', 'head' + (r.title === 'not written' ? ' none' : ''), r.title === 'not written' ? 'No headline written yet' : r.title));
+      left.appendChild(el('div', 'head' + (r.title === 'not written' ? ' none' : ''), r.title === 'not written' ? 'No headline yet' : r.title));
       left.appendChild(el('div', 'meta', r.recording + ' - ' + r.clip));
       left.appendChild(el('div', 'meta', (r.changed ? 'Last change ' + r.changed : 'No change on record') + (r.finished ? ' - a finished clip is ready' : '')));
       row.appendChild(left); row.appendChild(el('div', 'pill', label[r.stage] || r.stage));

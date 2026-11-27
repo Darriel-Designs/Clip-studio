@@ -114,7 +114,7 @@ if ($libRoot) {
             Equal (($items | ForEach-Object { $_.Tag.Clip }) -join ' / ') "$kb / $kd / $ka / $kp"
             Equal (($items | ForEach-Object { $_.Tag.Stage }) -join ',') 'built,designed,found,posted'
             $t = @(Get-LibPageTexts $items[0].Content); if ($t -notcontains 'Built') { throw "the first row says: $($t -join ' | ')" }
-            $t3 = @(Get-LibPageTexts $items[2].Content); if ($t3 -notcontains 'not written') { throw "a clip with no headline says: $($t3 -join ' | ')" }
+            $t3 = @(Get-LibPageTexts $items[2].Content); if ($t3 -notcontains 'No headline yet') { throw "a clip with no headline says: $($t3 -join ' | ')" }
             $tj = $t -join ' | '; if ($tj -cnotmatch '\d (am|pm)\b' -or $tj -cmatch '\d (AM|PM)\b') { throw "the time is not 12-hour am/pm: $tj" } }
         Check 'the stage filter (a real click on Built) leaves 1 row, and All brings back 4' {
             & $mod { $b = N 'SBuilt'; $b.IsChecked = $true; $b.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }; Invoke-LibPump 200
