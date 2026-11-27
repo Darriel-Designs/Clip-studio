@@ -444,7 +444,7 @@ select { font:inherit; font-size:14px; color:var(--ink); background:var(--card);
 <script>
 (function () {
   var rows = JSON.parse(document.getElementById('rows').textContent);
-  var stages = [['found', 'Found'], ['designed', 'Designed'], ['built', 'Built'], ['his notes', 'Your notes'], ['approved', 'Approved'], ['rendered', 'Rendered'], ['posted', 'Posted']];
+  var stages = [['found', 'Found'], ['designed', 'Designed'], ['built', 'Built'], ['his notes', 'Your notes'], ['approved', 'Approved'], ['rendered', 'Rendered'], ['posted', 'In Post']];
   var label = {}; stages.forEach(function (s) { label[s[0]] = s[1]; });
   var want = { stage: '', rec: '' };
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) { e.className = cls; } if (text !== undefined && text !== null) { e.textContent = text; } return e; }

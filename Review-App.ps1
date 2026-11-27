@@ -67,7 +67,7 @@ You are reviewing a small Windows app called Clip Studio for the one streamer wh
 
 What the app does today:
 - After a stream, it searches the recording for loud moments and asks Claude to judge each one (keep or reject, where to start and end, where the payoff is, a headline). Kept moments are cut out as "found clips".
-- Review clips tab: the streamer watches each found clip, writes a headline and story, marks the payoff, picks formats, then presses Make clip. They can also mark it "Not a clip", delete it, or pull in 15 more seconds from the start of the recording when the clip begins too late.
+- Found clips tab: the streamer watches each found clip, writes a headline and story, marks the payoff, picks formats, then presses Make clip. They can also mark it "Not a clip", delete it, or pull in 15 more seconds from the start of the recording when the clip begins too late.
 - Formats: Hook cut (tease, build-up, a re-hook line, payoff, short reaction), Gameplay, Story cut (camera on top), Fill, Fit. Captions are burned in, in a chosen style.
 - Made clips tab: watch finished clips, save as ready to post, send to CapCut as an editable project (camera, gameplay and captions as separate pieces), delete, ask for changes in plain words (Claude maps the request to the clip's settings and remakes it), and chat with Claude Opus about a clip.
 - Standing rules: plain-language rules the streamer has stated, which Claude follows when picking clips, chatting and making changes.
@@ -115,7 +115,7 @@ Write for a reader who is not a programmer: plain words, no jargon. For each ide
 
     $ideas = @($out.ideas | ForEach-Object { $_ }); $rules = @($out.suggested_rules | ForEach-Object { $_ }); $good = @($out.working_well | ForEach-Object { $_ })
     $md = New-Object Text.StringBuilder
-    [void]$md.AppendLine("Clip Studio review by Claude Opus, $(Get-Date -Format 'yyyy-MM-dd HH:mm')"); [void]$md.AppendLine('')
+    [void]$md.AppendLine("Clip Studio review by Claude, $(Get-Date -Format 'yyyy-MM-dd HH:mm')"); [void]$md.AppendLine('')
     [void]$md.AppendLine([string]$out.summary); [void]$md.AppendLine('')
     if ($good) { [void]$md.AppendLine('WORKING WELL'); foreach ($g in $good) { [void]$md.AppendLine("- $g") }; [void]$md.AppendLine('') }
     [void]$md.AppendLine('IDEAS, BEST FIRST'); $n = 0

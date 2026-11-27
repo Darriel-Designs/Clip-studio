@@ -334,8 +334,9 @@ if ($Embedded) {
     $root = N 'Root'; $page = N 'Page'; $root.Children.Remove($page); $page.Margin = New-Object Windows.Thickness 0
     $script:PageContent = $page
     function Enter-Page { if (-not $script:dirty) { $script:briefs = @{} }; Show-First }
-    function Leave-Page { }
-    function Close-Page { }
+    # Leaving the tab keeps what was changed here (the same path as the Save button), only when something was changed.
+    function Leave-Page { if ($script:dirty) { try { [void](Save-All) } catch { Add-SilentError $_ } } }
+    function Close-Page { if ($script:dirty) { try { [void](Save-All) } catch { Add-SilentError $_ } } }
     return
 }
 Show-First

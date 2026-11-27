@@ -121,7 +121,10 @@ $(Get-SeatCard 'C' 'Co-pilot' 'A second, different AI beside the pilot. Leave it
             <Button x:Name="LoginAddFolder" Grid.Column="2" Style="{StaticResource PillS}" Tag="&#xE710;" Content="Add this folder" Margin="8,0,0,0"/>
           </Grid>
           <TextBlock x:Name="LoginSaid" Style="{StaticResource Sub}" Margin="2,10,0,0" Text=""/>
-          <TextBlock Style="{StaticResource Sub}" Margin="2,6,0,0" Text="Signing in is yours to do, in a terminal: run  set CLAUDE_CONFIG_DIR=&lt;the login's folder&gt;  then  claude, then type /login. The usual sign-in needs no set line. Check sign-in asks the Claude tool about that one login, only when you press it."/>
+          <TextBlock Style="{StaticResource Sub}" Margin="2,6,0,0" Text="Adding another Claude sign-in is a one-time setup on this PC; ask for help with it."/>
+          <Expander Style="{StaticResource Fold}" Header="How to add another sign-in" Margin="0,2,0,0" IsExpanded="False">
+          <TextBlock Style="{StaticResource Sub}" Margin="2,2,0,0" Text="Signing in is yours to do, in a terminal: run  set CLAUDE_CONFIG_DIR=&lt;the login's folder&gt;  then  claude, then type /login. The usual sign-in needs no set line. Check sign-in asks the Claude tool about that one login, only when you press it."/>
+          </Expander>
         </StackPanel>
       </Border>
     </StackPanel>

@@ -1291,7 +1291,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     }
     if ($script:needLook) { Show-Tip ("Made, but {0} version(s) need a look before posting: {1}. Made clips says why." -f $script:needLook.Count, $clip.BaseName) }
     elseif ($done.Count + $skipped.Count -eq $jobs.Count) { Show-Tip ("Formatted versions ready: {0}" -f $clip.BaseName) }
-    else { Show-Tip ("Formatting had a problem for {0}. See ClipHotkeys.log." -f $clip.Name) $true }
+    else { Show-Tip ("Formatting had a problem for {0}. The details are in the app's activity list on Home." -f $clip.Name) $true }
 } finally {
     if ($srtRel) { Remove-Item (Join-Path $ToolsDir $srtRel) -Force -ErrorAction SilentlyContinue }
     if ($rxArtRel) { $assFiles += $rxArtRel }

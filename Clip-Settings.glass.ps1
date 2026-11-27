@@ -115,7 +115,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           <TextBlock Text="Where a run waits for you" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
-              <RadioButton x:Name="WaitStory" GroupName="runwaits" Tag="story" Content="After Story" Style="{StaticResource Seg}" ToolTip="The moments are picked and nothing is cut. You look at them on the Stages tab, then press Do the rest for me."/>
+              <RadioButton x:Name="WaitStory" GroupName="runwaits" Tag="story" Content="After Story" Style="{StaticResource Seg}" ToolTip="The moments are picked and nothing is cut. You look at them on the Stages tab, then press Hand on to the Editor."/>
               <RadioButton x:Name="WaitPost" GroupName="runwaits" Tag="post" Content="Before Post" Style="{StaticResource Seg}" ToolTip="Clips are made and checked. You watch them and save the ones to post."/>
               <RadioButton x:Name="WaitNever" GroupName="runwaits" Tag="never" Content="Never" Style="{StaticResource Seg}" ToolTip="Clips that pass their check are put in the post queue by themselves. Posting is still yours to press."/>
             </UniformGrid>
@@ -162,8 +162,8 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           <TextBlock Text="When two close-ups are stacked, who has the top one. The panels are equal and both faces are made the same size. The same choice is on the Designer's desk, on the Stages tab." Style="{StaticResource Note}" Margin="6,0,0,8"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
-              <RadioButton x:Name="RxTopLeft" GroupName="rxtop" Tag="left" Content="The person on the left of the camera" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="RxTopRight" GroupName="rxtop" Tag="right" Content="The person on the right of the camera" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="RxTopLeft" GroupName="rxtop" Tag="left" Content="Left person" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="RxTopRight" GroupName="rxtop" Tag="right" Content="Right person" Style="{StaticResource Seg}"/>
             </UniformGrid>
           </Border>
           <TextBlock Text="When two close-ups are stacked. Left and right as the camera sees you." Style="{StaticResource Note}"/>
@@ -251,7 +251,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
                 </StackPanel>
               </Grid>
               <Border Style="{StaticResource Hair}" Visibility="$aiVis"/>
-              <CheckBox x:Name="Ai" Style="{StaticResource Switch}" Visibility="$aiVis"><StackPanel><TextBlock Text="Let Claude Opus pick and trim highlights"/><TextBlock Text="Needs Claude connected on the Home tab" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
+              <CheckBox x:Name="Ai" Style="{StaticResource Switch}" Visibility="$aiVis"><StackPanel><TextBlock Text="Let Claude pick and trim highlights"/><TextBlock Text="Needs Claude connected on the Home tab" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
               <Border Style="{StaticResource Hair}"/>
               <CheckBox x:Name="Smart" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="$smartTitle"/><TextBlock Text="Slower" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
             </StackPanel>
@@ -398,7 +398,7 @@ function Show-PreviewImage {
         (N 'PreviewImage').Source = $bmp; (N 'PreviewStatus').Text = ''
     } else {
         (N 'PreviewImage').Source = $null
-        (N 'PreviewStatus').Text = if ($info) { 'This layout is not made with the current shape or facecam area.' } else { 'The preview could not be made. See ClipHotkeys.log.' }
+        (N 'PreviewStatus').Text = if ($info) { 'This layout is not made with the current shape or facecam area.' } else { 'The preview could not be made. The details are in the app''s activity list on Home.' }
     }
     if ($info) {
         $what = switch ($which) {
@@ -470,7 +470,7 @@ $win.Add_Closed({
     Remove-Item $script:pvDir -Recurse -Force -ErrorAction SilentlyContinue
 })
 (N 'SaveButton').Add_Click({
-    Save-ClipSettings (Get-NewSettings)
+    Save-ClipSettings (Get-NewSettings); $script:dirty = $false
     if ($script:Embedded) { (N 'SaveButton').Content = 'Saved'; (N 'PreviewNote').Text = "Settings saved at $(Get-Date -Format 'h:mm:ss tt'). They apply to the next clips made." } else { $win.Close() }
 })
 (N 'SeatsButton').Add_Click({ try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-nav.txt'), 'seats') } catch { Add-SilentError $_ }; if (-not $script:Embedded) { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Clip-Seats.ps1')`"" } })
@@ -485,11 +485,20 @@ if ($script:Embedded) {
     (N 'CancelButton').Visibility = 'Collapsed'
     (N 'Scroll').MaxHeight = [Math]::Max(420, [Windows.SystemParameters]::WorkArea.Height - 250)
     # any change makes the button say Save again
-    $panel.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent, [Windows.RoutedEventHandler] { param($src, $e) if ($e.OriginalSource -ne (N 'SaveButton')) { (N 'SaveButton').Content = 'Save' } })
+    $panel.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent, [Windows.RoutedEventHandler] { param($src, $e) if ($e.OriginalSource -ne (N 'SaveButton')) { (N 'SaveButton').Content = 'Save'; if ($e.OriginalSource -is [Windows.Controls.CheckBox] -or ($e.OriginalSource -is [Windows.Controls.RadioButton] -and $e.OriginalSource.GroupName -ne 'pv')) { $script:dirty = $true } } })
+    $panel.AddHandler([Windows.Controls.TextBox]::TextChangedEvent, [Windows.Controls.TextChangedEventHandler] { param($src, $e) $script:dirty = $true; (N 'SaveButton').Content = 'Save' })
+    $script:dirty = $false
     $script:PageContent = $panel
     function Enter-Page { if (-not (N 'PreviewImage').Source) { Start-Preview } }
-    function Leave-Page { }
+    # Leaving the tab keeps what was changed here (the same path as the Save button), only when something was changed.
+    function Save-IfChanged {
+        if (-not $script:dirty) { return }
+        try { Save-ClipSettings (Get-NewSettings); $script:dirty = $false; (N 'SaveButton').Content = 'Saved'; (N 'PreviewNote').Text = "Settings saved at $(Get-Date -Format 'h:mm:ss tt'). They apply to the next clips made." }
+        catch { Add-SilentError $_; (N 'PreviewNote').Text = 'Your changes on this page could not be saved. Open Settings again and press Save.' }
+    }
+    function Leave-Page { Save-IfChanged }
     function Close-Page {
+        Save-IfChanged
         $script:pvTimer.Stop()
         if ($script:pvProc -and -not $script:pvProc.HasExited) { try { $script:pvProc.Kill() } catch { Add-SilentError $_ } }
         Remove-Item $script:pvDir -Recurse -Force -ErrorAction SilentlyContinue

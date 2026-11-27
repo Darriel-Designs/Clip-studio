@@ -17,7 +17,7 @@ $inv = [Globalization.CultureInfo]::InvariantCulture
 $c = Get-ClipTheme; $brushes = New-Object Windows.Media.BrushConverter
 
 $Stages = @('found', 'designed', 'built', 'his notes', 'approved', 'rendered', 'posted')
-$StageWord = @{ 'found' = 'Found'; 'designed' = 'Designed'; 'built' = 'Built'; 'his notes' = 'His notes'; 'approved' = 'Approved'; 'rendered' = 'Rendered'; 'posted' = 'Posted' }
+$StageWord = @{ 'found' = 'Found'; 'designed' = 'Designed'; 'built' = 'Built'; 'his notes' = 'Your notes'; 'approved' = 'Approved'; 'rendered' = 'Rendered'; 'posted' = 'In Post' }
 # one look per stage (the chip kinds of Theme.ps1): the first stages quiet, then the accent, amber for his notes, green once he has said yes
 $StageKind = @{ 'found' = 'plain'; 'designed' = 'the rules'; 'built' = 'done'; 'his notes' = 'held'; 'approved' = 'ready'; 'rendered' = 'the AI'; 'posted' = 'you' }
 
@@ -40,10 +40,10 @@ $(Get-ClipThemeXaml $c)
           <RadioButton x:Name="SFound" GroupName="stg" Tag="found" Content="Found" Style="{StaticResource Seg}"/>
           <RadioButton x:Name="SDesigned" GroupName="stg" Tag="designed" Content="Designed" Style="{StaticResource Seg}"/>
           <RadioButton x:Name="SBuilt" GroupName="stg" Tag="built" Content="Built" Style="{StaticResource Seg}"/>
-          <RadioButton x:Name="SNotes" GroupName="stg" Tag="his notes" Content="His notes" Style="{StaticResource Seg}"/>
+          <RadioButton x:Name="SNotes" GroupName="stg" Tag="his notes" Content="Your notes" Style="{StaticResource Seg}"/>
           <RadioButton x:Name="SApproved" GroupName="stg" Tag="approved" Content="Approved" Style="{StaticResource Seg}"/>
           <RadioButton x:Name="SRendered" GroupName="stg" Tag="rendered" Content="Rendered" Style="{StaticResource Seg}"/>
-          <RadioButton x:Name="SPosted" GroupName="stg" Tag="posted" Content="Posted" Style="{StaticResource Seg}"/>
+          <RadioButton x:Name="SPosted" GroupName="stg" Tag="posted" Content="In Post" Style="{StaticResource Seg}"/>
         </StackPanel>
       </Border>
     </Grid>
@@ -60,7 +60,7 @@ $(Get-ClipThemeXaml $c)
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="292"/></Grid.ColumnDefinitions>
       <StackPanel Grid.Column="0">
         <Grid Margin="13,0,17,5">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="104"/><ColumnDefinition Width="118"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="62"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="104"/><ColumnDefinition Width="118"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="108"/></Grid.ColumnDefinitions>
           <TextBlock Text="Clip" Style="{StaticResource Head}" Margin="4,0,0,0"/>
           <TextBlock Grid.Column="1" Text="Stage" Style="{StaticResource Head}" Margin="0"/>
           <TextBlock Grid.Column="2" Text="Last change" Style="{StaticResource Head}" Margin="0"/>
@@ -157,7 +157,7 @@ function New-RowItem($r) {
     $ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'"
     $box = { param($name, $tip) "<Border Grid.Column='{0}' CornerRadius='8' Background='$($c.Track)' Padding='6,0' Height='30' Margin='0,0,6,0' VerticalAlignment='Center' BorderBrush='$($c.SecBorder)' BorderThickness='1'><TextBox x:Name='$name' Background='Transparent' BorderThickness='0' Foreground='$($c.Text)' CaretBrush='$($c.Text)' FontSize='13' VerticalContentAlignment='Center' MaxLength='12' ToolTip='$tip'/></Border>" }
     $chip = Get-ClipStateChipXaml $c (Get-StageWord ([string]$r.Stage)) $(if ($StageKind.ContainsKey([string]$r.Stage)) { $StageKind[[string]$r.Stage] } else { 'plain' }) '0,0,0,0'
-    $x = "<Grid $ns Height='46'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='104'/><ColumnDefinition Width='118'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='62'/></Grid.ColumnDefinitions>" +
+    $x = "<Grid $ns Height='46'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='104'/><ColumnDefinition Width='118'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='108'/></Grid.ColumnDefinitions>" +
          "<StackPanel VerticalAlignment='Center' Margin='0,0,10,0'>$(if ($noHead) { "<TextBlock FontSize='13' Foreground='$($c.Sub)' Text='$(Esc $title)'/>" } else { "<TextBlock FontSize='13' FontWeight='SemiBold' TextTrimming='CharacterEllipsis' ToolTip='$(Esc $title)'>$(Get-EmojiXaml $title 13)</TextBlock>" })" +
          "<TextBlock Text='$(Esc ([string]$r.Recording))' FontSize='11' Foreground='$($c.Sub)' TextTrimming='CharacterEllipsis' Margin='0,1,0,0'/></StackPanel>" +
          "<Grid Grid.Column='1' VerticalAlignment='Center' HorizontalAlignment='Left'>$chip</Grid>" +
@@ -171,7 +171,7 @@ function New-RowItem($r) {
         $b = $g.FindName($n); $b.Text = $(if ($null -ne $vals[$n] -and "$($vals[$n])" -ne '') { [string]$vals[$n] } else { '' }); $b.Tag = $li
         $b.Add_KeyDown({ param($src, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Save-Row $src.Tag } })
     }
-    $btn = New-Object Windows.Controls.Button; $btn.Style = $win.FindResource('Pill'); $btn.Content = 'Save'; $btn.Height = 30; $btn.Width = 54; $btn.FontSize = 12; $btn.DataContext = $li
+    $btn = New-Object Windows.Controls.Button; $btn.Style = $win.FindResource('Pill'); $btn.Content = 'Save numbers'; $btn.Height = 30; $btn.Width = 98; $btn.FontSize = 12; $btn.DataContext = $li
     $btn.ToolTip = 'Keeps the numbers you typed for this clip.'; [Windows.Controls.Grid]::SetColumn($btn, 7); $btn.HorizontalAlignment = 'Left'; $btn.VerticalAlignment = 'Center'
     $btn.Add_Click({ param($src, $e) Save-Row $src.DataContext })
     [void]$g.Children.Add($btn)

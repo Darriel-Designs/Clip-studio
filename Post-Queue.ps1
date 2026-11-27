@@ -45,7 +45,7 @@ $(Get-ClipThemeXaml $c)
   <Grid x:Name="Root">
   <Grid x:Name="Page" Margin="18" Width="1090" Height="600">
     <Grid.ColumnDefinitions><ColumnDefinition Width="330"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel Grid.ColumnSpan="3" Margin="0,0,0,14">
       <TextBlock Text="Post queue" FontSize="22" FontWeight="SemiBold"/>
       <TextBlock x:Name="Summary" Foreground="$($c.Sub)" Margin="0,2,0,0"/>
@@ -98,11 +98,13 @@ $(Get-ClipThemeXaml $c)
       <Button x:Name="RedraftButton" Tag="&#xE72C;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Redraft" DockPanel.Dock="Left" ToolTip="Ask Claude for a fresh caption and hashtags."/>
       <Button x:Name="CopyButton" Tag="&#xE8C8;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Copy caption" DockPanel.Dock="Left"/>
       <Button x:Name="ShowButton" Tag="&#xE838;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Show file" DockPanel.Dock="Left"/>
-      <Button x:Name="DoneButton" Tag="&#xE73E;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Mark posted" DockPanel.Dock="Left" ToolTip="Moves the file to Highlights\Posted\TikTok so it leaves the queue."/>
+      <Button x:Name="DoneButton" Tag="&#xE73E;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Mark posted" DockPanel.Dock="Left" ToolTip="Takes it off this list and files it with the clips you have already posted."/>
       <Button x:Name="WindowButton" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="TikTok window" DockPanel.Dock="Left" ToolTip="Opens Clip Studio's own TikTok window, where posting happens. Sign in there once."/>
-      <CheckBox x:Name="SoundOn" Style="{StaticResource Sw}" Content="Quiet trending sound" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="Posting adds a sound from TikTok's For You suggestions (a GTA one when there is one), turned down to 1% (-40 dB) so it isn't heard."/>
-      <CheckBox x:Name="AutoPost" Style="{StaticResource Sw}" Content="Post for me" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="Off: Post copies the caption, opens TikTok and shows you the file to drag in. On: Clip Studio drives its own signed-in TikTok window and posts for you. TikTok does not allow posting this way, so it could put your account at risk. Your choice."/>
-      <CheckBox x:Name="AutoOpen" Style="{StaticResource Sw}" Content="Open when a clip is saved" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="When a new clip lands in Highlights\Posted, this window opens on its own (after your stream if you're live)."/>
+    </DockPanel>
+    <DockPanel Grid.Row="4" Grid.ColumnSpan="3" Margin="0,8,0,0" LastChildFill="False">
+      <CheckBox x:Name="SoundOn" Style="{StaticResource Sw}" Content="Quiet trending sound" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Left" Margin="0,0,20,0" ToolTip="Posting adds a sound from TikTok's For You suggestions (a GTA one when there is one), turned down to 1% (-40 dB) so it isn't heard."/>
+      <CheckBox x:Name="AutoPost" Style="{StaticResource Sw}" Content="Post for me" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Left" Margin="0,0,20,0" ToolTip="Off: Post copies the caption, opens TikTok and shows you the file to drag in. On: Clip Studio drives its own signed-in TikTok window and posts for you. TikTok does not allow posting this way, so it could put your account at risk. Your choice."/>
+      <CheckBox x:Name="AutoOpen" Style="{StaticResource Sw}" Content="Open when a clip is ready to post" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Left" Margin="0,0,20,0" ToolTip="When a new clip is marked ready to post, this window opens on its own (after your stream if you're live)."/>
     </DockPanel>
   </Grid>
   </Grid>
@@ -175,7 +177,7 @@ function Test-PostGate {
     return $false
 }
 function Show-Gate {
-    if (-not $script:cur) { (N 'AnywayButton').Visibility = 'Collapsed'; (N 'RedraftButton').Visibility = 'Visible'; (N 'GateNote').Text = ''; return }
+    if (-not $script:cur) { (N 'AnywayButton').Visibility = 'Collapsed'; (N 'RedraftButton').Visibility = 'Visible'; (N 'RedraftButton').IsEnabled = $false; (N 'GateNote').Text = ''; return }
     $g = $script:cur.Gate; $ok = [bool]($g -and $g.Ok)
     (N 'AnywayButton').Visibility = $(if ($ok) { 'Collapsed' } else { 'Visible' })
     (N 'GateNote').Text = $(if (-not $g) { '' } elseif (-not $ok) { [string]$g.Why } elseif ($g.Anyway) { [string]$g.Line + '. Nobody has listened.' } else { [string]$g.Line + '. Nobody has listened.' })
@@ -212,7 +214,7 @@ function Check-Posting {
     if ($r -and $r.ok) {
         $media.Stop(); $media.Source = $null; $script:cur = $null
         Load-List
-        Set-Status "Posted to TikTok: $($p.Clip.Title). It's filed under Posted\TikTok. Next one is up."
+        Set-Status "Posted to TikTok: $($p.Clip.Title). It is filed with your posted clips. Next one is up."
     } else {
         $why = if ($r -and $r.message) { "Couldn't post it automatically ($([string]$r.message))." } else { "Couldn't post it automatically." }
         if ([string]$r.message -match 'not signed in') { Set-Status "TikTok is signed out in Clip Studio's TikTok window, so nothing was posted. Sign in there (it's open on the login page), then click Post again." }
@@ -243,8 +245,8 @@ function Load-List([string]$keep) {
     $posted = @(Get-ChildItem $doneDir -File -Filter *.mp4 -ErrorAction SilentlyContinue).Count
     $titles = @($script:queue | ForEach-Object Title | Sort-Object -Unique).Count
     $refused = @($script:queue | Where-Object { -not $_.Gate.Ok }).Count
-    (N 'Summary').Text = if ($script:queue.Count) { "$($script:queue.Count) videos waiting ($titles different clips), oldest first. $(if ($refused) { "$refused of them cannot be posted: not checked, or failed the check. " })$posted already posted to TikTok." } else { "Nothing waiting. Save clips in Review clips to add them here. $posted already posted to TikTok." }
-    foreach ($b in 'PostButton', 'CopyButton', 'ShowButton', 'DoneButton') { (N $b).IsEnabled = [bool]$script:queue.Count }
+    (N 'Summary').Text = if ($script:queue.Count) { "$($script:queue.Count) videos waiting ($titles different clips), oldest first. $(if ($refused) { "$refused of them cannot be posted: not checked, or failed the check. " })$posted already posted to TikTok." } else { "Nothing waiting. On Made clips, press Ready to post and the clip shows up here. $posted already posted to TikTok." }
+    foreach ($b in 'PostButton', 'CopyButton', 'ShowButton', 'DoneButton', 'RedraftButton') { (N $b).IsEnabled = [bool]$script:queue.Count }
     $keepIndex = -1; for ($i = 0; $i -lt $script:queue.Count; $i++) { if ($script:queue[$i].Path -eq $keep) { $keepIndex = $i } }
     if ($keepIndex -ge 0) { $list.SelectedIndex = $keepIndex }
     elseif ($list.Items.Count) { $list.SelectedIndex = 0 } else { $media.Source = $null; (N 'Caption').Text = ''; (N 'MediaNote').Text = ''; $script:cur = $null; Show-Gate }
@@ -327,7 +329,7 @@ $media.Add_MediaEnded({ $media.Position = [TimeSpan]::Zero; $media.Play() })
         [IO.File]::AppendAllText($historyFile, "$line`r`n", (New-Object Text.UTF8Encoding($false)))
         Write-Log "marked posted to TikTok: $([IO.Path]::GetFileName($dest))"
         Load-List
-        Set-Status 'Moved to Posted\TikTok. Next one is up.'
+        Set-Status 'Filed with your posted clips. Next one is up.'
     } catch { Set-Status "Couldn't move the file: $($_.Exception.Message)" }
 })
 $win.Add_Closing({ Save-Prefs; try { $media.Stop(); $media.Close() } catch { Add-SilentError $_ } })
@@ -338,7 +340,7 @@ function Show-AutoParts { $on = [bool](N 'AutoPost').IsChecked; (N 'SoundOn').Vi
 Show-AutoParts
 (N 'AutoPost').Add_Click({ Save-Prefs; Show-AutoParts; Set-Status $(if ((N 'AutoPost').IsChecked) { 'Post for me is on. Clip Studio will post through its own TikTok window. TikTok does not allow this, so it is at your own risk.' } else { 'Post for me is off. Post copies the caption and opens TikTok for you to finish.' }) })
 (N 'SoundOn').Add_Click({ Save-Prefs })
-(N 'AutoOpen').Add_Click({ Save-Prefs; Set-Status $(if ((N 'AutoOpen').IsChecked) { 'This window will open by itself when a clip is saved.' } else { 'Open it from the tray menu: Post queue (TikTok).' }) })
+(N 'AutoOpen').Add_Click({ Save-Prefs; Set-Status $(if ((N 'AutoOpen').IsChecked) { 'This window will open by itself when a clip is ready to post.' } else { 'Open it from the Post tab.' }) })
 
 # To draw the page with a chosen clip up:  $env:CLIP_PREVIEW_CLIP = '3'  (the third in the queue), and with
 # $env:CLIP_PREVIEW_OPEN = '1' as it looks once Post has been pressed on it (the rule's answer; nothing is posted).

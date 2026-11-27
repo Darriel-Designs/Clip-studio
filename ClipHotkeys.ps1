@@ -160,7 +160,7 @@ $openSettings = {
 $settingsItem = $menu.Items.Add('Settings...')
 $settingsItem.add_Click($openSettings)
 $script:tray.add_DoubleClick($openHome)
-$reviewItem = $menu.Items.Add('Review clips...')
+$reviewItem = $menu.Items.Add('Found clips...')
 $reviewItem.add_Click({
     # Manual mode: go through the found clips, describe them, choose formats, then Make / Save / Send to CapCut.
     $r = Join-Path $PSScriptRoot 'Clip-Home.ps1'

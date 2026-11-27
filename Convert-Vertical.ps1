@@ -100,7 +100,7 @@ try {
     }
     if ($done.Count -eq $jobs.Count -and $look) { Show-Tip ("Vertical versions made for {0}, but {1} need a look before posting. The reasons are in the activity log." -f $clip.BaseName, $look.Count) $true }
     elseif ($done.Count -eq $jobs.Count) { Show-Tip ("Vertical versions ready: {0}" -f $clip.BaseName) }
-    else { Show-Tip ("Vertical conversion had a problem for {0}. See ClipHotkeys.log." -f $clip.Name) $true }
+    else { Show-Tip ("Vertical conversion had a problem for {0}. The details are in the app's activity list on Home." -f $clip.Name) $true }
 } finally {
     if ($srtRel) { Remove-Item (Join-Path $ToolsDir $srtRel) -Force -ErrorAction SilentlyContinue }
     $mutex.ReleaseMutex()

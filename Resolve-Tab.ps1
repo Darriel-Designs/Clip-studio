@@ -71,7 +71,7 @@ function Update-ResolveFit([switch]$Front) {
     $fresh = ($key -ne $script:fitKey)
     if ($fresh -or $Front) { [void](Move-WindowTo $rw.Handle $a.X $a.Y $a.W $a.H); $script:fitKey = $key }
     if ($Front) { [void](Show-WindowFront $rw.Handle) }
-    if ($fresh) { Write-ResolveLog "fitted to $($a.W) x $($a.H) at $($a.X), $($a.Y)" }
+    if ($fresh) { Write-ResolveLog "DaVinci Resolve was brought in under the tabs." }
     return $true
 }
 

@@ -25,7 +25,7 @@ try {
     if (-not (Test-Path -LiteralPath $File)) { Finish $false '' '' 'That clip file is gone.' }
     $made = Get-Item -LiteralPath $File
     $mm = [regex]::Match($made.BaseName, '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$')
-    # Two kinds of clip can be talked about: a finished one (Made clips tab), or a found one that has not been made yet (Review clips tab).
+    # Two kinds of clip can be talked about: a finished one (Made clips tab), or a found one that has not been made yet (Found clips tab).
     $review = $false
     if ($mm.Success) { $base = $mm.Groups['base'].Value; $layout = $mm.Groups['layout'].Value; $dir = Split-Path $made.DirectoryName; $src = Join-Path $dir "$base.mp4" }
     elseif ($made.BaseName -match '^.+ highlight \d+ at [\d-]+$' -and $made.DirectoryName -notmatch '\\(Formatted|Posted|CapCut)$') { $review = $true; $base = $made.BaseName; $layout = 'raw'; $dir = $made.DirectoryName; $src = $made.FullName }
@@ -145,7 +145,7 @@ To change the clip, end your message with one final line that starts with DO: or
 Example: DO: {"start_second":20.1,"end_second":41.5,"headline":"He really thought he got away","summary":"Starts on 'Stop! Get down' and ends after the reaction, with a new headline."}
 
 Use DO when the streamer asks for a change or says yes to one you proposed: it is made at once and the clip is remade, which takes a minute or two, and they can undo it. Use APPLY when you are proposing something they have not agreed to: it becomes a button. In your message say plainly what you are changing and which seconds; do not say it is done, because it has not happened yet when they read you. Use at most one DO or APPLY line per message and none while you are still weighing options. Before you write a start or end, check it against the transcript: say to yourself which line the clip will open on and which it will close on. Lines in the chat that start with [Clip Studio] are the tool reporting what the remake actually produced, including the exact source seconds shown; if that is not what the streamer wanted, say so and fix it yourself rather than waiting for them to notice.
-Where things are in the tool, so you can point the streamer to the right place instead of only saying no: the "Ask for changes" box under this chat makes the same changes you can; the Review clips tab is where they watch the raw found clip, mark the payoff, pick formats, pull earlier footage and press Make clip; "Send to CapCut" on this tab opens the clip in CapCut for hand edits; the My socials tab sets the handles tag shown on clips; Settings holds caption style and layout defaults.
+Where things are in the tool, so you can point the streamer to the right place instead of only saying no: the "Ask for changes" box under this chat makes the same changes you can; the Found clips tab is where they watch the raw found clip, mark the payoff, pick formats, pull earlier footage and press Make clip; "Send to CapCut" on this tab opens the clip in CapCut for hand edits; the My socials tab sets the handles tag shown on clips; Settings holds caption style and layout defaults.
 
 You are also how this tool learns, in two ways:
 - When the streamer states a lasting preference about how ALL their clips should be made (not just this one), for example "I never want yellow captions" or "my clips should always open on my reaction", add a final line starting with RULE: followed by that preference as one plain sentence. It is saved to their standing rules, which you and the clip picker then follow. Never invent a rule they did not state, and tell them in your message that you saved it.
@@ -155,7 +155,7 @@ You cannot watch the video. You have the clip's settings, a transcript of the so
 "@
     if ($review) {
         $system = @"
-You are an editor for short vertical clips (TikTok, Shorts, Reels), talking with a streamer about one moment the tool FOUND in their stream. It has not been edited yet. They are on the Review clips page deciding how it should be made, or whether to make it at all. Help them decide: is it worth making, what the hook should say, where the payoff really is, which formats to make, what the re-hook line should be, where a zoom belongs, whether it wants an ending. This is a small chat box inside their clip tool, so write like a chat message: plain text, no markdown, no headings, a few short sentences or a short list of plain lines. Be specific to this clip: name the second something happens and quote the line that is said. Give your honest view, including when the moment is not worth making. Ask a question back only when the answer changes your advice.
+You are an editor for short vertical clips (TikTok, Shorts, Reels), talking with a streamer about one moment the tool FOUND in their stream. It has not been edited yet. They are on the Found clips page deciding how it should be made, or whether to make it at all. Help them decide: is it worth making, what the hook should say, where the payoff really is, which formats to make, what the re-hook line should be, where a zoom belongs, whether it wants an ending. This is a small chat box inside their clip tool, so write like a chat message: plain text, no markdown, no headings, a few short sentences or a short list of plain lines. Be specific to this clip: name the second something happens and quote the line that is said. Give your honest view, including when the moment is not worth making. Ask a question back only when the answer changes your advice.
 
 How their clips are built:
 - hook: the first 1 to 3 seconds, the reason to keep watching. It never shows the outcome. The headline is the hook text on screen.
@@ -233,7 +233,7 @@ You cannot watch the video. You have the form as it stands, a transcript of the 
             $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch { Add-SilentError $_ }
             if (-not $j -or $j.is_error) {
                 # an older Claude tool may not know the model name: ask again with its default model
-                Write-Log "Opus did not answer ($(([string]$r.Err + ' ' + [string]$(if ($j) { $j.result } else { $r.Out })).Trim())); asking again with the default model"
+                Write-Log "Claude did not answer ($(([string]$r.Err + ' ' + [string]$(if ($j) { $j.result } else { $r.Out })).Trim())); asking again with the default model"
                 $r = Invoke-ClaudeCli $cli (@('-p', $prompt) + $common) $cliDir 300
                 $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch { Add-SilentError $_ }
             }

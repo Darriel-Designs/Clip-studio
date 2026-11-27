@@ -333,7 +333,7 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
     elseif ($status -eq 'saved') {
         $st.post = New-StageState 'done' $(if ($yours.Count) { 'You saved it as ready to post, and passed it past the rule yourself. It is on the Post page.' } else { 'You saved it as ready to post. It is on the Post page.' }) 'you'
         if ([string]$meta.savedBy -eq 'the run') { $st.post = New-StageState 'done' 'The run put it in the post queue: runs are set to wait never, and it passed its check. You post, not the app.' 'the rules'; $lines += New-StageLine 'post' 'the rules' 'Put in the post queue by the run.' 'Runs are set to wait never (Settings), and it passed its check. Nothing is posted without your yes on the Post page.' '' 'post' }
-        else { $lines += New-StageLine 'post' 'you' 'Saved as ready to post.' 'You pressed Save on Made clips. The app posts nothing without your yes.' '' 'post' }
+        else { $lines += New-StageLine 'post' 'you' 'Saved as ready to post.' 'You pressed Ready to post. The app posts nothing without your yes.' '' 'post' }
     }
     elseif ($yours.Count) { $st.post = New-StageState 'needs you' "You passed it for posting yourself ($((@($yours | ForEach-Object { Get-StageLayoutLabel $_ })) -join ', ')), though the rule had refused it. Save it as ready to post on Made clips." 'you' }
     elseif ($st.check.state -eq 'done') { $st.post = New-StageState 'needs you' 'Ready for you: watch it, then save it as ready to post. You post, not the app.' }
@@ -579,7 +579,7 @@ function Get-RecordingStages([string]$Dir) {
     $lens = @($clips | ForEach-Object { [int][Math]::Round($_.Length) } | Where-Object { $_ -gt 0 } | Sort-Object)
     $lenText = if (-not $lens.Count) { 'length not on record' } elseif ($lens[0] -eq $lens[-1]) { "$($lens[0]) seconds long" } else { "$($lens[0]) to $($lens[-1]) seconds long" }
     $rail.cut = & $mk $(if ($n) { 'done' } else { 'not done yet' }) "$n of $n cut" $lenText 'Each clip keeps its pieces and every stretch taken out, with the reason. Cuts are moved to a quiet point of the real sound.'
-    if ($story) { $rail.cut = & $mk 'not done yet' 'Not cut yet' 'waiting for Story' 'Nothing is cut while the run waits after Story. "Do the rest for me" carries on from here.' }
+    if ($story) { $rail.cut = & $mk 'not done yet' 'Not cut yet' 'waiting for Story' 'Nothing is cut while the run waits after Story. Hand on to the Editor carries on from here.' }
     # Look, Sound, Check, Post
     foreach ($id in 'look', 'sound', 'check', 'post') {
         $done = & $count $id 'done'; $need = & $count $id 'needs you'; $hold = & $count $id 'held'
@@ -591,7 +591,7 @@ function Get-RecordingStages([string]$Dir) {
             'post' { $rail.post = & $mk $(if ($need) { 'needs you' } else { $state }) $(if ($need) { "$need ready for you" } elseif ($done) { "$done saved to post" } else { 'none ready' }) $(if ($hold) { "$hold held" } else { 'you post, not the app' }) 'A clip waits here once it has passed Check. Saving it as ready to post is your yes.' }
         }
     }
-    if ($story) { $needs += [pscustomobject]@{ Stage = 'story'; Clip = ''; Kind = 'story'; Head = 'Story is waiting for you.'; Text = "$(Get-StagePlural $waiting.Count 'moment was' 'moments were') picked and nothing is cut yet. Look at them under Story: hold one back, or keep one the rules held back. Then press Do the rest for me.$(if ($n) { ' The clips listed here are from an earlier search; they are set aside, not deleted, when the new ones are cut.' })" } }
+    if ($story) { $needs += [pscustomobject]@{ Stage = 'story'; Clip = ''; Kind = 'story'; Head = 'Story is waiting for you.'; Text = "$(Get-StagePlural $waiting.Count 'moment was' 'moments were') picked and nothing is cut yet. Look at them under Story: hold one back, or keep one the rules held back. Then press Hand on to the Editor.$(if ($n) { ' The clips listed here are from an earlier search; they are set aside, not deleted, when the new ones are cut.' })" } }
     foreach ($c in $clips) {
         $t = if ($c.Title) { $c.Title } else { "Clip $($c.Rank)" }
         if ($c.Meta.PSObject.Properties['seatWait'] -and $c.Meta.seatWait) { continue }      # waiting at a desk of yours: said once for the recording, below

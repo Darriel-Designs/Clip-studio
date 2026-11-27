@@ -94,7 +94,7 @@ $capNote = if (Test-CaptionSupport) { 'Adds roughly as long as the clip itself t
 [void](Add-Label $form 'Highlights per recording' 24 571); $count = Add-Number 360 568 ([int]$s.highlightCount) 1 30
 [void](Add-Label $form 'Length of each highlight (seconds)' 24 603); $seconds = Add-Number 360 600 ([int]$s.highlightSeconds) 15 180
 
-$ai = Add-Check 'Let Claude Opus choose and trim highlights (needs API key)' 632 ([bool]$s.aiPicks)
+$ai = Add-Check 'Let Claude choose and trim highlights (needs API key)' 632 ([bool]$s.aiPicks)
 $smart = Add-Check 'Without Claude: use what was said (slower)' 660 ([bool]$s.smartPicks)
 $script:dy += 28
 [void](Add-Label $form 'Editing' 20 668 $bold)

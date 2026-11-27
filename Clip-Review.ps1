@@ -176,7 +176,7 @@ $formatCards
             <Border HorizontalAlignment="Right" CornerRadius="11" Background="$($c.Track)" Padding="3">
               <StackPanel Orientation="Horizontal">
                 <RadioButton x:Name="ModeWhy" GroupName="rmode" Content="Why" Style="{StaticResource Seg}" IsChecked="True"/>
-                <RadioButton x:Name="ModeChat" GroupName="rmode" Content="Chat with Opus" Style="{StaticResource Seg}" ToolTip="Talk through how this clip should be made, before you make it."/>
+                <RadioButton x:Name="ModeChat" GroupName="rmode" Content="Chat with Claude" Style="{StaticResource Seg}" ToolTip="Talk through how this clip should be made, before you make it."/>
               </StackPanel>
             </Border>
           </Grid>
@@ -223,10 +223,11 @@ $formatCards
           <Button x:Name="AiCutButton" Tag="&#xE99A;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI's cut: let the AI edit it" Margin="0,18,0,0" ToolTip="The AI editor makes the best clip it can from this moment by its own judgement: where it starts and ends, what to cut, layouts, zooms, headline, ending. Your ticked formats guide it but do not limit it. It appears under Made clips as AI's cut, next to your own versions."/>
         <Button x:Name="FreeCutButton" Tag="&#xE945;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI free hand (slower)" Margin="0,8,0,0" ToolTip="The AI editor gets the footage and writes its own editing commands, with no template at all, like handing the video to the Claude app. It can do things the app has no button for. Takes around ten minutes and uses more of your Claude usage. It appears under Made clips as AI free hand."/>
         <Button x:Name="MakeButton" Tag="&#xE8C6;" Style="{StaticResource Blue}" Content="Make clip" Margin="0,10,0,0"/>
-          <UniformGrid Rows="1" Margin="0,10,0,0">
-            <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Save" Margin="0,0,5,0" ToolTip="It's perfect: copy the made versions to Highlights\Posted."/>
-            <Button x:Name="CapCutButton" Tag="&#xE72D;" Style="{StaticResource Pill}" Content="Send to CapCut" Margin="5,0,0,0" ToolTip="Open the made version you are watching in CapCut, with everything already on it."/>
-          </UniformGrid>
+          <Grid Margin="0,10,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.1*"/></Grid.ColumnDefinitions>
+            <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Ready to post" FontSize="12.5" Margin="0,0,4,0" ToolTip="Every made version of this clip goes to the Post tab."/>
+            <Button x:Name="CapCutButton" Grid.Column="1" Tag="&#xE72D;" Style="{StaticResource Pill}" Content="Send to CapCut" FontSize="12.5" Margin="4,0,0,0" ToolTip="Open the made version you are watching in CapCut, with everything already on it."/>
+          </Grid>
           <UniformGrid Rows="1" Margin="0,10,0,0">
             <Button x:Name="SkipButton" Tag="&#xE711;" Style="{StaticResource Pill}" Content="Not a clip" Margin="0,0,5,0" Height="34" ToolTip="Mark it as not worth making. Nothing is deleted."/>
             <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="34" ToolTip="Sends this found clip to the Recycle Bin. Versions already made from it stay under Made clips."/>
@@ -272,7 +273,7 @@ function Load-Image([string]$file) {
     $bmp = New-Object Windows.Media.Imaging.BitmapImage
     $bmp.BeginInit(); $bmp.CacheOption = 'OnLoad'; $bmp.CreateOptions = 'IgnoreImageCache'; $bmp.UriSource = [Uri]$file; $bmp.EndInit(); return $bmp
 }
-$statusLabel = @{ made = 'Made'; saved = 'Saved'; capcut = 'In CapCut'; skipped = 'Not a clip' }
+$statusLabel = @{ made = 'Made'; saved = 'In Post'; capcut = 'In CapCut'; skipped = 'Not a clip' }
 $statusLook = @{ made = @{ Bg = $c.Accent; Fg = $c.AccentText; Line = $c.Accent }; saved = @{ Bg = $c.Good; Fg = $c.GoodText; Line = $c.Good }; capcut = @{ Bg = $c.Track; Fg = $c.Text; Line = $c.SecBorder }; skipped = @{ Bg = $c.Track; Fg = $c.Faint; Line = $c.Hair } }
 
 # ---------- the list ----------
@@ -413,9 +414,9 @@ function Finish-Job {
                     # take the user straight to the finished clip in the Made clips tab
                     try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-select.txt'), [string]$made[$fresh[0]]); [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-nav.txt'), 'library') } catch { Add-SilentError $_ }
                 }
-                if ($missing) { $msg += " Not made: $((($missing | ForEach-Object { $MadeName[$_] }) -join ', ')) (see ClipHotkeys.log)." }
+                if ($missing) { $msg += " Not made: $((($missing | ForEach-Object { $MadeName[$_] }) -join ', ')). The details are in the app's activity list on Home." }
                 Set-Status $msg
-            } else { Set-Status 'Nothing was made. The reason is in ClipHotkeys.log.' }
+            } else { Set-Status 'Nothing was made. The details are in the app''s activity list on Home.' }
         }
         Write-Log "$($clip.Base): made $($fresh -join ', ')$(if ($missing) { '; not made ' + ($missing -join ', ') })"
     } else {
@@ -425,7 +426,7 @@ function Finish-Job {
             $capMsg = Show-InCapCut
             if ($script:cur.Path -eq $clip.Path) { Set-Status "Sent to CapCut. $capMsg"; (N 'SaveButton').IsEnabled = ((Get-MadeFiles $clip).Count -gt 0) }
             Write-Log "$($clip.Base): sent to CapCut"
-        } elseif ($script:cur.Path -eq $clip.Path) { Set-Status 'The CapCut kit was not made. The reason is in ClipHotkeys.log.' }
+        } elseif ($script:cur.Path -eq $clip.Path) { Set-Status 'The CapCut kit was not made. The details are in the app''s activity list on Home.' }
     }
     Refresh-ListItem $clip
 }
@@ -462,7 +463,7 @@ function Start-MakeFromForm {
     if ($formats -contains 'hook' -and $script:payoff -lt 8) { Set-Status "The payoff is marked $(Fmt $script:payoff) into this clip. A Hook cut needs the viewer to be hooked first and then wait for the payoff, so it has to be at least 8 seconds in. Mark a later payoff, or untick Hook cut."; return $false }
     if ($formats -contains 'hook' -and -not ([string](N 'TitleBox').Text).Trim()) { Set-Status 'The Hook cut needs a hook. Say what this clip is in the first box, or untick Hook cut.'; (N 'TitleBox').Focus() | Out-Null; return $false }
     Save-Fields; Start-Convert 'make'
-    Set-Status $(if ($formats.Count -ge 2) { "Making ONE clip that uses $((($formats | ForEach-Object { $Layouts[$_] }) -join ', ')) together. Opus plans which is on screen when, then it is made: a few minutes. You can keep watching." } else { "Making the $($Layouts[$formats[0]])... about a minute. You can keep watching." })
+    Set-Status $(if ($formats.Count -ge 2) { "Making ONE clip that uses $((($formats | ForEach-Object { $Layouts[$_] }) -join ', ')) together. Claude plans which is on screen when, then it is made: a few minutes. You can keep watching." } else { "Making the $($Layouts[$formats[0]])... about a minute. You can keep watching." })
     return $true
 }
 # One Make button. Who edits is chosen just above it: you, the AI editor, or the AI editor with a free hand.
@@ -504,7 +505,7 @@ function Invoke-ChatPlan([string]$json, $clip) {
     $made = Get-MadeFiles $script:cur
     if ($made.Count -eq 0) { Set-Status 'Make the clip first. Then pick the version you want next to "Raw clip" and press Send to CapCut.'; return }
     $pick = $null; foreach ($rb in @((N 'Versions').Children)) { if ($rb.IsChecked -and $rb.Content -ne 'Raw clip') { $pick = [string]$rb.Tag } }
-    if (-not $pick) { Set-Status 'Pick which made version to send: press Mix, Hook, Game or Story next to "Raw clip", then press Send to CapCut.'; return }
+    if (-not $pick) { Set-Status 'Pick which made version to send: press one of the made versions next to "Raw clip" (Mix, Hook, Game, Story, Fill, Fit or Alt), then press Send to CapCut.'; return }
     Save-Fields; Set-Status 'Sending this version to CapCut...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     try {
         $layout = ([regex]::Match([IO.Path]::GetFileNameWithoutExtension($pick), ' (hook|gameplay|story|fill|fit|mix|alt) \d+x\d+$')).Groups[1].Value
@@ -517,11 +518,11 @@ function Invoke-ChatPlan([string]$json, $clip) {
 (N 'SaveButton').Add_Click({
     if (-not $script:cur) { return }
     $made = Get-MadeFiles $script:cur
-    if ($made.Count -eq 0) { Set-Status 'Make the clip first, then save it.'; return }
+    if ($made.Count -eq 0) { Set-Status 'Make the clip first, then press Ready to post.'; return }
     $posted = Join-Path $hlRoot 'Posted'; New-Item -ItemType Directory -Force $posted | Out-Null
     $title = ([string](N 'TitleBox').Text).Trim() -replace '[\\/:*?"<>|]', ''
     # Post takes only checked clips (Save-ClipToPost in Stages.ps1): a version whose check failed or was never run is not
-    # saved from here, and the reason is said. Overruling that is done on Made clips ("Save it anyway"), where it is recorded as yours.
+    # saved from here, and the reason is said. Overruling that is done on Made clips ("Ready to post anyway"), where it is recorded as yours.
     $okN = 0; $refused = @()
     foreach ($l in $made.Keys) {
         $name = if ($title) { "$title ($($MadeName[$l])).mp4" } else { Split-Path $made[$l] -Leaf }
@@ -530,7 +531,7 @@ function Invoke-ChatPlan([string]$json, $clip) {
     }
     if ($okN) { Save-Fields @{ status = 'saved' }; Refresh-ListItem $script:cur }
     Write-Log "$($script:cur.Base): saved $okN file(s) to Posted$(if ($refused) { "; not saved: $($refused -join ' | ')" })"
-    Set-Status ($(if ($okN) { "Saved $okN file$(if ($okN -ne 1) { 's' }) to:`n$posted" } else { 'Nothing was saved as ready to post.' }) + $(if ($refused) { "`nNot saved. " + ($refused -join "`n") + "`nTo overrule that, use Save it anyway on Made clips: it is written in the clip's history as your call." } else { '' }))
+    Set-Status ($(if ($okN) { "Sent $okN version$(if ($okN -ne 1) { 's' }) to the Post tab." } else { 'Nothing was sent to the Post tab.' }) + $(if ($refused) { "`nNot sent. " + ($refused -join "`n") + "`nTo overrule that, use Ready to post anyway on Made clips: it is written in the clip's history as your call." } else { '' }))
 })
 (N 'SkipButton').Add_Click({ if (-not $script:cur) { return }; Save-Fields @{ status = 'skipped' }; Refresh-ListItem $script:cur; Set-Status 'Marked as not a clip. Nothing was deleted.' })
 (N 'DeleteButton').Add_Click({
@@ -612,14 +613,14 @@ function Load-Chat {
     if (-not $clip) { return }
     $hist = @(); $f = Get-ChatFile $clip
     if (Test-Path $f) { try { $hist = @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
-    if (-not $hist) { [void](Add-Bubble 'Talk this clip through before you make it: is it worth making, what should the hook say, where is the payoff, which formats. When you are happy, say "make it" and Opus makes the clip the way you agreed. It has what is said and six frames, not the video. Answers take up to a minute.' 'note') }
+    if (-not $hist) { [void](Add-Bubble 'Talk this clip through before you make it: is it worth making, what should the hook say, where is the payoff, which formats. When you are happy, say "make it" and Claude makes the clip the way you agreed. It has what is said and six frames, not the video. Answers take up to a minute.' 'note') }
     $last = $hist.Count - 1; $k = 0
     foreach ($h in $hist) {
         $txt = [string]$h.text
         $who = if ($h.role -eq 'user') { 'user' } elseif ($txt -like '[[]Clip Studio]*') { 'note' } else { 'bot' }
         [void](Add-Bubble ($txt -replace '^\[Clip Studio\]\s*', '') $who $(if ($k -eq $last) { [string]$h.fill } else { '' })); $k++
     }
-    if ($script:chat -and $script:chat.ClipPath -eq $clip.Path) { [void](Add-Bubble $script:chat.Text 'user'); $script:chatWait = Add-Bubble 'Opus is thinking...' 'note' }
+    if ($script:chat -and $script:chat.ClipPath -eq $clip.Path) { [void](Add-Bubble $script:chat.Text 'user'); $script:chatWait = Add-Bubble 'Claude is thinking...' 'note' }
 }
 function Set-Mode {
     $chatOn = [bool](N 'ModeChat').IsChecked
@@ -637,7 +638,7 @@ function Start-Chat {
     $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Chat-Clip.ps1')`" -File `"$($clip.Path)`" -MessageFile `"$msgFile`" -ResultFile `"$res`""
     $script:chat = @{ Proc = $proc; Result = $res; MsgFile = $msgFile; ClipPath = $clip.Path; Clip = $clip; Text = $text }
     (N 'ChatBox').Text = ''; foreach ($b in 'ChatSend', 'ChatClear') { (N $b).IsEnabled = $false }
-    [void](Add-Bubble $text 'user'); $script:chatWait = Add-Bubble 'Opus is thinking...' 'note'
+    [void](Add-Bubble $text 'user'); $script:chatWait = Add-Bubble 'Claude is thinking...' 'note'
 }
 (N 'ModeWhy').Add_Click({ Set-Mode }); (N 'ModeChat').Add_Click({ Set-Mode })
 (N 'ChatSend').Add_Click({ Start-Chat })
@@ -692,7 +693,7 @@ function Get-VideoSeconds([string]$file) {
     $out = Join-Path $tmp 'earlier.mp4'
     $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $newStart.ToString('0.###', $inv), '-i', $rec.FullName, '-t', ($oldDur + $add).ToString('0.###', $inv), '-map', '0', '-c', 'copy', '-movflags', '+faststart', $out) 'Normal'
     $newDur = if ($r.ExitCode -eq 0) { Get-VideoSeconds $out } else { 0.0 }
-    if ($newDur -le $oldDur) { Write-Log "$($clip.Base): start earlier failed: $($r.Error)"; Select-Clip $clip; Set-Status 'Could not add earlier footage. The clip is unchanged; the reason is in ClipHotkeys.log.'; return }
+    if ($newDur -le $oldDur) { Write-Log "$($clip.Base): start earlier failed: $($r.Error)"; Select-Clip $clip; Set-Status 'Could not add earlier footage. The clip is unchanged. The details are in the app''s activity list on Home.'; return }
     try { Move-Item -LiteralPath $out -Destination $clip.Path -Force -ErrorAction Stop } catch { Select-Clip $clip; Set-Status "Could not replace the clip: $($_.Exception.Message)"; return }
     $gained = $newDur - $oldDur
     Set-ClipMeta $clip @{ leadAdded = [Math]::Round($lead + $gained, 1); payoff = [Math]::Round($script:payoff + $gained, 1) }
@@ -716,7 +717,7 @@ function Get-VideoSeconds([string]$file) {
     $out = Join-Path $tmp 'later.mp4'
     $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $curStart.ToString('0.###', $inv), '-i', $rec.FullName, '-t', ($oldDur + 15).ToString('0.###', $inv), '-map', '0', '-c', 'copy', '-movflags', '+faststart', $out) 'Normal'
     $newDur = if ($r.ExitCode -eq 0) { Get-VideoSeconds $out } else { 0.0 }
-    if ($newDur -le $oldDur + 0.5) { Remove-Item $out -Force -ErrorAction SilentlyContinue; Select-Clip $clip; Set-Status $(if ($r.ExitCode -eq 0) { 'The recording ends here, so there is no later footage to add.' } else { 'Could not add later footage. The clip is unchanged; the reason is in ClipHotkeys.log.' }); if ($r.ExitCode -ne 0) { Write-Log "$($clip.Base): end later failed: $($r.Error)" }; return }
+    if ($newDur -le $oldDur + 0.5) { Remove-Item $out -Force -ErrorAction SilentlyContinue; Select-Clip $clip; Set-Status $(if ($r.ExitCode -eq 0) { 'The recording ends here, so there is no later footage to add.' } else { 'Could not add later footage. The clip is unchanged. The details are in the app''s activity list on Home.' }); if ($r.ExitCode -ne 0) { Write-Log "$($clip.Base): end later failed: $($r.Error)" }; return }
     try { Move-Item -LiteralPath $out -Destination $clip.Path -Force -ErrorAction Stop } catch { Select-Clip $clip; Set-Status "Could not replace the clip: $($_.Exception.Message)"; return }
     $gained = $newDur - $oldDur
     Set-ClipMeta $clip @{ tailAdded = [Math]::Round($tail + $gained, 1) }
@@ -793,7 +794,7 @@ function Show-Stream([string]$rec) {
     $has = ($l.Items.Count -gt 0)
     foreach ($b in 'MakeButton', 'CapCutButton', 'SkipButton', 'DeleteButton', 'EarlierButton', 'LaterButton', 'PayoffButton', 'PlayButton') { (N $b).IsEnabled = $has }
     if ($has) { Set-Empty 'EmptyBox'; Set-Empty 'MediaEmpty'; $l.SelectedIndex = 0 }
-    else { try { $media.Stop(); $media.Source = $null } catch { Add-SilentError $_ }; (N 'SaveButton').IsEnabled = $false; if ($clips.Count) { Show-NoClips 'No found clips for this stream.' } else { Show-NoClips 'No found clips yet.' 'They appear here after a recording has been searched for highlights.' } }
+    else { try { $media.Stop(); $media.Source = $null } catch { Add-SilentError $_ }; (N 'SaveButton').IsEnabled = $false; if ($clips.Count) { Show-NoClips 'No found clips for this stream.' } else { Show-NoClips 'No found clips yet.' 'On Home, pick a recording and press Find highlights. The clips appear here when it is done.' } }
 }
 # Which stream to open on: the one asked for, else the newest that still has clips you have not dealt with, else the newest.
 function Get-StartStream([string]$want) {

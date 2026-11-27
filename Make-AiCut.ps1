@@ -122,14 +122,14 @@ You cannot play the video. You have the transcript with times, the reason the mo
                 if (-not $j -or $j.is_error) { $r = Invoke-ClaudeCli $cli (@('-p', $prompt) + $common) $work 420; $j = $null; try { $j = $r.Out | ConvertFrom-Json } catch { Add-SilentError $_ } }
                 if ($j -and -not $j.is_error) { if ($j.structured_output) { $plan = $j.structured_output } else { $plan = (([string]$j.result).Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', '') | ConvertFrom-Json } }
                 else { Write-Log "$base : Claude did not answer ($(([string]$r.Err).Trim()))" }
-                $how = 'Claude Opus (your Claude login)'
+                $how = 'Claude (your Claude login)'
             } else {
                 $content = @(); if ($hasSheet) { $content += @{ type = 'image'; source = @{ type = 'base64'; media_type = 'image/jpeg'; data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($sheet)) } } }
                 $content += @{ type = 'text'; text = $request }
                 $body = @{ model = $script:ClaudeModel; max_tokens = 8000; system = $system + "`n`nAnswer with JSON only, one object with exactly these fields: " + ($schema.required -join ', ') + '.'; messages = @(@{ role = 'user'; content = $content }) } | ConvertTo-Json -Depth 12
                 $resp = $(if ($key -eq 'gateway') { Invoke-AiMessages $body 300 } else { Invoke-RestMethod -Method Post -Uri 'https://api.anthropic.com/v1/messages' -Headers @{ 'x-api-key' = $key; 'anthropic-version' = '2023-06-01' } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 300 })
                 if ([string]$resp.stop_reason -ne 'refusal') { $plan = (((@($resp.content) | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join '').Trim() -replace '^```(json)?\s*', '' -replace '\s*```$', '') | ConvertFrom-Json }
-                $how = 'Claude Opus (your API key)'
+                $how = 'Claude (your API key)'
             }
         } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
         if (-not $plan) { Finish $false 'Claude did not come back with an edit. Nothing was made. Try again in a minute.' }

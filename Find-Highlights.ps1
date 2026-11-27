@@ -496,7 +496,7 @@ if (-not $appendOnly -and (Test-Path $outDir)) {      # keeping one more moment 
 }
 New-Item -ItemType Directory -Force $outDir | Out-Null
 $lines = @("Highlights from $($rec.Name)", "Found $(Get-Date -Format 'yyyy-MM-dd HH:mm')", '',
-           "Picked by: $(if ($null -ne $aiPicks) { "Claude Opus ($($aiPicks.Count) moments worth keeping)" } elseif ($fromSongs) { "what was understood of the recording (the reactions to $(@(Get-UnderstoodSongs $und).Count) song(s)), then loudness" } else { "loudness$(if ($useWords) { ' + what was said' })" })$(if ($yourPicks) { " + $($yourPicks.Count) of your own live clips" })",
+           "Picked by: $(if ($null -ne $aiPicks) { "Claude ($($aiPicks.Count) moments worth keeping)" } elseif ($fromSongs) { "what was understood of the recording (the reactions to $(@(Get-UnderstoodSongs $und).Count) song(s)), then loudness" } else { "loudness$(if ($useWords) { ' + what was said' })" })$(if ($yourPicks) { " + $($yourPicks.Count) of your own live clips" })",
            "Weights: loudness $($taste.loud), reactions $($taste.reactions), talking $($taste.talk)$(if ($taste.learned) { " (learned from $($taste.kept) posted and $($taste.deleted) deleted clips)" } else { " (defaults; $($taste.kept) posted and $($taste.deleted) deleted so far, needs 5 of each to start learning)" })")
 if ($yourPicks) { $lines += "Of your $($yourPicks.Count) live clips, the bot would have found $botAlsoFound on its own." }
 $lines += @('', 'Rank  Who  Starts at  Loud   Reactions  File')

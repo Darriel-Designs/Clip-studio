@@ -1116,7 +1116,7 @@ if ($UnderstandThis) {
     . (Join-Path $PSScriptRoot 'Common.ps1')
     if ($UnderstandSettings -and (Test-Path $UnderstandSettings)) { $script:SettingsFile = $UnderstandSettings }
     $u = Get-RecordingUnderstanding $UnderstandThis -Again:$UnderstandAgain
-    if (-not $u) { 'Not understood (see ClipHotkeys.log).'; exit 1 }
+    if (-not $u) { 'Not understood. The details are in the app''s activity list on Home.'; exit 1 }
     "Understood: $(Join-Path (Get-RecordingClipsFolder $UnderstandThis) 'understanding.json')"
     foreach ($s in (Get-UnderstoodSongs $u)) { "  Song $($s.id): $(Get-SongLabel $s)  [$($s.titleBy)]"; foreach ($p in @($s.parts)) { "      plays $($p.start) to $($p.end) s  ($($p.how))" } }
     foreach ($t in @($u.talk)) { "  Talk $($t.start) to $($t.end) s: $($t.kind)$(if ($t.about) { ", about song $($t.about)" }), $($t.words) words" }

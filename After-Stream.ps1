@@ -46,7 +46,7 @@ try {
     elseif ($needSplit -and $splitMode -eq 'always') { $wantSplit = $true }
     elseif ($needSplit -and $splitMode -eq 'ask') {
         $body = "$($rec.Name) is $gb GB." + $(if ($hl) { ' Highlights are being found in the background.' } else { '' }) + ' Split the full recording into parts under 1 GB as well?'
-        $ans = Show-GlassDialog -Title 'Stream recording finished' -Body $body -Detail "Your original is kept. Parts go to:`n$partsDir" -Glyph $script:Glyph.Cut -Primary 'Split' -Secondary 'Not Now' -IconPath $Icon
+        $ans = Show-GlassDialog -Title 'Stream recording finished' -Body $body -Detail 'Your original is kept. The parts go in a folder next to it.' -Glyph $script:Glyph.Cut -Primary 'Split' -Secondary 'Not Now' -IconPath $Icon
         $wantSplit = ($ans -eq 'Primary')
         Write-Log "$($rec.Name): split into parts? $(if ($wantSplit) { 'yes' } else { 'not now' })"
     }
@@ -66,10 +66,10 @@ try {
     Write-Log "$($rec.Name): done - $($lines -join ' ')"
     if (-not $lines) { return }
     if ($hl -and $clips.Count -gt 0) {
-        $ans = Show-GlassDialog -Title 'Your stream is ready' -Body ($lines -join ' ') -Detail 'Review the clips to give them a headline, pick formats, then save or send to CapCut.' -Glyph $script:Glyph.Check -Tone success -Primary 'Review Clips' -Secondary 'Later' -IconPath $Icon
+        $ans = Show-GlassDialog -Title 'Your stream is ready' -Body ($lines -join ' ') -Detail 'On Found clips you can give them a headline, pick formats, then make them and mark them Ready to post.' -Glyph $script:Glyph.Check -Tone success -Primary 'Open Found clips' -Secondary 'Later' -IconPath $Icon
         if ($ans -eq 'Primary') { [void](Run-Hidden (Join-Path $PSScriptRoot 'Clip-Home.ps1') '-Page review') }
     } elseif ($didSplit) {
-        $ans = Show-GlassDialog -Title "$($parts.Count) parts ready" -Body ($lines -join ' ') -Detail $partsDir -Glyph $script:Glyph.Check -Tone success -Primary 'Show in Folder' -Secondary 'Done' -IconPath $Icon
+        $ans = Show-GlassDialog -Title "$($parts.Count) parts ready" -Body ($lines -join ' ') -Detail 'They are in a folder next to your original.' -Glyph $script:Glyph.Check -Tone success -Primary 'Show in Folder' -Secondary 'Done' -IconPath $Icon
         if ($ans -eq 'Primary') { Start-Process explorer.exe "`"$partsDir`"" }
     } else {
         [void](Show-GlassDialog -Title 'No clips found' -Body 'Nothing in this stream stood out enough to cut a clip from.' -Detail $rec.Name -Glyph $script:Glyph.Info -Primary 'OK' -IconPath $Icon)

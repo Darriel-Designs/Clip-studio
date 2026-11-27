@@ -1,5 +1,5 @@
 # Made clips: every finished (formatted) clip in one place, inside Clip Studio.
-# Watch it, see its headline and structure, then Save it as ready to post, send it to CapCut, or delete it.
+# Watch it, see its headline and structure, then press Ready to post, send it to CapCut, or delete it.
 # ASCII-only source; glyphs are character codes.
 param([string]$Preview, [switch]$Embedded)
 
@@ -75,7 +75,7 @@ $(Get-ClipThemeXaml $c)
               <StackPanel Orientation="Horizontal">
                 <RadioButton x:Name="FAll" GroupName="flt" Tag="all" Content="All" Style="{StaticResource Seg}" IsChecked="True"/>
                 <RadioButton x:Name="FNew" GroupName="flt" Tag="new" Content="To review" Style="{StaticResource Seg}"/>
-                <RadioButton x:Name="FSaved" GroupName="flt" Tag="saved" Content="Saved" Style="{StaticResource Seg}"/>
+                <RadioButton x:Name="FSaved" GroupName="flt" Tag="saved" Content="In Post" Style="{StaticResource Seg}"/>
               </StackPanel>
             </Border>
           </Grid>
@@ -111,7 +111,7 @@ $(Get-ClipThemeXaml $c)
             <Border HorizontalAlignment="Right" CornerRadius="11" Background="$($c.Track)" Padding="3">
               <StackPanel Orientation="Horizontal">
                 <RadioButton x:Name="ModeInfo" GroupName="mode" Content="Info" Style="{StaticResource Seg}" IsChecked="True"/>
-                <RadioButton x:Name="ModeChat" GroupName="mode" Content="Chat with Opus" Style="{StaticResource Seg}" ToolTip="Talk through edits and effects for this clip with Claude Opus."/>
+                <RadioButton x:Name="ModeChat" GroupName="mode" Content="Chat with Claude" Style="{StaticResource Seg}" ToolTip="Talk through edits and effects for this clip with Claude."/>
               </StackPanel>
             </Border>
           </Grid>
@@ -143,7 +143,7 @@ $(Get-ClipThemeXaml $c)
               <Button x:Name="HowButton" Style="{StaticResource Link}" Content="How it was made: every stage, and who decided what" Margin="0,10,0,0" ToolTip="Opens this clip's history on the Stages page."/>
             </StackPanel>
           </Border>
-          <Button x:Name="SaveButton" Tag="&#xE73E;" Style="{StaticResource Blue}" Content="Save: ready to post" Margin="0,16,0,0" ToolTip="Copies this clip to Highlights\Posted, named after its headline."/>
+          <Button x:Name="SaveButton" Tag="&#xE73E;" Style="{StaticResource Blue}" Content="Ready to post" Margin="0,16,0,0" ToolTip="Sends this clip to the Post tab, named after its headline."/>
           <UniformGrid Rows="1" Margin="0,10,0,0">
             <Button x:Name="CapCutButton" Tag="&#xE72D;" Style="{StaticResource Pill}" Content="Send to CapCut" Margin="0,0,5,0" ToolTip="Open this exact clip in CapCut, with its captions, socials, zooms and ending already on it."/>
             <Button x:Name="FolderButton" Tag="&#xE838;" Style="{StaticResource Pill}" Content="Show file" Margin="5,0,0,0"/>
@@ -213,7 +213,7 @@ function New-Item2($m) {
     # The chips: what kind of clip, Saved once it is ready to post, and a green New until it has been watched.
     $chip = "<Border CornerRadius='8' Padding='6,1' Margin='0,0,4,4' VerticalAlignment='Center'"
     $kind = "$chip Background='$($c.Track)' BorderBrush='$($c.SecBorder)' BorderThickness='1'><TextBlock Text='$(Esc $m.Kind)' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Text)'/></Border>"
-    $badge = if ($m.Saved) { "$chip Background='$($c.Good)' BorderBrush='$($c.Good)' BorderThickness='1'><TextBlock Text='Saved' FontSize='11' FontWeight='SemiBold' Foreground='$($c.GoodText)'/></Border>" } else { '' }
+    $badge = if ($m.Saved) { "$chip Background='$($c.Good)' BorderBrush='$($c.Good)' BorderThickness='1'><TextBlock Text='In Post' FontSize='11' FontWeight='SemiBold' Foreground='$($c.GoodText)'/></Border>" } else { '' }
     # a clip that failed its check (or could not be checked) is not shown as ready: it says so, and the tooltip says why
     $look = if ($m.Check -and $m.Check.Mark) { "$chip Background='Transparent' BorderBrush='$($c.Warn)' BorderThickness='1'><TextBlock Text='$(Esc $m.Check.Mark)' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Warn)'/></Border>" } else { '' }
     $seenMark = if ($m.Seen) { "<TextBlock Text='Watched' FontSize='11' Foreground='$($c.Faint)' VerticalAlignment='Center' Margin='2,0,4,4'/>" }
@@ -247,7 +247,7 @@ function Refresh-List([switch]$Force) {
     $script:quiet = $false
     $fresh = @($show | Where-Object { -not $_.Seen }).Count
     (N 'ListHead').Text = "$($show.Count) clip$(if ($show.Count -ne 1) { 's' })$(if ($fresh) { ", $fresh not watched" })"
-    if ($show.Count) { Set-Empty 'EmptyBox' } elseif ($made.Count) { Set-Empty 'EmptyBox' 'E71C' 'Nothing in this view.' } else { Set-Empty 'EmptyBox' 'E8C6' 'No clips made yet.' 'Under Review clips, pick a found clip and press Make clip. It will appear here.' }
+    if ($show.Count) { Set-Empty 'EmptyBox' } elseif ($made.Count) { Set-Empty 'EmptyBox' 'E71C' 'Nothing in this view.' } else { Set-Empty 'EmptyBox' 'E8C6' 'No clips made yet.' 'On Found clips, pick a clip and press Make clip. It will appear here.' }
     if ($sel -lt 0) { if ($list.Items.Count) { $list.SelectedIndex = 0 } else { Show-Clip $null } }
     if ($list.SelectedItem) { $list.ScrollIntoView($list.SelectedItem) }
 }
@@ -267,8 +267,8 @@ function Show-Clip($m) {
                              elseif ($m.Layout -eq 'alt') { $(if ($meta -and $meta.altWhy) { 'A second way to cut the same moment: ' + [string]$meta.altWhy + "`n" } else { 'A second way to cut the same moment.' + "`n" }) + $(if ($meta -and $meta.structureAlt) { [string]$meta.structureAlt } else { '' }) }
                              elseif ($m.Layout -eq 'hook' -and $meta -and $meta.structure) { [string]$meta.structure } elseif ($m.Layout -eq 'hook') { 'Hook, bridge, re-hook, payoff, resolution. Timings were not recorded for this one; make it again to see them.' } elseif ($m.Layout -eq 'story') { 'The whole highlight: camera on top, full screen around the big moment.' } else { 'The whole highlight in this layout, start to finish.' }
     (N 'WhyText').Text = $(if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'Not recorded.' }) + $(if ($m.Check -and $m.Check.Said) { "`n`n" + $m.Check.Said } else { '' })
-    (N 'StoryText').Text = if ($meta -and $meta.story) { [string]$meta.story } else { 'None written. Add one under Review clips.' }
-    (N 'SaveButton').Content = if ($m.Saved) { 'Saved (save again)' } else { 'Save: ready to post' }; $script:saveAnyway = $null
+    (N 'StoryText').Text = if ($meta -and $meta.story) { [string]$meta.story } else { 'None written. Add one on Found clips.' }
+    (N 'SaveButton').Content = if ($m.Saved) { 'In Post (add again)' } else { 'Ready to post' }; $script:saveAnyway = $null
     (N 'WatchHead').Text = "Watch: $($m.Kind)"
     Set-Status ''
     $media.Stop(); $script:playing = $false; Set-PlayLook $false
@@ -296,16 +296,16 @@ foreach ($n in 'FAll', 'FNew', 'FSaved') { (N $n).Add_Click({ Refresh-List -Forc
     # Post takes only checked clips (Save-ClipToPost in Stages.ps1): a clip whose check failed or was never run, or whose
     # moment you held back, is not saved, and the reason is said. Pressing again is your "save it anyway": recorded as yours.
     $name = Get-SavedName $m; $anyway = ($script:saveAnyway -eq $m.File.FullName); $script:saveAnyway = $null
-    $res = $null; try { $res = Save-ClipToPost $m.File.FullName $posted $name (Join-Path $m.Dir 'clips.json') $m.Base $m.Layout -Anyway:$anyway } catch { Add-SilentError $_; Set-Status "It could not be saved: $($_.Exception.Message)"; return }
+    $res = $null; try { $res = Save-ClipToPost $m.File.FullName $posted $name (Join-Path $m.Dir 'clips.json') $m.Base $m.Layout -Anyway:$anyway } catch { Add-SilentError $_; Set-Status "It could not be sent to the Post tab: $($_.Exception.Message)"; return }
     if (-not $res.Ok) {
-        $script:saveAnyway = $m.File.FullName; (N 'SaveButton').Content = 'Save it anyway'
+        $script:saveAnyway = $m.File.FullName; (N 'SaveButton').Content = 'Ready to post anyway'
         Write-Log "$($m.File.Name): not saved as ready to post: $($res.Gate.Why)"
-        Set-Status "Not saved as ready to post. $($res.Gate.Why)`nTo overrule that, press Save it anyway. It is written in the clip's history as your call."; return
+        Set-Status "Not sent to the Post tab. $($res.Gate.Why)`nTo overrule that, press Ready to post anyway. It is written in the clip's history as your call."; return
     }
     Set-Meta $m.Dir $m.Base @{ status = 'saved' }
     try { Save-ClipStages (Join-Path $m.Dir 'clips.json') $m.Base } catch { Add-SilentError $_ }      # the record of stages: Post is done, by you
     Write-Log "$($m.File.Name): saved to Posted as $name$(if ($res.Gate.Anyway) { ' (passed for posting by you: it had not passed its check)' })"
-    Refresh-List -Force; Set-Status "$($res.Said) It is `"$name`" in:`n$posted"
+    Refresh-List -Force; Set-Status "Sent 1 to the Post tab.$(if ($res.Gate.Anyway) { ' It went on your say: it had not passed its check.' })"
 })
 (N 'EditButton').Add_Click({
     $m = $script:cur; if (-not $m) { return }
@@ -424,14 +424,14 @@ function Load-Chat {
     if (-not $m) { return }
     $hist = @(); $f = Get-ChatFile $m
     if (Test-Path $f) { try { $hist = @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
-    if (-not $hist) { [void](Add-Bubble 'Ask about this clip, or tell Opus to change it: "start 5 seconds earlier", "new headline about the cop", "yellow captions". It makes those edits itself and you can undo them. Zooms, sounds and music it explains for CapCut. It sees the settings, what is said and six frames, not the video. Answers take up to a minute.' 'note') }
+    if (-not $hist) { [void](Add-Bubble 'Ask about this clip, or tell Claude to change it: "start 5 seconds earlier", "new headline about the cop", "yellow captions". It makes those edits itself and you can undo them. Zooms, sounds and music it explains for CapCut. It sees the settings, what is said and six frames, not the video. Answers take up to a minute.' 'note') }
     $last = $hist.Count - 1; $k = 0
     foreach ($h in $hist) {
         $txt = ([string]$h.text) -replace '\s*\(You told Clip Studio to do this: .*\)\s*$', ''
         $who = if ($h.role -eq 'user') { 'user' } elseif ($txt -like '[[]Clip Studio]*') { 'note' } else { 'bot' }
         [void](Add-Bubble ($txt -replace '^\[Clip Studio\]\s*', '') $who $(if ($k -eq $last) { [string]$h.apply } else { '' })); $k++     # only the newest suggestion keeps its button
     }
-    if ($script:chat -and $script:chat.ClipFile -eq $m.File.FullName) { [void](Add-Bubble $script:chat.Text 'user'); $script:chatWait = Add-Bubble 'Opus is thinking...' 'note' }
+    if ($script:chat -and $script:chat.ClipFile -eq $m.File.FullName) { [void](Add-Bubble $script:chat.Text 'user'); $script:chatWait = Add-Bubble 'Claude is thinking...' 'note' }
 }
 function Set-Mode {
     $chatOn = [bool](N 'ModeChat').IsChecked
@@ -447,7 +447,7 @@ function Start-Chat {
     $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Chat-Clip.ps1')`" -File `"$($m.File.FullName)`" -MessageFile `"$msgFile`" -ResultFile `"$res`""
     $script:chat = @{ Proc = $proc; Result = $res; MsgFile = $msgFile; ClipFile = $m.File.FullName; Text = $text }
     (N 'ChatBox').Text = ''; foreach ($b in 'ChatSend', 'ChatClear') { (N $b).IsEnabled = $false }
-    [void](Add-Bubble $text 'user'); $script:chatWait = Add-Bubble 'Opus is thinking...' 'note'
+    [void](Add-Bubble $text 'user'); $script:chatWait = Add-Bubble 'Claude is thinking...' 'note'
 }
 (N 'ModeInfo').Add_Click({ Set-Mode }); (N 'ModeChat').Add_Click({ Set-Mode })
 (N 'ChatSend').Add_Click({ Start-Chat })

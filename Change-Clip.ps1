@@ -244,7 +244,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
         $newDur = 0.0; try { $newDur = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $longer | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
         if ($r0.ExitCode -ne 0 -or $newDur -le $dur) { Remove-Item $longer -Force -ErrorAction SilentlyContinue; Finish $false 'The earlier footage could not be pulled from the recording, so nothing was changed.' '' '' $how }
         try { Move-Item -LiteralPath $longer -Destination $src -Force -ErrorAction Stop }
-        catch { Remove-Item $longer -Force -ErrorAction SilentlyContinue; Finish $false 'The found clip is open somewhere else (the Review clips tab or a video player), so earlier footage could not be added. Pick another clip there or close the player, then try again.' '' '' $how }
+        catch { Remove-Item $longer -Force -ErrorAction SilentlyContinue; Finish $false 'The found clip is open somewhere else (the Found clips tab or a video player), so earlier footage could not be added. Pick another clip there or close the player, then try again.' '' '' $how }
         $gained = $newDur - $dur; $dur = $newDur
         $new.payoff = [double]$new.payoff + $gained
         Save-Meta @{ leadAdded = [Math]::Round($leadNow + $gained, 1); payoff = [Math]::Round([double]$cur.payoff + $gained, 1) }
@@ -266,7 +266,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
         $newDur = 0.0; try { $newDur = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $longer | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
         if ($r1.ExitCode -eq 0 -and $newDur -gt $dur + 0.5) {
             try { Move-Item -LiteralPath $longer -Destination $src -Force -ErrorAction Stop; $tailGained = $newDur - $dur; $dur = $newDur; Save-Meta @{ tailAdded = [Math]::Round([double]$(if (M 'tailAdded') { M 'tailAdded' } else { 0 }) + $tailGained, 1) }; Write-Log "$($base): $([Math]::Round($tailGained, 1)) s of later footage pulled from the recording" }
-            catch { Remove-Item $longer -Force -ErrorAction SilentlyContinue; Finish $false 'The found clip is open somewhere else (the Review clips tab or a video player), so later footage could not be added. Pick another clip there or close the player, then try again.' '' '' $how }
+            catch { Remove-Item $longer -Force -ErrorAction SilentlyContinue; Finish $false 'The found clip is open somewhere else (the Found clips tab or a video player), so later footage could not be added. Pick another clip there or close the player, then try again.' '' '' $how }
         } else { Remove-Item $longer -Force -ErrorAction SilentlyContinue }
     }
     $new.payoff = [Math]::Min([Math]::Max(0.0, [double]$new.payoff), [Math]::Max(0.0, $dur - 1))

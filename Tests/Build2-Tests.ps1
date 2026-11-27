@@ -96,7 +96,7 @@ Check 'the Post page asks the rule before anything is posted, on every way to po
     if ($t -notmatch 'if \(\$q\.Gate -and -not \$q\.Gate\.Ok -and -not \$Force\) \{ return \}') { throw 'a refused clip is still drafted for' } }
 Check 'Made clips and Found clips save through the rule, never straight into the folder' {
     foreach ($n in 'Clip-Library.ps1', 'Clip-Review.ps1') { $t = [IO.File]::ReadAllText((Join-Path $root $n)); if ($t -notmatch 'Save-ClipToPost ') { throw "$n does not ask the rule" }; if ($t -match 'Copy-Item [^\r\n]*\(Join-Path \$posted') { throw "$n still copies straight into the folder of saved clips" } }
-    if ([IO.File]::ReadAllText((Join-Path $root 'Clip-Library.ps1')) -notmatch 'Save it anyway') { throw 'Made clips has no Save it anyway' } }
+    if ([IO.File]::ReadAllText((Join-Path $root 'Clip-Library.ps1')) -notmatch 'Ready to post anyway') { throw 'Made clips has no Ready to post anyway' } }
 
 Write-Output 'Send a clip back to a stage with a note (the AI is never called):'
 . (Join-Path $root 'Send-Back.ps1')
@@ -219,7 +219,7 @@ else {
             if ($null -eq $s.PSObject.Properties['held']) { throw 'the held-back list is not written down' } }
         Check 'the Stages page shows it waiting: Story needs you, Cut has not run, and it says what to do' {
             $r = Get-RecordingStages $wDir; Equal $r.IsWaiting 'True'; Equal @($r.Waiting).Count 1; Equal $r.Rail.story.state 'needs you'; Equal $r.Rail.cut.state 'not done yet'; Equal $r.RecordingFile $urRec
-            $n = @($r.Needs | Where-Object { $_.Kind -eq 'story' }); Equal $n.Count 1; if ($n[0].Text -notmatch 'Do the rest for me') { throw $n[0].Text } }
+            $n = @($r.Needs | Where-Object { $_.Kind -eq 'story' }); Equal $n.Count 1; if ($n[0].Text -notmatch 'Hand on to the Editor') { throw $n[0].Text } }
         Check 'your calls on a waiting run are kept: hold a picked moment back, and keep it again' {
             Equal (Set-StoryWaitingChoice $wDir 1 'held') 'True'; Equal (Set-StoryWaitingChoice $wDir 1 'held') 'False'; Equal @(Get-StoryWaitingMoments (Read-StoryWaiting $wDir))[0].HeldByYou 'True'
             Equal (Set-StoryWaitingChoice $wDir 1 'kept') 'True'; Equal @(Get-StoryWaitingMoments (Read-StoryWaiting $wDir))[0].HeldByYou 'False' }

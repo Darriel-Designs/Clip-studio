@@ -754,7 +754,7 @@ function Show-Recording([switch]$Keep) {
     $script:recs = @(Get-StageRecordings)
     if (-not $script:recs.Count) {
         (N 'RecView').Visibility = 'Collapsed'; (N 'ClipView').Visibility = 'Collapsed'
-        Set-Empty 'EmptyView' 'E8FD' 'No stages to show yet.' 'Process a recording on Home. Its clips then appear here, stage by stage: what each stage did, and what is waiting for you.'
+        Set-Empty 'EmptyView' 'E8FD' 'No stages to show yet.' 'On Home, pick a recording and press Find highlights. Its clips then appear here, stage by stage: what each stage did, and what is waiting for you.'
         $script:data = $null; return
     }
     Set-Empty 'EmptyView'
@@ -772,7 +772,7 @@ function Show-Recording([switch]$Keep) {
     $stopped = @($d.Needs | Where-Object { $_.Kind -eq 'stopped' }) | Select-Object -First 1; $ready = @($d.Needs | Where-Object { $_.Kind -eq 'ready' }) | Select-Object -First 1
     $b = N 'NextButton'
     $cw = $d.CrewWait
-    if ($d.IsWaiting) { $b.Content = $(if ($script:resting) { 'Handing on...' } else { 'Hand on to the Editor' }); $b.Tag = [string][char]0xE72A; $b.IsEnabled = (-not $script:resting); $b.ToolTip = 'You are done at the Story writer''s desk: the moments are cut in your order, with your headlines, and go on down the line. (Do the rest for me.)'; $script:nextDo = @{ Do = 'rest' } }
+    if ($d.IsWaiting) { $b.Content = $(if ($script:resting) { 'Handing on...' } else { 'Hand on to the Editor' }); $b.Tag = [string][char]0xE72A; $b.IsEnabled = (-not $script:resting); $b.ToolTip = 'You are done at the Story writer''s desk: the moments are cut in your order, with your headlines, and go on down the line.'; $script:nextDo = @{ Do = 'rest' } }
     elseif ($cw.Seat -or $cw.Dirty.Count) { $to = $(if ($cw.Seat) { Get-CrewNextSeat $cw.Seat } else { 'designer' }); $b.Content = $(if ($script:resting) { 'Handing on...' } else { "Hand on to $(Get-CrewThe $to)" }); $b.Tag = [string][char]0xE72A; $b.IsEnabled = (-not $script:resting); $b.ToolTip = 'You are done at this desk: the clips move on down the line. A clip that passes the Designer is made, which takes a few minutes.'; $script:nextDo = @{ Do = 'handon' } }
     elseif ($stopped) { $b.Content = 'See what needs you'; $b.Tag = [string][char]0xE7BA; $script:nextDo = @{ Do = 'clip'; Clip = [string]$stopped.Clip } }
     elseif ($ready) { $b.Content = 'Watch on Made clips'; $b.Tag = [string][char]0xE768; $script:nextDo = @{ Do = 'made'; Clip = [string]$ready.Clip } }

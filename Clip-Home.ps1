@@ -143,8 +143,8 @@ $(Get-ClipThemeXaml $c)
               <TextBlock x:Name="LearnText" Text="" Style="{StaticResource Sub}" LineHeight="18"/>
               <UniformGrid Rows="1" Margin="0,10,0,0">
                 <Button x:Name="RulesButton" Tag="&#xE8FD;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="My rules" Margin="0,0,4,0" ToolTip="Your standing rules for clips, one per line. Claude follows them when it picks clips, chats and makes changes. Opens in Notepad; edit freely."/>
-                <Button x:Name="IdeasButton" Tag="&#xEA80;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="App ideas" Margin="4,0,4,0" ToolTip="Opus's latest review of the app, or the notes collected so far if there is no review yet."/>
-                <Button x:Name="AppReviewButton" Tag="&#xE7C3;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Opus review" Margin="4,0,0,0" ToolTip="Opus looks at what you kept, deleted, changed and asked for, and writes how the app could be better. Takes a few minutes."/>
+                <Button x:Name="IdeasButton" Tag="&#xEA80;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="App ideas" Margin="4,0,4,0" ToolTip="Claude's latest review of the app, or the notes collected so far if there is no review yet."/>
+                <Button x:Name="AppReviewButton" Tag="&#xE7C3;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Claude's review" Margin="4,0,0,0" ToolTip="Claude looks at what you kept, deleted, changed and asked for, and writes how the app could be better. Takes a few minutes."/>
                 <Button x:Name="SetupButton" Tag="&#xE95E;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Check setup" Margin="8,0,2,0" ToolTip="Checks that everything Clip Studio needs is on this PC and switched on, and says what to fix."/>
               </UniformGrid>
               <Border Height="1" Background="$($c.Hair)" Margin="0,12,0,10"/>
@@ -167,7 +167,7 @@ $(Get-ClipThemeXaml $c)
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <TextBlock x:Name="ClipSummary" Text="" Style="{StaticResource Sub}" Margin="0,0,0,10"/>
-              <Button x:Name="ReviewButton" Tag="&#xE890;" Style="{StaticResource Blue}" Content="Review found clips" ToolTip="Opens the clips found in the recording selected on the left."/>
+              <Button x:Name="ReviewButton" Tag="&#xE890;" Style="{StaticResource Blue}" Content="See Found clips" ToolTip="Opens the Found clips tab for the recording selected on the left."/>
               <UniformGrid Rows="1" Margin="0,8,0,0">
                 <Button x:Name="MadeButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Made clips" Margin="0,0,4,0" ToolTip="Watch the finished clips, then save, send to CapCut or delete."/>
                 <Button x:Name="SettingsButton" Tag="&#xE713;" Style="{StaticResource Pill}" Content="Settings" Margin="4,0,4,0"/>
@@ -281,8 +281,10 @@ function Step-Thumbs {
     $at = if ($next.Length -gt 3e8) { 120 } else { 5 }
     try { $script:thumbJob = @{ Out = $out; Proc = (Start-Process $ff -WindowStyle Hidden -PassThru -ArgumentList "-hide_banner -loglevel error -y -ss $at -i `"$($next.FullName)`" -frames:v 1 -vf scale=192:-2 -q:v 5 `"$out`"") } } catch { $script:thumbJob = $null }
 }
+# A recording as the row shows it: its date and time in words, never its file name.
+function Get-RecWhen($file) { try { return [DateTime]::ParseExact($file.BaseName, 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture).ToString('ddd d MMM, h:mm tt') } catch { Add-SilentError $_; return 'that day' } }
 function New-RecItem($r) {
-    $when = try { [DateTime]::ParseExact($r.File.BaseName, 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture).ToString('ddd d MMM, h:mm tt') } catch { $r.File.BaseName }
+    $when = Get-RecWhen $r.File
     $size = if ($r.File.Length -ge 1e9) { '{0:N1} GB' -f ($r.File.Length / 1e9) } else { '{0:N0} MB' -f ($r.File.Length / 1e6) }
     $chips = ''
     $chips += if ($r.Highlights) { "<Border CornerRadius='7' Background='$($c.Accent)' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='$($r.Highlights) clips' FontSize='10.5' FontWeight='SemiBold' Foreground='$($c.AccentText)'/></Border>" } else { "<Border CornerRadius='7' Background='$($c.Sec)' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='no clips yet' FontSize='10.5'/></Border>" }
@@ -291,7 +293,7 @@ function New-RecItem($r) {
     $pic = if (Test-Path $thumb) { "<Image Source='$([Security.SecurityElement]::Escape($thumb))' Stretch='UniformToFill'/>" } else { '' }
     $x = "<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
          "<Border Margin='0,0,12,0'>$(Get-ClipThumbXaml $c 64 36 $pic 6)</Border>" +
-         "<StackPanel Grid.Column='1' VerticalAlignment='Center'><TextBlock Text='$([Security.SecurityElement]::Escape($when))' FontSize='13.5' FontWeight='SemiBold'/><TextBlock Text='$([Security.SecurityElement]::Escape($r.File.Name + '  -  ' + $size))' FontSize='11.5' Opacity='0.65'/></StackPanel>" +
+         "<StackPanel Grid.Column='1' VerticalAlignment='Center'><TextBlock Text='$([Security.SecurityElement]::Escape($when))' FontSize='13.5' FontWeight='SemiBold'/><TextBlock Text='$([Security.SecurityElement]::Escape($size))' FontSize='11.5' Opacity='0.65'/></StackPanel>" +
          "<StackPanel Grid.Column='2' Orientation='Horizontal' VerticalAlignment='Center'>$chips</StackPanel></Grid>"
     $li = New-Object Windows.Controls.ListBoxItem; $li.Content = [Windows.Markup.XamlReader]::Parse($x); $li.Tag = $r
     return $li
@@ -306,10 +308,10 @@ function Refresh-Recs([switch]$Force) {
     $list.Items.Clear(); foreach ($r in $recs) { [void]$list.Items.Add((New-RecItem $r)) }
     $i = 0; if ($selName) { for ($k = 0; $k -lt $list.Items.Count; $k++) { if ($list.Items[$k].Tag.File.Name -eq $selName) { $i = $k } } }
     if ($list.Items.Count) { $list.SelectedIndex = $i }
-    (N 'RecHead').Text = "Your recordings ($($recs.Count)) in $folder"
+    (N 'RecHead').Text = "Your recordings ($($recs.Count))"; (N 'RecHead').ToolTip = "Recordings are read from $folder"
     $hlTotal = ($recs | Measure-Object Highlights -Sum).Sum
     $posted = @(Get-PostedClips).Count
-    (N 'ClipSummary').Text = "$([int]$hlTotal) clips found across your recordings. $posted saved as ready to post."
+    (N 'ClipSummary').Text = "$([int]$hlTotal) clips found across your recordings. $posted ready in the Post tab."
 }
 function Update-Buttons {
     $it = (N 'Recs').SelectedItem; $has = [bool]$it
@@ -377,7 +379,7 @@ Show-Cam
     Show-Cam 'Talking to Streamlabs...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     $res = Join-Path $env:TEMP ("clipstudio-cam-" + [Guid]::NewGuid().ToString('N') + '.json')
     $proc = Run-Hidden 'Cam-Setup.ps1' "-ResultFile `"$res`""; [void]$proc.WaitForExit(60000)
-    $r = $null; try { $r = Get-Content $res -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }; Remove-Item $res -Force -ErrorAction SilentlyContinue
+    $r = $null; try { $r = Get-Content $res -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ }; Remove-Item $res -Force -ErrorAction SilentlyContinue
     Show-Cam; Show-Learning $(if ($r) { [string]$r.message } else { 'The camera set-up did not finish. Try again.' })
 })
 (N 'TopicBox').Text = Get-ContentTopic
@@ -463,14 +465,14 @@ function Test-RecordingBusy($file) {
 }
 (N 'DeleteButton').Add_Click({
     $it = (N 'Recs').SelectedItem; if (-not $it) { return }
-    $f = $it.Tag.File; $name = $f.Name
+    $f = $it.Tag.File; $name = $f.Name; $said = "the recording from $(Get-RecWhen $f)"
     if ($script:delArmed -ne $name) {
         $busy = Test-RecordingBusy $f
-        if ($busy) { (N 'RecNote').Text = "Not deleted: $name. $busy"; return }
+        if ($busy) { (N 'RecNote').Text = "Not deleted: $said. $busy"; return }
         $size = if ($f.Length -ge 1e9) { '{0:N1} GB' -f ($f.Length / 1e9) } else { '{0:N0} MB' -f ($f.Length / 1e6) }
         $script:delArmed = $name; $script:delUntil = (Get-Date).AddSeconds(8)
         (N 'DeleteButton').Content = 'Click again to delete'
-        (N 'RecNote').Text = "Delete $name ($size)? It goes to the Recycle Bin. Clips and parts already made from it are kept."
+        (N 'RecNote').Text = "Delete $said ($size)? It goes to the Recycle Bin. Clips and parts already made from it are kept."
         return
     }
     Reset-Delete
@@ -479,10 +481,10 @@ function Test-RecordingBusy($file) {
         # Windows asks by itself if the file is too big for the Recycle Bin; answering No there keeps the file.
         [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($f.FullName, 'AllDialogs', 'SendToRecycleBin', 'DoNothing')
     } catch { Write-Log "delete ${name}: $($_.Exception.Message)" }
-    if (Test-Path -LiteralPath $f.FullName) { (N 'RecNote').Text = "Not deleted: $name is still there."; return }
+    if (Test-Path -LiteralPath $f.FullName) { (N 'RecNote').Text = "Not deleted: $said is still there."; return }
     Write-Log "$name moved to the Recycle Bin from home"
     Refresh-Recs -Force; Update-Buttons
-    (N 'RecNote').Text = "Deleted $name. It is in the Recycle Bin if you want it back."
+    (N 'RecNote').Text = "Deleted $said. It is in the Recycle Bin if you want it back."
 })
 # ---------- pages: Review and Settings load inside this window ----------
 $script:pages = @{ home = (N 'HomePage') }; $script:mods = @{}; $script:curPage = 'home'
@@ -498,7 +500,7 @@ function Update-PostDot {
     $n = 0
     try { $n = @(Get-PostedClips).Count } catch { Add-SilentError $_ }
     (N 'PostDot').Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }
-    (N 'NavPost').ToolTip = if ($n -gt 0) { "$n clip$(if ($n -ne 1) { 's' }) waiting to post." } else { 'Nothing waiting to post. Clips you save in Review clips show up here.' }
+    (N 'NavPost').ToolTip = if ($n -gt 0) { "$n clip$(if ($n -ne 1) { 's' }) waiting to post." } else { 'Nothing waiting to post. Clips you mark Ready to post show up here.' }
 }
 function Load-Page([string]$name) {
     # Each page runs in its own module, so its buttons keep working after loading and the pages cannot trip over each other.
@@ -540,21 +542,28 @@ function Show-Page([string]$name) {
     if ($name -ne $before -and $script:pages.ContainsKey($name)) { Start-PageIn $script:pages[$name] }
     foreach ($n in $navNames) { (N $n).IsChecked = ((N $n).Tag -eq $name -or ($name -eq 'seats' -and (N $n).Tag -eq 'settings')) }      # Seats is a part of Settings
     if ($script:mods.ContainsKey($name)) { try { & $script:mods[$name] { Enter-Page } } catch { Write-Log "page $name : $($_.Exception.Message)" } }
-    if ($name -eq 'home') { Refresh-Recs -Force; Update-Buttons; try { Show-Seats } catch { } }
+    if ($name -eq 'home') { Refresh-Recs -Force; Update-Buttons; try { Show-Seats } catch { Add-SilentError $_ } }
 }
 foreach ($n in $navNames) { (N $n).Add_Click({ param($src, $e) Show-Page ([string]$src.Tag) }) }
 (N 'ReviewButton').Add_Click({ Show-Page 'review' })
 (N 'SeatsButton').Add_Click({ Show-Page 'ai' })
 function Show-Seats {
-    $s = $null; try { $s = Get-AiSeats } catch { }
+    $s = $null; try { $s = Get-AiSeats } catch { Add-SilentError $_ }
     (N 'SeatSummary').Text = if ($s) { "Pilot: $($s.pilot.name). Co-pilot: $(if ($s.copilot) { "$($s.copilot.name), $(if ($s.role -eq 'check') { 'checking the pilot' } else { 'as backup' })" } else { 'nobody' })." } else { 'Pilot: Claude. Co-pilot: nobody.' }
 }
 (N 'MadeButton').Add_Click({ Show-Page 'library' })
 (N 'SettingsButton').Add_Click({ Show-Page 'settings' })
 (N 'MinButton').Add_Click({ $win.WindowState = 'Minimized' })
 (N 'GalleryButton').Add_Click({ [void](Run-Hidden 'New-Gallery.ps1' '-Open') })
+# True while After-Stream.ps1 is working on this recording: it holds a named lock (one per recording) until it ends.
+function Test-RecordingWorking($file) {
+    $m = $null
+    try { if ([Threading.Mutex]::TryOpenExisting('ClipStudioAfterStream-' + ($file.BaseName -replace '[^\w]', '_'), [ref]$m)) { return $true } } catch { Add-SilentError $_ } finally { if ($m) { $m.Dispose() } }
+    return $false
+}
 function Start-ForSelected([string]$do, [string]$what) {
     $it = (N 'Recs').SelectedItem; if (-not $it) { return }
+    if (Test-RecordingWorking $it.Tag.File) { (N 'RecNote').Text = 'Already working on this recording.'; return }
     [void](Run-Hidden 'After-Stream.ps1' "-Path `"$($it.Tag.File.FullName)`" -Do $do")
     Write-Log "$($it.Tag.File.Name): started from home ($do)"
     (N 'RecNote').Text = "$what started for $($it.Tag.File.Name). You will get a window when it is done; progress shows under Activity."
@@ -564,12 +573,12 @@ function Start-ForSelected([string]$do, [string]$what) {
 (N 'SplitButton').Add_Click({ Start-ForSelected 'split' 'Splitting' })
 (N 'CloseButton').Add_Click({ $win.Close() })
 
-# ---------- getting better: your rules, ideas for the app, and Opus's review ----------
+# ---------- getting better: your rules, ideas for the app, and Claude's review ----------
 $script:appReview = $null
 function Show-Learning([string]$extra = '') {
     $rules = 0; $ideas = 0; try { $rules = @(Get-HouseRules).Count; $ideas = @(Get-AppIdeas).Count } catch { Add-SilentError $_ }
     $rev = Join-Path $script:FeedbackDir 'app-review.md'
-    $last = if (Test-Path $rev) { 'Last Opus review: ' + (Get-Item $rev).LastWriteTime.ToString('ddd d MMM, h:mm tt') + '.' } else { 'No Opus review yet.' }
+    $last = if (Test-Path $rev) { 'Last review from Claude: ' + (Get-Item $rev).LastWriteTime.ToString('ddd d MMM, h:mm tt') + '.' } else { 'No review from Claude yet.' }
     (N 'LearnText').Text = if ($extra) { $extra } else { "$rules rule$(if ($rules -ne 1) { 's' }) Claude follows for your clips. $ideas idea$(if ($ideas -ne 1) { 's' }) noted for the app. $last" }
 }
 (N 'FeedbackButton').Add_Click({
@@ -604,7 +613,7 @@ $script:updating = $null
     $proc = Run-Hidden 'Review-App.ps1' "-ResultFile `"$res`""
     $script:appReview = @{ Proc = $proc; Result = $res }
     (N 'AppReviewButton').IsEnabled = $false; Write-Log 'app review started'
-    Show-Learning 'Opus is reviewing how the app has been used. This takes a few minutes; you can keep working.'
+    Show-Learning 'Claude is reviewing how the app has been used. This takes a few minutes; you can keep working.'
 })
 $timer = New-Object Windows.Threading.DispatcherTimer; $timer.Interval = [TimeSpan]::FromSeconds(3)
 $timer.Add_Tick({
@@ -639,6 +648,8 @@ $navTimer.Add_Tick({
     if (-not (Test-Path $navFile)) { return }
     $want = 'home'; try { $want = ([IO.File]::ReadAllText($navFile)).Trim().ToLower() } catch { Add-SilentError $_ }
     Remove-Item $navFile -Force -ErrorAction SilentlyContinue
+    # A finished make asks for Made clips: follow it only while he is still on the page that made it (Found clips, or the editor); anywhere else he stays and the Made clips dot says so.
+    if ($want -eq 'library' -and $script:curPage -notin 'review', 'editor') { try { Update-MadeDot } catch { Add-SilentError $_ }; return }
     if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }
     $win.Topmost = $true; $win.Activate() | Out-Null; $win.Topmost = $false
     if ($want -and ($want -ne $script:curPage -or $want -eq 'library')) { Show-Page $want }
@@ -652,7 +663,7 @@ $win.Add_Closed({
 Refresh-Recs -Force; Update-Buttons; Refresh-Status; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-MadeDot } catch { Add-SilentError $_ }
 try { Initialize-Feedback } catch { Add-SilentError $_ }; Show-Learning
 try { $script:cli = Get-ClaudeCliStatus } catch { Add-SilentError $_ }
-Show-KeyStatus; try { Show-Seats } catch { }
+Show-KeyStatus; try { Show-Seats } catch { Add-SilentError $_ }
 
 if ($Preview) {
     if ($Page -and $Page.ToLower() -ne 'home') { Show-Page $Page.ToLower(); "page shown: $($script:curPage); loaded: $(($script:mods.Keys) -join ',')" }
