@@ -6,7 +6,7 @@ Write-Output 'Control room, polish:'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 
-$phDir = Join-Path $env:TEMP ('clipstudio-room-polish-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $phDir | Out-Null
+$phDir = Join-Path (Get-ClipTempDir) ('clipstudio-room-polish-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $phDir | Out-Null
 $phOldSkin = $env:CLIPSTUDIO_SKIN; $phOldLight = $env:CLIPSTUDIO_LIGHT
 $phPages = 'preview', 'home', 'review', 'stages', 'records', 'library', 'post', 'brand', 'socials', 'resolve', 'settings'
 function Reset-PhEnv {
@@ -23,8 +23,8 @@ function Get-PhFacts([string]$page, [string]$brandTab = '', [string]$brandFile =
     if ($brandTab) { $env:CLIPSTUDIO_BRAND_TAB = $brandTab }; if ($brandFile) { $env:CLIP_BRAND_FILE = $brandFile }
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
-        if ($page -eq 'editor') { $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Editor.ps1') -Preview $png 2>&1 | Out-String }
-        else { $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu folded -SkipSkinPick 2>&1 | Out-String }
+        if ($page -eq 'editor') { $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Editor.ps1') -Preview $png 2>&1 | Out-String }
+        else { $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu folded -SkipSkinPick 2>&1 | Out-String }
     }
     finally { $ErrorActionPreference = $eap; Remove-Item Env:\CLIPSTUDIO_ROOM_FACTS -ErrorAction SilentlyContinue; Reset-PhEnv; $env:CLIPSTUDIO_BRAND_TAB = $oldTab; $env:CLIP_BRAND_FILE = $oldFile }
     if (-not (Test-Path $png) -or (Get-Item $png).Length -lt 20000) { throw "no picture of the $page page: $out" }

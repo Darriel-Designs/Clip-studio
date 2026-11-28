@@ -25,7 +25,7 @@ function Get-ClipFinishDir { if ($script:ClipFinishDirOverride) { return $script
 # the global switch from settings.json (Get-ClipSettings only knows its own list of keys, so this reads the file itself). A word it does not know is the default, said in errors.log.
 function Get-ClipFinishGlobal {
     $v = 'all'
-    try { if (Test-Path -LiteralPath $script:SettingsFile) { $j = Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-Json; if ($j -and $j.PSObject.Properties['resolveFinish'] -and [string]$j.resolveFinish) { $v = ([string]$j.resolveFinish).Trim().ToLowerInvariant() } } } catch { Add-SilentError $_ }
+    try { if (Test-Path -LiteralPath $script:SettingsFile) { $j = Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-ClipJson; if ($j -and $j.PSObject.Properties['resolveFinish'] -and [string]$j.resolveFinish) { $v = ([string]$j.resolveFinish).Trim().ToLowerInvariant() } } } catch { Add-SilentError $_ }
     if ($v -notin 'clips', 'all', 'off') { try { throw "settings.json resolveFinish is '$v', which is not all, clips or off: the default (all) is used" } catch { Add-SilentError $_ }; $v = 'all' }
     return $v
 }
@@ -38,9 +38,9 @@ function Get-ClipFinishPack {
     $dir = Get-ClipFinishDir; $o = [pscustomobject][ordered]@{ Ok = $false; Why = ''; Dir = $dir; Drx = ''; Sha1 = ''; Lut = ''; Scope = 'timeline'; GradeMode = 0; Nodes = @(); Notes = @() }
     $mf = Join-Path $dir 'house-finish.json'
     if (-not (Test-Path -LiteralPath $mf)) { $o.Why = 'there is no finish pack yet: Finish\house-finish.json is not there (the look is built once in Resolve and exported as a .drx; Finish\README.txt says how)'; return $o }
-    $m = $null; try { $m = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $o.Why = "Finish\house-finish.json could not be read ($($_.Exception.Message)), so nothing is applied"; return $o }
+    $m = $null; try { $m = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { $o.Why = "Finish\house-finish.json could not be read ($($_.Exception.Message)), so nothing is applied"; return $o }
     if (-not $m -or -not $m.PSObject.Properties['drx'] -or -not [string]$m.drx) { $o.Why = 'Finish\house-finish.json does not name the .drx file, so nothing is applied'; return $o }
-    $drx = Join-Path $dir ([string]$m.drx -replace '[\\/]', '\')
+    $drx = Join-Path $dir ([string]$m.drx -replace '[\\/]', [string][IO.Path]::DirectorySeparatorChar)
     if (-not (Test-Path -LiteralPath $drx -PathType Leaf)) { $o.Why = "the finish pack is not complete: Finish\$([string]$m.drx) is not there yet. It is the look, made once by hand in Resolve and exported as a still (the steps are in Finish\README.txt). Until it is there nothing is applied."; return $o }
     $nodes = @(); $seen = @{}
     foreach ($n in @($m.nodes | ForEach-Object { $_ } | Where-Object { $_ })) {
@@ -52,7 +52,7 @@ function Get-ClipFinishPack {
     try { $o.Sha1 = (Get-FileHash -LiteralPath $drx -Algorithm SHA1 -ErrorAction Stop).Hash.ToLowerInvariant() } catch { $o.Why = "the finish file $([string]$m.drx) could not be read ($($_.Exception.Message)), so nothing is applied"; return $o }
     $o.Drx = $drx; $o.Nodes = @($nodes)
     if ($m.PSObject.Properties['lut'] -and [string]$m.lut) {
-        $lp = Join-Path $dir ([string]$m.lut -replace '[\\/]', '\')
+        $lp = Join-Path $dir ([string]$m.lut -replace '[\\/]', [string][IO.Path]::DirectorySeparatorChar)
         if (Test-Path -LiteralPath $lp -PathType Leaf) { $o.Lut = $lp } else { $o.Notes = @("the LUT $([string]$m.lut) named in Finish\house-finish.json is not in the Finish folder; the .drx is applied with whatever LUT it carries") }
     }
     if ($m.PSObject.Properties['scope'] -and [string]$m.scope -in 'timeline', 'items') { $o.Scope = [string]$m.scope }

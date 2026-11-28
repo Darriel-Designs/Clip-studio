@@ -1020,10 +1020,10 @@ function Get-PostedClips {
 function Get-ReadyToPostClips([string]$Dir = '') {
     $all = @(Get-PostedClips)
     if (-not $Dir -or -not $all.Count) { return $all }
-    $map = $null; try { $mf = Join-Path (Get-PostedFolder) 'posted-from.json'; if (Test-Path -LiteralPath $mf) { $map = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { Add-SilentError $_ }
+    $map = $null; try { $mf = Join-Path (Get-PostedFolder) 'posted-from.json'; if (Test-Path -LiteralPath $mf) { $map = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-ClipJson } } catch { Add-SilentError $_ }
     if (-not $map) { return @() }
-    $want = [IO.Path]::GetFullPath($Dir).TrimEnd([char]92)
-    return @($all | Where-Object { $p = $map.PSObject.Properties[$_.Name]; $p -and $p.Value -and [string]$p.Value.dir -and ([IO.Path]::GetFullPath([string]$p.Value.dir).TrimEnd([char]92) -ieq $want) })
+    $want = [IO.Path]::GetFullPath($Dir).TrimEnd([char]92, [char]47)
+    return @($all | Where-Object { $p = $map.PSObject.Properties[$_.Name]; $p -and $p.Value -and [string]$p.Value.dir -and ([IO.Path]::GetFullPath([string]$p.Value.dir).TrimEnd([char]92, [char]47) -ieq $want) })
 }
 # What a clip is called where its name is shown and it has no headline (W-0591: no filler text; the AI-tells audit, ruling 7): its written headline,
 # else the song's name from its record, else its place in the recording ("At 9:47 in the recording"). Never "No headline yet". -WithTime adds the

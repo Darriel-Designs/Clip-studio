@@ -4,9 +4,9 @@
 # the Graph that took a .drx is dead afterwards). Everything is made up in $env:TEMP\clipstudio-r4-tests (removed at the end). ASCII-only source.
 Write-Output 'R4: the house finish in Resolve (a stand-in Resolve):'
 . (Join-Path $root 'Resolve-Build.ps1')
-$script:rfBase = Join-Path (Join-Path $env:TEMP 'clipstudio-r4-tests') ([Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $script:rfBase | Out-Null
+$script:rfBase = Join-Path (Join-Path (Get-ClipTempDir) 'clipstudio-r4-tests') ([Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $script:rfBase | Out-Null
 $script:rbBase = $script:rfBase      # New-RbClip (Resolve-Build-Tests.ps1) makes its clips under this
-$script:rfFinishScript = Join-Path $root 'helpers\resolve_finish.py'
+$script:rfFinishScript = Join-Path (Join-Path $root 'helpers') 'resolve_finish.py'
 function Invoke-RfHelper([string[]]$a) {
     $o = & $script:rbPy $script:rfFinishScript @a 2>&1; $line = @($o | Where-Object { "$_" -match '^\s*\{' }) | Select-Object -Last 1; if (-not $line) { throw "the helper said: $($o -join ' ')" }; return ("$line" | ConvertFrom-Json)
 }
@@ -80,10 +80,10 @@ Check 'Finish\house-film-curve.cube is the finisher''s film curve: y = 0.02 + 0.
 if (-not $script:rbPy) { Skip 'helpers\house_curve.py was not run: no Python on this PC' }
 else {
     Check 'helpers\house_curve.py makes the committed cube again line for line, and takes its numbers from a finish_settings.env' {
-        $o = Join-Path $script:rfBase 'again.cube'; $a = & $script:rbPy (Join-Path $root 'helpers\house_curve.py') --out $o 2>&1 | Where-Object { "$_" -match '^\s*\{' } | Select-Object -Last 1 | ConvertFrom-Json; if (-not $a.ok) { throw 'it said no' }
+        $o = Join-Path $script:rfBase 'again.cube'; $a = & $script:rbPy (Join-Path (Join-Path $root 'helpers') 'house_curve.py') --out $o 2>&1 | Where-Object { "$_" -match '^\s*\{' } | Select-Object -Last 1 | ConvertFrom-Json; if (-not $a.ok) { throw 'it said no' }
         $x = [IO.File]::ReadAllText($o) -replace "`r`n", "`n"; $y = [IO.File]::ReadAllText((Join-Path $script:rfAppFinish 'house-film-curve.cube')) -replace "`r`n", "`n"; if ($x -cne $y) { throw 'the cube made now is not the committed one' }      # line for line: git may check it out with either line ending
         $env1 = Join-Path $script:rfBase 'flat.env'; [IO.File]::WriteAllText($env1, "# test`r`nCURVE_S=0`r`nCURVE_LIFT=0.1   # lifted`r`nCURVE_TOP=0.9`r`n"); $o2 = Join-Path $script:rfBase 'flat.cube'
-        $b = & $script:rbPy (Join-Path $root 'helpers\house_curve.py') --settings $env1 --out $o2 --size 3 2>&1 | Where-Object { "$_" -match '^\s*\{' } | Select-Object -Last 1 | ConvertFrom-Json; if (-not $b.ok) { throw 'it said no' }
+        $b = & $script:rbPy (Join-Path (Join-Path $root 'helpers') 'house_curve.py') --settings $env1 --out $o2 --size 3 2>&1 | Where-Object { "$_" -match '^\s*\{' } | Select-Object -Last 1 | ConvertFrom-Json; if (-not $b.ok) { throw 'it said no' }
         Equal ((@([IO.File]::ReadAllLines($o2) | Where-Object { $_ -match '^[0-9]' })) -join '|') '0.10000000 0.10000000 0.10000000|0.50000000 0.50000000 0.50000000|0.90000000 0.90000000 0.90000000' }
 }
 Check 'Finish\house-finish.json is a complete manifest waiting only for the .drx: the three labels in house order, the curve node takes the LUT, grain last' {
@@ -168,7 +168,7 @@ else {
         $p = Get-ClipTimelinePlan $c.MetaFile $c.Clip; if (-not $p.Ok) { throw $p.Why }; Equal $p.Finish.State 'on'; Equal $p.Finish.Name 'House finish'; Equal (@($p.Tracks | Where-Object { $_.Role -eq 'finish' })[0].Name) 'House finish'
         $d = Join-Path $b 'buildfin.plan.json'; [IO.File]::WriteAllText($d, (ConvertTo-Json -InputObject (ConvertTo-ClipPlanDoc $p '' '') -Depth 10)); $o = Join-Path $b 'buildfin.calls.json'
         $st = Join-Path $b 'buildfin.state.json'; [IO.File]::WriteAllText($st, (ConvertTo-Json -InputObject ([ordered]@{ current = $null; projects = @(); timelines = @(); finishSpec = @{ drxNodes = $script:rfNodes } }) -Depth 6))
-        $a = & $script:rbPy (Join-Path $root 'helpers\resolve_import.py') --fake-build $d $o $st 2>&1 | Where-Object { "$_" -match '^\s*\{' } | Select-Object -Last 1 | ConvertFrom-Json
+        $a = & $script:rbPy (Join-Path (Join-Path $root 'helpers') 'resolve_import.py') --fake-build $d $o $st 2>&1 | Where-Object { "$_" -match '^\s*\{' } | Select-Object -Last 1 | ConvertFrom-Json
         if (-not $a.ok) { throw "the build was refused: $($a.why)" }; if (-not $a.finish) { throw 'no finish report in the answer' }; Equal $a.finish.state 'applied'; Equal $a.finish.scope 'timeline'
         $calls = @((Get-Content -LiteralPath $o -Raw | ConvertFrom-Json).calls); $i = [array]::IndexOf(@($calls | ForEach-Object { $_[1] }), 'CreateEmptyTimeline'); $j = [array]::IndexOf(@($calls | ForEach-Object { $_[1] }), 'ApplyGradeFromDRX')
         if (-not ($i -ge 0 -and $j -gt $i)) { throw "the grade was not applied after the timeline was made ($i, $j)" }
@@ -178,7 +178,7 @@ else {
         $c = New-RbClip 'buildbad' 1920 1080; $script:ClipFinishDirOverride = $script:rfPack; $p = Get-ClipTimelinePlan $c.MetaFile $c.Clip; if (-not $p.Ok) { throw $p.Why }; Equal $p.Finish.State 'on'
         $d = Join-Path $b 'buildbad.plan.json'; [IO.File]::WriteAllText($d, (ConvertTo-Json -InputObject (ConvertTo-ClipPlanDoc $p '' '') -Depth 10)); $o = Join-Path $b 'buildbad.calls.json'
         $st = Join-Path $b 'buildbad.state.json'; [IO.File]::WriteAllText($st, (ConvertTo-Json -InputObject ([ordered]@{ current = $null; projects = @(); timelines = @(); finishSpec = @{ drxNodes = $script:rfNodes; refuseAll = @('ApplyGradeFromDRX') } }) -Depth 6))
-        $a = & $script:rbPy (Join-Path $root 'helpers\resolve_import.py') --fake-build $d $o $st 2>&1 | Where-Object { "$_" -match '^\s*\{' } | Select-Object -Last 1 | ConvertFrom-Json
+        $a = & $script:rbPy (Join-Path (Join-Path $root 'helpers') 'resolve_import.py') --fake-build $d $o $st 2>&1 | Where-Object { "$_" -match '^\s*\{' } | Select-Object -Last 1 | ConvertFrom-Json
         Equal $a.ok $true; Equal $a.finish.state 'failed'; if ($a.finish.said -notmatch 'NOT applied') { throw $a.finish.said } }
 }
 
@@ -225,9 +225,9 @@ else {
         $p = Get-ClipTimelinePlan $c.MetaFile $c.Clip; $d = ConvertTo-ClipPlanDoc $p '' ''; Equal $d.finish.on $true; Equal $d.finish.drxSha1 $p.Finish.Sha1; Equal (($d.finish.nodes | ForEach-Object { "$($_.label)=$($_.on)" }) -join ' | ') 'House curve=True | House edge fade=False | House grain=True' }
 }
 Check 'nothing here starts, opens or drives Resolve, nothing resets a grade, and there is no way to apply the finish to a timeline that was already there' {
-    foreach ($f in 'Resolve-Finish.ps1', 'helpers\resolve_finish.py', 'helpers\house_curve.py') { $t = [IO.File]::ReadAllText((Join-Path $root $f)); if ($t -match 'Start-Process|launch_resolve|Resolve\.exe|subprocess|os\.system') { throw "$f starts a program" } }
-    $t = [IO.File]::ReadAllText((Join-Path $root 'helpers\resolve_finish.py')); if ($t -match 'scriptapp|open_resolve|import resolve_import') { throw 'resolve_finish.py asks for Resolve itself' }
+    foreach ($f in 'Resolve-Finish.ps1', 'helpers/resolve_finish.py', 'helpers/house_curve.py') { $t = [IO.File]::ReadAllText((Join-Path $root $f)); if ($t -match 'Start-Process|launch_resolve|Resolve\.exe|subprocess|os\.system') { throw "$f starts a program" } }
+    $t = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'helpers') 'resolve_finish.py')); if ($t -match 'scriptapp|open_resolve|import resolve_import') { throw 'resolve_finish.py asks for Resolve itself' }
     if ($t -match '"--apply"') { throw 'resolve_finish.py can still be pointed at any timeline by name' }
     foreach ($bad in 'ResetAllGrades', 'DeleteEffects', 'DeleteStills', 'DeleteTrack', 'SaveProject', 'CloseProject', 'SetCurrentTimeline') { if ($t -match $bad) { throw "the finish helper calls $bad" } } }
 $script:ClipFinishDirOverride = ''; $script:SettingsFile = $script:rfSettingsKeep
-Remove-Item (Join-Path $env:TEMP 'clipstudio-r4-tests') -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path (Get-ClipTempDir) 'clipstudio-r4-tests') -Recurse -Force -ErrorAction SilentlyContinue

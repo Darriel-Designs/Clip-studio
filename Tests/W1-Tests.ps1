@@ -8,7 +8,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 if (-not (Get-Command Get-ClipFinishPack -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Clip-Record.ps1'); . (Join-Path $root 'Resolve-Finish.ps1') }
 if (-not (Get-Command Save-ClipToPost -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Post-Rule.ps1') }
-$w1Base = Join-Path $env:TEMP ('clipstudio-w1-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $w1Base | Out-Null
+$w1Base = Join-Path (Get-ClipTempDir) ('clipstudio-w1-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $w1Base | Out-Null
 $w1OldRec = $env:CLIPSTUDIO_RECORDINGS; $w1OldSkin = $env:CLIPSTUDIO_SKIN; $w1OldLight = $env:CLIPSTUDIO_LIGHT
 function Reset-W1Env {
     if ($null -eq $w1OldRec) { Remove-Item Env:\CLIPSTUDIO_RECORDINGS -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_RECORDINGS = $w1OldRec }
@@ -34,7 +34,7 @@ function Get-W1Shown([string]$page, [string]$skin, [string]$recs) {
     $png = Join-Path $w1Base "$skin-$page.png"; $scan = Join-Path $w1Base "$skin-$page.txt"; foreach ($f in $png, $scan) { if (Test-Path $f) { Remove-Item $f -Force } }
     $env:CLIPSTUDIO_SKIN = $skin; $env:CLIPSTUDIO_LIGHT = '0'; $env:CLIPSTUDIO_RECORDINGS = $recs; $env:CLIPSTUDIO_SCAN_TEXT = $scan; $env:CLIPSTUDIO_SCAN_ALL = '1'
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu folded -SkipSkinPick 2>&1 | Out-String }
+    try { $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu folded -SkipSkinPick 2>&1 | Out-String }
     finally { $ErrorActionPreference = $eap; Reset-W1Env }
     if (-not (Test-Path $scan)) { throw "the $page page wrote no text scan: $out" }
     $lines = @([IO.File]::ReadAllLines($scan))
@@ -96,7 +96,7 @@ Check 'A3: the older looks'' recorded XAML hash is the same from an LF copy and 
         [IO.File]::WriteAllBytes((Join-Path $d 'Theme.ps1'), [Text.Encoding]::ASCII.GetBytes($case[1]))
         $outF = Join-Path $d 'xaml.txt'
         $cmd = "`$ErrorActionPreference = 'Stop'; . '$((Join-Path $root 'Common.ps1'))'; . '$((Join-Path $d 'Theme.ps1'))'; `$env:CLIPSTUDIO_LIGHT = '0'; `$fu = ([Uri]((Join-Path '$d' 'Fonts') + '\')).AbsoluteUri; [IO.File]::WriteAllText('$outF', (Get-ClipThemeXaml (Get-ClipTheme 'studio')).Replace(`$fu, '<FONTS>/'))"
-        $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $cmd 2>&1
+        $null = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -Command $cmd 2>&1
         $x = [IO.File]::ReadAllText($outF)
         $raw[$case[0]] = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($x))).Replace('-', '').ToLower()
         $h = Get-CrXamlHash $x; if ($h -ne $want['studio|0']) { throw "$($case[0]): got $h, recorded $($want['studio|0'])" }
@@ -145,7 +145,7 @@ Check 'B: All clips, per clip: House finish with Curve, Edge fade and Grain, and
     $setF = Join-Path $w1Base 'b-settings.json'; [IO.File]::WriteAllText($setF, '{"resolveFinish":"all"}')
     try {
         $mod = New-LibPageModule 'Library-Page.ps1' $root; $shell = New-LibShell -12000 100 $false; [void](Add-LibPage $shell $mod); $shell.Win.Show(); Invoke-LibPump 300
-        & $mod { param($f) $script:SettingsFile = $f; $script:ClipFinishDirOverride = Join-Path $env:TEMP ('clipstudio-w1-nopack-' + [Guid]::NewGuid().ToString('N')) } $setF
+        & $mod { param($f) $script:SettingsFile = $f; $script:ClipFinishDirOverride = Join-Path (Get-ClipTempDir) ('clipstudio-w1-nopack-' + [Guid]::NewGuid().ToString('N')) } $setF
         & $mod { Enter-Page }; Invoke-LibPump 300
         $st = { & $mod { [pscustomobject]@{ On = (N 'FinishOn').IsChecked; OnEn = (N 'FinishOn').IsEnabled; Grain = (N 'FinishGrain').IsChecked; GrainEn = (N 'FinishGrain').IsEnabled; DefEn = (N 'FinishDefault').IsEnabled; Why = [string](N 'FinishWhy').Text; Tip = [string](N 'FinishOn').ToolTip; Cur = $script:cur } } }
         $s0 = & $st; if ($s0.OnEn -or $s0.GrainEn -or $s0.DefEn) { throw 'not greyed with no finish pack' }; if ($s0.Why -notmatch '^To come: There is no finish pack yet') { throw $s0.Why }; if ($s0.Tip -notmatch 'house-finish\.json is not there') { throw "the tooltip: $($s0.Tip)" }
@@ -180,7 +180,7 @@ Check 'B: no new gold: the controls use the theme''s switch, tick, segment and l
     if ($l -match 'x:Name="Finish[^"]*"[^>]*\$\(\$c\.Accent\)') { throw 'a finish control is gold' }
     foreach ($pg in 'records', 'settings') {
         $facts = Join-Path $w1Base "gold-$pg.txt"; $env:CLIPSTUDIO_RECORDINGS = $w1Base; $env:CLIPSTUDIO_SKIN = 'controlroom'; $env:CLIPSTUDIO_LIGHT = '0'; $env:CLIPSTUDIO_ROOM_FACTS = $facts; $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview (Join-Path $w1Base "gold-$pg.png") -Page $pg -PreviewMenu folded -SkipSkinPick 2>&1 | Out-String } finally { $ErrorActionPreference = $eap; Reset-W1Env }
+        try { $null = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview (Join-Path $w1Base "gold-$pg.png") -Page $pg -PreviewMenu folded -SkipSkinPick 2>&1 | Out-String } finally { $ErrorActionPreference = $eap; Reset-W1Env }
         $g = @([IO.File]::ReadAllLines($facts) | Where-Object { $_ -match '^gold (\d+)' }); if (-not $g.Count) { throw "$pg wrote no gold count" }; if ([int]($g[0] -replace '^gold (\d+).*$', '$1') -gt 3) { throw "$pg : $($g[0])" } } }
 
 # ---------------- C: the AI-tells audit's text items, Control room ----------------
