@@ -1,6 +1,7 @@
 # Shared helpers for the clip scripts: settings, tool paths, running ffmpeg.
 
 $script:ClipRoot = $PSScriptRoot
+. (Join-Path $PSScriptRoot 'Platform.ps1')      # what this machine is: the PowerShell running, temp, program names, data folders, hidden children, JSON dates
 $script:ToolsDir = Join-Path $PSScriptRoot 'tools'
 $script:SettingsFile = Join-Path $PSScriptRoot 'settings.json'
 $script:WhisperModelRel = 'models/ggml-small.en.bin'
