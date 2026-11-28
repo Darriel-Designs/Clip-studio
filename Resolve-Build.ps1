@@ -150,6 +150,26 @@ function ConvertTo-PushPoints($Push, $Panels) {
     return @($pts)
 }
 
+# ---------- the frames the clip maker really kept ----------
+# The clip maker cuts a stretch out on WHOLE FRAMES of the clip's own clock, rounding the CUT inward (its first frame up, its last frame down), so each KEPT
+# piece keeps the half-frames either side of every cut: a piece after a cut starts on the frame at or just BEFORE the cut's end and ends on the frame at or just
+# AFTER the next cut's start. The first piece starts on the first frame at or after the clip's start and the clip ends on the last frame before its end.
+# (Convert-Clip.ps1, the section cutter: a = ceil(from * fps - 1e-6), b = floor(to * fps + 1e-6), on the finished clip's clock.) Measured on clip 04: rounding
+# each piece to the nearest frame instead puts every later piece 1, 2 and then 3 frames off the clip, which is 7 to 26 px in a fast pan.
+# $Map: map_<layout> of the entry (s0, e, cuts: from, to, on the found clip's clock). A and B: the piece's seconds on that clock. Returns (first frame, one past the last frame)
+# on the FOUND CLIP's frames, or $null when the piece does not sit on the map's own edges.
+function Get-ClipKeptFrames($Map, [double]$A, [double]$B, [double]$Fps, [bool]$Opening = $false) {
+    if (-not $Map -or $Fps -le 1) { return $null }
+    $s0 = [double]$Map.s0; $s0f = [long][Math]::Ceiling($s0 * $Fps - 1e-6); $cuts = @($Map.cuts | ForEach-Object { $_ } | Where-Object { $_ })
+    if ($Opening) { return @([long][Math]::Ceiling($A * $Fps - 1e-6), [long][Math]::Ceiling($B * $Fps - 1e-6)) }
+    $in = $null; $out = $null
+    if ([Math]::Abs($A - $s0) -lt 1e-6) { $in = $s0f } else { $c = @($cuts | Where-Object { [Math]::Abs([double]$_.to - $A) -lt 1e-6 } | Select-Object -First 1); if ($c.Count) { $in = $s0f + [long][Math]::Floor(([double]$c[0].to - $s0) * $Fps + 1e-6) } }
+    $c2 = @($cuts | Where-Object { [Math]::Abs([double]$_.from - $B) -lt 1e-6 } | Select-Object -First 1)
+    if ($c2.Count) { $out = $s0f + [long][Math]::Ceiling(([double]$c2[0].from - $s0) * $Fps - 1e-6) } elseif ([Math]::Abs($B - [double]$Map.e) -lt 1e-6) { $out = [long][Math]::Ceiling($B * $Fps - 1e-6) }
+    if ($null -eq $in -or $null -eq $out) { return $null }
+    return @($in, $out)
+}
+
 # ---------- the plan ----------
 # $Layout: which finished layout's numbers to follow (default: the clip's newest version's). $Shot: Wide (the clip maker's own base crop) or Tight (its punch-in).
 function Get-ClipTimelinePlan([string]$MetaFile, [string]$ClipBase, [string]$Layout = '', [string]$Shot = 'Wide') {
@@ -249,20 +269,24 @@ function Get-ClipTimelinePlan([string]$MetaFile, [string]$ClipBase, [string]$Lay
     elseif (-not $lv) { [void]$notes.Add("The record has no sound level for the '$lay' version, so the sound is at the recording's own level (0 dB).") }
     if ($gain -ne 0.0) { [void]$notes.Add("The sound is raised by $($gain.ToString('0.##', $inv)) dB: the difference the clip maker measured between the recording ($([string]$lv.before.lufs) LUFS) and the finished clip ($([string]$lv.after.lufs) LUFS). A plain gain: the clip maker also followed the sound with a limiter, which is not on the timeline.") }
     $hasSound = [bool]$media.Sound
+    $kmap = $null; if ($lay -and $en.PSObject.Properties["map_$lay"]) { $kmap = $en."map_$lay" }
     foreach ($p in $pieces) {
         $fIn = ConvertTo-TimelineFrame ($shift + [double]$p.A) $num $den; $fOut = ConvertTo-TimelineFrame ($shift + [double]$p.B) $num $den
+        $r0 = [long][Math]::Round($shift * $num / [double]$den)
+        if ($kmap) { $kf0 = Get-ClipKeptFrames $kmap ([double]$p.A) ([double]$p.B) ($num / [double]$den) ([bool]($p.What -eq 'the opening')); if ($kf0) { $fIn = $r0 + $kf0[0]; $fOut = $r0 + $kf0[1] } }
         if ($fOut -gt $plan.SrcFrames -and $plan.SrcFrames -gt $fIn) { $fOut = $plan.SrcFrames }
         $dur = $fOut - $fIn; if ($dur -lt 1) { continue }
         $n++; $name = ('{0:00} {1}' -f $n, $p.What); $opening = ($p.What -eq 'the opening')
-        $segs += [pscustomobject]@{ A = [double]$p.A; B = [double]$p.B; V = ($place * $den / [double]$num); Opening = $opening; Rec0 = ($shift + [double]$p.A); Rec1 = ($shift + [double]$p.B); Piece = $n }
+        $fa0 = [double]($fIn - $r0) * $den / $num; $fb0 = [double]($fOut - $r0) * $den / $num
+        $segs += [pscustomobject]@{ A = $fa0; B = $fb0; V = ($place * $den / [double]$num); Opening = $opening; Rec0 = ($shift + $fa0); Rec1 = ($shift + $fb0); Piece = $n }
         for ($i = 0; $i -lt $trans.Count; $i++) {
             $tr = $trans[$i]
             if ($mpts.Count) {
                 # keyframes: the piece's own start and end, and every key point inside it, on the timeline's clock
-                $kts = @([double]$p.A, [double]$p.B) + @($mpts | ForEach-Object { [double]$_.t } | Where-Object { $_ -gt [double]$p.A + 0.02 -and $_ -lt [double]$p.B - 0.02 }); $kts = @($kts | Sort-Object -Unique); $keys = @()
+                $kts = @($fa0, $fb0) + @($mpts | ForEach-Object { [double]$_.t } | Where-Object { $_ -gt $fa0 + 0.02 -and $_ -lt $fb0 - 0.02 }); $kts = @($kts | Sort-Object -Unique); $keys = @()
                 foreach ($kt in $kts) {
                     $bx = @(Get-MotionBoxAt $mpts $kt)[$i]; $kk = ConvertTo-MotionTransform $bx $plan.SrcW $plan.SrcH $plan.Width $plan.Height; if (-not $kk.Mapped) { $keys = @(); break }
-                    $kf = [long]$place + [long][Math]::Round(($kt - [double]$p.A) * $num / [double]$den); if ($kf -gt $place + $dur) { $kf = $place + $dur }
+                    $kf = [long]$place + [long][Math]::Round(($kt - $fa0) * $num / [double]$den); if ($kf -gt $place + $dur) { $kf = $place + $dur }
                     $keys += [pscustomobject][ordered]@{ At = $kf; Zoom = $kk.Zoom; Pan = $kk.Pan; Tilt = $kk.Tilt }
                 }
                 if ($keys.Count -ge 2) {
@@ -504,7 +528,7 @@ function Get-PlanTransformAt($T, [long]$Frame) {
 function New-ClipLayoutCheck($Plan, [string]$FinishedFile, [double[]]$Times, [string]$OutDir) {
     $ff = Get-ClipFfmpeg; if (-not $ff) { return [pscustomobject]@{ Ok = $false; Why = 'ffmpeg is not on this PC'; Files = @() } }
     if (-not (Test-Path -LiteralPath $FinishedFile)) { return [pscustomobject]@{ Ok = $false; Why = 'the finished file is not there'; Files = @() } }
-    New-Item -ItemType Directory -Force $OutDir | Out-Null; $files = @(); $inv = [Globalization.CultureInfo]::InvariantCulture; $W = [int]$Plan.Width; $H = [int]$Plan.Height
+    New-Item -ItemType Directory -Force $OutDir | Out-Null; $files = @(); $errs = @(); $inv = [Globalization.CultureInfo]::InvariantCulture; $W = [int]$Plan.Width; $H = [int]$Plan.Height
     $pics = @($Plan.Items | Where-Object { $_.Kind -eq 'picture' }); $un = @($pics | Where-Object { -not $_.Transform.Mapped })
     if ($un.Count) { return [pscustomobject]@{ Ok = $false; Why = [string]$un[0].Transform.Why; Files = @() } }
     foreach ($t in $Times) {
@@ -516,12 +540,12 @@ function New-ClipLayoutCheck($Plan, [string]$FinishedFile, [double[]]$Times, [st
             $k++; $tv = Get-PlanTransformAt $it.Transform $fr; $c = ConvertFrom-ResolveTransform $tv $Plan.SrcW $Plan.SrcH $W $H; $sec = ([double]($it.SrcIn + ($fr - $it.At)) * $Plan.RateDen / $Plan.RateNum)
             $args2 += @('-ss', $sec.ToString('0.###', $inv), '-i', $Plan.Footage)
             $ow = [int][Math]::Round($c.SrcW * $c.Scale); $oh = [int][Math]::Round($c.SrcH * $c.Scale); $ox = [int][Math]::Round($c.OutCx - $ow / 2.0); $oy = [int][Math]::Round($c.OutCy - $oh / 2.0)
-            $filters += "[$k`:v]crop=$([int][Math]::Round($c.SrcW)):$([int][Math]::Round($c.SrcH)):$([int][Math]::Round($c.SrcX)):$([int][Math]::Round($c.SrcY)),scale=$($ow):$($oh)[p$k]"
-            $filters += "$ov[p$k]overlay=$($ox):$($oy)$(if ($k -lt $here.Count) { "[o$k]" } else { '[mine]' })"; $ov = "[o$k]"
+            $filters += "[$k`:v]setpts=PTS-STARTPTS,crop=$([int][Math]::Round($c.SrcW)):$([int][Math]::Round($c.SrcH)):$([int][Math]::Round($c.SrcX)):$([int][Math]::Round($c.SrcY)),scale=$($ow):$($oh)[p$k]"
+            $filters += "$ov[p$k]overlay=$($ox):$($oy):eof_action=pass$(if ($k -lt $here.Count) { "[o$k]" } else { '[mine]' })"; $ov = "[o$k]"
         }
         $f1 = Join-Path $OutDir ("plan-{0}.png" -f $fr); $args3 = $args2 + @('-filter_complex', ($filters -join ';'), '-map', '[mine]', '-frames:v', '1', $f1)
-        $r = Invoke-ClipFfmpeg $ff $args3 'Normal'; if ($r.ExitCode -eq 0) { $files += $f1 }
+        $r = Invoke-ClipFfmpeg $ff $args3 'Normal'; if ($r.ExitCode -eq 0) { $files += $f1 } else { $errs += "t=$t s: $(([string]$r.Error).Trim())" }
         $f2 = Join-Path $OutDir ("clip-{0}.png" -f $fr); $r2 = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $t.ToString('0.###', $inv), '-i', $FinishedFile, '-frames:v', '1', $f2) 'Normal'; if ($r2.ExitCode -eq 0) { $files += $f2 }
     }
-    return [pscustomobject]@{ Ok = [bool]$files.Count; Why = ''; Files = @($files) }
+    return [pscustomobject]@{ Ok = [bool]$files.Count; Why = $(if ($errs.Count) { $errs -join ' | ' } else { '' }); Files = @($files) }
 }

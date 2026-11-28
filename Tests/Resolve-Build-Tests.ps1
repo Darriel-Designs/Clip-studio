@@ -78,6 +78,11 @@ Check 'Convert-Clip.ps1 only records facts for the movement: it writes motion_<l
     $i = $t.IndexOf('function Save-PictureMotion'); $j = $t.IndexOf('function Invoke-FinishedCheck'); $body = $t.Substring($i, $j - $i); if ($body -match 'Invoke-ClipFfmpeg|ffmpeg|\$filter|-filter_complex') { throw 'the recording code touches ffmpeg' }
     if (@([regex]::Matches($t, 'Save-PictureMotion')).Count -ne 2) { throw 'it is called from somewhere else' } }
 
+Check 'the frames the clip maker really kept: a cut is rounded inward, so each kept piece keeps the half-frames either side (clip 04''s own cuts, measured)' {
+    $map = [pscustomobject]@{ s0 = 0.4; e = 37.38; T0 = 0; cuts = @([pscustomobject]@{ from = 6; to = 11.02 }, [pscustomobject]@{ from = 14.81; to = 18.7 }, [pscustomobject]@{ from = 24.79; to = 26.19 }); open = $null }
+    $want = @(@(0.4, 6, 12, 180), @(11.02, 14.81, 330, 445), @(18.7, 24.79, 561, 744), @(26.19, 37.38, 785, 1122))
+    foreach ($w in $want) { $k = Get-ClipKeptFrames $map $w[0] $w[1] 30.0; if (-not $k) { throw "no frames for $($w[0])-$($w[1])" }; if ($k[0] -ne $w[2] -or $k[1] -ne $w[3]) { throw "piece $($w[0])-$($w[1]) is frames $($k[0])-$($k[1]), wanted $($w[2])-$($w[3])" } }
+    if ($null -ne (Get-ClipKeptFrames $map 20.0 21.0 30.0)) { throw 'a piece that is not on the map''s edges got frames' }; $o = Get-ClipKeptFrames $map 7.4 9.6 30.0 $true; if ($o[0] -ne 222 -or $o[1] -ne 288) { throw "the opening is $($o[0])-$($o[1])" } }
 if (-not $script:rbHave) { Skip 'the timeline plan was not built from a made-up recording: ffmpeg is not on this PC' }
 else {
     $script:rbOne = New-RbClip 'one' 1920 1080
@@ -266,6 +271,11 @@ else {
         $t = [pscustomobject]@{ Zoom = 1.0; Pan = 0.0; Tilt = 0.0; Moving = $true; Keys = @([pscustomobject]@{ At = 0; Zoom = 1.0; Pan = 0.0; Tilt = 0.0 }, [pscustomobject]@{ At = 30; Zoom = 2.0; Pan = 30.0; Tilt = -6.0 }) }
         $m = Get-PlanTransformAt $t 15; if ([Math]::Abs($m.Zoom - 1.5) -gt 1e-9 -or [Math]::Abs($m.Pan - 15) -gt 1e-9 -or [Math]::Abs($m.Tilt + 3) -gt 1e-9) { throw "between the keys: $($m.Zoom),$($m.Pan),$($m.Tilt)" }; Equal (Get-PlanTransformAt $t 99).Zoom 2; Equal (Get-PlanTransformAt $t -5).Zoom 1 }
 
+    Check 'the plan puts the pieces on the clip maker''s own frames: a cut that does not fall on a frame makes the piece before it and after it one frame longer, and the timeline''s places follow' {
+        $b = New-RbClip 'fraccut' 1920 1080; $e = @(Read-ClipRecordEntries $b.MetaFile)[0]; $e.map_mix.cuts = @([pscustomobject]@{ from = 2.02; to = 3.02 }); Save-RbEntries $b.MetaFile @($e)
+        $p = Get-ClipTimelinePlan $b.MetaFile $b.Clip; if (-not $p.Ok) { throw $p.Why }; $v = @($p.Items | Where-Object { $_.Kind -eq 'picture' -and $_.Track -eq 'V1' }); Equal $v.Count 2
+        Equal $v[0].SrcIn 60; Equal $v[0].SrcOut 121; Equal $v[0].Dur 61; Equal $v[1].SrcIn 150; Equal $v[1].SrcOut 240; Equal $v[1].At 61; Equal $v[1].Dur 90; Equal $p.Frames 151
+        $s = @($p.Items | Where-Object { $_.Kind -eq 'sound' }); Equal $s[1].At 61; Equal $s[1].SrcIn 150 }
     # ----- the layout check -----
     Check 'the layout check builds a still from the plan''s own numbers beside the clip''s finished frame, in the temp folder' {
         $fin = Join-Path $script:rbOne.Dir 'Formatted\2030-01-01 10-00-00 highlight 01 at 0-00-02 mix 9x16.mp4'; Invoke-RbFf @('-f', 'lavfi', '-i', 'testsrc=s=1080x1920:r=30:d=6', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', $fin)
