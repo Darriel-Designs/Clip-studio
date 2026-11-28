@@ -6,6 +6,7 @@
 
 # The looks that are offered, in this order. (Theme.ps1 also knows ocean and volt: they stay valid if settings.json names them, they are just not offered.)
 $script:SkinList = @(
+    @{ Name = 'controlroom'; Label = 'Control room' },
     @{ Name = 'studio';      Label = 'Studio' },
     @{ Name = 'violet';      Label = 'Violet' },
     @{ Name = 'violetgold';  Label = 'Violet and gold' },
@@ -15,13 +16,13 @@ $script:SkinList = @(
 
 function Get-SkinNames { return @($script:SkinList | ForEach-Object { $_.Name }) }
 
-# The look saved in settings.json. Missing, empty or a name that is no look gives studio.
+# The look saved in settings.json. Missing, empty or a name that is no look gives the default look (Control room, from round G2).
 function Get-SkinPick([string]$File = $script:SettingsFile) {
     $s = ''
     try {
         if ($File -and (Test-Path $File)) { $j = Get-Content $File -Raw -Encoding UTF8 | ConvertFrom-Json; if ($j.skin) { $s = ([string]$j.skin).Trim().ToLower() } }
     } catch { Add-SilentError $_; $s = '' }
-    if (-not $s -or -not $script:ClipSkins.ContainsKey($s)) { $s = 'studio' }
+    if (-not $s -or -not $script:ClipSkins.ContainsKey($s)) { $s = $script:ClipDefaultSkin }
     return $s
 }
 
@@ -87,7 +88,25 @@ function Save-SkinPickerResult($r) {
 }
 
 # --- the cards ---
+# The Control room mini: a near-black page, a thin glass strip on the left with a gold edge on the page he is on, hairlines instead of cards, a gold song bar and one gold button.
+function Get-SkinMiniRoomXaml($t) {
+    $x = New-Object Text.StringBuilder
+    function Rc($l, $tp, $w, $h, $fill, $edge = '') { $e = $(if ($edge) { " Stroke=`"$edge`" StrokeThickness=`"1`"" } else { '' }); return "<Rectangle Canvas.Left=`"$l`" Canvas.Top=`"$tp`" Width=`"$w`" Height=`"$h`" Fill=`"$fill`"$e/>" }
+    [void]$x.AppendLine((Rc 0 0 200 124 $t.Bottom $t.Hair))
+    [void]$x.AppendLine((Rc 1 1 30 122 $t.Glass)); [void]$x.AppendLine((Rc 31 1 1 122 $t.Hair))
+    [void]$x.AppendLine((Rc 1 12 2 14 $t.Accent)); [void]$x.AppendLine((Rc 9 16 14 5 $t.Accent))
+    foreach ($y in 34, 48, 62) { [void]$x.AppendLine((Rc 9 $y 14 3 $t.Faint)) }
+    [void]$x.AppendLine((Rc 42 10 44 5 $t.Text)); [void]$x.AppendLine((Rc 42 19 30 3 $t.Sub))
+    [void]$x.AppendLine((Rc 42 32 90 1 $t.Hair))
+    foreach ($y in 40, 54, 68) { [void]$x.AppendLine((Rc 42 $y 60 3 $t.Text)); [void]$x.AppendLine((Rc 150 $y 12 3 $t.Sub)); [void]$x.AppendLine((Rc 42 ($y + 8) 120 1 $t.Hair)) }
+    [void]$x.AppendLine((Rc 140 10 52 22 $t.Field $t.Hair)); [void]$x.AppendLine((Rc 146 17 24 8 $t.Text)); [void]$x.AppendLine((Rc 176 14 10 5 $t.On))
+    [void]$x.AppendLine((Rc 42 88 138 12 $t.Accent)); [void]$x.AppendLine((Rc 100 90 20 8 $t.Group)); [void]$x.AppendLine((Rc 128 88 24 12 $t.SegOn))
+    [void]$x.AppendLine((Rc 42 104 138 1 $t.Hair))
+    [void]$x.AppendLine((Rc 150 108 42 10 $t.Main)); [void]$x.AppendLine((Rc 156 111 22 4 $t.MainText))
+    return $x.ToString()
+}
 function Get-SkinMiniXaml($t) {
+    if ($t.Room) { return (Get-SkinMiniRoomXaml $t) }
     $f = [bool]$t.Forest
     $rWin = $(if ($f) { 6 } else { 10 }); $rPan = $(if ($f) { 3 } else { 6 }); $rBtn = $(if ($f) { 3 } else { 8 }); $rLogo = $(if ($f) { 3 } else { 5 }); $rTab = $(if ($f) { 3 } else { 5 })
     $x = New-Object Text.StringBuilder
@@ -131,7 +150,7 @@ function New-SkinCardXaml([string]$Name, [string]$Label, [string]$Tagline, $host
     return @"
 <RadioButton xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" GroupName="skinpick" Tag="$Name" Margin="$Margin" Cursor="Hand" FocusVisualStyle="{x:Null}" AutomationProperties.Name="$Label" ToolTip="$Label">
   <RadioButton.Template><ControlTemplate TargetType="RadioButton">
-    <Border x:Name="card" CornerRadius="14" Padding="8" Background="Transparent" BorderBrush="Transparent" BorderThickness="2">
+    <Border x:Name="card" CornerRadius="$(if ($host_.Room) { 2 } else { 14 })" Padding="8" Background="Transparent" BorderBrush="Transparent" BorderThickness="2">
       <StackPanel>
         <Viewbox Width="$MiniWidth" Height="$mh" Stretch="Uniform"><Canvas Width="200" Height="124" ClipToBounds="True">$mini</Canvas></Viewbox>
         <TextBlock Text="$Label" FontSize="$LabelSize" FontWeight="SemiBold" Foreground="$($host_.Text)" Margin="2,8,0,0" TextWrapping="Wrap" Width="$MiniWidth" HorizontalAlignment="Left"/>
@@ -198,7 +217,7 @@ $(Get-ClipThemeXaml $c)
   </Grid>
 </Window>
 "@
-    $win = [Windows.Markup.XamlReader]::Parse($xaml)
+    $win = $global:ClipXaml.Parse($xaml)
     $set = New-SkinCards $c $Last $Last 200 3 'Your last look'
     $win.FindName('Cards').Content = $set.Panel
     $win.FindName('DontAsk').IsChecked = $DontAsk

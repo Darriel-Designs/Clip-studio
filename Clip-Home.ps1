@@ -59,7 +59,9 @@ $menuOpen = ((Get-MenuFold) -eq 'open'); if ($Preview -and $PreviewMenu) { $menu
 $menuW = Get-MenuWidth $menuOpen; $frostVis = $(if ($menuOpen) { 'Visible' } else { 'Collapsed' })
 $menuFillOp = $(if ($c.Forest) { '1' } else { '0.92' })      # a light frost: the page shows through at 8 percent, so no word behind the menu can be read through its names
 $menuFill = $(if ($c.Forest) { '#EB' + ([string]$c.Group).Substring(3) } else { [string]$c.Group })   # forest's panel colour carries its own alpha (78 percent): the menu takes the same colour at 92
+if ($c.Room) { $menuFill = [string]$c.Glass }      # Control room: the glass has its own tone, a little lighter than the page
 $navStyle = 'MenuNav'; $winShadow = $(if ($c.Calm) { '0' } else { '0.5' })
+$wordFx = $(if ($c.Room) { ' FontWeight="Bold"' } else { '' })      # Control room: the wordmark is the condensed face in bold
 $logoFx = $(if ($c.Calm) { '' } else { "<Border.Effect><DropShadowEffect Color=`"$($c.Accent)`" BlurRadius=`"18`" ShadowDepth=`"0`" Opacity=`"0.55`"/></Border.Effect>" })
 
 # FOREST only (empty for every other look): the one soft green glow behind the main thing on screen, and the hairline grid with its small plus marks.
@@ -104,7 +106,7 @@ $(Get-ClipThemeXaml $c)
             <Polygon Points="0,0 5.5,3.5 0,7" Fill="$($c.On)" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1.5,0,0,0"/>
           </Grid>
           <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-            <TextBlock Text="CLIP STUDIO" FontSize="$wordSize" FontFamily="$($c.FontBrand)" IsHitTestVisible="False"/>
+            <TextBlock Text="CLIP STUDIO" FontSize="$wordSize" FontFamily="$($c.FontBrand)"$wordFx IsHitTestVisible="False"/>
             <!-- The one status line of the window: what the app is doing now. Its tooltip carries the longer facts. -->
             <Grid Margin="0,1,0,0">
               <StackPanel Orientation="Horizontal" Background="Transparent">
@@ -313,7 +315,7 @@ $(Get-ClipThemeXaml $c)
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
 # The Details inspector on Home: four tabs, one open at a time.
 $homeTabs = 'stream', 'ai', 'better', 'activity'
@@ -362,7 +364,7 @@ function New-RecItem($r) {
     $x = "<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
          "<Border Margin='0,0,12,0'>$(Get-ClipThumbXaml $c 64 36 $pic 6)</Border>" +
          "<StackPanel Grid.Column='1' Grid.ColumnSpan='2' VerticalAlignment='Center'><TextBlock Text='$([Security.SecurityElement]::Escape($when))' FontSize='13.5' FontWeight='SemiBold'/><StackPanel Orientation='Horizontal'><TextBlock Text='$([Security.SecurityElement]::Escape($size))' FontSize='11.5' Opacity='0.65' VerticalAlignment='Center'/><StackPanel Orientation='Horizontal' Margin='10,2,0,0' VerticalAlignment='Center'>$chips</StackPanel></StackPanel></StackPanel></Grid>"
-    $li = New-Object Windows.Controls.ListBoxItem; $li.Content = [Windows.Markup.XamlReader]::Parse($x); $li.Tag = $r
+    $li = New-Object Windows.Controls.ListBoxItem; $li.Content = $global:ClipXaml.Parse($x); $li.Tag = $r
     return $li
 }
 $script:sig = ''
@@ -742,6 +744,7 @@ function Show-Page([string]$name) {
     if ($script:mods.ContainsKey($name)) { try { & $script:mods[$name] { Enter-Page } } catch { Write-Log "page $name : $($_.Exception.Message)" } }
     if ($name -eq 'home') { Refresh-Recs -Force; Update-Buttons; try { Show-Seats } catch { Add-SilentError $_ } }
     if ($c.Forest) { try { Set-ForestTabs; Set-ForestCase $win.Content; Update-ForestChrome $name } catch { Write-Log "forest look: $($_.Exception.Message)" } }
+    elseif ($c.Room) { try { Set-ForestCase $win.Content } catch { Write-Log "control room look: $($_.Exception.Message)" } }
 }
 # ---------- FOREST only: nothing here runs for any other look ----------
 # A count is shown as a big number with a small label beside it: "6 clips found" becomes a large 6 and CLIPS FOUND. The control and its name are the same; only its runs change.
@@ -775,7 +778,7 @@ $script:forestTabWords = @{}; $script:forestSeen = New-Object 'System.Collection
 # Small text (12 px and under) is set in capitals, as the labels and helper text of this look are, and so is the text of a button. A text written later by a page is
 # set in capitals too (a change of its text is watched). Page titles and the big counts are made bolder. Clip pictures, covers and the Brand and Editor pages are left as they are.
 function Set-ForestCase($root) {
-    if (-not $c.Forest -or -not $root) { return }
+    if (-not ($c.Forest -or $c.Room) -or -not $root) { return }
     $round = $win.TryFindResource('Round'); $link = $win.TryFindResource('Link')
     $upper = [EventHandler]{ param($s, $e) try { $t = [string]$s.Text; if ($t -and $t -cne $t.ToUpper()) { $s.Text = $t.ToUpper() } } catch { Add-SilentError $_ } }
     $upperB = [EventHandler]{ param($s, $e) try { $t = $s.Content; if ($t -is [string] -and $t -and $t -cne $t.ToUpper()) { $s.Content = $t.ToUpper() } } catch { Add-SilentError $_ } }
@@ -786,7 +789,7 @@ function Set-ForestCase($root) {
         $o = $stack.Pop()
         if ($o -is [Windows.Controls.TextBlock]) {
             if ($script:forestSeen.Add($o) -and $o.Inlines.Count -le 1 -and $o.Name -ne 'OutCount' -and [string]$o.Text) {
-                if ($o.FontSize -le 12.5) { $o.Text = ([string]$o.Text).ToUpper(); $dpT.AddValueChanged($o, $upper) }
+                if ($o.FontSize -le 12.5) { $o.Text = ([string]$o.Text).ToUpper(); $dpT.AddValueChanged($o, $upper); if ($c.Room -and $o.FontFamily.Source -notmatch 'Segoe Fluent|MDL2|JetBrains|Consolas|Cascadia') { $o.FontFamily = (New-Object Windows.Media.FontFamily $c.FontMono) } }
                 elseif ($o.FontSize -ge 22 -and $o.FontSize -le 32 -and $o.FontFamily.Source -notmatch 'Segoe Fluent|MDL2') { $o.FontWeight = 'Bold' }
             }
         } elseif ($o -is [Windows.Controls.Button] -and $o.Content -is [string] -and $o.Style -ne $round -and $o.Style -ne $link) {
@@ -919,6 +922,7 @@ $timer.Add_Tick({
     }
     if ($script:curPage -eq 'home') { try { Step-Thumbs } catch { Add-SilentError $_ }; Refresh-Recs }; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-LibraryDot } catch { Add-SilentError $_ }; Refresh-Status
     if ($c.Forest) { try { Set-ForestTabs; Set-ForestCase $win.Content } catch { Add-SilentError $_ } }
+    elseif ($c.Room) { try { Set-ForestCase $win.Content } catch { Add-SilentError $_ } }
     if ($script:delUntil -and (Get-Date) -gt $script:delUntil) { Reset-Delete; Update-Buttons }
     if ($script:appReview -and $script:appReview.Proc.HasExited) {
         $ar = $script:appReview; $script:appReview = $null; $r = $null
@@ -1051,6 +1055,7 @@ if ($Preview) {
     if ($env:CLIP_PREVIEW_TAB -in $homeTabs) { Show-HomeTab $env:CLIP_PREVIEW_TAB }      # to draw one tab of Details: stream, ai, better or activity
     if ($Page -and $Page.ToLower() -ne 'home') { Show-Page $Page.ToLower(); "page shown: $($script:curPage); loaded: $(($script:mods.Keys) -join ',')" }
     elseif ($c.Forest) { try { Set-ForestTabs; Set-ForestCase $win.Content; Update-ForestChrome 'home' } catch { Write-Log "forest look: $($_.Exception.Message)" } }
+    elseif ($c.Room) { try { Set-ForestCase $win.Content } catch { Write-Log "control room look: $($_.Exception.Message)" } }
     $root = $win.Content
     $root.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $sz = $root.DesiredSize
     $root.Arrange([Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)); $root.UpdateLayout()

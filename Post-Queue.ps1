@@ -94,7 +94,7 @@ $(Get-ClipThemeXaml $c)
             <Expander x:Name="FoldDraftWhy" Style="{StaticResource Fold}" Header="Why?" Margin="0,2,0,0" IsExpanded="False" Visibility="Collapsed">
               <TextBlock x:Name="DraftWhy" Style="{StaticResource Sub}" Margin="4,0,0,0"/>
             </Expander>
-            <Border x:Name="AskPanel" CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Accent)" BorderThickness="1" Margin="0,8,0,0" Padding="10,8" Visibility="Collapsed">
+            <Border x:Name="AskPanel" CornerRadius="9" Background="$($c.Panel)" BorderBrush="$(if ($c.Room) { $c.Focus } else { $c.Accent })" BorderThickness="1" Margin="0,8,0,0" Padding="10,8" Visibility="Collapsed">
               <StackPanel>
                 <TextBlock Text="Claude has a question:" FontWeight="SemiBold" FontSize="12"/>
                 <TextBlock x:Name="AskText" TextWrapping="Wrap" FontSize="12" Margin="0,3,0,6"/>
@@ -134,7 +134,7 @@ $(Get-ClipThemeXaml $c)
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$n) { return $win.FindName($n) }
 # The inspector on the right: two tabs, one open at a time.
 function Show-PostTab([string]$name) { foreach ($k in 'caption', 'settings') { (N "Tab_$k").Visibility = if ($k -eq $name) { 'Visible' } else { 'Collapsed' }; (N "TabBtn_$k").IsChecked = ($k -eq $name) } }
@@ -262,7 +262,7 @@ function Load-List([string]$keep) {
     $list = N 'List'; $list.Items.Clear()
     foreach ($q in $script:queue) {
         $sp = New-Object Windows.Controls.StackPanel; $sp.Margin = '0,2,0,2'
-        $t1 = $null; try { $t1 = [Windows.Markup.XamlReader]::Parse("<TextBlock xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' FontWeight='SemiBold' TextWrapping='Wrap'>$(Get-EmojiXaml $q.Title 13)</TextBlock>") } catch { Add-SilentError $_ }
+        $t1 = $null; try { $t1 = $global:ClipXaml.Parse("<TextBlock xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' FontWeight='SemiBold' TextWrapping='Wrap'>$(Get-EmojiXaml $q.Title 13)</TextBlock>") } catch { Add-SilentError $_ }
         if (-not $t1) { $t1 = New-Object Windows.Controls.TextBlock; $t1.Text = $q.Title; $t1.FontWeight = 'SemiBold'; $t1.TextWrapping = 'Wrap' }
         $t2 = New-Object Windows.Controls.TextBlock; $t2.Text = "$($q.Layout)  -  saved $($q.Saved.ToString('MMM d, h:mm tt'))"; $t2.Opacity = 0.65; $t2.FontSize = 12
         [void]$sp.Children.Add($t1); [void]$sp.Children.Add($t2)

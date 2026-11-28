@@ -142,7 +142,7 @@ $(Get-ClipThemeXaml $c)
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
 function Fmt([double]$sec) { if ($sec -lt 0 -or [double]::IsNaN($sec)) { $sec = 0 }; return ('{0}:{1:00.0}' -f [int][Math]::Floor($sec / 60), ($sec % 60)) }
 function Set-Status([string]$t) { (N 'StatusText').Text = $t }
@@ -159,10 +159,10 @@ function Set-Note([string]$name, [string]$code = '', [string]$line = '', [string
     if (-not $line) { $h.Child = $null; $h.Tag = $null; $h.Visibility = 'Collapsed'; return }
     $key = "$code|$line|$sub"
     if ([string]$h.Tag -ne $key) {
-        $el = [Windows.Markup.XamlReader]::Parse((Get-ClipEmptyXaml $c $code $line $sub))
+        $el = $global:ClipXaml.Parse((Get-ClipEmptyXaml $c $code $line $sub))
         if ($Row) {
             $el.Orientation = 'Horizontal'; $el.Margin = New-Object Windows.Thickness 8
-            $ic = $el.Children[0]; $ic.Width = 40; $ic.Height = 40; $ic.CornerRadius = New-Object Windows.CornerRadius 20; $ic.VerticalAlignment = 'Center'; $ic.Child.FontSize = 17
+            $ic = $el.Children[0]; $ic.Width = 40; $ic.Height = 40; $ic.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 20); $ic.VerticalAlignment = 'Center'; $ic.Child.FontSize = 17
             $words = New-Object Windows.Controls.StackPanel; $words.VerticalAlignment = 'Center'; $words.Width = 190; $words.Margin = New-Object Windows.Thickness 12, 0, 0, 0
             foreach ($tb in @($el.Children | Select-Object -Skip 1)) { $el.Children.Remove($tb); $tb.TextAlignment = 'Left'; $tb.Margin = New-Object Windows.Thickness 0, $(if ($words.Children.Count) { 2 } else { 0 }), 0, 0; [void]$words.Children.Add($tb) }
             [void]$el.Children.Add($words)
@@ -349,7 +349,7 @@ function Add-Rect([double]$a, [double]$b, [double]$top, [double]$ht, [string]$fi
 # A word on the timeline. With $back it is a small filled tag, for words that sit on top of the pictures.
 function Add-Label([string]$text, [double]$left, [double]$top, [string]$color, [double]$size = 11, [string]$back = '') {
     $tb = New-Object Windows.Controls.TextBlock; $tb.Text = $text; $tb.FontSize = $size; $tb.Foreground = Brush $color; $tb.IsHitTestVisible = $false; $el = $tb
-    if ($back) { $tb.FontWeight = 'SemiBold'; $el = New-Object Windows.Controls.Border; $el.CornerRadius = New-Object Windows.CornerRadius 4; $el.Padding = New-Object Windows.Thickness 4, 0, 4, 1; $el.Background = Brush $back; $el.IsHitTestVisible = $false; $el.Child = $tb }
+    if ($back) { $tb.FontWeight = 'SemiBold'; $el = New-Object Windows.Controls.Border; $el.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 4); $el.Padding = New-Object Windows.Thickness 4, 0, 4, 1; $el.Background = Brush $back; $el.IsHitTestVisible = $false; $el.Child = $tb }
     [Windows.Controls.Canvas]::SetLeft($el, $left); [Windows.Controls.Canvas]::SetTop($el, $top); [void](N 'Timeline').Children.Add($el)
 }
 # One lane of the timeline, edge to edge: the ruler, captions, the video, sounds.
@@ -395,7 +395,7 @@ function Draw-Timeline {
         $a = SrcToFin ([double]$cu.start); $b = SrcToFin ([double]$cu.end); if ($null -eq $a -and $null -eq $b) { continue }
         if ($null -eq $a) { $a = [Math]::Max($script:T0, $b - ([double]$cu.end - [double]$cu.start)) }; if ($null -eq $b) { $b = [Math]::Min($script:dur, $a + ([double]$cu.end - [double]$cu.start)) }
         $isSel = ($script:sel -and $script:sel.Kind -eq 'cap' -and $script:sel.Index -eq $idx)
-        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 4; $bd.Width = [Math]::Max(6.0, (TX $b) - (TX $a) - 1); $bd.Height = $TL.CapH - 4
+        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 4); $bd.Width = [Math]::Max(6.0, (TX $b) - (TX $a) - 1); $bd.Height = $TL.CapH - 4
         $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Sec }); $bd.BorderBrush = Brush $(if ($isSel) { $c.Accent } else { $c.SecBorder }); $bd.BorderThickness = New-Object Windows.Thickness 1; $bd.Cursor = 'Hand'; $bd.Tag = $idx; $bd.ToolTip = [string]$cu.text; $bd.ClipToBounds = $true
         $tb = New-Object Windows.Controls.TextBlock; $tb.Text = [string]$cu.text; $tb.FontSize = 11; $tb.Foreground = Brush $(if ($isSel) { $c.AccentText } else { $c.Text }); $tb.Margin = New-Object Windows.Thickness 3, 1, 2, 0; $tb.IsHitTestVisible = $false; $bd.Child = $tb
         $bd.Add_MouseLeftButtonDown({ param($src, $e) $e.Handled = $true; Select-Thing @{ Kind = 'cap'; Index = [int]$src.Tag } })
@@ -403,7 +403,7 @@ function Draw-Timeline {
     }
     # the two ends of the clip: drag one to trim it shorter, or back out to bring footage back
     foreach ($hd in @(@('L', (Get-KeptStart)), @('R', (Get-KeptEnd)))) {
-        $hb = New-Object Windows.Controls.Border; $hb.Width = 9; $hb.Height = $TL.VidH; $hb.CornerRadius = New-Object Windows.CornerRadius 3; $hb.Background = Brush $c.Text; $hb.BorderBrush = Brush $c.Top; $hb.BorderThickness = New-Object Windows.Thickness 1; $hb.Cursor = 'SizeWE'; $hb.Tag = $hd[0]
+        $hb = New-Object Windows.Controls.Border; $hb.Width = 9; $hb.Height = $TL.VidH; $hb.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 3); $hb.Background = Brush $c.Text; $hb.BorderBrush = Brush $c.Top; $hb.BorderThickness = New-Object Windows.Thickness 1; $hb.Cursor = 'SizeWE'; $hb.Tag = $hd[0]
         $hb.ToolTip = if ($hd[0] -eq 'L') { 'Drag right to trim the start. Drag left to start earlier.' } else { 'Drag left to trim the end. Drag right to end later.' }
         $gr = New-Object Windows.Shapes.Rectangle; $gr.Width = 2; $gr.Height = 18; $gr.Fill = Brush $c.Top; $gr.IsHitTestVisible = $false; $gr.HorizontalAlignment = 'Center'; $gr.VerticalAlignment = 'Center'; $hb.Child = $gr
         $hx = if ($hd[0] -eq 'L') { (TX $hd[1]) } else { (TX $hd[1]) - 9 }
@@ -411,7 +411,7 @@ function Draw-Timeline {
         [Windows.Controls.Canvas]::SetLeft($hb, $hx); [Windows.Controls.Canvas]::SetTop($hb, $TL.VidY); [void]$cv.Children.Add($hb)
     }
     foreach ($pair in @(@(($script:s0 - $script:startS), 'start'), @(($script:endS - $script:e0), 'end'))) { if ($pair[0] -gt 0.01) {
-        $lb = New-Object Windows.Controls.Border; $lb.CornerRadius = New-Object Windows.CornerRadius 7; $lb.Background = Brush $c.Accent; $lb.Padding = New-Object Windows.Thickness 6, 1, 6, 2; $lb.IsHitTestVisible = $false
+        $lb = New-Object Windows.Controls.Border; $lb.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 7); $lb.Background = Brush $c.Accent; $lb.Padding = New-Object Windows.Thickness 6, 1, 6, 2; $lb.IsHitTestVisible = $false
         $lt = New-Object Windows.Controls.TextBlock; $lt.FontSize = 11; $lt.FontWeight = 'SemiBold'; $lt.Foreground = Brush $c.AccentText; $lt.Text = "+$([Math]::Round($pair[0], 1)) s"; $lb.Child = $lt
         [Windows.Controls.Canvas]::SetLeft($lb, $(if ($pair[1] -eq 'start') { (TX $script:T0) + 4 } else { $w - 58 })); [Windows.Controls.Canvas]::SetTop($lb, $TL.VidY + 14); [void]$cv.Children.Add($lb) } }
     # sections cut out: new ones as red bands (click to select), ones already made as a small red mark where the clip joins
@@ -427,7 +427,7 @@ function Draw-Timeline {
             [Windows.Controls.Canvas]::SetLeft($bd, (TX $a)); [Windows.Controls.Canvas]::SetTop($bd, $TL.CapY)
         } else {
             $j = $script:T0 + [double]$cu.from - $script:s0; foreach ($o in $script:baseCuts) { if ([double]$o.to -le [double]$cu.from) { $j -= ([double]$o.to - [double]$o.from) } }
-            $bd.Width = 9; $bd.Height = $TL.VidH + 8; $bd.CornerRadius = New-Object Windows.CornerRadius 3; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Sub }); $bd.ToolTip = "A section was cut out here ($([Math]::Round([double]$cu.to - [double]$cu.from, 1)) s). Click to select it and put it back."
+            $bd.Width = 9; $bd.Height = $TL.VidH + 8; $bd.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 3); $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Sub }); $bd.ToolTip = "A section was cut out here ($([Math]::Round([double]$cu.to - [double]$cu.from, 1)) s). Click to select it and put it back."
             [Windows.Controls.Canvas]::SetLeft($bd, (TX $j) - 4); [Windows.Controls.Canvas]::SetTop($bd, $TL.VidY - 4)
         }
         $bd.Add_MouseLeftButtonDown({ param($src, $e) $e.Handled = $true; Select-Thing @{ Kind = 'cut'; Index = [int]$src.Tag } })
@@ -439,7 +439,7 @@ function Draw-Timeline {
         $sidx = $si; $si++
         $f = Get-SoundFin $sd; if ($null -eq $f) { continue }
         $isSel = ($script:sel -and $script:sel.Kind -eq 'sound' -and $script:sel.Index -eq $sidx)
-        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 5; $bd.Height = $TL.SndH - 4; $bd.Padding = New-Object Windows.Thickness 6, 0, 6, 1; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.SecBorder }); $bd.Cursor = 'SizeWE'; $bd.Tag = $sidx; $bd.ToolTip = 'Drag to move. Click to select.'
+        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 5); $bd.Height = $TL.SndH - 4; $bd.Padding = New-Object Windows.Thickness 6, 0, 6, 1; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.SecBorder }); $bd.Cursor = 'SizeWE'; $bd.Tag = $sidx; $bd.ToolTip = 'Drag to move. Click to select.'
         $tb = New-Object Windows.Controls.TextBlock; $tb.Text = [IO.Path]::GetFileNameWithoutExtension([string]$sd.file); $tb.FontSize = 11; $tb.FontWeight = 'SemiBold'; $tb.Foreground = Brush $(if ($isSel) { $c.AccentText } else { $c.Text }); $tb.VerticalAlignment = 'Center'; $tb.IsHitTestVisible = $false; $tb.MaxWidth = 110; $tb.TextTrimming = 'CharacterEllipsis'; $bd.Child = $tb
         $bd.Add_MouseLeftButtonDown({ param($src, $e) $e.Handled = $true; $script:drag = @{ Kind = 'sound'; Index = [int]$src.Tag; El = $src; StartX = $e.GetPosition((N 'Timeline')).X; Left = [Windows.Controls.Canvas]::GetLeft($src); Moved = $false }; [void](N 'Timeline').CaptureMouse() })
         [Windows.Controls.Canvas]::SetLeft($bd, (TX $f)); [Windows.Controls.Canvas]::SetTop($bd, $TL.SndY + 2); [void]$cv.Children.Add($bd)
@@ -452,7 +452,7 @@ function Draw-Timeline {
         $f = Get-SoundFin $mk; if ($null -eq $f) { continue }
         $isSel = ($script:sel -and $script:sel.Kind -eq 'mark' -and $script:sel.Index -eq $midx)
         $ln = New-Object Windows.Shapes.Rectangle; $ln.Width = 2; $ln.Height = $TL.H - $TL.RulerH; $ln.Fill = Brush $c.Focus; $ln.IsHitTestVisible = $false; [Windows.Controls.Canvas]::SetLeft($ln, (TX $f)); [Windows.Controls.Canvas]::SetTop($ln, $TL.RulerH); [void]$cv.Children.Add($ln)
-        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 4; $bd.Height = 16; $bd.MinWidth = 18; $bd.Padding = New-Object Windows.Thickness 5, 0, 5, 0; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Focus }); $bd.Cursor = 'Hand'; $bd.Tag = $midx
+        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 4); $bd.Height = 16; $bd.MinWidth = 18; $bd.Padding = New-Object Windows.Thickness 5, 0, 5, 0; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Focus }); $bd.Cursor = 'Hand'; $bd.Tag = $midx
         $bd.ToolTip = if (([string]$mk.note).Trim()) { [string]$mk.note } else { 'Marker with no note yet. Click it and type what should change here.' }
         $tb = New-Object Windows.Controls.TextBlock; $tb.Text = "$($midx + 1)"; $tb.FontSize = 11; $tb.FontWeight = 'Bold'; $tb.Foreground = Brush $(if ($isSel) { $c.AccentText } else { $c.Stage }); $tb.IsHitTestVisible = $false; $tb.HorizontalAlignment = 'Center'; $bd.Child = $tb
         $bd.Add_MouseLeftButtonDown({ param($src, $e) $e.Handled = $true; $script:drag = @{ Kind = 'mark'; Index = [int]$src.Tag; El = $src; StartX = $e.GetPosition((N 'Timeline')).X; Left = [Windows.Controls.Canvas]::GetLeft($src); Moved = $false }; [void](N 'Timeline').CaptureMouse() })
@@ -511,7 +511,7 @@ function Show-Props {
     if ($s -and $s.Kind -eq 'cap' -and $s.Index -lt $script:cues.Count -and -not $script:cues[$s.Index].deleted) {
         $cu = $script:cues[$s.Index]; (N 'PropHead').Text = 'Caption line'
         $f = SrcToFin ([double]$cu.start); [void](Add-PropText $(if ($null -ne $f) { "Shown at $(Fmt $f) in the clip." } else { 'This line is outside the part the clip shows.' }))
-        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 9; $bd.Background = Brush $c.Field; $bd.BorderBrush = Brush $c.FieldBorder; $bd.BorderThickness = New-Object Windows.Thickness 1; $bd.Margin = New-Object Windows.Thickness 0, 0, 0, 8; $bd.Padding = New-Object Windows.Thickness 8, 6, 8, 6
+        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 9); $bd.Background = Brush $c.Field; $bd.BorderBrush = Brush $c.FieldBorder; $bd.BorderThickness = New-Object Windows.Thickness 1; $bd.Margin = New-Object Windows.Thickness 0, 0, 0, 8; $bd.Padding = New-Object Windows.Thickness 8, 6, 8, 6
         $tx = New-Object Windows.Controls.TextBox; $tx.Text = [string]$cu.text; $tx.Background = [Windows.Media.Brushes]::Transparent; $tx.BorderThickness = New-Object Windows.Thickness 0; $tx.Foreground = Brush $c.Text; $tx.CaretBrush = Brush $c.Text; $tx.FontSize = 14; $tx.MaxLength = 120; $tx.TextWrapping = 'Wrap'; $tx.AcceptsReturn = $false; $tx.MinHeight = 44; $tx.Tag = $s.Index
         $tx.Add_TextChanged({ param($src, $e) $k = [int]$src.Tag; if ([string]$script:cues[$k].text -ne [string]$src.Text) { $script:cues[$k].text = [string]$src.Text; $script:capDirty = $true; $script:redrawSoon = $true } })
         $bd.Child = $tx; [void]$p.Children.Add($bd)
@@ -522,7 +522,7 @@ function Show-Props {
         $f = Get-SoundFin $sd
         [void](Add-PropText ([IO.Path]::GetFileNameWithoutExtension([string]$sd.file)) 14 1.0)
         [void](Add-PropText $(if ($null -ne $f) { "Plays at $(Fmt $f) in the clip. Drag it along the Sounds track to move it, or nudge it." } else { 'This sound sits outside the part the clip shows, so it will not be heard.' }))
-        $row = New-Object Windows.Controls.Border; $row.CornerRadius = New-Object Windows.CornerRadius 11; $row.Background = Brush $c.Track; $row.Padding = New-Object Windows.Thickness 3; $row.HorizontalAlignment = 'Left'; $row.Margin = New-Object Windows.Thickness 0, 0, 0, 8
+        $row = New-Object Windows.Controls.Border; $row.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 11); $row.Background = Brush $c.Track; $row.Padding = New-Object Windows.Thickness 3; $row.HorizontalAlignment = 'Left'; $row.Margin = New-Object Windows.Thickness 0, 0, 0, 8
         $sp = New-Object Windows.Controls.StackPanel; $sp.Orientation = 'Horizontal'; $picked = $false
         foreach ($opt in @(@('Quiet', 0.4), @('Normal', 0.8), @('Loud', 1.3))) { $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.Content = $opt[0]; $rb.Tag = [double]$opt[1]; $rb.GroupName = 'selvol'
             if (-not $picked -and [Math]::Abs([double]$sd.volume - [double]$opt[1]) -lt 0.21) { $rb.IsChecked = $true; $picked = $true }
@@ -544,7 +544,7 @@ function Show-Props {
     } elseif ($s -and $s.Kind -eq 'mark' -and $s.Index -lt $script:marks.Count) {
         $mk = $script:marks[$s.Index]; (N 'PropHead').Text = "Marker $($s.Index + 1)"
         $f = Get-SoundFin $mk; [void](Add-PropText $(if ($null -ne $f) { "At $(Fmt (ToShown $f)) in the clip. What should the AI change here?" } else { 'This spot is not in the clip right now.' }) 13 1.0)
-        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 9; $bd.Background = Brush $c.Field; $bd.BorderBrush = Brush $c.Focus; $bd.BorderThickness = New-Object Windows.Thickness 1; $bd.Margin = New-Object Windows.Thickness 0, 0, 0, 8; $bd.Padding = New-Object Windows.Thickness 8, 6, 8, 6
+        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 9); $bd.Background = Brush $c.Field; $bd.BorderBrush = Brush $c.Focus; $bd.BorderThickness = New-Object Windows.Thickness 1; $bd.Margin = New-Object Windows.Thickness 0, 0, 0, 8; $bd.Padding = New-Object Windows.Thickness 8, 6, 8, 6
         $tx = New-Object Windows.Controls.TextBox; $tx.Text = [string]$mk.note; $tx.Background = [Windows.Media.Brushes]::Transparent; $tx.BorderThickness = New-Object Windows.Thickness 0; $tx.Foreground = Brush $c.Text; $tx.CaretBrush = Brush $c.Text; $tx.FontSize = 14; $tx.MaxLength = 300; $tx.TextWrapping = 'Wrap'; $tx.AcceptsReturn = $false; $tx.MinHeight = 66; $tx.Tag = $s.Index
         $tx.Add_TextChanged({ param($src, $e) $k = [int]$src.Tag; if ($k -lt $script:marks.Count -and [string]$script:marks[$k].note -ne [string]$src.Text) { $o = $script:marks[$k]; $script:marks[$k] = [pscustomobject]@{ at = $o.at; atClip = $o.atClip; note = [string]$src.Text }; Show-AiButton } })
         $tx.Add_LostFocus({ Track-Edits })

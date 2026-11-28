@@ -317,7 +317,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
 function Get-Int([string]$name, [int]$min, [int]$max) {
     $v = 0; [void][int]::TryParse((N $name).Text, [ref]$v)

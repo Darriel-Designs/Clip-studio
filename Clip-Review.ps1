@@ -259,7 +259,7 @@ $formatCards
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
 # An empty state in the box called $name: one icon, one line, an optional smaller line. With no line the box goes away.
 function Set-Empty([string]$name, [string]$code = '', [string]$line = '', [string]$sub = '') {
@@ -267,7 +267,7 @@ function Set-Empty([string]$name, [string]$code = '', [string]$line = '', [strin
     if (-not $line) { $box.Child = $null; $box.Visibility = 'Collapsed'; return }
     if ($line.StartsWith('{')) { $line = '{}' + $line }
     if ($sub.StartsWith('{')) { $sub = '{}' + $sub }
-    try { $box.Child = [Windows.Markup.XamlReader]::Parse((Get-ClipEmptyXaml $c $code $line $sub)) } catch { Add-SilentError $_ }
+    try { $box.Child = $global:ClipXaml.Parse((Get-ClipEmptyXaml $c $code $line $sub)) } catch { Add-SilentError $_ }
     $box.Visibility = 'Visible'
 }
 # The Play button says what pressing it does, in its word and in its icon.
@@ -315,7 +315,7 @@ function New-ListItem($clip) {
          "<TextBlock FontSize='13' FontWeight='SemiBold' TextWrapping='Wrap' TextTrimming='CharacterEllipsis' LineHeight='18' LineStackingStrategy='BlockLineHeight' MaxHeight='36' Margin='2,8,2,0'>$(Get-EmojiXaml $title 13)</TextBlock>" +
          "<Grid Margin='2,2,2,0'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
          "<TextBlock Text='$([Security.SecurityElement]::Escape($clip.Rec.Substring(5, 5) + ' stream, at ' + $clip.At))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center' TextWrapping='Wrap'/>$badge</Grid></StackPanel>"
-    $g = [Windows.Markup.XamlReader]::Parse($x)
+    $g = $global:ClipXaml.Parse($x)
     $pic = $null; try { $pic = Load-Image (Get-Thumb $clip) } catch { Add-SilentError $_ }
     $g.Children[0].Child.Children[1].Source = $pic      # no picture leaves the quiet tile showing
     $li = New-Object Windows.Controls.ListBoxItem; $li.Content = $g; $li.Tag = $clip
@@ -615,7 +615,7 @@ function Set-FormFromChat([string]$json) {
     return ($did -join ', ')
 }
 function Add-Bubble([string]$text, [string]$who, [string]$fill = '') {
-    $b = New-Object Windows.Controls.Border; $b.CornerRadius = New-Object Windows.CornerRadius 11; $b.Padding = New-Object Windows.Thickness 10, 7, 10, 8; $b.MaxWidth = 240
+    $b = New-Object Windows.Controls.Border; $b.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 11); $b.Padding = New-Object Windows.Thickness 10, 7, 10, 8; $b.MaxWidth = 240
     $t = New-Object Windows.Controls.TextBlock; $t.Text = $text; $t.TextWrapping = 'Wrap'; $t.FontSize = 12.5; $t.LineHeight = 17
     if ($who -eq 'user') { $b.Background = $brushes.ConvertFromString($c.On); $t.Foreground = $brushes.ConvertFromString($c.OnText); $b.HorizontalAlignment = 'Right'; $b.Margin = New-Object Windows.Thickness 24, 0, 0, 8 }
     else { $b.Background = $brushes.ConvertFromString($c.Track); $b.HorizontalAlignment = 'Left'; $b.Margin = New-Object Windows.Thickness 0, 0, 24, 8; if ($who -eq 'note') { $t.Opacity = 0.7 } }

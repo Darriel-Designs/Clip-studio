@@ -103,7 +103,7 @@ $rows
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
 $showNames = 'ShowEnd', 'ShowWhole', 'ShowOff'; $secNames = 'Sec3', 'Sec4', 'Sec6', 'Sec8'; $posNames = 'PosBottom', 'PosTop'
 $script:loading = $false; $script:dirty = $false

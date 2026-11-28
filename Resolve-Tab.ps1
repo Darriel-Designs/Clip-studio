@@ -25,7 +25,7 @@ $(Get-ClipThemeXaml $c)
   </Grid>
 </Window>
 "@
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 $root = $win.Content; $win.Content = $null
 $script:PageContent = $root
 $notOpen = $win.FindName('NotOpen')

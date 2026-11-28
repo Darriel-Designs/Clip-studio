@@ -174,20 +174,21 @@ Check 'the window knows the page: a Stages tab, its file, and the page follows t
 Check 'Made clips links each clip to its history, and saving a clip writes its record again' {
     $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Library.ps1')); foreach ($need in 'x:Name="HowButton"', "clipstudio-stages-clip\.txt", "clipstudio-nav\.txt'\), 'stages'\)", "status = 'saved' \}\r?\n\s*try \{ Save-ClipStages") { if ($t -notmatch $need) { throw "Clip-Library.ps1 has no: $need" } } }
 # The page is built and drawn for real, by itself (not inside the window), from the made-up recording above. It reads only.
-function Invoke-StagesDraw([string]$png, [string]$stage = '', [string]$clip = '', [string]$light = '0') {
-    $old = @{ r = $env:CLIPSTUDIO_RECORDINGS; s = $env:CLIP_PREVIEW_STAGE; c = $env:CLIP_PREVIEW_CLIP; l = $env:CLIPSTUDIO_LIGHT }
+function Invoke-StagesDraw([string]$png, [string]$stage = '', [string]$clip = '', [string]$light = '0', [string]$skin = '') {
+    $old = @{ r = $env:CLIPSTUDIO_RECORDINGS; s = $env:CLIP_PREVIEW_STAGE; c = $env:CLIP_PREVIEW_CLIP; l = $env:CLIPSTUDIO_LIGHT; k = $env:CLIPSTUDIO_SKIN }
     try {
+        if ($skin) { $env:CLIPSTUDIO_SKIN = $skin }      # light is a studio, ocean or volt thing: Control room is always dark, and is the default now
         $env:CLIPSTUDIO_RECORDINGS = Join-Path $tmp 'stages\recs'; $env:CLIP_PREVIEW_STAGE = $stage; $env:CLIP_PREVIEW_CLIP = $clip; $env:CLIPSTUDIO_LIGHT = $light
         $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Stages.ps1') -Preview $png 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0 -or $out.Trim()) { throw "the page said: $($out.Trim())" }
         if (-not (Test-Path -LiteralPath $png) -or (Get-Item -LiteralPath $png).Length -lt 20000) { throw 'no picture, or an empty one' }
         Add-Type -AssemblyName PresentationCore; $fs = [IO.File]::OpenRead($png); try { $d = [Windows.Media.Imaging.BitmapDecoder]::Create($fs, 'None', 'OnLoad'); return [pscustomobject]@{ W = $d.Frames[0].PixelWidth; H = $d.Frames[0].PixelHeight } } finally { $fs.Close() }
-    } finally { $env:CLIPSTUDIO_RECORDINGS = $old.r; $env:CLIP_PREVIEW_STAGE = $old.s; $env:CLIP_PREVIEW_CLIP = $old.c; $env:CLIPSTUDIO_LIGHT = $old.l }
+    } finally { $env:CLIPSTUDIO_RECORDINGS = $old.r; $env:CLIP_PREVIEW_STAGE = $old.s; $env:CLIP_PREVIEW_CLIP = $old.c; $env:CLIPSTUDIO_LIGHT = $old.l; $env:CLIPSTUDIO_SKIN = $old.k }
 }
 $stBefore = (Get-FileHash -LiteralPath $stMeta).Hash
 Check 'the Stages page builds and draws from a recording''s notes: the rail, the clips, what needs you (dark)' { $p = Invoke-StagesDraw (Join-Path $tmp 'stages-rail.png'); if ($p.W -lt 1200 -or $p.H -lt 700) { throw "the picture is $($p.W) x $($p.H)" } }
 Check 'every one of the seven stages can be picked and draws its own work' { foreach ($id in $script:StageOrder) { $p = Invoke-StagesDraw (Join-Path $tmp "stages-$id.png") $id; if ($p.H -lt 700) { throw "$id drew $($p.H) px tall" } } }
-Check 'one clip''s history page builds and draws (light), and is a different picture from the rail' { $p = Invoke-StagesDraw (Join-Path $tmp 'stages-clip.png') '' '1' '1'; if ($p.W -lt 1200 -or $p.H -lt 600) { throw "the picture is $($p.W) x $($p.H)" }; if ((Get-FileHash -LiteralPath (Join-Path $tmp 'stages-clip.png')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $tmp 'stages-rail.png')).Hash) { throw 'the same picture as the rail' } }
+Check 'one clip''s history page builds and draws (light), and is a different picture from the rail' { $p = Invoke-StagesDraw (Join-Path $tmp 'stages-clip.png') '' '1' '1' 'studio'; if ($p.W -lt 1200 -or $p.H -lt 600) { throw "the picture is $($p.W) x $($p.H)" }; if ((Get-FileHash -LiteralPath (Join-Path $tmp 'stages-clip.png')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $tmp 'stages-rail.png')).Hash) { throw 'the same picture as the rail' } }
 Check 'drawing the page changed nothing in the recording''s notes: it only reads' { Equal (Get-FileHash -LiteralPath $stMeta).Hash $stBefore }
 
 . (Join-Path $PSScriptRoot 'Build2-Tests.ps1')      # the second round on stages: the leveller, Post, send back, a run that stops after Story

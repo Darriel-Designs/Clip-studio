@@ -378,10 +378,10 @@ $sendPicks
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
 function Esc([string]$s) { $s = [string]$s; if ($s.StartsWith('{')) { $s = '{}' + $s }; return [Security.SecurityElement]::Escape($s) }
-function New-Xaml([string]$x) { return [Windows.Markup.XamlReader]::Parse($x) }
+function New-Xaml([string]$x) { return $global:ClipXaml.Parse($x) }
 function Get-Brush([string]$colour) { return (New-Object Windows.Media.BrushConverter).ConvertFromString($colour) }
 function Fmt([double]$sec) { if ($sec -lt 0 -or [double]::IsNaN($sec)) { $sec = 0 }; return [TimeSpan]::FromSeconds($sec).ToString('m\:ss') }
 function Get-TimeWord([string]$at, [switch]$Day) {

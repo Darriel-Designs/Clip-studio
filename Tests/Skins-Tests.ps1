@@ -24,11 +24,11 @@ $oldSkin = $env:CLIPSTUDIO_SKIN; $oldLight = $env:CLIPSTUDIO_LIGHT
 Check 'CLIPSTUDIO_SKIN picks the look when it is set, and is ignored when it is empty or names nothing' {
     try {
         $env:CLIPSTUDIO_LIGHT = '0'
-        $env:CLIPSTUDIO_SKIN = ''; $a = (Get-ClipTheme).Skin; if ($a -ne 'studio') { throw "empty gave $a" }
-        Remove-Item Env:\CLIPSTUDIO_SKIN -ErrorAction SilentlyContinue; $a = (Get-ClipTheme).Skin; if ($a -ne 'studio') { throw "unset gave $a" }
+        $env:CLIPSTUDIO_SKIN = ''; $a = (Get-ClipTheme).Skin; if ($a -ne 'controlroom') { throw "empty gave $a" }
+        Remove-Item Env:\CLIPSTUDIO_SKIN -ErrorAction SilentlyContinue; $a = (Get-ClipTheme).Skin; if ($a -ne 'controlroom') { throw "unset gave $a" }
         $env:CLIPSTUDIO_SKIN = 'violet'; $a = (Get-ClipTheme).Skin; if ($a -ne 'violet') { throw "violet gave $a" }
         $env:CLIPSTUDIO_SKIN = 'FOREST'; $a = (Get-ClipTheme).Skin; if ($a -ne 'forest') { throw "FOREST gave $a" }
-        $env:CLIPSTUDIO_SKIN = 'nonsense'; $a = (Get-ClipTheme).Skin; if ($a -ne 'studio') { throw "a name that is no look gave $a" }
+        $env:CLIPSTUDIO_SKIN = 'nonsense'; $a = (Get-ClipTheme).Skin; if ($a -ne 'controlroom') { throw "a name that is no look gave $a" }
         $env:CLIPSTUDIO_SKIN = 'violet'; $a = (Get-ClipTheme 'ocean').Skin; if ($a -ne 'ocean') { throw 'a name given to Get-ClipTheme did not win' }
     } finally { if ($null -eq $oldSkin) { Remove-Item Env:\CLIPSTUDIO_SKIN -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_SKIN = $oldSkin }; if ($null -eq $oldLight) { Remove-Item Env:\CLIPSTUDIO_LIGHT -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_LIGHT = $oldLight } }
 }

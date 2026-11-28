@@ -10,23 +10,23 @@ $pkDir = Join-Path $env:TEMP ('clipstudio-picker-' + [Guid]::NewGuid().ToString(
 $pkOldFile = $script:SettingsFile; $pkOldLight = $env:CLIPSTUDIO_LIGHT
 function Use-PickerSettings([string]$json) { $f = Join-Path $pkDir ([Guid]::NewGuid().ToString('N') + '.json'); if ($null -ne $json) { [IO.File]::WriteAllText($f, $json) }; $script:SettingsFile = $f; return $f }
 
-Check 'the picker offers studio, violet, violet and gold, violet and peach and forest, and every one is a look the theme knows' {
-    Equal ((Get-SkinNames) -join ',') 'studio,violet,violetgold,violetpeach,forest'
+Check 'the picker offers Control room, studio, violet, violet and gold, violet and peach and forest, and every one is a look the theme knows' {
+    Equal ((Get-SkinNames) -join ',') 'controlroom,studio,violet,violetgold,violetpeach,forest'
     foreach ($n in (Get-SkinNames)) { if (-not $script:ClipSkins.ContainsKey($n)) { throw "$n is offered but Theme.ps1 has no such look" } }
 }
-Check 'the saved pick is read; a missing file, a missing key, an empty one or a name that is no look gives studio' {
+Check 'the saved pick is read; a missing file, a missing key, an empty one or a name that is no look gives the default look, Control room (round G2)' {
     try {
         Equal (Get-SkinPick (Use-PickerSettings '{"skin":"forest"}')) 'forest'
         Equal (Get-SkinPick (Use-PickerSettings '{"skin":"VIOLETGOLD"}')) 'violetgold'
-        Equal (Get-SkinPick (Use-PickerSettings '{"skin":"nonsense"}')) 'studio'
-        Equal (Get-SkinPick (Use-PickerSettings '{"skin":""}')) 'studio'
-        Equal (Get-SkinPick (Use-PickerSettings '{"captions":true}')) 'studio'
-        Equal (Get-SkinPick (Join-Path $pkDir 'there-is-no-such-file.json')) 'studio'
+        Equal (Get-SkinPick (Use-PickerSettings '{"skin":"nonsense"}')) 'controlroom'
+        Equal (Get-SkinPick (Use-PickerSettings '{"skin":""}')) 'controlroom'
+        Equal (Get-SkinPick (Use-PickerSettings '{"captions":true}')) 'controlroom'
+        Equal (Get-SkinPick (Join-Path $pkDir 'there-is-no-such-file.json')) 'controlroom'
     } finally { $script:SettingsFile = $pkOldFile }
 }
-Check 'a bad "skin" value draws the app in studio (the theme falls back too, so the picker and the app agree)' {
+Check 'a bad "skin" value draws the app in the default look (the theme falls back too, so the picker and the app agree)' {
     $old = $env:CLIPSTUDIO_SKIN
-    try { $env:CLIPSTUDIO_SKIN = ''; Equal (Get-ClipTheme 'nonsense').Skin 'studio'; Equal (Get-ClipTheme '').Skin (Get-ClipTheme).Skin } finally { if ($null -eq $old) { Remove-Item Env:\CLIPSTUDIO_SKIN -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_SKIN = $old } }
+    try { $env:CLIPSTUDIO_SKIN = ''; Equal (Get-ClipTheme 'nonsense').Skin 'controlroom'; Equal (Get-ClipTheme '').Skin (Get-ClipTheme).Skin } finally { if ($null -eq $old) { Remove-Item Env:\CLIPSTUDIO_SKIN -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_SKIN = $old } }
 }
 Check 'the question is asked unless askSkin is false' {
     try {
@@ -82,13 +82,13 @@ Check 'Enter opens in the look that is selected, Esc keeps the last pick and sav
         $o = Get-SkinKeyResult 'Enter' 'violetgold' $true; Equal $o.Ask 'False'
     } finally { $script:SettingsFile = $pkOldFile }
 }
-Check 'the opening window is built with five cards, the last pick selected and the tick as saved, and building it shows nothing' {
+Check 'the opening window is built with six cards, the last pick selected and the tick as saved, and building it shows nothing' {
     $env:CLIPSTUDIO_LIGHT = '0'
     try {
         $w = New-SkinPickerWindow (Get-ClipTheme 'violet') 'violetgold' $true
         if ($w.IsVisible) { throw 'the window was shown' }
-        Equal $script:SkinPickCards.Count 5
-        Equal ((@($script:SkinPickCards | ForEach-Object { [string]$_.Tag })) -join ',') 'studio,violet,violetgold,violetpeach,forest'
+        Equal $script:SkinPickCards.Count 6
+        Equal ((@($script:SkinPickCards | ForEach-Object { [string]$_.Tag })) -join ',') 'controlroom,studio,violet,violetgold,violetpeach,forest'
         Equal (@($script:SkinPickCards | Where-Object { $_.IsChecked }).Count) 1
         Equal (Get-SkinPickerSelected) 'violetgold'
         Equal ([bool]$w.FindName('DontAsk').IsChecked) 'True'

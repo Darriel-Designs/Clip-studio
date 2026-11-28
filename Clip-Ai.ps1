@@ -138,7 +138,7 @@ $(Get-SeatCard 'C' 'Co-pilot' 'A second, different AI beside the pilot. Leave it
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
 $script:loading = $false; $script:dirty = $false
 $kinds = @{ P = 'login', 'key', 'other'; C = 'none', 'login', 'key', 'other' }
@@ -262,7 +262,7 @@ function Show-Logins {
         $mid = New-Object Windows.Controls.StackPanel; $mid.Margin = New-Object Windows.Thickness 14, 0, 10, 0; $mid.VerticalAlignment = 'Center'
         $top = New-Object Windows.Controls.WrapPanel
         $kind = switch ($s.State) { 'missing' { 'needs you' } default { 'plain' } }      # calm (11-27): ready and signed-out-for-now are plain grey; only a sign-in that is missing needs him
-        [void]$top.Children.Add([Windows.Markup.XamlReader]::Parse((Get-ClipStateChipXaml $c $s.Said $kind '0,0,8,0')))
+        [void]$top.Children.Add($global:ClipXaml.Parse((Get-ClipStateChipXaml $c $s.Said $kind '0,0,8,0')))
         $used = New-LoginText "$(if ($i -eq 0) { 'Asked first. ' } else { "Asked $(@('first', 'second', 'third', 'fourth', 'fifth', 'sixth')[[Math]::Min($i, 5)]). " })$($s.UsedSaid)." 12; [void]$top.Children.Add($used)
         [void]$mid.Children.Add($top)
         $where = New-LoginText $s.Where 12 $c.Faint; $where.Margin = New-Object Windows.Thickness 0, 3, 0, 0; $where.ToolTip = $s.Where; [void]$mid.Children.Add($where)

@@ -172,10 +172,10 @@ $(Get-LimitRow 'LimCalls' 'Calls to the AI in one run, at most' '5:1:400' $false
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
 function Esc([string]$s) { $s = [string]$s; if ($s.StartsWith('{')) { $s = '{}' + $s }; return [Security.SecurityElement]::Escape($s) }
-function New-Xaml([string]$x) { return [Windows.Markup.XamlReader]::Parse($x) }
+function New-Xaml([string]$x) { return $global:ClipXaml.Parse($x) }
 function Get-Brush([string]$colour) { return (New-Object Windows.Media.BrushConverter).ConvertFromString($colour) }
 function Go-Page([string]$name) { try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-nav.txt'), $name) } catch { Add-SilentError $_ } }
 function Get-Int([string]$name, [int]$min, [int]$max) { $v = 0; [void][int]::TryParse((N $name).Text, [ref]$v); return [Math]::Max($min, [Math]::Min($max, $v)) }

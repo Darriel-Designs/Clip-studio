@@ -71,9 +71,9 @@ function Get-ThumbXaml([string]$tpl, [string]$acc, [string]$inkc, [string]$pap) 
 # How a pair is shown in the app's own window (the covers themselves are drawn by Edge).
 function Get-PairFontXaml([string]$key) {
     $p = $script:BrandTypePairs[$key]
-    $head = switch ([string]$p.head) { 'Inter' { "FontFamily='$($c.Font)' FontWeight='Bold'" } 'Bahnschrift' { "FontFamily='Bahnschrift Condensed, Bahnschrift' FontWeight='Bold'" } 'Anton' { "FontFamily='Anton, Impact'" } default { "FontFamily='$($p.head), Arial Black' FontWeight='Black'" } }
+    $head = switch ([string]$p.head) { 'Inter' { "FontFamily='$(Get-ClipInterFamily)' FontWeight='Bold'" } 'Bahnschrift' { "FontFamily='Bahnschrift Condensed, Bahnschrift' FontWeight='Bold'" } 'Anton' { "FontFamily='Anton, Impact'" } default { "FontFamily='$($p.head), Arial Black' FontWeight='Black'" } }
     if ([string]$p.head -eq 'Archivo Black') { $head = "FontFamily='Archivo Black, Arial Black'" }
-    $sub = if ([string]$p.sub -eq 'Georgia') { "FontFamily='Georgia' FontStyle='Italic' FontSize='13'" } else { "FontFamily='$($c.Font)' FontWeight='SemiBold' FontSize='11'" }
+    $sub = if ([string]$p.sub -eq 'Georgia') { "FontFamily='Georgia' FontStyle='Italic' FontSize='13'" } else { "FontFamily='$(Get-ClipInterFamily)' FontWeight='SemiBold' FontSize='11'" }
     return @{ Head = $head; Sub = $sub; Caps = [bool]$p.caps; SubCaps = ([string]$p.sub -ne 'Georgia') }
 }
 $esc = { param($t) [Security.SecurityElement]::Escape([string]$t) }
@@ -233,7 +233,7 @@ $(Get-SegRow 'Your size' 'camSize' @('S=Small', 'M=Medium', 'L=Large'))
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
 $bc = New-Object Windows.Media.BrushConverter
 $script:b = Get-Brand; $script:loading = $false; $script:dirty = $false
@@ -241,7 +241,7 @@ $script:samples = $null; $script:pv = $null; $script:pvWanted = $false; $script:
 $segGroups = 'size', 'caps', 'shape', 'round', 'tilt', 'emoji', 'position', 'firstFrame', 'camPlace', 'camSize', 'captionSize', 'treat', 'numbering'
 function Get-Radios([string]$group) { $out = @(); $stack = New-Object Collections.Stack; $stack.Push((N 'Page')); while ($stack.Count) { $e = $stack.Pop(); if ($e -is [Windows.Controls.RadioButton]) { if ($e.GroupName -eq $group) { $out += $e }; continue }; foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren($e)) { if ($ch -is [Windows.DependencyObject]) { $stack.Push($ch) } } }; return $out }
 $script:radios = @{}
-function Read-Xaml([string]$x) { return [Windows.Markup.XamlReader]::Parse($x) }
+function Read-Xaml([string]$x) { return $global:ClipXaml.Parse($x) }
 
 # ---------- form <-> brand ----------
 function Set-Value([string]$group, $value) {

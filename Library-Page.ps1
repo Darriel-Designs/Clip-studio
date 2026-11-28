@@ -122,7 +122,7 @@ $(Get-ClipThemeXaml $c)
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
 $page = $win.Content; $win.Content = $null
 $script:PageContent = $page
@@ -152,7 +152,7 @@ function Show-Said([string]$text, [string]$kind = 'plain') {
 function Set-Empty([string]$name, [string]$code = '', [string]$line = '', [string]$sub = '') {
     $box = N $name
     if (-not $line) { $box.Child = $null; $box.Visibility = 'Collapsed'; return }
-    try { $box.Child = [Windows.Markup.XamlReader]::Parse((Get-ClipEmptyXaml $c $code $line $sub)) } catch { Add-SilentError $_ }
+    try { $box.Child = $global:ClipXaml.Parse((Get-ClipEmptyXaml $c $code $line $sub)) } catch { Add-SilentError $_ }
     $box.Visibility = 'Visible'
 }
 function Set-PlayLook([bool]$playing) {
@@ -189,7 +189,7 @@ function New-RowItem($r) {
          "<Grid Grid.Column='1' VerticalAlignment='Center' HorizontalAlignment='Left'>$chip</Grid>" +
          "<TextBlock Grid.Column='2' Text='$(Esc (Format-When $r.LastChange))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center'/>" +
          (& $num 3 $r.Likes) + (& $num 4 $r.Saves) + (& $num 5 $r.Shares) + (& $num 6 $r.Views) + "</Grid>"
-    $g = [Windows.Markup.XamlReader]::Parse($x)
+    $g = $global:ClipXaml.Parse($x)
     $li = New-Object Windows.Controls.ListBoxItem; $li.Content = $g; $li.Tag = $r
     return $li
 }

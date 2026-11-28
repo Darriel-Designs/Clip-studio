@@ -197,7 +197,7 @@ $(Get-ClipThemeXaml $c)
 </Window>
 "@
 
-$win = [Windows.Markup.XamlReader]::Parse($xaml)
+$win = $global:ClipXaml.Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
 # An empty state in the box called $name: one icon, one line, an optional smaller line. With no line the box goes away.
 function Set-Empty([string]$name, [string]$code = '', [string]$line = '', [string]$sub = '') {
@@ -205,7 +205,7 @@ function Set-Empty([string]$name, [string]$code = '', [string]$line = '', [strin
     if (-not $line) { $box.Child = $null; $box.Visibility = 'Collapsed'; return }
     if ($line.StartsWith('{')) { $line = '{}' + $line }
     if ($sub.StartsWith('{')) { $sub = '{}' + $sub }
-    try { $box.Child = [Windows.Markup.XamlReader]::Parse((Get-ClipEmptyXaml $c $code $line $sub)) } catch { Add-SilentError $_ }
+    try { $box.Child = $global:ClipXaml.Parse((Get-ClipEmptyXaml $c $code $line $sub)) } catch { Add-SilentError $_ }
     $box.Visibility = 'Visible'
 }
 # The Play button says what pressing it does, in its word and in its icon.
@@ -245,7 +245,7 @@ function New-Item2($m) {
          (Get-ClipThumbXaml $c 150 267 (Get-ThumbImageXaml 150 267)) +
          "<TextBlock FontSize='13' FontWeight='SemiBold' TextWrapping='Wrap' TextTrimming='CharacterEllipsis' LineHeight='18' LineStackingStrategy='BlockLineHeight' Height='36' Margin='2,8,2,0'>$(Get-EmojiXaml $title 13)</TextBlock>" +
          "<WrapPanel Margin='2,6,0,0'>$kind$look$badge$seenMark</WrapPanel></StackPanel>"
-    $g = [Windows.Markup.XamlReader]::Parse($x)
+    $g = $global:ClipXaml.Parse($x)
     $pic = $null; try { $pic = Load-Image (Get-Thumb $m) } catch { Add-SilentError $_ }
     $g.Children[0].Child.Children[1].Source = $pic      # no picture leaves the quiet tile showing
     $li = New-Object Windows.Controls.ListBoxItem; $li.Content = $g; $li.Tag = $m
@@ -480,7 +480,7 @@ $script:chat = $null; $script:chatWait = $null
 $brushes = New-Object Windows.Media.BrushConverter
 function Get-ChatFile($m) { return (Join-Path (Join-Path $env:TEMP 'clip-chat') (($m.File.BaseName -replace '[^\w\- ]', '_') + '.json')) }
 function Add-Bubble([string]$text, [string]$who, [string]$apply = '') {
-    $b = New-Object Windows.Controls.Border; $b.CornerRadius = New-Object Windows.CornerRadius 11; $b.Padding = New-Object Windows.Thickness 10, 7, 10, 8; $b.MaxWidth = 288
+    $b = New-Object Windows.Controls.Border; $b.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 11); $b.Padding = New-Object Windows.Thickness 10, 7, 10, 8; $b.MaxWidth = 288
     $t = New-Object Windows.Controls.TextBlock; $t.Text = $text; $t.TextWrapping = 'Wrap'; $t.FontSize = 12.5; $t.LineHeight = 17
     if ($who -eq 'user') { $b.Background = $brushes.ConvertFromString($c.On); $t.Foreground = $brushes.ConvertFromString($c.OnText); $b.HorizontalAlignment = 'Right'; $b.Margin = New-Object Windows.Thickness 30, 0, 0, 8 }
     else { $b.Background = $brushes.ConvertFromString($c.Track); $b.HorizontalAlignment = 'Left'; $b.Margin = New-Object Windows.Thickness 0, 0, 30, 8; if ($who -eq 'note') { $t.Opacity = 0.7 } }
