@@ -5,9 +5,9 @@
 #   GET  /api/resolve            Resolve's state, the one line of guidance, and every recorded timeline with its notes, newest first
 #   GET  /api/resolve/running    Resolve's state only (the page asks again while it is shown, as today's tab looked again every 400 ms)
 . (Join-Path $script:CoreRoot 'Resolve-Timeline.ps1')
-# TEST ONLY: the repo's own stand-in for Resolve (Clip-Library.ps1:390 loads it the same way): with -TestHooks, CLIPSTUDIO_RESOLVE_STUB names a file that replaces
-# Get-ResolveInfo, so the tests can say Resolve is open or not without any program being looked at. Never loaded in normal use.
-if ($ClipShared.TestHooks -and $env:CLIPSTUDIO_RESOLVE_STUB -and [IO.File]::Exists($env:CLIPSTUDIO_RESOLVE_STUB)) { . $env:CLIPSTUDIO_RESOLVE_STUB }
+# TEST ONLY: the repo's own stand-in for Resolve (Clip-Library.ps1:390 loads it the same way): a test passes -Seam ResolveStub=<file> (needs -TestHooks) and that file replaces
+# Get-ResolveInfo, so the tests can say Resolve is open or not without any program being looked at. Get-ClipSeam answers '' in normal use, so it is never loaded then.
+$resolveStub = Get-ClipSeam 'ResolveStub'; if ($resolveStub -and [IO.File]::Exists($resolveStub)) { . $resolveStub }
 
 # COPIED FROM Resolve-Build.ps1:92 (Get-ClipResolveDir): the folder a clip's timeline files are written to. Resolve-Build.ps1 itself is not loaded here: it loads the face
 # finder (Reaction-Picture.ps1, which compiles code against System.Drawing at load), which this page has no use for.

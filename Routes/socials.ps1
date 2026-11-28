@@ -1,5 +1,5 @@
 # Routes for the My socials page (Web\pages\socials; today's Clip-Socials.ps1). Every value is the engine's own (Common.ps1: Get-Socials, Save-Socials, Get-SocialTag,
-# Get-SocialParts, $script:SocialPlatforms); socials.json is where Common.ps1 keeps it ($script:SocialsFile, which CLIP_SOCIALS_FILE points elsewhere for the tests). ASCII-only source.
+# Get-SocialParts, $script:SocialPlatforms); socials.json is where Common.ps1 keeps it ($script:SocialsFile, which the tests move with the server's -Seam SocialsFile=<file>: the server sets the engine's CLIP_SOCIALS_FILE from it). ASCII-only source.
 #   GET  /api/socials           the saved socials as the form shows them (Show-Form), the platforms in order, the choices and the tag as it will read
 #   GET  /api/socials/tag       ?show=&lead=&other=&TikTok=&Instagram=... the tag as it will read for what is typed now (Update-Preview), nothing saved
 #   POST /api/socials/save      { show, seconds, position, lead, other, handles: { TikTok, Instagram, YouTube, Twitch, Kick, X } }   Save-Socials (Save-Form)

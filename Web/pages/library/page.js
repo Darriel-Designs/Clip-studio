@@ -1,7 +1,9 @@
 // The Library page, both of today's views behind one switch (Clip-Home.ps1 LibAll / LibFinished): All clips (Library-Page.ps1) and Finished (Clip-Library.ps1).
 // Every word and number of data comes from Routes\library.ps1; the page only formats times and dates (one format: "Sat 28 Nov, 9:36 am") and shortens shown text to
 // 12 words with the full sentence in the tooltip (the audit, ruling 17). Text is only ever set with textContent; elements only with createElement.
-// The page key 'library' is today's Finished; arriving from the menu's Library row (the 'records' page) shows the view last used, All clips the first time (as today).
+// The page key 'library' is today's Finished. enter(params): { view: 'all' | 'finished' | 'last' } ('last' = the view remembered, All clips the first time, as today; the
+// menu's Library row sends it, and the old 'records' key arrives as 'all'); { clip } chooses that finished clip and shows Finished. Records he reads (the check's words, why a
+// clip was picked, its story, what a job did, a clip's name) are shown whole and wrapped; only labels and help are short, with the full sentence as the tooltip.
 (function () {
   'use strict';
   var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -25,7 +27,6 @@
   function recName(rec, when) { var w = fmtWhen(when); return w ? w + ' stream' : (rec ? rec + ' stream' : ''); }
   // The engine still writes the audit's slogans into some lines (Common.ps1 Get-ClipCheckMark, Stages.ps1 Get-ClipPostGate): said once, not repeated (ruling 14)
   function unslogan(t) { return String(t || '').replace(/\s*Nobody has listened\.?/g, '').replace(/\s*You post, not the app\.?/g, '').trim(); }
-  // Shown text of 12 words or fewer; the full sentence is the tooltip (ruling 17)
   function shortText(t, n) { t = String(t || '').trim(); var w = t.split(/\s+/); n = n || 12; if (w.length <= n) { return { text: t, full: '' }; } return { text: w.slice(0, n).join(' ') + '...', full: t }; }
 
   ClipStudio.registerPage('library', {
@@ -36,7 +37,7 @@
         all: { stage: 'all', rec: 'all', data: null, key: null, sig: '', typed: {} }, poll: 0 };
       function $(id) { return document.getElementById(id); }
       function label(text, tip) { return ui.sectionLabel(text, tip ? { tip: tip } : null); }
-      function sub(text, cls) { var s = shortText(text); var d = el('div', 'ui-sub' + (cls ? ' ' + cls : ''), s.text); if (s.full) { ui.tip(d, s.full); } return d; }
+      function sub(text, cls) { return el('div', 'ui-sub' + (cls ? ' ' + cls : ''), String(text || '').trim()); }      // a record line: whole, wrapped
       function errText(e) { return String(e && e.message ? e.message : e); }
 
       // ---------- the switch between the two views (drawn once, above either, as today) ----------
@@ -268,7 +269,7 @@
       function sendCapCut() {
         var c = cur(); if (!c || busyChange()) { return; }
         fStatus.set('Sending this clip to CapCut...');
-        api.postJson('/api/library/capcut', { path: c.Rel }).then(function (r) { var s = shortText(r.data && r.data.Said); fStatus.set(s.text); if (s.full) { ui.tip(fStatus.root, s.full); } }, function (e) { fStatus.set(errText(e), 'bad'); });
+        api.postJson('/api/library/capcut', { path: c.Rel }).then(function (r) { fStatus.set(String(r.data && r.data.Said || '')); }, function (e) { fStatus.set(errText(e), 'bad'); });
       }
       // Show file: today Windows Explorer opens on the file (explorer /select). A page cannot open a folder, so the file's place is said instead.
       function showFile() { var c = cur(); if (!c) { return; } fStatus.set('The file: ' + c.Path); ui.tip(fStatus.root, 'Opening its folder from here is not available yet. The file is ' + c.Path); }
@@ -276,7 +277,7 @@
       function howMade() {
         var c = cur(); if (!c) { return; }
         if (c.Ai) { fStatus.set('The AI editor\'s own cuts keep no stage history yet.'); return; }
-        fBlock.pause(); api.navigate('stages', { clip: c.Rel });
+        fBlock.pause(); api.navigate('stages', { rec: c.RecDir || c.Rec, clip: c.Rel });
       }
       function deleteClip() {
         var c = cur(); if (!c) { return; }
@@ -292,7 +293,7 @@
           if (j.State === 'running') { return; }
           F.resolve = null; paintButtons();
           var r = j.Result; if (!r) { fStatus.set('It did not finish. The reason is in the activity log.', 'bad'); return; }
-          var s = shortText(r.said); fStatus.set(s.text, r.ok ? '' : 'bad'); if (s.full) { ui.tip(fStatus.root, s.full); }
+          fStatus.set(String(r.said || ''), r.ok ? '' : 'bad');
           loadFinished(null, true);
         }, 1000).then(function (h) { if (F.resolve) { F.resolve.handle = h; } }, function (e) { F.resolve = null; paintButtons(); fStatus.set(errText(e), 'bad'); });
       }
@@ -307,16 +308,17 @@
         var direct = !undo && ask.charAt(0) === '{';
         var st = undo ? 'Going back to the earlier version...' : (direct ? 'Making the clip again with the editor\'s settings.' : 'Working out the change, then making the clip again.');
         fStatus.set(st); ui.tip(fStatus.root, st + (undo ? '' : ' This takes a minute or two.')); paintButtons();
-        api.startJob('/api/library/change', undo ? { path: rel, undo: true } : { path: rel, ask: ask }, function (j) {
+        var body = undo ? { path: rel, undo: true } : { path: rel, ask: ask }; if (fromChat) { body.fromChat = true; }
+        api.startJob('/api/library/change', body, function (j) {
           if (j.State === 'running') { return; }
           var ch = F.change; F.change = null; var r = j.Result;
-          if (ch && ch.fromChat) { api.postJson('/api/library/chat-note', { path: ch.rel, job: j.Id }).then(function () { if (F.rel === ch.rel) { F.chatLines = []; loadChat(); } }, function () { /* the chat is told next time */ }); }
+          if (ch && ch.fromChat) { /* the server's end step has written the note into the chat; read it (once more a moment later, in case another request ran that step) */ setTimeout(function () { if (F.rel === ch.rel) { F.chatLines = []; loadChat(); } }, 300); setTimeout(function () { if (F.rel === ch.rel && F.mode === 'changes') { loadChat(); } }, 2500); }
           fNote(''); F.clipSig = '';
           loadFinished(ch ? ch.rel : null, true).then(function () {
             if (!r) { fStatus.set('The change did not finish. The reason is in the activity log.', 'bad'); return; }
             var t = String(r.summary || ''); if (r.cannot) { t += ' Part of that is not possible yet. It has been sent to the builder.'; }
             if (r.ok && !(ch && ch.undo)) { askBox.set(''); t += ' Press Undo to go back.'; }
-            var s = shortText(t); fStatus.set(s.text, r.ok ? '' : 'bad'); if (s.full) { ui.tip(fStatus.root, s.full); }
+            fStatus.set(t.trim(), r.ok ? '' : 'bad');
           });
         }, 1000).then(function (h) { if (F.change) { F.change.id = h; } }, function (e) { F.change = null; fNote(''); F.clipSig = ''; loadFinished(rel, true); fStatus.set(errText(e), 'bad'); });
         return true;
@@ -324,12 +326,12 @@
 
       // ---------- the chat (Chat-Clip.ps1): the lines the route reads from its file, and the lines of this moment ----------
       function addLine(text, who, apply, applyTip) {
-        var b = el('div', 'lb-bubble ' + (who === 'user' ? 'me' : who === 'note' ? 'note' : 'bot'));
-        b.appendChild(el('div', 'lb-bubble-text', text));
+        var acts = [];
         if (apply) {
           var go = ui.button('Make this change', { size: 'small', tip: applyTip || 'Makes the change described above.', onClick: function () { if (startChange(apply, false, true)) { go.disabled = true; addLine('Making that change now. The clip is being made again; this takes a minute or two.', 'note'); } else { fStatus.set('Another change is still being made. Try again when it is done.'); } } });
-          b.appendChild(go);
+          acts.push(go);
         }
+        var b = ui.chatRow({ who: who === 'user' ? 'you' : who === 'note' ? 'note' : 'ai', text: text, actions: acts });
         chatLog.appendChild(b); chatLog.scrollTop = chatLog.scrollHeight; return b;
       }
       function drawChat() {
@@ -391,7 +393,7 @@
       aScroll.appendChild(aEmpty); aScroll.appendChild(rows.root); aList.appendChild(aScroll); allBox.appendChild(aList);
       allBox.appendChild(el('div', { cls: 'lb-vrule lb-vrule-a1', attrs: { 'aria-hidden': 'true' } }));
       var aWatch = el('div', { id: 'lb-all-watch', cls: 'lb-col' }); aWatch.appendChild(label('Watch'));
-      var aBlock = ui.videoBlock({ width: 252, height: 444, pictureWidth: 250, onError: function () { aNote('This video cannot play here.', 'This video cannot be played here.'); } });
+      var aBlock = ui.videoBlock({ width: 340, height: 444, pictureWidth: 250, onError: function () { aNote('This video cannot play here.', 'This video cannot be played here.'); } });
       aBlock.root.id = 'lb-all-video'; aBlock.video.id = 'lb-all-media'; aWatch.appendChild(aBlock.root);
       var aTr = ui.transport(aBlock); aTr.root.id = 'lb-all-transport'; aTr.button.id = 'lb-all-play'; aWatch.appendChild(aTr.root);
       allBox.appendChild(aWatch); allBox.appendChild(el('div', { cls: 'lb-vrule lb-vrule-a2', attrs: { 'aria-hidden': 'true' } }));
@@ -506,7 +508,7 @@
         setView(v);
       };
       this._leave = function () { clearInterval(S.poll); fBlock.pause(); aBlock.pause(); };
-      window.ClipStudioLibrary = { state: S, fmtWhen: fmtWhen, fmtAt: fmtAt, clipName: clipName, shortText: shortText };      // what the test's probe reads
+      window.ClipStudioLibrary = { state: S, fmtWhen: fmtWhen, fmtAt: fmtAt, clipName: clipName };      // what the test's probe reads
     },
     enter: function (params) { this._enter(params); return null; },
     leave: function () { if (this._leave) { this._leave(); } },

@@ -11,11 +11,10 @@
 #   POST /api/library/ready        { path, anyway }   Save-ClipToPost, then status 'saved' and Save-ClipStages, as today
 #   POST /api/library/capcut       { path }       Send-ClipToCapCut
 #   POST /api/library/delete       { path }       not available until the engine has a cross-platform "to the bin" (today: the Windows Recycle Bin)
-#   POST /api/library/change       { path, ask | undo }   a job: Change-Clip.ps1 -Ask / -PlanFile / -Undo
+#   POST /api/library/change       { path, ask | undo, fromChat }   a job: Change-Clip.ps1 -Ask / -PlanFile / -Undo; when it ends from the chat, its end step writes the note into the chat
 #   POST /api/library/chat         { path, text } a job: Chat-Clip.ps1
-#   GET  /api/library/chat?path=                  the chat so far (the file Chat-Clip.ps1 keeps)
+#   GET  /api/library/chat?path=                  the chat so far (the file Chat-Clip.ps1 keeps, in the ChatDir seam's folder under -TestHooks)
 #   POST /api/library/chat-clear   { path }       forget this clip's chat
-#   POST /api/library/chat-note    { path, job }  what a change started from the chat did, written into the chat (so Claude reads it)
 #   GET  /api/library/askhint                     whether Claude is connected (Get-AnthropicKey, Get-ClaudeCliStatus): which hint the Changes tab shows
 #   POST /api/library/resolve      { path, kind }  a job: the engine's Resolve worker (open | notes); refused in plain words until the engine has it
 . (Join-Path $script:CoreRoot 'Stages.ps1')      # Save-ClipToPost (Post-Rule.ps1), Save-ClipStages, Get-ClipPostGate
@@ -26,6 +25,7 @@ $script:LibLayoutName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story 
 # COPIED FROM Library-Page.ps1:19-20
 $script:LibStages = @('found', 'designed', 'built', 'his notes', 'approved', 'rendered', 'posted')
 $script:LibStageWord = @{ 'found' = 'Found'; 'designed' = 'Designed'; 'built' = 'Built'; 'his notes' = 'Your notes'; 'approved' = 'Approved'; 'rendered' = 'Rendered'; 'posted' = 'In Post' }
+$script:LibFromChat = ' [from the chat]'      # marks a change job's note: its end step writes the chat note only for those
 $script:LibResolveWorker = 'Resolve-Worker.ps1'      # the fixed engine script the Resolve job needs (today Clip-Library.ps1:384-416 writes one to a temp file and runs it)
 
 function Get-LibStageWord([string]$s) { if ($script:LibStageWord.ContainsKey($s)) { return [string]$script:LibStageWord[$s] }; if ($s) { return $s.Substring(0, 1).ToUpper() + $s.Substring(1) }; return 'Not known' }      # COPIED FROM Library-Page.ps1:145
@@ -116,7 +116,7 @@ function Get-LibDetail($m) {
     }
     return [ordered]@{
         Rel = (Get-RelPath $m.File.FullName); Path = $m.File.FullName; Base = $m.Base; Layout = $m.Layout; Kind = $m.Kind; Tag = ($m.Tag -replace 'x', ':'); Ai = [bool]$m.Ai
-        Title = [string]$m.Title; SongTitle = (Get-LibSongTitle $meta); Rank = $(if ($m.Rank) { [int]$m.Rank } else { $null }); At = [string]$m.At; Rec = [string]$m.Rec; RecWhen = (Get-LibRecWhen $m.Rec)
+        Title = [string]$m.Title; SongTitle = (Get-LibSongTitle $meta); Rank = $(if ($m.Rank) { [int]$m.Rank } else { $null }); At = [string]$m.At; Rec = [string]$m.Rec; RecDir = (Split-Path $m.Dir -Leaf); RecWhen = (Get-LibRecWhen $m.Rec)
         SizeMb = ('{0:N0}' -f ($m.File.Length / 1MB)); Made = (Format-LibWhen $m.File.LastWriteTime); Saved = [bool]$m.Saved; Seen = [bool]$m.Seen
         Structure = $struct; Why = $why; Story = $story; Check = $check; CanUndo = [bool]$prevOk
         SaveWord = $(if ($m.Saved) { 'In Post (add again)' } else { 'Ready to post' }); Timelines = @($tls)
@@ -200,10 +200,27 @@ Register-ClipJob -Page library -Name change -Key { param($Body) [string]$Body.pa
     if ($undo) { $a += '-Undo' }
     elseif ($ask.StartsWith('{')) { $plan = "$res.plan.json"; [IO.File]::WriteAllText($plan, $ask, (New-Object Text.UTF8Encoding($false))); $a += @('-PlanFile', $plan) }
     else { $a += @('-Ask', $ask) }
+    if ($null -ne $Body.fromChat -and -not ($Body.fromChat -is [bool])) { return (Out-ClipError 400 'fromChat is true or false.') }
     $r = Start-ClipChild 'Change-Clip.ps1' $a
-    $r.ResultFile = $res; $r.Note = $(if ($undo) { "undo $($m.File.Name)" } else { "change $($m.File.Name)" })
+    $r.ResultFile = $res; $r.Note = $(if ($undo) { "undo $($m.File.Name)" } else { "change $($m.File.Name)" }) + $(if ($Body.fromChat -eq $true) { $script:LibFromChat } else { '' })
     return $r
-} -Progress { param($Job) '' }
+} -Progress { param($Job) '' } -OnEnd {
+    param($Job, $Result)
+    # COPIED FROM Clip-Library.ps1:498-507 (Add-ChatNote) and 555 (the note): after a change the chat asked for, what happened goes into the chat, so Claude reads it next time.
+    # Done here, when the job ends, whichever request sees it end: the page does not have to be there.
+    if (-not ([string]$Job.Note).EndsWith($script:LibFromChat)) { return 'not started from the chat: no note' }
+    $m = Get-LibMadeByRel ([string]$Job.Key); if (-not $m) { return 'the clip is gone: no note' }
+    $r = $Result
+    $note = $(if (-not $r) { '[Clip Studio] The change did not finish, so the clip is as it was.' } elseif ($r.ok) { "[Clip Studio] Done. $([string]$r.summary)$(if ($r.cannot) { " Part of it is not possible yet and has been sent to the builder." }) Undo is under Ask for changes." } else { "[Clip Studio] Not changed. $([string]$r.summary)" })
+    $f = Get-LibChatFile $m
+    Use-ClipLock {
+        $hist = @(Read-LibChat $m)
+        $hist += [pscustomobject]@{ role = 'bot'; text = $note; apply = '' }
+        New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
+        Save-TextSafe $f (ConvertTo-Json @($hist) -Depth 4)
+    }
+    return "the chat about $($m.File.Name) was told what the change did"
+}
 # COPIED FROM Clip-Library.ps1:533-542 (Start-Chat)
 Register-ClipJob -Page library -Name chat -Key { param($Body) [string]$Body.path } -Start {
     param($Body)
@@ -217,7 +234,7 @@ Register-ClipJob -Page library -Name chat -Key { param($Body) [string]$Body.path
     return $r
 }
 # COPIED FROM Clip-Library.ps1:482 (Get-ChatFile): the chat Chat-Clip.ps1 keeps for one clip
-function Get-LibChatFile($m) { return (Join-Path (Join-Path $env:TEMP 'clip-chat') (($m.File.BaseName -replace '[^\w\- ]', '_') + '.json')) }
+function Get-LibChatFile($m) { $d = Get-ClipSeam 'ChatDir'; if (-not $d) { $d = Join-Path $env:TEMP 'clip-chat' }; return (Join-Path $d (($m.File.BaseName -replace '[^\w\- ]', '_') + '.json')) }
 function Read-LibChat($m) { $f = Get-LibChatFile $m; $h = @(); if (Test-Path -LiteralPath $f) { try { $h = @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @($h) }
 # COPIED FROM Clip-Library.ps1:514-522 (Load-Chat) and 491 (the button's tooltip): who said each line, and only the newest suggestion keeps its "Make this change" button
 Register-ClipRoute -Method GET -Page library -Path '/api/library/chat' -Handler {
@@ -240,28 +257,6 @@ Register-ClipRoute -Method POST -Page library -Path '/api/library/chat-clear' -M
     $f = Get-LibChatFile $m; if (-not (Test-Path -LiteralPath $f)) { return (Out-ClipDone '') }
     Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
     Out-ClipDone "forgot the chat about $($m.File.Name)"
-}
-# COPIED FROM Clip-Library.ps1:498-507 (Add-ChatNote) and 555 (the note): after a change the chat asked for, what happened goes into the chat, so Claude reads it next time.
-Register-ClipRoute -Method POST -Page library -Path '/api/library/chat-note' -MaxBody 2048 -Handler {
-    param($R)
-    $rel = [string]$R.Body.path; $m = Get-LibMadeByRel $rel
-    $j = $(if ([string]$R.Body.job) { $ClipShared.Jobs[[string]$R.Body.job] } else { $null })
-    if (-not $j -or $j.Kind -ne 'library.change') { return (Out-ClipError 404 'No such change.') }
-    Update-ClipJobState $j; if ($j.State -eq 'running') { return (Out-ClipError 409 'That change is still being made.') }
-    if (-not $m) {      # a change can rename nothing, but Undo or a remake may leave the clip gone: the job's own clip
-        $m = Get-LibMadeByRel $j.Key; if (-not $m) { return (Out-ClipError 404 'Not a finished clip.') }
-    }
-    if ($j.Key -ne $rel) { return (Out-ClipError 400 'That change was for another clip.') }
-    $r = $null; if ($j.ResultFile -and [IO.File]::Exists($j.ResultFile)) { try { $r = [IO.File]::ReadAllText($j.ResultFile) | ConvertFrom-Json } catch { Add-SilentError $_ } }
-    $note = $(if (-not $r) { '[Clip Studio] The change did not finish, so the clip is as it was.' } elseif ($r.ok) { "[Clip Studio] Done. $([string]$r.summary)$(if ($r.cannot) { " Part of it is not possible yet and has been sent to the builder." }) Undo is under Ask for changes." } else { "[Clip Studio] Not changed. $([string]$r.summary)" })
-    $f = Get-LibChatFile $m
-    Use-ClipLock {
-        $hist = @(Read-LibChat $m)
-        $hist += [pscustomobject]@{ role = 'bot'; text = $note; apply = '' }
-        New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
-        Save-TextSafe $f (ConvertTo-Json @($hist) -Depth 4)
-    }
-    Out-ClipDone "the chat about $($m.File.Name) was told what the change did"
 }
 # COPIED FROM Clip-Library.ps1:449-454 (Set-AskHint): which hint shows under Ask for changes
 Register-ClipRoute -Method GET -Page library -Path '/api/library/askhint' -Handler {

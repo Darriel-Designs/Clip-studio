@@ -83,7 +83,7 @@
       }
       function drawPreview(pv, form) {
         ui.clear(stage);
-        if (!pv.Tag) { stage.appendChild(el('p', { cls: 'so-empty', text: 'Fill in at least one handle to see the tag.' })); }
+        if (!pv.Tag) { var emp = ui.emptyLine('Fill in at least one handle to see the tag.'); emp.classList.add('so-empty'); stage.appendChild(emp); }
         else {
           var line = el('div', { cls: 'so-tagline' });
           if (pv.Lead) { line.appendChild(word(pv.Lead)); }
@@ -133,19 +133,15 @@
           return d;
         }, function (e) { status.set('Your socials could not be read: ' + String(e.message || e), 'bad'); });
       }
-      // Closing the window with something unsaved saves it, as today's Close-Page does. The shell has no hook for this, so the page posts it itself on pagehide, with keepalive
-      // (a plain request would be cut off as the page goes). It carries the same guards as every POST: the cookie, the Origin and this load's anti-forgery token.
-      window.addEventListener('pagehide', function () {
-        if (!st.dirty || !st.loaded) { return; }
-        var m = document.querySelector('meta[name="cs-form"]');
-        try { fetch('/api/socials/save', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Clip-Form': m ? m.content : '' }, body: JSON.stringify(collect()) }); } catch (x) { /* the window is going: nothing more can be done */ }
-      });
-
-      self._load = load; self._save = doSave; self._state = st;
+      // Closing the window with something unsaved saves it, as today's Close-Page does: the shell calls close() on pagehide and api.sendOnClose posts with keepalive (the guards, the cookie and
+      // this load's anti-forgery token, are the shell's).
+      self._load = load; self._save = doSave; self._state = st; self._collect = collect; self._send = api.sendOnClose;
       window.ClipSocialsPage = { state: st, collect: collect, save: doSave, load: load };      // what the headless probe reads
     },
     // Every visit shows what is saved, with an empty status line (today's Enter-Page: Show-Form).
     enter: function () { return this._load(); },
+    // The window is closing (the shell's pagehide): what is unsaved is sent now.
+    close: function () { var s = this._state; if (s && s.dirty && s.loaded && this._send) { this._send('/api/socials/save', this._collect()); } },
     // Leaving with something unsaved saves it (today's Leave-Page: "leaving the tab keeps what you typed").
     leave: function () { if (this._state && this._state.dirty) { this._save(); } },
     menuStop: function () { return null; }

@@ -7,13 +7,12 @@
 #page-resolve .ui-rule { margin: 14px 0; width: 900px; }
 #page-resolve .ui-label { margin: 0 0 6px 0; }
 #page-resolve .rv-list { width: 900px; max-height: 660px; }
-#page-resolve .rv-empty { margin: 4px 0 0 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
 #page-resolve .rv-row { padding: 10px 0 10px 0; border-bottom: 1px solid var(--hair); }
-#page-resolve .rv-name { font-family: var(--font); font-weight: 700; font-size: 17px; line-height: 22px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#page-resolve .rv-what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-resolve .rv-name { font-family: var(--font); font-weight: 700; font-size: 17px; line-height: 22px; color: var(--text); overflow-wrap: anywhere; }
+#page-resolve .rv-what { overflow-wrap: anywhere; }
 #page-resolve .rv-facts { font-family: var(--font); font-size: 14px; line-height: 18px; color: var(--sub); margin-top: 1px; }
 #page-resolve .rv-notes { margin-top: 6px; }
 #page-resolve .rv-note { display: flex; font-family: var(--font); font-size: 15px; line-height: 20px; }
 #page-resolve .rv-note-when { flex: none; width: 190px; color: var(--sub); font-family: var(--font-mono); font-size: 12px; }
-#page-resolve .rv-note-text { flex: 1; min-width: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-resolve .rv-note-text { flex: 1; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
 #page-resolve .rv-nonotes { font-family: var(--font); font-size: 14px; line-height: 18px; color: var(--faint); }

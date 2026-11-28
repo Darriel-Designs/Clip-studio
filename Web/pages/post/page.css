@@ -26,7 +26,7 @@
 #po-gatenote { flex: none; min-height: 18px; max-height: 36px; overflow: hidden; margin: 8px 0 0 2px; font-family: var(--font); font-size: 14px; line-height: 18px; color: var(--sub); }
 #po-gatenote.bad { color: var(--bad); }
 #po-post { flex: none; margin-top: 8px; }
-#po-post.po-armed { background: transparent; color: var(--bad); border-color: var(--bad); }
+#po-post + .ui-ask { flex: none; margin-top: 6px; }
 #po-status { flex: none; margin-top: 6px; min-height: 38px; max-height: 38px; overflow: hidden; }
 #po-more { flex: none; }
 #po-more > .body { padding-left: 0; }

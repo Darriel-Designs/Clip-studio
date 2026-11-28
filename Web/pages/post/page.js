@@ -44,12 +44,14 @@
       block.picture.addEventListener('click', function () { if (st.cur) { block.toggle(); } });
       media.appendChild(block.root);
       var gateNote = el('div', { id: 'po-gatenote' }); media.appendChild(gateNote);
-      var postB = ui.mainButton('Post to TikTok', { onClick: pressPost, tip: 'Uses the drafted caption (waits for it if Claude is still writing), copies it, opens TikTok\'s upload page.' });
-      postB.id = 'po-post'; media.appendChild(postB);
+      // The gold button takes two presses (ui.mainButton confirm). before() runs on the first press: the rule, then Claude's question; false = no arming yet.
+      var postConfirm = { armedText: 'Post to TikTok: press again', ask: '', before: beforePost };
+      var postB = ui.mainButton('Post to TikTok', { onClick: pressPost, confirm: postConfirm, tip: 'Uses the drafted caption (waits for it if Claude is still writing), copies it, opens TikTok\'s upload page.' });
+      postB.id = 'po-post'; media.appendChild(postB); media.appendChild(postB.askLine);
       var status = ui.statusLine(); status.root.id = 'po-status'; media.appendChild(status.root);
       var showB = ui.button('Show file', { icon: 'folder', onClick: showFile }); showB.id = 'po-show';
       var doneB = ui.button('Mark posted', { icon: 'check', onClick: markPosted, tip: 'Takes it off this list and files it with the clips you have already posted. Press it after you post by hand.' }); doneB.id = 'po-done';
-      var anyway = ui.confirmButton('Post it anyway', { icon: 'flag', ask: 'Press again: your call, written in its history.', tip: 'Your call: overrules the rule for this one clip. It is written in the clip\'s history as yours. Nothing is posted until you press Post.', onConfirm: postAnyway });
+      var anyway = ui.confirmButton('Post it anyway', { plain: true, ask: 'Press again: your call, written in its history.', tip: 'Your call: overrules the rule for this one clip. It is written in the clip\'s history as yours. Nothing is posted until you press Post.', onConfirm: postAnyway });
       anyway.id = 'po-anyway-wrap'; anyway.button.id = 'po-anyway';
       var more = ui.fold('More', function (body) {
         var row = el('div', 'po-pair'); row.appendChild(showB); row.appendChild(doneB); body.appendChild(row); body.appendChild(anyway);
@@ -136,9 +138,7 @@
         // POST TO TIKTOK is off until a clip is there; its reason is this line, as today (read out with the button)
         if (!q) { block.video.removeAttribute('src'); block.video.load(); block.picture.hidden = true; block.note.textContent = 'Press Ready to post in the Library, under Finished.'; block.note.hidden = false; postB.setAttribute('aria-describedby', 'po-note'); return; }
         postB.removeAttribute('aria-describedby'); block.picture.hidden = false;
-        block.poster.onload = function () { block.poster.hidden = false; };
-        block.poster.src = '/api/post/still?name=' + enc(q.Name);
-        block.video.src = '/api/post/clip?name=' + enc(q.Name); block.video.load();
+        block.loadUrl('/api/post/clip?name=' + enc(q.Name), '/api/post/still?name=' + enc(q.Name));
         if (play) { block.play(); }
       }
       // A clip is chosen (today's List SelectionChanged): its draft, or its title as the caption and a draft started; the clip plays.
@@ -244,19 +244,16 @@
       }
 
       // ---------- Post to TikTok: the rule, Claude's question, the confirm step, then the post ----------
-      function disarm() { if (st.armed) { clearTimeout(st.armed); st.armed = 0; } postB.classList.remove('po-armed'); postB.setText('Post to TikTok'); }
-      st.armedOff = disarm;
+      st.armedOff = function () { postB.disarm(); };
+      function beforePost() {
+        var q = st.cur; if (!q || st.posting) { return false; }
+        if (!q.Gate.Ok) { setStatus('Not posted. Post it anyway is under More.', q.Gate.Why + ' Post it anyway overrules that for this one clip; it is written in the clip\'s history as your call.'); more.open(true); return false; }
+        if (q.Draft.Ask && q.Draft.Questions.length && st.askedFor !== q.Name) { st.askedFor = q.Name; setStatus('Claude has a question. Answer it, or press Post again.'); return false; }
+        postConfirm.ask = autoPost.get() ? 'Press again to post. Clip Studio posts it to TikTok.' : 'Press again: the caption is copied and TikTok opens.';
+        return true;
+      }
       function pressPost() {
         var q = st.cur; if (!q || st.posting) { return; }
-        if (!q.Gate.Ok) { disarm(); setStatus('Not posted. Post it anyway is under More.', q.Gate.Why + ' Post it anyway overrules that for this one clip; it is written in the clip\'s history as your call.'); more.open(true); return; }
-        if (q.Draft.Ask && q.Draft.Questions.length && st.askedFor !== q.Name) { st.askedFor = q.Name; setStatus('Claude has a question. Answer it, or press Post again.'); return; }
-        if (!st.armed) {
-          postB.classList.add('po-armed'); postB.setText('Post to TikTok: press again');
-          setStatus(autoPost.get() ? 'Press again to post. Clip Studio posts it to TikTok.' : 'Press again: the caption is copied and TikTok opens.', null, 'bad');
-          st.armed = setTimeout(function () { disarm(); setStatus(''); }, 4000);
-          return;
-        }
-        disarm();
         if (!st.dirty && !q.Draft.Ready) {
           // Not drafted yet: start it if needed, and post the moment it is ready (Post-Queue.ps1:319-325).
           st.postWhenReady = q.Name;

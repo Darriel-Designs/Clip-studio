@@ -12,8 +12,8 @@
 #   POST /api/post/autopilot       a job: Post to TikTok with "Post for me" on (TikTok-Autopilot.ps1 -JobFile -MarkPosted -ResultFile)
 #   POST /api/post/draft           a job: Draft-Post.ps1 for one clip (Redraft; Answer and redraft; a clip with no draft yet)
 #   POST /api/post/window          a job: TikTok-Autopilot.ps1 -Open (the TikTok window)
-# SAFETY. With -TestHooks (the tests and the pictures) nothing can post, upload or open a posting site: the autopilot and the TikTok window are replaced by
-# Tests/Web-Post-Standin.ps1, which only records the call; "Post for me" off records the call and hands the page no address to open; and a draft is started only
+# SAFETY. With -TestHooks (the tests and the pictures) nothing can post, upload or open a posting site: the tests pass -Seam 'StandIn=TikTok-Autopilot.ps1>Tests/Web-Post-Standin.ps1'
+# and Start-ClipChild runs that stand-in, which only records the call, in the autopilot's place; "Post for me" off records the call and hands the page no address to open; and a draft is started only
 # under the app's own dry setting (CLIP_CLAUDE_EXE, the stand-in Claude the tests point the app at), so no AI is asked.
 
 . (Join-Path $script:CoreRoot 'Hook-Cover.ps1')
@@ -21,8 +21,12 @@
 
 # COPIED FROM Post-Queue.ps1:18, 22-25 (the file names and the default preferences)
 $script:PostUploadUrl = 'https://www.tiktok.com/tiktokstudio/upload'
-function Get-PostFile([string]$Leaf) { return (Join-Path $script:CoreRoot $Leaf) }      # postqueue.json, postdrafts.json, posted-log.csv beside the app, where Draft-Post.ps1 and the autopilot read them
-$script:PostStandin = 'Tests/Web-Post-Standin.ps1'
+# postqueue.json, postdrafts.json, posted-log.csv: beside the app, where Draft-Post.ps1 and the autopilot read them; a test points each elsewhere (Get-ClipSeam PostQueueFile, PostDraftsFile, PostedLogFile)
+function Get-PostFile([string]$Leaf) {
+    $seam = $(switch ($Leaf) { 'postqueue.json' { Get-ClipSeam 'PostQueueFile' } 'postdrafts.json' { Get-ClipSeam 'PostDraftsFile' } 'posted-log.csv' { Get-ClipSeam 'PostedLogFile' } default { '' } })
+    if ($seam) { return $seam }
+    return (Join-Path $script:CoreRoot $Leaf)
+}
 
 # COPIED FROM Post-Queue.ps1:25-26 (the preferences, read)
 function Get-PostPrefs {
@@ -195,7 +199,9 @@ function Get-PostRefusal($q) {
 # the file in the file manager. In the web build the page copies the caption and opens the address this returns. With -TestHooks it only records the call and returns no address.
 function Invoke-PostManualStep($q, [string]$Caption) {
     if ($ClipShared.TestHooks) {
-        $rec = $(if ($env:CLIPSTUDIO_WEB_POST_RECORD) { $env:CLIPSTUDIO_WEB_POST_RECORD } else { Join-Path ([IO.Path]::GetTempPath()) 'clipstudio-web-post-standin.log' })
+        # the record sits beside the queue file a test points the route at (PostQueueFile seam), else in the temp folder
+        $qf = Get-ClipSeam 'PostQueueFile'
+        $rec = $(if ($qf) { Join-Path (Split-Path -Parent $qf) 'post-manual.log' } else { Join-Path ([IO.Path]::GetTempPath()) 'clipstudio-web-post-manual.log' })
         $line = ([ordered]@{ at = (Get-Date).ToString('s'); step = 'manual'; path = $q.Path; caption = $Caption; wouldOpen = $script:PostUploadUrl } | ConvertTo-Json -Compress)
         Use-ClipLock { [IO.File]::AppendAllText($rec, $line + [Environment]::NewLine, (New-Object Text.UTF8Encoding($false))) }
         return ''
@@ -248,9 +254,8 @@ Register-ClipJob -Page post -Name autopilot -Key { param($Body) 'tiktok' } -Star
     $res = Join-Path ([IO.Path]::GetTempPath()) ('clip-post-' + [Guid]::NewGuid().ToString('N') + '.json')
     $capFile = $res -replace '\.json$', '.job'
     [IO.File]::WriteAllText($capFile, (@{ path = $q.Path; caption = (Get-PostCaptionText ([string]$Body.caption) ([string]$Body.always)) } | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
-    $script_ = $(if ($ClipShared.TestHooks) { $script:PostStandin } else { 'TikTok-Autopilot.ps1' })
-    $r = Start-ClipChild $script_ @('-JobFile', $capFile, '-MarkPosted', '-ResultFile', $res)
-    $r.ResultFile = $res; $r.Note = "posting to TikTok: $($q.Name)$(if ($ClipShared.TestHooks) { ' (test stand-in: nothing is posted)' })"
+    $r = Start-ClipChild 'TikTok-Autopilot.ps1' @('-JobFile', $capFile, '-MarkPosted', '-ResultFile', $res)
+    $r.ResultFile = $res; $r.Note = "posting to TikTok: $($q.Name)"
     return $r
 }
 # COPIED FROM Post-Queue.ps1:166-174 (Start-Draft): no caption is drafted for a clip the rule refuses until you overrule it (force); answers go with -Answers.
@@ -270,8 +275,7 @@ Register-ClipJob -Page post -Name draft -Key { param($Body) [string]$Body.name }
 # COPIED FROM Post-Queue.ps1:341-345 (the TikTok window): the autopilot opens Clip Studio's own TikTok window. With -TestHooks the stand-in runs instead.
 Register-ClipJob -Page post -Name window -Key { param($Body) 'window' } -Start {
     param($Body)
-    $script_ = $(if ($ClipShared.TestHooks) { $script:PostStandin } else { 'TikTok-Autopilot.ps1' })
-    $r = Start-ClipChild $script_ @('-Open')
-    $r.Note = "opening Clip Studio's TikTok window$(if ($ClipShared.TestHooks) { ' (test stand-in: nothing is opened)' })"
+    $r = Start-ClipChild 'TikTok-Autopilot.ps1' @('-Open')
+    $r.Note = "opening Clip Studio's TikTok window"
     return $r
 }

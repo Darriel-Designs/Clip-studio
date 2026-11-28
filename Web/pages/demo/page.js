@@ -5,7 +5,7 @@
   ClipStudio.registerPage('demo', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
-      var col = [el('div', 'demo-col'), el('div', 'demo-col'), el('div', 'demo-col')];
+      var col = [el('div', 'demo-col'), el('div', 'demo-col'), el('div', 'demo-col'), el('div', 'demo-col')];
       col.forEach(function (c) { root.appendChild(c); });
       var status = ui.statusLine();
 
@@ -61,6 +61,25 @@
         items.push({ title: 'A clip with no still yet', chips: [{ text: 'Other version' }] });
         cards.setItems(items); cards.choose(0);
       }, function (e) { status.set(String(e.message), 'bad'); });
+      // column 4 (11-28 integration): the components the page builders asked for
+      col[3].appendChild(ui.sectionLabel('Two presses, not red'));
+      col[3].appendChild(ui.confirmButton('Post it anyway', { plain: true, ask: 'Press again: your call.', onConfirm: function () { status.set('Passed (not really: this is the demo).'); } }));
+      var gold = ui.mainButton('Post to TikTok', { confirm: { ask: 'Press again to post it.' }, onClick: function () { status.set('Posted (not really).'); } }); col[3].appendChild(gold); col[3].appendChild(gold.askLine);
+      col[3].appendChild(ui.sectionLabel('Checkbox and format tiles'));
+      col[3].appendChild(ui.checkbox({ text: 'Full screen', sub: 'The picture zoomed to fill.', on: true }).root);
+      var tiles = el('div', 'demo-row'); tiles.appendChild(ui.formatTile({ text: 'Full screen', on: true }).root); tiles.appendChild(ui.formatTile({ text: 'Whole picture' }).root); col[3].appendChild(tiles);
+      col[3].appendChild(ui.sectionLabel('Pick grid and swatches'));
+      col[3].appendChild(ui.pickGrid([{ value: 'a', text: 'Masthead' }, { value: 'b', text: 'Poster' }, { value: 'c', text: 'Classic' }], { value: 'a', label: 'Template' }).root);
+      col[3].appendChild(ui.swatchRow(['#FF5A1F', '#FFB000', '#3DD68C', '#5AA9FF', '#F2F1EC'], { value: '#FF5A1F', label: 'Accent' }).root);
+      col[3].appendChild(ui.sectionLabel('Vertical choice, bare switch'));
+      col[3].appendChild(ui.segmented([{ value: 'editor', text: 'The Editor' }, { value: 'designer', text: 'The Designer' }], { value: 'editor', vertical: true, label: 'Send back to' }).root);
+      col[3].appendChild(ui.toggle({ ariaLabel: 'Series', on: true }).root);
+      col[3].appendChild(ui.sectionLabel('Chat'));
+      col[3].appendChild(ui.chatRow({ who: 'you', text: 'Make the start tighter.' }));
+      col[3].appendChild(ui.chatRow({ who: 'ai', text: 'Cut the first two seconds: the line starts at 0:02.', actions: [ui.button('Make it this way')] }));
+      col[3].appendChild(ui.sectionLabel('Empty'));
+      col[3].appendChild(ui.emptyLine('No clips yet.'));
+      var rail = ui.stageRail({ label: 'Stages' }); root.appendChild(rail.root); rail.root.hidden = true;      // drawn on Stages; listed here so the demo loads it
       this._ready = true;
     },
     enter: function () { return null; },

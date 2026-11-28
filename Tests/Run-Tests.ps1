@@ -1260,6 +1260,16 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'ControlRoom-Pages-Tests.ps1')      # Control room on every page (11-28, round G4): one left edge, one gold button, one section label, hairlines for boxes in boxes, a toggle that tells on from off, the open menu above the Preview timeline
 . (Join-Path $PSScriptRoot 'Preview-Tests.ps1')      # the Preview monitor (11-28, round G3): the opening page, the 9:16 monitor, the clip's checks, its song and talk timeline, waveform, playhead and markers, all from the record
 . (Join-Path $PSScriptRoot 'Web-Shell-Tests.ps1')      # the screens as a local web page (11-28, the Mac proof): the server's safety rules, /api/preview equal to Preview-Model.ps1, ranged video
+. (Join-Path $PSScriptRoot 'Web-Post-Tests.ps1')      # the Post page as a web page (11-28): the post queue, the gate, the two-press post, the stand-in autopilot
+. (Join-Path $PSScriptRoot 'Web-Socials-Tests.ps1')      # My socials as a web page (11-28): the handles and the tag, saved through Save-Socials
+. (Join-Path $PSScriptRoot 'Web-Resolve-Tests.ps1')      # the Resolve status page (11-28): whether Resolve is open and the timelines on record (a stand-in Resolve)
+. (Join-Path $PSScriptRoot 'Web-Library-Tests.ps1')      # the Library as a web page (11-28): All clips and Finished, the numbers, ready to post, the change and chat jobs
+. (Join-Path $PSScriptRoot 'Web-Home-Tests.ps1')      # Recordings as a web page (11-28): the recordings, the After stream settings, the jobs through a stand-in
+. (Join-Path $PSScriptRoot 'Web-Stages-Tests.ps1')      # Stages as a web page (11-28): the seven jobs, the rail, what needs you, the desks, the jobs through a stand-in
+. (Join-Path $PSScriptRoot 'Web-Brand-Tests.ps1')      # Brand as a web page (11-28): the brand and its covers drawn by the page, the logo upload, Save-Brand
+. (Join-Path $PSScriptRoot 'Web-Review-Tests.ps1')      # Found clips as a web page (11-28): the record, the formats, the make job on a made-up recording
+. (Join-Path $PSScriptRoot 'Web-Editor-Tests.ps1')      # the clip editor as a web page (11-28): the edit model, the sound upload, make and undo through a stand-in
+. (Join-Path $PSScriptRoot 'Web-Settings-Tests.ps1')      # Settings as a web page (11-28): the four views, Who does what, Your AI, the preview job
 . (Join-Path $PSScriptRoot 'Resolve-Build-Tests.ps1')      # the clip machine, round 2 (11-27, W-0568): a clip's record as a Resolve timeline plan, the FCPXML and the script way from one plan, notes back (a stand-in Resolve, never the real one)
 . (Join-Path $PSScriptRoot 'Resolve-Ui-Tests.ps1')      # round 2 in the Library, under Finished: Open in Resolve builds the timeline, Bring my notes in (a stand-in Resolve)
 if (Test-Path (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1') }      # the organize pass (11-27), Worker L: Home and Post as input, output, details

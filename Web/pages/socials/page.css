@@ -26,10 +26,9 @@
 #page-socials .so-stage { min-height: 74px; padding: 16px 16px; background: var(--stage); }
 #page-socials .so-stage.dim .so-tagline, #page-socials .so-stage.dim .so-empty { opacity: 0.45; }
 #page-socials .so-tagline { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; }      /* 14 px between the lead, each handle and the extra line, as today; a wrapped line starts at the left */
-#page-socials .so-word { font-family: "Arial Black", "Arial", sans-serif; font-weight: 900; font-size: 15px; line-height: 19px; color: var(--text); margin: 3px 0; }
+#page-socials .so-word { font-family: "Arial Black", "Arial", sans-serif; font-weight: 900; font-size: 15px; line-height: 19px; color: var(--on-video); margin: 3px 0; }
 #page-socials .so-part { display: inline-flex; align-items: center; white-space: nowrap; }
-#page-socials .so-logo { width: 19px; height: 19px; color: var(--text); margin: 3px 5px 3px 0; flex: none; }
-#page-socials .so-empty { margin: 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
+#page-socials .so-logo { width: 19px; height: 19px; color: var(--on-video); margin: 3px 5px 3px 0; flex: none; }
 
 #page-socials #so-save { margin-top: 14px; }
 #page-socials #so-status { margin-top: 10px; }

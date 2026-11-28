@@ -1,7 +1,7 @@
 # The Resolve page as a local web page, a STATUS page (Routes\resolve.ps1, Web\pages\resolve): whether DaVinci Resolve is open, the one line of guidance, and the Resolve
 # timelines on record with their notes, each checked against the engine's own reading of the records; that the page writes nothing and has no action; and a headless probe.
 # NO RESOLVE IS EVER STARTED, ASKED OR LOOKED FOR BY NAME HERE except by Get-ResolveInfo's own process list. Whether Resolve "is open" is said by the repo's stand-in
-# (CLIPSTUDIO_RESOLVE_STUB, as Clip-Library.ps1:390 loads it; the server loads it only with -TestHooks), which reads a mode file this test writes.
+# (passed to the server as -Seam ResolveStub=<file>, as Clip-Library.ps1:390 loads it; the route reads it through Get-ClipSeam, which answers only under -TestHooks), which reads a mode file this test writes.
 # The records with timelines are a copy of the fresh test recordings' clips.json in a temp folder, given timelines and notes through Resolve-Build.ps1's own functions
 # (Add-ClipRecordTimeline, Set-ClipRecordTimelineImported, Add-ClipTimelineNote): the fresh recordings themselves are only read.
 # The probe drives headless Microsoft Edge through its DevTools port, with its own temporary profile; no window is shown.
@@ -93,75 +93,14 @@ function Invoke-RvPost($s, $sess, [string]$Path, [string]$Json = '{}', [hashtabl
     return (Invoke-RvRaw $s.Port $Path $ht 'POST' '' $Json)
 }
 
-# ---------- headless Edge through its DevTools port (the probe) ----------
-# DevTools' own HTTP answers keep the connection open, so they are read with a plain web client (no proxy), not the raw socket above
-function Get-RvDevTools([int]$Port, [string]$Path) { $wc = New-Object Net.WebClient; $wc.Proxy = $null; try { return ($wc.DownloadString("http://127.0.0.1:$Port$Path") | ConvertFrom-Json) } finally { $wc.Dispose() } }
-$rvEdgeExe = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-function Start-RvEdge([string]$Url, [int]$W = 1448, [int]$H = 889) {
-    $prof = Join-Path $rvTmp ('edge-' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Force $prof)
-    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $rvEdgeExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $psi.Arguments = "--headless=new --disable-gpu --mute-audio --no-first-run --no-default-browser-check --user-data-dir=`"$prof`" --window-size=$W,$H --remote-debugging-port=0 about:blank"
-    $p = [Diagnostics.Process]::Start($psi); [void]$p.StandardOutput.ReadToEndAsync(); [void]$p.StandardError.ReadToEndAsync()      # Edge's own chatter is not this test's output
-    $e = [pscustomobject]@{ Proc = $p; Ws = $null; Prof = $prof; Port = 0; Id = 0 }
-    try {
-    $portFile = Join-Path $prof 'DevToolsActivePort'; $until = (Get-Date).AddSeconds(30)
-    while (-not (Test-Path -LiteralPath $portFile) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
-    $port = 0; while ((Get-Date) -lt $until) { try { $port = [int]((Get-Content -LiteralPath $portFile -ErrorAction Stop)[0]); if ($port) { break } } catch { }; Start-Sleep -Milliseconds 100 }
-    if (-not $port) { throw 'headless Edge did not open its DevTools port' }
-    $list = $null; while ((Get-Date) -lt $until) { try { $list = @(Get-RvDevTools $port '/json/list' | ForEach-Object { $_ }); if (@($list | Where-Object { $_.type -eq 'page' -and $_.url -eq 'about:blank' }).Count) { break } } catch { }; Start-Sleep -Milliseconds 100 }
-    $pg = @($list | Where-Object { $_.type -eq 'page' -and $_.url -eq 'about:blank' })[0]; if (-not $pg) { throw 'headless Edge has no blank page to drive' }
-    $ws = New-Object Net.WebSockets.ClientWebSocket; $ws.ConnectAsync([Uri]$pg.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait()
-    $e.Ws = $ws; $e.Port = $port
-    [void](Invoke-RvCdp $e 'Page.navigate' @{ url = $Url })
-    } catch { Stop-RvEdge $e; throw }      # an Edge that did not come up is not left running
-    return $e
-}
-function Invoke-RvCdp($e, [string]$Method, $Params = @{}, [int]$TimeoutMs = 30000) {
-    $e.Id++; $id = $e.Id
-    $msg = ConvertTo-Json -Compress -Depth 8 -InputObject ([ordered]@{ id = $id; method = $Method; params = $Params })
-    $b = [Text.Encoding]::UTF8.GetBytes($msg)
-    $e.Ws.SendAsync((New-Object 'ArraySegment[byte]' (, $b)), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).Wait()
-    $until = (Get-Date).AddMilliseconds($TimeoutMs); $buf = New-Object byte[] 262144
-    while ((Get-Date) -lt $until) {
-        $ms = New-Object IO.MemoryStream
-        do {
-            $t = $e.Ws.ReceiveAsync((New-Object 'ArraySegment[byte]' (, $buf)), [Threading.CancellationToken]::None)
-            if (-not $t.Wait([int][Math]::Max(1, ($until - (Get-Date)).TotalMilliseconds))) { throw "DevTools did not answer $Method" }
-            $ms.Write($buf, 0, $t.Result.Count)
-        } while (-not $t.Result.EndOfMessage)
-        $o = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
-        if ($o.PSObject.Properties['id'] -and [int]$o.id -eq $id) { if ($o.PSObject.Properties['error'] -and $o.error) { throw "$Method : $($o.error.message)" }; return $o.result }
-    }
-    throw "DevTools did not answer $Method"
-}
-# Runs JavaScript in the page (an async function body may be awaited) and returns its value, made plain by JSON.
-function Invoke-RvJs($e, [string]$Js, [int]$TimeoutMs = 30000) {
-    $r = Invoke-RvCdp $e 'Runtime.evaluate' @{ expression = "(async function () { $Js })().then(function (v) { return JSON.stringify(v === undefined ? null : v); })"; awaitPromise = $true; returnByValue = $true } $TimeoutMs
-    if ($r.PSObject.Properties['exceptionDetails'] -and $r.exceptionDetails) { throw "the page threw: $($r.exceptionDetails.exception.description)" }
-    return ([string]$r.result.value | ConvertFrom-Json)
-}
-# A real key press, as the keyboard sends it (keyDown with its text, then keyUp)
-function Send-RvKey($e, [string]$Key, [switch]$Shift) {
-    $map = @{ Tab = @('Tab', 9, ''); Enter = @('Enter', 13, "`r"); Space = @(' ', 32, ' '); ArrowRight = @('ArrowRight', 39, ''); ArrowLeft = @('ArrowLeft', 37, '') }
-    $k = $map[$Key]; $code = $(if ($Key -eq 'Space') { 'Space' } else { $Key }); $mod = $(if ($Shift) { 8 } else { 0 })
-    $down = @{ type = $(if ($k[2]) { 'keyDown' } else { 'rawKeyDown' }); key = $k[0]; code = $code; windowsVirtualKeyCode = $k[1]; nativeVirtualKeyCode = $k[1]; modifiers = $mod }; if ($k[2]) { $down.text = $k[2] }
-    [void](Invoke-RvCdp $e 'Input.dispatchKeyEvent' $down)
-    [void](Invoke-RvCdp $e 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $k[0]; code = $code; windowsVirtualKeyCode = $k[1]; nativeVirtualKeyCode = $k[1]; modifiers = $mod })
-}
-function Stop-RvEdge($e) {
-    if (-not $e) { return }
-    if ($e.Port) { try { $v = Get-RvDevTools $e.Port '/json/version'; $bw = New-Object Net.WebSockets.ClientWebSocket; $bw.ConnectAsync([Uri]$v.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait(); $b = [Text.Encoding]::UTF8.GetBytes('{"id":1,"method":"Browser.close"}'); $bw.SendAsync((New-Object 'ArraySegment[byte]' (, $b)), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).Wait(); Start-Sleep -Milliseconds 500 } catch { } }
-    try { if ($e.Port) { [void]$e.Proc.WaitForExit(5000) } } catch { }
-    try { if (-not $e.Proc.HasExited) { $e.Proc.Kill() } } catch { }
-    if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) { try { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($e.Prof) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch { } }
-    try { if ($e.Ws) { $e.Ws.Dispose() } } catch { }
-    for ($i = 0; $i -lt 20; $i++) { try { Remove-Item -LiteralPath $e.Prof -Recurse -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 250 } }
-}
-function Wait-RvReady($e, [string]$Page) {
-    $until = (Get-Date).AddSeconds(30)
-    while ((Get-Date) -lt $until) { try { if (Invoke-RvJs $e "return document.documentElement.getAttribute('data-ready') === '1' && !!document.getElementById('page-$Page') && !document.getElementById('page-$Page').hidden;") { return } } catch { }; Start-Sleep -Milliseconds 200 }
-    throw "the $Page page did not get ready"
-}
+# ---------- headless Edge: the one shared driver (Tests\Web-Cdp.ps1) ----------
+. (Join-Path $PSScriptRoot 'Web-Cdp.ps1')
+$RvEdgeExe = $script:WebEdgeExe
+function Start-RvEdge([string]$Url) { return (Start-WebEdge $Url -TmpDir $RvTmp) }
+function Invoke-RvJs($e, [string]$Js, [int]$TimeoutMs = 30000) { return (Invoke-WebJsBody $e $Js $TimeoutMs) }
+function Send-RvKey($e, [string]$Key, [switch]$Shift) { Send-WebKey $e $Key -Shift:$Shift -AfterMs 0 }
+function Stop-RvEdge($e) { Stop-WebEdge $e }
+function Wait-RvReady($e, [string]$Page) { Wait-WebReady $e $Page }
 
 # ---------- the engine, in this process, for the field-by-field checks ----------
 if (-not (Get-Command Get-ClipEntry -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Clip-Record.ps1') }
@@ -184,8 +123,8 @@ function Get-ResolveInfo {
     return [pscustomobject]@{ Installed = $true; Exe = ''; Api = $true; Python = 'stand-in'; Running = ($m -eq 'open'); Edition = $(if ($m -eq 'open') { 'Studio' } else { 'not known' }); Title = '' }
 }
 '@)
-$rvWasStub = $env:CLIPSTUDIO_RESOLVE_STUB; $rvWasMode = $env:CLIPSTUDIO_STUB_MODE_FILE
-$env:CLIPSTUDIO_RESOLVE_STUB = $rvStub; $env:CLIPSTUDIO_STUB_MODE_FILE = $rvMode
+$rvWasMode = $env:CLIPSTUDIO_STUB_MODE_FILE      # the stand-in's own mode file (the servers started below inherit it); the stand-in itself goes to the server as -Seam ResolveStub
+$env:CLIPSTUDIO_STUB_MODE_FILE = $rvMode
 
 # What the page must show: every timeline on record, read here straight from the records (Get-ClipMetaFiles, Read-ClipRecordEntries), newest first
 function Get-RvExpected([string]$Recs) {
@@ -217,8 +156,9 @@ else {
     $rs = $null
     try {
         $rvRecs = $rvFresh; $rs = Start-RvServer; $tokH = @{ 'X-Clip-Token' = $rs.Token }
-        Check 'on the fresh recordings: no timeline on record (Count 0), and Resolve''s state is the engine''s own Get-ResolveInfo: the stand-in named in the environment is NOT loaded without -TestHooks' {
+        Check 'on the fresh recordings: no timeline on record (Count 0), and Resolve''s state is the engine''s own Get-ResolveInfo: the stand-in is NOT loaded without -TestHooks (and -Seam ResolveStub is refused without it)' {
             [IO.File]::WriteAllText($rvMode, 'open')
+            $refused = $false; try { $x = Start-RvServer @('-Seam', "ResolveStub=$rvStub"); Stop-RvServer $x } catch { $refused = $true }; if (-not $refused) { throw '-Seam was accepted without -TestHooks' }
             $j = (Invoke-RvRaw $rs.Port '/api/resolve' $tokH).Text | ConvertFrom-Json
             Test-RvSame $j.Count 0 'Count'; Test-RvSame @($j.Timelines).Count 0 'Timelines'; Test-RvSame @(Get-RvExpected $rvFresh).Count 0 'records with timelines'
             Test-RvSame $j.State.Running ([bool]$rvRealInfo.Running) 'Running (the engine''s, not the stand-in''s)'; Test-RvSame $j.State.Installed ([bool]$rvRealInfo.Installed) 'Installed'
@@ -262,6 +202,7 @@ else {
         [void](Set-ClipRecordTimelineImported $mf $b1 "$b1 v1" "$b1 v1 (2)")
         [void](Add-ClipTimelineNote $mf $b1 "$b1 v1" '[Resolve v1, frame 45, 1.5 s] Cut: start on the laugh' 45 1.5 'you')
         [void](Add-ClipTimelineNote $mf $b1 "$b1 v1" '[Resolve v1, frame 120, 4.0 s] Caption: the line is too long here, and this note runs on well past twelve words so it is cut' 120 4.0 'you')
+        [void](Add-ClipTimelineNote $mf $b1 "$b1 v1" ('[Resolve v1, frame 300, 10.0 s] Sound: ' + ((1..30 | ForEach-Object { 'the music comes in far too loud under the line' }) -join ', and ') + ' (a long note, kept whole)') 300 10.0 'you')
         Start-Sleep -Milliseconds 1100      # the record's clock is to the second: the next timeline is newer
         $rd = Join-Path $hl 'Resolve'; [void](New-Item -ItemType Directory -Force $rd); [IO.File]::WriteAllText((Join-Path $rd "$b1 v2.fcpxml"), '<fcpxml version="1.9"/>')
         [void](Add-ClipRecordTimeline $mf $b1 ([pscustomobject]@{ Timeline = "$b1 v2"; Version = 2; Layout = 'mix'; Project = $rec }) 'fcpxml' (Join-Path $rd "$b1 v2.fcpxml") '' $false)
@@ -272,7 +213,7 @@ else {
     $rs = $null
     try {
         [IO.File]::WriteAllText($rvMode, 'closed')
-        $rs = Start-RvServer @('-TestHooks'); $tokH = @{ 'X-Clip-Token' = $rs.Token }
+        $rs = Start-RvServer @('-TestHooks', '-Seam', "ResolveStub=$rvStub"); $tokH = @{ 'X-Clip-Token' = $rs.Token }
         $metaHash = (Get-FileHash -LiteralPath $mf -Algorithm SHA256).Hash; $filesBefore = @(Get-ChildItem -LiteralPath $rvRecs -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks })
         Check "GET /api/resolve lists every timeline on record ($($want.Count)), newest first, field by field as Add-ClipRecordTimeline, Set-ClipRecordTimelineImported and Add-ClipTimelineNote wrote them" {
             $j = (Invoke-RvRaw $rs.Port '/api/resolve' $tokH).Text | ConvertFrom-Json
@@ -302,8 +243,8 @@ else {
             $ed = $null
             try {
                 $ed = Start-RvEdge ($rs.Url + '&page=resolve&menu=folded'); Wait-RvReady $ed 'resolve'
-                Check 'probe: every timeline is a row with its name, what the clip is (the song, not a filler, when no headline is written), when it was built, where it is, and its notes; none is cut short of its tooltip' {
-                    $m = Invoke-RvJs $ed "var rows = []; document.querySelectorAll('#rv-list .rv-row').forEach(function (r) { rows.push({ name: r.querySelector('.rv-name').textContent, what: r.querySelector('.rv-what').textContent, facts: r.querySelector('.rv-facts').textContent, notes: Array.prototype.map.call(r.querySelectorAll('.rv-note-text'), function (n) { return n.textContent + '|' + n.title; }), none: !!r.querySelector('.rv-nonotes') }); }); return { head: document.getElementById('rv-head').textContent, rows: rows };"
+                Check 'probe: every timeline is a row with its name, what the clip is (the song, not a filler, when no headline is written), when it was built, where it is, and its notes; none is cut short' {
+                    $m = Invoke-RvJs $ed "var rows = []; document.querySelectorAll('#rv-list .rv-row').forEach(function (r) { rows.push({ name: r.querySelector('.rv-name').textContent, what: r.querySelector('.rv-what').textContent, facts: r.querySelector('.rv-facts').textContent, notes: Array.prototype.map.call(r.querySelectorAll('.rv-note-text'), function (n) { return { text: n.textContent, h: n.getBoundingClientRect().height, ov: getComputedStyle(n).textOverflow, ws: getComputedStyle(n).whiteSpace, tip: n.title }; }), none: !!r.querySelector('.rv-nonotes') }); }); return { head: document.getElementById('rv-head').textContent, rows: rows };"
                     Test-RvSame $m.head 'Timelines built from your clips [3]' 'heading'
                     Test-RvSame @($m.rows).Count 3 'rows'
                     Test-RvSame (@($m.rows | ForEach-Object { $_.name }) -join ' | ') (@($want | ForEach-Object { $_.T.name }) -join ' | ') 'names in order'
@@ -313,7 +254,8 @@ else {
                     if ($v2.facts -notmatch '^Built \w{3} \d{1,2} \w{3}, \d{1,2}:\d\d (AM|PM), file written: .+ v2\.fcpxml, mix$') { throw "facts of v2: $($v2.facts)" }
                     if ($h3.facts -notmatch 'file gone: .+, hook$') { throw "facts of the hook: $($h3.facts)" }
                     if ($v1.facts -notmatch ', in Resolve as .+ v1 \(2\), mix$') { throw "facts of v1: $($v1.facts)" }
-                    Test-RvSame @($v1.notes).Count 2 'notes on v1'; foreach ($n in $v1.notes) { $p = $n -split '\|', 2; Test-RvSame $p[0] $p[1] 'a note and its tooltip' }
+                    Test-RvSame @($v1.notes).Count 3 'notes on v1'; foreach ($n in $v1.notes) { if ($n.ov -eq 'ellipsis' -or $n.ws -eq 'nowrap' -or $n.text -match '\.\.\.') { throw "a note is cut: $($n.ov) $($n.ws) $($n.text)" } }
+                    $long = @($v1.notes | Where-Object { $_.text -match 'a long note, kept whole' })[0]; $short = @($v1.notes | Where-Object { $_.text -match 'start on the laugh' })[0]; if (-not $long -or -not $short) { throw 'the two notes are not shown whole' }; if ($long.text -notmatch 'kept whole\)$') { throw 'the long note is cut at its end' }; if ($long.h -le $short.h * 2) { throw "the long note did not wrap: $($long.h) px against $($short.h)" }
                     if (-not $v2.none -or -not $h3.none -or $v1.none) { throw 'a timeline with no notes does not say so (or one with notes does)' }
                 }
                 Check 'probe: the page has no control of its own (today''s tab has none); Tab never stops inside it; nothing on it carries an inline handler' {
@@ -345,7 +287,7 @@ else {
         }
     } finally { Stop-RvServer $rs }
 }
-$env:CLIPSTUDIO_RESOLVE_STUB = $rvWasStub; $env:CLIPSTUDIO_STUB_MODE_FILE = $rvWasMode
+$env:CLIPSTUDIO_STUB_MODE_FILE = $rvWasMode
 foreach ($n in $rvNotes) { Write-Output "  measured: $n" }
 try { Remove-Item -LiteralPath $rvTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
 

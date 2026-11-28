@@ -101,13 +101,19 @@ function Get-WsFiles([string]$Dir, [string[]]$Ext) { return @(Get-ChildItem -Lit
 
 # ---------- the Post page (Routes\post.ps1, Web\pages\post) ----------
 # Its data is a scratch copy of the fresh test recordings, made in the temp folder: two clips in Highlights\Posted, clip 04 saved through the engine's Save-ClipToPost
-# (it passed its check) and clip 02 copied in with no record of where it came from (refused: "Not checked"), as on today's picture. The app's postqueue.json,
+# (it passed its check) and clip 02 copied in with no record of where it came from (refused: "Not checked"), as on today's picture. The queue, drafts and log files are scratch ones passed with -Seam; the app's postqueue.json,
 # postdrafts.json and posted-log.csv (beside the app, where Draft-Post.ps1 and the autopilot read them) are put back as they were at the end.
 # SAFETY: every server here runs with -TestHooks, so the autopilot and the TikTok window are Tests\Web-Post-Standin.ps1 (it records the call and posts nothing), the
 # hand-post step records the call and gives the page no address to open, and CLIP_CLAUDE_EXE points at a file that does not exist (the app's own dry setting): a draft
 # writes the plain caption and asks no AI.
 $poRec = '2026-10-17 22-19-16'
-$poFiles = @{}; foreach ($f in 'postqueue.json', 'postdrafts.json', 'posted-log.csv') { $p = Join-Path $root $f; $poFiles[$f] = $(if (Test-Path -LiteralPath $p) { [IO.File]::ReadAllBytes($p) } else { $null }) }
+# The route reads and writes postqueue.json, postdrafts.json and posted-log.csv in a scratch folder (-Seam PostQueueFile, PostDraftsFile, PostedLogFile): the app's own are not touched
+# EXCEPT by a child the route starts: Draft-Post.ps1 always writes the app's fixed postdrafts.json, so that one file is backed up here and put back at the end.
+$poSeamDir = Join-Path $wsTmp 'seam'; [void](New-Item -ItemType Directory -Force $poSeamDir)
+$poQueueFile = Join-Path $poSeamDir 'postqueue.json'; $poDraftsFile = Join-Path $poSeamDir 'postdrafts.json'; $poLogFile = Join-Path $poSeamDir 'posted-log.csv'; $poManualFile = Join-Path $poSeamDir 'post-manual.log'
+$poSeam = "PostQueueFile=$poQueueFile;PostDraftsFile=$poDraftsFile;PostedLogFile=$poLogFile;StandIn=TikTok-Autopilot.ps1>Tests/Web-Post-Standin.ps1"
+$poAppDrafts = Join-Path $root 'postdrafts.json'; $poAppDraftsWas = $(if (Test-Path -LiteralPath $poAppDrafts) { [IO.File]::ReadAllBytes($poAppDrafts) } else { $null })
+$poServerArgs = @('-TestHooks', '-Seam', $poSeam)
 $poEnv = @{}; foreach ($k in 'CLIP_CLAUDE_EXE', 'CLIPSTUDIO_WEB_POST_RECORD', 'CLIPSTUDIO_WEB_POST_STANDIN_SECONDS', 'CLIPSTUDIO_WEB_POST_STANDIN_FAIL', 'CLIPSTUDIO_RECORDINGS') { $poEnv[$k] = [Environment]::GetEnvironmentVariable($k) }
 $poName02 = "$poRec highlight 02 at 0-08-02 mix 9x16.mp4"; $poName04 = "$poRec highlight 04 at 0-05-27 mix 9x16.mp4"
 $poDrafts = [ordered]@{ $poName02 = [ordered]@{ status = 'ready'; caption = "I had to pause it after THAT line`nReacting to this song for the first time.`n`n#musicreaction #reaction"; hook = 'I had to pause it after THAT line'; description = 'Reacting to this song for the first time.'
@@ -128,60 +134,22 @@ function New-PoFixture([string]$Name) {
     return $out
 }
 function Set-PoAppFiles {
-    [IO.File]::WriteAllText((Join-Path $root 'postdrafts.json'), ($poDrafts | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
-    [IO.File]::WriteAllText((Join-Path $root 'postqueue.json'), ([ordered]@{ always = '#reaction #music'; autoOpen = $true; sound = $true; soundDb = -40; autoPost = $false } | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
-    Remove-Item -LiteralPath (Join-Path $root 'posted-log.csv') -ErrorAction SilentlyContinue
+    [IO.File]::WriteAllText($poDraftsFile, ($poDrafts | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText($poQueueFile, ([ordered]@{ always = '#reaction #music'; autoOpen = $true; sound = $true; soundDb = -40; autoPost = $false } | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+    Remove-Item -LiteralPath $poLogFile, $poManualFile -ErrorAction SilentlyContinue
 }
 function Get-PoJson($s, [string]$Path) { $r = Invoke-WsRaw $s.Port $Path @{ 'X-Clip-Token' = $s.Token }; if ($r.Status -ne 200) { throw "$Path answered $($r.Status): $($r.Text)" }; return ($r.Text | ConvertFrom-Json) }
 function Wait-PoJob($s, [string]$Id, [int]$Sec = 60) { $until = (Get-Date).AddSeconds($Sec); do { Start-Sleep -Milliseconds 300; $v = Get-PoJson $s "/api/jobs/status?id=$Id" } while ($v.State -eq 'running' -and (Get-Date) -lt $until); return $v }
-function Get-PoRecord { $f = $env:CLIPSTUDIO_WEB_POST_RECORD; if (-not (Test-Path -LiteralPath $f)) { return @() }; return @(Get-Content -LiteralPath $f -Encoding UTF8 | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) }
+# What the stand-in recorded (its own file, CLIPSTUDIO_WEB_POST_RECORD, a setting of the stand-in script) and what the hand-post step recorded (beside the queue seam)
+function Get-PoRecord { $all = @(); foreach ($f in $env:CLIPSTUDIO_WEB_POST_RECORD, $poManualFile) { if ($f -and (Test-Path -LiteralPath $f)) { $all += @(Get-Content -LiteralPath $f -Encoding UTF8 | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) } }; return $all }
+function Clear-PoRecord { Remove-Item -LiteralPath $env:CLIPSTUDIO_WEB_POST_RECORD, $poManualFile -ErrorAction SilentlyContinue }
 
-# ---------- the page driven in headless Edge over the DevTools protocol (no window; its own temporary profile) ----------
-$poEdge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
-$script:poWs = $null; $script:poId = 0
-function Start-PoEdge([string]$Url) {
-    $prof = Join-Path $wsTmp ('edge-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $prof | Out-Null
-    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $poEdge; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true
-    $psi.Arguments = "--headless=new --disable-gpu --mute-audio --no-first-run --user-data-dir=`"$prof`" --window-size=1448,889 --remote-debugging-port=0 about:blank"
-    $p = [Diagnostics.Process]::Start($psi); [void]$p.StandardError.ReadToEndAsync(); [void]$p.StandardOutput.ReadToEndAsync()      # Edge's own console lines are read and dropped
-    $portFile = Join-Path $prof 'DevToolsActivePort'; $until = (Get-Date).AddSeconds(30)
-    while (-not (Test-Path -LiteralPath $portFile) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }
-    $port = [int](@(Get-Content -LiteralPath $portFile)[0])
-    $t = $null; for ($i = 0; $i -lt 50 -and -not $t; $i++) { try { $t = @(Invoke-RestMethod "http://127.0.0.1:$port/json/list" -TimeoutSec 5 | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' })[0] } catch { Start-Sleep -Milliseconds 200 } }
-    $script:poWs = New-Object Net.WebSockets.ClientWebSocket
-    [void]$script:poWs.ConnectAsync([Uri]$t.webSocketDebuggerUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
-    [void](Invoke-PoCdp 'Page.enable' @{})
-    [void](Invoke-PoCdp 'Page.navigate' @{ url = $Url })
-    return [pscustomobject]@{ Process = $p; Profile = $prof; Port = $port }
-}
-function Invoke-PoCdp([string]$Method, $Params = @{}, [int]$TimeoutMs = 30000) {
-    $script:poId++; $id = $script:poId
-    $b = [Text.Encoding]::UTF8.GetBytes((@{ id = $id; method = $Method; params = $Params } | ConvertTo-Json -Depth 20 -Compress))
-    [void]$script:poWs.SendAsync((New-Object ArraySegment[byte] -ArgumentList @(, $b)), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
-    $buf = New-Object byte[] 262144; $until = (Get-Date).AddMilliseconds($TimeoutMs)
-    while ((Get-Date) -lt $until) {
-        $ms = New-Object IO.MemoryStream
-        do { $r = $script:poWs.ReceiveAsync((New-Object ArraySegment[byte] -ArgumentList @(, $buf)), [Threading.CancellationToken]::None).GetAwaiter().GetResult(); $ms.Write($buf, 0, $r.Count) } while (-not $r.EndOfMessage)
-        $m = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
-        if ($m.id -eq $id) { if ($m.error) { throw "$Method failed: $($m.error.message)" }; return $m.result }
-    }
-    throw "$Method timed out"
-}
-function Invoke-PoJs([string]$Js) { $r = Invoke-PoCdp 'Runtime.evaluate' @{ expression = $Js; returnByValue = $true; awaitPromise = $true } 60000; if ($r.exceptionDetails) { throw "page script failed: $($r.exceptionDetails.exception.description)" }; return $r.result.value }
-# A real key press (the browser's own Tab moves focus; Enter and Space press the focused button)
-function Send-PoKey([string]$Key) {
-    $k = @{ Tab = @('Tab', 'Tab', 9, ''); Enter = @('Enter', 'Enter', 13, "`r"); Space = @(' ', 'Space', 32, ' '); Down = @('ArrowDown', 'ArrowDown', 40, '') }[$Key]
-    $down = @{ type = 'keyDown'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2] }; if ($k[3]) { $down.text = $k[3] }      # one keyDown with its text: the browser makes the key press itself (a separate 'char' would press twice)
-    [void](Invoke-PoCdp 'Input.dispatchKeyEvent' $down)
-    [void](Invoke-PoCdp 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2] })
-    Start-Sleep -Milliseconds 120
-}
-function Stop-PoEdge($e) {
-    try { if ($script:poWs) { $script:poWs.Dispose() } } catch { }; $script:poWs = $null
-    try { if (-not $e.Process.HasExited) { $e.Process.Kill() } } catch { }
-    try { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$($e.Profile)*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch { }
-    Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath $e.Profile -Recurse -Force -ErrorAction SilentlyContinue
-}
+# ---------- the page driven in headless Edge through the one shared driver (Tests\Web-Cdp.ps1: no window, its own temporary profile) ----------
+. (Join-Path $root 'Tests\Web-Cdp.ps1')
+$poEdge = $script:WebEdgeExe
+$script:poE = $null
+function Invoke-PoJs([string]$Js) { return (Invoke-WebJs $script:poE $Js) }
+function Send-PoKey([string]$Key) { Send-WebKey $script:poE $Key }
 $poActive = 'document.activeElement ? ((document.activeElement.id || document.activeElement.getAttribute(''role'') || document.activeElement.tagName) + '':'' + (document.activeElement.textContent || document.activeElement.value || '''').trim().slice(0, 30)) : '''''
 $poStatus = 'document.getElementById(''po-status'').textContent'
 
@@ -194,14 +162,16 @@ try {
         foreach ($f in 'Routes\post.ps1', 'Web\pages\post\page.js', 'Web\pages\post\page.css', 'Tests\Web-Post-Standin.ps1') { $p = Join-Path $root $f; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
         $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\post\page.js')); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(') { if ($js.Contains($bad)) { throw "page.js uses $bad" } }
         $rt = [IO.File]::ReadAllText((Join-Path $root 'Routes\post.ps1')); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'WindowStyle', 'System.Windows', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'Clipboard', 'explorer') { if ($rt.Contains($bad)) { throw "Routes\post.ps1 uses $bad" } }
-        if ($rt -notmatch 'TestHooks\) \{ \$script:PostStandin \} else \{ ''TikTok-Autopilot\.ps1'' \}') { throw 'the autopilot is not replaced by the stand-in under -TestHooks' }
+        if ([regex]::Matches($rt, 'Start-ClipChild ''TikTok-Autopilot\.ps1''').Count -ne 2) { throw 'without the StandIn seam the route does not name TikTok-Autopilot.ps1 for both the post and the window' }
+        if ($rt -match 'PostStandin' -or $rt -match '\$env:CLIPSTUDIO_WEB') { throw 'the route chooses a stand-in or reads a test environment variable of its own' }
+        foreach ($seamName in 'PostQueueFile', 'PostDraftsFile', 'PostedLogFile') { if (-not $rt.Contains("Get-ClipSeam '$seamName'")) { throw "the route does not read $seamName through Get-ClipSeam" } }
     }
     $poRecs = New-PoFixture 'post-recs'; Set-PoAppFiles
     $wp = $null
     try {
         $env:CLIPSTUDIO_RECORDINGS = $poRecs
         $wsRecsWas = $wsRecs; $wsRecs = $poRecs
-        try { $wp = Start-WsServer @('-TestHooks') -Instance ('test-post-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)) } finally { $wsRecs = $wsRecsWas }
+        try { $wp = Start-WsServer $poServerArgs -Instance ('test-post-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)) } finally { $wsRecs = $wsRecsWas }
         $sp = Get-WsSession $wp
         $d = Get-PoJson $wp '/api/post'
 
@@ -219,9 +189,9 @@ try {
         }
         Check 'GET /api/post: the summary (today''s words), the preferences (postqueue.json), and each clip''s draft (postdrafts.json: caption, Claude''s questions, the Why? text) are what the files hold' {
             Test-WsSame $d.Summary.Text '2 waiting, 1 cannot be posted. 0 posted so far.' 'Summary'; Test-WsSame $d.Summary.Posted 0 'Posted'
-            $pq = Get-Content -LiteralPath (Join-Path $root 'postqueue.json') -Raw | ConvertFrom-Json
+            $pq = Get-Content -LiteralPath $poQueueFile -Raw | ConvertFrom-Json
             foreach ($k in 'always', 'autoOpen', 'sound', 'soundDb', 'autoPost') { Test-WsSame $d.Prefs.$k $pq.$k "Prefs.$k" }
-            $dr = $d.Queue[1].Draft; $raw = (Get-Content -LiteralPath (Join-Path $root 'postdrafts.json') -Raw -Encoding UTF8 | ConvertFrom-Json).$poName02
+            $dr = $d.Queue[1].Draft; $raw = (Get-Content -LiteralPath $poDraftsFile -Raw -Encoding UTF8 | ConvertFrom-Json).$poName02
             Test-WsSame $dr.Ready $true 'Ready'; Test-WsSame $dr.Caption $raw.caption 'Caption'; Test-WsSame $dr.Note 'Caption ready.' 'Note'; Test-WsSame $dr.Ask $true 'Ask'
             Test-WsSame (@($dr.Questions) -join '|') (@($raw.questions) -join '|') 'Questions'
             Test-WsSame $dr.Why 'Searches it should rank for: song reaction, first time hearing.  Best cover: the frame at 0:03.  A pause makes people stay.' 'Why'
@@ -237,31 +207,31 @@ try {
             if ((Invoke-WsRaw $wp.Port ('/api/post/clip?name=' + [Uri]::EscapeDataString($poName04))).Status -ne 403) { throw 'the clip is served without the token' }
         }
         Check 'every Post action is a guarded POST: each is refused without the form token (403) and without Origin (403), and changes nothing' {
-            $before = [IO.File]::ReadAllText((Join-Path $root 'postqueue.json'))
+            $before = [IO.File]::ReadAllText($poQueueFile)
             foreach ($a in 'prefs', 'copy', 'anyway', 'manual', 'markposted', 'autopilot', 'draft', 'window') {
                 $body = (@{ name = $poName02; caption = 'x'; always = '#changed'; autoPost = $true } | ConvertTo-Json -Compress)
                 $r = Invoke-WsPost $wp $sp "/api/post/$a" $body -Drop @('X-Clip-Form'); if ($r.Status -ne 403) { throw "$a without the form token answered $($r.Status)" }
                 $r = Invoke-WsPost $wp $sp "/api/post/$a" $body -Drop @('Origin'); if ($r.Status -ne 403) { throw "$a without Origin answered $($r.Status)" }
                 if ((Invoke-WsRaw $wp.Port "/api/post/$a" @{ 'X-Clip-Token' = $wp.Token }).Status -ne 404) { throw "$a answers a GET" }
             }
-            Test-WsSame ([IO.File]::ReadAllText((Join-Path $root 'postqueue.json'))) $before 'postqueue.json'
+            Test-WsSame ([IO.File]::ReadAllText($poQueueFile)) $before 'postqueue.json'
             if (@(Get-PoRecord).Count) { throw 'the stand-in was called' }
             if (Test-Path -LiteralPath (Join-Path (Get-PostedFolder) 'posted-from.json')) { $m = Get-Content -LiteralPath (Join-Path (Get-PostedFolder) 'posted-from.json') -Raw | ConvertFrom-Json; if ($m.$poName02) { throw 'Post it anyway was recorded' } }
         }
         Check 'Save preferences writes postqueue.json as today''s Save-Prefs does (soundDb kept) and logs what changed; a wrong type or too long a text is 400 and the file is unchanged' {
             $r = Invoke-WsPost $wp $sp '/api/post/prefs' '{"always":"#reaction #gta6","autoOpen":false}'; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
-            $pq = Get-Content -LiteralPath (Join-Path $root 'postqueue.json') -Raw | ConvertFrom-Json
+            $pq = Get-Content -LiteralPath $poQueueFile -Raw | ConvertFrom-Json
             Test-WsSame $pq.always '#reaction #gta6' 'always'; Test-WsSame $pq.autoOpen $false 'autoOpen'; Test-WsSame $pq.soundDb -40 'soundDb'; Test-WsSame $pq.sound $true 'sound'
             if ((Get-Content $wp.Log -Raw) -notmatch 'post\.prefs : post preferences: always ''#reaction #music'' -> ''#reaction #gta6'', autoOpen ''True'' -> ''False''') { throw 'the change is not in the log' }
-            $before = [IO.File]::ReadAllText((Join-Path $root 'postqueue.json'))
+            $before = [IO.File]::ReadAllText($poQueueFile)
             foreach ($bad in '{"autoPost":"yes"}', '{"sound":1}', ('{"always":"' + ('#a' * 300) + '"}'), '{"always":5}') { $r = Invoke-WsPost $wp $sp '/api/post/prefs' $bad; if ($r.Status -ne 400) { throw "$bad answered $($r.Status)" } }
-            Test-WsSame ([IO.File]::ReadAllText((Join-Path $root 'postqueue.json'))) $before 'postqueue.json after the refusals'
+            Test-WsSame ([IO.File]::ReadAllText($poQueueFile)) $before 'postqueue.json after the refusals'
         }
         Check 'Copy caption answers the caption with every always-tag it lacks added (Get-CaptionText), saves the hashtags, and refuses a clip not in the queue (404)' {
             $r = Invoke-WsPost $wp $sp '/api/post/copy' (@{ name = $poName02; caption = "Hook line`n`n#reaction"; always = '#reaction #gta6 #Reaction' } | ConvertTo-Json -Compress)
             if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
             Test-WsSame ($r.Text | ConvertFrom-Json).data.Caption "Hook line`n`n#reaction #gta6" 'the caption'
-            Test-WsSame (Get-Content -LiteralPath (Join-Path $root 'postqueue.json') -Raw | ConvertFrom-Json).always '#reaction #gta6 #Reaction' 'always saved'
+            Test-WsSame (Get-Content -LiteralPath $poQueueFile -Raw | ConvertFrom-Json).always '#reaction #gta6 #Reaction' 'always saved'
             $r = Invoke-WsPost $wp $sp '/api/post/copy' '{"name":"..\\clips.json","caption":"x"}'; if ($r.Status -ne 404) { throw "a bad name answered $($r.Status)" }
             $r = Invoke-WsPost $wp $sp '/api/post/copy' (@{ name = $poName02; caption = 5 } | ConvertTo-Json -Compress); if ($r.Status -ne 400) { throw "a caption that is a number answered $($r.Status)" }
         }
@@ -292,26 +262,27 @@ try {
             $v = Get-PoJson $wp "/api/jobs/status?id=$id"
             if ($v.State -eq 'running' -and $r2.Status -ne 409) { throw "a second draft of the same clip answered $($r2.Status)" }
             $v = Wait-PoJob $wp $id 120; Test-WsSame $v.State 'done' 'State'
-            $dr = (Get-Content -LiteralPath (Join-Path $root 'postdrafts.json') -Raw -Encoding UTF8 | ConvertFrom-Json).$poName04
+            $dr = (Get-Content -LiteralPath $poAppDrafts -Raw -Encoding UTF8 | ConvertFrom-Json).$poName04
             Test-WsSame $dr.status 'fallback' 'status'; Test-WsSame $dr.note 'Claude is not available on this PC, so this is a plain caption.' 'note (the dry setting: no Claude)'
+            Copy-Item -LiteralPath $poAppDrafts -Destination $poDraftsFile -Force      # the child wrote the app's own file: the route reads the seam, so the draft is carried over to show the page's view of it
             $q = (Get-PoJson $wp '/api/post').Queue[0]; Test-WsSame $q.Draft.Ready $true 'Ready'; Test-WsSame $q.Draft.Caption $dr.caption 'the page''s caption'
             $fx = New-PoFixture 'post-recs-x'; $env:CLIPSTUDIO_RECORDINGS = $poRecs      # a second copy only to have a refused clip again
             $wsRecsWas = $wsRecs; $wsRecs = $fx; $wx = $null
             try {
-                $wx = Start-WsServer @('-TestHooks'); $sx = Get-WsSession $wx
+                $wx = Start-WsServer $poServerArgs; $sx = Get-WsSession $wx
                 $r = Invoke-WsPost $wx $sx '/api/post/draft' (@{ name = $poName02 } | ConvertTo-Json -Compress); Test-WsSame $r.Status 409 'a refused clip'
             } finally { Stop-WsServer $wx; $wsRecs = $wsRecsWas }
         }
         Check 'test mode refuses a draft without the app''s dry setting (no CLIP_CLAUDE_EXE): no AI can be asked from a test' {
             $was = $env:CLIP_CLAUDE_EXE; $env:CLIP_CLAUDE_EXE = ''; $wsRecsWas = $wsRecs; $wsRecs = $poRecs; $wx = $null
-            try { $wx = Start-WsServer @('-TestHooks') } finally { $env:CLIP_CLAUDE_EXE = $was; $wsRecs = $wsRecsWas }
+            try { $wx = Start-WsServer $poServerArgs } finally { $env:CLIP_CLAUDE_EXE = $was; $wsRecs = $wsRecsWas }
             try {
                 $r = Invoke-WsPost $wx (Get-WsSession $wx) '/api/post/draft' (@{ name = $poName04; force = $true } | ConvertTo-Json -Compress)
                 Test-WsSame $r.Status 409 'status'; if ($r.Text -notmatch 'dry setting') { throw $r.Text }
             } finally { Stop-WsServer $wx }
         }
         Check 'Post for me (the autopilot) is a job run by the STAND-IN in test mode: refused while Post for me is off; started, it records -JobFile -MarkPosted -ResultFile with the clip and caption; one at a time (409); its result is read back; nothing is moved' {
-            Remove-Item -LiteralPath $env:CLIPSTUDIO_WEB_POST_RECORD -ErrorAction SilentlyContinue
+            Clear-PoRecord
             $body = (@{ name = $poName04; caption = 'Auto caption'; always = '#reaction' } | ConvertTo-Json -Compress)
             $r = Invoke-WsPost $wp $sp '/api/post/autopilot' $body; Test-WsSame $r.Status 409 'with Post for me off'
             [void](Invoke-WsPost $wp $sp '/api/post/prefs' '{"autoPost":true}')
@@ -332,7 +303,7 @@ try {
             $r = Invoke-WsPost $wp $sp '/api/post/markposted' (@{ name = $poName04; caption = "Line one`nsaid ""hi"""; always = '#reaction' } | ConvertTo-Json -Compress); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
             if (Test-Path -LiteralPath (Join-Path (Get-PostedFolder) $poName04)) { throw 'still in Posted' }
             if (-not (Test-Path -LiteralPath (Join-Path (Get-PostedFolder) "TikTok\$poName04"))) { throw 'not in Posted\TikTok' }
-            $csv = @(Get-Content -LiteralPath (Join-Path $root 'posted-log.csv') -Encoding UTF8); Test-WsSame $csv[0] 'posted,file,caption' 'header'
+            $csv = @(Get-Content -LiteralPath $poLogFile -Encoding UTF8); Test-WsSame $csv[0] 'posted,file,caption' 'header'
             if ($csv[1] -notmatch ('^"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d","' + [regex]::Escape($poName04) + '","Line one said ''hi'' #reaction"$')) { throw "the line: $($csv[1])" }
             $d2 = Get-PoJson $wp '/api/post'; Test-WsSame $d2.Summary.Text '1 waiting. 1 posted so far.' 'Summary'
             if ((Get-Content $wp.Log -Raw) -notmatch [regex]::Escape("post.markposted : marked posted to TikTok: $poName04")) { throw 'not in the log' }
@@ -343,12 +314,12 @@ try {
     # ---------- the page itself, in headless Edge ----------
     if (-not $poEdge) { Skip 'the Post page in headless Edge: Microsoft Edge is not on this PC' }
     else {
-        Remove-Item -LiteralPath $env:CLIPSTUDIO_WEB_POST_RECORD -ErrorAction SilentlyContinue
+        Clear-PoRecord
         $poRecs2 = New-PoFixture 'post-recs-page'; Set-PoAppFiles
         $wsRecsWas = $wsRecs; $wsRecs = $poRecs2; $wq = $null; $edge = $null
         try {
-            $wq = Start-WsServer @('-TestHooks'); $wsRecs = $wsRecsWas
-            $edge = Start-PoEdge ($wq.Url + '&page=post&menu=folded')
+            $wq = Start-WsServer $poServerArgs; $wsRecs = $wsRecsWas
+            $edge = Start-WebEdge ($wq.Url + '&page=post&menu=folded') -TmpDir $wsTmp; $script:poE = $edge
             Invoke-PoJs 'new Promise(function (r) { var n = 0; (function w() { if ((document.documentElement.getAttribute(''data-ready'') === ''1'' && document.querySelectorAll(''#po-list .po-row'').length) || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
             Invoke-PoJs 'window.__opened = []; window.open = function (u) { window.__opened.push(String(u)); return null; }; 1' | Out-Null
             Check 'the page loads in headless Edge: the queue''s two rows with their lines, the first clip chosen, its video and still from /api/post, POST TO TIKTOK on, the More fold shut (the chosen clip passed)' {
@@ -378,18 +349,18 @@ try {
                 Test-WsSame (Invoke-PoJs $poStatus) 'Not posted. Post it anyway is under More.' 'status'
                 if (@(Get-PoRecord).Count) { throw 'a refused clip was recorded' }
                 Invoke-PoJs 'document.getElementById(''po-anyway'').focus(); 1' | Out-Null; Send-PoKey 'Space'; Start-Sleep -Milliseconds 600
-                $o = Invoke-PoJs '({ t: document.getElementById(''po-anyway'').textContent, armed: document.getElementById(''po-anyway'').classList.contains(''ui-armed'') })'
-                Test-WsSame $o.armed $true 'armed after one press'; if ((Get-PostedGate (Join-Path (Get-PostedFolder) $poName02)).Ok) { throw 'one press already recorded it' }
+                $o = Invoke-PoJs '({ t: document.getElementById(''po-anyway'').textContent, armed: document.getElementById(''po-anyway'').classList.contains(''ui-armed''), red: document.getElementById(''po-anyway'').classList.contains(''ui-stop'') })'
+                Test-WsSame $o.armed $true 'armed after one press'; Test-WsSame $o.red $false 'Post it anyway is not red';if ((Get-PostedGate (Join-Path (Get-PostedFolder) $poName02)).Ok) { throw 'one press already recorded it' }
                 Send-PoKey 'Space'; Start-Sleep -Milliseconds 2000
                 Test-WsSame (Get-PostedGate (Join-Path (Get-PostedFolder) $poName02)).Ok $true 'passes after the second press'
                 Test-WsSame (Invoke-PoJs $poStatus) 'Recorded as your call. Nothing is posted yet.' 'status'
             }
-            Check 'POST TO TIKTOK on a passed clip: Claude''s open question is asked first; then the first press only arms it (red, press again) and posts nothing; the second goes through the stand-in, the caption is copied, and no posting site is opened' {
+            Check 'POST TO TIKTOK on a passed clip: Claude''s open question is asked first; then the first press only arms it (outlined gold, not red, press again) and posts nothing; the second goes through the stand-in, the caption is copied, and no posting site is opened' {
                 Invoke-PoJs 'document.getElementById(''po-post'').focus(); 1' | Out-Null; Send-PoKey 'Enter'
                 Test-WsSame (Invoke-PoJs $poStatus) 'Claude has a question. Answer it, or press Post again.' 'the question first'
                 Send-PoKey 'Enter'
-                $o = Invoke-PoJs '({ t: document.getElementById(''po-post'').textContent, armed: document.getElementById(''po-post'').classList.contains(''po-armed''), s: document.getElementById(''po-status'').textContent })'
-                Test-WsSame $o.armed $true 'armed'; Test-WsSame $o.t 'Post to TikTok: press again' 'its words'; if (@(Get-PoRecord).Count) { throw 'one press posted' }
+                $o = Invoke-PoJs '({ t: document.getElementById(''po-post'').textContent, armed: document.getElementById(''po-post'').classList.contains(''ui-armed''), red: getComputedStyle(document.getElementById(''po-post'')).color === ''rgb(255, 59, 48)'' || document.getElementById(''po-post'').classList.contains(''ui-stop''), ask: document.getElementById(''po-post'').nextElementSibling.textContent })'
+                Test-WsSame $o.armed $true 'armed'; Test-WsSame $o.red $false 'not red'; Test-WsSame $o.ask 'Press again: the caption is copied and TikTok opens.' 'the line under the button'; Test-WsSame $o.t 'Post to TikTok: press again' 'its words'; if (@(Get-PoRecord).Count) { throw 'one press posted' }
                 Send-PoKey 'Enter'; Start-Sleep -Milliseconds 2500
                 $rec = @(Get-PoRecord); Test-WsSame $rec.Count 1 'records'; Test-WsSame $rec[0].step 'manual' 'step'; Test-WsSame $rec[0].path (Join-Path (Get-PostedFolder) $poName02) 'path'
                 if ($rec[0].caption -notmatch '#reaction' -or $rec[0].caption -notmatch '#music') { throw "the always-tags are not in the caption: $($rec[0].caption)" }
@@ -410,10 +381,11 @@ try {
                 if (@($o.small).Count) { throw "under 44 px: $($o.small -join ', ')" }
                 Test-WsSame (@($o.gold) -join ',') 'po-post' "gold (the main button's colour: $(Invoke-PoJs 'getComputedStyle(document.getElementById(''po-post'')).backgroundColor + '' '' + document.getElementById(''po-post'').className'))"
             }
-        } finally { if ($edge) { Stop-PoEdge $edge }; Stop-WsServer $wq; $wsRecs = $wsRecsWas }
+        } finally { if ($edge) { Stop-WebEdge $edge; $script:poE = $null }; Stop-WsServer $wq; $wsRecs = $wsRecsWas }
     }
 } finally {
-    foreach ($f in $poFiles.Keys) { $p = Join-Path $root $f; if ($null -eq $poFiles[$f]) { Remove-Item -LiteralPath $p -ErrorAction SilentlyContinue } else { [IO.File]::WriteAllBytes($p, $poFiles[$f]) } }
+    # only what a child the route started (Draft-Post.ps1) writes: the app's own postdrafts.json
+    if ($null -eq $poAppDraftsWas) { Remove-Item -LiteralPath $poAppDrafts -ErrorAction SilentlyContinue } else { [IO.File]::WriteAllBytes($poAppDrafts, $poAppDraftsWas) }
     foreach ($k in $poEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $poEnv[$k]) }
 }
 

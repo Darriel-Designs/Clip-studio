@@ -1,6 +1,6 @@
 # The My socials page as a local web page (Routes\socials.ps1, Web\pages\socials): its data against Common.ps1's own functions, its one action (Save) read back from the file,
 # its refusals and guards, and a headless probe of the page itself. Every server here has its own settings.json, seen-clips.json, log AND socials.json in a temp folder
-# (CLIP_SOCIALS_FILE, the engine's own test seam, Common.ps1:900): the app's socials.json is never read or written.
+# (the server's -Seam SocialsFile=<file>, which sets the engine's own CLIP_SOCIALS_FILE): the app's socials.json is never read or written.
 # The probe drives headless Microsoft Edge through its DevTools port (real key presses: Tab, Enter, Space), with its own temporary profile; no window is shown.
 # Runs on its own under both hosts:
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Socials-Tests.ps1
@@ -63,7 +63,7 @@ function Start-SoServer([string[]]$More = @()) {
     $seen = Join-Path $soTmp "seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}')
     $log = Join-Path $soTmp "log-$tag.log"
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $soServer, '-PrintUrl', '-Recordings', $soRecs, '-Instance', "test-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log) + $More
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $soServer, '-PrintUrl', '-Recordings', $soRecs, '-Instance', "test-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log, '-TestHooks', '-Seam', "SocialsFile=$soFile") + $More
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $p = [Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()
@@ -89,81 +89,20 @@ function Invoke-SoPost($s, $sess, [string]$Path, [string]$Json = '{}', [hashtabl
     return (Invoke-SoRaw $s.Port $Path $ht 'POST' '' $Json)
 }
 
-# ---------- headless Edge through its DevTools port (the probe) ----------
-# DevTools' own HTTP answers keep the connection open, so they are read with a plain web client (no proxy), not the raw socket above
-function Get-SoDevTools([int]$Port, [string]$Path) { $wc = New-Object Net.WebClient; $wc.Proxy = $null; try { return ($wc.DownloadString("http://127.0.0.1:$Port$Path") | ConvertFrom-Json) } finally { $wc.Dispose() } }
-$soEdgeExe = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-function Start-SoEdge([string]$Url, [int]$W = 1448, [int]$H = 889) {
-    $prof = Join-Path $soTmp ('edge-' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Force $prof)
-    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $soEdgeExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $psi.Arguments = "--headless=new --disable-gpu --mute-audio --no-first-run --no-default-browser-check --user-data-dir=`"$prof`" --window-size=$W,$H --remote-debugging-port=0 about:blank"
-    $p = [Diagnostics.Process]::Start($psi); [void]$p.StandardOutput.ReadToEndAsync(); [void]$p.StandardError.ReadToEndAsync()      # Edge's own chatter is not this test's output
-    $e = [pscustomobject]@{ Proc = $p; Ws = $null; Prof = $prof; Port = 0; Id = 0 }
-    try {
-    $portFile = Join-Path $prof 'DevToolsActivePort'; $until = (Get-Date).AddSeconds(30)
-    while (-not (Test-Path -LiteralPath $portFile) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
-    $port = 0; while ((Get-Date) -lt $until) { try { $port = [int]((Get-Content -LiteralPath $portFile -ErrorAction Stop)[0]); if ($port) { break } } catch { }; Start-Sleep -Milliseconds 100 }
-    if (-not $port) { throw 'headless Edge did not open its DevTools port' }
-    $list = $null; while ((Get-Date) -lt $until) { try { $list = @(Get-SoDevTools $port '/json/list' | ForEach-Object { $_ }); if (@($list | Where-Object { $_.type -eq 'page' -and $_.url -eq 'about:blank' }).Count) { break } } catch { }; Start-Sleep -Milliseconds 100 }
-    $pg = @($list | Where-Object { $_.type -eq 'page' -and $_.url -eq 'about:blank' })[0]; if (-not $pg) { throw 'headless Edge has no blank page to drive' }
-    $ws = New-Object Net.WebSockets.ClientWebSocket; $ws.ConnectAsync([Uri]$pg.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait()
-    $e.Ws = $ws; $e.Port = $port
-    [void](Invoke-SoCdp $e 'Page.navigate' @{ url = $Url })
-    } catch { Stop-SoEdge $e; throw }      # an Edge that did not come up is not left running
-    return $e
-}
-function Invoke-SoCdp($e, [string]$Method, $Params = @{}, [int]$TimeoutMs = 30000) {
-    $e.Id++; $id = $e.Id
-    $msg = ConvertTo-Json -Compress -Depth 8 -InputObject ([ordered]@{ id = $id; method = $Method; params = $Params })
-    $b = [Text.Encoding]::UTF8.GetBytes($msg)
-    $e.Ws.SendAsync((New-Object 'ArraySegment[byte]' (, $b)), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).Wait()
-    $until = (Get-Date).AddMilliseconds($TimeoutMs); $buf = New-Object byte[] 262144
-    while ((Get-Date) -lt $until) {
-        $ms = New-Object IO.MemoryStream
-        do {
-            $t = $e.Ws.ReceiveAsync((New-Object 'ArraySegment[byte]' (, $buf)), [Threading.CancellationToken]::None)
-            if (-not $t.Wait([int][Math]::Max(1, ($until - (Get-Date)).TotalMilliseconds))) { throw "DevTools did not answer $Method" }
-            $ms.Write($buf, 0, $t.Result.Count)
-        } while (-not $t.Result.EndOfMessage)
-        $o = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
-        if ($o.PSObject.Properties['id'] -and [int]$o.id -eq $id) { if ($o.PSObject.Properties['error'] -and $o.error) { throw "$Method : $($o.error.message)" }; return $o.result }
-    }
-    throw "DevTools did not answer $Method"
-}
-# Runs JavaScript in the page (an async function body may be awaited) and returns its value, made plain by JSON.
-function Invoke-SoJs($e, [string]$Js, [int]$TimeoutMs = 30000) {
-    $r = Invoke-SoCdp $e 'Runtime.evaluate' @{ expression = "(async function () { $Js })().then(function (v) { return JSON.stringify(v === undefined ? null : v); })"; awaitPromise = $true; returnByValue = $true } $TimeoutMs
-    if ($r.PSObject.Properties['exceptionDetails'] -and $r.exceptionDetails) { throw "the page threw: $($r.exceptionDetails.exception.description)" }
-    return ([string]$r.result.value | ConvertFrom-Json)
-}
-# A real key press, as the keyboard sends it (keyDown with its text, then keyUp)
-function Send-SoKey($e, [string]$Key, [switch]$Shift) {
-    $map = @{ Tab = @('Tab', 9, ''); Enter = @('Enter', 13, "`r"); Space = @(' ', 32, ' '); ArrowRight = @('ArrowRight', 39, ''); ArrowLeft = @('ArrowLeft', 37, '') }
-    $k = $map[$Key]; $code = $(if ($Key -eq 'Space') { 'Space' } else { $Key }); $mod = $(if ($Shift) { 8 } else { 0 })
-    $down = @{ type = $(if ($k[2]) { 'keyDown' } else { 'rawKeyDown' }); key = $k[0]; code = $code; windowsVirtualKeyCode = $k[1]; nativeVirtualKeyCode = $k[1]; modifiers = $mod }; if ($k[2]) { $down.text = $k[2] }
-    [void](Invoke-SoCdp $e 'Input.dispatchKeyEvent' $down)
-    [void](Invoke-SoCdp $e 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $k[0]; code = $code; windowsVirtualKeyCode = $k[1]; nativeVirtualKeyCode = $k[1]; modifiers = $mod })
-}
-function Stop-SoEdge($e) {
-    if (-not $e) { return }
-    if ($e.Port) { try { $v = Get-SoDevTools $e.Port '/json/version'; $bw = New-Object Net.WebSockets.ClientWebSocket; $bw.ConnectAsync([Uri]$v.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait(); $b = [Text.Encoding]::UTF8.GetBytes('{"id":1,"method":"Browser.close"}'); $bw.SendAsync((New-Object 'ArraySegment[byte]' (, $b)), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).Wait(); Start-Sleep -Milliseconds 500 } catch { } }
-    try { if ($e.Port) { [void]$e.Proc.WaitForExit(5000) } } catch { }
-    try { if (-not $e.Proc.HasExited) { $e.Proc.Kill() } } catch { }
-    if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) { try { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($e.Prof) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch { } }
-    try { if ($e.Ws) { $e.Ws.Dispose() } } catch { }
-    for ($i = 0; $i -lt 20; $i++) { try { Remove-Item -LiteralPath $e.Prof -Recurse -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 250 } }
-}
-function Wait-SoReady($e, [string]$Page) {
-    $until = (Get-Date).AddSeconds(30)
-    while ((Get-Date) -lt $until) { try { if (Invoke-SoJs $e "return document.documentElement.getAttribute('data-ready') === '1' && !!document.getElementById('page-$Page') && !document.getElementById('page-$Page').hidden;") { return } } catch { }; Start-Sleep -Milliseconds 200 }
-    throw "the $Page page did not get ready"
-}
+# ---------- headless Edge: the one shared driver (Tests\Web-Cdp.ps1) ----------
+. (Join-Path $PSScriptRoot 'Web-Cdp.ps1')
+$SoEdgeExe = $script:WebEdgeExe
+function Start-SoEdge([string]$Url) { return (Start-WebEdge $Url -TmpDir $SoTmp) }
+function Invoke-SoJs($e, [string]$Js, [int]$TimeoutMs = 30000) { return (Invoke-WebJsBody $e $Js $TimeoutMs) }
+function Send-SoKey($e, [string]$Key, [switch]$Shift) { Send-WebKey $e $Key -Shift:$Shift -AfterMs 0 }
+function Stop-SoEdge($e) { Stop-WebEdge $e }
+function Wait-SoReady($e, [string]$Page) { Wait-WebReady $e $Page }
 
 # ---------- the engine, in this process, for the field-by-field checks ----------
 if (-not (Get-Command Get-Socials -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Common.ps1') }
 $soFile = Join-Path $soTmp 'socials.json'
-$soWasEnv = $env:CLIP_SOCIALS_FILE; $soWasVar = $script:SocialsFile
-$env:CLIP_SOCIALS_FILE = $soFile; $script:SocialsFile = $soFile      # the servers started below inherit the variable; Common.ps1 reads it when each worker loads it
+$soWasVar = $script:SocialsFile
+$script:SocialsFile = $soFile      # this process's own engine calls; the server gets the same file through -Seam SocialsFile (it sets the engine's env seam itself)
 
 Check 'the page''s files are there, ASCII only; the page builds no HTML from text; the route file makes no Windows-only call' {
     foreach ($f in 'Routes\socials.ps1', 'Web\pages\socials\page.js', 'Web\pages\socials\page.css') {
@@ -282,8 +221,8 @@ else {
                     foreach ($w in 'TikTok', 'Instagram', 'YouTube', 'Twitch', 'Kick', 'X', 'Anything else (a Discord link, a schedule, a tagline)', 'At the end', 'Whole clip', 'Off', '3', '4', '6', '8', 'Bottom', 'Top', 'Words in front (for example Follow, or More on)', 'Save') { if (@($c) -notcontains $w) { throw "no control '$w'" } }
                 }
                 Check 'probe: the empty tag line is in the page''s face at the top left of the stage (not Arial Black, not centred); every control is at least 44 px tall' {
-                    $m = Invoke-SoJs $ed "var e = document.querySelector('#so-stage .so-empty'), s = document.getElementById('so-stage'), cs = getComputedStyle(e); var small = []; document.querySelectorAll('#page-socials button, #page-socials input').forEach(function (n) { var r = n.getBoundingClientRect(); if (r.height < 44) { small.push((n.getAttribute('aria-label') || n.textContent) + ' ' + r.height); } }); return { text: e.textContent, font: cs.fontFamily, align: cs.textAlign, dx: e.getBoundingClientRect().left - s.getBoundingClientRect().left, dy: e.getBoundingClientRect().top - s.getBoundingClientRect().top, small: small };"
-                    Test-SoSame $m.text 'Fill in at least one handle to see the tag.' 'empty line'; if ($m.font -match 'Arial Black') { throw "the empty line is in $($m.font)" }; if ($m.align -eq 'center') { throw 'centred' }
+                    $m = Invoke-SoJs $ed "var e = document.querySelector('#so-stage .so-empty'), s = document.getElementById('so-stage'), cs = getComputedStyle(e); var small = []; document.querySelectorAll('#page-socials button, #page-socials input').forEach(function (n) { var r = n.getBoundingClientRect(); if (r.height < 44) { small.push((n.getAttribute('aria-label') || n.textContent) + ' ' + r.height); } }); return { text: e.textContent, ui: e.classList.contains('ui-empty'), font: cs.fontFamily, align: cs.textAlign, dx: e.getBoundingClientRect().left - s.getBoundingClientRect().left, dy: e.getBoundingClientRect().top - s.getBoundingClientRect().top, small: small };"
+                    Test-SoSame $m.text 'Fill in at least one handle to see the tag.' 'empty line'; if (-not $m.ui) { throw 'the empty line is not ui.emptyLine (no ui-empty class)' }; if ($m.font -match 'Arial Black') { throw "the empty line is in $($m.font)" }; if ($m.align -eq 'center') { throw 'centred' }
                     if ($m.dx -gt 20 -or $m.dy -gt 20) { throw "the empty line is $($m.dx), $($m.dy) px in from the stage's top left" }
                     if (@($m.small).Count) { throw "under 44 px: $(@($m.small) -join ', ')" }
                 }
@@ -331,6 +270,21 @@ else {
                     $m = Invoke-SoJs $ed "document.querySelector('.menu-row[data-page=socials]').click(); await new Promise(function (r) { setTimeout(r, 1500); }); return { tt: document.getElementById('so-h-tiktok').value, lead: document.getElementById('so-lead').value, status: document.getElementById('so-status').textContent, show: window.ClipSocialsPage.collect().show, dim: document.getElementById('so-stage').classList.contains('dim') };"
                     Test-SoSame $m.tt '@back' 'TikTok shown'; Test-SoSame $m.lead 'Hi' 'lead shown'; Test-SoSame $m.status '' 'status'; Test-SoSame $m.show 'off' 'show'; Test-SoSame $m.dim $true 'dim when off'
                 }
+                Check 'probe: the words of the tag preview are drawn in the video''s own white (--on-video), not the page''s off-white text' {
+                    $m = Invoke-SoJs $ed "var w = document.querySelector('#so-stage .so-word'), l = document.querySelector('#so-stage .so-logo'), p = document.createElement('span'); p.style.color = 'var(--on-video)'; document.body.appendChild(p); var want = getComputedStyle(p).color; document.body.removeChild(p); return { word: w && getComputedStyle(w).color, logo: l && getComputedStyle(l).color, want: want };"
+                    if (-not $m.word) { throw 'no tag words were drawn' }
+                    Test-SoSame $m.word $m.want 'the words'; Test-SoSame $m.logo $m.want 'the logo'; Test-SoSame $m.want 'rgb(255, 255, 255)' '--on-video'
+                }
+                Check 'probe: closing the window with something unsaved saves it through the shell''s close hook (api.sendOnClose); a page with nothing unsaved sends nothing' {
+                    $m = Invoke-SoJs $ed "var i = document.getElementById('so-h-instagram'); i.value = 'closing'; i.dispatchEvent(new Event('input', { bubbles: true })); return { hook: typeof ClipStudio.shell.defs.socials.close, dirty: window.ClipSocialsPage.state.dirty };"
+                    Test-SoSame $m.hook 'function' 'the page def has a close hook'; Test-SoSame $m.dirty $true 'dirty before closing'
+                    [void](Invoke-SoJs $ed "ClipStudio.shell.defs.socials.close(); await new Promise(function (r) { setTimeout(r, 1200); }); return 1;")
+                    Test-SoSame (Get-Socials).handles.Instagram 'closing' 'Instagram saved by the close hook'
+                    $clean = '{"show":"off","seconds":3,"position":"bottom","lead":"Hi","other":"","handles":{"TikTok":"@back"}}'
+                    [IO.File]::WriteAllText($soFile, $clean)
+                    [void](Invoke-SoJs $ed "await window.ClipSocialsPage.load(); window.dispatchEvent(new Event('pagehide')); await new Promise(function (r) { setTimeout(r, 1000); }); return 1;")
+                    Test-SoSame ([IO.File]::ReadAllText($soFile)) $clean 'nothing unsaved: nothing sent on pagehide'
+                }
                 Check 'probe: no element on the page carries an inline handler or a script from data' {
                     $bad = Invoke-SoJs $ed "var bad = []; document.querySelectorAll('#page-socials *').forEach(function (n) { if (n.tagName === 'SCRIPT') { bad.push('script'); } for (var i = 0; i < n.attributes.length; i++) { if (/^on/i.test(n.attributes[i].name)) { bad.push(n.tagName + ' ' + n.attributes[i].name); } } }); return bad;"
                     if (@($bad).Count) { throw "found: $(@($bad) -join ', ')" }
@@ -339,7 +293,7 @@ else {
         }
     } finally { Stop-SoServer $ss }
 }
-$env:CLIP_SOCIALS_FILE = $soWasEnv; $script:SocialsFile = $soWasVar
+$script:SocialsFile = $soWasVar
 foreach ($n in $soNotes) { Write-Output "  measured: $n" }
 try { Remove-Item -LiteralPath $soTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
 

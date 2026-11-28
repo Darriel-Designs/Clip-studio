@@ -1,8 +1,8 @@
-# The Library page as a local web page (Routes\library.ps1, Web\pages\library, Web\pages\records): its routes run for real against a COPY of the fresh test recordings
+# The Library page as a local web page (Routes\library.ps1, Web\pages\library): its routes run for real against a COPY of the fresh test recordings
 # (the clips' notes, their finished files; never the recording itself), made in a temp folder for each run, so every write lands in that copy and nowhere else.
-# The server's temp folder (the chat files) and its CapCut folder are pointed at temp folders too. No AI is called: the chat job is only refused, and the change job is
+# The chat folder is pointed at a temp folder with the ChatDir seam (-Seam; a test server only); CapCut's folder (LOCALAPPDATA, no engine seam yet) at a temp folder too. No AI is called: the chat job is only refused, and the change job is
 # run as Undo, which calls no AI and makes nothing. A headless Edge (its own temporary profile, no window) drives the page itself over its debugging port.
-# Frame copied from Tests\Web-Shell-Tests.ps1 (Invoke-WsRaw, Start-WsServer, Get-WsSession, Invoke-WsPost).
+# Frame copied from Tests\Web-Shell-Tests.ps1 (Invoke-WsRaw, Start-WsServer, Get-WsSession, Invoke-WsPost); the headless Edge is Tests\Web-Cdp.ps1's.
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Library-Tests.ps1      (or the same with pwsh)
 # ASCII-only source.
 $wsAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
@@ -14,6 +14,7 @@ if ($wsAlone) {
     function Skip([string]$why) { $script:skipNotes += $why; Write-Output "  SKIPPED  $why" }
 }
 Write-Output "The Library page, both views (PowerShell $($PSVersionTable.PSVersion)):"
+. (Join-Path $PSScriptRoot 'Web-Cdp.ps1')
 
 $lbSrc = $(if ($env:CLIPSTUDIO_WEB_TEST_RECS) { $env:CLIPSTUDIO_WEB_TEST_RECS } else { 'D:\Projects\clip-studio-skin-fresh-recs' })
 $wsServer = Join-Path $root 'Serve-ClipStudio.ps1'
@@ -63,7 +64,7 @@ function Start-WsServer([string[]]$More = @(), [string]$Instance = '') {
     $seen = Join-Path $wsTmp "seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}')
     $log = Join-Path $wsTmp "log-$tag.log"
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-Recordings', $script:lbRecs, '-Instance', $Instance, '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log) + $More
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-Recordings', $script:lbRecs, '-Instance', $Instance, '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log, '-TestHooks') + $(if ($script:lbChatDir) { @('-Seam', "ChatDir=$($script:lbChatDir)") } else { @() }) + $More
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $p = [Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()
@@ -104,14 +105,14 @@ function Get-LbPostCount($j) { return [int]$j.ReadyToPost }
 
 # ---------- the files ----------
 Check 'the page''s files are there; its scripts build no HTML from text and never use the browser''s own dialogs' {
-    foreach ($f in 'Routes\library.ps1', 'Web\pages\library\page.js', 'Web\pages\library\page.css', 'Web\pages\records\page.js', 'Web\pages\records\page.css') { $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" } }
-    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'Web\pages\library'), (Join-Path $root 'Web\pages\records') -Filter '*.js')) { $x = [IO.File]::ReadAllText($f.FullName); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(', 'localStorage') { if ($x.Contains($bad)) { throw "$($f.Name) uses $bad" } } }
+    foreach ($f in 'Routes\library.ps1', 'Web\pages\library\page.js', 'Web\pages\library\page.css') { $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" } }
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'Web\pages\library') -Filter '*.js')) { $x = [IO.File]::ReadAllText($f.FullName); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(', 'localStorage') { if ($x.Contains($bad)) { throw "$($f.Name) uses $bad" } } }
 }
 Check 'the page''s files are ASCII only, with LF line endings; its styles are all scoped under its own page and type no colour of their own' {
-    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'Web\pages\library'), (Join-Path $root 'Web\pages\records') -File) + @(Get-Item (Join-Path $root 'Routes\library.ps1'), $PSCommandPath)) {
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'Web\pages\library') -File) + @(Get-Item (Join-Path $root 'Routes\library.ps1'), $PSCommandPath)) {
         $b = [IO.File]::ReadAllBytes($f.FullName); foreach ($x in $b) { if ($x -gt 127) { throw "$($f.Name) has a byte over 127" } }
     }
-    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'Web\pages\library'), (Join-Path $root 'Web\pages\records') -Filter '*.css')) {
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'Web\pages\library') -Filter '*.css')) {
         $page = '#page-' + $f.Directory.Name
         foreach ($rule in ([IO.File]::ReadAllText($f.FullName) -replace '/\*[\s\S]*?\*/', '' -split '\}')) { $sel = ($rule -split '\{')[0].Trim(); if (-not $sel) { continue }; foreach ($one in $sel.Split(',')) { if (-not $one.Trim().StartsWith($page)) { throw "$($f.Name): '$($one.Trim())' is not under $page" } } }
         if ([IO.File]::ReadAllText($f.FullName) -match '#[0-9a-fA-F]{3,6}\b(?![\w-])(?=[^{]*;)') { throw "$($f.Name) types a colour of its own: $($Matches[0])" }
@@ -132,14 +133,14 @@ else {
         foreach ($f in @(Get-ChildItem -LiteralPath $d.FullName -File | Where-Object { $_.Extension -ne '.mp4' })) { Copy-Item -LiteralPath $f.FullName -Destination $to; (Get-Item -LiteralPath (Join-Path $to $f.Name)).LastWriteTime = $f.LastWriteTime }
         $fm = Join-Path $d.FullName 'Formatted'; if (Test-Path -LiteralPath $fm) { foreach ($f in @(Get-ChildItem -LiteralPath $fm -File)) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $to 'Formatted'); (Get-Item -LiteralPath (Join-Path (Join-Path $to 'Formatted') $f.Name)).LastWriteTime = $f.LastWriteTime } }
     }
-    $lbTempWas = $env:TEMP; $lbLocalWas = $env:LOCALAPPDATA; $lbRecsWas = $env:CLIPSTUDIO_RECORDINGS
-    $lbSrvTemp = Join-Path $wsTmp 'server-temp'; [void](New-Item -ItemType Directory -Force $lbSrvTemp)
+    $lbLocalWas = $env:LOCALAPPDATA; $lbRecsWas = $env:CLIPSTUDIO_RECORDINGS
+    $script:lbChatDir = Join-Path $wsTmp 'chat'; [void](New-Item -ItemType Directory -Force $script:lbChatDir)      # the chat files (the ChatDir seam)
     $lbLocal = Join-Path $wsTmp 'localappdata'; [void](New-Item -ItemType Directory -Force $lbLocal)
     $ws = $null
     try {
-        $env:TEMP = $lbSrvTemp; $env:LOCALAPPDATA = $lbLocal      # the server's chat files and its CapCut folder: temp folders (CapCut is "not installed" there)
+        $env:LOCALAPPDATA = $lbLocal      # the server's CapCut folder: a temp folder (CapCut is "not installed" there; the engine has no seam for it yet)
         $ws = Start-WsServer
-        $env:TEMP = $lbTempWas; $env:LOCALAPPDATA = $lbLocalWas
+        $env:LOCALAPPDATA = $lbLocalWas
         $sess = Get-WsSession $ws
 
         # ---------- the engine, in this process, on the same copy ----------
@@ -282,26 +283,29 @@ else {
             if ($st -eq 'running' -and $r2.Status -ne 409) { throw "a second start while running answered $($r2.Status)" }
             [void]$wsNotes.Add("the second Undo start answered $($r2.Status) while the first was $st (PowerShell $($PSVersionTable.PSVersion))")
             $v = Wait-LbJob $ws $id; Test-WsSame $v.State 'failed' 'State'; Test-WsSame $v.Result.ok $false 'ok'; Test-WsSame $v.Result.summary 'There is no earlier version of this clip to go back to.' 'summary'
+            if (Test-Path -LiteralPath (Join-Path $script:lbChatDir (($c1.File.BaseName -replace '[^\w\- ]', '_') + '.json'))) { throw 'a change not started from the chat wrote a chat note' }
             if ((Get-Content $ws.Log -Raw) -notmatch 'library\.change : started job library\.change') { throw 'the start is not in the log' }
         }
-        Check 'Undo puts the earlier version back (the file and the notes it kept), CanUndo says so first; the chat is then told what the change did (chat-note)' {
+        Check 'Undo puts the earlier version back (the file and the notes it kept), CanUndo says so first; a change started from the chat tells the chat what it did when it ends (the job''s end step, no request from the page)' {
             $f = $c1.File; $prevDir = Join-Path $f.DirectoryName 'Previous'; [void](New-Item -ItemType Directory -Force $prevDir)
             Copy-Item -LiteralPath $made[3].FullName -Destination (Join-Path $prevDir $f.Name)
             $mf = Join-Path (Split-Path $f.DirectoryName) 'clips.json'; $base = $f.BaseName -replace ' mix 9x16$', ''
             Update-ClipMeta $mf $base @{ prev_mix = [pscustomobject]@{ file = $f.Name; values = [pscustomobject]@{ title = 'Back from the test' } } }
             Test-WsSame (Get-LbJson $ws ('/api/library/finished?clip=' + [Uri]::EscapeDataString($c1.Rel))).Clip.CanUndo $true 'CanUndo'
-            $r = Invoke-WsPost $ws $sess '/api/library/change' (ConvertTo-Json -Compress @{ path = $c1.Rel; undo = $true }); if ($r.Status -ne 200) { throw "start answered $($r.Status): $($r.Text)" }
+            $r = Invoke-WsPost $ws $sess '/api/library/change' (ConvertTo-Json -Compress @{ path = $c1.Rel; undo = $true; fromChat = 'yes' }); if ($r.Status -ne 400) { throw "fromChat 'yes' answered $($r.Status)" }
+            $r = Invoke-WsPost $ws $sess '/api/library/change' (ConvertTo-Json -Compress @{ path = $c1.Rel; undo = $true; fromChat = $true }); if ($r.Status -ne 200) { throw "start answered $($r.Status): $($r.Text)" }
             $id = ($r.Text | ConvertFrom-Json).data.JobId; $v = Wait-LbJob $ws $id
             Test-WsSame $v.State 'done' 'State'; Test-WsSame $v.Result.ok $true 'ok'
             if ((Get-Item -LiteralPath $f.FullName).Length -ne $made[3].Length) { throw 'the earlier file is not back' }
             Test-WsSame (Get-ClipEntry $mf $base).title 'Back from the test' 'the title it kept'
-            $r = Invoke-WsPost $ws $sess '/api/library/chat-note' (ConvertTo-Json -Compress @{ path = $c1.Rel; job = $id }); if ($r.Status -ne 200) { throw "chat-note answered $($r.Status): $($r.Text)" }
-            $cf = Join-Path (Join-Path $lbSrvTemp 'clip-chat') (($f.BaseName -replace '[^\w\- ]', '_') + '.json'); $h = @(Get-Content $cf -Raw | ConvertFrom-Json)
+            $cf = Join-Path $script:lbChatDir (($f.BaseName -replace '[^\w\- ]', '_') + '.json'); $until = (Get-Date).AddSeconds(8); while (-not (Test-Path -LiteralPath $cf) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }; $h = @(Get-Content $cf -Raw | ConvertFrom-Json)
             Test-WsSame $h[-1].text "[Clip Studio] Done. $($v.Result.summary) Undo is under Ask for changes." 'the note'
-            $r = Invoke-WsPost $ws $sess '/api/library/chat-note' (ConvertTo-Json -Compress @{ path = $c1.Rel; job = 'nothing' }); if ($r.Status -ne 404) { throw "an unknown job answered $($r.Status)" }
+            Test-WsSame @($h).Count 1 'one note, written once'
+            Test-WsSame ((Get-LbJson $ws ('/api/library/chat?path=' + [Uri]::EscapeDataString($c1.Rel))).Lines[0].Who) 'note' 'the chat page reads it as a note'
+            $r = Invoke-WsPost $ws $sess '/api/library/chat-note' '{"path":"x","job":"x"}'; if ($r.Status -ne 404) { throw "the old chat-note route answered $($r.Status)" }
         }
         Check 'the chat so far is read from the file Chat-Clip.ps1 keeps (who said it, only the newest suggestion keeps its button); Clear forgets it; a chat with no words or too many is refused and starts nothing' {
-            $f = $c0.File; $cf = Join-Path (Join-Path $lbSrvTemp 'clip-chat') (($f.BaseName -replace '[^\w\- ]', '_') + '.json'); [void](New-Item -ItemType Directory -Force (Split-Path $cf))
+            $f = $c0.File; $cf = Join-Path $script:lbChatDir (($f.BaseName -replace '[^\w\- ]', '_') + '.json'); [void](New-Item -ItemType Directory -Force (Split-Path $cf))
             $hist = @([pscustomobject]@{ role = 'user'; text = 'make it shorter'; apply = '' }, [pscustomobject]@{ role = 'bot'; text = 'Try this. (You told Clip Studio to do this: x)'; apply = 'shorter' }, [pscustomobject]@{ role = 'bot'; text = '[Clip Studio] Done.'; apply = '{"summary":"Cut 2 s"}' })
             [IO.File]::WriteAllText($cf, (ConvertTo-Json @($hist) -Depth 4))
             $j = Get-LbJson $ws ('/api/library/chat?path=' + [Uri]::EscapeDataString($c0.Rel))
@@ -342,7 +346,7 @@ else {
         Check 'every action of the page is a guarded POST: refused without the form token (403) and without Origin (403), and changes nothing' {
             $seenBefore = Get-Content $ws.Seen -Raw
             foreach ($a in @(@('/api/library/seen', @{ path = $c1.Rel }), @('/api/library/ready', @{ path = $c1.Rel }), @('/api/library/capcut', @{ path = $c1.Rel }), @('/api/library/delete', @{ path = $c1.Rel }),
-                    @('/api/library/change', @{ path = $c1.Rel; undo = $true }), @('/api/library/chat', @{ path = $c1.Rel; text = 'hi' }), @('/api/library/chat-clear', @{ path = $c1.Rel }), @('/api/library/chat-note', @{ path = $c1.Rel; job = 'x' }),
+                    @('/api/library/change', @{ path = $c1.Rel; undo = $true }), @('/api/library/chat', @{ path = $c1.Rel; text = 'hi' }), @('/api/library/chat-clear', @{ path = $c1.Rel }),
                     @('/api/library/resolve', @{ path = $c1.Rel; kind = 'open' }), @('/api/library/sync', @{}), @('/api/library/numbers', @{ recording = 'x'; clip = 'y' }))) {
                 $r = Invoke-WsPost $ws $sess $a[0] (ConvertTo-Json -Compress $a[1]) -Drop @('X-Clip-Form'); if ($r.Status -ne 403) { throw "$($a[0]) without the form token answered $($r.Status)" }
                 $r = Invoke-WsPost $ws $sess $a[0] (ConvertTo-Json -Compress $a[1]) -Drop @('Origin'); if ($r.Status -ne 403) { throw "$($a[0]) without Origin answered $($r.Status)" }
@@ -351,116 +355,115 @@ else {
             foreach ($g in '/api/library/rows', '/api/library/finished', '/api/library/askhint') { $r = Invoke-WsRaw $ws.Port $g; if ($r.Status -ne 403) { throw "$g with no token answered $($r.Status)" } }
             $r = Invoke-WsPost $ws $sess '/api/library/rows' '{}'; if ($r.Status -ne 404) { throw "a GET route posted to answered $($r.Status)" }
         }
-        Check 'the shell lists the page (library) and the Library row''s page (records)' {
-            $j = Get-LbJson $ws '/api/shell'; foreach ($p in 'library', 'records') { if (@($j.Pages) -notcontains $p) { throw "pages: $(@($j.Pages) -join ',')" } }
+        Check 'the shell lists the page (library); the records hand-over page is gone' {
+            $j = Get-LbJson $ws '/api/shell'; if (@($j.Pages) -notcontains 'library') { throw "pages: $(@($j.Pages) -join ',')" }; if (@($j.Pages) -contains 'records') { throw 'records is still a page' }
         }
-    } finally { Stop-WsServer $ws; $env:TEMP = $lbTempWas; $env:LOCALAPPDATA = $lbLocalWas; $env:CLIPSTUDIO_RECORDINGS = $lbRecsWas }
+    } finally { Stop-WsServer $ws; $env:LOCALAPPDATA = $lbLocalWas; $env:CLIPSTUDIO_RECORDINGS = $lbRecsWas }
 
-    # ---------- the page itself, in a headless Edge driven over its debugging port (no window; its own temporary profile) ----------
-    $edge = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if (-not $edge) { Skip 'the headless page checks (Microsoft Edge is not on this machine)' }
+    # ---------- the page itself, in a headless Edge (Tests\Web-Cdp.ps1: its own temporary profile, no window) ----------
+    if (-not $script:WebEdgeExe) { Skip 'the headless page checks (Microsoft Edge is not on this machine)' }
     else {
-        $ws2 = $null; $ep = $null; $prof = Join-Path $wsTmp ('edge-' + [Guid]::NewGuid().ToString('N'))
-        $script:cdp = $null; $script:cdpId = 0
-        function Send-Cdp([string]$Method, $Params = @{}) {
-            $id = ++$script:cdpId; $msg = ConvertTo-Json -Compress -Depth 8 @{ id = $id; method = $Method; params = $Params }
-            $b = [Text.Encoding]::UTF8.GetBytes($msg); [void]$script:cdp.SendAsync((New-Object ArraySegment[byte] (, $b)), 'Text', $true, [Threading.CancellationToken]::None).Wait(10000)
-            $buf = New-Object byte[] 1048576
-            while ($true) {
-                $ms = New-Object IO.MemoryStream
-                do { $seg = New-Object ArraySegment[byte] (, $buf); $t = $script:cdp.ReceiveAsync($seg, [Threading.CancellationToken]::None); if (-not $t.Wait(60000)) { throw "no answer to $Method" }; $ms.Write($buf, 0, $t.Result.Count) } while (-not $t.Result.EndOfMessage)
-                $o = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
-                if ($o.PSObject.Properties['id'] -and $o.id -eq $id) { if ($o.PSObject.Properties['error'] -and $o.error) { throw "$Method : $($o.error.message)" }; return $o.result }
-            }
-        }
-        function Invoke-Page([string]$Js) {
-            $r = Send-Cdp 'Runtime.evaluate' @{ expression = "(async () => { $Js })()"; awaitPromise = $true; returnByValue = $true }
-            if ($r.PSObject.Properties['exceptionDetails'] -and $r.exceptionDetails) { throw "the page threw: $($r.exceptionDetails.exception.description)" }
-            return $r.result.value
-        }
-        function Send-Key([string]$Key) {
-            $map = @{ Tab = @('Tab', 9, ''); Enter = @('Enter', 13, "`r"); Space = @(' ', 32, ' ') }; $k = $map[$Key]
-            $down = @{ type = 'keyDown'; key = $k[0]; code = $(if ($Key -eq 'Space') { 'Space' } else { $Key }); windowsVirtualKeyCode = $k[1]; nativeVirtualKeyCode = $k[1] }; if ($k[2]) { $down.text = $k[2] }
-            [void](Send-Cdp 'Input.dispatchKeyEvent' $down); $up = @{ type = 'keyUp'; key = $k[0]; code = $down.code; windowsVirtualKeyCode = $k[1]; nativeVirtualKeyCode = $k[1] }; [void](Send-Cdp 'Input.dispatchKeyEvent' $up)
-        }
+        $ws2 = $null; $script:lbEdge = $null
+        function Invoke-LbPage([string]$Js) { return (Invoke-WebJs $script:lbEdge "(async () => { $Js })()") }
+        function Send-LbKey([string]$Key) { Send-WebKey $script:lbEdge $Key }
         try {
-            $env:CLIPSTUDIO_RECORDINGS = $script:lbRecs; $env:TEMP = $lbSrvTemp; $env:LOCALAPPDATA = $lbLocal
+            $env:CLIPSTUDIO_RECORDINGS = $script:lbRecs; $env:LOCALAPPDATA = $lbLocal
             $ws2 = Start-WsServer
-            $env:TEMP = $lbTempWas; $env:LOCALAPPDATA = $lbLocalWas; $env:CLIPSTUDIO_RECORDINGS = $lbRecsWas
-            $l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $l.Start(); $dport = $l.LocalEndpoint.Port; $l.Stop()
-            $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $edge; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
-            $psi.Arguments = "--headless=new --disable-gpu --disable-extensions --mute-audio --autoplay-policy=no-user-gesture-required --no-first-run --user-data-dir=`"$prof`" --window-size=1448,889 --remote-debugging-port=$dport `"$($ws2.Url)&page=library&menu=folded`""
-            $ep = [Diagnostics.Process]::Start($psi)
-            $wsUrl = $null; $until = (Get-Date).AddSeconds(40)
-            while (-not $wsUrl -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 500; try { $list = (New-Object Net.WebClient).DownloadString("http://127.0.0.1:$dport/json/list") | ConvertFrom-Json; $pg = @($list | Where-Object { $_.type -eq 'page' -and $_.url -like 'http://127.0.0.1*' }) | Select-Object -First 1; if ($pg) { $wsUrl = $pg.webSocketDebuggerUrl } } catch { } }
-            if (-not $wsUrl) { throw 'the headless Edge gave no page to drive' }
-            $script:cdp = New-Object Net.WebSockets.ClientWebSocket; [void]$script:cdp.ConnectAsync([Uri]$wsUrl, [Threading.CancellationToken]::None).Wait(10000)
-            $ok = $false; $until = (Get-Date).AddSeconds(40)      # the page is still loading when it is first listed: wait until the shell is ready and the cards are drawn
-            while (-not $ok -and (Get-Date) -lt $until) { try { $ok = [bool](Invoke-Page "return document.documentElement.getAttribute('data-ready') === '1' && document.querySelectorAll('#lb-cards .ui-card').length > 0;") } catch { }; if (-not $ok) { Start-Sleep -Milliseconds 400 } }
-            Check 'headless: the page loads on Finished with every clip as a card with its still, the first chosen, its name never a filler; the menu lights the Library row' {
-                $v = Invoke-Page "for (let i = 0; i < 60 && !(document.documentElement.getAttribute('data-ready') === '1' && document.querySelectorAll('#lb-cards .ui-card').length); i++) { await new Promise(r => setTimeout(r, 250)); }
+            $env:LOCALAPPDATA = $lbLocalWas; $env:CLIPSTUDIO_RECORDINGS = $lbRecsWas
+            # a long note on the chosen clip, to see that a record is shown whole (the chosen clip is the first the page lists)
+            $lbWhyText = 'This clip was picked because the host stops mid sentence, laughs at his own mistake, and then tells the whole story again from the start in one breath, which is the part people send to each other.'
+            $first = (Get-LbJson $ws2 '/api/library/finished').Clip.Rel; $firstFile = $made | Where-Object { (Get-LbRel $_.FullName) -eq $first } | Select-Object -First 1
+            Update-ClipMeta (Join-Path (Split-Path $firstFile.DirectoryName) 'clips.json') ($firstFile.BaseName -replace ' (hook|gameplay|story|fill|fit|mix|alt|captioned) \d+x\d+$', '') @{ why = $lbWhyText }
+            $script:lbEdge = Start-WebEdge "$($ws2.Url)&page=library&menu=folded" -TmpDir $wsTmp
+            Wait-WebReady $script:lbEdge 'library'
+            [void](Wait-WebJs $script:lbEdge "document.querySelectorAll('#lb-cards .ui-card').length > 0" -Ms 40000)
+            Check 'headless: the page loads on Finished with every clip as a card with its still, in a row, the first chosen, its name never a filler; the menu lights the Library row' {
+                $v = Invoke-LbPage "for (let i = 0; i < 60 && !(document.documentElement.getAttribute('data-ready') === '1' && document.querySelectorAll('#lb-cards .ui-card').length); i++) { await new Promise(r => setTimeout(r, 250)); }
                     await new Promise(r => setTimeout(r, 1500));
-                    const imgs = [...document.querySelectorAll('#lb-cards .ui-card img')];
-                    return JSON.stringify({ cards: document.querySelectorAll('#lb-cards .ui-card').length, chosen: document.querySelectorAll('#lb-cards .ui-card[aria-selected=true]').length, title: document.getElementById('lb-title').textContent,
+                    const imgs = [...document.querySelectorAll('#lb-cards .ui-card img')]; const cs = [...document.querySelectorAll('#lb-cards .ui-card')].map(c => c.getBoundingClientRect());
+                    return JSON.stringify({ cards: cs.length, sameRow: cs.length > 1 && Math.abs(cs[0].top - cs[1].top) < 2 && cs[1].left > cs[0].left, chosen: document.querySelectorAll('#lb-cards .ui-card[aria-selected=true]').length, title: document.getElementById('lb-title').textContent,
                       stills: imgs.filter(i => i.complete && i.naturalWidth > 0).length, row: (document.querySelector('.menu-row[aria-current=page]') || {}).dataset.page, view: document.querySelector('#lb-views [aria-selected=true]').textContent,
                       ready: document.getElementById('lb-ready').textContent, golds: [...document.querySelectorAll('#page-library *')].filter(e => getComputedStyle(e).backgroundColor === 'rgb(255, 176, 0)').length })"
                 $o = $v | ConvertFrom-Json
-                Test-WsSame $o.cards $made.Count 'cards'; Test-WsSame $o.chosen 1 'chosen'; Test-WsSame $o.row 'records' 'the lit row'; Test-WsSame $o.view 'Finished' 'view'
+                Test-WsSame $o.cards $made.Count 'cards'; Test-WsSame $o.chosen 1 'chosen'; Test-WsSame $o.row 'library' 'the lit row'; Test-WsSame $o.view 'Finished' 'view'
+                if ($made.Count -gt 1 -and -not $o.sameRow) { throw 'the cards are not laid in a row' }
                 if ($o.title -match 'no headline|Clip \d') { throw "a filler name: $($o.title)" }
                 if ($o.stills -lt 1) { throw 'no still loaded' }; if ($o.golds -ne 1) { throw "$($o.golds) gold things on the page (the main button only)" }
-                [void]$wsNotes.Add("headless: $($o.cards) cards, $($o.stills) stills loaded; the chosen clip '$($o.title)'")
+                [void]$wsNotes.Add("headless: $($o.cards) cards in a row, $($o.stills) stills loaded; the chosen clip '$($o.title)'")
+            }
+            Check 'headless: a record is shown whole: the note on why the clip was picked has all of its words, wrapped, no "..."' {
+                $o = (Invoke-LbPage "document.querySelector('#lb-why button').click(); await new Promise(r => setTimeout(r, 400)); const t = [...document.querySelectorAll('#lb-why .ui-sub')].map(e => e.textContent); return JSON.stringify({ t: t, wrapped: [...document.querySelectorAll('#lb-why .ui-sub')].some(e => e.getBoundingClientRect().height > 30) });") | ConvertFrom-Json
+                if (@($o.t) -notcontains $lbWhyText) { throw "the note is not shown whole: $(@($o.t) -join ' | ')" }
+                if (-not $o.wrapped) { throw 'a 35-word note did not wrap onto more than one line' }
             }
             Check 'headless: the keyboard: Tab goes from the view switch to the filter, the cards, the player, the tabs and the main button in that order, and the focused control shows a ring' {
-                [void](Invoke-Page "document.activeElement && document.activeElement.blur(); document.getElementById('lb-views').querySelector('[aria-selected=true]').focus(); return 1;")
+                [void](Invoke-LbPage "document.activeElement && document.activeElement.blur(); document.getElementById('lb-views').querySelector('[aria-selected=true]').focus(); return 1;")
                 $seen = @(); $rings = 0
                 for ($i = 0; $i -lt 22; $i++) {
-                    Send-Key 'Tab'
-                    $o = (Invoke-Page "const e = document.activeElement; const cs = getComputedStyle(e); return JSON.stringify({ id: e.id || '', cls: e.className && e.className.baseVal === undefined ? String(e.className) : '', text: (e.textContent || '').trim().slice(0, 30), ring: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0, inPage: !!e.closest('#page-library') });") | ConvertFrom-Json
+                    Send-LbKey 'Tab'
+                    $o = (Invoke-LbPage "const e = document.activeElement; const cs = getComputedStyle(e); return JSON.stringify({ id: e.id || '', cls: e.className && e.className.baseVal === undefined ? String(e.className) : '', text: (e.textContent || '').trim().slice(0, 30), ring: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0, inPage: !!e.closest('#page-library') });") | ConvertFrom-Json
                     $seen += "$($o.id)|$($o.cls)|$($o.text)"; if ($o.ring) { $rings++ }
                 }
-                $order = @('lb-fin-filter|', 'ui-card', 'lb-fin-play', 'lb-modes|', 'lb-how', 'lb-ready', 'lb-more')
                 $joined = $seen -join "`n"; $at = 0
                 foreach ($want in @('ui-card', 'lb-fin-play', 'Info', 'lb-how', 'lb-ready')) { $ix = $joined.IndexOf($want, $at); if ($ix -lt 0) { throw "Tab never reached $want after position $at. Order: $($seen -join ' > ')" }; $at = $ix }
                 if ($rings -lt 18) { throw "only $rings of 22 focused controls showed a focus ring" }
                 [void]$wsNotes.Add("Tab order (headless): $((@($seen | ForEach-Object { ($_ -split '\|')[2] })) -join ' > ')")
             }
             Check 'headless: Space on the Checks tab shows the checks; Enter on Play plays the clip and marks it watched (the card says Watched); Enter on Ready to post sends it' {
-                [void](Invoke-Page "document.querySelector('#lb-modes [role=tab]:nth-child(2)').focus(); return 1;"); Send-Key 'Space'
-                $o = (Invoke-Page "await new Promise(r => setTimeout(r, 300)); return JSON.stringify({ checks: !document.getElementById('lb-checks').hidden, info: !document.getElementById('lb-info').hidden, head: document.getElementById('lb-check-head').textContent });") | ConvertFrom-Json
+                [void](Invoke-LbPage "document.querySelector('#lb-modes [role=tab]:nth-child(2)').focus(); return 1;"); Send-LbKey 'Space'
+                $o = (Invoke-LbPage "await new Promise(r => setTimeout(r, 300)); return JSON.stringify({ checks: !document.getElementById('lb-checks').hidden, info: !document.getElementById('lb-info').hidden, head: document.getElementById('lb-check-head').textContent });") | ConvertFrom-Json
                 if (-not $o.checks -or $o.info) { throw 'Space on Checks did not show the checks' }; if (-not $o.head) { throw 'no check head' }
-                [void](Invoke-Page "document.getElementById('lb-fin-play').focus(); return 1;"); Send-Key 'Enter'
-                $o = (Invoke-Page "const v = document.getElementById('lb-fin-media'); for (let i = 0; i < 40 && v.paused; i++) { await new Promise(r => setTimeout(r, 250)); } await new Promise(r => setTimeout(r, 4000)); const card = document.querySelector('#lb-cards .ui-card[aria-selected=true]');
+                [void](Invoke-LbPage "document.getElementById('lb-fin-play').focus(); return 1;"); Send-LbKey 'Enter'
+                $o = (Invoke-LbPage "const v = document.getElementById('lb-fin-media'); for (let i = 0; i < 40 && v.paused; i++) { await new Promise(r => setTimeout(r, 250)); } await new Promise(r => setTimeout(r, 4000)); const card = document.querySelector('#lb-cards .ui-card[aria-selected=true]');
                     const r = { paused: v.paused, t: v.currentTime, play: document.getElementById('lb-fin-play').textContent.trim(), card: card ? card.textContent : '' }; v.pause(); return JSON.stringify(r);") | ConvertFrom-Json
                 if ($o.paused -or $o.t -le 0) { throw "the clip did not play (paused $($o.paused), at $($o.t))" }
                 if ($o.card -notmatch 'Watched') { throw "the card does not say Watched: $($o.card)" }
-                [void](Invoke-Page "document.getElementById('lb-ready').focus(); return 1;"); Send-Key 'Enter'
-                $o = (Invoke-Page "for (let i = 0; i < 40 && !/Sent|Not sent/.test(document.getElementById('lb-fin-status').textContent); i++) { await new Promise(r => setTimeout(r, 250)); } return document.getElementById('lb-fin-status').textContent;")
+                [void](Invoke-LbPage "document.getElementById('lb-ready').focus(); return 1;"); Send-LbKey 'Enter'
+                $o = (Invoke-LbPage "for (let i = 0; i < 40 && !/Sent|Not sent/.test(document.getElementById('lb-fin-status').textContent); i++) { await new Promise(r => setTimeout(r, 250)); } return document.getElementById('lb-fin-status').textContent;")
                 if ($o -notmatch '^Sent') { throw "Ready to post said: $o" }
             }
-            Check 'headless: All clips shows every row with the whole time of its last change (nothing cut off), and its numbers save on Enter' {
-                $o = (Invoke-Page "document.querySelector('#lb-views [role=tab]').click(); for (let i = 0; i < 40 && !document.querySelectorAll('#lb-rows .lb-arow').length; i++) { await new Promise(r => setTimeout(r, 250)); } await new Promise(r => setTimeout(r, 800));
-                    const cells = [...document.querySelectorAll('#lb-rows .lb-arow .c2')];
-                    return JSON.stringify({ rows: cells.length, times: cells.map(c => c.textContent), cut: cells.filter(c => c.scrollWidth > c.clientWidth + 1).length, all: !document.getElementById('lb-all').hidden, fin: !document.getElementById('lb-fin').hidden });") | ConvertFrom-Json
+            Check 'headless: Edit clip opens the editor on that clip, and How it was made opens Stages on its recording and clip; the Library row brings the Library back' {
+                [void](Invoke-LbPage "document.querySelector('#lb-modes [role=tab]:nth-child(1)').click(); document.querySelector('#lb-more button').click(); await new Promise(r => setTimeout(r, 400)); document.getElementById('lb-edit').click(); return 1;")
+                Wait-WebReady $script:lbEdge 'editor'
+                [void](Invoke-LbPage "document.querySelector('.menu-row[data-page=library]').click(); await new Promise(r => setTimeout(r, 1500)); document.getElementById('lb-how').click(); return 1;")
+                Wait-WebReady $script:lbEdge 'stages'
+                $o = (Invoke-LbPage "return JSON.stringify({ note: document.getElementById('page-note').hidden ? '' : document.getElementById('page-note').textContent, lit: (document.querySelector('.menu-row[aria-current=page]') || {}).dataset.page });") | ConvertFrom-Json
+                if ($o.note) { throw "the page said: $($o.note)" }
+            }
+            Check 'headless: the page honours its parameters: { view: all }, { view: finished }, { view: last } (the one used last), and { clip } (that finished clip, on Finished)' {
+                $cl2 = @((Get-LbJson $ws2 '/api/library/finished').Clips | Where-Object { $_.Title })[-1]; $rel2 = $cl2.Rel; if (-not $rel2) { throw 'no clip with a headline to choose' }
+                function Get-LbView([string]$Js) { return (Invoke-LbPage "$Js await new Promise(r => setTimeout(r, 1500)); return JSON.stringify({ all: !document.getElementById('lb-all').hidden, fin: !document.getElementById('lb-fin').hidden, tab: document.querySelector('#lb-views [aria-selected=true]').textContent, chosen: (document.querySelector('#lb-cards .ui-card[aria-selected=true] .title') || {}).textContent });") | ConvertFrom-Json }
+                $o = Get-LbView "ClipStudio.showPage('library', { view: 'all' });"; if (-not $o.all -or $o.fin -or $o.tab -ne 'All clips') { throw 'view all did not show All clips' }
+                $o = Get-LbView "ClipStudio.showPage('library', { view: 'finished' });"; if ($o.all -or -not $o.fin -or $o.tab -ne 'Finished') { throw 'view finished did not show Finished' }
+                $o = Get-LbView "ClipStudio.showPage('library', { view: 'all' }); await new Promise(r => setTimeout(r, 800)); ClipStudio.showPage('library', { view: 'last' });"; if (-not $o.all) { throw 'view last did not show the view used last (All clips)' }
+                $o = Get-LbView "ClipStudio.showPage('library', { clip: '$rel2' });"; if (-not $o.fin -or $o.all) { throw 'a clip did not switch to Finished' }
+                Test-WsSame $o.chosen $cl2.Title 'the chosen clip'
+            }
+            Check 'headless: All clips shows every row with the whole time of its last change (nothing cut off); its player''s seek bar is at least 330 px long and as wide as its column; its numbers save on Enter' {
+                $o = (Invoke-LbPage "document.querySelector('#lb-views [role=tab]').click(); for (let i = 0; i < 40 && !document.querySelectorAll('#lb-rows .lb-arow').length; i++) { await new Promise(r => setTimeout(r, 250)); } await new Promise(r => setTimeout(r, 800));
+                    const cells = [...document.querySelectorAll('#lb-rows .lb-arow .c2')]; const bar = document.querySelector('#lb-all-transport input[type=range]').getBoundingClientRect(); const col = document.getElementById('lb-all-watch').getBoundingClientRect(); const play = document.getElementById('lb-all-play').getBoundingClientRect();
+                    return JSON.stringify({ rows: cells.length, times: cells.map(c => c.textContent), cut: cells.filter(c => c.scrollWidth > c.clientWidth + 1).length, all: !document.getElementById('lb-all').hidden, fin: !document.getElementById('lb-fin').hidden, bar: bar.width, col: col.width, barLeft: bar.left - col.left, playVisible: play.width > 0 && play.right <= col.right + 1 });") | ConvertFrom-Json
                 if (-not $o.all -or $o.fin) { throw 'the switch did not show All clips' }
                 Test-WsSame $o.rows $lrows.Count 'rows'; if ($o.cut) { throw "$($o.cut) times are cut off" }
                 foreach ($t in @($o.times)) { if ($t -notmatch '^\w{3} \d{1,2} \w{3}, \d{1,2}:\d{2} (am|pm)$') { throw "a time reads '$t'" } }
-                [void]$wsNotes.Add("All clips times (headless): $(@($o.times) -join '; ')")
-                [void](Invoke-Page "const f = document.getElementById('lb-num-views'); f.focus(); f.value = '2.5k'; f.dispatchEvent(new Event('input')); return 1;"); Send-Key 'Enter'
-                $o = (Invoke-Page "for (let i = 0; i < 40 && !/Saved the numbers|must be/.test(document.getElementById('lb-all-status').textContent); i++) { await new Promise(r => setTimeout(r, 250)); } return JSON.stringify({ s: document.getElementById('lb-all-status').textContent, cell: document.querySelector('#lb-rows .lb-arow[aria-selected=true] .c6').textContent });") | ConvertFrom-Json
+                if ($o.bar -lt 330) { throw "the seek bar is $($o.bar) px long (today's is about 330, and it was 252 beside Play)" }
+                if ([Math]::Abs($o.bar - $o.col) -gt 2 -or [Math]::Abs($o.barLeft) -gt 2) { throw "the seek bar ($($o.bar) px) does not take the whole column ($($o.col) px)" }
+                if (-not $o.playVisible) { throw 'Play is outside the column' }
+                [void]$wsNotes.Add("All clips (headless): seek bar $([Math]::Round($o.bar)) px in a column of $([Math]::Round($o.col)) px; times: $(@($o.times) -join '; ')")
+                [void](Invoke-LbPage "const f = document.getElementById('lb-num-views'); f.focus(); f.value = '2.5k'; f.dispatchEvent(new Event('input')); return 1;"); Send-LbKey 'Enter'
+                $o = (Invoke-LbPage "for (let i = 0; i < 40 && !/Saved the numbers|must be/.test(document.getElementById('lb-all-status').textContent); i++) { await new Promise(r => setTimeout(r, 250)); } return JSON.stringify({ s: document.getElementById('lb-all-status').textContent, cell: document.querySelector('#lb-rows .lb-arow[aria-selected=true] .c6').textContent });") | ConvertFrom-Json
                 if ($o.s -notmatch '^Saved the numbers') { throw "the status said: $($o.s)" }; Test-WsSame $o.cell '2500' 'the row''s views'
             }
-            Check 'headless: the Library menu row (the records page) opens the view last used; the page shows no error' {
-                $o = (Invoke-Page "document.querySelector('.menu-row[data-page=preview]').click(); await new Promise(r => setTimeout(r, 1500)); document.querySelector('.menu-row[data-page=records]').click(); await new Promise(r => setTimeout(r, 2000));
+            Check 'headless: the menu''s Library row (data-page library) opens the view last used; the page shows no error' {
+                $o = (Invoke-LbPage "document.querySelector('.menu-row[data-page=preview]').click(); await new Promise(r => setTimeout(r, 1500)); document.querySelector('.menu-row[data-page=library]').click(); await new Promise(r => setTimeout(r, 2000));
                     return JSON.stringify({ all: !document.getElementById('lb-all').hidden, note: document.getElementById('page-note').hidden ? '' : document.getElementById('page-note').textContent, lit: (document.querySelector('.menu-row[aria-current=page]') || {}).dataset.page });") | ConvertFrom-Json
-                if (-not $o.all) { throw 'the row did not open All clips (the view last used)' }; if ($o.note) { throw "the page said: $($o.note)" }; Test-WsSame $o.lit 'records' 'the lit row'
+                if (-not $o.all) { throw 'the row did not open All clips (the view last used)' }; if ($o.note) { throw "the page said: $($o.note)" }; Test-WsSame $o.lit 'library' 'the lit row'
             }
         } finally {
-            if ($script:cdp) { try { $script:cdp.Dispose() } catch { } }
-            if ($ep -and -not $ep.HasExited) { try { $ep.Kill() } catch { } }
-            Start-Sleep -Milliseconds 800
+            Start-Sleep -Milliseconds 300
             if ($ws2) { $lg = Get-Content $ws2.Log -Raw -ErrorAction SilentlyContinue; if ($lg -match 'error answering (GET|POST) /api') { [void]$wsNotes.Add("server errors in the headless run: $(([regex]::Matches($lg, 'error answering [^\r\n]+') | ForEach-Object { $_.Value }) -join ' | ')") } }
-            Stop-WsServer $ws2; $env:TEMP = $lbTempWas; $env:LOCALAPPDATA = $lbLocalWas; $env:CLIPSTUDIO_RECORDINGS = $lbRecsWas
-            Remove-Item -LiteralPath $prof -Recurse -Force -ErrorAction SilentlyContinue
+            if ($script:lbEdge) { Stop-WebEdge $script:lbEdge }
+            Stop-WsServer $ws2; $env:LOCALAPPDATA = $lbLocalWas; $env:CLIPSTUDIO_RECORDINGS = $lbRecsWas
         }
     }
 }

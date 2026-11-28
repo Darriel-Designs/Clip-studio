@@ -30,12 +30,12 @@
       function noteRow(n) {
         var r = el('div', 'rv-note');
         var w = el('span', { cls: 'rv-note-when', text: when(n.When) + (n.By ? ', ' + n.By : '') }); r.appendChild(w);
-        var t = el('span', { cls: 'rv-note-text', text: n.Text }); ui.tip(t, n.Text); r.appendChild(t);
+        r.appendChild(el('span', { cls: 'rv-note-text', text: n.Text }));
         return r;
       }
       function row(t) {
         var r = el('div', 'rv-row');
-        var name = el('div', { cls: 'rv-name', text: t.Name || t.Clip }); ui.tip(name, t.Name); r.appendChild(name);
+        r.appendChild(el('div', { cls: 'rv-name', text: t.Name || t.Clip }));
         // what the clip is: the headline when written; with none, the song from the record and where it starts (the audit, ruling 7: never a filler)
         var what = [];
         if (t.Headline) { what.push(t.Headline); } else if (t.Song) { what.push(t.Song); }
@@ -61,8 +61,7 @@
         ui.clear(list);
         head.textContent = 'Timelines built from your clips' + (d.Count ? ' [' + d.Count + ']' : '');
         if (!d.Timelines.length) {
-          var e = el('p', { cls: 'rv-empty', id: 'rv-empty', text: 'No Resolve timelines yet. Open in Resolve is under Library, Finished.' });
-          ui.tip(e, 'No clip has a Resolve timeline on record yet. In the Library, under Finished, More: Open in Resolve builds one from the clip\'s record.');
+          var e = ui.emptyLine('No Resolve timelines yet. Open in Resolve is under Library, Finished.', 'No clip has a Resolve timeline on record yet. In the Library, under Finished, More: Open in Resolve builds one from the clip\'s record.'); e.id = 'rv-empty';
           list.appendChild(e); return;
         }
         d.Timelines.forEach(function (t) { list.appendChild(row(t)); });
