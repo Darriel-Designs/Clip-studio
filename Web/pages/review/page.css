@@ -1,0 +1,82 @@
+/* The Found clips page (Clip-Review.ps1): three columns divided by one hairline each (the audit, ruling 2: no box round a group), 1340 x 791.
+   The list 282, the watch pane 620, the clip's tabs and its one gold button 398. Only ui.css's colours are used. */
+#page-review { position: relative; width: 1340px; height: 100%; min-height: 700px; }
+#page-review .rv-vrule { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--hair); }
+#page-review .rv-vrule.a { left: 301px; }
+#page-review .rv-vrule.b { left: 960px; }
+
+/* ---------- the list ---------- */
+#rv-left { position: absolute; left: 0; top: 0; bottom: 0; width: 282px; display: flex; flex-direction: column; }
+#rv-head { margin: 0 0 8px 0; }
+#rv-steps { display: flex; align-items: center; margin-bottom: 10px; }
+#rv-steps .ui-pill svg { margin: 0; }
+#rv-newer, #rv-older { width: 44px; padding: 0; }
+#rv-reclabel { flex: 1; min-width: 0; margin: 0 6px; font-size: 15px; line-height: 19px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#rv-all { margin-left: 6px; }
+#rv-listbox { flex: 1; min-height: 0; padding-right: 6px; }
+#rv-list { flex-direction: column; flex-wrap: nowrap; gap: 0; }
+#page-review .rv-card { width: 100%; margin: 0; padding: 8px 6px 10px; border: 1px solid transparent; border-bottom-color: var(--hair); }      /* a row with a hairline under it; the still keeps its box (ruling 2) */
+#page-review .rv-card .still { border: 1px solid var(--hair); }
+#page-review .rv-card[aria-selected="true"] { border-color: var(--sel-edge); }
+#page-review .rv-card .title { font-size: 15px; line-height: 19px; margin: 8px 2px 0; }
+#page-review .rv-cardsub { margin: 1px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-review .rv-card .chips { margin: 6px 2px 2px; min-height: 0; }
+#page-review .rv-empty { margin: 2px 0 0 0; font-size: 15px; color: var(--sub); }
+
+/* ---------- the watch pane ---------- */
+#rv-mid { position: absolute; left: 321px; top: 0; width: 620px; }
+#rv-watch { margin: 0 0 8px 0; }
+#rv-video { width: 620px; height: 349px; }
+#rv-payrow { display: flex; align-items: center; margin-top: 10px; }
+#rv-paytext { margin-left: 12px; font-family: var(--font); font-size: 15px; }
+#rv-versions { margin-top: 10px; }
+#rv-versions .ui-seg { display: inline-flex; }
+
+/* ---------- the clip: tabs, the pane under them, Make clip, More, the status line ---------- */
+#rv-right { position: absolute; left: 980px; top: 0; bottom: 0; width: 360px; display: flex; flex-direction: column; }
+#rv-rtop { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 10px; }
+#rv-rtop .ui-label { margin: 0 0 14px 0; }
+#rv-body { flex: 0 1 auto; min-height: 120px; padding-right: 6px; }      /* Make clip follows the tab's content, as today; a long tab scrolls */
+#page-review .rv-pane .ui-label { margin: 12px 0 6px 0; }
+#page-review .rv-pane > .ui-label:first-child, #page-review .rv-field:first-child .ui-label { margin-top: 0; }
+#page-review .rv-line { margin: 0 0 6px 0; font-size: 15px; line-height: 19px; color: var(--text); }
+#page-review .rv-note { margin: 0 0 6px 0; font-size: 14px; line-height: 18px; color: var(--sub); }
+#page-review .rv-minor { margin: 6px 0 2px 0; font-size: 14px; color: var(--text); }
+#page-review .rv-term { color: var(--text); }
+#page-review .rv-field .ui-input { width: 100%; }
+#page-review .rv-field .ui-field { display: block; }
+#page-review .rv-two { display: flex; margin-top: 8px; }
+#page-review .rv-two > * { flex: 1; min-width: 0; }
+#page-review .rv-two > * + * { margin-left: 8px; }
+#page-review .rv-two .ui-confirm .ui-pill { width: 100%; }
+#page-review .rv-two .ui-confirm .ask { margin: 4px 0 0 0; }
+#rv-make { margin-top: 12px; flex: none; }
+#rv-more { flex: none; }
+#rv-more > .body { padding-left: 0; }
+#rv-status { flex: none; margin: 6px 4px 4px; }
+
+/* the format tiles: a picture (a thumbnail keeps its box) and a 44 px tick under it */
+#rv-tiles { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+#page-review .rv-tile { width: 100px; }
+#page-review .rv-tilepic { position: relative; width: 90px; height: 160px; border: 1px solid var(--hair); background: var(--stage); overflow: hidden; }
+#page-review .rv-tilepic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#page-review .rv-check { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--text); cursor: pointer; text-align: left; font-family: var(--font); font-size: 14px; line-height: 16px; }
+#page-review .rv-check .box { flex: none; width: 16px; height: 16px; margin-right: 7px; border: 1px solid var(--field-border); background: var(--field); border-radius: 2px; }
+#page-review .rv-check[aria-checked="true"] .box { background: var(--text); border-color: var(--text); box-shadow: inset 0 0 0 3px var(--field); }
+#page-review .rv-check:focus-visible { outline-offset: -2px; }
+#rv-tracks { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 12px; margin-top: 10px; }
+#page-review .rv-rowlabel { font-size: 15px; color: var(--sub); }
+#rv-tracks .ui-seg { justify-self: start; border-bottom: 0; padding-bottom: 0; }
+#rv-tracks.rv-dim .ui-seg button { opacity: 0.5; }
+
+/* the chat: rows of text, his own on the right; no bubble boxes inside a box */
+#rv-chatlog { height: 330px; padding-right: 6px; }
+#page-review .rv-bubble { max-width: 300px; margin: 0 0 8px 0; padding: 7px 10px 8px; font-size: 14px; line-height: 18px; border-radius: 2px; }
+#page-review .rv-bubble.user { margin-left: auto; background: var(--seg-on); color: var(--text); }
+#page-review .rv-bubble.bot { background: var(--sec); color: var(--text); }
+#page-review .rv-bubble.note { color: var(--sub); padding-left: 0; }
+#page-review .rv-bubble .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+#page-review .rv-planbtn { margin-top: 8px; }
+#rv-chatrow { display: flex; align-items: center; margin-top: 8px; }
+#rv-chatrow .ui-field { flex: 1; min-width: 0; }
+#rv-chatrow .ui-pill { margin-left: 6px; }
