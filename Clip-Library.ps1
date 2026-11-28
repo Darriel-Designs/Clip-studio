@@ -186,6 +186,7 @@ $(Get-ClipThemeXaml $c)
                 <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="44" ToolTip="Sends this file to the Recycle Bin. The found clip it was made from is kept."/>
               </UniformGrid>
               <Button x:Name="ResolveButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Open in Resolve" Margin="0,10,0,0" Height="44" ToolTip="Builds this clip as a new timeline in DaVinci Resolve from its record: each piece on the recording, the captions as subtitles, the headline and song card on their own tracks. The slow push-in, the soft seam between two faces and a moving pan are not carried over. If Resolve is not open, it is not started: a timeline file is written to import."/>
+$(if ($c.Room) { '              <StackPanel x:Name="ResolveRows" Margin="2,6,0,0"/>' })
               <Button x:Name="NotesButton" Tag="&#xE90A;" Style="{StaticResource Pill}" Content="Bring my notes in" Margin="0,10,0,0" Height="44" ToolTip="Reads the markers you put on this clip's newest timeline in DaVinci Resolve and keeps them as notes on the clip. Resolve must already be open."/>
             </StackPanel>
           </Expander>
@@ -198,6 +199,22 @@ $(Get-ClipThemeXaml $c)
 "@
 
 $win = $global:ClipXaml.Parse($xaml)
+# R4: one line per Resolve timeline on the clip's record, with what the house finish did there (record.timelines[i].finish.state); its whole sentence is the tooltip
+function Show-ResolveRows($meta) {
+    $p = $win.FindName('ResolveRows'); if (-not $p) { return }
+    $p.Children.Clear()
+    $tls = @(); if ($meta -and $meta.PSObject.Properties['record'] -and $meta.record -and $meta.record.PSObject.Properties['timelines']) { $tls = @($meta.record.timelines | ForEach-Object { $_ } | Where-Object { $_ }) }
+    foreach ($t in $tls) {
+        $f = $null; if ($t.PSObject.Properties['finish']) { $f = $t.finish }
+        $st = $(if ($f -and [string]$f.state) { [string]$f.state } else { '' })
+        $word = switch ($st) { 'applied' { 'applied' } 'partly' { 'partly applied' } 'failed' { 'failed' } default { 'not recorded' } }
+        $tb = New-Object Windows.Controls.TextBlock; $tb.Text = "$([string]$t.name): house finish $word"; $tb.FontSize = 12; $tb.TextTrimming = 'CharacterEllipsis'; $tb.MinHeight = 22
+        $tb.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if ($st -eq 'failed') { [string]$c.Bad } else { [string]$c.Sub }))
+        $said = $(if ($f) { @([string]$f.said) + @($f.problems | ForEach-Object { [string]$_ }) | Where-Object { $_ } } else { @() })
+        $tb.ToolTip = $(if (@($said).Count) { (@($said) -join ' ') } elseif ($f) { "House finish $word." } else { 'This timeline was built before the house finish was recorded.' })
+        [void]$p.Children.Add($tb)
+    }
+}
 function N([string]$name) { return $win.FindName($name) }
 # An empty state in the box called $name: one icon, one line, an optional smaller line. With no line the box goes away.
 function Set-Empty([string]$name, [string]$code = '', [string]$line = '', [string]$sub = '') {
@@ -291,6 +308,7 @@ function Show-Clip($m) {
         elseif ($m.Layout -eq 'mix') { $(if ($meta -and $meta.structureMix) { [string]$meta.structureMix } else { 'One clip that switches between the formats you ticked.' }) + $(if ($meta -and $meta.shotsNote) { "`n" + [string]$meta.shotsNote } else { '' }) }
                              elseif ($m.Layout -eq 'alt') { $(if ($meta -and $meta.altWhy) { 'A second way to cut the same clip: ' + [string]$meta.altWhy + "`n" } else { 'A second way to cut the same clip.' + "`n" }) + $(if ($meta -and $meta.structureAlt) { [string]$meta.structureAlt } else { '' }) }
                              elseif ($m.Layout -eq 'hook' -and $meta -and $meta.structure) { [string]$meta.structure } elseif ($m.Layout -eq 'hook') { 'Hook, bridge, re-hook, payoff, resolution. Timings were not recorded for this one; make it again to see them.' } elseif ($m.Layout -eq 'story') { 'The whole clip: camera on top, full screen around the big moment.' } else { 'The whole clip in this layout, start to finish.' }
+    Show-ResolveRows $meta
     (N 'WhyText').Text = $(if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'Not recorded.' })
     (N 'StoryText').Text = if ($meta -and $meta.story) { [string]$meta.story } else { 'None written. Add one on Found clips.' }
     # One short red line when the check says he has to look before posting; the result itself is on the Checks tab.
