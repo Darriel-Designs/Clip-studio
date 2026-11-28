@@ -1,0 +1,60 @@
+/* The Post page (Post-Queue.ps1): 1340 x 790. Today's three columns (the queue 290, the clip 320, the inspector) in the same order, divided by one hairline each
+   (the audit, ruling 2: one level of box; a box only round the video and the text fields). Every rule is scoped under #page-post and uses ui.css's variables only. */
+#page-post { position: relative; width: 1340px; height: 790px; }
+#page-post [hidden] { display: none !important; }
+#po-head { position: absolute; left: 0; top: 0; right: 0; height: 56px; }
+#po-title { margin: 0; font-family: var(--font); font-weight: 600; font-size: 24px; line-height: 30px; color: var(--text); }
+#po-summary { font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); margin-top: 2px; }
+
+/* the queue: rows with a hairline under each */
+#po-listcol { position: absolute; left: 0; top: 66px; width: 320px; bottom: 0; }
+#po-list .po-row { margin: 0; border-radius: 0; border-left: 0; border-right: 0; border-top: 0; border-bottom: 1px solid var(--hair); padding: 10px 10px 10px 8px; }
+#po-list .po-row[aria-selected="true"] { border: 1px solid var(--sel-edge); }
+#po-list .po-row .title { white-space: normal; overflow-wrap: anywhere; font-size: 15px; line-height: 19px; }
+#po-list .po-row .ui-sub { margin-top: 2px; }
+.po-gate { display: block; margin-top: 3px; font-family: var(--font); font-size: 14px; line-height: 18px; color: var(--sub); }
+.po-gate.bad { color: var(--bad); }      /* a clip the rule refuses needs him (Get-CalmStatusColour: needs you) */
+.po-vrule { position: absolute; top: 66px; bottom: 0; width: 1px; background: var(--hair); }
+.po-vrule.one { left: 339.5px; }
+.po-vrule.two { left: 719.5px; }
+
+/* the clip: the video frame (a box: the box is the thing), the rule's line, the one gold button, the status line, More */
+#po-media { position: absolute; left: 360px; top: 66px; width: 340px; bottom: 0; display: flex; flex-direction: column; }
+#po-frame { position: relative; flex: 1 1 auto; min-height: 300px; border: 1px solid var(--hair); }
+#po-frame .picture { left: 0; right: 0; top: 0; bottom: 0; width: auto; height: auto; cursor: pointer; }
+#po-frame .note { top: 16px; }      /* the empty line at the top left of where the clip would be (the audit, ruling 18) */
+#po-gatenote { flex: none; min-height: 18px; max-height: 36px; overflow: hidden; margin: 8px 0 0 2px; font-family: var(--font); font-size: 14px; line-height: 18px; color: var(--sub); }
+#po-gatenote.bad { color: var(--bad); }
+#po-post { flex: none; margin-top: 8px; }
+#po-post.po-armed { background: transparent; color: var(--bad); border-color: var(--bad); }
+#po-status { flex: none; margin-top: 6px; min-height: 38px; max-height: 38px; overflow: hidden; }
+#po-more { flex: none; }
+#po-more > .body { padding-left: 0; }
+.po-pair { display: flex; }
+.po-pair > .ui-pill { flex: 1; }
+.po-pair > .ui-pill + .ui-pill { margin-left: 8px; }
+.po-pair > .ui-pill[hidden] + .ui-pill { margin-left: 0; }
+#po-anyway-wrap { margin-top: 8px; }
+#po-anyway-wrap > .ui-pill { width: 100%; }
+#po-anyway-wrap .ask { margin: 4px 0 0 0; }
+
+/* the inspector: two tabs, then the caption or the settings, no box round either */
+#po-insp { position: absolute; left: 740px; top: 66px; width: 600px; bottom: 0; }
+#po-tabs button { flex: 1; }
+#po-tab-caption, #po-tab-settings { padding-top: 14px; }
+#po-tab-caption .ui-label { margin-bottom: 6px; }
+#po-caption-field .ui-input { height: 150px; resize: none; overflow-y: auto; }
+#po-draftnote { margin: 5px 0 0 2px; min-height: 18px; }
+#po-why > button { padding-left: 2px; min-height: 40px; }
+#po-whytext { white-space: pre-wrap; }
+#po-askblock { border-top: 1px solid var(--hair); margin-top: 6px; padding-top: 10px; }
+#po-askhead { font-family: var(--font); font-weight: 600; font-size: 15px; line-height: 19px; color: var(--text); }
+#po-asktext { white-space: pre-wrap; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--text); margin: 3px 0 8px 0; }
+.po-askrow { display: flex; align-items: center; }
+.po-askrow .ui-field { flex: 1; min-width: 0; }
+.po-askrow .ui-pill { flex: none; margin-left: 8px; }
+#po-tags-field { margin-top: 12px; }
+#po-tags-field .ui-field-label { width: auto; margin-right: 10px; }
+#po-tab-caption > .po-pair { margin-top: 12px; }
+#po-window { margin-top: 8px; }
+.po-copybuf { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
