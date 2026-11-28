@@ -146,9 +146,9 @@ function Get-RvDetail($Clip, $Meta, $s) {
     $versions = @([ordered]@{ Key = 'raw'; Name = $script:RvRawName; Rel = $Clip.Rel; Made = $false })
     foreach ($l in $made.Keys) { $versions += [ordered]@{ Key = $l; Name = [string]$script:RvMadeName[$l]; Rel = (Get-RelPath $made[$l]); Made = $true } }
     $recLine = "$(Get-RvRecDay $Clip.Rec) stream, at $(Format-RvAt $Clip.At). Ranked $($Clip.Rank)."
-    $whyS = $(if ($why) { Get-RvShort $why } else { [ordered]@{ Text = 'No note on record.'; Tip = 'No note was kept for this clip. It was found before the tool started recording its reasons.' } })
-    $hookS = $(if ($hook) { Get-RvShort $hook } else { [ordered]@{ Text = 'No note on record.'; Tip = '' } })
-    $payS = $(if ($pnote) { Get-RvShort $pnote } else { [ordered]@{ Text = "Assumed at $(Format-RvTime $payoff). Mark it with Payoff is here."; Tip = "Assumed to be $(Format-RvTime $payoff) into the clip. Mark it yourself with Payoff is here." } })
+    $whyS = $(if ($why) { [ordered]@{ Text = $why.Trim(); Tip = '' } } else { [ordered]@{ Text = 'No note on record.'; Tip = 'No note was kept for this clip. It was found before the tool started recording its reasons.' } })
+    $hookS = $(if ($hook) { [ordered]@{ Text = $hook.Trim(); Tip = '' } } else { [ordered]@{ Text = 'No note on record.'; Tip = '' } })
+    $payS = $(if ($pnote) { [ordered]@{ Text = $pnote.Trim(); Tip = '' } } else { [ordered]@{ Text = "Assumed at $(Format-RvTime $payoff). Mark it with Payoff is here."; Tip = "Assumed to be $(Format-RvTime $payoff) into the clip. Mark it yourself with Payoff is here." } })
     return [ordered]@{
         Rel = $Clip.Rel; Base = $Clip.Base; Rec = $Clip.Rec; Rank = $Clip.Rank; At = $Clip.At; Status = [string](Get-RvProp $Meta 'status')
         Title = $title; Story = $story; Rehook = $rehook; Payoff = [Math]::Round($payoff, 1); PayoffText = (Get-RvPayoffText $payoff); Duration = [Math]::Round($dur, 2)

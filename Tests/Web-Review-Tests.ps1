@@ -110,7 +110,7 @@ $rvWasRecs = $env:CLIPSTUDIO_RECORDINGS
 . (Join-Path $root 'Common.ps1')
 
 # ---------- the files ----------
-$rvFiles = @('Routes\review.ps1', 'Web\pages\review\page.js', 'Web\pages\review\page.css', 'Web\pages\review\probe.js', 'Tests\Web-Review-Tests.ps1')
+$rvFiles = @('Routes\review.ps1', 'Web\pages\review\page.js', 'Web\pages\review\page.css', 'Web\test\review-probe.js', 'Tests\Web-Review-Tests.ps1')
 Check 'the page''s files are there, ASCII only, with LF line endings in what is committed; no script builds HTML from text; no outside address' {
     foreach ($f in $rvFiles) {
         $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }
@@ -169,8 +169,8 @@ else {
                 Test-RvSame (@($c.Versions).Count) ($made.Count + 1) 'versions (raw + made)'; Test-RvSame $c.Versions[0].Name "Before it's made" 'first version'
                 Test-RvSame $c.MadeCount $made.Count 'MadeCount'
                 Test-RvSame $c.NeedsHeadline ([bool]($m.needsHeadline -and -not ([string]$m.title).Trim())) 'NeedsHeadline'
-                if ($m.hookNote) { $full = [string]$m.hookNote; if (@($full -split '\s+').Count -gt 12) { Test-RvSame $c.HookTip $full 'HookTip' } else { Test-RvSame $c.HookNote $full 'HookNote' } }
-                foreach ($t in $c.Info, $c.Why, $c.HookNote, $c.PayoffNote, $c.NeedsText) { if (@(([string]$t -split '\s+') | Where-Object { $_ }).Count -gt 12) { throw "shown text over 12 words: $t" } }
+                if ($m.hookNote) { Test-RvSame $c.HookNote ([string]$m.hookNote).Trim() 'HookNote (whole, a record)' }; if ($m.payoffNote) { Test-RvSame $c.PayoffNote ([string]$m.payoffNote).Trim() 'PayoffNote (whole, a record)' }
+                foreach ($t in $c.Info, $c.NeedsText) { if (@(([string]$t -split '\s+') | Where-Object { $_ }).Count -gt 12) { throw "shown text over 12 words: $t" } }
                 if ($c.Info -notmatch "^\w{3} \d{1,2} \w{3} stream, at \d+:\d\d\. Ranked $($c.Rank)\.$") { throw "Info '$($c.Info)'" }
             }
         }
@@ -257,7 +257,7 @@ else {
             $a = Get-RvJson $ss '/api/review?rec=all'; Test-RvSame $a.Head 'Found clips [3], 2 streams' 'all'
             Test-RvSame $o.Rows[0].Title 'Test Tone' 'the song name stands for a missing headline'; Test-RvSame $o.Rows[1].Title 'Second clip headline' 'a written headline'
             Test-RvSame $o.Clip.HasTracks $true 'three tracks'; Test-RvSame (Get-RvJson $ss ('/api/review?clip=' + [Uri]::EscapeDataString($rB1))).Clip.HasTracks $false 'one track'
-            if ($o.Clip.WhyTip -notlike 'A made-up moment*' -or $o.Clip.Why -notlike '*...') { throw "Why '$($o.Clip.Why)' / '$($o.Clip.WhyTip)'" }
+            if ($o.Clip.Why -notlike 'A made-up moment*twelve words on purpose.' -or $o.Clip.WhyTip) { throw "Why '$($o.Clip.Why)' / '$($o.Clip.WhyTip)'" }
         }
         Check 'every action is a guarded POST: refused without the form token and without Origin (403), the record unchanged' {
             $before = [IO.File]::ReadAllText((Join-Path $hA 'clips.json'))
@@ -416,22 +416,17 @@ else {
         }
         if ($NoProbe) { Skip 'the headless page probe (-NoProbe)' }
         else {
-            $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-            if (-not (Test-Path -LiteralPath $edge)) { Skip 'the headless page probe (no Edge here)' }
+            if (-not (Get-Command Start-WebEdge -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Web-Cdp.ps1') }
+            if (-not $script:WebEdgeExe) { Skip 'the headless page probe (no Edge here)' }
             else {
-                $probe = $null; $prof = Join-Path $rvTmp ('edge-' + [Guid]::NewGuid().ToString('N'))
+                $probe = $null; $edgeP = $null
                 $u = $ss.Url + '&page=review&menu=folded&probe=review&clip=' + [Uri]::EscapeDataString($rA1)
-                $epsi = New-Object Diagnostics.ProcessStartInfo; $epsi.FileName = $edge; $epsi.UseShellExecute = $false; $epsi.CreateNoWindow = $true
-                $epsi.Arguments = "--headless=new --disable-gpu --mute-audio --autoplay-policy=no-user-gesture-required --user-data-dir=`"$prof`" --window-size=1448,889 --remote-debugging-port=0 `"$u`""
                 # the page opens on the newest stream; the probe goes to the older one (the three-track clip) itself through the stepper only after its first checks
-                $ep = [Diagnostics.Process]::Start($epsi)
                 try {
+                    $edgeP = Start-WebEdge '' -TmpDir $rvTmp; [void](Invoke-WebCdp $edgeP 'Emulation.setFocusEmulationEnabled' @{ enabled = $true }); [void](Invoke-WebCdp $edgeP 'Page.navigate' @{ url = $u })      # the page counts as focused, so :focus-visible answers as it does for him
                     $until = (Get-Date).AddSeconds(150)
                     while ((Get-Date) -lt $until -and -not $probe) { $t = $ss.Process.StandardOutput.ReadLineAsync(); if ($t.Wait(150000) -and $t.Result -and $t.Result.StartsWith('PROBE ')) { $probe = $t.Result.Substring(6) | ConvertFrom-Json } }
-                } finally {
-                    try { $ep.Kill() } catch { }
-                    try { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$prof*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch { }
-                }
+                } finally { if ($edgeP) { Stop-WebEdge $edgeP } }
                 [IO.File]::WriteAllText((Join-Path $rvTmp 'probe.json'), ($probe | ConvertTo-Json -Depth 8))
                 if ($env:CLIPSTUDIO_REVIEW_PROBE_OUT) { [IO.File]::WriteAllText($env:CLIPSTUDIO_REVIEW_PROBE_OUT, ($probe | ConvertTo-Json -Depth 8)) }
                 Check 'the page in headless Edge: it loads the clips, its video plays and seeks, Payoff is here sets the payoff at the paused second' {

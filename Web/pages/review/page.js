@@ -22,16 +22,8 @@
       var older = ui.button('', { icon: 'right', tip: 'The stream before this one', onClick: function () { stepStream(1); } }); older.id = 'rv-older'; older.setAttribute('aria-label', 'Older stream');
       var allB = ui.button('All', { tip: 'Show the clips from every stream in one list', onClick: function () { saveNow(); load('all', null); } }); allB.id = 'rv-all';
       stepRow.appendChild(newer); stepRow.appendChild(recLabel); stepRow.appendChild(older); stepRow.appendChild(allB); left.appendChild(stepRow);
-      function card(item) {
-        var b = el('button', { cls: 'ui-card wide rv-card' }); b.type = 'button';
-        var s = el('span', 'still'); var im = el('img', { attrs: { alt: '' } }); im.loading = 'lazy'; im.src = item.still; im.onerror = function () { im.hidden = true; }; s.appendChild(im); b.appendChild(s);
-        b.appendChild(el('span', 'title', item.title)); b.appendChild(el('span', 'ui-sub rv-cardsub', item.sub));
-        if (item.chip) { var cs = el('span', 'chips'); cs.appendChild(ui.chip(item.chip)); b.appendChild(cs); }
-        if (item.tip) { ui.tip(b, item.tip); }
-        return b;
-      }
-      var list = ui.list({ label: 'Found clips', make: card, onPick: function (it) { pickClip(it.rel); } });
-      list.root.classList.add('ui-cards'); list.root.id = 'rv-list';
+      var list = ui.cardList({ label: 'Found clips', column: true, onPick: function (it) { pickClip(it.rel); } });
+      list.root.id = 'rv-list';
       var listBox = el('div', { id: 'rv-listbox', cls: 'ui-scroll' }); listBox.appendChild(list.root);
       var empty = el('p', { id: 'rv-empty', cls: 'rv-empty' }); empty.hidden = true; listBox.appendChild(empty);
       left.appendChild(listBox); root.appendChild(left);
@@ -159,7 +151,7 @@
         if (key !== st.listKey) {
           st.listKey = key;
           list.setItems((d.Rows || []).map(function (r) {
-            return { rel: r.Rel, still: '/api/review/thumb?path=' + encodeURIComponent(r.Rel), title: r.Title, sub: r.Sub, chip: r.StatusLabel,
+            return { rel: r.Rel, still: '/api/review/thumb?path=' + encodeURIComponent(r.Rel), title: r.Title, sub: r.Sub, chips: r.StatusLabel ? [{ text: r.StatusLabel }] : [], wide: true,
               tip: r.HasTitle ? r.Title : (r.Song ? 'No headline yet: this is the song\'s name.' : 'No headline yet.') };
           }));
         }
@@ -167,16 +159,13 @@
         if (i >= 0) { list.choose(i); if (hadFocus) { list.root.children[i].focus(); } }
         empty.hidden = !d.Empty; short(empty, d.Empty, d.EmptyTip);
       }
-      function setFormats(fs) { Object.keys(fmtBox).forEach(function (k) { fmtBox[k].setAttribute('aria-checked', fs.indexOf(k) >= 0 ? 'true' : 'false'); }); }
-      function getFormats() { return (st.data ? st.data.Layouts : []).map(function (l) { return l.Key; }).filter(function (k) { return fmtBox[k] && fmtBox[k].getAttribute('aria-checked') === 'true'; }); }
+      function setFormats(fs) { Object.keys(fmtBox).forEach(function (k) { fmtBox[k].set(fs.indexOf(k) >= 0); }); }
+      function getFormats() { return (st.data ? st.data.Layouts : []).map(function (l) { return l.Key; }).filter(function (k) { return fmtBox[k] && fmtBox[k].get(); }); }
       function buildTiles(layouts) {
         if (tiles.childNodes.length) { return; }
         layouts.forEach(function (l) {
-          var t = el('div', 'rv-tile'); var pic = el('div', 'rv-tilepic'); var im = el('img', { attrs: { alt: '' } }); im.hidden = true; im.onload = function () { im.hidden = false; }; im.onerror = function () { im.hidden = true; }; pic.appendChild(im); t.appendChild(pic);
-          var b = el('button', { cls: 'rv-check', attrs: { role: 'checkbox', 'aria-checked': 'false' } }); b.type = 'button'; b.id = 'rv-fmt-' + l.Key;
-          b.appendChild(el('span', 'box')); b.appendChild(el('span', 'name', l.Name));
-          b.addEventListener('click', function () { b.setAttribute('aria-checked', b.getAttribute('aria-checked') === 'true' ? 'false' : 'true'); fieldChanged(); });
-          t.appendChild(b); tiles.appendChild(t); fmtBox[l.Key] = b; fmtBox[l.Key].img = im;
+          var t = ui.formatTile({ text: l.Name, on: false, onChange: fieldChanged }); t.button.id = 'rv-fmt-' + l.Key;
+          tiles.appendChild(t.root); fmtBox[l.Key] = t;
         });
       }
       function drawVersions(c) {
@@ -187,9 +176,8 @@
       function setWatch(name) { watchHead.textContent = 'Watch: ' + name; }
       function playRaw(at, src) {
         var c = st.clip; st.version = 'raw'; st.startAt = at || 0;
-        block.load(null); block.picture.style.width = VW + 'px'; block.picture.style.left = '0px';
-        block.poster.onload = function () { block.poster.hidden = false; }; block.poster.src = '/api/review/thumb?path=' + encodeURIComponent(c.Rel);
-        block.video.src = src || ('/api/review/clip?path=' + encodeURIComponent(c.Rel)); block.video.load();
+        block.loadUrl(src || ('/api/review/clip?path=' + encodeURIComponent(c.Rel)), '/api/review/thumb?path=' + encodeURIComponent(c.Rel));
+        block.picture.style.width = VW + 'px'; block.picture.style.left = '0px';
         setWatch(c.Versions[0].Name); if (verSeg) { verSeg.set('raw'); }
       }
       function playVersion(k) {
@@ -206,7 +194,7 @@
         [make, payB, tr.button, earlier, later, skipB, capcutB, delB.button, chatSend, chatClear].forEach(function (b) { b.disabled = !has; });
         readyB.disabled = !(has && c.MadeCount > 0); chatBox.input.disabled = !has;
         if (!c) {
-          block.load(null); block.note.textContent = 'Nothing to watch yet. A found clip plays here.'; block.note.hidden = false; setWatch(st.data ? "Before it's made" : '');
+          block.loadUrl(''); block.note.textContent = 'Nothing to watch yet. A found clip plays here.'; block.note.hidden = false; setWatch(st.data ? "Before it's made" : '');
           payText.textContent = ''; ui.clear(verBox); verSeg = null; infoLine.textContent = ''; return;
         }
         block.note.hidden = true;
@@ -273,13 +261,13 @@
       // the format tiles' stills, made at the payoff (today's Start-FormatPreview: the one before is stopped)
       function startFormatStills() {
         var c = st.clip; if (!c) { return; }
-        Object.keys(fmtBox).forEach(function (k) { fmtBox[k].img.hidden = true; fmtBox[k].img.removeAttribute('src'); });
+        Object.keys(fmtBox).forEach(function (k) { fmtBox[k].setStill(''); });
         var prev = st.fmtJob; st.fmtJob = null; var stamp = ++st.fmtStamp;
         (prev ? prev.cancel().catch(function () { return null; }).then(function () { prev.stop(); }) : Promise.resolve()).then(function () {
           if (stamp !== st.fmtStamp) { return; }
           return api.startJob('/api/review/formats', { path: c.Rel, at: c.Payoff }, function (j) {
             if (j.State === 'running' || stamp !== st.fmtStamp || !st.clip || st.clip.Rel !== c.Rel) { return; }
-            if (j.State === 'done') { Object.keys(fmtBox).forEach(function (k) { fmtBox[k].img.src = '/api/review/format?path=' + encodeURIComponent(c.Rel) + '&layout=' + k + '&n=' + stamp; }); }
+            if (j.State === 'done') { Object.keys(fmtBox).forEach(function (k) { fmtBox[k].setStill('/api/review/format?path=' + encodeURIComponent(c.Rel) + '&layout=' + k + '&n=' + stamp); }); }
           }, 1000).then(function (h) { if (stamp === st.fmtStamp) { st.fmtJob = h; } else { h.cancel().catch(function () { return null; }); h.stop(); } });
         }).catch(function () { /* the stills are a help, not the page: none is shown */ });
       }
@@ -325,7 +313,7 @@
           if (w === 'me') { st.makeJob = null; make.disabled = !st.clip; } else { st.aiJob = null; }
           var r = parseSaid(j.Progress);
           if (here) { status(r.Said || (j.State === 'failed' ? 'It did not finish. See the activity list.' : ''), j.State === 'failed' ? 'bad' : '', r.Tip); reload(); }
-          if (here && w === 'me' && r.Made) { api.navigate('library', { clip: r.Made }); }      // today: straight to the finished clip, in the Library under Finished
+          if (here && w === 'me' && r.Made) { api.navigate('library', { clip: r.Made, view: 'finished' }); }      // today: straight to the finished clip, in the Library under Finished
         }, 1500).then(function (h) {
           if (w === 'me') { st.makeJob = h; } else { st.aiJob = h; }
           status(startSaid[0], '', startSaid[1]); return true;
@@ -355,8 +343,8 @@
 
       // ---------- Chat (a long job per message) ----------
       function bubble(text, whoIs, fill) {
-        var b = el('div', 'rv-bubble ' + whoIs); b.appendChild(el('div', 'text', text));
-        if (fill) { var mb = ui.button('Make it this way', { onClick: function () { mb.disabled = true; applyPlan(fill); } }); mb.classList.add('rv-planbtn'); b.appendChild(mb); }
+        var mb = null; if (fill) { mb = ui.button('Make it this way', { onClick: function () { mb.disabled = true; applyPlan(fill); } }); }
+        var b = ui.chatRow({ who: whoIs === 'user' ? 'you' : (whoIs === 'bot' ? 'ai' : 'note'), text: text, actions: mb ? [mb] : [] });
         chatLog.appendChild(b); chatLog.scrollTop = chatLog.scrollHeight; return b;
       }
       function loadChat(extra) {
@@ -425,9 +413,6 @@
       self._load = load; self._save = saveNow; self._pause = function () { block.pause(); }; self._st = st;
       // what a test probe reads
       window.ClipStudioReview = { state: st, load: load, showTab: showTab, block: block, openMore: function () { moreFold.open(true); }, fields: function () { return st.clip ? fields() : null; } };
-      if (ClipStudio.shell && ClipStudio.shell.facts && ClipStudio.shell.facts.TestHooks && /[?&]probe=review(&|$)/.test(location.search)) {
-        var ps = el('script'); ps.src = '/static/pages/review/probe.js'; document.body.appendChild(ps);      // TEST ONLY (see the report: the shell's loader takes ?probe=1 only)
-      }
       // TEST ONLY, for the pictures: ?rvtab=<tab> and ?rvmore=1 open a tab and the More fold on the first load (with -TestHooks only)
       var tq = new URLSearchParams(location.search); self._testOpen = (ClipStudio.shell && ClipStudio.shell.facts && ClipStudio.shell.facts.TestHooks) ? { tab: tq.get('rvtab'), more: tq.get('rvmore') === '1' } : null;
     },

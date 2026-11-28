@@ -14,13 +14,6 @@
 #rv-reclabel { flex: 1; min-width: 0; margin: 0 6px; font-size: 15px; line-height: 19px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #rv-all { margin-left: 6px; }
 #rv-listbox { flex: 1; min-height: 0; padding-right: 6px; }
-#rv-list { flex-direction: column; flex-wrap: nowrap; gap: 0; }
-#page-review .rv-card { width: 100%; margin: 0; padding: 8px 6px 10px; border: 1px solid transparent; border-bottom-color: var(--hair); }      /* a row with a hairline under it; the still keeps its box (ruling 2) */
-#page-review .rv-card .still { border: 1px solid var(--hair); }
-#page-review .rv-card[aria-selected="true"] { border-color: var(--sel-edge); }
-#page-review .rv-card .title { font-size: 15px; line-height: 19px; margin: 8px 2px 0; }
-#page-review .rv-cardsub { margin: 1px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#page-review .rv-card .chips { margin: 6px 2px 2px; min-height: 0; }
 #page-review .rv-empty { margin: 2px 0 0 0; font-size: 15px; color: var(--sub); }
 
 /* ---------- the watch pane ---------- */
@@ -55,28 +48,15 @@
 #rv-more > .body { padding-left: 0; }
 #rv-status { flex: none; margin: 6px 4px 4px; }
 
-/* the format tiles: a picture (a thumbnail keeps its box) and a 44 px tick under it */
+/* the format tiles and the chat rows are the framework's (ui.formatTile, ui.chatRow) */
 #rv-tiles { display: flex; flex-wrap: wrap; gap: 6px 14px; }
-#page-review .rv-tile { width: 100px; }
-#page-review .rv-tilepic { position: relative; width: 90px; height: 160px; border: 1px solid var(--hair); background: var(--stage); overflow: hidden; }
-#page-review .rv-tilepic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-#page-review .rv-check { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--text); cursor: pointer; text-align: left; font-family: var(--font); font-size: 14px; line-height: 16px; }
-#page-review .rv-check .box { flex: none; width: 16px; height: 16px; margin-right: 7px; border: 1px solid var(--field-border); background: var(--field); border-radius: 2px; }
-#page-review .rv-check[aria-checked="true"] .box { background: var(--text); border-color: var(--text); box-shadow: inset 0 0 0 3px var(--field); }
-#page-review .rv-check:focus-visible { outline-offset: -2px; }
+#page-review #rv-list .ui-card { width: 100%; }
 #rv-tracks { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 12px; margin-top: 10px; }
 #page-review .rv-rowlabel { font-size: 15px; color: var(--sub); }
 #rv-tracks .ui-seg { justify-self: start; border-bottom: 0; padding-bottom: 0; }
 #rv-tracks.rv-dim .ui-seg button { opacity: 0.5; }
 
-/* the chat: rows of text, his own on the right; no bubble boxes inside a box */
 #rv-chatlog { height: 330px; padding-right: 6px; }
-#page-review .rv-bubble { max-width: 300px; margin: 0 0 8px 0; padding: 7px 10px 8px; font-size: 14px; line-height: 18px; border-radius: 2px; }
-#page-review .rv-bubble.user { margin-left: auto; background: var(--seg-on); color: var(--text); }
-#page-review .rv-bubble.bot { background: var(--sec); color: var(--text); }
-#page-review .rv-bubble.note { color: var(--sub); padding-left: 0; }
-#page-review .rv-bubble .text { white-space: pre-wrap; overflow-wrap: anywhere; }
-#page-review .rv-planbtn { margin-top: 8px; }
 #rv-chatrow { display: flex; align-items: center; margin-top: 8px; }
 #rv-chatrow .ui-field { flex: 1; min-width: 0; }
 #rv-chatrow .ui-pill { margin-left: 6px; }

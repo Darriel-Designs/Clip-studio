@@ -27,7 +27,7 @@
     if (!P) { throw new Error('the page did not draw a clip'); }
     step('ready');
     var root = $('page-review'), v = $('rv-media'), st = P.state;
-    note('head', $('rv-head').textContent); note('recLabel', $('rv-reclabel').textContent); note('rows', document.querySelectorAll('#rv-list .rv-card').length);
+    note('head', $('rv-head').textContent); note('recLabel', $('rv-reclabel').textContent); note('rows', document.querySelectorAll('#rv-list .ui-card').length);
     note('clip', st.clip.Rel); note('payoffText', $('rv-paytext').textContent); note('watch', $('rv-watch').textContent);
     // 1. the video: metadata, a seek, Play (the transport's button), pause
     if (v.readyState < 1) { await once(v, 'loadedmetadata', 15000); }
@@ -63,17 +63,17 @@
     if (vb.length > 1) { vb[1].click(); await wait(600); note('madeVersion', { src: v.currentSrc.replace(location.origin, '').substring(0, 60), watch: $('rv-watch').textContent, pictureWidth: P.block.picture.style.width });
       vb[0].click(); await wait(400); note('backToRaw', $('rv-watch').textContent); }
     // 6. Down in the list moves to the next clip and draws it
-    var rows = document.querySelectorAll('#rv-list .rv-card'), firstRel = st.clip.Rel;
+    var rows = document.querySelectorAll('#rv-list .ui-card'), firstRel = st.clip.Rel;
     if (rows.length > 1) {
       rows[0].focus(); rows[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
       await until(function () { return st.clip && st.clip.Rel !== firstRel ? 1 : null; }, 10000);
-      await wait(300); var rows2 = document.querySelectorAll('#rv-list .rv-card');
+      await wait(300); var rows2 = document.querySelectorAll('#rv-list .ui-card');
       note('afterDown', { clip: st.clip.Rel, chosenRow: Array.prototype.indexOf.call(rows2, document.querySelector('#rv-list [aria-selected="true"]')), focusedIsRow2: document.activeElement === rows2[1], sameRows: rows2[1] === rows[1] });
     }
     // 7. the stream stepper
     note('stepper', { newerDisabled: $('rv-newer').disabled, olderDisabled: $('rv-older').disabled, allDisabled: $('rv-all').disabled });
     $('rv-all').click(); await until(function () { return /streams$/.test($('rv-head').textContent) ? 1 : null; }, 10000);
-    note('afterAll', { head: $('rv-head').textContent, label: $('rv-reclabel').textContent, rows: document.querySelectorAll('#rv-list .rv-card').length, allDisabled: $('rv-all').disabled });
+    note('afterAll', { head: $('rv-head').textContent, label: $('rv-reclabel').textContent, rows: document.querySelectorAll('#rv-list .ui-card').length, allDisabled: $('rv-all').disabled });
     $('rv-older').click(); await until(function () { return /stream \d+ of/.test($('rv-head').textContent) ? 1 : null; }, 10000);
     note('afterOlderFromAll', $('rv-head').textContent);
     // 8. every control, with every tab visited and More open (the inventory), and the 44 px rule for what is shown
