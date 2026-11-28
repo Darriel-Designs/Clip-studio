@@ -154,7 +154,7 @@ function Find-BrSamples {
     $out = @(); $root = Get-HighlightsRoot
     if (Test-Path -LiteralPath $root) {
         foreach ($tf in (Get-ChildItem -LiteralPath $root -Recurse -Filter clips.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {
-            $metas = @(); try { $metas = @((Get-Content -LiteralPath $tf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ }
+            $metas = @(); try { $metas = @((Get-Content -LiteralPath $tf.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ }
             foreach ($m in $metas) {
                 if ($out.Count -ge 9) { break }
                 if (-not $m -or -not $m.PSObject.Properties['clip'] -or -not $m.clip) { continue }

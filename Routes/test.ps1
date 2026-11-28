@@ -15,7 +15,7 @@ Register-ClipJob -Page test -Name sleep -Key { param($Body) [string]$Body.key } 
     $sec = 0.0; [void][double]::TryParse([string]$Body.seconds, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$sec)
     $sec = [Math]::Max(0.0, [Math]::Min(120.0, $sec)); $code = 0; [void][int]::TryParse([string]$Body.exit, [ref]$code)
     $res = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-web-testjob-' + [Guid]::NewGuid().ToString('N') + '.json')
-    $r = Start-ClipChild 'Tests/Web-Test-Job.ps1' @('-Seconds', $sec.ToString([Globalization.CultureInfo]::InvariantCulture), '-ExitCode', [string]$code, '-ResultFile', $res)
+    $r = Start-ClipJobChild 'Tests/Web-Test-Job.ps1' @('-Seconds', $sec.ToString([Globalization.CultureInfo]::InvariantCulture), '-ExitCode', [string]$code, '-ResultFile', $res)
     $r.ResultFile = $res; $r.Note = "a test job of $sec s"
     return $r
 } -Progress { param($Job) "running for $([Math]::Round(([DateTime]::UtcNow - $Job.Started).TotalSeconds)) s" } -OnEnd {

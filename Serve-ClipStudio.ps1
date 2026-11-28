@@ -32,7 +32,7 @@ if ($Instance -cnotmatch '^[A-Za-z0-9-]{1,48}$') { throw "-Instance '$Instance':
 $Workers = [Math]::Max(1, [Math]::Min(16, $Workers))
 # The test seams: Name=Value, split on ';' (a command line gives one string), each name on the allow-list, and only with -TestHooks.
 $seams = @{}
-$seamNames = 'FeedbackDir', 'BrandFile', 'SeatsFile', 'SocialsFile', 'PostQueueFile', 'PostDraftsFile', 'PostedLogFile', 'SoundsDir', 'UploadDir', 'ChatDir', 'ResolveStub', 'StandIn'
+$seamNames = 'FeedbackDir', 'BrandFile', 'SeatsFile', 'SocialsFile', 'PostQueueFile', 'PostDraftsFile', 'PostedLogFile', 'SoundsDir', 'UploadDir', 'ChatDir', 'ResolveStub', 'FinishDir', 'StandIn'
 foreach ($one in @($Seam | ForEach-Object { ([string]$_).Split(';') } | Where-Object { $_.Trim() })) {
     if (-not $TestHooks) { throw '-Seam is for the tests and needs -TestHooks' }
     $ix = $one.IndexOf('='); if ($ix -lt 1) { throw "-Seam '$one': Name=Value" }

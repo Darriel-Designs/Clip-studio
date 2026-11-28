@@ -13,7 +13,7 @@
 #   POST /api/post/draft           a job: Draft-Post.ps1 for one clip (Redraft; Answer and redraft; a clip with no draft yet)
 #   POST /api/post/window          a job: TikTok-Autopilot.ps1 -Open (the TikTok window)
 # SAFETY. With -TestHooks (the tests and the pictures) nothing can post, upload or open a posting site: the tests pass -Seam 'StandIn=TikTok-Autopilot.ps1>Tests/Web-Post-Standin.ps1'
-# and Start-ClipChild runs that stand-in, which only records the call, in the autopilot's place; "Post for me" off records the call and hands the page no address to open; and a draft is started only
+# and Start-ClipJobChild runs that stand-in, which only records the call, in the autopilot's place; "Post for me" off records the call and hands the page no address to open; and a draft is started only
 # under the app's own dry setting (CLIP_CLAUDE_EXE, the stand-in Claude the tests point the app at), so no AI is asked.
 
 . (Join-Path $script:CoreRoot 'Hook-Cover.ps1')
@@ -76,7 +76,7 @@ function Find-PostClip([string]$Name) {
 }
 
 # COPIED FROM Post-Queue.ps1:164 (Get-Draft): the drafts Claude wrote (Draft-Post.ps1), postdrafts.json, keyed by file name
-function Get-PostDraft([string]$name) { $f = Get-PostFile 'postdrafts.json'; if (Test-Path -LiteralPath $f) { try { return (Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json).$name } catch { Add-SilentError $_ } }; return $null }
+function Get-PostDraft([string]$name) { $f = Get-PostFile 'postdrafts.json'; if (Test-Path -LiteralPath $f) { try { return (Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson).$name } catch { Add-SilentError $_ } }; return $null }
 # COPIED FROM Post-Queue.ps1:176-193 (Format-Sec, Show-Draft): what the caption tab shows for one clip. Ready: a caption is there. Ask: Claude's questions stand
 # (asked, not answered, not being redrafted). Note: "Caption ready." or the writing line. Why: what the Why? fold holds.
 function Get-PostDraftView($q, [bool]$Running) {
@@ -254,7 +254,7 @@ Register-ClipJob -Page post -Name autopilot -Key { param($Body) 'tiktok' } -Star
     $res = Join-Path ([IO.Path]::GetTempPath()) ('clip-post-' + [Guid]::NewGuid().ToString('N') + '.json')
     $capFile = $res -replace '\.json$', '.job'
     [IO.File]::WriteAllText($capFile, (@{ path = $q.Path; caption = (Get-PostCaptionText ([string]$Body.caption) ([string]$Body.always)) } | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
-    $r = Start-ClipChild 'TikTok-Autopilot.ps1' @('-JobFile', $capFile, '-MarkPosted', '-ResultFile', $res)
+    $r = Start-ClipJobChild 'TikTok-Autopilot.ps1' @('-JobFile', $capFile, '-MarkPosted', '-ResultFile', $res)
     $r.ResultFile = $res; $r.Note = "posting to TikTok: $($q.Name)"
     return $r
 }
@@ -268,14 +268,14 @@ Register-ClipJob -Page post -Name draft -Key { param($Body) [string]$Body.name }
     if ($ClipShared.TestHooks -and -not $env:CLIP_CLAUDE_EXE) { return (Out-ClipError 409 'Test mode: a draft runs only with the app''s dry setting (CLIP_CLAUDE_EXE).') }
     $a = @('-Path', $q.Path); if ($force) { $a += '-Force' }
     if ($answers.Trim()) { $a += @('-Answers', ($answers.Trim() -replace '"', "'")) }
-    $r = Start-ClipChild 'Draft-Post.ps1' $a
+    $r = Start-ClipJobChild 'Draft-Post.ps1' $a
     $r.Note = "drafting the post for $($q.Name)$(if ($force) { ' (again)' })$(if ($answers.Trim()) { ' with your answers' })"
     return $r
 }
 # COPIED FROM Post-Queue.ps1:341-345 (the TikTok window): the autopilot opens Clip Studio's own TikTok window. With -TestHooks the stand-in runs instead.
 Register-ClipJob -Page post -Name window -Key { param($Body) 'window' } -Start {
     param($Body)
-    $r = Start-ClipChild 'TikTok-Autopilot.ps1' @('-Open')
+    $r = Start-ClipJobChild 'TikTok-Autopilot.ps1' @('-Open')
     $r.Note = "opening Clip Studio's TikTok window"
     return $r
 }

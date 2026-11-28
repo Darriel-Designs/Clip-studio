@@ -85,7 +85,7 @@ function Get-HomeFoundList($file) {
     $dir = Get-RecordingClipsFolder $file.FullName; $f = Join-Path $dir 'clips.json'
     $out = [ordered]@{ Clips = @(); More = 0; Unreadable = $false; NoRecord = $false }
     if (-not (Test-Path -LiteralPath $f)) { $out.NoRecord = $true; return $out }
-    $rows = @(); try { $rows = @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_; $out.Unreadable = $true; return $out }
+    $rows = @(); try { $rows = @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_; $out.Unreadable = $true; return $out }
     $found = @(); $k = 0
     foreach ($row in $rows) {
         if (-not $row -or -not $row.PSObject.Properties['clip'] -or -not $row.clip -or -not (Test-Path -LiteralPath (Join-Path $dir ([string]$row.clip + '.mp4')))) { continue }
@@ -230,7 +230,7 @@ function Get-HomeAi {
         KeySaved = $saved; Installed = [bool]$cli.Installed; LoggedIn = [bool]$cli.LoggedIn; Method = [string]$cli.Method; Status = $t
         ConnectText = $(if ($cli.LoggedIn) { 'Sign in again' } else { 'Connect with my Claude login' })
         KeyTidy = [bool]($cli.LoggedIn -and -not $saved); OpenAiTab = [bool](-not $saved -and -not $cli.LoggedIn)
-        KeyStore = [bool]$script:Win; Seats = (Get-HomeSeatsText)
+        KeyStore = [bool](Test-ClipIsWindows); Seats = (Get-HomeSeatsText)
     }
 }
 # The files the Getting better tab shows (today they open in Notepad): My rules, App ideas (Claude's review when there is one, COPIED FROM Clip-Home.ps1:948) and the last setup check.
@@ -244,9 +244,9 @@ function Get-HomeDocFile([string]$Which) {
 }
 
 # ---------- the jobs' scripts ----------
-# The app's own script (under -TestHooks the server's StandIn seam may run a stand-in in its place with the same arguments: Start-ClipChild does that, not this route).
+# The app's own script (under -TestHooks the server's StandIn seam may run a stand-in in its place with the same arguments: Start-ClipJobChild does that, not this route).
 function Start-HomeChild([string]$Script, [string[]]$Arguments, [string]$ResultFile) {
-    $r = Start-ClipChild $Script $Arguments
+    $r = Start-ClipJobChild $Script $Arguments
     $r.ResultFile = $ResultFile
     return $r
 }
@@ -258,7 +258,7 @@ Register-ClipRoute -Method GET -Page home -Path '/api/home' -Handler {
     param($R)
     $recs = @(Get-HomeRecordings)
     $found = [int](($recs | Measure-Object Highlights -Sum).Sum)
-    $posted = @(Get-PostedClips).Count
+    $posted = @(Get-ReadyToPostClips).Count
     $jobs = @(@($ClipShared.Jobs.Values) | Where-Object { $_.Page -eq 'home' } | ForEach-Object { Update-ClipJobState $_; $_ } | Where-Object { $_.State -eq 'running' } | ForEach-Object { [ordered]@{ Id = $_.Id; Kind = $_.Kind; Key = $_.Key } })
     Out-ClipJson ([ordered]@{
         Folder = [string](Get-RecordingFolder); Count = $recs.Count
@@ -269,7 +269,7 @@ Register-ClipRoute -Method GET -Page home -Path '/api/home' -Handler {
         Jobs = @($jobs)
         # What this machine can do. Recording the camera and setting it up talk to Streamlabs Desktop through a Windows pipe and record a DirectShow device; they exist only
         # on Windows. The engine has no "what can this machine do" function yet: this is the plainest test there is (the path separator).
-        Machine = [ordered]@{ Windows = [bool]$script:Win; CamRecording = [bool]$script:Win; KeyStore = [bool]$script:Win }
+        Machine = [ordered]@{ Windows = [bool](Test-ClipIsWindows); CamRecording = [bool](Test-ClipIsWindows); KeyStore = [bool](Test-ClipIsWindows) }
     })
 }
 Register-ClipRoute -Method GET -Page home -Path '/api/home/rec' -Handler {
@@ -302,7 +302,7 @@ Register-ClipRoute -Method POST -Page home -Path '/api/home/after' -MaxBody 1024
     switch ($key) {
         'autoHighlights' { if ($v -isnot [bool]) { return (Out-ClipError 400 'On or off.') } }
         'camRecord' {
-            if (-not $script:Win) { return (Out-ClipError 501 'Not available on this computer: camera recording needs Windows and Streamlabs Desktop.') }
+            if (-not (Test-ClipIsWindows)) { return (Out-ClipError 501 'Not available on this computer: camera recording needs Windows and Streamlabs Desktop.') }
             if ($v -isnot [bool]) { return (Out-ClipError 400 'On or off.') }
             if ($v -and -not (Get-CamSettings).Device) { return (Out-ClipError 409 'Set it up first, with the button below') }      # COPIED FROM Clip-Home.ps1:566
         }
@@ -350,13 +350,13 @@ Register-ClipRoute -Method POST -Page home -Path '/api/home/key-save' -MaxBody 1
     $k = ([string]$R.Body.key).Trim()
     if (-not $k) { return (Out-ClipError 400 'Paste your key in the box first.') }
     if ($k -notmatch '^sk-ant-[A-Za-z0-9_-]{8,200}$') { return (Out-ClipError 400 'That does not look like a key (sk-ant-).') }
-    if (-not $script:Win) { return (Out-ClipError 501 'Not available on this computer yet: the key store is a Windows setting.') }
+    if (-not (Test-ClipIsWindows)) { return (Out-ClipError 501 'Not available on this computer yet: the key store is a Windows setting.') }
     [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $k, 'User'); $env:ANTHROPIC_API_KEY = $k
     Out-ClipDone 'API key saved (the user environment, ANTHROPIC_API_KEY)' @{ Status = 'Saved. Press Test to check it works.' }
 }
 Register-ClipRoute -Method POST -Page home -Path '/api/home/key-remove' -MaxBody 256 -Handler {
     param($R)
-    if (-not $script:Win) { return (Out-ClipError 501 'Not available on this computer yet: the key store is a Windows setting.') }
+    if (-not (Test-ClipIsWindows)) { return (Out-ClipError 501 'Not available on this computer yet: the key store is a Windows setting.') }
     if (-not [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User')) { return (Out-ClipDone '' @{ Status = 'No key was saved.' }) }
     [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $null, 'User'); $env:ANTHROPIC_API_KEY = $null
     Out-ClipDone 'API key removed (the user environment, ANTHROPIC_API_KEY)'
@@ -412,7 +412,7 @@ Register-ClipJob -Page home -Name process -Key { param($Body) [string]$Body.name
 }
 Register-ClipJob -Page home -Name cam-setup -Key { param($Body) 'camera' } -Start {
     param($Body)
-    if (-not $script:Win) { return (Out-ClipError 501 'Not available on this computer: setting up camera recording needs Windows and Streamlabs Desktop.') }
+    if (-not (Test-ClipIsWindows)) { return (Out-ClipError 501 'Not available on this computer: setting up camera recording needs Windows and Streamlabs Desktop.') }
     $res = New-HomeResultFile 'cam'
     $c = Start-HomeChild 'Cam-Setup.ps1' @('-ResultFile', $res) $res; $c.Note = 'camera set-up'; return $c
 } -Progress { param($Job) "Talking to Streamlabs, $(Get-HomeElapsed $Job)" }

@@ -53,7 +53,7 @@ function Resolve-RvClip([string]$Rel) {
 # COPIED FROM Clip-Review.ps1:29-35 (Read-Meta, Get-ClipMeta): the clip's entry in clips.json beside it.
 function Read-RvMeta([string]$Dir) {
     $f = Join-Path $Dir 'clips.json'
-    if (Test-Path -LiteralPath $f) { try { return @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
+    if (Test-Path -LiteralPath $f) { try { return @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
     return @()
 }
 function Get-RvMeta($Clip) { return (Read-RvMeta $Clip.Dir | Where-Object { $_.clip -eq $Clip.Base } | Select-Object -First 1) }
@@ -276,10 +276,10 @@ Register-ClipRoute -Method GET -Page review -Path '/api/review/format' -Handler 
     Out-ClipFile $f
 }
 # COPIED FROM Clip-Review.ps1:585 (Get-ChatFile) and 632-648 (Load-Chat): the chat so far, kept by Chat-Clip.ps1 beside the app's other temp files.
-function Get-RvChatFile($Clip) { return (Join-Path (Join-Path $env:TEMP 'clip-chat') (($Clip.Base -replace '[^\w\- ]', '_') + '.json')) }
+function Get-RvChatFile($Clip) { return (Join-Path (Join-Path (Get-ClipTempDir) 'clip-chat') (($Clip.Base -replace '[^\w\- ]', '_') + '.json')) }
 function Read-RvChat($Clip) {
     $f = Get-RvChatFile $Clip; $hist = @()
-    if (Test-Path -LiteralPath $f) { try { $hist = @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
+    if (Test-Path -LiteralPath $f) { try { $hist = @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
     return @($hist)
 }
 Register-ClipRoute -Method GET -Page review -Path '/api/review/chat' -Handler {
@@ -384,7 +384,7 @@ Register-ClipRoute -Method POST -Page review -Path '/api/review/capcut' -MaxBody
     if ($v -is [string] -and $v) { foreach ($l in $made.Keys) { if ((Get-RelPath $made[$l]) -eq $v) { $pick = $l } } }
     if (-not $pick) { return (Out-ClipError 409 "Pick a made version next to $($script:RvRawName), then send it.") }
     Save-RvFields $c $f
-    if (-not $script:Win) { return (Out-ClipError 501 'Not available yet on this computer: sending to CapCut.') }
+    if (-not (Test-ClipIsWindows)) { return (Out-ClipError 501 'Not available yet on this computer: sending to CapCut.') }
     $title = $f.title; if (-not $title) { $title = "Clip $($c.Rank)" }
     try { $msg = Send-ClipToCapCut $made[$pick] "$title ($($script:RvMadeName[$pick]))" } catch { return (Out-ClipError 500 "It could not be sent to CapCut: $($_.Exception.Message)") }
     if ($msg -like 'CapCut is not installed*') { return (Out-ClipDone "send to CapCut: $($c.Base) $pick not sent (CapCut is not installed)" @{ Said = 'CapCut is not on this computer: nothing was sent.'; Tip = $msg; Status = [string](Get-RvProp (Get-RvMeta $c) 'status') }) }
@@ -518,15 +518,15 @@ Register-ClipJob -Page review -Name make -Key { param($Body) $(if ([string]$Body
         $ch.blur = $ch.layoutFit; $ch.crop = $ch.layoutFill; $ch.editKit = $false; $ch.hook = $true; $ch.hookText = $f.title; $ch.rehookText = $f.rehook
         $sf = Get-RvSettingsCopy $ch
         if ($f.formats.Count -ge 2) {
-            $r = Start-ClipChild 'Make-Story.ps1' @('-Path', $c.Path, '-Formats', ($f.formats -join ','), '-PeakOffset', $peak, '-SettingsOverride', $sf, '-Quiet')
+            $r = Start-ClipJobChild 'Make-Story.ps1' @('-Path', $c.Path, '-Formats', ($f.formats -join ','), '-PeakOffset', $peak, '-SettingsOverride', $sf, '-Quiet')
             $kinds = @('mix'); $mixed = $true; $note = "make $($c.Base): $((($f.formats | ForEach-Object { $script:RvLayouts[$_] }) -join ', ')) together"
         } else {
-            $r = Start-ClipChild 'Convert-Clip.ps1' @('-Path', $c.Path, '-PeakOffset', $peak, '-SettingsOverride', $sf, '-Quiet')
+            $r = Start-ClipJobChild 'Convert-Clip.ps1' @('-Path', $c.Path, '-PeakOffset', $peak, '-SettingsOverride', $sf, '-Quiet')
             $kinds = @($f.formats); $mixed = $false; $note = "make $($c.Base): $($script:RvLayouts[$f.formats[0]])"
         }
     } else {
-        $r = $(if ($who -eq 'free') { Start-ClipChild 'Make-FreeCut.ps1' @('-Path', $c.Path, '-PeakOffset', $peak, '-ResultFile', $res, '-Quiet') }
-               else { $fm = @($f.formats); if (-not $fm) { $fm = @('none') }; Start-ClipChild 'Make-AiCut.ps1' @('-Path', $c.Path, '-Formats', ($fm -join ','), '-PeakOffset', $peak, '-ResultFile', $res, '-Quiet') })
+        $r = $(if ($who -eq 'free') { Start-ClipJobChild 'Make-FreeCut.ps1' @('-Path', $c.Path, '-PeakOffset', $peak, '-ResultFile', $res, '-Quiet') }
+               else { $fm = @($f.formats); if (-not $fm) { $fm = @('none') }; Start-ClipJobChild 'Make-AiCut.ps1' @('-Path', $c.Path, '-Formats', ($fm -join ','), '-PeakOffset', $peak, '-ResultFile', $res, '-Quiet') })
         $r.ResultFile = $res; $kinds = @(); $mixed = $false; $note = "$(if ($who -eq 'free') { 'AI free hand' } else { 'AI''s cut' }) of $($c.Base)"
     }
     (Get-RvShared)[[string]$r.Process.Id] = [hashtable]::Synchronized(@{ Path = $c.Path; Rel = $c.Rel; Base = $c.Base; Dir = $c.Dir; Who = $who; Kinds = @($kinds); Mixed = $mixed; Started = (Get-Date); Done = $false; Said = ''; Tip = ''; Made = '' })
@@ -559,7 +559,7 @@ Register-ClipJob -Page review -Name make -Key { param($Body) $(if ([string]$Body
             } else { $x.Said = 'Nothing was made. The details are in the activity list.'; $x.Tip = 'Nothing was made. The details are in the app''s activity list on Home.' }
             Write-ClipLog "review: $($x.Base): made $($fresh -join ', ')$(if ($missing) { '; not made ' + ($missing -join ', ') })"
         } else {
-            $ar = $null; try { if ($Job.ResultFile -and (Test-Path -LiteralPath $Job.ResultFile)) { $ar = Get-Content -LiteralPath $Job.ResultFile -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { Add-SilentError $_ }
+            $ar = $null; try { if ($Job.ResultFile -and (Test-Path -LiteralPath $Job.ResultFile)) { $ar = Get-Content -LiteralPath $Job.ResultFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson } } catch { Add-SilentError $_ }
             if ($ar) { $full = "$([string]$ar.summary)$(if ($ar.ok) { ' It is in the Library, under Finished.' })"; $x.Said = (Get-RvShort $full).Text; $x.Tip = $full }
             elseif ($Job.State -eq 'cancelled') { $x.Said = 'Stopped.' }
             else { $x.Said = 'The AI''s cut did not finish. See the activity log.'; $x.Tip = 'The AI''s cut did not finish. The reason is in the activity log on the Home tab.' }
@@ -578,7 +578,7 @@ Register-ClipJob -Page review -Name formats -Start {
     try { $at = Get-RvBodyNumber $Body 'at' 0 21600 } catch { return (Out-ClipError 400 $_.Exception.Message) }
     foreach ($old in @($ClipShared.Jobs.Values | Where-Object { $_.Kind -eq 'review.formats' })) { if (Stop-ClipJob $old) { Write-ClipLog "review: stopped the format stills before ($($old.Note))" } }
     $out = Get-RvFormatDir $c
-    $r = Start-ClipChild 'Convert-Clip.ps1' @('-Path', $c.Path, '-PreviewDir', $out, '-PreviewAt', $at.ToString('0.0', $script:RvInv), '-Quiet')
+    $r = Start-ClipJobChild 'Convert-Clip.ps1' @('-Path', $c.Path, '-PreviewDir', $out, '-PreviewAt', $at.ToString('0.0', $script:RvInv), '-Quiet')
     $r.Note = "format stills of $($c.Base) at $([Math]::Round($at, 1)) s"
     return $r
 }
@@ -592,7 +592,7 @@ Register-ClipJob -Page review -Name chat -Key { param($Body) [string]$Body.path 
     Save-RvFields $c $f
     $res = Join-Path (Get-RvTemp) ("chat-" + [Guid]::NewGuid().ToString('N') + '.json'); $msgFile = "$res.msg.txt"
     [IO.File]::WriteAllText($msgFile, $t, (New-Object Text.UTF8Encoding($false)))
-    $r = Start-ClipChild 'Chat-Clip.ps1' @('-File', $c.Path, '-MessageFile', $msgFile, '-ResultFile', $res)
+    $r = Start-ClipJobChild 'Chat-Clip.ps1' @('-File', $c.Path, '-MessageFile', $msgFile, '-ResultFile', $res)
     $r.ResultFile = $res; $r.Note = "chat about $($c.Base)"
     return $r
 }

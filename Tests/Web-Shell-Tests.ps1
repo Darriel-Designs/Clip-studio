@@ -121,7 +121,7 @@ Check 'the server makes no Windows-only call of its own (no WPF, no Windows Form
         if ($x -match "'[A-Za-z]:\\") { throw "a drive path is written into $($f.Name)" }
     }
 }
-Check 'a route file has no generic "run this": no Invoke-Expression, no script block made from text, no Start-Process (a job starts one of the app''s scripts through Start-ClipChild)' {
+Check 'a route file has no generic "run this": no Invoke-Expression, no script block made from text, no Start-Process (a job starts one of the app''s scripts through Start-ClipJobChild)' {
     foreach ($f in (Get-WsFiles (Join-Path $root 'Routes') @('.ps1'))) { $x = [IO.File]::ReadAllText($f.FullName); foreach ($bad in 'Invoke-Expression', 'iex ', 'ScriptBlock]::Create', 'Start-Process', 'Add-Type') { if ($x.Contains($bad)) { throw "$($f.Name) uses $bad" } } }
 }
 Check 'Register-ClipRoute refuses a path outside the page''s own /api/<page>/, a POST that is not one named action, a bad page name, and the same path twice (the server does not start)' {

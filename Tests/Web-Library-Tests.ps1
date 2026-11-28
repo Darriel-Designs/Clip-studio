@@ -64,7 +64,7 @@ function Start-WsServer([string[]]$More = @(), [string]$Instance = '') {
     $seen = Join-Path $wsTmp "seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}')
     $log = Join-Path $wsTmp "log-$tag.log"
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-Recordings', $script:lbRecs, '-Instance', $Instance, '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log, '-TestHooks') + $(if ($script:lbChatDir) { @('-Seam', "ChatDir=$($script:lbChatDir)") } else { @() }) + $More
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-Recordings', $script:lbRecs, '-Instance', $Instance, '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log, '-TestHooks') + $(if ($script:lbChatDir) { @('-Seam', "ChatDir=$($script:lbChatDir)$(if ($script:lbFinishDir) { ';FinishDir=' + $script:lbFinishDir })") } else { @() }) + $More
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $p = [Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()
@@ -136,6 +136,9 @@ else {
     $lbLocalWas = $env:LOCALAPPDATA; $lbRecsWas = $env:CLIPSTUDIO_RECORDINGS
     $script:lbChatDir = Join-Path $wsTmp 'chat'; [void](New-Item -ItemType Directory -Force $script:lbChatDir)      # the chat files (the ChatDir seam)
     $lbLocal = Join-Path $wsTmp 'localappdata'; [void](New-Item -ItemType Directory -Force $lbLocal)
+    # R4: a Finish folder of the test's own (the FinishDir seam) with the app's committed manifest and no .drx yet, so the pack starts "to come"; a check adds a .drx
+    $script:lbFinishDir = Join-Path $wsTmp 'finish'; [void](New-Item -ItemType Directory -Force $script:lbFinishDir)
+    Copy-Item -LiteralPath (Join-Path (Join-Path $root 'Finish') 'house-finish.json') -Destination $script:lbFinishDir
     $ws = $null
     try {
         $env:LOCALAPPDATA = $lbLocal      # the server's CapCut folder: a temp folder (CapCut is "not installed" there; the engine has no seam for it yet)
@@ -334,6 +337,44 @@ else {
             $r = Invoke-WsPost $ws $sess '/api/library/numbers' (ConvertTo-Json -Compress @{ recording = $row.Recording; clip = $row.Clip; likes = $true }); if ($r.Status -ne 400) { throw "true answered $($r.Status)" }
             if ((Get-Content $ws.Log -Raw) -notmatch "library\.numbers : numbers saved for") { throw 'not in the log' }
         }
+        Check 'House finish in Resolve, this clip (R4, as Library-Page.ps1 does it): greyed with the pack''s reason while it is to come, and refused (409); with a pack, Off and one node off are written into record.options.finish (Get-ClipFinishChoice reads them back); Use the default takes it away; Off in Settings greys and refuses; bad input 400, an unknown clip 404; logged' {
+            . (Join-Path $root 'Resolve-Finish.ps1'); $script:ClipFinishDirOverride = $script:lbFinishDir
+            $row = $lrows[0]; $drx = Join-Path $script:lbFinishDir 'house-finish.drx'
+            function Get-LbFinRow { return @((Get-LbJson $ws '/api/library/rows').Rows | Where-Object { $_.Clip -eq $row.Clip -and $_.Recording -eq $row.Recording })[0].Finish }
+            function Send-LbFin($body) { return (Invoke-WsPost $ws $sess '/api/library/finish' (ConvertTo-Json -Compress -Depth 4 $body)) }
+            try {
+                $f = Get-LbFinRow; if ($f.Enabled -or $f.NodesEnabled -or $f.DefaultEnabled) { throw 'not greyed while the pack has no .drx' }
+                if ($f.Why -notmatch '^To come: The finish pack is not complete') { throw "the reason: $($f.Why)" }
+                $w0 = [string](Get-ClipFinishPack).Why; Test-WsSame $f.Tip ($w0.Substring(0, 1).ToUpper() + $w0.Substring(1)) 'the whole reason as the tooltip'
+                $body = @{ recording = $row.Recording; clip = $row.Clip; on = $false; nodes = @{ curve = $true; edge = $true; grain = $true } }
+                $r = Send-LbFin $body; Test-WsSame $r.Status 409 'a switch while the pack is to come'
+                [IO.File]::WriteAllBytes($drx, [byte[]](1..64))      # a made-up .drx (nothing reads it but its hash)
+                $f = Get-LbFinRow; if (-not $f.Enabled -or -not $f.On -or -not $f.NodesEnabled -or $f.DefaultEnabled) { throw "with a pack: $($f | ConvertTo-Json -Compress)" }
+                Test-WsSame $f.Why 'The default from Settings: every clip.' 'the line under it'
+                $r = Send-LbFin $body; if ($r.Status -ne 200) { throw "off answered $($r.Status): $($r.Text)" }
+                $e = Get-ClipEntry $row.MetaFile $row.Clip; Test-WsSame $e.record.options.finish.on $false 'record.options.finish.on'
+                $ch = Get-ClipFinishChoice $e (Get-ClipFinishPack); Test-WsSame $ch.On $false 'Get-ClipFinishChoice'; Test-WsSame $ch.Mode 'off for this clip (its own setting)' 'its mode'
+                $body.on = $true; $body.nodes.grain = $false; $r = Send-LbFin $body; if ($r.Status -ne 200) { throw "a node off answered $($r.Status): $($r.Text)" }
+                $e = Get-ClipEntry $row.MetaFile $row.Clip; $ch = Get-ClipFinishChoice $e (Get-ClipFinishPack)
+                Test-WsSame $ch.On $true 'on again'; Test-WsSame $ch.Nodes['grain'] $false 'grain off'; Test-WsSame $ch.Nodes['curve'] $true 'curve on'
+                $f = Get-LbFinRow; Test-WsSame $f.Nodes.grain $false 'the row: grain'; Test-WsSame $f.Own $true 'its own setting'; Test-WsSame $f.DefaultEnabled $true 'Use the default'
+                Test-WsSame $f.Why "This clip's own setting. In Settings: every clip." 'the line under it'
+                $plan = Get-ClipFinishPlan $e 'V9'; Test-WsSame $plan.State 'on' 'the timeline plan'; Test-WsSame (@($plan.Nodes | Where-Object { $_.Setting -eq 'grain' })[0].On) $false 'the plan''s grain node'
+                $r = Send-LbFin @{ recording = $row.Recording; clip = $row.Clip; default = $true }; if ($r.Status -ne 200) { throw "Use the default answered $($r.Status): $($r.Text)" }
+                $e = Get-ClipEntry $row.MetaFile $row.Clip; if ($e.record.PSObject.Properties['options'] -and $e.record.options -and $e.record.options.PSObject.Properties['finish']) { throw 'Use the default left the clip''s own setting' }
+                Test-WsSame ($r.Text | ConvertFrom-Json).data.Said 'This clip follows the choice in Settings again.' 'what it says'
+                foreach ($bad in @(@{ recording = $row.Recording; clip = $row.Clip; on = 'yes'; nodes = @{ curve = $true; edge = $true; grain = $true } }, @{ recording = $row.Recording; clip = $row.Clip; on = $true; nodes = @{ curve = $true; edge = $true } })) {
+                    $r = Send-LbFin $bad; Test-WsSame $r.Status 400 "bad input $(ConvertTo-Json -Compress -Depth 4 $bad)" }
+                $r = Send-LbFin @{ recording = $row.Recording; clip = 'nope'; default = $true }; Test-WsSame $r.Status 404 'an unknown clip'
+                $setWas = [IO.File]::ReadAllText($ws.Settings)
+                try {
+                    $sj = $setWas | ConvertFrom-Json; $sj | Add-Member -NotePropertyName resolveFinish -NotePropertyValue 'off' -Force; [IO.File]::WriteAllText($ws.Settings, ($sj | ConvertTo-Json -Depth 8))
+                    $f = Get-LbFinRow; if ($f.Enabled) { throw 'not greyed while Settings says Off' }; Test-WsSame $f.Why 'Off for every clip: House finish in Resolve is Off in Settings.' 'the line under it'
+                    $r = Send-LbFin $body; Test-WsSame $r.Status 409 'a switch while Settings says Off'
+                } finally { [IO.File]::WriteAllText($ws.Settings, $setWas) }
+                if ((Get-Content $ws.Log -Raw) -notmatch 'library\.finish : house finish for ') { throw 'not in the log' }
+            } finally { Remove-Item -LiteralPath $drx -Force -ErrorAction SilentlyContinue; $script:ClipFinishDirOverride = '' }
+        }
         Check 'entering All clips makes a record for a clip that has none (POST /api/library/sync: Add-MissingClipRecords), and says how many; a second time makes none' {
             $row = $lrows[1]; $e = Get-ClipEntry $row.MetaFile $row.Clip
             Update-ClipMeta $row.MetaFile $row.Clip @{ record = $null }
@@ -347,7 +388,7 @@ else {
             $seenBefore = Get-Content $ws.Seen -Raw
             foreach ($a in @(@('/api/library/seen', @{ path = $c1.Rel }), @('/api/library/ready', @{ path = $c1.Rel }), @('/api/library/capcut', @{ path = $c1.Rel }), @('/api/library/delete', @{ path = $c1.Rel }),
                     @('/api/library/change', @{ path = $c1.Rel; undo = $true }), @('/api/library/chat', @{ path = $c1.Rel; text = 'hi' }), @('/api/library/chat-clear', @{ path = $c1.Rel }),
-                    @('/api/library/resolve', @{ path = $c1.Rel; kind = 'open' }), @('/api/library/sync', @{}), @('/api/library/numbers', @{ recording = 'x'; clip = 'y' }))) {
+                    @('/api/library/resolve', @{ path = $c1.Rel; kind = 'open' }), @('/api/library/sync', @{}), @('/api/library/numbers', @{ recording = 'x'; clip = 'y' }), @('/api/library/finish', @{ recording = 'x'; clip = 'y'; default = $true }))) {
                 $r = Invoke-WsPost $ws $sess $a[0] (ConvertTo-Json -Compress $a[1]) -Drop @('X-Clip-Form'); if ($r.Status -ne 403) { throw "$($a[0]) without the form token answered $($r.Status)" }
                 $r = Invoke-WsPost $ws $sess $a[0] (ConvertTo-Json -Compress $a[1]) -Drop @('Origin'); if ($r.Status -ne 403) { throw "$($a[0]) without Origin answered $($r.Status)" }
             }
@@ -453,6 +494,14 @@ else {
                 [void](Invoke-LbPage "const f = document.getElementById('lb-num-views'); f.focus(); f.value = '2.5k'; f.dispatchEvent(new Event('input')); return 1;"); Send-LbKey 'Enter'
                 $o = (Invoke-LbPage "for (let i = 0; i < 40 && !/Saved the numbers|must be/.test(document.getElementById('lb-all-status').textContent); i++) { await new Promise(r => setTimeout(r, 250)); } return JSON.stringify({ s: document.getElementById('lb-all-status').textContent, cell: document.querySelector('#lb-rows .lb-arow[aria-selected=true] .c6').textContent });") | ConvertFrom-Json
                 if ($o.s -notmatch '^Saved the numbers') { throw "the status said: $($o.s)" }; Test-WsSame $o.cell '2500' 'the row''s views'
+            }
+            Check 'headless: All clips, This clip: House finish in Resolve has its switch, Curve, Edge fade, Grain and Use the default, greyed with the pack''s reason while it is to come, every one 44 px tall' {
+                $o = (Invoke-LbPage "for (let i = 0; i < 40 && !document.getElementById('lb-hf-why').textContent; i++) { await new Promise(r => setTimeout(r, 250)); } const g = id => document.getElementById(id);
+                    return JSON.stringify({ on: g('lb-hf-on').disabled, nodes: ['curve', 'edge', 'grain'].map(k => g('lb-hf-' + k).disabled), def: g('lb-hf-default').disabled, why: g('lb-hf-why').textContent, tip: g('lb-hf').title,
+                      h: Math.min(...['lb-hf', 'lb-hf-curve', 'lb-hf-edge', 'lb-hf-grain', 'lb-hf-default'].map(i => g(i).getBoundingClientRect().height)), words: ['lb-hf-curve', 'lb-hf-edge', 'lb-hf-grain'].map(i => g(i).textContent).join('|') });") | ConvertFrom-Json
+                if (-not $o.on -or @($o.nodes | Where-Object { -not $_ }).Count -or -not $o.def) { throw "not greyed: $($o | ConvertTo-Json -Compress)" }
+                if ($o.why -notmatch '^To come: The finish pack is not complete') { throw "the line under it: $($o.why)" }; if ($o.tip -notmatch 'house-finish\.drx is not there yet') { throw "the tooltip: $($o.tip)" }
+                Test-WsSame $o.words 'Curve|Edge fade|Grain' 'the nodes'; if ($o.h -lt 44) { throw "a control is $($o.h) px tall" }
             }
             Check 'headless: the menu''s Library row (data-page library) opens the view last used; the page shows no error' {
                 $o = (Invoke-LbPage "document.querySelector('.menu-row[data-page=preview]').click(); await new Promise(r => setTimeout(r, 1500)); document.querySelector('.menu-row[data-page=library]').click(); await new Promise(r => setTimeout(r, 2000));

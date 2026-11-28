@@ -29,7 +29,7 @@ function Get-ClipJson($Row, [int]$Index) {
         Blocks = @($m.Blocks | ForEach-Object { [ordered]@{ Kind = [string]$_.Kind; A = [double]$_.A; B = [double]$_.B; Label = [string]$_.Label } })
         Markers = @($m.Markers | ForEach-Object { [ordered]@{ T = [double]$_.T; Text = [string]$_.Text } })
         LengthText = $(if ($null -ne $m.Length) { Format-PreviewLength ([double]$m.Length) } else { '' })
-        Peaks = $null; Timeline = $null; SongTitle = (Get-ClipSongTitle $f $m.Base)
+        Peaks = $null; Timeline = $null; SongTitle = (Get-ClipSongTitle $f $m.Base); Shown = [string]$m.Shown
     }
     if ($null -ne $m.Length -and [double]$m.Length -gt 0) {
         $len = [double]$m.Length; $peaks = Get-PreviewPeaks $f

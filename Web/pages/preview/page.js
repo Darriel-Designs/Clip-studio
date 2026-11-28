@@ -150,7 +150,7 @@
         setWhich();
         var where = $('pv-where'); where.textContent = c.RecClock ? (c.RecClock + (approved ? ' IN THE RECORDING' : ' in the recording')) : ''; where.hidden = !c.RecClock;
         // The big title: the written headline; with none, the song's name from the record (the approved picture's big title is a song name). Never a filler.
-        var title = $('pv-title'), big = c.Title || (approved ? '' : c.SongTitle);
+        var title = $('pv-title'), big = c.Title || (approved ? '' : (c.Shown || c.SongTitle));      // Shown: Get-PreviewModel's name (Get-ClipShownName), as the Windows Preview shows it
         title.textContent = big ? big.toUpperCase() : (approved ? 'NO HEADLINE YET' : '');
         title.hidden = !big && !approved;
         if (c.Title) { title.title = c.Title; } else if (big) { title.title = 'No headline is written for this clip: this is the song\'s name.'; } else { title.removeAttribute('title'); }

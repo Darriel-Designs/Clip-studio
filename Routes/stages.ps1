@@ -25,7 +25,7 @@
 #   POST /api/stages/keep-held      { rec, at }                             Find-Highlights.ps1 -Path <recording> -KeepHeld <at>
 #   POST /api/stages/hand-on        { rec }                                 Seat-Run.ps1 -HandOn -Dir <clips folder>
 #   POST /api/stages/send-back      { rec, clip, seat, note, rule }         Seat-Run.ps1 -SendBack -MetaFile -Clip -Seat -NoteFile -ResultFile [-MakeRule]
-# TEST ONLY: the four jobs always call Start-ClipChild with the real script and its real arguments; a test passes -Seam "StandIn=<Script.ps1>><Tests\Web-Stages-Standin.ps1>"
+# TEST ONLY: the four jobs always call Start-ClipJobChild with the real script and its real arguments; a test passes -Seam "StandIn=<Script.ps1>><Tests\Web-Stages-Standin.ps1>"
 # and the stand-in runs in its place with the same arguments (it records them and changes nothing). The seats file is the -Seam SeatsFile.
 # ASCII-only source.
 . (Join-Path $script:CoreRoot 'Stages.ps1')      # Stages.ps1 loads Run-Wait.ps1, Post-Rule.ps1 and Seats.ps1
@@ -90,9 +90,7 @@ function Get-StSongTitle($clip) { if ($clip.Song -and [string]$clip.Song.title) 
 # AUDIT 7 (no filler where a name belongs): today's "Clip 3 (no headline yet)" (Clip-Stages.ps1:412) becomes the song's name and the time in the recording;
 # the missing headline is said once, in the grey line under it (NoHeadline).
 function Get-StClipName($clip) {
-    if ($clip.Title) { return [string]$clip.Title }
-    $song = Get-StSongTitle $clip; $at = Get-StAt ([string]$clip.At)
-    if ($song -and $at) { return "$song, at $at" }; if ($song) { return $song }; if ($at) { return "A clip at $at" }
+    $n = Get-ClipShownName $clip ([string]$clip.Clip) -WithTime; if ($n) { return $n }      # the engine's one rule: the headline, else the song and its time, else its place in the recording
     return "Clip $($clip.Rank)"
 }
 # COPIED FROM Clip-Stages.ps1:413-417 (the grey line under a clip: length, song, artist), with commas for the dots (AUDIT 6)
@@ -113,12 +111,7 @@ function Get-StWho([string]$who) { if ($script:StWhoWord.ContainsKey($who)) { re
 # ready to post, the same function Home's "N ready to post" and the menu's Post count read). For one recording, its files are matched to the recording by
 # Post-Rule.ps1's map (posted-from.json, which Save-ClipToPost writes as it saves). A clip that only passed Check is "ready to watch", and one whose Look stage
 # needs him is not counted (ruling 15).
-function Get-StReadyToPost([string]$Dir) {
-    $files = @(Get-PostedClips); if (-not $files.Count) { return 0 }
-    $map = Read-PostedMap (Get-PostedFolder); $n = 0
-    foreach ($f in $files) { $e = $map[$f.Name]; if ($e -and [string]$e.dir -and [string]::Equals(([string]$e.dir).TrimEnd('\', '/'), $Dir.TrimEnd('\', '/'), $script:PathCmp)) { $n++ } }
-    return $n
-}
+function Get-StReadyToPost([string]$Dir) { return @(Get-ReadyToPostClips $Dir).Count }      # Common.ps1: the saved clips that came from this recording's clips folder (posted-from.json)
 function Get-StReadyToWatch($d) { return @($d.Clips | Where-Object { [string]$_.Stages.post.state -eq 'needs you' -and [string]$_.Stages.look.state -ne 'needs you' }) }
 
 # ---------- where a clip is now ----------
@@ -854,10 +847,10 @@ Register-ClipRoute -Method POST -Page stages -Path '/api/stages/pass-anyway' -Ma
 
 # ---------- the long jobs ----------
 # Today's page starts these as hidden child processes of Windows PowerShell (Clip-Stages.ps1:689, 699, 1067; Seat-Desk.ps1:377) and watches them exit on a 3 s
-# timer. Here each is a registered job: Start-ClipChild runs the same script with the same arguments under the server's own PowerShell, no window.
+# timer. Here each is a registered job: Start-ClipJobChild runs the same script with the same arguments under the server's own PowerShell, no window.
 function Start-StJob([string]$Script, [string[]]$Arguments, [string]$Note, [string]$ResultFile = '') {
-    # a test stands a script in through the server's StandIn seam (Start-ClipChild does it); the route always names the real script with its real arguments
-    $r = Start-ClipChild $Script $Arguments; $r.ResultFile = $ResultFile; $r.Note = $Note; return $r
+    # a test stands a script in through the server's StandIn seam (Start-ClipJobChild does it); the route always names the real script with its real arguments
+    $r = Start-ClipJobChild $Script $Arguments; $r.ResultFile = $ResultFile; $r.Note = $Note; return $r
 }
 Register-ClipJob -Page stages -Name rest -Key { param($Body) 'rec:' + [string]$Body.rec } -Start {
     param($Body)

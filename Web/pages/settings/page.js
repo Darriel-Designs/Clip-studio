@@ -159,6 +159,14 @@
       lookA.appendChild(group('Look', [lookFact, askT.root]));
       var kitT = tog('editKit', 'Also save a CapCut kit', 'Separate camera, game and captions', { id: 'sx-kit' });
       var kitGroup = group('Editing', [kitT]); lookA.appendChild(kitGroup);
+      // R4 (W-0626): House finish in Resolve, the three choices one under another and the finish pack's line under them (Clip-Settings.glass.ps1, skin 7e16d06)
+      var finSeg = ui.segmented([
+        { value: 'all', text: 'Every clip', tip: 'The house finish (curve, edge fade, grain) goes on every clip\'s Resolve timeline, unless a clip is turned off in the Library.' },
+        { value: 'clips', text: 'Only clips I turn on', tip: 'Only a clip you turn on in the Library, under All clips, gets the house finish.' },
+        { value: 'off', text: 'Off', tip: 'No clip gets the house finish in Resolve.' }], { value: null, vertical: true, label: 'House finish in Resolve', onChange: function (v) { S.st.resolveFinish = v; markDirty('settings'); } });
+      finSeg.root.id = 'sx-finish'; C.resolveFinish = { set: function (v) { finSeg.set(v); }, root: finSeg.root };
+      var finLine = el('p', { cls: 'sx-help', id: 'sx-finish-line' });
+      lookA.appendChild(group('House finish in Resolve', [finSeg.root, finLine]));
       var quit = ui.confirmButton('Quit Clip Studio', { plain: true, icon: '', ask: 'Press again to stop Clip Studio.', armedText: 'Quit: press again', tip: 'Stops Clip Studio\'s server. Closing the window does not.', onConfirm: function () {
         api.postJson('/api/shell/quit', {}).then(function () { say('Clip Studio is stopping. You can close this window.'); }, function (e) { say(String(e.message), 'bad'); });
       } }); quit.button.id = 'sx-quit';
@@ -247,6 +255,8 @@
         detectWrap.hidden = !d.Can.Detect;
         detectNote.textContent = 'Read from your Streamlabs scene.'; ui.tip(detectNote, 'Read from your Streamlabs scene. The Before it\'s made preview shows it in green.');
         kitGroup.hidden = !d.Can.CapCut;
+        C.resolveFinish.set(st.resolveFinish || 'all');
+        var fp = d.FinishPack || {}; finLine.textContent = fp.Line || ''; if (fp.Tip) { ui.tip(finLine, fp.Tip); } else { finLine.removeAttribute('title'); finLine.removeAttribute('aria-description'); }
         lookFact.textContent = 'Clip Studio here has one look: ' + d.Look + '.';
         ui.tip(lookFact, 'The look picker is not built for this page yet.' + (d.WindowsLook ? ' The Windows app opens in ' + d.WindowsLook + '.' : ''));
         askT.set(!d.AskLook);
@@ -256,7 +266,7 @@
         var st = S.st, o = {};
         ['ratio', 'fitCrop', 'reactionPicture', 'reactionTop', 'lowChinWords', 'runWaits', 'captionStyle', 'layoutHook', 'layoutFill', 'layoutFit', 'layoutGameplay', 'layoutStory', 'captions', 'hook', 'smartPicks', 'highlightCount', 'highlightSeconds'].forEach(function (k) { o[k] = st[k]; });
         if (S.data.HasAi) { o.aiPicks = st.aiPicks; }
-        if (S.data.Can.CapCut) { o.editKit = st.editKit; }
+        if (S.data.Can.CapCut) { o.editKit = st.editKit; } o.resolveFinish = st.resolveFinish || 'all';
         o.cam = {}; ['x', 'y', 'w', 'h'].forEach(function (k) { var n = parseInt(camFields[k].value, 10); o.cam[k] = Math.max(0, Math.min(k === 'x' || k === 'w' ? 3840 : 2160, n >= 0 ? n : 0)); });
         o.hookText = String(st.hookText || ''); o.rehookText = String(st.rehookText || ''); o.focus = String(st.focus || '');
         return o;

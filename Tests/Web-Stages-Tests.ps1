@@ -3,7 +3,7 @@
 #   - reading: every GET is compared with what the engine functions return when called here, in this process, on the fresh test recordings (read only)
 #   - writing: every action on a SCRATCH COPY of those recordings' notes (clips.json, moments.json, understanding.json, seats.json) and finished clips, with empty
 #     stand-ins for the recording and the found clips; the seats file and settings.json are temp files; nothing of the app's own, and nothing under the fresh recordings, is written
-#   - the long jobs: the route always calls Start-ClipChild with the real script and its real arguments; the server is given -Seam "StandIn=<script>><Tests\Web-Stages-Standin.ps1>"
+#   - the long jobs: the route always calls Start-ClipJobChild with the real script and its real arguments; the server is given -Seam "StandIn=<script>><Tests\Web-Stages-Standin.ps1>"
 #     and the stand-in records the arguments it was given (and CLIPSTUDIO_STANDIN_FOR) in a file this test reads: start, status, the same key refused, cancel, done with its result
 #   - the page: a headless Edge (Tests\Web-Cdp.ps1: its own temp profile, no window): it loads, its controls respond, Tab order, Enter and Space,
 #     the focus ring, the 44 px targets, and the list of every control (the inventory)

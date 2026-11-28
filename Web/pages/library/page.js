@@ -20,6 +20,7 @@
   // A clip's name: its headline; with none, the song's name and where it is in the recording (the audit, ruling 7: never "Clip 5 (no headline yet)")
   function clipName(c) {
     if (c.Title) { return c.Title; }
+    if (c.Shown) { return c.Shown; }      // the engine's one rule (Get-ClipShownName): the song and its time, else its place in the recording
     var at = fmtAt(c.At);
     if (c.SongTitle) { return c.SongTitle + (at ? ', at ' + at : ''); }
     return at ? 'At ' + at + ' in the recording' : 'A clip with no headline';
@@ -209,7 +210,7 @@
         tl.forEach(function (t) {
           var row = el('div', 'lb-tl'); row.appendChild(el('span', 'lb-tl-name', t.Name));
           row.appendChild(el('span', 'ui-sub', fmtWhen(t.Made) + ', ' + t.Notes + ' note' + (t.Notes !== 1 ? 's' : '') + (t.Imported ? ', in Resolve' : '')));
-          ui.tip(row, t.Name + ': made ' + fmtWhen(t.Made) + (t.Via === 'script' ? ' in the open Resolve' : ' as a timeline file') + '.'); tlBox.appendChild(row);
+          ui.tip(row, t.Name + ': made ' + fmtWhen(t.Made) + (t.Via === 'script' ? ' in the open Resolve' : ' as a timeline file') + '.'); tlBox.appendChild(row); if (t.Finish) { var fl = el('div', { cls: 'ui-sub lb-tl-finish' + (t.Finish.Failed ? ' bad' : ''), text: t.Name + ': house finish ' + t.Finish.Word }); ui.tip(fl, t.Finish.Tip); tlBox.appendChild(fl); }
         });
       }
       function drawHint() {
@@ -411,6 +412,33 @@
       });
       aInsp.appendChild(numGrid);
       var saveNumB = ui.button('Save numbers', { tip: 'Keeps the numbers you typed for this clip.', onClick: saveNumbers }); saveNumB.id = 'lb-save-numbers'; saveNumB.disabled = true; aInsp.appendChild(saveNumB);
+      // R4 (W-0626): the house finish in Resolve for this clip, as Library-Page.ps1 has it under Save numbers (skin 7e16d06): its switch, the three nodes,
+      // Use the default, and the reason when it is greyed (the pack is not complete, or Settings says Off). Each change is saved at once (POST /api/library/finish).
+      aInsp.appendChild(label('House finish in Resolve'));
+      var FIN_TIP = { on: 'This clip gets the house finish (curve, edge fade, grain) on its Resolve timeline.', def: 'Takes this clip\'s own setting away, so the choice in Settings decides.' };
+      var finOn = ui.toggle({ text: 'House finish', tip: FIN_TIP.on, onChange: function () { saveFinish(false); } }); finOn.root.id = 'lb-hf'; finOn.button.id = 'lb-hf-on';
+      var finNodes = {}; var finRow = el('div', { id: 'lb-hf-nodes', cls: 'lb-hf-nodes' });
+      [['curve', 'Curve', 'The house film curve (house-film-curve.cube).'], ['edge', 'Edge fade', 'The soft darkening at the edges.'], ['grain', 'Grain', 'Resolve\'s Film Grain, last.']].forEach(function (n) {
+        var c = ui.checkbox({ text: n[1], tip: n[2], onChange: function () { saveFinish(false); } }); c.root.id = 'lb-hf-' + n[0]; finNodes[n[0]] = { box: c, tip: n[2] }; finRow.appendChild(c.root);
+      });
+      var finDefault = ui.button('Use the default', { tip: FIN_TIP.def, onClick: function () { saveFinish(true); } }); finDefault.id = 'lb-hf-default';
+      var finWhy = el('div', { id: 'lb-hf-why', cls: 'ui-sub' });
+      aInsp.appendChild(finOn.root); aInsp.appendChild(finRow); aInsp.appendChild(finDefault); aInsp.appendChild(finWhy);
+      function finTip(node, t) { if (t) { ui.tip(node, t); } else { node.removeAttribute('title'); node.removeAttribute('aria-description'); } }
+      function drawFinish(r) {
+        var f = r && r.Finish;
+        finOn.set(!!(f && f.On)); finOn.setDisabled(!(f && f.Enabled)); finTip(finOn.root, f && f.Tip ? f.Tip : FIN_TIP.on);
+        Object.keys(finNodes).forEach(function (k) { var n = finNodes[k]; n.box.set(!f || !f.Nodes || f.Nodes[k] !== false); n.box.setDisabled(!(f && f.NodesEnabled)); finTip(n.box.root, f && f.Tip ? f.Tip : n.tip); });
+        finDefault.disabled = !(f && f.DefaultEnabled); finTip(finDefault, f && f.Tip ? f.Tip : FIN_TIP.def);
+        finWhy.textContent = f ? String(f.Why || '') : '';
+      }
+      function saveFinish(useDefault) {
+        var r = curRow(); if (!r || !r.Finish || !r.Finish.Enabled) { return; }
+        var body = { recording: r.Recording, clip: r.Clip };
+        if (useDefault) { body['default'] = true; } else { body.on = finOn.get(); body.nodes = {}; Object.keys(finNodes).forEach(function (k) { body.nodes[k] = finNodes[k].box.get(); }); }
+        api.postJson('/api/library/finish', body).then(function (a) { var d = (a && a.data) || {}; if (d.Finish) { r.Finish = d.Finish; } drawFinish(r); aStatus.set(String(d.Said || ''), 'good'); },
+          function (e) { drawFinish(r); aStatus.set(errText(e), 'bad'); });
+      }
       var aStatus = ui.statusLine(); aStatus.root.id = 'lb-all-status'; aInsp.appendChild(aStatus.root);
       allBox.appendChild(aInsp);
 
@@ -441,7 +469,7 @@
       function drawRow(r, newFile) {
         aTitle.textContent = r ? clipName(r) : ''; aNoHead.hidden = !r || !!r.Title;
         ui.clear(aKind); if (r) { aKind.appendChild(sub(r.StageWord)); aKind.appendChild(sub('Recording: ' + recName(r.Recording, r.RecWhen))); ui.tip(aKind.lastChild, 'Recording: ' + r.Recording); }
-        fillNumbers(r);
+        fillNumbers(r); drawFinish(r);
         if (!newFile) { return; }
         aTr.button.disabled = true; aBlock.load(null);
         if (!r) { aBlock.picture.hidden = true; aNote('Nothing to watch yet. Pick a clip in the list.'); return; }

@@ -162,7 +162,7 @@ try {
         foreach ($f in 'Routes\post.ps1', 'Web\pages\post\page.js', 'Web\pages\post\page.css', 'Tests\Web-Post-Standin.ps1') { $p = Join-Path $root $f; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
         $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\post\page.js')); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(') { if ($js.Contains($bad)) { throw "page.js uses $bad" } }
         $rt = [IO.File]::ReadAllText((Join-Path $root 'Routes\post.ps1')); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'WindowStyle', 'System.Windows', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'Clipboard', 'explorer') { if ($rt.Contains($bad)) { throw "Routes\post.ps1 uses $bad" } }
-        if ([regex]::Matches($rt, 'Start-ClipChild ''TikTok-Autopilot\.ps1''').Count -ne 2) { throw 'without the StandIn seam the route does not name TikTok-Autopilot.ps1 for both the post and the window' }
+        if ([regex]::Matches($rt, 'Start-ClipJobChild ''TikTok-Autopilot\.ps1''').Count -ne 2) { throw 'without the StandIn seam the route does not name TikTok-Autopilot.ps1 for both the post and the window' }
         if ($rt -match 'PostStandin' -or $rt -match '\$env:CLIPSTUDIO_WEB') { throw 'the route chooses a stand-in or reads a test environment variable of its own' }
         foreach ($seamName in 'PostQueueFile', 'PostDraftsFile', 'PostedLogFile') { if (-not $rt.Contains("Get-ClipSeam '$seamName'")) { throw "the route does not read $seamName through Get-ClipSeam" } }
     }

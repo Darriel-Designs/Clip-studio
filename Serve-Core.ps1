@@ -7,7 +7,7 @@
 # A route file (Routes\<page>.ps1) does only this:
 #     Register-ClipRoute -Method GET  -Page brand -Path '/api/brand'      -Handler { param($R) Out-ClipJson (Get-Brand) }
 #     Register-ClipRoute -Method POST -Page brand -Path '/api/brand/save' -Handler { param($R) Save-Brand $R.Body.brand; Out-ClipDone 'saved the brand' }
-#     Register-ClipJob   -Page home  -Name process -Start { param($Body) Start-ClipChild 'After-Stream.ps1' @('-Path', $full, '-Do', $what) }
+#     Register-ClipJob   -Page home  -Name process -Start { param($Body) Start-ClipJobChild 'After-Stream.ps1' @('-Path', $full, '-Do', $what) }
 # and the engine files it needs it dot-sources at its own top. Every POST is guarded here, once, before any handler runs (see Test-ClipWriteGuard).
 # It runs under Windows PowerShell 5.1 and PowerShell 7 and makes no Windows-only call of its own. ASCII-only source.
 
@@ -24,7 +24,7 @@ if ($ClipShared.SeenFile) { $script:SeenFile = $ClipShared.SeenFile }
 
 $script:WebRoot = Join-Path $PSScriptRoot 'Web'
 $script:FontRoot = Join-Path $PSScriptRoot 'Fonts'
-$script:Win = ([IO.Path]::DirectorySeparatorChar -eq '\')
+$script:Win = [bool](Test-ClipIsWindows)      # Platform.ps1's answer (one place in the engine says which machine this is)
 $script:PathCmp = $(if ($script:Win) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal })
 $script:ChunkMax = 4MB          # the most one ranged answer carries; an open range is answered in parts so one video never holds a worker long
 $script:BodyMax = 65536         # the largest POST body any action takes unless its route says less
@@ -34,7 +34,7 @@ $script:ClipGets = @{}; $script:ClipPosts = @{}; $script:ClipJobKinds = @{}
 # ---------- test seams: one place (Serve-ClipStudio.ps1 -Seam Name=Value, accepted only with -TestHooks) ----------
 # A route never reads an environment variable of its own to be tested: it asks Get-ClipSeam for the file or folder a test points it at, and uses the app's own when the
 # answer is ''. The names (the allow-list is in Serve-ClipStudio.ps1): FeedbackDir, BrandFile, SeatsFile, SocialsFile, PostQueueFile, PostDraftsFile, PostedLogFile,
-# SoundsDir, UploadDir, ChatDir, ResolveStub, and StandIn (Script.ps1=Tests/Stand-In.ps1: Start-ClipChild runs the stand-in in that script's place, with the same arguments).
+# SoundsDir, UploadDir, ChatDir, ResolveStub, FinishDir (Resolve-Finish.ps1's Finish folder), and StandIn (Script.ps1=Tests/Stand-In.ps1: Start-ClipJobChild runs the stand-in in that script's place, with the same arguments).
 # The engine's own seams (CLIP_BRAND_FILE, CLIP_SEATS_FILE, CLIP_SOCIALS_FILE) are set by the server from BrandFile, SeatsFile and SocialsFile, before the engine loads.
 function Get-ClipSeam([string]$Name) {
     if (-not $ClipShared.TestHooks -or -not $ClipShared.Seams) { return '' }
@@ -57,7 +57,7 @@ function Register-ClipRoute {
     $table[$Path] = @{ Page = $Page; Handler = $Handler; MaxBody = $(if ($MaxBody -gt 0) { [Math]::Min($MaxBody, $script:BodyMax) } else { $script:BodyMax }) }
 }
 # A long job: POST /api/<page>/<name> starts it (guarded like every POST) and answers { JobId }; GET /api/jobs/status?id= watches it; POST /api/jobs/cancel stops it.
-#   -Start    { param($Body) ... }  starts ONE child process and returns it: Start-ClipChild's answer, or @{ Process = <Diagnostics.Process>; ResultFile = <path>; Note = <text> }.
+#   -Start    { param($Body) ... }  starts ONE child process and returns it: Start-ClipJobChild's answer, or @{ Process = <Diagnostics.Process>; ResultFile = <path>; Note = <text> }.
 #             It may also return Out-ClipError (a refusal: 400, 404, 409) and start nothing.
 #   -Key      { param($Body) <text> } two jobs of this kind with the same key never run at once (one recording processed once): the second start is refused, 409.
 #   -Progress { param($Job) <text> } a line for the status poll (read a progress file the job writes). Optional.
@@ -224,24 +224,21 @@ function ConvertTo-ClipArg([string]$a) {
 # Under -TestHooks a stand-in named by the StandIn seam runs in the script's place, with the same arguments, and is told which script it stands in for in the
 # CLIPSTUDIO_STANDIN_FOR environment variable. Every child is given CLIPSTUDIO_SETTINGS_FILE when the server was pointed at its own settings.json (-SettingsFile): the
 # engine's Common.ps1 still fixes $script:SettingsFile to the app's folder, so honouring that variable is the engine's one-line part (the engine work list).
-function Start-ClipChild([string]$Script, [string[]]$Arguments = @()) {
+function Start-ClipJobChild([string]$Script, [string[]]$Arguments = @()) {
     $run = $Script; $sub = Get-ClipStandIn $Script; if ($sub) { $run = $sub }
     $full = Resolve-InsideRoot $script:CoreRoot $run
-    if (-not $full -or [IO.Path]::GetExtension($full).ToLower() -ne '.ps1') { throw "Start-ClipChild: $run is not one of the app's scripts" }
+    if (-not $full -or [IO.Path]::GetExtension($full).ToLower() -ne '.ps1') { throw "Start-ClipJobChild: $run is not one of the app's scripts" }
     $psi = New-Object Diagnostics.ProcessStartInfo
-    $psi.FileName = $ClipShared.HostExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $script:CoreRoot
+    $psi.FileName = (Get-ClipHostExe); $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $script:CoreRoot
     $psi.Arguments = ((@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $full) + @($Arguments)) | ForEach-Object { ConvertTo-ClipArg ([string]$_) }) -join ' '
     if ($ClipShared.SettingsFile) { $psi.EnvironmentVariables['CLIPSTUDIO_SETTINGS_FILE'] = [string]$ClipShared.SettingsFile }
     if ($sub) { $psi.EnvironmentVariables['CLIPSTUDIO_STANDIN_FOR'] = $Script }
     $p = [Diagnostics.Process]::Start($psi)
     return @{ Process = $p; ResultFile = $null; Note = $(if ($sub) { "$Script (test stand-in $sub)" } else { $Script }) }
 }
-# Ends a process and, where .NET can (PowerShell 7: Process.Kill(true)), every process it started. Under Windows PowerShell 5.1 (.NET Framework) only the process itself ends.
-function Stop-ClipProcessTree($p) {
-    if (-not $p -or $p.HasExited) { return }
-    $m = $p.GetType().GetMethod('Kill', [Type[]]@([bool]))
-    if ($m) { $p.Kill($true) } else { $p.Kill() }
-}
+# Ends a job's process and every process it started: Platform.ps1's Stop-ClipProcessTree (Windows: taskkill /F /T, so under 5.1 too an ffmpeg it started ends with it;
+# elsewhere .NET's Process.Kill(true)). A process that has already ended is left alone.
+function Stop-ClipJobProcess($p) { if (-not $p -or $p.HasExited) { return }; Stop-ClipProcessTree $p }
 function Start-ClipJob([string]$Kind, $Body) {
     $k = $script:ClipJobKinds[$Kind]; if (-not $k) { return (Out-ClipError 404 'Not a job.') }
     $key = ''; if ($k.Key) { $key = [string](& $k.Key $Body) }
@@ -277,7 +274,7 @@ function Invoke-ClipJobEnd($j) {
     $mine = Use-ClipLock { if ($j.EndRan) { return $false }; $j.EndRan = $true; return $true }
     if (-not $mine) { return }
     $result = $null
-    try { if ($j.ResultFile -and [IO.File]::Exists($j.ResultFile) -and (Get-Item -LiteralPath $j.ResultFile).Length -le 1MB) { $result = [IO.File]::ReadAllText($j.ResultFile) | ConvertFrom-Json } } catch { Add-SilentError $_ }
+    try { if ($j.ResultFile -and [IO.File]::Exists($j.ResultFile) -and (Get-Item -LiteralPath $j.ResultFile).Length -le 1MB) { $result = [IO.File]::ReadAllText($j.ResultFile) | ConvertFrom-ClipJson } } catch { Add-SilentError $_ }
     try { $said = [string](& $k.OnEnd $j $result); Write-ClipLog "$($j.Kind) ended ($($j.State)): $(if ($said) { $said } else { 'nothing more to do' })" }
     catch { Add-SilentError $_; Write-ClipLog "$($j.Kind) ended ($($j.State)): its end step failed: $($_.Exception.Message)" }
 }
@@ -286,7 +283,7 @@ function Get-ClipJobView($j) {
     $prog = ''; $k = $script:ClipJobKinds[$j.Kind]; if ($k -and $k.Progress) { try { $prog = [string](& $k.Progress $j) } catch { Add-SilentError $_ } }
     $result = $null
     if ($j.State -ne 'running' -and $j.ResultFile -and [IO.File]::Exists($j.ResultFile)) {
-        try { if ((Get-Item -LiteralPath $j.ResultFile).Length -le 1MB) { $result = [IO.File]::ReadAllText($j.ResultFile) | ConvertFrom-Json } } catch { Add-SilentError $_ }
+        try { if ((Get-Item -LiteralPath $j.ResultFile).Length -le 1MB) { $result = [IO.File]::ReadAllText($j.ResultFile) | ConvertFrom-ClipJson } } catch { Add-SilentError $_ }
     }
     $end = $(if ($j.Ended) { $j.Ended } else { [DateTime]::UtcNow })
     return [ordered]@{ Id = $j.Id; Kind = $j.Kind; Page = $j.Page; State = $j.State; Pid = $j.Pid; ExitCode = $j.ExitCode; Started = $j.Started.ToString('o'); Seconds = [Math]::Round(($end - $j.Started).TotalSeconds, 1)
@@ -296,7 +293,7 @@ function Stop-ClipJob($j) {
     Update-ClipJobState $j; if ($j.State -ne 'running') { return $false }
     $j.Cancelled = $true
     $k = $script:ClipJobKinds[$j.Kind]
-    if ($k -and $k.Cancel) { & $k.Cancel $j } else { Stop-ClipProcessTree $j.Process }
+    if ($k -and $k.Cancel) { & $k.Cancel $j } else { Stop-ClipJobProcess $j.Process }
     try { [void]$j.Process.WaitForExit(5000) } catch { }
     Update-ClipJobState $j
     return $true

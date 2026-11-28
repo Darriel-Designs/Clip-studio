@@ -14,7 +14,7 @@
 #                                       file is kept in the sounds folder under a clean new name (never over another), and the answer lists your sounds
 # Test mode only (-TestHooks, Serve-ClipStudio.ps1 -Seam): SoundsDir points the sounds folder at a temp folder (today it is the app's tools\sounds, which no test may write), and
 # StandIn=Change-Clip.ps1>Tests/Web-Editor-Standin.ps1 runs the stand-in in Change-Clip.ps1's place (it records what it was asked and changes nothing, except that for -Undo it
-# runs the real script: that calls no AI and makes nothing new). The routes below only ever call Start-ClipChild 'Change-Clip.ps1'.
+# runs the real script: that calls no AI and makes nothing new). The routes below only ever call Start-ClipJobChild 'Change-Clip.ps1'.
 
 $script:EdInv = [Globalization.CultureInfo]::InvariantCulture
 # COPIED FROM Clip-Editor.ps1:22
@@ -37,7 +37,7 @@ function Get-EdSounds {
 # COPIED FROM Clip-Editor.ps1:186-190 (Read-Meta)
 function Read-EdMeta([string]$dir, [string]$base) {
     $f = Join-Path $dir 'clips.json'
-    if (Test-Path -LiteralPath $f) { try { return (@((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $base } | Select-Object -First 1) } catch { Add-SilentError $_ } }
+    if (Test-Path -LiteralPath $f) { try { return (@((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $base } | Select-Object -First 1) } catch { Add-SilentError $_ } }
     return $null
 }
 # COPIED FROM Clip-Editor.ps1:191-196 (Get-Seconds): the length ffmpeg reports
@@ -89,7 +89,7 @@ function Get-EdModel([IO.FileInfo]$made) {
     $at = ''; $am = [regex]::Match($base, ' at (?<at>[\d-]+)$'); if ($am.Success) { $p = @($am.Groups['at'].Value -split '-'); $at = $(if ($p.Count -eq 3 -and [int]$p[0] -eq 0) { "$([int]$p[1]):$($p[2])" } else { $p -join ':' }) }
     return [ordered]@{
         Rel = (Get-RelPath $made.FullName); Name = $made.Name; Base = $base; Layout = $layout; LayoutName = [string]$script:EdLayoutName[$layout]
-        Title = $title; Song = $song; At = $at; HasRecord = [bool]$meta
+        Title = $title; Song = $song; At = $at; Shown = (Get-ClipShownName $meta $base -WithTime); HasRecord = [bool]$meta
         Dur = [Math]::Round($dur, 3); SrcDur = [Math]::Round($srcDur, 3); SrcOk = [bool]$srcOk
         S0 = $s0; E0 = $e0; T0 = $T0; MapExact = [bool]$exact; BaseCuts = @($baseCuts | ForEach-Object { [ordered]@{ from = [double]$_.from; to = [double]$_.to } })
         Payoff = $payoff; HookShaped = [bool]$hookShaped; Sounds = @($sounds); UndoOk = $undoOk
@@ -173,7 +173,7 @@ Register-ClipJob -Page editor -Name cues -Key { param($Body) [string]$Body.clip 
     $m = [regex]::Match($f.BaseName, $script:EdNamePat); $src = Join-Path (Split-Path $f.DirectoryName) "$($m.Groups['base'].Value).mp4"
     if (-not (Test-Path -LiteralPath $src)) { return (Out-ClipError 409 'The found clip this was made from is gone.') }
     $res = Get-EdTempFile 'cues'
-    $r = Start-ClipChild 'Get-ClipCues.ps1' @('-Path', $src, '-Out', $res)
+    $r = Start-ClipJobChild 'Get-ClipCues.ps1' @('-Path', $src, '-Out', $res)
     $r.ResultFile = $res; $r.Note = "caption lines of $($f.Name)"; return $r
 } -Progress { param($Job) 'Listening to the clip for what is said.' }
 
@@ -235,7 +235,7 @@ Register-ClipJob -Page editor -Name make -Key { param($Body) [string]$Body.clip 
         }
         $note = "make again $($f.Name)"
     }
-    $r = Start-ClipChild 'Change-Clip.ps1' $args2
+    $r = Start-ClipJobChild 'Change-Clip.ps1' $args2
     $r.ResultFile = $res; $r.Note = $note; return $r
 } -Progress { param($Job) $(if ($Job.Note -like 'previous version*') { 'Going back to the earlier version.' } else { 'Making the clip again with your edits.' }) }
 
@@ -257,7 +257,7 @@ Register-ClipJob -Page editor -Name ask -Key { param($Body) [string]$Body.clip }
     if (-not @($clean | Where-Object { ([string]$_.note).Trim() }).Count) { return (Out-ClipError 400 'Put a marker on the timeline and type what should change there first.') }
     if (-not $mdl.SrcOk) { return (Out-ClipError 409 'The found clip is gone, so it cannot be made again.') }
     $res = Get-EdTempFile 'ask'
-    $r = Start-ClipChild 'Change-Clip.ps1' @('-File', $f.FullName, '-ResultFile', $res, '-Ask', (Get-EdAskText $mdl $clean))
+    $r = Start-ClipJobChild 'Change-Clip.ps1' @('-File', $f.FullName, '-ResultFile', $res, '-Ask', (Get-EdAskText $mdl $clean))
     $r.ResultFile = $res; $r.Note = "markers to the AI editor for $($f.Name)"; return $r
 } -Progress { param($Job) 'The AI editor is reading your markers and changing the clip.' }
 

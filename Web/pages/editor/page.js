@@ -740,7 +740,7 @@
       function setTitles(c) {
         var t = $('ed-title'), k = $('ed-kind');
         if (!c) { t.textContent = 'Clip editor'; k.textContent = 'Open a clip from the Library, under Finished, with Edit clip.'; ui.tip(k, ''); return; }
-        t.textContent = c.Title || (c.Song ? c.Song + (c.At ? ', at ' + c.At : '') : c.Base); ui.tip(t, c.Name);
+        t.textContent = c.Title || c.Shown || (c.Song ? c.Song + (c.At ? ', at ' + c.At : '') : c.Base); ui.tip(t, c.Name);
         var full = c.LayoutName + '. You are editing the finished clip. Trims and cuts preview straight away; the clip itself changes when you press "Make the clip again".';
         k.textContent = (c.Title ? '' : 'No headline yet. ') + c.LayoutName + ': edits preview now, kept on Make the clip again.'; ui.tip(k, full);
       }

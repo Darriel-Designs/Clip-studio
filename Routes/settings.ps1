@@ -19,6 +19,7 @@
 # Both jobs run Workers\Settings-Ai-Worker.ps1 (the engine has no script for them: today they run inside the window, Clip-Ai.ps1 Test-Seat and the
 # Check sign-in button). Keys are NOT saved or removed here: today that writes the Windows user environment, a Windows-only call this file may not make.
 . (Join-Path $script:CoreRoot 'Stages.ps1')      # Get-StageTitle, and Seats.ps1 (Get-CrewSeat and the rest), which Stages.ps1 loads
+if (-not (Get-Command Get-ClipFinishPack -ErrorAction SilentlyContinue)) { . (Join-Path $script:CoreRoot 'Resolve-Finish.ps1') }      # R4: House finish in Resolve (Get-ClipFinishGlobal, Get-ClipFinishPack)
 
 $script:SxRatios = @('9:16', '16:9', '1:1', '4:5')
 $script:SxStyles = @('classic', 'yellow', 'boxed', 'pop', 'word', 'glow')
@@ -44,7 +45,7 @@ function Get-SxChoices {
     $fit = switch ([string]$s.fitCrop) { '4:3' { '4:3' } '1:1' { '1:1' } default { 'original' } }
     $style = $(if ($script:SxStyles -contains [string]$s.captionStyle) { [string]$s.captionStyle } else { 'classic' })
     $o = [ordered]@{
-        ratio = $ratio; runWaits = (Get-RunWaits)
+        ratio = $ratio; runWaits = (Get-RunWaits); resolveFinish = (Get-ClipFinishGlobal)
         layoutHook = [bool]$(if ($raw) { $raw.layoutHook } else { $false }); layoutFill = [bool]$s.layoutFill; layoutFit = [bool]$s.layoutFit; layoutGameplay = [bool]$s.layoutGameplay; layoutStory = [bool]$s.layoutStory
         fitCrop = $fit
         reactionPicture = $(if ($raw -and ([string]$raw.reactionPicture).Trim() -match '^(camera|classic|old)') { 'camera' } else { 'faces' })
@@ -75,6 +76,7 @@ function ConvertFrom-SxBody($b) {
     $pick = @{ ratio = $script:SxRatios; fitCrop = @('original', '4:3', '1:1'); reactionPicture = @('faces', 'camera'); reactionTop = @('left', 'right'); lowChinWords = @('above', 'below'); runWaits = @('story', 'post', 'never'); captionStyle = $script:SxStyles }
     foreach ($k in $pick.Keys) { $x = $b.$k; if (-not ($x -is [string]) -or $pick[$k] -cnotcontains $x) { return @{ Error = "$k is one of: $($pick[$k] -join ', ')." } }; $v[$k] = $x }
     foreach ($k in 'layoutHook', 'layoutFill', 'layoutFit', 'layoutGameplay', 'layoutStory', 'captions', 'hook', 'smartPicks') { if (-not ($b.$k -is [bool])) { return @{ Error = "$k is on or off." } }; $v[$k] = [bool]$b.$k }
+    if ($null -ne $b.resolveFinish) { if (-not ($b.resolveFinish -is [string]) -or @('all', 'clips', 'off') -cnotcontains $b.resolveFinish) { return @{ Error = 'resolveFinish is one of: all, clips, off.' } }; $v.resolveFinish = [string]$b.resolveFinish }      # R4; left out: kept as saved
     foreach ($k in 'aiPicks', 'editKit') { if ($null -ne $b.$k) { if (-not ($b.$k -is [bool])) { return @{ Error = "$k is on or off." } }; $v[$k] = [bool]$b.$k } }      # left out: kept as saved
     foreach ($k in @(@('highlightCount', 1, 30), @('highlightSeconds', 15, 180))) { $n = Get-SxInt $b.($k[0]) $k[1] $k[2]; if ($null -eq $n) { return @{ Error = "$($k[0]) is a whole number from $($k[1]) to $($k[2])." } }; $v[$k[0]] = $n }
     if (-not $b.cam) { return @{ Error = 'The facecam area was not sent.' } }
@@ -96,6 +98,17 @@ function Get-SxSettingsToSave($v) {
 }
 function Format-SxValue($x) { if ($x -is [bool]) { if ($x) { return 'on' } else { return 'off' } }; if ($null -eq $x) { return "''" }; if ($x -is [string]) { return "'$x'" }; return (ConvertTo-Json -InputObject $x -Compress -Depth 4) }
 
+# R4 (W-0626): one plain line on the finish pack under the House finish choice, as Clip-Settings.glass.ps1 says it (skin 7e16d06): why it is still to come
+# (its first sentence; the whole reason is the tooltip), or that it is ready. TEST ONLY: the FinishDir seam points Resolve-Finish.ps1 at a made-up Finish folder.
+function Get-SxFinishLine {
+    $d = Get-ClipSeam 'FinishDir'; if ($d) { $script:ClipFinishDirOverride = $d }
+    try {
+        $fp = Get-ClipFinishPack
+        if ($fp.Ok) { return [ordered]@{ Ok = $true; Line = "Ready: $(Split-Path $fp.Drx -Leaf) ($($fp.Sha1.Substring(0, [Math]::Min(10, $fp.Sha1.Length)))), nodes: $((@($fp.Nodes | ForEach-Object { $_.Label })) -join ', ')"; Tip = $(if (@($fp.Notes).Count) { 'Note: ' + (@($fp.Notes) -join '; ') } else { '' }) } }
+        $w0 = [string]$fp.Why; $first = ($w0 -split '(?<=\.)\s', 2)[0]
+        return [ordered]@{ Ok = $false; Line = ('To come: ' + $first.Substring(0, 1).ToUpper() + $first.Substring(1)); Tip = ($w0.Substring(0, 1).ToUpper() + $w0.Substring(1)) }
+    } catch { Add-SilentError $_; return [ordered]@{ Ok = $false; Line = "The finish pack could not be read: $($_.Exception.Message)"; Tip = '' } }
+}
 Register-ClipRoute -Method GET -Page settings -Path '/api/settings' -Handler {
     param($R)
     $s = Get-ClipSettings; $clip = Find-SxPreviewClip
@@ -105,9 +118,9 @@ Register-ClipRoute -Method GET -Page settings -Path '/api/settings' -Handler {
         HasAi = [bool]($s.PSObject.Properties.Name -contains 'aiPicks')      # Clip-Settings.glass.ps1:11
         CaptionSupport = [bool](Test-CaptionSupport)
         HasKey = [bool](Get-AiSeatKey ([pscustomobject]@{ kind = 'anthropic'; keyEnv = '' }))      # whether a Claude API key is saved; the key itself never leaves this file
-        Can = [ordered]@{ Detect = [bool]$script:Win; CapCut = [bool]$script:Win }      # Streamlabs' scene and the CapCut kit are Windows only: hidden elsewhere, never faked
+        Can = [ordered]@{ Detect = [bool](Test-ClipIsWindows); CapCut = [bool](Test-ClipIsWindows) }      # Streamlabs' scene and the CapCut kit are Windows only: hidden elsewhere, never faked
         Look = $look; WindowsLook = $winLook; AskLook = [bool](Get-SkinAsk)
-        PreviewClip = $(if ($clip) { $clip.Name } else { '' })
+        PreviewClip = $(if ($clip) { $clip.Name } else { '' }); FinishPack = (Get-SxFinishLine)
     })
 }
 Register-ClipRoute -Method POST -Page settings -Path '/api/settings/save' -MaxBody 8192 -Handler {
@@ -124,7 +137,7 @@ Register-ClipRoute -Method POST -Page settings -Path '/api/settings/save' -MaxBo
 }
 Register-ClipRoute -Method POST -Page settings -Path '/api/settings/detect' -MaxBody 256 -Handler {
     param($R)
-    if (-not $script:Win) { return (Out-ClipError 501 'Not available on this computer: reading the Streamlabs scene.') }
+    if (-not (Test-ClipIsWindows)) { return (Out-ClipError 501 'Not available on this computer: reading the Streamlabs scene.') }
     $cam = Get-FacecamFromStreamlabs
     if ($cam) { return (Out-ClipDone "read the facecam area from Streamlabs: $($cam.w) x $($cam.h) at $($cam.x), $($cam.y) (nothing saved)" ([ordered]@{ Found = $true; x = [int]$cam.x; y = [int]$cam.y; w = [int]$cam.w; h = [int]$cam.h; Said = "Found it: $($cam.w) x $($cam.h) at $($cam.x), $($cam.y)." })) }
     Out-ClipDone '' ([ordered]@{ Found = $false; Said = 'Could not find a camera. Is Streamlabs open with your camera visible?' })
@@ -150,7 +163,7 @@ Register-ClipJob -Page settings -Name preview -Key { param($Body) 'preview' } -S
     Remove-Item -LiteralPath (Join-Path $out 'preview.json') -ErrorAction SilentlyContinue      # an old answer must never pass for this one
     $sf = Join-Path $dir 'settings.json'
     [IO.File]::WriteAllText($sf, ((Get-SxSettingsToSave $c.Values) | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
-    $r = Start-ClipChild 'Convert-Clip.ps1' @('-Path', $clip.FullName, '-PreviewDir', $out, '-PreviewAt', $at.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture), '-SettingsOverride', $sf, '-Quiet')
+    $r = Start-ClipJobChild 'Convert-Clip.ps1' @('-Path', $clip.FullName, '-PreviewDir', $out, '-PreviewAt', $at.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture), '-SettingsOverride', $sf, '-Quiet')
     $r.ResultFile = Join-Path $out 'preview.json'; $r.Note = "settings preview of $($clip.Name)"
     return $r
 }
@@ -388,7 +401,7 @@ Register-ClipJob -Page settings -Name ai-test -Key { param($Body) 'ai-test-' + [
     $seatFile = "$tmp-seat.json"; $res = "$tmp.json"
     $seat = [ordered]@{ kind = $s.kind; base = $s.base; model = $s.model; keyEnv = $(if ($Body.which -eq 'P') { 'CLIPSTUDIO_PILOT_KEY' } else { 'CLIPSTUDIO_COPILOT_KEY' }); name = $(if ($s.model) { $s.model } else { 'Claude' }) }
     [IO.File]::WriteAllText($seatFile, ($seat | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
-    $r = Start-ClipChild $script:SxWorker @('-Do', 'test', '-SeatFile', $seatFile, '-ResultFile', $res, '-SettingsFile', $script:SettingsFile)
+    $r = Start-ClipJobChild $script:SxWorker @('-Do', 'test', '-SeatFile', $seatFile, '-ResultFile', $res, '-SettingsFile', $script:SettingsFile)
     $r.ResultFile = $res; $r.Note = "test of the $(if ($Body.which -eq 'P') { 'pilot' } else { 'co-pilot' }) ($($s.kind))"; return $r
 }
 Register-ClipJob -Page settings -Name logins-check -Key { param($Body) 'logins-check-' + [string]$Body.key } -Start {
@@ -397,6 +410,6 @@ Register-ClipJob -Page settings -Name logins-check -Key { param($Body) 'logins-c
     if (-not $lg) { return (Out-ClipError 404 'That login is not on the list.') }
     if ($ClipShared.TestHooks -and -not $env:CLIP_CLAUDE_EXE) { return (Out-ClipError 403 'Not asked: test mode only asks the dry stand-ins.') }
     $res = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-web-signin-' + [Guid]::NewGuid().ToString('N') + '.json')
-    $r = Start-ClipChild $script:SxWorker @('-Do', 'signin', '-Folder', [string]$lg.folder, '-Name', [string]$lg.name, '-ResultFile', $res, '-SettingsFile', $script:SettingsFile, '-LogFile', [string]$ClipShared.LogFile)
+    $r = Start-ClipJobChild $script:SxWorker @('-Do', 'signin', '-Folder', [string]$lg.folder, '-Name', [string]$lg.name, '-ResultFile', $res, '-SettingsFile', $script:SettingsFile, '-LogFile', [string]$ClipShared.LogFile)
     $r.ResultFile = $res; $r.Note = "Check sign-in for $($lg.name)"; return $r
 }

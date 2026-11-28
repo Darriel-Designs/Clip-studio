@@ -18,6 +18,7 @@
 #   GET  /api/library/askhint                     whether Claude is connected (Get-AnthropicKey, Get-ClaudeCliStatus): which hint the Changes tab shows
 #   POST /api/library/resolve      { path, kind }  a job: the engine's Resolve worker (open | notes); refused in plain words until the engine has it
 . (Join-Path $script:CoreRoot 'Stages.ps1')      # Save-ClipToPost (Post-Rule.ps1), Save-ClipStages, Get-ClipPostGate
+if (-not (Get-Command Get-ClipFinishPack -ErrorAction SilentlyContinue)) { . (Join-Path $script:CoreRoot 'Resolve-Finish.ps1') }      # R4: the house finish in Resolve, per clip (Get-ClipFinishChoice, Set-ClipFinishOption)
 
 $script:LibInv = [Globalization.CultureInfo]::InvariantCulture
 # COPIED FROM Clip-Library.ps1:17
@@ -58,7 +59,7 @@ function Get-LibAt([string]$base) { $m = [regex]::Match([string]$base, ' at (?<a
 # the "AI cuts" folder is told by its name rather than by a backslash pattern. Get-Made's own name pattern (no " v2" versions) is kept as it is.
 function Read-LibMeta([string]$dir) {
     $f = Join-Path $dir 'clips.json'
-    if (Test-Path -LiteralPath $f) { try { return @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
+    if (Test-Path -LiteralPath $f) { try { return @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
     return @()
 }
 function Get-LibSavedName($m) {
@@ -112,18 +113,18 @@ function Get-LibDetail($m) {
     $tls = @(); $en = $meta
     if ($en -and (Get-ClipHasRecord $en) -and $en.record.PSObject.Properties['timelines']) {
         $tls = @(@($en.record.timelines | ForEach-Object { $_ } | Where-Object { $_ }) | Sort-Object { [int]$_.version } -Descending | ForEach-Object {
-            [ordered]@{ Name = [string]$_.name; Version = [int]$_.version; Via = [string]$_.via; Made = (Format-LibWhen $_.made); Imported = [bool]$_.imported; Notes = @($_.notes | ForEach-Object { $_ } | Where-Object { $_ }).Count } })
+            [ordered]@{ Name = [string]$_.name; Version = [int]$_.version; Via = [string]$_.via; Made = (Format-LibWhen $_.made); Imported = [bool]$_.imported; Finish = (Get-LibTimelineFinish $_); Notes = @($_.notes | ForEach-Object { $_ } | Where-Object { $_ }).Count } })
     }
     return [ordered]@{
         Rel = (Get-RelPath $m.File.FullName); Path = $m.File.FullName; Base = $m.Base; Layout = $m.Layout; Kind = $m.Kind; Tag = ($m.Tag -replace 'x', ':'); Ai = [bool]$m.Ai
-        Title = [string]$m.Title; SongTitle = (Get-LibSongTitle $meta); Rank = $(if ($m.Rank) { [int]$m.Rank } else { $null }); At = [string]$m.At; Rec = [string]$m.Rec; RecDir = (Split-Path $m.Dir -Leaf); RecWhen = (Get-LibRecWhen $m.Rec)
+        Title = [string]$m.Title; SongTitle = (Get-LibSongTitle $meta); Shown = (Get-ClipShownName $meta $m.Base -WithTime); Rank = $(if ($m.Rank) { [int]$m.Rank } else { $null }); At = [string]$m.At; Rec = [string]$m.Rec; RecDir = (Split-Path $m.Dir -Leaf); RecWhen = (Get-LibRecWhen $m.Rec)
         SizeMb = ('{0:N0}' -f ($m.File.Length / 1MB)); Made = (Format-LibWhen $m.File.LastWriteTime); Saved = [bool]$m.Saved; Seen = [bool]$m.Seen
         Structure = $struct; Why = $why; Story = $story; Check = $check; CanUndo = [bool]$prevOk
         SaveWord = $(if ($m.Saved) { 'In Post (add again)' } else { 'Ready to post' }); Timelines = @($tls)
     }
 }
 function Get-LibCard($m) {
-    return [ordered]@{ Rel = (Get-RelPath $m.File.FullName); Kind = $m.Kind; Title = [string]$m.Title; SongTitle = (Get-LibSongTitle $m.Meta); Rank = $(if ($m.Rank) { [int]$m.Rank } else { $null }); At = [string]$m.At
+    return [ordered]@{ Rel = (Get-RelPath $m.File.FullName); Kind = $m.Kind; Title = [string]$m.Title; SongTitle = (Get-LibSongTitle $m.Meta); Shown = (Get-ClipShownName $m.Meta $m.Base -WithTime); Rank = $(if ($m.Rank) { [int]$m.Rank } else { $null }); At = [string]$m.At
         Rec = [string]$m.Rec; RecWhen = (Get-LibRecWhen $m.Rec); Made = (Format-LibWhen $m.File.LastWriteTime); Saved = [bool]$m.Saved; Seen = [bool]$m.Seen; CheckMark = [string]$m.Check.Mark; CheckTip = [string]$m.Check.Tip; Wide = ($m.Tag -eq '16x9') }
 }
 
@@ -136,7 +137,7 @@ Register-ClipRoute -Method GET -Page library -Path '/api/library/finished' -Hand
     if (-not $pick -and $show.Count) { $pick = $show[0] }
     Out-ClipJson ([ordered]@{
         Filter = $flt; Total = $made.Count; Shown = $show.Count; Unseen = @($show | Where-Object { -not $_.Seen }).Count
-        ReadyToPost = @(Get-PostedClips).Count      # the ONE count of "ready to post": what he saved with Ready to post (Home's and the shell's count; Common.ps1 Get-PostedClips)
+        ReadyToPost = @(Get-ReadyToPostClips).Count      # the ONE count of "ready to post": what he saved with Ready to post (Home's and the shell's count; Common.ps1 Get-ReadyToPostClips)
         Clips = @($show | ForEach-Object { Get-LibCard $_ }); Clip = $(if ($pick) { Get-LibDetail $pick } else { $null })
     })
 }
@@ -186,7 +187,7 @@ Register-ClipRoute -Method POST -Page library -Path '/api/library/delete' -MaxBo
 }
 
 # ---------- Finished: changes and the chat ----------
-function Get-LibTempFile([string]$what, [string]$ext = '.json') { return (Join-Path $env:TEMP ('clipstudio-web-library-' + $what + '-' + [Guid]::NewGuid().ToString('N') + $ext)) }
+function Get-LibTempFile([string]$what, [string]$ext = '.json') { return (Join-Path (Get-ClipTempDir) ('clipstudio-web-library-' + $what + '-' + [Guid]::NewGuid().ToString('N') + $ext)) }
 # COPIED FROM Clip-Library.ps1:455-475 (Start-Change): -Undo, or the editor's own settings (text starting with "{") as a plan file, or the request in words.
 Register-ClipJob -Page library -Name change -Key { param($Body) [string]$Body.path } -Start {
     param($Body)
@@ -201,7 +202,7 @@ Register-ClipJob -Page library -Name change -Key { param($Body) [string]$Body.pa
     elseif ($ask.StartsWith('{')) { $plan = "$res.plan.json"; [IO.File]::WriteAllText($plan, $ask, (New-Object Text.UTF8Encoding($false))); $a += @('-PlanFile', $plan) }
     else { $a += @('-Ask', $ask) }
     if ($null -ne $Body.fromChat -and -not ($Body.fromChat -is [bool])) { return (Out-ClipError 400 'fromChat is true or false.') }
-    $r = Start-ClipChild 'Change-Clip.ps1' $a
+    $r = Start-ClipJobChild 'Change-Clip.ps1' $a
     $r.ResultFile = $res; $r.Note = $(if ($undo) { "undo $($m.File.Name)" } else { "change $($m.File.Name)" }) + $(if ($Body.fromChat -eq $true) { $script:LibFromChat } else { '' })
     return $r
 } -Progress { param($Job) '' } -OnEnd {
@@ -229,13 +230,13 @@ Register-ClipJob -Page library -Name chat -Key { param($Body) [string]$Body.path
     if ($text.Length -gt 600) { return (Out-ClipError 400 'A message is 600 characters at most.') }
     $res = Get-LibTempFile 'chat'; $msg = "$res.msg.txt"
     [IO.File]::WriteAllText($msg, $text, (New-Object Text.UTF8Encoding($false)))
-    $r = Start-ClipChild 'Chat-Clip.ps1' @('-File', $m.File.FullName, '-MessageFile', $msg, '-ResultFile', $res)
+    $r = Start-ClipJobChild 'Chat-Clip.ps1' @('-File', $m.File.FullName, '-MessageFile', $msg, '-ResultFile', $res)
     $r.ResultFile = $res; $r.Note = "chat about $($m.File.Name)"
     return $r
 }
 # COPIED FROM Clip-Library.ps1:482 (Get-ChatFile): the chat Chat-Clip.ps1 keeps for one clip
-function Get-LibChatFile($m) { $d = Get-ClipSeam 'ChatDir'; if (-not $d) { $d = Join-Path $env:TEMP 'clip-chat' }; return (Join-Path $d (($m.File.BaseName -replace '[^\w\- ]', '_') + '.json')) }
-function Read-LibChat($m) { $f = Get-LibChatFile $m; $h = @(); if (Test-Path -LiteralPath $f) { try { $h = @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @($h) }
+function Get-LibChatFile($m) { $d = Get-ClipSeam 'ChatDir'; if (-not $d) { $d = Join-Path (Get-ClipTempDir) 'clip-chat' }; return (Join-Path $d (($m.File.BaseName -replace '[^\w\- ]', '_') + '.json')) }
+function Read-LibChat($m) { $f = Get-LibChatFile $m; $h = @(); if (Test-Path -LiteralPath $f) { try { $h = @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @($h) }
 # COPIED FROM Clip-Library.ps1:514-522 (Load-Chat) and 491 (the button's tooltip): who said each line, and only the newest suggestion keeps its "Make this change" button
 Register-ClipRoute -Method GET -Page library -Path '/api/library/chat' -Handler {
     param($R)
@@ -273,7 +274,7 @@ Register-ClipJob -Page library -Name resolve -Key { param($Body) [string]$Body.p
     $kind = [string]$Body.kind; if ($kind -notin 'open', 'notes') { return (Out-ClipError 400 'Open or notes.') }
     if (-not (Test-Path -LiteralPath (Join-Path $script:CoreRoot $script:LibResolveWorker))) { return (Out-ClipError 501 'Not available yet: Resolve needs the engine''s Resolve worker script.') }
     $res = Get-LibTempFile 'resolve'
-    $r = Start-ClipChild $script:LibResolveWorker @('-Kind', $kind, '-MetaFile', (Join-Path $m.Dir 'clips.json'), '-Base', $m.Base, '-Layout', $m.Layout, '-ResultFile', $res)
+    $r = Start-ClipJobChild $script:LibResolveWorker @('-Kind', $kind, '-MetaFile', (Join-Path $m.Dir 'clips.json'), '-Base', $m.Base, '-Layout', $m.Layout, '-ResultFile', $res)
     $r.ResultFile = $res; $r.Note = "Resolve ($kind) for $($m.File.Name)"
     return $r
 }
@@ -288,14 +289,14 @@ function ConvertTo-LibCleanNumber([string]$text) {
     if ($m.Success) { $mult = if ($m.Groups[2].Value -match '[kK]') { 1000 } else { 1000000 }; return [string][decimal]::Round([decimal]::Parse($m.Groups[1].Value, $script:LibInv) * $mult) }
     return $s
 }
-function Get-LibRowJson($r) {
+function Get-LibRowJson($r, $FinishPack = $null) {
     $e = $null; try { $e = Get-ClipEntry $r.MetaFile $r.Clip } catch { Add-SilentError $_ }
     $fin = $null; if ($r.Finished) { $f = Resolve-ClipFile (Get-RelPath ([string]$r.Finished)); if ($f) { $fin = Get-RelPath $f.FullName } }
     return [ordered]@{
         Recording = [string]$r.Recording; RecWhen = (Get-LibRecWhen $r.Recording); Clip = [string]$r.Clip; At = (Get-LibAt $r.Clip)
-        Title = $(if ($r.Title -and [string]$r.Title -ne 'not written') { [string]$r.Title } else { '' }); SongTitle = (Get-LibSongTitle $e)
+        Title = $(if ($r.Title -and [string]$r.Title -ne 'not written') { [string]$r.Title } else { '' }); SongTitle = (Get-LibSongTitle $e); Shown = $(if ($e) { Get-ClipShownName $e ([string]$r.Clip) -WithTime } else { Get-ClipShownName $null ([string]$r.Clip) -WithTime })
         Stage = [string]$r.Stage; StageWord = (Get-LibStageWord ([string]$r.Stage)); LastChange = (Format-LibWhen $r.LastChange)
-        Likes = $r.Likes; Saves = $r.Saves; Shares = $r.Shares; Views = $r.Views; Finished = $fin; FinishedName = [string]$r.FinishedName
+        Likes = $r.Likes; Saves = $r.Saves; Shares = $r.Shares; Views = $r.Views; Finished = $fin; FinishedName = [string]$r.FinishedName; Finish = (Get-LibFinishView $e $FinishPack)
     }
 }
 Register-ClipRoute -Method GET -Page library -Path '/api/library/rows' -Handler {
@@ -306,11 +307,12 @@ Register-ClipRoute -Method GET -Page library -Path '/api/library/rows' -Handler 
     $recs = @($rows | ForEach-Object { [string]$_.Recording } | Where-Object { $_ } | Sort-Object -Unique)
     $rec = [string](Get-ClipQuery $R 'rec'); if ($rec -ne 'all' -and $recs -notcontains $rec) { $rec = 'all' }      # COPIED FROM Library-Page.ps1:241
     $show = @($rows | Where-Object { ($stage -eq 'all' -or [string]$_.Stage -eq $stage) -and ($rec -eq 'all' -or [string]$_.Recording -eq $rec) })      # COPIED FROM Library-Page.ps1:174
+    Use-LibFinishSeam; $finPack = $null; try { $finPack = Get-ClipFinishPack } catch { Add-SilentError $_ }      # read once for every row
     Out-ClipJson ([ordered]@{
         Stage = $stage; Rec = $rec; Total = $rows.Count; Shown = $show.Count; Error = $err
         Stages = @($script:LibStages | ForEach-Object { [ordered]@{ Value = $_; Text = (Get-LibStageWord $_) } })
         Recordings = @($recs | ForEach-Object { [ordered]@{ Value = $_; When = (Get-LibRecWhen $_) } })
-        Rows = @($show | ForEach-Object { Get-LibRowJson $_ })
+        Rows = @($show | ForEach-Object { Get-LibRowJson $_ $finPack })
     })
 }
 # COPIED FROM Library-Page.ps1:333 (Enter-Page): a record for every clip that has none, made when the page is entered
@@ -321,6 +323,70 @@ Register-ClipRoute -Method POST -Page library -Path '/api/library/sync' -MaxBody
     if ($n -le 0) { return (Out-ClipDone '' @{ Made = 0 }) }
     Out-ClipDone "made $n clip record$(if ($n -ne 1) { 's' }) (clips.json)" @{ Made = $n }
 }
+# ---------- the house finish in Resolve, per clip (R4, W-0626) ----------
+# As Library-Page.ps1's Show-Finish and Save-Finish do it on Windows (skin 7e16d06): the starting state is the clip's own choice (Get-ClipFinishChoice: its own
+# setting, else the Settings switch); a change is written at once with every node's value (Set-ClipFinishOption); Use the default takes the clip's own setting
+# away. Greyed, with the reason, while the finish pack is not complete or Settings says Off. Nothing here talks to Resolve.
+# TEST ONLY: the FinishDir seam (-TestHooks) points Resolve-Finish.ps1 at a made-up Finish folder, as the Windows tests' ClipFinishDirOverride does.
+function Use-LibFinishSeam { $d = Get-ClipSeam 'FinishDir'; if ($d) { $script:ClipFinishDirOverride = $d } }
+$script:LibFinishNodes = @('curve', 'edge', 'grain')
+function Get-LibFinishSaid([string]$Why) { $first = ($Why -split '(?<=\.)\s', 2)[0]; return [ordered]@{ Line = ('To come: ' + $first.Substring(0, 1).ToUpper() + $first.Substring(1)); Tip = ($Why.Substring(0, 1).ToUpper() + $Why.Substring(1)) } }
+function Get-LibFinishView($e, $Pack) {
+    $o = [ordered]@{ On = $false; Nodes = [ordered]@{ curve = $true; edge = $true; grain = $true }; Enabled = $false; NodesEnabled = $false; DefaultEnabled = $false; Own = $false; Why = ''; Tip = '' }
+    if (-not $e) { return $o }
+    try {
+        if (-not $Pack) { $Pack = Get-ClipFinishPack }
+        $ch = Get-ClipFinishChoice $e $Pack
+        $opt = $null; if ((Get-ClipHasRecord $e) -and $e.record.PSObject.Properties['options'] -and $e.record.options -and $e.record.options.PSObject.Properties['finish']) { $opt = $e.record.options.finish }
+        $o.On = [bool]$ch.On; $o.Own = [bool]$opt
+        foreach ($k in $script:LibFinishNodes) {
+            $v = $true
+            if ($Pack.Ok -and $ch.Nodes.Contains($k)) { $v = [bool]$ch.Nodes[$k] } elseif ($opt -and $opt.PSObject.Properties['nodes'] -and $opt.nodes -and $opt.nodes.PSObject.Properties[$k]) { $v = [bool]$opt.nodes.$k }
+            $o.Nodes[$k] = $v
+        }
+        if ($ch.Global -eq 'off') { $o.Why = 'Off for every clip: House finish in Resolve is Off in Settings.'; $o.Tip = $o.Why }
+        elseif (-not $Pack.Ok) { $s = Get-LibFinishSaid ([string]$Pack.Why); $o.Why = $s.Line; $o.Tip = $s.Tip }
+        $ok = (-not $o.Why); $o.Enabled = $ok; $o.NodesEnabled = ($ok -and [bool]$ch.On); $o.DefaultEnabled = ($ok -and [bool]$opt)
+        $word = $(if ($ch.Global -eq 'clips') { 'only clips you turn on' } else { 'every clip' })
+        if (-not $o.Why) { $o.Why = $(if ($opt) { "This clip's own setting. In Settings: $word." } else { "The default from Settings: $word." }) }
+    } catch { Add-SilentError $_; $o.Why = "The house finish could not be read for this clip: $($_.Exception.Message)"; $o.Tip = $o.Why; $o.Enabled = $false; $o.NodesEnabled = $false; $o.DefaultEnabled = $false }
+    return $o
+}
+# What the house finish did on one Resolve timeline (record.timelines[i].finish): its word and the recorded sentence (Clip-Library.ps1's Show-ResolveRows).
+function Get-LibTimelineFinish($t) {
+    $f = $null; if ($t -and $t.PSObject.Properties['finish']) { $f = $t.finish }
+    $st = $(if ($f -and [string]$f.state) { [string]$f.state } else { '' })
+    $word = switch ($st) { 'applied' { 'applied' } 'partly' { 'partly applied' } 'failed' { 'failed' } default { 'not recorded' } }
+    $said = @(); if ($f) { $said = @(@([string]$f.said) + @($f.problems | ForEach-Object { [string]$_ }) | Where-Object { $_ }) }
+    return [ordered]@{ State = $st; Word = $word; Failed = ($st -eq 'failed'); Tip = $(if ($said.Count) { $said -join ' ' } elseif ($f) { "House finish $word." } else { 'This timeline was built before the house finish was recorded.' }) }
+}
+# { recording, clip, on: bool, nodes: { curve, edge, grain: bool } } or { recording, clip, default: true }. Refused (409) while the pack is not complete or Settings says Off.
+Register-ClipRoute -Method POST -Page library -Path '/api/library/finish' -MaxBody 1024 -Handler {
+    param($R)
+    Use-LibFinishSeam
+    $b = $R.Body; if (-not $b) { return (Out-ClipError 400 'Nothing was sent.') }
+    $recName = [string]$b.recording; $clip = [string]$b.clip
+    $row = @(Get-LibraryRows (Get-RecordingFolder) | Where-Object { [string]$_.Recording -eq $recName -and [string]$_.Clip -eq $clip }) | Select-Object -First 1
+    if (-not $row -or -not $row.MetaFile) { return (Out-ClipError 404 'Not a clip in the library.') }
+    $useDefault = ($b.PSObject.Properties['default'] -and $b.default -eq $true)
+    $nd = @{}
+    if (-not $useDefault) {
+        if (-not ($b.on -is [bool])) { return (Out-ClipError 400 'on is on or off.') }
+        foreach ($k in $script:LibFinishNodes) { $v = $(if ($b.nodes) { $b.nodes.$k } else { $null }); if (-not ($v -is [bool])) { return (Out-ClipError 400 "nodes.$k is on or off.") }; $nd[$k] = [bool]$v }
+    }
+    $pack = Get-ClipFinishPack
+    if ((Get-ClipFinishGlobal) -eq 'off') { return (Out-ClipError 409 'House finish in Resolve is Off in Settings, so no clip gets it. Turn it on there first.') }
+    if (-not $pack.Ok) { return (Out-ClipError 409 (Get-LibFinishSaid ([string]$pack.Why)).Tip) }
+    try {
+        if ($useDefault) { [void](Use-ClipLock { Set-ClipFinishOption $row.MetaFile $row.Clip $false -Default }) }
+        else { [void](Use-ClipLock { Set-ClipFinishOption $row.MetaFile $row.Clip ([bool]$b.on) -Nodes $nd }) }
+    } catch { return (Out-ClipError 400 ([string]$_.Exception.Message)) }
+    $view = Get-LibFinishView (Get-ClipEntry $row.MetaFile $row.Clip) $pack
+    $said = $(if ($useDefault) { 'This clip follows the choice in Settings again.' } else { "House finish $(if ($b.on) { 'on' } else { 'off' }) for this clip." })
+    $what = $(if ($useDefault) { 'back to the Settings default' } else { "$(if ($b.on) { 'on' } else { 'off' }) (curve $($nd.curve), edge $($nd.edge), grain $($nd.grain))" })
+    Out-ClipDone "house finish for $clip ($recName): $what (clips.json record.options.finish)" ([ordered]@{ Said = $said; Finish = $view })
+}
+
 # COPIED FROM Library-Page.ps1:219-224 (Save-RowNumbers): the four numbers for one clip, through Set-ClipRecordNumbers ... 'you'. A wrong one is refused with its own sentence.
 Register-ClipRoute -Method POST -Page library -Path '/api/library/numbers' -MaxBody 2048 -Handler {
     param($R)

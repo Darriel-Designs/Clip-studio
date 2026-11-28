@@ -173,6 +173,22 @@ try {
             $r = Invoke-WsPost $w $sess '/api/settings/save' '{}'; Test-WsSame $r.Status 400 'no settings'
             Test-WsSame (Get-SxBytes $w.Settings) $before 'the file'
         }
+        Check 'House finish in Resolve (R4): GET gives the choice as Get-ClipFinishGlobal reads it (absent: Every clip) and the pack''s line as Clip-Settings.glass.ps1 says it; Save writes resolveFinish; a word not offered is refused; a save without it keeps it' {
+            . (Join-Path $root 'Clip-Record.ps1'); . (Join-Path $root 'Resolve-Finish.ps1')
+            $was = [IO.File]::ReadAllText($w.Settings)
+            try {
+                $sj = $was | ConvertFrom-Json; if ($sj.PSObject.Properties['resolveFinish']) { $sj.PSObject.Properties.Remove('resolveFinish') }; [IO.File]::WriteAllText($w.Settings, ($sj | ConvertTo-Json -Depth 8))
+                $d = Get-SxJson $w '/api/settings'; Test-WsSame $d.Choices.resolveFinish 'all' 'absent is Every clip'; Test-WsSame $d.Choices.resolveFinish (Get-ClipFinishGlobal) 'Get-ClipFinishGlobal'
+                $fp = Get-ClipFinishPack; Test-WsSame $d.FinishPack.Ok ([bool]$fp.Ok) 'the pack'
+                if ($fp.Ok) { if ($d.FinishPack.Line -notmatch '^Ready: ') { throw "the line: $($d.FinishPack.Line)" } }
+                else { $w0 = [string]$fp.Why; $first = ($w0 -split '(?<=\.)\s', 2)[0]; Test-WsSame $d.FinishPack.Line ('To come: ' + $first.Substring(0, 1).ToUpper() + $first.Substring(1)) 'the line'; Test-WsSame $d.FinishPack.Tip ($w0.Substring(0, 1).ToUpper() + $w0.Substring(1)) 'its tooltip' }
+                $r = Invoke-WsPost $w $sess '/api/settings/save' (New-SxBody @{ resolveFinish = 'clips' }); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+                Test-WsSame (Get-Content -LiteralPath $w.Settings -Raw | ConvertFrom-Json).resolveFinish 'clips' 'written'; Test-WsSame (Get-ClipFinishGlobal) 'clips' 'read back'
+                $r = Invoke-WsPost $w $sess '/api/settings/save' (New-SxBody @{ resolveFinish = 'some' }); Test-WsSame $r.Status 400 'a word not offered'
+                $r = Invoke-WsPost $w $sess '/api/settings/save' (New-SxBody @{}); Test-WsSame $r.Status 200 'a save without it'; Test-WsSame (Get-ClipFinishGlobal) 'clips' 'kept'
+                if ((Get-Content -LiteralPath $w.Log -Raw) -notmatch "resolveFinish '?\w*'? -> 'clips'") { throw 'the change is not in the log' }
+            } finally { [IO.File]::WriteAllText($w.Settings, $was) }
+        }
         Check 'every action is a guarded POST: refused without the form token and without Origin (403), and none answers a GET; nothing is changed' {
             $before = Get-SxBytes $w.Settings
             foreach ($a in 'save', 'detect', 'ask-look', 'preview', 'seats-save', 'seats-rule-add', 'seats-rule-remove', 'ai-save', 'logins-change', 'logins-add', 'ai-test', 'logins-check') {
