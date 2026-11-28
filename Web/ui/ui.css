@@ -110,11 +110,11 @@ button.ui-main.ui-armed { background: transparent; color: var(--main); }
 .ui-check .text { font-size: 15px; line-height: 19px; }
 .ui-check:disabled { opacity: 0.4; cursor: default; }
 .ui-check:focus-visible { outline-offset: 2px; }
-.ui-tile { flex-direction: column; align-items: flex-start; width: 104px; padding: 0; }
-.ui-tile .pic { position: relative; display: block; width: 104px; aspect-ratio: 9 / 16; background: var(--stage); border: 1px solid var(--hair); overflow: hidden; margin-bottom: 4px; }
+.ui-tile { flex-direction: column; align-items: flex-start; width: 100px; padding: 0; }
+.ui-tile .pic { position: relative; display: block; width: 90px; height: 160px; background: var(--stage); border: 1px solid var(--hair); overflow: hidden; margin-bottom: 4px; }
 .ui-tile.wide { width: 184px; }
-.ui-tile.wide .pic { width: 184px; aspect-ratio: 16 / 9; }
-.ui-tile .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ui-tile.wide .pic { width: 184px; height: 104px; }
+.ui-tile .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }      /* the format's own frame, whole */
 .ui-tile .line { display: flex; align-items: center; min-height: 36px; }
 
 /* ---------- chat rows ---------- */
@@ -190,6 +190,12 @@ textarea.ui-input { height: auto; min-height: 46px; padding: 8px 10px; resize: v
 /* ---------- clip card with its still (Library, Found clips) ---------- */
 .ui-list.ui-cards { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px; }
 .ui-list.ui-cards.column { flex-direction: column; flex-wrap: nowrap; gap: 0; }
+/* in a column the cards are rows with a hairline under each; the still keeps its box (ruling 2: one level of box) */
+.ui-cards.column .ui-card { width: 100%; margin: 0; padding: 8px 6px 10px; border: 1px solid transparent; border-bottom-color: var(--hair); background: transparent; }
+.ui-cards.column .ui-card .still { border: 1px solid var(--hair); }
+.ui-cards.column .ui-card[aria-selected="true"] { background: var(--sel-page); border-color: var(--sel-edge); }
+.ui-cards.column .ui-card .title { font-size: 15px; line-height: 19px; }
+.ui-cards.column .ui-card .chips { margin: 6px 2px 2px; min-height: 0; }
 .ui-card { display: flex; flex-direction: column; width: 172px; padding: 6px; border: 1.5px solid var(--hair); border-radius: 2px; background: var(--group); color: var(--text); cursor: pointer; text-align: left; font-family: var(--font); }
 .ui-card:hover { background: var(--sec); }
 .ui-card[aria-selected="true"] { background: var(--sel-page); border-color: var(--sel-edge); }

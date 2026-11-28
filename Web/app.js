@@ -196,8 +196,8 @@
   var showSeq = 0;
   function showPage(key, params) {
     if (ALIAS[key]) { var al = ALIAS[key]; key = al.page; params = Object.assign({}, al.params, params || {}); }
-    foldIfOpen();
     var before = menu.page, seq = ++showSeq;
+    if (before !== null) { foldIfOpen(); }      // a pick folds the open menu; the first page of a start does not (?menu=open shows it open)
     if (before !== key) { leaveCurrent(); }
     menu.page = key;
     var row = ROW_OF[key] || key;
@@ -254,7 +254,9 @@
   }, function (err) { var n = $('page-note'); n.textContent = String(err && err.message ? err.message : err); n.hidden = false; });
   window.addEventListener('resize', function () { setMenuReach(); placeMark(false); });
   $('host').addEventListener('pointerdown', foldIfOpen);
-  $('host').addEventListener('focusin', foldIfOpen);
+  var tabAt = 0;      // focus that Tab moved into the page folds the menu; focus a page's own script moves does not
+  document.addEventListener('keydown', function (e) { if (e.key === 'Tab') { tabAt = Date.now(); } }, true);
+  $('host').addEventListener('focusin', function () { if (Date.now() - tabAt < 600) { foldIfOpen(); } });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && menu.open) { foldIfOpen(); $('menu-toggle').focus(); } });
   // The window is closing: each page shown so far gets its close hook (My socials saves what is unsaved, as today's Close-Page does).
   window.addEventListener('pagehide', function () { Object.keys(shell.mounted).forEach(function (k) { var d = shell.defs[k]; if (d && d.close) { try { d.close(); } catch (e) { /* closing */ } } }); });
