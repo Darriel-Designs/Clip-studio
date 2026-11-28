@@ -6,6 +6,7 @@ Write-Output 'Machine round 2: the plan, the timeline file, the Resolve script w
 . (Join-Path $root 'Resolve-Build.ps1')
 $script:rbInv = [Globalization.CultureInfo]::InvariantCulture
 $script:rbBase = Join-Path (Join-Path $env:TEMP 'clipstudio-r2-tests') ([Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $script:rbBase | Out-Null
+$script:ClipFinishDirOverride = Join-Path $script:rbBase 'no-finish-pack'      # R4: these checks are of the plan with no finish pack, whatever is in the app's own Finish folder (Resolve-Finish-Tests.ps1 checks the finish)
 $script:rbFf = Get-ClipFfmpeg
 $script:rbPy = ''; try { $script:rbPy = Get-ClipBuildPython } catch { $script:rbPy = '' }
 if (-not $script:rbPy -and (Test-Path 'D:\Projects\_clipper_env\Scripts\python.exe')) { $script:rbPy = 'D:\Projects\_clipper_env\Scripts\python.exe' }

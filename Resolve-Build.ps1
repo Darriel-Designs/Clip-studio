@@ -8,7 +8,7 @@
 #         A1                         the same pieces' sound at the record's level; each swear he says is a volume point at the word's own time
 #         V3 and up                  the headline and the song card, each its own track (an alpha layer, never a finished clip)
 #         S1                         the captions, as Resolve SUBTITLES (editable words)
-#         the top video track        an empty slot named "House finish (to come)"
+#         the top video track        the house finish (R4): its file and nodes when Finish\house-finish.json is there, else an empty slot "House finish (to come)"
 #   Write-ClipTimelineFcpxml (Resolve-Timeline.ps1)  the plan as a timeline file, for when Resolve is not open
 #   helpers\resolve_import.py --build                 the same plan, asked of an OPEN Resolve (run by Invoke-ClipTimelineBuild -Via script)
 #   Read-ClipTimelineNotes / Import-ClipTimelineNotes his markers on the Resolve timeline come back as notes in the record
@@ -28,6 +28,7 @@ if (-not (Get-Command New-ResolveTimeline -ErrorAction SilentlyContinue)) { . (J
 if (-not (Get-Command Get-SwearSpans -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Caption-Styles.ps1') }
 if (-not (Get-Command Get-SongBarBox -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Reaction-Layers.ps1') }
 if (-not (Get-Command Get-FaceLayout -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Reaction-Picture.ps1') }
+if (-not (Get-Command Get-ClipFinishPlan -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Resolve-Finish.ps1') }
 
 # ---------- Resolve's units: ONE table ----------
 # Measured by LOKI on Resolve 21.2 (the Mandy edit, the Mac, 11-27): a 1080 x 1920 timeline at 29.97, "scale full frame with crop", a 3840 x 2160 source,
@@ -359,8 +360,11 @@ function Get-ClipTimelinePlan([string]$MetaFile, [string]$ClipBase, [string]$Lay
     for ($i = 1; $i -le $nv; $i++) { $tracks += [pscustomobject]@{ Id = "V$i"; Kind = 'video'; Name = $(if ($nv -eq 1) { 'Picture' } elseif ($i -eq 1) { 'Picture (upper face)' } else { 'Picture (lower face)' }); Role = 'picture' } }
     $nextV = $nv + 1
     foreach ($g in @($gfx | Group-Object Track)) { $id = "V$nextV"; $nextV++; $nm = $(if ($g.Name -eq 'HEADLINE') { 'Headline' } else { 'Song card' }); $tracks += [pscustomobject]@{ Id = $id; Kind = 'video'; Name = $nm; Role = 'graphic' }; foreach ($x in $g.Group) { $x.Track = $id } }
-    $fid = "V$nextV"; $tracks += [pscustomobject]@{ Id = $fid; Kind = 'video'; Name = 'House finish (to come)'; Role = 'finish' }
-    $plan.Finish = [pscustomobject]@{ Track = $fid; Name = 'House finish (to come)'; Why = 'W-0567: kept empty until he picks the grain from the keying seat''s test' }
+    $fid = "V$nextV"; $fin = $null
+    try { $fin = Get-ClipFinishPlan $en $fid } catch { Add-SilentError $_; $fin = New-ClipFinishSlot $fid "the finish pack could not be read ($($_.Exception.Message)), so nothing is applied" }      # a finish never fails the plan
+    $tracks += [pscustomobject]@{ Id = $fid; Kind = 'video'; Name = $fin.Name; Role = 'finish' }
+    $plan.Finish = $fin      # R4: the finish file and its nodes when a pack is on disk (Resolve-Finish.ps1); otherwise the empty slot, with the plain reason
+    if ($fin.State -eq 'on') { [void]$notes.Add("The house finish is applied in Resolve itself when the timeline is built in an open Resolve: $($fin.Why)") }
     if ($hasSound) { $tracks += [pscustomobject]@{ Id = 'A1'; Kind = 'audio'; Name = 'Sound'; Role = 'sound' } }
     if ($cues.Count) { $tracks += [pscustomobject]@{ Id = 'S1'; Kind = 'subtitle'; Name = 'Captions'; Role = 'captions' } }
     $plan.Tracks = @($tracks); $plan.Items = @($items)
@@ -388,7 +392,7 @@ function ConvertTo-ClipPlanDoc($Plan, [string]$FcpxmlPath = '', [string]$SrtPath
         graphics = @($Plan.Graphics | ForEach-Object { [pscustomobject][ordered]@{ id = $_.Id; kind = $_.Kind; track = $_.Track; name = $_.Name; text = $_.Text; at = [long]$_.At; dur = [long]$_.Dur; file = [string]$_.File } })
         captions = [pscustomobject][ordered]@{ route = $Plan.Captions.Route; cues = @($Plan.Captions.Cues | ForEach-Object { [pscustomobject][ordered]@{ start = $_.Start; end = $_.End; text = $_.Text } }) }
         mutes = @($Plan.Mutes | ForEach-Object { [pscustomobject][ordered]@{ a = [double]$_.A; b = [double]$_.B; word = $_.Word } })
-        finish = $(if ($Plan.Finish) { [pscustomobject][ordered]@{ track = $Plan.Finish.Track; name = $Plan.Finish.Name } } else { $null })
+        finish = $(if ($Plan.Finish) { ConvertTo-ClipFinishDoc $Plan.Finish } else { $null })
         notes = @($Plan.Notes)
     }
 }
@@ -483,7 +487,15 @@ function New-ClipTimelineBuild([string]$MetaFile, [string]$ClipBase, [string]$La
     $o.Said = "The timeline plan is written: $($plan.Timeline) ($(@($plan.Items | Where-Object { $_.Kind -eq 'picture' -and $_.Track -eq 'V1' }).Count) piece(s), $($plan.Seconds) s). In Resolve: File > Import > Timeline, and choose $(Split-Path $o.Fcpxml -Leaf)."
     if ($Via -eq 'script') {
         $r = Invoke-ClipResolveHelper @('--build', $o.PlanFile)
-        if ($r -and $r.ok) { $o.Imported = $true; [void](Set-ClipRecordTimelineImported $MetaFile $ClipBase $plan.Timeline ([string]$r.timeline)); $o.Said = "It is in Resolve: the timeline ""$([string]$r.timeline)"" was built in the project ""$([string]$r.project)"". Nothing else in that project was changed." }
+        if ($r -and $r.ok) {
+            $o.Imported = $true; [void](Set-ClipRecordTimelineImported $MetaFile $ClipBase $plan.Timeline ([string]$r.timeline)); $o.Said = "It is in Resolve: the timeline ""$([string]$r.timeline)"" was built in the project ""$([string]$r.project)"". Nothing else in that project was changed."
+            if ($plan.Finish -and $plan.Finish.State -eq 'on') {
+                # R4: what Resolve did with the house finish goes on the record against this timeline; a finish that went wrong never undoes the build
+                $fr = $(if ($r.PSObject.Properties['finish']) { $r.finish } else { $null })
+                try { [void](Set-ClipRecordTimelineFinish $MetaFile $ClipBase $plan.Timeline $plan.Finish $fr) } catch { Add-SilentError $_; $o.Said += " The house finish could not be written on the record: $($_.Exception.Message)." }
+                $o.Said += " House finish: $(if ($fr -and $fr.PSObject.Properties['said']) { [string]$fr.said } else { 'Resolve gave no word on it, so it is recorded as not applied' })."
+            }
+        }
         else { $o.Said = "Resolve is open, but the timeline was not built: $([string]$r.why). The timeline file is written instead: $(Split-Path $o.Fcpxml -Leaf)." }
     }
     return $o

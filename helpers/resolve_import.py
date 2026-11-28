@@ -21,6 +21,9 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import resolve_finish  # the house finish, applied inside Resolve (R4)
+
 PLAN_MARK = "clipstudio:plan"
 
 
@@ -142,6 +145,11 @@ class Recorder(object):
                 return dict((int(a), b) for a, b in st.get("markers", {}).items())
         if k == "item" and name in ("SetProperties", "SetName"):
             return True
+        if k.startswith("tl:") and name == "GetNodeGraph":
+            # the timeline's node graph: the finish's own stand-in (resolve_finish.FakeGraph), set up by the state file's "finishSpec"
+            if "_finishTl" not in st:
+                st["_finishTl"] = resolve_finish.FakeOwner("timeline", st.get("finishSpec") or {}, self._calls)
+            return resolve_finish.FakeGraph(st["_finishTl"], self._calls, "timeline")
         return True
 
 
@@ -283,8 +291,22 @@ def build_from_plan(resolve, plan):
     for m in plan.get("mutes", []):
         f = int(round(m["a"] * plan["rateNum"] / float(plan["rateDen"])))
         tl.AddMarker(base + f, "Red", "MUTE", "a swear he says (%s): silent for this word, 20 ms either side; set the volume down here by hand (the scripting way cannot set volume points)" % m.get("word", ""), max(1, int(round((m["b"] - m["a"]) * plan["rateNum"] / float(plan["rateDen"])))), PLAN_MARK)
+    finish_report = None
     if plan.get("finish"):
-        tl.AddMarker(base, "Purple", plan["finish"]["name"], "an empty slot on %s, kept for the house finish (W-0567)" % plan["finish"]["track"], 1, PLAN_MARK)
+        fin = plan["finish"]
+        if fin.get("on"):
+            # only ever on THIS timeline, which the build has just created (resolve_finish.py also leaves alone any graph that already has a grade)
+            try:
+                fin = dict(fin, pictureTracks=[track_index(plan, t["id"]) for t in plan["tracks"] if t.get("role") == "picture"] or [1])
+                finish_report = resolve_finish.apply_finish(resolve, project, tl, fin)
+            except Exception as e:  # a finish that goes wrong never fails the build
+                finish_report = {"ok": False, "state": "failed", "said": "the house finish was NOT applied: %s" % e, "problems": ["%s" % e], "targets": [], "notes": []}
+            try:
+                tl.AddMarker(base, "Purple", fin["name"], "the house finish (%s, from %s): %s" % (finish_report.get("state"), os.path.basename(fin.get("drx") or ""), finish_report.get("said", "")), 1, PLAN_MARK)
+            except Exception as e:  # the marker is a convenience: its failure is said in the finish report, never fails the build
+                finish_report.setdefault("notes", []).append("the purple finish marker could not be put on the timeline (%s)" % e)
+        else:
+            tl.AddMarker(base, "Purple", fin["name"], "an empty slot on %s, kept for the house finish (%s)" % (fin["track"], fin.get("why") or "W-0567"), 1, PLAN_MARK)
     # captions: Resolve subtitles, from the .srt; when Resolve will not take them the answer says so and the file is imported by hand
     cap = "none"
     if plan["captions"]["route"] == "subtitle" and plan.get("srt") and os.path.isfile(plan["srt"]):
@@ -297,7 +319,7 @@ def build_from_plan(resolve, plan):
                     cap = "imported"
         except Exception:
             cap = "by hand"
-    return {"ok": True, "project": project.GetName(), "timeline": name, "pieces": made["pieces"], "sound": made["sound"], "unmapped": made["unmapped"], "moving": made["moving"], "graphics": made["graphics"], "captions": cap}
+    return {"ok": True, "project": project.GetName(), "timeline": name, "pieces": made["pieces"], "sound": made["sound"], "unmapped": made["unmapped"], "moving": made["moving"], "graphics": made["graphics"], "captions": cap, "finish": finish_report}
 
 
 # ---------------------------------------------------------------- reading his markers back
