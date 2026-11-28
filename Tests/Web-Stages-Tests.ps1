@@ -1,0 +1,462 @@
+# The Stages page as a local web page (the Mac build, 11-28): Routes\stages.ps1 and Web\pages\stages, run for real against a server started by this same PowerShell
+# (5.1 or 7). The frame (Invoke-WsRaw, Start-WsServer, Get-WsSession, Invoke-WsPost) is Tests\Web-Shell-Tests.ps1's.
+#   - reading: every GET is compared with what the engine functions return when called here, in this process, on the fresh test recordings (read only)
+#   - writing: every action on a SCRATCH COPY of those recordings' notes (clips.json, moments.json, understanding.json, seats.json) and finished clips, with empty
+#     stand-ins for the recording and the found clips; the seats file and settings.json are temp files; nothing of the app's own, and nothing under the fresh recordings, is written
+#   - the long jobs: with -TestHooks and CLIPSTUDIO_WEB_STAGES_STANDIN=1 the route runs Tests\Web-Test-Job.ps1 in place of Find-Highlights.ps1 / Seat-Run.ps1 and
+#     says in the job's Note what the real script would have been given: start, status, the same key refused, cancel, done with its result
+#   - the page: a headless Edge (its own temp profile, no window) driven over the DevTools protocol: it loads, its controls respond, Tab order, Enter and Space,
+#     the focus ring, the 44 px targets, and the list of every control (the inventory)
+# Runs on its own:  powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Stages-Tests.ps1   (or the same with pwsh). ASCII-only source.
+$wsAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($wsAlone) {
+    $ErrorActionPreference = 'Stop'
+    $root = Split-Path $PSScriptRoot -Parent
+    $script:pass = 0; $script:fail = 0; $script:skipNotes = @()
+    function Check([string]$name, [scriptblock]$test) { try { $r = & $test; if ($r -eq $false) { throw 'returned false' }; $script:pass++; Write-Output "  ok    $name" } catch { $script:fail++; Write-Output "  FAIL  $name  ->  $($_.Exception.Message)" } }
+    function Skip([string]$why) { $script:skipNotes += $why; Write-Output "  SKIPPED  $why" }
+}
+Write-Output "The Stages page as a local web page (PowerShell $($PSVersionTable.PSVersion)):"
+
+$wsRecs = $(if ($env:CLIPSTUDIO_WEB_TEST_RECS) { $env:CLIPSTUDIO_WEB_TEST_RECS } else { 'D:\Projects\clip-studio-skin-fresh-recs' })
+$wsServer = Join-Path $root 'Serve-ClipStudio.ps1'
+$wsTmp = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-web-stages-tests-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Force $wsTmp)
+$wsNotes = New-Object Collections.ArrayList
+
+# ---------- the frame (copied from Tests\Web-Shell-Tests.ps1) ----------
+function Invoke-WsRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [string]$Method = 'GET', [string]$HostHeader = '', [string]$SendBody = $null, [switch]$Chunked, [int]$TimeoutMs = 60000) {
+    $c = New-Object Net.Sockets.TcpClient; $c.ReceiveTimeout = $TimeoutMs; $c.SendTimeout = 10000
+    $c.Connect([Net.IPAddress]::Loopback, $Port)
+    try {
+        $s = $c.GetStream()
+        $h = $(if ($HostHeader) { $HostHeader } else { "127.0.0.1:$Port" })
+        $lines = @("$Method $Path HTTP/1.1", "Host: $h", 'Connection: close')
+        foreach ($k in $Headers.Keys) { $lines += "${k}: $($Headers[$k])" }
+        $bb = $(if ($null -ne $SendBody) { [Text.Encoding]::UTF8.GetBytes($SendBody) } else { New-Object byte[] 0 })
+        if ($Chunked) { $lines += 'Transfer-Encoding: chunked' } elseif ($Method -notin 'GET', 'HEAD', 'OPTIONS' -or $bb.Length) { $lines += "Content-Length: $($bb.Length)" }
+        $req = [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n`r`n")); $s.Write($req, 0, $req.Length)
+        if ($bb.Length) { $s.Write($bb, 0, $bb.Length) }
+        $ms = New-Object IO.MemoryStream; $buf = New-Object byte[] 65536
+        while (($n = $s.Read($buf, 0, $buf.Length)) -gt 0) { $ms.Write($buf, 0, $n) }
+        $all = $ms.ToArray()
+    } finally { $c.Close() }
+    $sep = -1; for ($i = 0; $i -lt $all.Length - 3; $i++) { if ($all[$i] -eq 13 -and $all[$i + 1] -eq 10 -and $all[$i + 2] -eq 13 -and $all[$i + 3] -eq 10) { $sep = $i; break } }
+    if ($sep -lt 0) { throw 'no HTTP answer came back' }
+    $head = [Text.Encoding]::ASCII.GetString($all, 0, $sep) -split "`r`n"
+    $status = [int](($head[0] -split ' ')[1]); $hd = @{}
+    foreach ($l in $head[1..($head.Count - 1)]) { $ix = $l.IndexOf(':'); if ($ix -gt 0) { $k = $l.Substring(0, $ix).Trim().ToLower(); if (-not $hd.ContainsKey($k)) { $hd[$k] = @() }; $hd[$k] += $l.Substring($ix + 1).Trim() } }
+    $body = New-Object byte[] ($all.Length - $sep - 4); [Array]::Copy($all, $sep + 4, $body, 0, $body.Length)
+    if ($hd.ContainsKey('transfer-encoding') -and ($hd['transfer-encoding'] -join '') -match 'chunked') {
+        $out = New-Object IO.MemoryStream; $p = 0
+        while ($p -lt $body.Length) {
+            $e = $p; while ($e -lt $body.Length - 1 -and -not ($body[$e] -eq 13 -and $body[$e + 1] -eq 10)) { $e++ }
+            $size = [Convert]::ToInt32(([Text.Encoding]::ASCII.GetString($body, $p, $e - $p) -split ';')[0].Trim(), 16); if ($size -eq 0) { break }
+            $out.Write($body, $e + 2, $size); $p = $e + 2 + $size + 2
+        }
+        $body = $out.ToArray()
+    }
+    return [pscustomobject]@{ Status = $status; Headers = $hd; Body = $body; Text = [Text.Encoding]::UTF8.GetString($body) }
+}
+# Starts the server under this same PowerShell with its own temp settings, seen file, log and seats file. -Recs picks the recordings folder; -StandIn the job stand-in.
+function Start-WsServer([string[]]$More = @(), [string]$Recs = $wsRecs, [switch]$StandIn) {
+    $exe = (Get-Process -Id $PID).Path
+    $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12)
+    $set = Join-Path $wsTmp "settings-$tag.json"; [IO.File]::WriteAllText($set, '{}')
+    $seen = Join-Path $wsTmp "seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}')
+    $log = Join-Path $wsTmp "log-$tag.log"; $seats = Join-Path $wsTmp "seats-$tag.json"
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.EnvironmentVariables['CLIP_SEATS_FILE'] = $seats
+    $psi.EnvironmentVariables['CLIPSTUDIO_WEB_STAGES_STANDIN'] = $(if ($StandIn) { '1' } else { '' })
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-Recordings', $Recs, '-Instance', "test-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log) + $More
+    $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $p = [Diagnostics.Process]::Start($psi)
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $t = $p.StandardOutput.ReadLineAsync(); if (-not $t.Wait(90000) -or -not $t.Result) { try { $p.Kill() } catch { }; throw "the server did not start: $($t.Result) $(if ($errTask.Wait(3000)) { $errTask.Result })" }
+    $first = $t.Result
+    if (-not $first.StartsWith('URL ')) { try { $p.Kill() } catch { }; throw "the server did not start: $first" }
+    $u = [Uri]$first.Substring(4); $tok = ($u.Query -replace '^\?t=', '')
+    return [pscustomobject]@{ Process = $p; Port = $u.Port; Token = $tok; Url = $first.Substring(4); Settings = $set; Seen = $seen; Log = $log; Seats = $seats; Recs = $Recs }
+}
+function Stop-WsServer($s) { if ($s -and $s.Process -and -not $s.Process.HasExited) { try { $s.Process.Kill(); [void]$s.Process.WaitForExit(5000) } catch { } } }
+function Test-WsSame($a, $b, [string]$what) { if ("$a" -cne "$b") { throw "$what : got '$a', wanted '$b'" } }
+function Get-WsSession($s) {
+    $r = Invoke-WsRaw $s.Port ('/?t=' + $s.Token)
+    if ($r.Status -ne 200) { throw "the page answered $($r.Status)" }
+    $m = [regex]::Match($r.Text, '<meta name="cs-form" content="([0-9a-f]{64})">'); if (-not $m.Success) { throw 'the page carries no anti-forgery token' }
+    return [pscustomobject]@{ Cookie = "cs_token=$($s.Token)"; Form = $m.Groups[1].Value; Origin = "http://127.0.0.1:$($s.Port)" }
+}
+function Invoke-WsPost($s, $sess, [string]$Path, [string]$Json = '{}', [hashtable]$Change = @{}, [string[]]$Drop = @()) {
+    $h = [ordered]@{ Cookie = $sess.Cookie; Origin = $sess.Origin; 'X-Clip-Form' = $sess.Form; 'Content-Type' = 'application/json' }
+    foreach ($k in $Change.Keys) { $h[$k] = $Change[$k] }
+    foreach ($k in $Drop) { $h.Remove($k) }
+    $ht = @{}; foreach ($k in $h.Keys) { $ht[$k] = $h[$k] }
+    return (Invoke-WsRaw $s.Port $Path $ht 'POST' '' $Json)
+}
+function Get-WsJson($s, [string]$Path) { $r = Invoke-WsRaw $s.Port $Path @{ 'X-Clip-Token' = $s.Token }; if ($r.Status -ne 200) { throw "$Path answered $($r.Status): $($r.Text)" }; return ($r.Text | ConvertFrom-Json) }
+function ConvertTo-WsBody($o) { return (ConvertTo-Json -Compress -Depth 5 $o) }
+function Read-WsMeta([string]$MetaFile, [string]$Clip) { return (@(Get-Content -LiteralPath $MetaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ } | Where-Object { [string]$_.clip -ceq $Clip } | Select-Object -First 1) }
+function Wait-WsJob($s, [string]$Id, [int]$Seconds = 40) { $until = (Get-Date).AddSeconds($Seconds); do { Start-Sleep -Milliseconds 300; $v = Get-WsJson $s "/api/jobs/status?id=$Id" } while ($v.State -eq 'running' -and (Get-Date) -lt $until); return $v }
+function Get-WsFiles([string]$Dir, [string[]]$Ext) { return @(Get-ChildItem -LiteralPath $Dir -Recurse -File | Where-Object { $Ext -contains $_.Extension.ToLower() }) }
+
+# ---------- the files ----------
+$stFiles = @('Routes\stages.ps1', 'Web\pages\stages\page.js', 'Web\pages\stages\page.css', 'Tests\Web-Stages-Tests.ps1')
+Check 'the page''s files are there, ASCII only; the page never builds HTML from text; every style is scoped under #page-stages and names no colour of its own' {
+    foreach ($f in $stFiles) { $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
+    $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\stages\page.js'))
+    foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(', 'localStorage') { if ($js.Contains($bad)) { throw "page.js uses $bad" } }
+    foreach ($l in ([IO.File]::ReadAllText((Join-Path $root 'Web\pages\stages\page.css')) -split "`n")) {
+        $t = $l.Trim(); if (-not $t -or $t.StartsWith('/*') -or $t.StartsWith('}') -or -not $t.Contains('{')) { continue }
+        if (-not $t.StartsWith('#page-stages')) { throw "a rule not under #page-stages: $t" }
+        if ($t -match '\{[^}]*(#[0-9a-fA-F]{3,6}|rgba?\()') { throw "a colour typed into page.css: $t" }
+    }
+}
+Check 'the route file makes no Windows-only call and has no generic "run this"; every copy of WPF logic is marked COPIED FROM' {
+    $x = [IO.File]::ReadAllText((Join-Path $root 'Routes\stages.ps1'))
+    foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'ClipXaml', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'iex ', 'ScriptBlock]::Create', 'Add-Type', 'explorer') { if ($x.Contains($bad)) { throw "uses $bad" } }
+    if (([regex]::Matches($x, 'COPIED FROM (Clip-Stages|Seat-Desk)\.ps1:\d')).Count -lt 30) { throw 'fewer than 30 marked copies' }
+}
+
+if (-not (Test-Path -LiteralPath $wsRecs)) { Skip "the Stages page's live checks (the test recordings folder $wsRecs is not on this machine)" }
+else {
+    # ---------- the engine, here, on the same recordings: the reference every GET is held to ----------
+    $wsWasRecs = $env:CLIPSTUDIO_RECORDINGS; $wsWasSeats = $env:CLIP_SEATS_FILE
+    $env:CLIPSTUDIO_RECORDINGS = $wsRecs
+    $refSeats = Join-Path $wsTmp 'seats-reference.json'; $env:CLIP_SEATS_FILE = $refSeats
+    . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Stages.ps1')
+    $script:SettingsFile = Join-Path $wsTmp 'settings-reference.json'; [IO.File]::WriteAllText($script:SettingsFile, '{}')
+    $refDir = @(Get-ChildItem -LiteralPath (Get-HighlightsRoot) -Directory | Where-Object { $_.Name -ne 'Posted' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'clips.json')) } | Sort-Object Name -Descending)[0].FullName
+    $refName = Split-Path $refDir -Leaf; $refQ = [Uri]::EscapeDataString($refName)
+    $ref = Get-RecordingStages $refDir
+    function Get-RefName($c) { if ($c.Title) { return [string]$c.Title }; $song = ''; if ($c.Song -and [string]$c.Song.title) { $song = ([string]$c.Song.title).Trim() }; $at = [string]$c.At; if ($at -match '^0*(\d+):(\d\d):(\d\d)$') { $at = $(if ([int]$Matches[1]) { "$([int]$Matches[1]):$($Matches[2]):$($Matches[3])" } else { "$([int]$Matches[2]):$($Matches[3])" }) }; if ($song -and $at) { return "$song, at $at" }; return $song }
+
+    $ws = $null
+    try {
+        $ws = Start-WsServer
+        # the server's seats file and settings are its own temp files; the reference reads the same (both empty: the app's defaults)
+        $j = Get-WsJson $ws '/api/stages'
+        Check "GET /api/stages: the newest recording ($refName), its title, its count of recordings, and its clips, waiting and held-back moments in the engine's order" {
+            Test-WsSame $j.Empty $false 'Empty'; Test-WsSame $j.Rec.Name $refName 'Rec.Name'; Test-WsSame $j.Count 1 'Count'
+            Test-WsSame $j.Rec.Title ($ref.When.ToString('dddd d MMMM, ', [Globalization.CultureInfo]::InvariantCulture) + $ref.When.ToString('h:mm tt', [Globalization.CultureInfo]::InvariantCulture).ToLower()) 'Title'
+            Test-WsSame $j.Rec.Folder $refDir 'Folder'
+            $want = @(@($ref.Waiting | ForEach-Object { "wait:$($_.Rank)" }) + @($ref.Clips | ForEach-Object { [string]$_.Clip }) + @($ref.Held | ForEach-Object { "held:$([string]$_.at)" }))
+            Test-WsSame (@($j.Rows | ForEach-Object { $_.Key }) -join '|') ($want -join '|') 'row keys'
+            Test-WsSame $j.ClipsHead "$(Get-StagePlural $ref.Clips.Count 'clip')$(if (@($ref.Held).Count) { ", $(@($ref.Held).Count) held back" })" 'ClipsHead'
+        }
+        Check 'each clip row: its name (the headline, else the song and the time: ruling 7), "N of M checks passed" from Get-ClipChecksSummary, its still is its newest finished file, its stage lines' {
+            foreach ($c in $ref.Clips) {
+                $row = @($j.Rows | Where-Object { $_.Key -ceq [string]$c.Clip })[0]
+                Test-WsSame $row.Name (Get-RefName $c) "name of $($c.Clip)"; Test-WsSame $row.NoHeadline (-not $c.Title) 'NoHeadline'
+                $s = Get-ClipChecksSummary $c; Test-WsSame $row.Checks $(if ($s.Total) { "$($s.Pass) of $($s.Total) checks passed" } else { 'Not checked yet' }) "checks of $($c.Clip)"
+                $f = $c.Files | Sort-Object LastWriteTime -Descending | Select-Object -First 1; Test-WsSame $row.Still ($f.FullName.Substring($wsRecs.TrimEnd('\').Length + 1) -replace '\\', '/') 'Still'
+                $ids = @('story', 'cut', 'look', 'sound', 'check', 'post'); Test-WsSame @($row.Detail.Stages).Count $ids.Count 'stage lines'
+                for ($i = 0; $i -lt $ids.Count; $i++) { $st = [string]$c.Stages.($ids[$i]).state; Test-WsSame @($row.Detail.Stages)[$i].State $(if ($ids[$i] -eq 'post' -and $st -eq 'needs you') { 'ready' } else { $st }) "state $($ids[$i])" }
+                Test-WsSame $row.Where ([string]$c.Now.Head).Replace('Ready for you, at Post', 'Ready to watch, at Post') 'Where (Get-CrewNow)'
+            }
+        }
+        Check 'the rail: seven jobs in Get-StageList''s order, each state, head and sub the engine''s (Check''s "nobody has listened" is "measured only": ruling 14), each seat''s name from Seats.ps1' {
+            $sl = @(Get-StageList); Test-WsSame @($j.Rail).Count 7 'seven'
+            for ($i = 0; $i -lt 7; $i++) {
+                $a = @($j.Rail)[$i]; $id = [string]$sl[$i].id; $r = $ref.Rail.$id
+                Test-WsSame $a.Id $id 'Id'; Test-WsSame $a.Number $sl[$i].number 'Number'; Test-WsSame $a.SeatName (Get-CrewSeatName (Get-CrewSeatOfStage $id)) 'SeatName'
+                Test-WsSame $a.State $(if ($id -eq 'post' -and $r.state -eq 'needs you') { 'ready' } else { $r.state }) "state $id"
+                if ($id -ne 'post') { Test-WsSame $a.Head ([string]$r.head) "head $id"; Test-WsSame $a.Sub ([string]$r.sub).Replace('nobody has listened', 'measured only') "sub $id" }
+            }
+        }
+        $rwRef = @($ref.Clips | Where-Object { [string]$_.Stages.post.state -eq 'needs you' -and [string]$_.Stages.look.state -ne 'needs you' })
+        $rpRef = 0; $pf = @(Get-PostedClips); if ($pf.Count) { $map = Read-PostedMap (Get-PostedFolder); foreach ($f in $pf) { $e = $map[$f.Name]; if ($e -and ([string]$e.dir).TrimEnd('\') -ieq $refDir.TrimEnd('\')) { $rpRef++ } } }
+        Check "ready to post comes from Get-PostedClips alone ($rpRef for this recording; the menu's Posted count is the same function), ready to watch is passed Check with Look not needing you ($($rwRef.Count)): ruling 15" {
+            Test-WsSame $j.ReadyToPost $rpRef 'ReadyToPost'; Test-WsSame $j.ReadyToWatch $rwRef.Count 'ReadyToWatch'
+            $sh = Get-WsJson $ws '/api/shell'; Test-WsSame $sh.Posted (@(Get-PostedClips).Count) 'the shell''s Posted (Get-PostedClips)'
+            $post = @($j.Rail | Where-Object { $_.Id -eq 'post' })[0]; if ($post.Sub -notmatch "\b$rpRef ready to post") { throw "the Post rail says '$($post.Sub)'" }
+            if (($j | ConvertTo-Json -Depth 12) -match 'ready for you|clips are ready to post|You post, not the app') { throw 'a "ready" word the audit removed is on the page' }
+        }
+        Check 'Needs you: one item per stopped clip with ONE button, "Open clip", to that clip (ruling 3), the ready item only for clips ready to watch; the count and the count of what needs acting on' {
+            $stopped = @($ref.Needs | Where-Object { $_.Kind -eq 'stopped' })
+            $items = @($j.Needs.Items | Where-Object { $_.Kind -eq 'stopped' }); Test-WsSame $items.Count $stopped.Count 'stopped items'
+            for ($i = 0; $i -lt $stopped.Count; $i++) { Test-WsSame $items[$i].Button.Text 'Open clip' 'button'; Test-WsSame $items[$i].Button.Do 'clip' 'Do'; Test-WsSame $items[$i].Button.Clip $stopped[$i].Clip 'its clip'; if ($items[$i].Button.PSObject.Properties['Text2']) { throw 'two buttons' } }
+            Test-WsSame @($j.Needs.Items | Where-Object { $_.Kind -eq 'ready' }).Count $(if ($rwRef.Count) { 1 } else { 0 }) 'ready item'
+            Test-WsSame $j.Needs.Count @($j.Needs.Items).Count 'Count'; Test-WsSame $j.Needs.Act @($j.Needs.Items | Where-Object { $_.Kind -ne 'ready' }).Count 'Act'
+            if ($stopped.Count) { Test-WsSame $j.Main.Text 'See what needs you' 'the main button'; Test-WsSame $j.Main.Clip $stopped[0].Clip 'the main button''s clip' }
+        }
+        Check 'the first desk shown is the stage that needs you (as today: Clip-Stages.ps1:931), with its seat''s name, its job, who works it and what it says, from Seats.ps1' {
+            $want = 'story'; foreach ($id in 'check', 'sound', 'look') { if ($want -eq 'story' -and [string]$ref.Rail.$id.state -eq 'needs you') { $want = $id } }
+            Test-WsSame $j.Stage $want 'Stage'; Test-WsSame $j.Desk.Stage $want 'Desk.Stage'
+            $seat = Get-CrewSeatOfStage $want; $s = Get-CrewSeat $seat
+            Test-WsSame $j.Desk.Title $s.name 'Title'; Test-WsSame $j.Desk.Who.Value $s.who 'Who'; Test-WsSame (@($j.Desk.Who.May) -join ',') (@($s.may) -join ',') 'May'
+            Test-WsSame $j.Desk.Scope "Job $($s.number) of 7, $(Get-StageTitle $want): $($s.job)" 'Scope'
+            Test-WsSame $j.Desk.How.Brief ([string]$s.brief) 'the plan'; Test-WsSame @($j.Desk.How.Rules).Count @($s.rules).Count 'rules'
+        }
+        $c1 = $ref.Clips[0]; $c1q = [Uri]::EscapeDataString([string]$c1.Clip)
+        Check 'every desk answers: Story (one card per clip and per held-back moment), Cut (the cut list of the chosen clip: its pieces and cuts), Check (one item per checked clip, its counts), Understand (the songs), Sound and Post (one line per clip)' {
+            $d = (Get-WsJson $ws "/api/stages?stage=story").Desk
+            Test-WsSame @($d.Body | Where-Object { $_.T -eq 'card' }).Count ($ref.Clips.Count + @($ref.Waiting).Count + @($ref.Held).Count) 'story cards'
+            $d = (Get-WsJson $ws "/api/stages?stage=cut&desk=$c1q").Desk; Test-WsSame $d.Clip $c1.Clip 'the desk''s clip'
+            $mo = $c1.Meta.moment; if ($mo) { Test-WsSame @($d.Body | Where-Object { $_.T -eq 'cutrow' }).Count (@(Get-StageList2 $mo.pieces).Count + @(Get-StageList2 $mo.cuts).Count) 'cut rows' }
+            $d = (Get-WsJson $ws "/api/stages?stage=check").Desk; $ck = @($d.Body | Where-Object { $_.T -eq 'check' })
+            Test-WsSame $ck.Count @($ref.Clips | Where-Object { $c = $_; @(@($c.Made) + @(Get-StageLayouts $c.Meta) | Where-Object { $c.Meta."check_$_" }).Count }).Count 'checked clips'
+            foreach ($x in $ck) { $c = @($ref.Clips | Where-Object { "check|$($_.Clip)" -ceq $x.Key })[0]; $s = Get-ClipChecksSummary $c; if (@($x.Chips)[-1] -ne "$($s.Pass) of $($s.Total) passed") { throw "chips of $($c.Clip): $(@($x.Chips) -join ', ')" } }
+            $d = (Get-WsJson $ws "/api/stages?stage=understand").Desk; if ($ref.Understood) { Test-WsSame @($d.Body | Where-Object { $_.T -eq 'card' }).Count @($ref.Understood.Songs).Count 'songs' }
+            foreach ($id in 'sound', 'post') { $d = (Get-WsJson $ws "/api/stages?stage=$id").Desk; Test-WsSame @($d.Body | Where-Object { $_.T -eq 'block' }).Count $ref.Clips.Count "$id lines"; Test-WsSame @($d.Body | Where-Object { $_.T -eq 'block' })[0].State $(if ($id -eq 'post' -and $c1.Stages.post.state -eq 'needs you') { 'ready' } else { [string]$c1.Stages.$id.state }) "$id state" }
+        }
+        Check 'GET /api/stages/clip: one clip''s history (each line of its record, oldest first), where it is now per stage, its rounds (Get-CrewRounds), who decided what, the send-back card' {
+            $c = Get-WsJson $ws "/api/stages/clip?rec=$refQ&clip=$c1q"
+            Test-WsSame $c.Clip $c1.Clip 'Clip'; Test-WsSame $c.Name (Get-RefName $c1) 'Name'
+            Test-WsSame @($c.Timeline).Count @($c1.History).Count 'history lines'
+            for ($i = 0; $i -lt @($c1.History).Count; $i++) { Test-WsSame @($c.Timeline)[$i].Stage ([string]@($c1.History)[$i].stage) "line $i stage" }
+            Test-WsSame @($c.Now).Count 7 'stages now'; Test-WsSame @($c.Mini | Where-Object { $_.Now }).Count 1 'one stage now'; Test-WsSame @($c.Mini | Where-Object { $_.Now })[0].Id $c1.Stage 'the stage it is at'
+            $rd = Get-CrewRounds $c1.Meta; Test-WsSame $c.Rounds.Limit $rd.Limit 'Limit'; Test-WsSame $c.Rounds.ByApp $rd.ByApp 'ByApp'
+            foreach ($g in $c.Legend) { $w = @{ 'Measured' = 'measured'; 'The rules' = 'the rules'; 'The AI' = 'the AI'; 'You' = 'you' }[$g.Who]; Test-WsSame $g.N @($c1.History | Where-Object { [string]$_.who -eq $w }).Count "legend $($g.Who)" }
+            Test-WsSame (@($c.Send.Seats | ForEach-Object { $_.Id }) -join ',') 'story,editor,designer,sound,gate' 'send-back seats'
+            Test-WsSame $c.Send.Pass ([bool](@($c1.Made | Where-Object { -not (Get-ClipPostGate $c1.Meta $_).Ok }).Count -and [string]$c1.Stages.story.state -ne 'held')) 'Pass it anyway offered'
+        }
+        Check 'no middle dot, no slogan ("Nobody has listened", "Nobody judged it", "You post, not the app") and no "quiet point" in anything the two GETs send (rulings 6, 14, 16)' {
+            $all = (Invoke-WsRaw $ws.Port '/api/stages' @{ 'X-Clip-Token' = $ws.Token }).Text + (Invoke-WsRaw $ws.Port "/api/stages/clip?rec=$refQ&clip=$c1q" @{ 'X-Clip-Token' = $ws.Token }).Text
+            foreach ($s in 'cut', 'check', 'story', 'understand', 'sound', 'post') { $all += (Invoke-WsRaw $ws.Port "/api/stages?stage=$s" @{ 'X-Clip-Token' = $ws.Token }).Text }
+            if ($all.Contains([string][char]0xB7) -or $all.Contains('\u00b7')) { throw 'a middle dot' }
+            foreach ($bad in 'Nobody has listened', 'Nobody judged it', 'You post, not the app', 'quiet point', 'no headline yet)') { if ($all -match [regex]::Escape($bad)) { throw "says '$bad'" } }
+        }
+        Check 'a recording or clip not on the engine''s own list is 404, a path in its place too; the signature answers' {
+            foreach ($p in '/api/stages?rec=nope', '/api/stages?rec=..%2F..%2FWindows', ('/api/stages?rec=' + [Uri]::EscapeDataString($refDir)), "/api/stages/clip?rec=$refQ&clip=nope", "/api/stages/clip?rec=$refQ&clip=..%2Fclips.json", '/api/stages/clip') { $r = Invoke-WsRaw $ws.Port $p @{ 'X-Clip-Token' = $ws.Token }; if ($r.Status -ne 404) { throw "$p answered $($r.Status)" } }
+            $s = Get-WsJson $ws "/api/stages/sig?rec=$refQ"; Test-WsSame $s.Count 1 'Count'; if (-not $s.Sig.Contains('clips.json=')) { throw "Sig '$($s.Sig)'" }
+            $r = Invoke-WsRaw $ws.Port '/api/stages'; if ($r.Status -ne 403) { throw "no token answered $($r.Status)" }
+        }
+    } finally { Stop-WsServer $ws }
+
+    # ---------- writing: a scratch copy of the recording's notes ----------
+    $scr = Join-Path $wsTmp 'recs'; $scrDir = Join-Path (Join-Path $scr 'Highlights') $refName
+    [void](New-Item -ItemType Directory -Force (Join-Path $scrDir 'Formatted'))
+    foreach ($f in @(Get-ChildItem -LiteralPath $refDir -File | Where-Object { $_.Extension -in '.json', '.txt' })) { Copy-Item -LiteralPath $f.FullName -Destination $scrDir }
+    foreach ($f in @(Get-ChildItem -LiteralPath $refDir -File -Filter '*.mp4')) { [IO.File]::WriteAllBytes((Join-Path $scrDir $f.Name), [byte[]]@()) }
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $refDir 'Formatted') -File -Filter '*.mp4')) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $scrDir 'Formatted') }      # the finished clips are copied whole (the page's stills and the shell's counts read them)
+    foreach ($f in @(Get-ChildItem -LiteralPath $wsRecs -File | Where-Object { $_.Extension -in '.mkv', '.mp4', '.mov' })) { [IO.File]::WriteAllBytes((Join-Path $scr $f.Name), [byte[]]@()) }      # an empty stand-in: the jobs check the recording is there, nothing reads it
+    $mf = Join-Path $scrDir 'clips.json'
+    # one clip's check is made to have failed, in the copy only, so "pass it anyway" has something to pass
+    $raw = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json; $entries = @($raw | ForEach-Object { $_ })
+    $failClip = [string]$entries[-1].clip; $lay = @($entries[-1].PSObject.Properties | Where-Object { $_.Name -like 'check_*' } | ForEach-Object { $_.Name })[0]
+    $entries[-1].$lay.result = 'failed'; (@($entries[-1].$lay.checks))[0].result = 'fail'
+    [IO.File]::WriteAllText($mf, (ConvertTo-Json -InputObject @($entries) -Depth 30), (New-Object Text.UTF8Encoding($false)))
+    $freshBefore = @(Get-ChildItem -LiteralPath $wsRecs -Recurse -File | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n"
+    $c1n = [string]$c1.Clip; $c2n = [string]$ref.Clips[1].Clip
+
+    $wv = $null
+    try {
+        $wv = Start-WsServer -Recs $scr -More @('-TestHooks') -StandIn
+        $sess = Get-WsSession $wv
+        function Post($p, $o) { return (Invoke-WsPost $wv $sess $p (ConvertTo-WsBody $o)) }
+        function Get-Data($r) { return (($r.Text | ConvertFrom-Json).data) }
+        $log = { Get-Content -LiteralPath $wv.Log -Raw }
+        Check 'hold it back and keep it again (story-choice): Set-ClipStoryChoice writes storyChoice and a history line as you into clips.json, and its log line; a bad choice is 400, a clip not on the list 404' {
+            $r = Post '/api/stages/story-choice' @{ rec = $refName; clip = $c1n; choice = 'held' }; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $m = Read-WsMeta $mf $c1n; Test-WsSame $m.storyChoice.choice 'held' 'storyChoice'; Test-WsSame $m.storyChoice.by 'you' 'by'
+            if (@($m.history | Where-Object { [string]$_.who -eq 'you' -and [string]$_.what -eq 'Held this clip back.' }).Count -ne 1) { throw 'no history line' }
+            if ((& $log) -notmatch [regex]::Escape("stages.story-choice : $c1n`: held back at Story by you")) { throw 'not in the log' }
+            $j2 = Get-WsJson $wv '/api/stages?stage=story'; if (@($j2.Desk.Body | Where-Object { $_.T -eq 'card' -and $_.Num -eq 1 })[0].Actions.Text -notcontains 'Keep it again') { throw 'the desk does not offer Keep it again' }
+            $r = Post '/api/stages/story-choice' @{ rec = $refName; clip = $c1n; choice = 'kept' }; Test-WsSame (Read-WsMeta $mf $c1n).storyChoice.choice 'kept' 'kept again'
+            $r = Post '/api/stages/story-choice' @{ rec = $refName; clip = $c1n; choice = 'maybe' }; if ($r.Status -ne 400) { throw "a bad choice answered $($r.Status)" }
+            $r = Post '/api/stages/story-choice' @{ rec = $refName; clip = 'nope'; choice = 'held' }; if ($r.Status -ne 404) { throw "a clip not on the list answered $($r.Status)" }
+            $r = Post '/api/stages/story-choice' @{ rec = '../x'; clip = $c1n; choice = 'held' }; if ($r.Status -ne 404) { throw "a path for a recording answered $($r.Status)" }
+        }
+        Check 'save the headline (headline): Set-CrewHeadline writes the title as yours and keeps the old one beside it; too long or not text is 400 and nothing changes' {
+            $r = Post '/api/stages/headline' @{ rec = $refName; clip = $c1n; text = 'He did not see that coming' }; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $d = Get-Data $r; if (-not $d.Ok) { throw "refused: $($d.Said)" }
+            $m = Read-WsMeta $mf $c1n; Test-WsSame $m.title 'He did not see that coming' 'title'; Test-WsSame $m.titleBy 'you' 'titleBy'
+            if ((& $log) -notmatch [regex]::Escape("stages.headline : $c1n`: headline by you")) { throw 'not in the log' }
+            $r = Post '/api/stages/headline' @{ rec = $refName; clip = $c1n; text = ('x' * 61) }; if ($r.Status -ne 400) { throw "61 letters answered $($r.Status)" }
+            $r = Post '/api/stages/headline' @{ rec = $refName; clip = $c1n; text = 5 }; if ($r.Status -ne 400) { throw "a number answered $($r.Status)" }
+            Test-WsSame (Read-WsMeta $mf $c1n).title 'He did not see that coming' 'title unchanged'
+            $row = @((Get-WsJson $wv '/api/stages').Rows | Where-Object { $_.Key -ceq $c1n })[0]; Test-WsSame $row.Name 'He did not see that coming' 'the row now shows the headline'
+        }
+        Check 'up and down (move): Move-CrewRank writes the order into clips.json "rank" and the list follows it; anything but -1 or 1 is 400' {
+            $r = Post '/api/stages/move' @{ rec = $refName; clip = $c2n; by = -1 }; if ($r.Status -ne 200 -or -not (Get-Data $r).Ok) { throw "answered $($r.Status): $($r.Text)" }
+            Test-WsSame (Read-WsMeta $mf $c2n).rank 1 'rank of the moved clip'; Test-WsSame (Read-WsMeta $mf $c1n).rank 2 'rank of the other'
+            $rows = @((Get-WsJson $wv '/api/stages').Rows | Where-Object { $_.Kind -eq 'clip' }); Test-WsSame $rows[0].Key $c2n 'the list''s first clip'
+            $r = Post '/api/stages/move' @{ rec = $refName; clip = $c2n; by = 3 }; if ($r.Status -ne 400) { throw "by 3 answered $($r.Status)" }
+            $r = Post '/api/stages/move' @{ rec = $refName; clip = $c2n; by = -1 }; if ((Get-Data $r).Ok) { throw 'moved past the first' }
+            [void](Post '/api/stages/move' @{ rec = $refName; clip = $c1n; by = -1 })
+        }
+        Check 'the cut (cut): Edit-CrewCut moves the end 1 s earlier in clips.json''s moment and marks it changed by you; times that do not read are said, not taken; an unknown change is 400' {
+            $before = [double](Read-WsMeta $mf $c1n).moment.length
+            $r = Post '/api/stages/cut' @{ rec = $refName; clip = $c1n; act = 'endEarlier' }; $d = Get-Data $r; if ($r.Status -ne 200 -or -not $d.Ok) { throw "answered $($r.Status): $($r.Text)" }
+            $m = Read-WsMeta $mf $c1n; if ([Math]::Abs(([double]$m.moment.length) - ($before - 1)) -gt 0.25) { throw "length $before -> $($m.moment.length)" }; if (-not $m.seatDirty) { throw 'not marked changed by you' }
+            $r = Post '/api/stages/cut' @{ rec = $refName; clip = $c1n; act = 'takeOut'; from = 'soon'; to = '4:12' }; if ($r.Status -ne 200 -or (Get-Data $r).Ok) { throw 'a time that does not read was taken' }
+            $r = Post '/api/stages/cut' @{ rec = $refName; clip = $c1n; act = 'delete' }; if ($r.Status -ne 400) { throw "an unknown change answered $($r.Status)" }
+            $r = Post '/api/stages/cut' @{ rec = $refName; clip = $c1n; act = 'putBack'; index = 0 }; if ($r.Status -ne 400) { throw "index 0 answered $($r.Status)" }
+            $j3 = Get-WsJson $wv '/api/stages'; Test-WsSame $j3.Main.Do 'handon' 'the main button is Hand on once a clip is changed (as today)'
+        }
+        Check 'who is on top (top): Set-CrewTop writes reactionTop into the server''s settings.json; anything but left or right is 400' {
+            $r = Post '/api/stages/top' @{ rec = $refName; top = 'right' }; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            Test-WsSame (Get-Content -LiteralPath $wv.Settings -Raw | ConvertFrom-Json).reactionTop 'right' 'reactionTop'
+            $r = Post '/api/stages/top' @{ rec = $refName; top = 'middle' }; if ($r.Status -ne 400) { throw "middle answered $($r.Status)" }
+            [void](Post '/api/stages/top' @{ rec = $refName; top = 'left' })
+        }
+        Check 'who works on it (seat-who), a rule added and deleted (rule-add, rule-remove), your note to the next job (keep-note): written to the server''s seats file and clips.json, each logged' {
+            $r = Post '/api/stages/seat-who' @{ seat = 'designer'; who = 'you' }; if ($r.Status -ne 200) { throw "seat-who answered $($r.Status): $($r.Text)" }
+            Test-WsSame (Get-Content -LiteralPath $wv.Seats -Raw | ConvertFrom-Json).seats.designer.who 'you' 'who'
+            foreach ($bad in @(@{ seat = 'designer'; who = 'cat' }, @{ seat = 'nobody'; who = 'you' }, @{ seat = 'labeller'; who = 'you' })) { $r = Post '/api/stages/seat-who' $bad; if ($r.Status -ne 400) { throw "$(ConvertTo-WsBody $bad) answered $($r.Status)" } }
+            $r = Post '/api/stages/rule-add' @{ seat = 'designer'; text = 'Never cover a face with words.' }; if ($r.Status -ne 200 -or -not (Get-Data $r).Ok) { throw "rule-add answered $($r.Status): $($r.Text)" }
+            if (@((Get-Content -LiteralPath $wv.Seats -Raw | ConvertFrom-Json).seats.designer.rules) -notcontains 'Never cover a face with words.') { throw 'the rule is not in the seats file' }
+            $r = Post '/api/stages/rule-remove' @{ seat = 'designer'; rule = 'A rule nobody wrote' }; if ($r.Status -ne 404) { throw "an unknown rule answered $($r.Status)" }
+            $r = Post '/api/stages/rule-remove' @{ seat = 'designer'; rule = 'Never cover a face with words.' }; if ($r.Status -ne 200 -or -not (Get-Data $r).Ok) { throw "rule-remove answered $($r.Status)" }
+            if (@((Get-Content -LiteralPath $wv.Seats -Raw | ConvertFrom-Json).seats.designer.rules) -contains 'Never cover a face with words.') { throw 'the rule is still there' }
+            $r = Post '/api/stages/keep-note' @{ rec = $refName; clip = $c1n; seat = 'designer'; text = 'Keep the song card'; rule = $false }; if ($r.Status -ne 200 -or -not (Get-Data $r).Ok) { throw "keep-note answered $($r.Status): $($r.Text)" }
+            Test-WsSame (Read-WsMeta $mf $c1n).seatNotes.designer.keep 'Keep the song card' 'seatNotes'
+            $r = Post '/api/stages/keep-note' @{ rec = $refName; clip = $c1n; seat = 'designer'; text = 'x'; rule = 'yes' }; if ($r.Status -ne 400) { throw "rule 'yes' answered $($r.Status)" }
+            $l = & $log; foreach ($w in 'stages.seat-who : seats: designer is now worked by you', 'stages.rule-add : a rule for the Designer by you', 'stages.rule-remove : a rule of the Designer deleted by you', 'stages.keep-note : ') { if ($l -notmatch [regex]::Escape($w)) { throw "not in the log: $w" } }
+        }
+        Check 'pass it anyway (pass-anyway): Set-ClipPostAnyway records your yes for the refused version (postAnyway_<layout>, as you); a clip with nothing refused changes nothing' {
+            $r = Post '/api/stages/pass-anyway' @{ rec = $refName; clip = $failClip }; if ($r.Status -ne 200 -or -not (Get-Data $r).Ok) { throw "answered $($r.Status): $($r.Text)" }
+            $m = Read-WsMeta $mf $failClip; $pa = $m.($lay -replace '^check_', 'postAnyway_'); if (-not $pa -or [string]$pa.by -ne 'you') { throw 'no yes of yours on record' }
+            $r = Post '/api/stages/pass-anyway' @{ rec = $refName; clip = $c2n }; if ((Get-Data $r).Ok) { throw 'a clip with nothing refused was passed' }
+        }
+        Check 'the calls of a run waiting after Story (wait-choice, wait-headline, wait-move, held-keep) are refused with 409 when no run is waiting, and bad input is 400' {
+            foreach ($p in @(@('/api/stages/wait-choice', @{ rec = $refName; rank = 1; choice = 'held' }), @('/api/stages/wait-headline', @{ rec = $refName; rank = 1; text = 'x' }), @('/api/stages/wait-move', @{ rec = $refName; rank = 1; by = 1 }), @('/api/stages/held-keep', @{ rec = $refName; at = 222.0; keep = $true }))) {
+                $r = Post $p[0] $p[1]; if ($r.Status -ne 409) { throw "$($p[0]) answered $($r.Status)" } }
+            $r = Post '/api/stages/held-keep' @{ rec = $refName; at = 'soon'; keep = $true }; if ($r.Status -ne 400) { throw "a bad time answered $($r.Status)" }
+        }
+        Check 'every action is a guarded POST: refused without the anti-forgery token, without Origin, and as a GET (404 for a GET path posted, the action unknown to GET), and nothing changes' {
+            $before = [IO.File]::ReadAllText($mf)
+            foreach ($a in 'story-choice', 'wait-choice', 'held-keep', 'headline', 'wait-headline', 'move', 'wait-move', 'cut', 'top', 'seat-who', 'rule-add', 'rule-remove', 'keep-note', 'pass-anyway', 'rest', 'keep-held', 'hand-on', 'send-back') {
+                $b = ConvertTo-WsBody @{ rec = $refName; clip = $c1n; choice = 'held'; text = 'x'; by = 1; act = 'endEarlier'; top = 'right'; seat = 'designer'; who = 'ai'; rule = 'x'; at = 222.0; keep = $true; note = 'x' }
+                $r = Invoke-WsPost $wv $sess "/api/stages/$a" $b -Drop @('X-Clip-Form'); if ($r.Status -ne 403) { throw "$a without the form token answered $($r.Status)" }
+                $r = Invoke-WsPost $wv $sess "/api/stages/$a" $b -Drop @('Origin'); if ($r.Status -ne 403) { throw "$a without Origin answered $($r.Status)" }
+                $r = Invoke-WsRaw $wv.Port "/api/stages/$a" @{ 'X-Clip-Token' = $wv.Token }; if ($r.Status -eq 200) { throw "$a answered a GET" }
+            }
+            Test-WsSame ([IO.File]::ReadAllText($mf)) $before 'clips.json'
+            $r = Invoke-WsPost $wv $sess '/api/stages/headline' ('{"rec":"' + $refName + '","clip":"' + $c1n + '","text":"' + ('y' * 3000) + '"}'); if ($r.Status -ne 413) { throw "a long body answered $($r.Status)" }
+        }
+        Check 'send it back (send-back), a long job: started by a guarded POST with the arguments Seat-Run.ps1 -SendBack takes (the note in a file), watched, the same clip refused while it runs (409), cancelled; started again it ends done with its result' {
+            $r = Post '/api/stages/send-back' @{ rec = $refName; clip = $c1n; seat = 'editor'; note = 'end earlier'; rule = $true }; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $id = (Get-Data $r).JobId; $v = Get-WsJson $wv "/api/jobs/status?id=$id"; Test-WsSame $v.State 'running' 'State'
+            foreach ($w in 'STANDIN Seat-Run.ps1 -SendBack -MetaFile ', [regex]::Escape($mf), "-Clip `"$c1n`"", '-Seat editor', '-NoteFile ', '-ResultFile ', '-MakeRule') { if ($v.Note -notmatch $(if ($w -like '*\*') { $w } else { [regex]::Escape($w) })) { throw "the job's Note lacks $w : $($v.Note)" } }
+            $nf = [regex]::Match($v.Note, '-NoteFile "?([^" ]+\.txt)').Groups[1].Value; Test-WsSame ([IO.File]::ReadAllText($nf)) 'end earlier' 'the note file'
+            $r = Post '/api/stages/send-back' @{ rec = $refName; clip = $c1n; seat = 'editor'; note = 'x' }; if ($r.Status -ne 409) { throw "a second start answered $($r.Status)" }
+            $r = Post '/api/jobs/cancel' @{ id = $id }; if ($r.Status -ne 200) { throw "cancel answered $($r.Status)" }; Test-WsSame (Get-WsJson $wv "/api/jobs/status?id=$id").State 'cancelled' 'after cancel'
+            $r = Post '/api/stages/send-back' @{ rec = $refName; clip = $c1n; seat = 'gate'; note = '' }; $id2 = (Get-Data $r).JobId; $v = Wait-WsJob $wv $id2
+            Test-WsSame $v.State 'done' 'State'; if (-not $v.Result -or $v.Result.ok -ne $true) { throw 'no result read back' }; if ($v.Note -match '-MakeRule') { throw 'a rule with no note' }
+            foreach ($bad in @(@{ rec = $refName; clip = $c1n; seat = 'poster'; note = 'x' }, @{ rec = $refName; clip = $c1n; seat = 'editor'; note = ('n' * 601) }, @{ rec = $refName; clip = 'nope'; seat = 'editor'; note = 'x' })) { $r = Post '/api/stages/send-back' $bad; if ($r.Status -notin 400, 404) { throw "$(ConvertTo-WsBody $bad) answered $($r.Status)" } }
+            if ((& $log) -notmatch 'stages\.send-back : started job stages\.send-back') { throw 'not in the log' }
+        }
+        Check 'hand on (hand-on) runs Seat-Run.ps1 -HandOn -Dir <the clips folder> once a clip was changed at a desk; keep a held-back moment (keep-held) runs Find-Highlights.ps1 -Path <recording> -KeepHeld <s>; Hand on to the Editor (rest) is 409 with no run waiting' {
+            $r = Post '/api/stages/hand-on' @{ rec = $refName }; if ($r.Status -ne 200) { throw "hand-on answered $($r.Status): $($r.Text)" }
+            $v = Wait-WsJob $wv (Get-Data $r).JobId; if ($v.Note -notmatch [regex]::Escape("STANDIN Seat-Run.ps1 -HandOn -Dir `"$scrDir`"")) { throw "Note: $($v.Note)" }; Test-WsSame $v.State 'done' 'hand-on State'
+            $h = @($ref.Held)[0]; $at = [double]$h.at
+            $r = Post '/api/stages/keep-held' @{ rec = $refName; at = $at }; if ($r.Status -ne 200) { throw "keep-held answered $($r.Status): $($r.Text)" }
+            $v = Wait-WsJob $wv (Get-Data $r).JobId; if ($v.Note -notmatch [regex]::Escape("STANDIN Find-Highlights.ps1 -Path ") -or $v.Note -notmatch [regex]::Escape("-KeepHeld $($at.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture))")) { throw "Note: $($v.Note)" }
+            $r = Post '/api/stages/keep-held' @{ rec = $refName; at = 1.5 }; if ($r.Status -ne 404) { throw "a moment not held back answered $($r.Status)" }
+            $r = Post '/api/stages/rest' @{ rec = $refName }; if ($r.Status -ne 409) { throw "rest answered $($r.Status)" }
+        }
+        Check 'the fresh test recordings were not touched by any of it' {
+            $after = @(Get-ChildItem -LiteralPath $wsRecs -Recurse -File | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n"
+            Test-WsSame $after $freshBefore 'the fresh recordings'
+        }
+    } finally { Stop-WsServer $wv }
+
+    # ---------- the page itself, in a headless Edge driven over the DevTools protocol ----------
+    $edge = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $edge) { Skip 'the headless page probe (no Microsoft Edge on this machine)' }
+    else {
+        $wp = $null; $ep = $null; $prof = Join-Path $wsTmp ('edge-' + [Guid]::NewGuid().ToString('N'))
+        try {
+            # a second clip's check is made to have failed in the copy, so the clip page offers Pass it anyway (the first was passed above)
+            $raw = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json; $entries = @($raw | ForEach-Object { $_ }); $failClip = [string]$entries[-2].clip
+            $lay2 = @($entries[-2].PSObject.Properties | Where-Object { $_.Name -like 'check_*' } | ForEach-Object { $_.Name })[0]; $entries[-2].$lay2.result = 'failed'; (@($entries[-2].$lay2.checks))[0].result = 'fail'
+            [IO.File]::WriteAllText($mf, (ConvertTo-Json -InputObject @($entries) -Depth 30), (New-Object Text.UTF8Encoding($false)))
+            $wp = Start-WsServer -Recs $scr -More @('-TestHooks') -StandIn
+            $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $edge; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+            $psi.Arguments = "--headless=new --disable-gpu --mute-audio --no-first-run --disable-sync --no-default-browser-check --disable-extensions --user-data-dir=`"$prof`" --window-size=1448,889 --remote-debugging-port=0 `"$($wp.Url)&page=stages&menu=folded`""
+            $ep = [Diagnostics.Process]::Start($psi)
+            $portFile = Join-Path $prof 'DevToolsActivePort'; $until = (Get-Date).AddSeconds(30); while (-not (Test-Path $portFile) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }
+            $dport = [int](Get-Content $portFile)[0]
+            $wc = New-Object Net.WebClient; $targets = $null; $until = (Get-Date).AddSeconds(60)
+            do { try { $targets = $wc.DownloadString("http://127.0.0.1:$dport/json") | ConvertFrom-Json } catch { }; Start-Sleep -Milliseconds 300 } while (-not @($targets | Where-Object { $_.type -eq 'page' -and [string]$_.url -like "http://127.0.0.1:$($wp.Port)/*" -and [string]$_.url -notmatch '[?&]t=' }).Count -and (Get-Date) -lt $until)
+            $wsUrl = @($targets | Where-Object { $_.type -eq 'page' -and [string]$_.url -like "http://127.0.0.1:$($wp.Port)/*" })[0].webSocketDebuggerUrl
+            $cdp = New-Object Net.WebSockets.ClientWebSocket; [void]$cdp.ConnectAsync([Uri]$wsUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+            $script:cdpId = 0
+            function Invoke-Cdp([string]$Method, $Params = @{}) {
+                $script:cdpId++; $id = $script:cdpId
+                $msg = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -Depth 8 @{ id = $id; method = $Method; params = $Params }))
+                [void]$cdp.SendAsync((New-Object ArraySegment[byte] -ArgumentList @(, $msg)), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+                $buf = New-Object byte[] 1048576
+                while ($true) {
+                    $ms = New-Object IO.MemoryStream
+                    do { $seg = New-Object ArraySegment[byte] -ArgumentList @(, $buf); $r = $cdp.ReceiveAsync($seg, [Threading.CancellationToken]::None).GetAwaiter().GetResult(); $ms.Write($buf, 0, $r.Count) } while (-not $r.EndOfMessage)
+                    $o = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
+                    if ($o.PSObject.Properties['id'] -and $o.id -eq $id) { return $o }
+                }
+            }
+            function Invoke-Js([string]$Expr) {
+                $o = Invoke-Cdp 'Runtime.evaluate' @{ expression = $Expr; awaitPromise = $true; returnByValue = $true }
+                if ($o.result.exceptionDetails) { throw "page script failed: $($o.result.exceptionDetails.exception.description)" }
+                return $o.result.result.value
+            }
+            function Send-Key([string]$Key, [string]$Code, [int]$Vk, [string]$Text = '') {
+                $down = @{ type = 'keyDown'; key = $Key; code = $Code; windowsVirtualKeyCode = $Vk }; if ($Text) { $down.text = $Text }
+                [void](Invoke-Cdp 'Input.dispatchKeyEvent' $down); [void](Invoke-Cdp 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $Key; code = $Code; windowsVirtualKeyCode = $Vk })
+            }
+            $wait = 'new Promise(function(res){var n=0;(function t(){var ok=document.documentElement.getAttribute("data-ready")==="1"&&document.querySelectorAll("#st-rail .st-step").length===7&&document.querySelector("#st-deskbody");if(ok||n++>300){res(!!ok);}else{setTimeout(t,100);}})();})'
+            Check 'the page loads in a headless browser: the seven jobs, a row per clip and moment, the Needs you items, the chosen desk; one gold button; red only on the stopped stage and the Needs you count' {
+                if (-not (Invoke-Js $wait)) { throw "the page did not come up: $(Invoke-Js 'location.href+'' ready=''+document.documentElement.getAttribute(''data-ready'')+'' note=''+(document.getElementById(''page-note'')||{}).textContent+'' empty=''+((document.getElementById(''st-empty'')||{}).textContent)+'' body=''+document.body.innerText.slice(0,300)')" }
+                $o = Invoke-Js 'JSON.stringify({rows:document.querySelectorAll("#st-rows .st-row").length,needs:document.querySelectorAll("#st-needslist .st-need").length,desk:document.getElementById("st-desktitle").textContent,gold:Array.prototype.filter.call(document.querySelectorAll("#page-stages *"),function(e){var s=getComputedStyle(e);return e.offsetParent&&(s.backgroundColor==="rgb(255, 176, 0)"||s.color==="rgb(255, 176, 0)");}).map(function(e){return e.id||e.className;}),red:Array.prototype.filter.call(document.querySelectorAll("#page-stages *"),function(e){var s=getComputedStyle(e);return e.offsetParent&&e.childElementCount===0&&(s.color==="rgb(255, 59, 48)"||s.borderTopColor==="rgb(255, 59, 48)"||s.backgroundColor==="rgb(255, 59, 48)");}).map(function(e){return (e.parentNode.className||"")+">"+e.className;})})' | ConvertFrom-Json
+                [void]$wsNotes.Add("page: $($o.rows) rows, $($o.needs) needs items, desk '$($o.desk)'; gold: $(@($o.gold) -join ', '); red marks: $(@($o.red) -join ', ')")
+                if ($o.rows -lt 1 -or $o.needs -lt 1) { throw "rows $($o.rows), needs $($o.needs)" }
+                if (@($o.gold).Count -lt 1 -or @($o.gold | Where-Object { $_ -notmatch 'st-main|words' }).Count) { throw "gold on: $(@($o.gold) -join ', ')" }
+                $kinds = @($o.red | ForEach-Object { if ($_ -match 'node') { 'node' } elseif ($_ -match 'st-needsn') { 'count' } else { $_ } } | Select-Object -Unique)
+                if (@($kinds | Where-Object { $_ -notin 'node', 'count' }).Count) { throw "red on: $($kinds -join ', ')" }
+            }
+            Check 'the controls respond: a clip row opens and shows Open clip; a rail job shows its desk; Open clip shows the clip, and its All clips comes back; Show how it works opens' {
+                $o = Invoke-Js '(async function(){var w=function(ms){return new Promise(function(r){setTimeout(r,ms);});};var r={};var b=document.querySelector("#st-rows .st-row.clip .st-rowbtn");b.click();await w(100);r.opened=document.querySelector("#st-rows .st-row.clip.open .st-rowbody .st-acts button").textContent;document.querySelector(".st-step[data-stage=cut]").click();for(var i=0;i<60&&document.getElementById("st-desktitle").textContent!=="Editor";i++){await w(100);}r.desk=document.getElementById("st-desktitle").textContent;r.cutrows=document.querySelectorAll("#st-deskbody .st-cut").length;document.querySelector("#st-rows .st-row.clip.open .st-acts button").click();for(i=0;i<60&&(!document.getElementById("st-cliptitle")||document.getElementById("st-clip").hidden);i++){await w(100);}r.clip=document.getElementById("st-cliptitle").textContent;r.seats=document.querySelectorAll("#st-sendseat [role=radio]").length;Array.prototype.filter.call(document.querySelectorAll("#st-clip button"),function(x){return x.textContent==="All clips";})[0].click();for(i=0;i<60&&document.getElementById("st-rec").hidden;i++){await w(100);}r.back=!document.getElementById("st-rec").hidden;document.querySelector("#st-how > button").click();await w(100);r.how=document.querySelectorAll("#st-how .st-howcols .col").length;return JSON.stringify(r);})()' | ConvertFrom-Json
+                if ($o.opened -notmatch '(?i)open clip') { throw "opened: $($o.opened)" }
+                Test-WsSame $o.desk 'Editor' 'the desk after pressing Cut'; if ($o.cutrows -lt 1) { throw 'no cut list' }
+                if (-not $o.clip) { throw 'the clip did not open' }; Test-WsSame $o.seats 5 'send-back seats'; if (-not $o.back) { throw 'All clips did not come back' }; Test-WsSame $o.how 3 'how it works columns'
+            }
+            Check 'the keyboard: Tab goes header, rail, clips, needs, desk in reading order; Enter on a rail job and Space on a row work; the focused control shows a ring' {
+                [void](Invoke-Js 'document.activeElement&&document.activeElement.blur();window.scrollTo(0,0);document.getElementById("page-stages").scrollTop=0;true')
+                [void](Invoke-Js 'document.getElementById("st-folder").focus();true')
+                $seq = @(); for ($i = 0; $i -lt 12; $i++) { Send-Key 'Tab' 'Tab' 9; $seq += (Invoke-Js 'var a=document.activeElement;(a.id||a.className||a.tagName)+":"+(a.getAttribute("data-stage")||a.textContent.trim().slice(0,24))') }
+                [void]$wsNotes.Add("Tab order from Open its folder: $($seq -join ' | ')")
+                $iMain = [array]::IndexOf(@($seq | ForEach-Object { $_ -match '^st-main' }), $true); $iRail = [array]::IndexOf(@($seq | ForEach-Object { $_ -match 'st-step' }), $true); $iRow = [array]::IndexOf(@($seq | ForEach-Object { $_ -match 'st-rowbtn' }), $true)
+                if (-not ($iMain -ge 0 -and $iRail -gt $iMain -and $iRow -gt $iRail)) { throw "order: $($seq -join ' | ')" }
+                if (@($seq | Where-Object { $_ -match 'st-step' }).Count -ne 1) { throw 'the rail takes more than one Tab stop (Left and Right move inside it)' }
+                $ring = Invoke-Js 'var a=document.activeElement;var s=getComputedStyle(a);s.outlineStyle+" "+s.outlineWidth'; if ($ring -notmatch '^solid [1-9]') { throw "no focus ring: $ring" }
+                [void](Invoke-Js 'document.querySelector(".st-step[data-stage=check]").focus();true'); Send-Key 'Enter' 'Enter' 13 "`r"
+                $t = Invoke-Js 'new Promise(function(res){var n=0;(function t(){var d=document.getElementById("st-desktitle").textContent;if(d==="Check"||n++>80){res(d);}else{setTimeout(t,100);}})();})'; Test-WsSame $t 'Check' 'Enter on the Check job'
+                [void](Invoke-Js 'document.querySelector("#st-rows .st-row.clip .st-rowbtn").focus();true'); $was = Invoke-Js 'document.querySelector("#st-rows .st-row.clip .st-rowbtn").getAttribute("aria-expanded")'
+                Send-Key ' ' 'Space' 32 ' '; Start-Sleep -Milliseconds 300
+                $now = Invoke-Js 'document.querySelector("#st-rows .st-row.clip .st-rowbtn").getAttribute("aria-expanded")'; if ($was -eq $now) { throw "Space did not open or close the row ($was -> $now)" }
+            }
+            Check 'every control on the page is at least 44 px tall (ruling 10), measured' {
+                $small = Invoke-Js 'JSON.stringify(Array.prototype.filter.call(document.querySelectorAll("#page-stages button, #page-stages input, #page-stages textarea, #page-stages [role=radio], #page-stages [role=tab], #page-stages [role=switch]"),function(e){return e.offsetParent&&e.getBoundingClientRect().height<43.5;}).map(function(e){return (e.id||e.className)+" "+Math.round(e.getBoundingClientRect().height)+": "+e.textContent.trim().slice(0,20);}))' | ConvertFrom-Json
+                if (@($small).Count) { throw "under 44 px: $(@($small) -join '; ')" }
+            }
+            Check 'the inventory of the page''s controls (every button, field, switch, tab and radio with its words), on the recording with each desk and how it works open, and on a clip' {
+                $js = 'function inv(){return Array.prototype.filter.call(document.querySelectorAll("#page-stages button, #page-stages input, #page-stages textarea, #page-stages [role=switch], #page-stages [role=tab], #page-stages [role=radio]"),function(e){return e.offsetParent;}).map(function(e){return (e.getAttribute("role")||e.tagName.toLowerCase())+": "+(e.getAttribute("aria-label")||e.textContent.trim()||e.placeholder||"").slice(0,60);});}'
+                $all = @()
+                foreach ($s in 'understand', 'story', 'cut', 'look', 'sound', 'check', 'post') {
+                    $all += ((Invoke-Js "(async function(){$js;await window.ClipStudioStages.openDesk('$s','');var h=document.querySelector('#st-how > button');if(h.getAttribute('aria-expanded')!=='true'){h.click();}Array.prototype.forEach.call(document.querySelectorAll('#st-deskbody .st-itembtn[aria-expanded=false]'),function(b,i){if(i===0){b.click();}});Array.prototype.forEach.call(document.querySelectorAll('#st-rows .st-rowbtn[aria-expanded=false]'),function(b,i){if(i===0){b.click();}});return JSON.stringify(inv());})()") | ConvertFrom-Json) | ForEach-Object { "$s | $_" }
+                }
+                $all += ((Invoke-Js "(async function(){$js;await window.ClipStudioStages.loadClip('$failClip');return JSON.stringify(inv());})()") | ConvertFrom-Json) | ForEach-Object { "clip | $_" }
+                $out = Join-Path $wsTmp "inventory-$($PSVersionTable.PSVersion.Major).txt"; [IO.File]::WriteAllLines($out, [string[]]@($all | Select-Object -Unique))
+                if ($env:CLIPSTUDIO_WEB_STAGES_INVENTORY) { Copy-Item -LiteralPath $out -Destination $env:CLIPSTUDIO_WEB_STAGES_INVENTORY -Force }
+                [void]$wsNotes.Add("inventory: $(@($all | Select-Object -Unique).Count) controls listed")
+                foreach ($w in 'tab: 4, Look', 'radio: The rules', 'button: Save the headline', 'button: Up', 'button: Down', 'button: Hold it back', 'button: Open it', 'button: Move the times', 'button: Put it back', 'button: Start 1 s earlier', 'button: Take it out', 'Take out from', 'radio: The person on the left of the camera', 'how it works', 'button: Change the plan', 'A new rule for this job', 'button: Add it as a rule for this job', 'What the next job must keep', 'button: Save your note', 'clip | button: Send back to', 'clip | textarea: Your note', 'clip | switch: Make this a rule', 'clip | button: Pass it anyway', 'clip | button: All clips', 'button: Open its folder', 'button: Open clip', 'button: See every check') {
+                    if (-not @($all | Where-Object { $_ -like "*$w*" }).Count) { throw "not on the page: $w" }
+                }
+            }
+        } finally {
+            try { if ($cdp) { $cdp.Dispose() } } catch { }
+            if ($ep -and -not $ep.HasExited) { try { $ep.Kill(); [void]$ep.WaitForExit(5000) } catch { } }
+            Stop-WsServer $wp
+            Start-Sleep -Milliseconds 500; try { Remove-Item -LiteralPath $prof -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+        }
+    }
+    $env:CLIPSTUDIO_RECORDINGS = $wsWasRecs; $env:CLIP_SEATS_FILE = $wsWasSeats
+}
+foreach ($n in $wsNotes) { Write-Output "  measured: $n" }
+if (-not $env:CLIPSTUDIO_WEB_STAGES_KEEP) { try { Remove-Item -LiteralPath $wsTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { } } else { Write-Output "  kept: $wsTmp" }
+
+if ($wsAlone) {
+    Write-Output ''
+    Write-Output "$($script:pass) passed, $($script:fail) failed.$(if ($script:skipNotes.Count) { " SKIPPED: $($script:skipNotes.Count)" })"
+    exit $(if ($script:fail) { 1 } else { 0 })
+}
