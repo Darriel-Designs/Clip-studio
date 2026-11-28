@@ -1,0 +1,137 @@
+/* The Brand page (Clip-Brand.ps1): 1340 x 790. The head 64; the page preview on the left (700 x 640, the picture 670 x 608 inside it, as today's window shows it);
+   the tabs on the right (616 wide) over a body 440 tall, and the page check under it. No box round a group (the audit, ruling 2): hairlines divide; a box stays only
+   round the cover tiles, the phone and the fields. Every colour is the theme's, except the brand's own, which come from the data. */
+
+/* The brand's own faces, for the covers and the type samples only (the engine draws covers with Inter from the app's Fonts folder: Cover-Design.ps1 Get-BrandFontFaceCss).
+   The page's own words are in the app's faces, never Inter (the audit, ruling 8). */
+@font-face { font-family: "Inter"; src: url("/static/fonts/Inter-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "Inter"; src: url("/static/fonts/Inter-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; }
+@font-face { font-family: "Inter"; src: url("/static/fonts/Inter-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "Inter"; src: url("/static/fonts/Inter-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; }
+
+#page-brand { position: relative; width: 1340px; height: 790px; }
+
+/* ---------- the head ---------- */
+#br-head { position: absolute; left: 0; top: 0; width: 1340px; height: 60px; }
+#br-head .br-words { position: absolute; left: 4px; top: 0; }
+#br-title { margin: 0; font-family: var(--font); font-weight: 600; font-size: 24px; line-height: 30px; color: var(--text); }
+#br-head .br-sub { display: block; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); margin-top: 2px; }
+#br-status { position: absolute; right: 404px; top: 2px; width: 340px; height: 56px; display: flex; align-items: center; overflow: hidden; }
+#br-undo { position: absolute; right: 228px; top: 6px; width: 160px; }
+#br-save { position: absolute; right: 0; top: 0; width: 212px; }
+
+/* ---------- the page preview ---------- */
+#br-left { position: absolute; left: 0; top: 68px; width: 700px; }
+#br-stage { position: relative; width: 700px; height: 640px; background: var(--stage); overflow: hidden; }
+/* COPIED FROM Hook-Cover.ps1:293-308 (New-BrandPreview): 670 x 608, the who row 62 high, the grid of 132 x 176 tiles 3 apart, the phone 222 x 395 at 444,74, the sheet at 444,492.
+   The words are in the app's faces and colours, not Inter on white. */
+#br-pv { position: absolute; left: 15px; top: 16px; width: 670px; height: 608px; color: var(--text); font-family: var(--font); }
+#br-who { position: absolute; left: 0; top: 0; width: 402px; height: 62px; display: flex; align-items: center; }
+#br-avatar { flex: none; width: 54px; height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; overflow: hidden; margin-right: 12px; }
+#br-avatar.none { background: var(--sec); border: 1px solid var(--hair); }
+#br-avatar img { width: 100%; height: 100%; object-fit: cover; }
+#br-name-shown { font-size: 18px; font-weight: 700; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 330px; }
+#br-handle-shown { font-size: 15px; line-height: 19px; color: var(--sub); }
+#br-grid { position: absolute; left: 0; top: 74px; width: 402px; display: grid; grid-template-columns: repeat(3, 132px); grid-auto-rows: 176px; gap: 3px; }
+.br-tile { position: relative; width: 132px; height: 176px; overflow: hidden; border-radius: 2px; }
+.br-tile.empty { background: transparent; }
+.br-bare { position: relative; background-color: var(--stage); background-size: cover; background-position: center; }
+#br-none { position: absolute; left: 0; top: 80px; font-size: 15px; color: var(--sub); }
+#br-lab { position: absolute; left: 444px; top: 0; height: 62px; display: flex; flex-direction: column; justify-content: center; }
+#br-lab .b { font-size: 16px; font-weight: 600; line-height: 20px; }
+#br-lab .s { font-size: 15px; line-height: 19px; color: var(--sub); }
+#br-phone { position: absolute; left: 444px; top: 74px; width: 222px; height: 395px; border-radius: 20px; overflow: hidden; box-shadow: 0 0 0 3px var(--hair); background: var(--stage); }
+.br-ghost { position: absolute; inset: 0; pointer-events: none; }
+.br-ghost i { position: absolute; right: 8px; width: 24px; height: 24px; border-radius: 12px; background: var(--thumb); }
+.br-ghost u { position: absolute; left: 10px; height: 6px; border-radius: 3px; background: var(--thumb); }
+#br-sheet { position: absolute; left: 444px; top: 492px; width: 222px; height: 116px; }
+#br-sheet .sw { display: flex; }
+#br-sheet .sw p { margin: 0 4px 0 0; flex: 1; height: 30px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--hair); }
+#br-sheet .sw p:last-child { margin-right: 0; }
+#br-sheet .ty { display: flex; align-items: baseline; margin-top: 11px; white-space: nowrap; overflow: hidden; }
+#br-sheet .ty span { font-size: 25px; line-height: 1.1; color: var(--text); margin-right: 10px; }
+#br-sheet .ty small { font-size: 11px; color: var(--sub); }
+#br-sheet .nm { font-size: 15px; line-height: 19px; color: var(--sub); margin-top: 6px; }
+
+#br-try { margin-top: 12px; }
+#br-try .ui-field-label { width: 116px; padding-left: 4px; color: var(--text); }
+#page-brand .br-note { display: block; margin: 6px 0 0 120px; font-size: 14px; line-height: 18px; color: var(--sub); }
+
+/* ---------- the right column ---------- */
+#br-right { position: absolute; left: 724px; top: 68px; width: 616px; }
+#br-tabs button { padding: 6px 8px; }
+#br-body { height: 440px; margin-top: 8px; padding-right: 6px; overflow-x: hidden; }
+.br-panel .br-subline, #page-brand .br-subline { font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
+.br-panel > .br-subline:first-child { margin: 0 0 10px 0; }
+.br-row { display: flex; align-items: center; min-height: 52px; }
+.br-row .br-rowlabel { flex: none; width: 92px; font-size: 15px; color: var(--text); }
+.br-row > .ui-seg, .br-row > input, .br-row > div { flex: 1; min-width: 0; }
+.br-row .ui-seg { border-bottom: 0; padding-bottom: 0; }
+
+/* the picks: a hairline round each (a pick IS a thing: a kit, a cover, a type pair), the chosen one on the selected fill */
+.br-picks { display: flex; flex-wrap: wrap; }
+button.br-pick { position: relative; min-width: 44px; min-height: 44px; border: 1px solid var(--hair); border-radius: 2px; background: transparent; color: var(--text); cursor: pointer; padding: 6px; font-family: var(--font); }
+button.br-pick:hover { background: var(--sec); }
+button.br-pick[aria-checked="true"] { background: var(--sel-page); border-color: var(--sel-edge); }
+button.br-pick:focus-visible { outline-offset: 2px; }
+.br-thumb { display: block; width: 100%; height: 100%; border-radius: 2px; }
+
+.br-kits { margin-right: -8px; }
+button.br-kit { width: 190px; height: 160px; margin: 0 8px 8px 0; display: flex; flex-direction: column; align-items: center; }
+.br-kitthumb { display: block; width: 78px; height: 104px; }
+.br-kitname { font-size: 15px; font-weight: 600; margin: 6px 0 4px; }
+.br-kitdots { display: flex; }
+.br-kitdot { width: 14px; height: 14px; border-radius: 7px; margin: 0 2px; box-shadow: inset 0 0 0 1px var(--sec-border); }
+#br-kitsays { margin-top: 4px; }
+
+.br-tpls { margin: 0 -6px 8px 0; }
+button.br-tpl { width: 82px; height: 118px; margin: 0 6px 0 0; display: flex; flex-direction: column; align-items: center; padding: 6px 4px; }
+.br-tplthumb { display: block; width: 60px; height: 80px; }
+.br-tplname { font-size: 14px; margin-top: 4px; }
+
+.br-pairs { flex-direction: column; }
+button.br-pair { display: flex; align-items: center; width: 100%; min-height: 54px; margin-bottom: 4px; padding: 6px 12px; text-align: left; }
+.br-pairsample { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.br-pairhead { font-size: 20px; line-height: 24px; white-space: nowrap; }
+.br-pairsub { font-size: 11px; line-height: 15px; color: var(--sub); margin-top: 2px; }
+.br-pairname { display: flex; flex-direction: column; align-items: flex-end; }
+.br-pairname .name { font-size: 15px; font-weight: 600; }
+#br-pairnote { margin: 2px 0 8px; }
+
+.br-colourrow { min-height: 56px; }
+.br-colourline { display: flex; align-items: center; }
+.br-swatches { flex: 1; }
+button.br-swatch { width: 44px; height: 44px; border: 0; padding: 0; display: flex; align-items: center; justify-content: center; }
+button.br-swatch .chip { width: 24px; height: 24px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--sec-border); }
+button.br-swatch[aria-checked="true"] { background: transparent; border: 0; }
+button.br-swatch[aria-checked="true"] .chip { box-shadow: 0 0 0 2px var(--stage), 0 0 0 4px var(--text); }
+input.br-hex { flex: none; width: 92px; font-family: var(--font-mono); font-size: 13px; }
+
+.br-mark { display: flex; align-items: flex-start; }
+.br-markrow { align-items: flex-start; padding-top: 10px; }
+.br-markrow .br-rowlabel { padding-top: 18px; }
+#br-disc { flex: none; width: 56px; height: 56px; border-radius: 28px; display: flex; align-items: center; justify-content: center; font-size: 22px; overflow: hidden; margin-right: 12px; }
+#br-disc.none { background: var(--sec); border: 1px solid var(--hair); }
+#br-disc img { width: 100%; height: 100%; object-fit: cover; }
+.br-markwords { flex: 1; min-width: 0; }
+#br-marknote { min-height: 19px; margin-top: 2px; }
+.br-markbtns { display: flex; margin-top: 8px; }
+.br-markbtns .ui-pill { margin-right: 8px; }
+#br-lognote { margin-top: 4px; font-size: 14px; }
+
+.br-seriesline, .br-numline { display: flex; align-items: center; }
+.br-seriesline .ui-toggle { flex: none; padding: 0; margin-right: 10px; }
+.br-seriesline .ui-toggle .words { display: none; }
+.br-seriesline input { flex: 1; min-width: 0; }
+.br-numline .ui-seg { flex: 1; border-bottom: 0; padding-bottom: 0; }
+.br-nextlabel { font-size: 14px; color: var(--sub); margin: 0 8px 0 12px; }
+input.br-nextbox { flex: none; width: 64px; font-family: var(--font-mono); font-size: 14px; text-align: center; }
+
+/* ---------- the checks ---------- */
+.br-checkrow { display: flex; align-items: flex-start; min-height: 24px; padding: 2px 0; font-size: 15px; line-height: 19px; color: var(--text); }
+.br-checkrow.bad .words { font-weight: 600; }
+.br-dot { flex: none; width: 7px; height: 7px; margin: 6px 9px 0 0; background: var(--faint); }
+.br-dot.bad { background: var(--text); }
+#br-check { position: relative; margin-top: 8px; border-top: 1px solid var(--hair); }
+#br-check > .body { max-height: 186px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+#br-count { position: absolute; right: 4px; top: 13px; font-family: var(--font); font-size: 15px; color: var(--sub); pointer-events: none; }
