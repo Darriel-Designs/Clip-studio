@@ -6,7 +6,7 @@
 # ASCII-only source.
 param([string]$Do = '', [string]$SeatFile = '', [string]$Folder = '', [string]$Name = '', [string]$ResultFile = '', [string]$SettingsFile = '', [string]$LogFile = '')
 $ErrorActionPreference = 'Stop'
-$app = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$app = Split-Path $PSScriptRoot -Parent
 . (Join-Path $app 'Common.ps1')
 if ($SettingsFile) { $script:SettingsFile = $SettingsFile }
 if (-not $env:TEMP) { $env:TEMP = [IO.Path]::GetTempPath() }

@@ -39,7 +39,7 @@
 #page-settings .sx-finding .ui-toggle, #page-settings .sx-finding .ui-stepper { border-top: 1px solid var(--hair); }
 
 /* the Preview: the picture in its box (a box stays round a picture), the empty line at its top left (ruling 18) */
-#page-settings .sx-pvbox { position: relative; height: 360px; background: var(--stage); border: 1px solid var(--hair); overflow: hidden; }
+#page-settings .sx-pvbox { position: relative; height: 450px; background: var(--stage); border: 1px solid var(--hair); overflow: hidden; }
 #page-settings #sx-pv-img { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); object-fit: contain; }
 #page-settings .sx-pvstatus { position: absolute; left: 14px; right: 14px; top: 14px; margin: 0; font-size: 15px; line-height: 19px; color: var(--sub); }
 #page-settings .sx-pvwhich { margin-top: 8px; border-bottom: 0; }

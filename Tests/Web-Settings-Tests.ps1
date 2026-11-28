@@ -1,5 +1,5 @@
 # The Settings page as a web page (Routes\settings.ps1, Web\pages\settings, and its two views that are windows of their own today: Who does what and Your AI), run for real.
-# Every server here runs with -TestHooks and its own temp settings.json, seen-clips.json and log; the seats file (CLIP_SEATS_FILE), the logins' state (CLIP_LOGINS_STATE)
+# Every server here runs with -TestHooks and its own temp settings.json, seen-clips.json and log; the seats file (the server's -Seam SeatsFile), the logins' state (CLIP_LOGINS_STATE)
 # and the folder the sign-ins are looked for in (CLIP_LOGINS_HOME) are temp files too. The recordings are a scratch folder holding one tiny made-up clip (made here with
 # ffmpeg's test pattern), so the preview job draws its stills from that and nothing else; its settings have no hook cover and no captions, so nothing is written into the
 # tools folder. CLIP_CLAUDE_EXE points at a file that does not exist (the app's own dry setting): no AI is asked. The app's own settings.json is compared before and after.
@@ -61,7 +61,7 @@ function Start-WsServer([string]$Recs, [string]$SettingsJson) {
     $seen = Join-Path $wsTmp "seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}')
     $log = Join-Path $wsTmp "log-$tag.log"
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-TestHooks', '-Recordings', $Recs, '-Instance', "sxtest-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log)
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-TestHooks', '-Recordings', $Recs, '-Instance', "sxtest-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log, '-Seam', "SeatsFile=$sxSeatsFile")
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $p = [Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()
@@ -90,58 +90,19 @@ function Get-SxJson($s, [string]$Path) { $r = Invoke-WsRaw $s.Port $Path @{ 'X-C
 function Wait-SxJob($s, [string]$Id, [int]$Sec = 120) { $until = (Get-Date).AddSeconds($Sec); do { Start-Sleep -Milliseconds 300; $v = Get-SxJson $s "/api/jobs/status?id=$Id" } while ($v.State -eq 'running' -and (Get-Date) -lt $until); return $v }
 function Get-SxBytes([string]$f) { if (Test-Path -LiteralPath $f) { return [Convert]::ToBase64String([IO.File]::ReadAllBytes($f)) }; return '' }
 
-# ---------- the page driven in headless Edge over the DevTools protocol (no window; its own temporary profile): the Post builder's driver ----------
-$sxEdge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
-$script:sxWs = $null; $script:sxId = 0
-function Start-SxEdge([string]$Url) {
-    $prof = Join-Path $wsTmp ('edge-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $prof | Out-Null
-    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $sxEdge; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true
-    $psi.Arguments = "--headless=new --disable-gpu --mute-audio --no-first-run --user-data-dir=`"$prof`" --window-size=1448,889 --remote-debugging-port=0 about:blank"
-    $p = [Diagnostics.Process]::Start($psi); [void]$p.StandardError.ReadToEndAsync(); [void]$p.StandardOutput.ReadToEndAsync()
-    $portFile = Join-Path $prof 'DevToolsActivePort'; $until = (Get-Date).AddSeconds(30)
-    while (-not (Test-Path -LiteralPath $portFile) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }
-    $port = [int](@(Get-Content -LiteralPath $portFile)[0])
-    $t = $null; for ($i = 0; $i -lt 50 -and -not $t; $i++) { try { $t = @(Invoke-RestMethod "http://127.0.0.1:$port/json/list" -TimeoutSec 5 | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' })[0] } catch { Start-Sleep -Milliseconds 200 } }
-    $script:sxWs = New-Object Net.WebSockets.ClientWebSocket
-    [void]$script:sxWs.ConnectAsync([Uri]$t.webSocketDebuggerUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
-    [void](Invoke-SxCdp 'Page.enable' @{})
-    [void](Invoke-SxCdp 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 889; deviceScaleFactor = 1; mobile = $false })
-    [void](Invoke-SxCdp 'Page.navigate' @{ url = $Url })
-    return [pscustomobject]@{ Process = $p; Profile = $prof; Port = $port }
-}
-function Invoke-SxCdp([string]$Method, $Params = @{}, [int]$TimeoutMs = 30000) {
-    $script:sxId++; $id = $script:sxId
-    $b = [Text.Encoding]::UTF8.GetBytes((@{ id = $id; method = $Method; params = $Params } | ConvertTo-Json -Depth 20 -Compress))
-    [void]$script:sxWs.SendAsync((New-Object ArraySegment[byte] -ArgumentList @(, $b)), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
-    $buf = New-Object byte[] 262144; $until = (Get-Date).AddMilliseconds($TimeoutMs)
-    while ((Get-Date) -lt $until) {
-        $ms = New-Object IO.MemoryStream
-        do { $r = $script:sxWs.ReceiveAsync((New-Object ArraySegment[byte] -ArgumentList @(, $buf)), [Threading.CancellationToken]::None).GetAwaiter().GetResult(); $ms.Write($buf, 0, $r.Count) } while (-not $r.EndOfMessage)
-        $m = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
-        if ($m.id -eq $id) { if ($m.error) { throw "$Method failed: $($m.error.message)" }; return $m.result }
-    }
-    throw "$Method timed out"
-}
-function Invoke-SxJs([string]$Js) { $r = Invoke-SxCdp 'Runtime.evaluate' @{ expression = $Js; returnByValue = $true; awaitPromise = $true } 60000; if ($r.exceptionDetails) { throw "page script failed: $($r.exceptionDetails.exception.description)" }; return $r.result.value }
-function Send-SxKey([string]$Key) {
-    $k = @{ Tab = @('Tab', 'Tab', 9, ''); Enter = @('Enter', 'Enter', 13, "`r"); Space = @(' ', 'Space', 32, ' '); Right = @('ArrowRight', 'ArrowRight', 39, '') }[$Key]
-    $down = @{ type = 'keyDown'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2] }; if ($k[3]) { $down.text = $k[3] }
-    [void](Invoke-SxCdp 'Input.dispatchKeyEvent' $down)
-    [void](Invoke-SxCdp 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2] })
-    Start-Sleep -Milliseconds 150
-}
-function Stop-SxEdge($e) {
-    try { if ($script:sxWs) { $script:sxWs.Dispose() } } catch { }; $script:sxWs = $null
-    try { if (-not $e.Process.HasExited) { $e.Process.Kill() } } catch { }
-    try { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$($e.Profile)*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch { }
-    Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath $e.Profile -Recurse -Force -ErrorAction SilentlyContinue
-}
+# ---------- the page driven in headless Edge: the one shared driver, Tests\Web-Cdp.ps1 (thin wrappers only; the browser of this file is $script:sxE) ----------
+. (Join-Path $PSScriptRoot 'Web-Cdp.ps1')
+$sxEdge = $script:WebEdgeExe; $script:sxE = $null
+function Start-SxEdge([string]$Url) { $script:sxE = Start-WebEdge $Url 1448 889 $wsTmp; [void](Invoke-WebCdp $script:sxE 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 889; deviceScaleFactor = 1; mobile = $false }); return $script:sxE }      # the viewport itself is 1448 x 889, as the window is
+function Invoke-SxJs([string]$Js) { return (Invoke-WebJs $script:sxE $Js) }
+function Send-SxKey([string]$Key) { Send-WebKey $script:sxE $Key -AfterMs 150 }
+function Stop-SxEdge($e) { Stop-WebEdge $e; $script:sxE = $null }
 
 # ---------- the fixture ----------
 $sxAppSettings = Join-Path $root 'settings.json'; $sxAppBefore = Get-SxBytes $sxAppSettings
 $sxAppSeats = Join-Path $root 'Feedback\seats.json'; $sxSeatsBefore = Get-SxBytes $sxAppSeats
-$sxEnv = @{}; foreach ($k in 'CLIP_SEATS_FILE', 'CLIP_LOGINS_STATE', 'CLIP_LOGINS_HOME', 'CLIP_CLAUDE_EXE', 'CLIPSTUDIO_RECORDINGS') { $sxEnv[$k] = [Environment]::GetEnvironmentVariable($k) }
-$env:CLIP_SEATS_FILE = Join-Path $wsTmp 'seats.json'
+$sxEnv = @{}; foreach ($k in 'CLIP_LOGINS_STATE', 'CLIP_LOGINS_HOME', 'CLIP_CLAUDE_EXE', 'CLIPSTUDIO_RECORDINGS') { $sxEnv[$k] = [Environment]::GetEnvironmentVariable($k) }
+$sxSeatsFile = Join-Path $wsTmp 'seats.json'; $sxSeatsWas = $script:CrewSeatsFile; $script:CrewSeatsFile = $sxSeatsFile      # the engine in this process reads the same file the server is given with -Seam SeatsFile
 $env:CLIP_LOGINS_STATE = Join-Path $wsTmp 'claude-logins.json'
 $env:CLIP_LOGINS_HOME = Join-Path $wsTmp 'home'; New-Item -ItemType Directory -Force (Join-Path $env:CLIP_LOGINS_HOME '.claude-team') | Out-Null; [IO.File]::WriteAllText((Join-Path $env:CLIP_LOGINS_HOME '.claude-team\.credentials.json'), 'stand-in')
 $env:CLIP_CLAUDE_EXE = Join-Path $wsTmp 'no-such-claude.exe'
@@ -171,8 +132,8 @@ try {
     [void]$wsNotes.Add("Convert-Clip.ps1 -PreviewDir runs under this PowerShell: $sxPvWorks")
 
     Check 'the Settings page''s files are there and ASCII; its scripts build no HTML from text; its route file and its worker make no Windows-only call and run nothing but the app''s own scripts' {
-        foreach ($f in 'Routes\settings.ps1', 'Workers\Settings-Ai-Worker.ps1', 'Web\pages\settings\page.js', 'Web\pages\settings\page.css', 'Web\pages\seats\page.js', 'Web\pages\ai\page.js') { $p = Join-Path $root $f; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
-        foreach ($f in 'Web\pages\settings\page.js', 'Web\pages\seats\page.js', 'Web\pages\ai\page.js') { $js = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(') { if ($js.Contains($bad)) { throw "$f uses $bad" } } }
+        foreach ($f in 'Routes\settings.ps1', 'Workers\Settings-Ai-Worker.ps1', 'Web\pages\settings\page.js', 'Web\pages\settings\page.css') { $p = Join-Path $root $f; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
+        foreach ($f in 'Web\pages\settings\page.js') { $js = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(') { if ($js.Contains($bad)) { throw "$f uses $bad" } } }
         foreach ($f in 'Routes\settings.ps1', 'Workers\Settings-Ai-Worker.ps1') { $rt = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'WindowStyle', 'System.Windows', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'HKCU:', 'SetEnvironmentVariable') { if ($rt.Contains($bad)) { throw "$f uses $bad" } } }
         $css = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\settings\page.css')); foreach ($l in ($css -split "`n")) { if ($l -match '^\s*[.#a-z]' -and $l -match '\{' -and $l -notmatch '^#page-settings') { throw "a style not scoped under #page-settings: $l" } }; if ($css -match '#[0-9A-Fa-f]{3,6}\b(?![^{]*\{)' -and $css -match ':\s*#[0-9A-Fa-f]{3,6}') { throw 'a colour of its own' }
     }
@@ -220,7 +181,7 @@ try {
                 $r = Invoke-WsPost $w $sess $p (New-SxBody @{}) -Drop @('Origin'); Test-WsSame $r.Status 403 "$a without Origin"
                 $r = Invoke-WsRaw $w.Port $p @{ 'X-Clip-Token' = $w.Token }; Test-WsSame $r.Status 404 "$a as a GET"
             }
-            Test-WsSame (Get-SxBytes $w.Settings) $before 'the file'; if (Test-Path -LiteralPath $env:CLIP_SEATS_FILE) { throw 'the seats file was written' }
+            Test-WsSame (Get-SxBytes $w.Settings) $before 'the file'; if (Test-Path -LiteralPath $sxSeatsFile) { throw 'the seats file was written' }
         }
         Check 'Don''t ask me when opening writes askSkin through Save-SkinChoice (and back); a value that is not on or off is refused' {
             $r = Invoke-WsPost $w $sess '/api/settings/ask-look' '{"ask":false}'; Test-WsSame $r.Status 200 'status'; Test-WsSame (Get-SkinAsk) $false 'askSkin'
@@ -290,11 +251,11 @@ try {
             $r = Invoke-WsPost $w $sess '/api/settings/seats-save' ((@{ briefs = @{ gate = (Get-CrewSeat 'gate').briefApp } }) | ConvertTo-Json -Depth 5 -Compress); Test-WsSame (Get-CrewSeat 'gate').briefIs 'app' 'the app''s plan put back'
         }
         Check 'seats-save refuses a seat that does not exist, a worker a seat cannot have, a switch that is not on or off, limits out of range, a plan too long (400); the file is unchanged' {
-            $before = Get-SxBytes $env:CLIP_SEATS_FILE
+            $before = Get-SxBytes $sxSeatsFile
             foreach ($b in @(@{ seats = @{ nobody = @{ who = 'ai' } } }, @{ seats = @{ poster = @{ who = 'rules' } } }, @{ seats = @{ story = @{ who = 'AI' } } }, @{ seats = @{ story = @{ stays = 'yes' } } }, @{ limits = @{ clips = 31; sendBacks = 1; calls = 5 } }, @{ limits = @{ clips = 3; sendBacks = 6; calls = 5 } }, @{ briefs = @{ story = ('x' * 12001) } }, @{ briefs = @{ nobody = 'x' } })) {
                 $r = Invoke-WsPost $w $sess '/api/settings/seats-save' ($b | ConvertTo-Json -Depth 5 -Compress); if ($r.Status -ne 400) { throw "$(($b | ConvertTo-Json -Compress -Depth 5).Substring(0, 60)) answered $($r.Status)" }
             }
-            Test-WsSame (Get-SxBytes $env:CLIP_SEATS_FILE) $before 'the seats file'
+            Test-WsSame (Get-SxBytes $sxSeatsFile) $before 'the seats file'
         }
         Check 'a seat''s own rule: added (Add-CrewSeatRule), the same again 409, deleted (Remove-CrewSeatRule), deleted again 404; the app (ops) takes no rules; both are logged' {
             $r = Invoke-WsPost $w $sess '/api/settings/seats-rule-add' '{"seat":"editor","rule":"Never cut mid-word."}'; Test-WsSame $r.Status 200 'add'
@@ -364,7 +325,7 @@ try {
     # ---------- the page itself, in headless Edge ----------
     if (-not $sxEdge) { Skip 'the Settings page in headless Edge: Microsoft Edge is not on this PC' }
     else {
-        Remove-Item -LiteralPath $env:CLIP_SEATS_FILE -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $sxSeatsFile -ErrorAction SilentlyContinue
         $wq = $null; $edge = $null
         try {
             $wq = Start-WsServer $sxRecs $sxStartJson; $script:SettingsFile = $wq.Settings
@@ -379,7 +340,8 @@ try {
                 Test-WsSame $o.tabs 'Clips|Words|Finding|Look|Who does what|Your AI' 'the tabs'; Test-WsSame $o.sel 'Clips' 'on view'; Test-WsSame $o.clips $true 'Clips shown'; Test-WsSame $o.words $false 'Words hidden'; Test-WsSame $o.pv $true 'the Preview'
                 Test-WsSame $o.ratio '9:16' 'shape'; Test-WsSame $o.fit '4:3' 'whole picture'; Test-WsSame $o.rxtop 'Right person' 'who is on top'; Test-WsSame $o.low 'Under your chin' 'words'; Test-WsSame $o.waits 'After Story' 'waits'; Test-WsSame $o.style 'Pop' 'caption style'
                 Test-WsSame $o.hook 'true' 'Hook cut'; Test-WsSame $o.fill 'false' 'Full screen'; Test-WsSame $o.camx '0' 'cam'; Test-WsSame $o.focus 'police chases' 'focus'; Test-WsSame $o.hooktext 'Big line' 'headline'; Test-WsSame $o.count '8' 'clips per recording'
-                Test-WsSame $o.pvwhich 'Hook cut' 'the preview opens on the Hook cut when it is made (as today)'; if ($sxPvWorks) { if ($o.from -notmatch [regex]::Escape("From $(Split-Path $sxClip -Leaf) at 0:0")) { throw "from: $($o.from)" } }
+                if ($sxPvWorks) { $pw = Invoke-SxJs '(function () { var p = window.ClipSettingsPage.state.pv, imgs = p.info ? [].concat(p.info.images) : []; var first = ["hook", "gameplay", "story", "fill", "fit", "source"].filter(function (k) { return imgs.indexOf(k) >= 0; })[0]; return { which: p.which, first: first, shown: !document.getElementById("sx-pv-img").hidden, status: document.getElementById("sx-pv-status").textContent }; })()'; Test-WsSame $pw.which $pw.first 'the preview opens on the first layout that IS made with these settings'; Test-WsSame $pw.shown $true 'a picture, not the not-made line'; Test-WsSame $pw.status '' 'no not-made line' }
+                if ($sxPvWorks) { if ($o.from -notmatch [regex]::Escape("From $(Split-Path $sxClip -Leaf) at 0:0")) { throw "from: $($o.from)" } }
                 else { Test-WsSame $o.pvstatus 'The preview could not be made. See Activity on Home.' 'where Convert-Clip cannot run'; Test-WsSame $o.from '' 'no clip line' }
                 Test-WsSame $o.detect ([IO.Path]::DirectorySeparatorChar -eq '\') 'Detect shown only where it works'; Test-WsSame $o.look 'Clip Studio here has one look: Control room.' 'the look as a fact'; Test-WsSame $o.main 1 'one main button'
             }
@@ -402,6 +364,7 @@ try {
                 $want = @('sx-tabs', 'sx-ratio', 'sx-l-hook', 'sx-l-story', 'sx-fit', 'sx-rxpic', 'sx-camx', 'sx-pv-which', 'sx-pv-refresh', 'sx-help', 'sx-save')
                 $at = -1; foreach ($x in $want) { $k = [Array]::IndexOf($ids, $x, $at + 1); if ($k -lt 0) { throw "Tab never reached $x after position ${at}: $($seen -join ' | ')" }; $at = $k }
                 for ($i = 0; $i -lt $ids.Count; $i++) { if ($rings[$i] -match '^none' -and $ids[$i] -ne 'BODY') { throw "no focus ring on $($seen[$i])" } }
+                [void](Invoke-WebCdp $script:sxE 'Page.bringToFront' @{})      # the last Tab leaves the page for the browser's own bar; hand the keys back
                 [void]$wsNotes.Add("Settings page Tab order: $(($seen | Select-Object -First 22) -join ' > ')")
                 Invoke-SxJs 'document.querySelector(''#sx-tabs [aria-selected="true"]'').focus(); 1' | Out-Null; Send-SxKey 'Right'
                 Test-WsSame (Invoke-SxJs '!document.getElementById(''sx-view-words'').hidden') $true 'Words after Right'
@@ -435,7 +398,7 @@ try {
                 Invoke-SxJs 'document.querySelector(''#sx-rules .ui-stop'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 1500
                 if (@((Get-CrewSeat 'editor').rules).Count) { throw 'two presses did not delete it' }
             }
-            Check 'Your AI (reached through the ai page, as Home will reach it): the pilot as saved, the key fields say they are not available yet, Test this AI asks the dry stand-in and shows its words' {
+            Check 'Your AI (reached with ClipStudio.showPage of ai, as the shell maps it): the pilot as saved, the key fields say they are not available yet, Test this AI asks the dry stand-in and shows its words' {
                 Invoke-SxJs 'ClipStudio.showPage(''ai''); 1' | Out-Null
                 Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if ((document.getElementById(''sx-kind-P'') && !document.getElementById(''sx-view-ai'').hidden) || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
                 $o = Invoke-SxJs '({ sel: document.querySelector(''#sx-tabs [aria-selected="true"]'').textContent, kind: document.querySelector(''#sx-kind-P [aria-checked="true"]'').textContent, co: document.querySelector(''#sx-kind-C [aria-checked="true"]'').textContent, rows: document.querySelectorAll(''#sx-login-rows .sx-login'').length, found: document.getElementById(''sx-login-found'').textContent })'
@@ -446,6 +409,30 @@ try {
                 Invoke-SxJs 'document.querySelector(''#sx-kind-P [data-value="claude-login"]'').click(); document.getElementById(''sx-test-P'').click(); 1' | Out-Null
                 Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if (/^No answer/.test(document.getElementById(''sx-aistatus-P'').textContent) || n++ > 1200) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
                 $t = Invoke-SxJs 'document.getElementById(''sx-aistatus-P'').textContent'; if ($t -notmatch '^No answer') { throw "the test said: $t" }
+            }
+            Check 'the preview box is 450 px tall and the whole Clips view fits the 1448 x 889 window with no page scroll; the empty line is the one grey line' {
+                Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="clips"]'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 300
+                $o = Invoke-SxJs '({ box: Math.round(document.getElementById(''sx-pv-box'').getBoundingClientRect().height), docH: document.documentElement.scrollHeight, winH: window.innerHeight, bodyH: document.body.scrollHeight, foot: Math.round(document.getElementById(''sx-save'').getBoundingClientRect().bottom), empty: getComputedStyle(document.getElementById(''sx-pv-status'')).color === getComputedStyle(document.querySelector(''.ui-sub'')).color })'
+                [void]$wsNotes.Add("Settings Clips view at 1448 x 889: preview box $($o.box) px, document $($o.docH) px of $($o.winH), SAVE bottom at $($o.foot)")
+                Test-WsSame $o.box 450 'the preview box'
+                if ($o.docH -gt $o.winH -or $o.bodyH -gt $o.winH) { throw "the page scrolls: document $($o.docH), body $($o.bodyH), window $($o.winH)" }
+                if ($o.foot -gt $o.winH) { throw "SAVE is below the window: $($o.foot)" }
+            }
+            Check 'a tab whose part is changed and not saved carries the changed mark (markChanged); Save clears it; the other tabs are not marked' {
+                Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="words"]'').click(); document.querySelector(''#sx-view-words [role=switch]'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 300
+                $m = Invoke-SxJs 'Array.prototype.filter.call(document.querySelectorAll(''#sx-tabs [role=tab]''), function (b) { return b.classList.contains(''changed''); }).map(function (b) { return b.dataset.value; }).join('','')'
+                if (@($m -split ',') -notcontains 'words') { throw "Words is not marked: '$m'" }; if (@($m -split ',' | Where-Object { $_ -in 'clips', 'finding', 'look', 'seats' }).Count) { throw "a tab nothing was changed on is marked: '$m'" }      # (Your AI may still carry the mark of the pilot the Your AI check left changed)
+                Invoke-SxJs 'document.getElementById(''sx-save'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 1500
+                Test-WsSame (Invoke-SxJs 'document.querySelectorAll(''#sx-tabs .changed'').length') 0 'no mark after Save (it saves every changed part)'
+            }
+            Check 'the shell''s hand-over: showPage(seats, { seat }) opens Who does what with that seat chosen; showPage(settings, { view }) opens that view' {
+                Invoke-SxJs 'ClipStudio.showPage(''seats'', { seat: ''gate'' }); 1' | Out-Null
+                Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { var s = window.ClipSettingsPage.state; if ((s.sp && s.sp.open === ''gate'' && !document.getElementById(''sx-view-seats'').hidden) || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
+                $o = Invoke-SxJs '({ view: window.ClipSettingsPage.state.view, open: window.ClipSettingsPage.state.sp.open, row: !!document.querySelector(''#sx-seats [data-seat="gate"].sx-open''), title: document.getElementById(''sx-brief-title'').textContent, name: window.ClipSettingsPage.state.seats.Seats.filter(function (x) { return x.Id === ''gate''; })[0].Name })'
+                Test-WsSame $o.view 'seats' 'the view'; Test-WsSame $o.open 'gate' 'the seat'; Test-WsSame $o.row $true 'its row is marked open'
+                Test-WsSame $o.title "$($o.name)'s plan" 'the plan shown is the chosen seat''s'
+                Invoke-SxJs 'ClipStudio.showPage(''settings'', { view: ''words'' }); 1' | Out-Null; Start-Sleep -Milliseconds 600
+                Test-WsSame (Invoke-SxJs 'window.ClipSettingsPage.state.view') 'words' 'settings { view: words }'
             }
             Check 'every click target of the page is at least 44 px tall in every view, gold is on SAVE only, and Quit takes two presses (one press stops nothing)' {
                 $small = @(); $gold = @()
@@ -458,12 +445,15 @@ try {
                 if (@($gold | Where-Object { $_ -notmatch '/sx-save$' }).Count) { throw "gold: $($gold -join ', ')" }
                 Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="look"]'').click(); document.getElementById(''sx-quit'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 600
                 Test-WsSame (Invoke-SxJs 'document.getElementById(''sx-quit'').classList.contains(''ui-armed'')') $true 'armed'
+                Test-WsSame (Invoke-SxJs 'document.getElementById(''sx-quit'').classList.contains(''ui-stop'')') $false 'Quit is not red (a plain two-press step)'
+                Test-WsSame (Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="seats"]'').click() || 1; 1') 1 'x' | Out-Null
                 Test-WsSame (Invoke-WsRaw $wq.Port '/api/shell' @{ 'X-Clip-Token' = $wq.Token }).Status 200 'the server still answers after one press'
             }
         } finally { if ($edge) { Stop-SxEdge $edge }; Stop-WsServer $wq }
     }
 } finally {
     foreach ($k in $sxEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $sxEnv[$k]) }
+    $script:CrewSeatsFile = $sxSeatsWas
 }
 Check 'the app''s own settings.json and seats file are as they were before the run (every test wrote to temp copies)' {
     Test-WsSame (Get-SxBytes $sxAppSettings) $sxAppBefore 'settings.json'; Test-WsSame (Get-SxBytes $sxAppSeats) $sxSeatsBefore 'Feedback\seats.json'

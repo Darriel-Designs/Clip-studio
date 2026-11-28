@@ -32,7 +32,7 @@
   ClipStudio.registerPage('settings', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el, self = this;
-      var S = { data: null, st: null, seats: null, sp: null, ai: null, ap: null, view: 'clips', dirty: { settings: false, seats: false, ai: false }, help: false, said: {}, loginSaid: {} };
+      var S = { data: null, st: null, seats: null, sp: null, ai: null, ap: null, view: 'clips', dirty: { settings: false, seats: false, ai: false }, marked: {}, wantSeat: null, help: false, said: {}, loginSaid: {} };
       self.S = S;
       window.ClipSettingsPage = { state: S };      // read by the tests' headless probe only
 
@@ -72,7 +72,11 @@
         if (v === 'seats' && !S.seats) { loadSeats(); }
         if (v === 'ai' && !S.ai) { loadAi(); }
       }
-      function markDirty(part) { S.dirty[part] = true; save.setText('Save'); }
+      function markDirty(part) { S.dirty[part] = true; save.setText('Save'); if (part === 'settings') { if (FORM_VIEWS[S.view]) { S.marked[S.view] = true; tabs.markChanged(S.view, true); } } else { S.marked[part] = true; tabs.markChanged(part, true); } }
+      function setClean(part) {
+        S.dirty[part] = false;
+        Object.keys(S.marked).forEach(function (k) { var mine = part === 'settings' ? !!FORM_VIEWS[k] : k === part; if (mine) { delete S.marked[k]; tabs.markChanged(k, false); } });
+      }
 
       // ---------- the four form views ----------
       var C = {};      // the controls, by setting
@@ -155,19 +159,19 @@
       lookA.appendChild(group('Look', [lookFact, askT.root]));
       var kitT = tog('editKit', 'Also save a CapCut kit', 'Separate camera, game and captions', { id: 'sx-kit' });
       var kitGroup = group('Editing', [kitT]); lookA.appendChild(kitGroup);
-      var quit = ui.confirmButton('Quit Clip Studio', { icon: 'stop', ask: 'Press again to stop Clip Studio.', armedText: 'Quit: press again', tip: 'Stops Clip Studio\'s server. Closing the window does not.', onConfirm: function () {
+      var quit = ui.confirmButton('Quit Clip Studio', { plain: true, icon: '', ask: 'Press again to stop Clip Studio.', armedText: 'Quit: press again', tip: 'Stops Clip Studio\'s server. Closing the window does not.', onConfirm: function () {
         api.postJson('/api/shell/quit', {}).then(function () { say('Clip Studio is stopping. You can close this window.'); }, function (e) { say(String(e.message), 'bad'); });
       } }); quit.button.id = 'sx-quit';
       lookB.appendChild(group('Clip Studio', [quit]));
 
       // ---------- the Preview ----------
       var PV = [{ value: 'hook', text: 'Hook cut' }, { value: 'gameplay', text: 'Camera on top' }, { value: 'story', text: 'Story cut' }, { value: 'fill', text: 'Full screen' }, { value: 'fit', text: 'Whole picture' }, { value: 'source', text: 'Before it\'s made' }];
-      var pv = { running: false, pending: false, pendingAt: -1, at: -1, info: null, stamp: 0, which: 'gameplay', watch: null, tried: false };
+      var pv = { running: false, pending: false, pendingAt: -1, at: -1, info: null, stamp: 0, which: 'gameplay', watch: null, tried: false, picked: false };
       S.pv = pv;
       pvCol.appendChild(ui.sectionLabel('Preview'));
-      var pvBox = el('div', { cls: 'sx-pvbox', id: 'sx-pv-box' }); var pvImg = el('img', { id: 'sx-pv-img', attrs: { alt: '' } }); pvImg.hidden = true; var pvStatus = el('p', { cls: 'sx-pvstatus', id: 'sx-pv-status' });
+      var pvBox = el('div', { cls: 'sx-pvbox', id: 'sx-pv-box' }); var pvImg = el('img', { id: 'sx-pv-img', attrs: { alt: '' } }); pvImg.hidden = true; var pvStatus = el('p', { cls: 'sx-pvstatus ui-empty', id: 'sx-pv-status' });
       pvBox.appendChild(pvImg); pvBox.appendChild(pvStatus); pvCol.appendChild(pvBox);
-      var pvWhich = ui.segmented(PV, { value: 'gameplay', label: 'Which layout the preview shows', onChange: function (v) { pv.which = v; showPreview(); } }); pvWhich.root.id = 'sx-pv-which'; pvWhich.root.classList.add('sx-pvwhich'); pvCol.appendChild(pvWhich.root);
+      var pvWhich = ui.segmented(PV, { value: 'gameplay', label: 'Which layout the preview shows', onChange: function (v) { pv.which = v; pv.picked = true; showPreview(); } }); pvWhich.root.id = 'sx-pv-which'; pvWhich.root.classList.add('sx-pvwhich'); pvCol.appendChild(pvWhich.root);
       var pvNote = el('p', { cls: 'sx-note', id: 'sx-pv-note' }); pvCol.appendChild(pvNote);
       var pvFrom = el('p', { cls: 'sx-note sx-from', id: 'sx-pv-from' }); pvCol.appendChild(pvFrom);
       var pvRefresh = ui.button('Refresh', { icon: 'refresh', onClick: function () { startPreview(pv.at); } }); pvRefresh.id = 'sx-pv-refresh';
@@ -177,11 +181,18 @@
       setNote('A still from your newest clip, with these settings, saved or not.', 'A still from your newest clip, drawn with the settings on the left, saved or not.');
       function clockOf(t) { return ui.formatTime(Number(t) || 0); }
       // COPIED FROM Clip-Settings.glass.ps1:415-441 (Show-PreviewImage): which still, and what is said under it
+      function madeName(which, info) {
+        var imgs = info && info.images ? [].concat(info.images) : [];
+        return imgs.indexOf(which) >= 0 ? which : (which !== 'source' && imgs.indexOf('captioned') >= 0 ? 'captioned' : '');
+      }
       function showPreview() {
         var which = pv.which, info = pv.info;
         if (!info && pv.running) { return; }
-        var imgs = info && info.images ? [].concat(info.images) : [];
-        var name = imgs.indexOf(which) >= 0 ? which : (which !== 'source' && imgs.indexOf('captioned') >= 0 ? 'captioned' : '');
+        var name = madeName(which, info);
+        if (!name && info && !pv.picked) {      // nothing was chosen by hand: open on the first layout that IS made with these settings
+          var first = PV.filter(function (o) { return madeName(o.value, info); })[0];
+          if (first) { which = pv.which = first.value; name = madeName(which, info); pvWhich.set(which); }
+        }
         if (name) {
           pvImg.onload = function () { pvImg.hidden = false; pvStatus.textContent = ''; };
           pvImg.src = '/api/settings/preview-image?name=' + encodeURIComponent(name) + '&v=' + pv.stamp;
@@ -251,7 +262,7 @@
       }
       function loadSettings() {
         return api.fetchJson('/api/settings').then(function (d) {
-          S.data = d; S.st = JSON.parse(JSON.stringify(d.Choices)); S.dirty.settings = false;
+          S.data = d; S.st = JSON.parse(JSON.stringify(d.Choices)); setClean('settings');
           if (!pv.tried) { pv.which = S.st.layoutHook ? 'hook' : 'gameplay'; }
           drawSettings();
         });
@@ -265,7 +276,7 @@
       }
       function saveSettings() {
         return api.postJson('/api/settings/save', { settings: collect() }).then(function (a) {
-          S.dirty.settings = false; return 'Settings saved at ' + a.data.Saved + '. They apply to the next clips made.';
+          setClean('settings'); return 'Settings saved at ' + a.data.Saved + '. They apply to the next clips made.';
         });
       }
 
@@ -366,9 +377,9 @@
         rulesTitle.textContent = s.Name + '\'s own rules';
         rulesSub.textContent = s.Id === 'ops' ? 'The app takes no rules of yours: its limits are on this page.' : 'From your notes. For ' + s.The + ' and no other job.';
         ui.clear(rulesList);
-        if (!s.Rules.length && s.Id !== 'ops') { rulesList.appendChild(sline('p', 'sx-note', 'None yet. A send-back note can become a rule for this job.', 'None yet. A note you write when you send a clip back can be made a rule for this job.')); }
+        if (!s.Rules.length && s.Id !== 'ops') { rulesList.appendChild(ui.emptyLine('None yet. A send-back note can become a rule for this job.', 'None yet. A note you write when you send a clip back can be made a rule for this job.')); }
         s.Rules.forEach(function (rule) {
-          var row = el('div', 'sx-rule'); row.appendChild(sline('span', 'sx-ruletext', rule));
+          var row = el('div', 'sx-rule'); row.appendChild(el('span', 'sx-ruletext', rule));
           var del = ui.confirmButton('Delete', { ask: 'Press again to delete this rule.', tip: 'Delete this rule', onConfirm: function () {
             api.postJson('/api/settings/seats-rule-remove', { seat: s.Id, rule: rule }).then(function (a) { say(a.data.Said); reloadSeats(); }, function (e) { say('The rule could not be deleted: ' + e.message, 'bad'); });
           } }); del.button.setAttribute('aria-label', 'Delete the rule: ' + rule); row.appendChild(del); rulesList.appendChild(row);
@@ -386,9 +397,10 @@
         return sp;
       }
       function seatsLine() { var n = S.seats.HouseRules; return { t: n + ' house rule' + (n === 1 ? '' : 's') + ' go to every AI call. They are on Home.', tip: 'Your house rules still go to every AI call. There ' + (n === 1 ? 'is 1' : 'are ' + n) + ', on Home. A job\'s own rules are for that job alone.' }; }
+      function applySeat() { var id = S.wantSeat; S.wantSeat = null; if (id && S.sp && seatById(id)) { S.sp.open = id; } }
       function loadSeats() {
         return api.fetchJson('/api/settings/seats').then(function (d) {
-          S.seats = d; S.sp = pageSeats(d); S.dirty.seats = false; drawSeats();
+          S.seats = d; S.sp = pageSeats(d); setClean('seats'); applySeat(); drawSeats();
           if (S.view === 'seats' && !S.said.seats) { var l = seatsLine(); say(l.t); ui.tip(status.root, l.tip); }
         }, function (e) { say(String(e.message), 'bad'); });
       }
@@ -404,7 +416,7 @@
         S.seats.Seats.forEach(function (s) { body.seats[s.Id] = { who: s.May.length ? S.sp.who[s.Id] : '', stays: !!S.sp.stays[s.Id], wait: !!S.sp.wait[s.Id] }; });
         Object.keys(S.sp.briefs).forEach(function (id) { body.briefs[id] = S.sp.briefs[id]; });
         return api.postJson('/api/settings/seats-save', body).then(function (a) {
-          S.dirty.seats = false; var ch = a.data.Changed || [];
+          setClean('seats'); var ch = a.data.Changed || [];
           return api.fetchJson('/api/settings/seats').then(function (d) { var open = S.sp.open; S.seats = d; S.sp = pageSeats(d); S.sp.open = open; drawSeats();
             return 'Saved at ' + a.data.Saved + '. ' + (ch.length ? 'Changed: ' + ch.join('; ') + '. ' : '') + 'It applies from the next run on.'; });
         });
@@ -490,6 +502,7 @@
       // COPIED FROM Clip-Ai.ps1:248-296 (Show-Logins): one row per login, in the order they are asked
       function drawLogins() {
         ui.clear(loginRows); var L = S.ai.Logins, n = L.length;
+        if (!n) { loginRows.appendChild(ui.emptyLine('No Claude logins on the list yet.')); }
         L.forEach(function (s, i) {
           var row = el('div', 'sx-login'); row.dataset.key = s.Key;
           var sw = mySwitch(s.Name + ' is asked', s.On, function (v) { loginChange({ key: s.Key, op: 'on', on: v }); }, 'On: this login is asked, in its turn. Off: it is left alone.'); row.appendChild(sw);
@@ -512,7 +525,7 @@
           loginRows.appendChild(row);
         });
         ui.clear(loginFound);
-        if (!S.ai.Found.length) { loginFound.appendChild(el('span', 'ui-sub', 'Every sign-in found here is in the list.')); }
+        if (!S.ai.Found.length) { loginFound.appendChild(ui.emptyLine('Every sign-in found here is in the list.')); }
         S.ai.Found.forEach(function (f) { var b = ui.button('Add ' + f.Name, { icon: 'plus', size: 'small', tip: (f.Usual ? 'The usual sign-in' : f.Folder) + '. Only whether a sign-in is there was looked at.', onClick: function () { addLogin(f.Folder, false); } }); loginFound.appendChild(b); });
       }
       function reloadLogins() { return api.fetchJson('/api/settings/ai').then(function (d) { S.ai.Logins = d.Logins; S.ai.Found = d.Found; S.ai.KeySaved = d.KeySaved; drawLogins(); }); }
@@ -537,12 +550,12 @@
       function loadAi() {
         return api.fetchJson('/api/settings/ai').then(function (d) {
           S.ai = d; S.ap = { P: { Kind: d.Pilot.Kind, Base: d.Pilot.Base, Model: d.Pilot.Model, Service: d.Pilot.Service }, C: { Kind: d.Copilot.Kind, Base: d.Copilot.Base, Model: d.Copilot.Model, Service: d.Copilot.Service }, role: d.Role };
-          S.dirty.ai = false; buildAi();
+          setClean('ai'); buildAi();
         }, function (e) { say(String(e.message), 'bad'); });
       }
       function saveAi() {
         var seat = function (a) { return { kind: a.Kind, base: String(a.Base || ''), model: String(a.Model || '') }; };
-        return api.postJson('/api/settings/ai-save', { pilot: seat(S.ap.P), copilot: seat(S.ap.C), role: S.ap.role }).then(function (a) { S.dirty.ai = false; return a.data.Said; });
+        return api.postJson('/api/settings/ai-save', { pilot: seat(S.ap.P), copilot: seat(S.ap.C), role: S.ap.role }).then(function (a) { setClean('ai'); return a.data.Said; });
       }
 
       // ---------- SAVE: every part changed on the page, and the part on view ----------
@@ -565,6 +578,10 @@
           if (!S.dirty.seats && S.seats) { loadSeats(); }
           if (!S.dirty.ai && S.ai) { loadAi(); }
           showView(params && params.view ? params.view : (first ? 'clips' : S.view));
+          if (params && params.view === 'seats' && params.seat) {
+            S.wantSeat = String(params.seat);
+            if (S.sp && S.dirty.seats) { applySeat(); drawSeatMarks(); drawBrief(); }      // no reload is coming: choose now
+          }
           if (first || !pv.info) { startPreview(); }
           return p;
         }, function (e) { say(String(e.message), 'bad'); });
