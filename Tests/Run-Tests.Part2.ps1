@@ -89,12 +89,12 @@ Check 'Resolve is only ever asked through its own helper, by a Python that is th
     $info = [pscustomobject]@{ Installed = $true; Api = $true; Python = 'C:\somewhere\ResolvePython.exe'; Running = $true }; $c = Get-ResolveImportCall 'D:\a b\t.fcpxml' 'name' $info
     Equal $c.Exe 'C:\somewhere\ResolvePython.exe'; Equal $c.Args[0] (Join-Path $root 'helpers\resolve_import.py'); Equal $c.Args[1] 'D:\a b\t.fcpxml'; if (-not $c.Env.RESOLVE_SCRIPT_LIB) { throw 'no library path' }
     $info.Api = $false; if ($null -ne (Get-ResolveImportCall 'x' 'y' $info)) { throw 'a call was made up' } }
-Check 'nothing here can start, close or reconfigure Resolve, and nothing is sent off the PC' {
+Check 'nothing here can start, close or quit Resolve, delete or save over anything in it, or send anything off the PC (round 2 may make a project and a timeline in a Resolve he opened)' {
     $t = [IO.File]::ReadAllText((Join-Path $root 'Resolve-Timeline.ps1')); foreach ($bad in 'Start-Process', 'Stop-Process', '\.Kill\(\)\s*\}\s*catch[^\n]*Resolve\.exe', 'Invoke-WebRequest', 'Invoke-RestMethod', 'http://', 'https://') { if ($t -match $bad) { throw "Resolve-Timeline.ps1 has: $bad" } }
-    $h = [IO.File]::ReadAllText((Join-Path $root 'helpers\resolve_import.py')); foreach ($bad in 'subprocess', 'os\.system', 'Popen', 'urllib', 'requests', 'socket', 'Quit\(', 'SetSetting', 'SaveProject', 'CloseProject', 'LoadProject', 'CreateProject', 'DeleteTimelines', 'Resolve\.exe') { if ($h -match $bad) { throw "the helper has: $bad" } }
+    $h = [IO.File]::ReadAllText((Join-Path $root 'helpers\resolve_import.py')); foreach ($bad in 'subprocess', 'os\.system', 'Popen', 'urllib', 'requests', 'socket', 'Quit\(', 'SaveProject', 'CloseProject', 'DeleteProject', 'DeleteTimelines', 'DeleteClips', 'Resolve\.exe') { if ($h -match $bad) { throw "the helper has: $bad" } }
     if ($h -notmatch 'ImportTimelineFromFile') { throw 'the helper does not import a timeline' } }
 Check 'Made clips has the button, and the page says what is not carried over' {
-    $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Library.ps1')); foreach ($need in 'x:Name="ResolveButton"', 'Content="Open in Resolve"', 'are not carried over', '\$r = Open-InResolve \$m\.File\.FullName', "'ResolveButton'\)") { if ($t -notmatch $need) { throw "Made clips no longer has: $need" } } }
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Library.ps1')); foreach ($need in 'x:Name="ResolveButton"', 'Content="Open in Resolve"', 'are not carried over', 'New-ClipTimelineBuild \$MetaFile \$Base \$Layout \$via', "Start-ResolveJob 'open'", "'ResolveButton'\)") { if ($t -notmatch $need) { throw "Made clips no longer has: $need" } } }
 if (-not $ffT -or -not (Test-Path $probeT)) { Skip 'writing a timeline for a made-up recording and reading it back: ffmpeg and ffprobe were not found on this PC' }
 else {
     $recsR = Join-Path $tmp 'resolve recs'; $recR = Join-Path $recsR '2026-03-04 05-06-07.mkv'; $dirR = Join-Path $recsR 'Highlights\2026-03-04 05-06-07'; $baseR = '2026-03-04 05-06-07 highlight 01 at 0-00-05'

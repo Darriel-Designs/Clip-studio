@@ -175,7 +175,7 @@ $(Get-ClipThemeXaml $c)
             </Border>
           </StackPanel>
           <Button Height="48" x:Name="SaveButton" Tag="&#xE73E;" Style="{StaticResource Blue}" Content="Ready to post" Margin="0,16,0,0" ToolTip="Sends this clip to the Post tab, named after its headline."/>
-          <Expander x:Name="FoldMore" Style="{StaticResource Fold}" Header="More" Margin="0,6,0,0" IsExpanded="False" ToolTip="Send to CapCut, show the file, edit, delete, open in Resolve.">
+          <Expander x:Name="FoldMore" Style="{StaticResource Fold}" Header="More" Margin="0,6,0,0" IsExpanded="False" ToolTip="Send to CapCut, show the file, edit, delete, open in Resolve, bring notes in.">
             <StackPanel>
               <UniformGrid Rows="1" Margin="0,2,0,0">
                 <Button Height="44" x:Name="CapCutButton" Tag="&#xE72D;" Style="{StaticResource Pill}" Content="Send to CapCut" Margin="0,0,5,0" ToolTip="Open this exact clip in CapCut, with its captions, socials, zooms and ending already on it."/>
@@ -185,7 +185,8 @@ $(Get-ClipThemeXaml $c)
                 <Button x:Name="EditButton" Tag="&#xE70F;" Style="{StaticResource Pill}" Content="Edit clip" Margin="0,0,5,0" Height="44" ToolTip="Open this clip in the editor: fix caption lines, add sounds, make it start earlier or end later."/>
                 <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="44" ToolTip="Sends this file to the Recycle Bin. The found clip it was made from is kept."/>
               </UniformGrid>
-              <Button x:Name="ResolveButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Open in Resolve" Margin="0,10,0,0" Height="44" ToolTip="Hands this clip to DaVinci Resolve as a timeline you can cut again: each piece is its own clip on the recording, and the finished clip lies on a second track for reference. Captions, the player bar, the headline, the close-ups and the levelled sound are not carried over. If Resolve is not open, the timeline file is shown instead."/>
+              <Button x:Name="ResolveButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Open in Resolve" Margin="0,10,0,0" Height="44" ToolTip="Builds this clip as a new timeline in DaVinci Resolve from its record: each piece on the recording, the captions as subtitles, the headline and song card on their own tracks. The slow push-in, the soft seam between two faces and a moving pan are not carried over. If Resolve is not open, it is not started: a timeline file is written to import."/>
+              <Button x:Name="NotesButton" Tag="&#xE90A;" Style="{StaticResource Pill}" Content="Bring my notes in" Margin="0,10,0,0" Height="44" ToolTip="Reads the markers you put on this clip's newest timeline in DaVinci Resolve and keeps them as notes on the clip. Resolve must already be open."/>
             </StackPanel>
           </Expander>
           <TextBlock x:Name="StatusText" Text="" Style="{StaticResource Sub}" Margin="4,10,4,0" LineHeight="18"/>
@@ -275,7 +276,7 @@ function Refresh-List([switch]$Force) {
 }
 function Show-Clip($m) {
     $script:cur = $m; $media = N 'Media'
-    foreach ($b in 'SaveButton', 'CapCutButton', 'FolderButton', 'DeleteButton', 'EditButton', 'PlayButton', 'ResolveButton') { (N $b).IsEnabled = [bool]$m }
+    foreach ($b in 'SaveButton', 'CapCutButton', 'FolderButton', 'DeleteButton', 'EditButton', 'PlayButton', 'ResolveButton', 'NotesButton') { (N $b).IsEnabled = [bool]$m }
     (N 'AskButton').IsEnabled = [bool]$m -and -not $script:chg
     if ((N 'ModeChat').IsChecked) { Load-Chat }
     (N 'UndoButton').IsEnabled = [bool]$m -and -not $script:chg -and $m.Meta -and ((($m.Meta."prev_$($m.Layout)") -and ([string]$m.Meta."prev_$($m.Layout)".file -eq $m.File.Name)) -or ($m.Meta.prev -and ([string]$m.Meta.prev.file -eq $m.File.Name))) -and (Test-Path (Join-Path (Join-Path $m.File.DirectoryName 'Previous') $m.File.Name))
@@ -375,18 +376,73 @@ foreach ($n in 'FAll', 'FNew', 'FSaved') { (N $n).Add_Click({ Refresh-List -Forc
         Set-Status $msg
     } catch { Write-Log "send to CapCut failed for $($m.File.Name): $($_.Exception.Message)"; Set-Status "It could not be sent to CapCut: $($_.Exception.Message)" }
 })
-(N 'ResolveButton').Add_Click({
-    # The clip as a timeline that can be cut again (Resolve-Timeline.ps1). Resolve is never started from here: when it
-    # is open it is asked to add the timeline to the project that is open; when it is not, the file is shown.
-    $m = $script:cur; if (-not $m -or $script:chg) { return }
-    Set-Status 'Writing the timeline for DaVinci Resolve...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
+# ---------- Resolve: the clip's record as a timeline, and his markers back ----------
+# The slow part (asking Resolve, or writing the files) runs in its own hidden process and answers in a result file, as the
+# other slow work on this page does, so the window never waits. Resolve is never started, closed or driven unless it is already open.
+$script:rjob = $null
+$script:ResolveWorker = @'
+param([string]$Kind, [string]$Root, [string]$MetaFile, [string]$Base, [string]$Layout, [string]$ResultFile)
+$ErrorActionPreference = 'Stop'
+function Save-Answer([bool]$ok, [string]$said, [string]$show = '') { [IO.File]::WriteAllText($ResultFile, (ConvertTo-Json -InputObject ([pscustomobject]@{ ok = $ok; said = $said; show = $show }) -Compress), (New-Object Text.UTF8Encoding($false))) }
+try {
+    . (Join-Path $Root 'Common.ps1'); . (Join-Path $Root 'Resolve-Timeline.ps1'); . (Join-Path $Root 'Resolve-Build.ps1')
+    if ($env:CLIPSTUDIO_RESOLVE_STUB) { . $env:CLIPSTUDIO_RESOLVE_STUB }
+    $info = Get-ResolveInfo
+    if ($Kind -eq 'open') {
+        $via = 'fcpxml'; if ($info.Running) { $via = 'script' }
+        $b = New-ClipTimelineBuild $MetaFile $Base $Layout $via
+        if (-not $b.Ok) { Save-Answer $false ([string]$b.Said); return }
+        if ($b.Imported) { Save-Answer $true "It is in Resolve as ""$($b.Plan.Timeline)""."; return }
+        if ($via -eq 'script') { Save-Answer $true "$([string]$b.Said) In Resolve: File > Import > Timeline." $b.Fcpxml; return }
+        Save-Answer $true "DaVinci Resolve is not open. The timeline file is written: in Resolve, File > Import > Timeline." $b.Fcpxml
+        return
+    }
+    if (-not $info.Running) { Save-Answer $false 'DaVinci Resolve is not open.'; return }
+    $en = Get-ClipEntry $MetaFile $Base
+    $tls = @(); if ($en -and (Get-ClipHasRecord $en) -and $en.record.PSObject.Properties['timelines']) { $tls = @($en.record.timelines | ForEach-Object { $_ } | Where-Object { $_ }) }
+    if (-not $tls.Count) { Save-Answer $false 'No Resolve timeline for this clip yet: press Open in Resolve first.'; return }
+    $t = $tls | Sort-Object { [int]$_.version } | Select-Object -Last 1; $name = [string]$t.name
+    $r = Read-ClipTimelineNotes $name
+    if (-not $r.Ok) { Save-Answer $false "Resolve did not give the notes: $($r.Why)"; return }
+    $rows = @($r.Rows | ForEach-Object { $_ } | Where-Object { $_ })
+    if (-not $rows.Count) { Save-Answer $true 'There are no notes on that timeline yet.'; return }
+    $have = @($t.notes | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { "$([long]$_.frame)|$(([string]$_.text) -replace '^\[[^\]]*\]\s*', '')" })
+    $fresh = @($rows | Where-Object { $k = "$([long]$_.Frame)|$((@([string]$_.Name, [string]$_.Note) | Where-Object { $_ -and $_.Trim() }) -join ': ')"; $have -notcontains $k })
+    if (-not $fresh.Count) { Save-Answer $true 'Those notes are already in. None are new.'; return }
+    $n = [int](Import-ClipTimelineNotes $MetaFile $Base $name $fresh)
+    Save-Answer $true "$n $(if ($n -eq 1) { 'note came' } else { 'notes came' }) in from Resolve."
+} catch { Save-Answer $false "It did not work: $($_.Exception.Message)" }
+'@
+function Start-ResolveJob([string]$Kind, [string]$Working) {
+    $m = $script:cur; if (-not $m -or $script:chg -or $script:rjob) { return }
+    if (-not $m.Dir -or -not $m.Base) { Set-Status 'Pick a finished clip first.'; return }
+    Set-Status $Working; (N 'ResolveButton').IsEnabled = $false; (N 'NotesButton').IsEnabled = $false
+    $script:rjob = @{ Proc = $null; Kind = $Kind; Name = $m.File.Name }      # the press answers at once; the hidden process is started just after the window has drawn the line
+    $script:rjobArgs = @{ Kind = $Kind; M = $m }
+    [void]$win.Dispatcher.BeginInvoke([Action] { Start-ResolveProcess }, [Windows.Threading.DispatcherPriority]::Background)
+}
+function Start-ResolveProcess {
+    $Kind = [string]$script:rjobArgs.Kind; $m = $script:rjobArgs.M; $script:rjobArgs = $null
     try {
-        $r = Open-InResolve $m.File.FullName
-        Write-Log "$($m.File.Name): open in Resolve: $($r.Said)$(if ($r.Timeline -and $r.Timeline.Ok) { " $($r.Timeline.Said)" })"
-        Set-Status $r.Said
-        if ($r.Ok -and $r.Show) { Start-Process explorer.exe "/select,`"$($r.Path)`"" }
-    } catch { Write-Log "open in Resolve failed for $($m.File.Name): $($_.Exception.Message)"; Set-Status "It could not be handed to Resolve: $($_.Exception.Message)" }
-})
+        $res = Join-Path $tmp ('resolve-' + [Guid]::NewGuid().ToString('N') + '.json'); $ps = "$res.ps1"
+        [IO.File]::WriteAllText($ps, $script:ResolveWorker, (New-Object Text.UTF8Encoding($false)))
+        $a = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ps`" -Kind $Kind -Root `"$PSScriptRoot`" -MetaFile `"$(Join-Path $m.Dir 'clips.json')`" -Base `"$($m.Base)`" -Layout `"$($m.Layout)`" -ResultFile `"$res`""
+        $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList $a
+        $script:rjob = @{ Proc = $proc; Result = $res; Script = $ps; Kind = $Kind; Name = $m.File.Name }
+    } catch { $script:rjob = $null; (N 'ResolveButton').IsEnabled = $true; (N 'NotesButton').IsEnabled = $true; Write-Log "Resolve ($Kind) could not start for $($m.File.Name): $($_.Exception.Message)"; Set-Status "It could not be started: $($_.Exception.Message)" }
+}
+function Complete-ResolveJob {
+    $j = $script:rjob; $script:rjob = $null; $r = $null
+    try { if (Test-Path -LiteralPath $j.Result) { $r = Get-Content -LiteralPath $j.Result -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { Add-SilentError $_ }
+    Remove-Item -LiteralPath $j.Result, $j.Script -Force -ErrorAction SilentlyContinue
+    foreach ($b in 'ResolveButton', 'NotesButton') { (N $b).IsEnabled = [bool]$script:cur }
+    if (-not $r) { Write-Log "$($j.Name): Resolve ($($j.Kind)) gave no answer"; Set-Status 'It did not finish. The reason is in the activity log on the Home tab.'; return }
+    Write-Log "$($j.Name): Resolve ($($j.Kind)): $([string]$r.said)"
+    Set-Status ([string]$r.said)
+    if ($r.ok -and [string]$r.show -and -not $env:CLIPSTUDIO_RESOLVE_STUB) { Start-Process explorer.exe "/select,`"$([string]$r.show)`"" }
+}
+(N 'ResolveButton').Add_Click({ Start-ResolveJob 'open' 'Building the timeline...' })
+(N 'NotesButton').Add_Click({ Start-ResolveJob 'notes' 'Reading your notes from Resolve...' })
 # ---------- ask for changes ----------
 $script:chg = $null
 function Set-AskHint {
@@ -510,6 +566,7 @@ $timer.Add_Tick({
             Set-Status $t
         }
     }
+    if ($script:rjob -and $script:rjob.Proc -and $script:rjob.Proc.HasExited) { Complete-ResolveJob }
     if ($script:chat -and $script:chat.Proc.HasExited) {
         $ch = $script:chat; $script:chat = $null; $r = $null
         try { $r = Get-Content $ch.Result -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ }

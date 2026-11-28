@@ -1251,6 +1251,8 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Organize-M-Tests.ps1')      # the organize pass (11-27), Worker M: Library and Found clips as input, output, details
 . (Join-Path $PSScriptRoot 'Skins-Tests.ps1')      # the looks beside studio (11-27): violet, violetgold, forest, and the studio default that must not move
 . (Join-Path $PSScriptRoot 'Picker-Tests.ps1')      # the look picker (11-27, W-0578): the pick and the question saved under one key each, Esc, Don't ask, and nothing asks under -Preview
+. (Join-Path $PSScriptRoot 'Resolve-Build-Tests.ps1')      # the clip machine, round 2 (11-27, W-0568): a clip's record as a Resolve timeline plan, the FCPXML and the script way from one plan, notes back (a stand-in Resolve, never the real one)
+. (Join-Path $PSScriptRoot 'Resolve-Ui-Tests.ps1')      # round 2 in the Library, under Finished: Open in Resolve builds the timeline, Bring my notes in (a stand-in Resolve)
 if (Test-Path (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1') }      # the organize pass (11-27), Worker L: Home and Post as input, output, details
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

@@ -259,3 +259,166 @@ function Open-InResolve([string]$File, [switch]$FileOnly) {
     $o.Said = "Resolve is open, but the timeline was not added: $why. $wrote $script:ResolveByHand"
     return $o
 }
+
+# =====================================================================================================================
+# Machine round 2: a clip's TIMELINE PLAN (Get-ClipTimelinePlan, Resolve-Build.ps1) written as a timeline file.
+# The same plan is also written by helpers\resolve_import.py (--build), which asks an OPEN Resolve to build it. This is the
+# file way, for when Resolve is not open. What the plan carries, the file carries:
+#   V1 (and V2 for a second face)   the pieces, each on the ORIGINAL RECORDING at its true in and out (handles are the rest of the recording),
+#                                   with the layout as <adjust-crop> and <adjust-transform> (zoom, position) where the layout is mapped
+#   A1                              the sound of the same pieces at the record's level; a swear he says is a VOLUME POINT (keyframes), not a cut
+#   V3 and up                       the headline and the song card, each on its own lane (a named empty lane until the layer is drawn)
+#   captions                        <caption> elements (Resolve subtitles); the .srt beside the file says the same words
+#   top lane                        a named empty slot, "House finish (to come)"
+# NOT MEASURED IN RESOLVE: how Resolve reads these transform numbers from a file. Every number is worked out from the same placement
+# the script way sets (which uses LOKI's measured units) by the file format's own conventions: position in percent of the frame's
+# height with y up, scale as a multiple of "fit", crop as source pixels. The live check says what to look at first.
+# ASCII-only source.
+# =====================================================================================================================
+
+function Format-PlanNumber([double]$v, [int]$dec = 4) { return $v.ToString('0.' + ('#' * $dec), [Globalization.CultureInfo]::InvariantCulture) }
+
+# The file format's numbers for one layout transform (Transform of a plan item: Zoom, Pan, Tilt, CropL, CropR, CropT, CropB, PanPx),
+# on a footage of $SrcW x $SrcH in a timeline of $TlW x $TlH. Resolve's own baseline is "fill the height" (scale TlH / SrcH).
+function ConvertTo-FcpxTransform($T, [int]$SrcW, [int]$SrcH, [int]$TlW, [int]$TlH) {
+    $b = [double]$TlH / $SrcH; $fit = [Math]::Min([double]$TlW / $SrcW, [double]$TlH / $SrcH)
+    return [pscustomobject]@{ Scale = ([double]$T.Zoom * $b / $fit); PosX = ([double]$T.Pan * [double]$T.PanPx / $TlH * 100.0); PosY = ([double]$T.Tilt / $TlH * 100.0)
+        TrimL = ([double]$T.CropL / $b); TrimR = ([double]$T.CropR / $b); TrimT = ([double]$T.CropT / $b); TrimB = ([double]$T.CropB / $b) }
+}
+# and back: the file's numbers to Zoom, Pan, Tilt and crops (the tests read a written file back through this)
+function ConvertFrom-FcpxTransform($F, [double]$PanPx, [int]$SrcW, [int]$SrcH, [int]$TlW, [int]$TlH) {
+    $b = [double]$TlH / $SrcH; $fit = [Math]::Min([double]$TlW / $SrcW, [double]$TlH / $SrcH)
+    return [pscustomobject]@{ Zoom = ([double]$F.Scale * $fit / $b); Pan = ([double]$F.PosX * $TlH / 100.0 / $PanPx); Tilt = ([double]$F.PosY * $TlH / 100.0)
+        CropL = ([double]$F.TrimL * $b); CropR = ([double]$F.TrimR * $b); CropT = ([double]$F.TrimT * $b); CropB = ([double]$F.TrimB * $b); PanPx = $PanPx }
+}
+
+# A plan's cues as an .srt (seconds on the timeline's clock; the words are the plan's, already starred)
+function ConvertTo-ClipSrt($Cues) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture; $sb = New-Object Text.StringBuilder; $i = 0
+    $ts = { param([double]$s) $ms = [long][Math]::Round($s * 1000); $h = [long][Math]::Floor($ms / 3600000); $ms -= $h * 3600000; $m = [long][Math]::Floor($ms / 60000); $ms -= $m * 60000; $sec = [long][Math]::Floor($ms / 1000); $ms -= $sec * 1000; ('{0:00}:{1:00}:{2:00},{3:000}' -f $h, $m, $sec, $ms) }
+    foreach ($c in @($Cues | Where-Object { $_ })) { $i++; [void]$sb.Append("$i`r`n$(& $ts ([double]$c.Start)) --> $(& $ts ([double]$c.End))`r`n$([string]$c.Text)`r`n`r`n") }
+    return $sb.ToString()
+}
+
+# Writes the plan as a timeline file (FCPXML 1.9). Returns Ok, Path, Why, Lanes (what the file carries, by track name, in order) and Placeholders
+# (the lanes that are named and empty until a layer is drawn). Nothing is rendered; the file points at the recording.
+function Write-ClipTimelineFcpxml($Plan, [string]$OutPath) {
+    $res = [pscustomobject]@{ Ok = $false; Path = ''; Why = ''; Lanes = @(); Placeholders = @() }
+    if (-not $Plan -or -not $Plan.Ok) { $res.Why = 'there is no plan to write'; return $res }
+    $num = [int]$Plan.RateNum; $den = [int]$Plan.RateDen; $tt = { param([long]$f) Format-TimelineTime $f $num $den }; $nl = "`r`n"; $fa = { param([double]$sec) ("{0}/1000s" -f [long][Math]::Round($sec * 1000)) }
+    $x = { param([string]$s) ConvertTo-XmlText $s }
+    $pics = @($Plan.Items | Where-Object { $_.Kind -eq 'picture' }); $snd = @($Plan.Items | Where-Object { $_.Kind -eq 'sound' })
+    $v1 = @($pics | Where-Object { $_.Track -eq 'V1' } | Sort-Object At); if (-not $v1) { $res.Why = 'the plan has no pieces'; return $res }
+    $vtracks = @($Plan.Tracks | Where-Object { $_.Kind -eq 'video' }); $laneOf = @{}; $n = 0; foreach ($t in $vtracks) { $laneOf[[string]$t.Id] = $n; $n++ }      # V1 is the spine (lane 0), V2 is lane 1 ...
+    $sb = New-Object Text.StringBuilder
+    [void]$sb.Append('<?xml version="1.0" encoding="UTF-8"?>' + $nl + '<!DOCTYPE fcpxml>' + $nl + '<fcpxml version="1.9">' + $nl + ' <resources>' + $nl)
+    [void]$sb.Append("  <format id=`"r1`" name=`"timeline $($Plan.Width)x$($Plan.Height)`" frameDuration=`"$(& $tt 1)`" width=`"$($Plan.Width)`" height=`"$($Plan.Height)`"/>$nl")
+    [void]$sb.Append("  <format id=`"r2`" name=`"footage $($Plan.SrcW)x$($Plan.SrcH)`" frameDuration=`"$(& $tt 1)`" width=`"$($Plan.SrcW)`" height=`"$($Plan.SrcH)`"/>$nl")
+    $media = Get-TimelineMedia $Plan.Footage; $chan = 2; $rate = 48000; $hasA = [bool]$snd.Count; if ($media) { $chan = [Math]::Max(1, [int]$media.Channels); $rate = [int]$media.SampleRate; $hasA = [bool]($media.Sound) }
+    [void]$sb.Append("  <asset id=`"r3`" name=`"$(& $x (Split-Path $Plan.Footage -Leaf))`" start=`"0s`" duration=`"$(& $tt ([long]$Plan.SrcFrames))`" hasVideo=`"1`" format=`"r2`" hasAudio=`"$(if ($hasA) { 1 } else { 0 })`" audioSources=`"1`" audioChannels=`"$chan`" audioRate=`"$rate`">$nl   <media-rep kind=`"original-media`" src=`"$(& $x (ConvertTo-FileUrl $Plan.Footage))`"/>$nl  </asset>$nl")
+    $gid = 10; $gAsset = @{}
+    foreach ($g in @($Plan.Graphics | Where-Object { $_.File -and (Test-Path -LiteralPath ([string]$_.File)) })) {
+        $gid++; $gAsset[[string]$g.Id] = "r$gid"
+        [void]$sb.Append("  <format id=`"f$gid`" name=`"layer`" frameDuration=`"$(& $tt 1)`" width=`"$($Plan.Width)`" height=`"$($Plan.Height)`"/>$nl")
+        [void]$sb.Append("  <asset id=`"r$gid`" name=`"$(& $x (Split-Path ([string]$g.File) -Leaf))`" start=`"0s`" duration=`"$(& $tt ([long][Math]::Max(1, $g.Dur)))`" hasVideo=`"1`" format=`"f$gid`" hasAudio=`"0`">$nl   <media-rep kind=`"original-media`" src=`"$(& $x (ConvertTo-FileUrl ([string]$g.File)))`"/>$nl  </asset>$nl")
+    }
+    [void]$sb.Append(' </resources>' + $nl + ' <library>' + $nl + "  <event name=`"$(& $x $Plan.Project)`">$nl   <project name=`"$(& $x $Plan.Timeline)`">$nl")
+    [void]$sb.Append("    <sequence format=`"r1`" duration=`"$(& $tt ([long]$Plan.Frames))`" tcStart=`"0s`" tcFormat=`"NDF`" audioLayout=`"stereo`" audioRate=`"48k`">$nl     <spine>$nl")
+    $transformXml = {
+        param($t, [string]$pad, [string]$part, $item)
+        if (-not $t -or -not $t.Mapped) { return '' }
+        $f = ConvertTo-FcpxTransform $t $Plan.SrcW $Plan.SrcH $Plan.Width $Plan.Height; $o = ''
+        if ($part -eq 'crop') { $o += "$pad<adjust-crop mode=`"trim`"><trim-rect left=`"$(Format-PlanNumber $f.TrimL 2)`" top=`"$(Format-PlanNumber $f.TrimT 2)`" right=`"$(Format-PlanNumber $f.TrimR 2)`" bottom=`"$(Format-PlanNumber $f.TrimB 2)`"/></adjust-crop>$nl" }
+        if ($part -eq 'xf') {
+            if ($t.PSObject.Properties['Moving'] -and $t.Moving -and @($t.Keys).Count -ge 2 -and $item) {
+                # the framing moves: position and scale as keyframes, on the clip's own source clock (the clip maker's key points, kept in the record)
+                $pk = ''; $sk = ''; $f0 = $null
+                foreach ($k in @($t.Keys)) {
+                    $kt = [pscustomobject]@{ Zoom = $k.Zoom; Pan = $k.Pan; Tilt = $k.Tilt; CropL = $t.CropL; CropR = $t.CropR; CropT = $t.CropT; CropB = $t.CropB; PanPx = $t.PanPx }; $kf = ConvertTo-FcpxTransform $kt $Plan.SrcW $Plan.SrcH $Plan.Width $Plan.Height; if (-not $f0) { $f0 = $kf }
+                    $kTime = Format-TimelineTime ([long]$item.SrcIn + ([long]$k.At - [long]$item.At)) $num $den
+                    $pk += "$pad  <keyframe time=`"$kTime`" value=`"$(Format-PlanNumber $kf.PosX 4) $(Format-PlanNumber $kf.PosY 4)`"/>$nl"; $sk += "$pad  <keyframe time=`"$kTime`" value=`"$(Format-PlanNumber $kf.Scale 5) $(Format-PlanNumber $kf.Scale 5)`"/>$nl"
+                }
+                $o += "$pad<adjust-transform position=`"$(Format-PlanNumber $f0.PosX 4) $(Format-PlanNumber $f0.PosY 4)`" scale=`"$(Format-PlanNumber $f0.Scale 5) $(Format-PlanNumber $f0.Scale 5)`">$nl$pad <param name=`"position`"><keyframeAnimation>$nl$pk$pad </keyframeAnimation></param>$nl$pad <param name=`"scale`"><keyframeAnimation>$nl$sk$pad </keyframeAnimation></param>$nl$pad</adjust-transform>$nl"
+            } else { $o += "$pad<adjust-transform position=`"$(Format-PlanNumber $f.PosX 4) $(Format-PlanNumber $f.PosY 4)`" scale=`"$(Format-PlanNumber $f.Scale 5) $(Format-PlanNumber $f.Scale 5)`"/>$nl" }
+        }
+        return $o
+    }
+    $first = $v1[0]; $ph = @(); $lanes = New-Object Collections.ArrayList
+    foreach ($tr in @($Plan.Tracks)) { [void]$lanes.Add([string]$tr.Name) }
+    foreach ($p in $v1) {
+        $sIt = @($snd | Where-Object { $_.Piece -eq $p.Piece } | Select-Object -First 1)
+        [void]$sb.Append("      <asset-clip ref=`"r3`" name=`"$(& $x $p.Name)`" offset=`"$(& $tt $p.At)`" start=`"$(& $tt $p.SrcIn)`" duration=`"$(& $tt $p.Dur)`" format=`"r2`" tcFormat=`"NDF`">$nl")
+        [void]$sb.Append((& $transformXml $p.Transform '       ' 'crop')); [void]$sb.Append("       <adjust-conform type=`"fit`"/>$nl"); [void]$sb.Append((& $transformXml $p.Transform '       ' 'xf' $p))
+        if ($sIt.Count -and $sIt[0]) {
+            $s = $sIt[0]; $g0 = [double]$s.GainDb
+            if (@($s.Mutes).Count) {
+                # a swear he says: the word's own span is silent (20 ms fades), as volume points on this one clip (the sound is not cut)
+                $kf = New-Object Collections.ArrayList; $pStart = [double]$p.SrcIn * $den / $num; $vAt = [double]$p.At * $den / $num
+                foreach ($m in @($s.Mutes)) { $a = [double]$m.A - $vAt + $pStart; $b = [double]$m.B - $vAt + $pStart; $fd = 0.02
+                    [void]$kf.Add(@(($a - $fd), $g0)); [void]$kf.Add(@($a, -96.0)); [void]$kf.Add(@($b, -96.0)); [void]$kf.Add(@(($b + $fd), $g0)) }
+                [void]$sb.Append("       <adjust-volume amount=`"$(Format-PlanNumber $g0 2)dB`"><param name=`"amount`"><keyframeAnimation>$nl")
+                foreach ($k in $kf) { [void]$sb.Append("        <keyframe time=`"$(& $fa ([double]$k[0]))`" value=`"$(Format-PlanNumber ([double]$k[1]) 2)dB`"/>$nl") }
+                [void]$sb.Append("       </keyframeAnimation></param></adjust-volume>$nl")
+            } else { [void]$sb.Append("       <adjust-volume amount=`"$(Format-PlanNumber $g0 2)dB`"/>$nl") }
+        }
+        # connected lanes: a second face (V2), the graphics and the finish slot hang from the first piece; a second face hangs from its own piece
+        foreach ($q in @($pics | Where-Object { $_.Track -ne 'V1' -and $_.Piece -eq $p.Piece })) {
+            [void]$sb.Append("       <asset-clip ref=`"r3`" lane=`"$($laneOf[[string]$q.Track])`" name=`"$(& $x $q.Name)`" offset=`"$(& $tt $p.SrcIn)`" start=`"$(& $tt $q.SrcIn)`" duration=`"$(& $tt $q.Dur)`" format=`"r2`" tcFormat=`"NDF`" srcEnable=`"video`">$nl")
+            [void]$sb.Append((& $transformXml $q.Transform '        ' 'crop')); [void]$sb.Append("        <adjust-conform type=`"fit`"/>$nl"); [void]$sb.Append((& $transformXml $q.Transform '        ' 'xf' $q)); [void]$sb.Append("       </asset-clip>$nl")
+        }
+        if ($p -eq $first) {
+            foreach ($g in @($Plan.Graphics)) {
+                $off = [long]$p.SrcIn + ([long]$g.At - [long]$p.At); $lane = $laneOf[[string]$g.Track]
+                if ($gAsset.ContainsKey([string]$g.Id)) { [void]$sb.Append("       <asset-clip ref=`"$($gAsset[[string]$g.Id])`" lane=`"$lane`" name=`"$(& $x $g.Name)`" offset=`"$(& $tt $off)`" start=`"0s`" duration=`"$(& $tt $g.Dur)`" tcFormat=`"NDF`" srcEnable=`"video`"/>$nl") }
+                else { [void]$sb.Append("       <gap lane=`"$lane`" name=`"$(& $x ($g.Name + ' (to be drawn)'))`" offset=`"$(& $tt $off)`" start=`"0s`" duration=`"$(& $tt $g.Dur)`"/>$nl"); $ph += [string]$g.Name }
+            }
+            if ($Plan.Finish) { [void]$sb.Append("       <gap lane=`"$($laneOf[[string]$Plan.Finish.Track])`" name=`"$(& $x $Plan.Finish.Name)`" offset=`"$(& $tt $p.SrcIn)`" start=`"0s`" duration=`"$(& $tt ([long]$Plan.Frames))`"/>$nl"); $ph += [string]$Plan.Finish.Name }
+            $cl = [int]$vtracks.Count; $ci = 0
+            foreach ($c in @($Plan.Captions.Cues)) {
+                $ci++; $ca = [long][Math]::Round([double]$c.Start * $num / $den); $cb = [long][Math]::Round([double]$c.End * $num / $den); if ($cb -le $ca) { $cb = $ca + 1 }
+                [void]$sb.Append("       <caption lane=`"$cl`" name=`"$(& $x ('Caption ' + $ci))`" offset=`"$(& $tt ([long]$p.SrcIn + $ca - [long]$p.At))`" start=`"0s`" duration=`"$(& $tt ($cb - $ca))`" role=`"SRT?captionFormat=SRT.en`"><text><text-style ref=`"ts$ci`">$(& $x ([string]$c.Text))</text-style></text><text-style-def id=`"ts$ci`"><text-style font=`"Helvetica`" fontSize=`"60`"/></text-style-def></caption>$nl")
+            }
+        }
+        $note = "$($p.Name): $($p.Why)"; if (-not [string]$p.Why) { $note = [string]$p.Name }
+        [void]$sb.Append("       <marker start=`"$(& $tt $p.SrcIn)`" duration=`"$(& $tt 1)`" value=`"$(& $x ($note.Substring(0, [Math]::Min(400, $note.Length))))`"/>$nl")
+        if ([string]$p.CutBefore -and $p.Dur -gt 2) { $cb2 = "Cut before this piece: $([string]$p.CutBefore)"; [void]$sb.Append("       <marker start=`"$(& $tt ([long]$p.SrcIn + 1))`" duration=`"$(& $tt 1)`" value=`"$(& $x ($cb2.Substring(0, [Math]::Min(400, $cb2.Length))))`"/>$nl") }
+        [void]$sb.Append("      </asset-clip>$nl")
+    }
+    [void]$sb.Append("     </spine>$nl    </sequence>$nl   </project>$nl  </event>$nl </library>$nl</fcpxml>$nl")
+    try { Save-TextSafe $OutPath $sb.ToString() } catch { $res.Why = "the timeline file could not be written ($($_.Exception.Message))"; return $res }
+    $res.Ok = $true; $res.Path = $OutPath; $res.Lanes = @($lanes); $res.Placeholders = @($ph)
+    return $res
+}
+
+# The timeline file of a plan read back (for the checks): Lanes (name by lane number), Pieces (Lane, Name, SrcIn, SrcOut, At, Fcpx: the file's own numbers or $null,
+# Gain, Keys: the volume points as (source frame, dB)), Gaps (lane, name), Captions (lane, text, At), Rate, Width, Height. Throws on a time that is not a whole frame.
+function Read-ClipTimelineFcpxml([string]$Path) {
+    $x = New-Object Xml.XmlDocument; $x.XmlResolver = $null; $set = New-Object Xml.XmlReaderSettings; $set.DtdProcessing = [Xml.DtdProcessing]::Ignore; $set.XmlResolver = $null
+    $rd = [Xml.XmlReader]::Create($Path, $set); try { $x.Load($rd) } finally { $rd.Close() }
+    $fmt = @{}; foreach ($f in @($x.SelectNodes('/fcpxml/resources/format'))) { $fmt[$f.GetAttribute('id')] = $f }
+    $seq = $x.SelectSingleNode('/fcpxml/library/event/project/sequence'); if (-not $seq) { throw 'no timeline in the file' }
+    $fd = [string]$fmt[$seq.GetAttribute('format')].GetAttribute('frameDuration'); if ($fd -notmatch '^(\d+)(?:/(\d+))?s$') { throw "frame length '$fd'" }
+    $den = [int]$Matches[1]; $num = $(if ($Matches[2]) { [int]$Matches[2] } else { 1 })
+    $fr = { param([string]$t) if ($t -notmatch '^(-?\d+)(?:/(\d+))?s$') { throw "time '$t'" }; $a = [long]$Matches[1] * $num; $b = [long]$(if ($Matches[2]) { $Matches[2] } else { 1 }) * $den; if ($a % $b -ne 0) { throw "$t is not a whole frame" }; [long]($a / $b) }
+    $db = { param([string]$v) [double]::Parse(($v -replace 'dB', ''), [Globalization.CultureInfo]::InvariantCulture) }
+    $secOf = { param([string]$t) if ($t -notmatch '^(-?\d+)(?:/(\d+))?s$') { throw "time '$t'" }; [double]$Matches[1] / $(if ($Matches[2]) { [double]$Matches[2] } else { 1.0 }) }
+    $pieces = @(); $gaps = @(); $caps = @()
+    $tr = { param($c) $o = [pscustomobject]@{ Scale = 1.0; PosX = 0.0; PosY = 0.0; TrimL = 0.0; TrimR = 0.0; TrimT = 0.0; TrimB = 0.0; Has = $false }
+        $o | Add-Member -NotePropertyName Keys -NotePropertyValue @() -Force
+        $t = $c.SelectSingleNode('adjust-transform'); if ($t) { $o.Has = $true; $p = ([string]$t.GetAttribute('position')).Split(' '); $o.PosX = [double]::Parse($p[0], [Globalization.CultureInfo]::InvariantCulture); $o.PosY = [double]::Parse($p[1], [Globalization.CultureInfo]::InvariantCulture); $o.Scale = [double]::Parse(([string]$t.GetAttribute('scale')).Split(' ')[0], [Globalization.CultureInfo]::InvariantCulture) }
+        if ($t) { $pks = @($t.SelectNodes('param[@name="position"]/keyframeAnimation/keyframe')); $sks = @($t.SelectNodes('param[@name="scale"]/keyframeAnimation/keyframe')); $ks = @()
+            for ($q = 0; $q -lt $pks.Count; $q++) { $pv = ([string]$pks[$q].GetAttribute('value')).Split(' '); $sv = $(if ($q -lt $sks.Count) { ([string]$sks[$q].GetAttribute('value')).Split(' ')[0] } else { '1' }); $ks += [pscustomobject]@{ Frame = (& $fr $pks[$q].GetAttribute('time')); PosX = [double]::Parse($pv[0], [Globalization.CultureInfo]::InvariantCulture); PosY = [double]::Parse($pv[1], [Globalization.CultureInfo]::InvariantCulture); Scale = [double]::Parse($sv, [Globalization.CultureInfo]::InvariantCulture) } }
+            $o.Keys = @($ks) }
+        $r = $c.SelectSingleNode('adjust-crop/trim-rect'); if ($r) { $inv = [Globalization.CultureInfo]::InvariantCulture; $o.TrimL = [double]::Parse($r.GetAttribute('left'), $inv); $o.TrimT = [double]::Parse($r.GetAttribute('top'), $inv); $o.TrimR = [double]::Parse($r.GetAttribute('right'), $inv); $o.TrimB = [double]::Parse($r.GetAttribute('bottom'), $inv) }
+        $o }
+    foreach ($c in @($seq.SelectNodes('spine/asset-clip'))) {
+        $in = & $fr $c.GetAttribute('start'); $d = & $fr $c.GetAttribute('duration'); $at = & $fr $c.GetAttribute('offset')
+        $vol = $c.SelectSingleNode('adjust-volume'); $keys = @(); $gain = $null
+        if ($vol) { $gain = & $db $vol.GetAttribute('amount'); $keys = @($vol.SelectNodes('param/keyframeAnimation/keyframe') | ForEach-Object { [pscustomobject]@{ Sec = (& $secOf ([string]$_.GetAttribute('time'))); Db = (& $db $_.GetAttribute('value')) } }) }
+        $pieces += [pscustomobject]@{ Lane = 0; Name = $c.GetAttribute('name'); SrcIn = $in; SrcOut = $in + $d; At = $at; Fcpx = (& $tr $c); Gain = $gain; Keys = $keys }
+        foreach ($k in @($c.SelectNodes('asset-clip'))) { $ki = & $fr $k.GetAttribute('start'); $kd = & $fr $k.GetAttribute('duration'); $pieces += [pscustomobject]@{ Lane = [int]$k.GetAttribute('lane'); Name = $k.GetAttribute('name'); SrcIn = $ki; SrcOut = $ki + $kd; At = $at + ((& $fr $k.GetAttribute('offset')) - $in); Fcpx = (& $tr $k); Gain = $null; Keys = @() } }
+        foreach ($g in @($c.SelectNodes('gap'))) { $gaps += [pscustomobject]@{ Lane = [int]$g.GetAttribute('lane'); Name = $g.GetAttribute('name'); At = $at + ((& $fr $g.GetAttribute('offset')) - $in); Dur = (& $fr $g.GetAttribute('duration')) } }
+        foreach ($g in @($c.SelectNodes('caption'))) { $caps += [pscustomobject]@{ Lane = [int]$g.GetAttribute('lane'); Text = [string]$g.SelectSingleNode('text/text-style').InnerText; At = $at + ((& $fr $g.GetAttribute('offset')) - $in); Dur = (& $fr $g.GetAttribute('duration')) } }
+    }
+    return [pscustomobject]@{ Pieces = @($pieces); Gaps = @($gaps); Captions = @($caps); RateNum = $num; RateDen = $den; Frames = (& $fr $seq.GetAttribute('duration')); Width = [int]$fmt[$seq.GetAttribute('format')].GetAttribute('width'); Height = [int]$fmt[$seq.GetAttribute('format')].GetAttribute('height') }
+}

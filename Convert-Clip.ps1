@@ -911,6 +911,53 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     # check knows what to look for on the finished frames. A version that fails, or could not be checked, is marked
     # "needs a look" in clips.json with its reasons; it is never passed as clean. The check cannot listen.
     $script:needLook = @()
+    # What the picture MOVES through, kept as KEY POINTS in clips.json (machine round 2, W-0568), so the clip can be rebuilt as a timeline whose
+    # framing moves as this clip's does. Facts only: nothing here is used to make anything. Everything is on the found clip's clock (seconds).
+    #   one person   the pan path the make really used (Layout.Pan: its x and y text read back into the points it was written from)
+    #   two people   the follow plan's panels at its own key times and at the speaker leans: crop box, scale, where the panel sits
+    #   a still      the slow push (Get-PictureShots) where it is drawn
+    function Get-ExprPoints([string]$expr) {
+        $pts = @(); $m = [regex]::Match($expr, '^-?[0-9.]+'); if (-not $m.Success) { return @() }
+        $v = [double]::Parse($m.Value, $script:PicInv); $pts += [pscustomobject]@{ T = 0.0; V = $v }
+        foreach ($mm in [regex]::Matches($expr, '([+-])([0-9.]+)\*clip\(\(TT-([0-9.]+)\)/([0-9.]+)\\,0\\,1\)')) {
+            $dv = [double]::Parse($mm.Groups[2].Value, $script:PicInv); if ($mm.Groups[1].Value -eq '-') { $dv = -$dv }
+            $t0 = [double]::Parse($mm.Groups[3].Value, $script:PicInv); $dt = [double]::Parse($mm.Groups[4].Value, $script:PicInv)
+            $pts += [pscustomobject]@{ T = $t0; V = $v }; $v += $dv; $pts += [pscustomobject]@{ T = ($t0 + $dt); V = $v }
+        }
+        return @($pts)
+    }
+    function Get-PointsAt($pts, [double]$t) {
+        $ps = @($pts); if (-not $ps.Count) { return 0.0 }; if ($t -le $ps[0].T) { return [double]$ps[0].V }
+        for ($i = 1; $i -lt $ps.Count; $i++) { if ($t -le $ps[$i].T) { $a = $ps[$i - 1]; $b = $ps[$i]; if ($b.T - $a.T -lt 1e-9) { return [double]$b.V }; return [double]($a.V + ($b.V - $a.V) * ($t - $a.T) / ($b.T - $a.T)) } }
+        return [double]$ps[-1].V
+    }
+    function Save-PictureMotion([string]$layoutName) {
+        if (-not $rxPic) { return }
+        $r3 = { param([double]$v) [Math]::Round($v, 3) }
+        $o = [ordered]@{ layout = $layoutName; people = [int]$rxPic.Layout.People; clock = 'seconds of the found clip'; frame = [pscustomobject]@{ w = $W; h = $H }; kind = 'still'; points = @(); push = @() }
+        if ($rxPic.Plan -and $rxPic.Plan.Ok) {
+            $o.kind = 'two-person follow'; $pl = $rxPic.Plan; $ts = @(0.0); $last = [double]($pl.Samples[-1].T)
+            foreach ($pn in @($pl.Panels)) { foreach ($pp in @($pn.ExPoints) + @($pn.EyPoints)) { $ts += [double]$pp[0] } }
+            foreach ($st in @($pl.States)) { foreach ($d in 0.0, [double]$script:PicEase) { $ts += [double]$st.A + $d; $ts += [double]$st.B + $d } }
+            $ts += $last
+            $ts = @($ts | ForEach-Object { [Math]::Round([Math]::Max(0.0, [Math]::Min($last, $_)) * 10) / 10 } | Sort-Object -Unique)
+            $pts = @()
+            foreach ($t in $ts) {
+                $row = @($pl.Samples | Where-Object { [Math]::Abs([double]$_.T - $t) -lt 0.05 } | Select-Object -First 1); if (-not $row.Count) { continue }; $row = $row[0]; $pp2 = @()
+                for ($i = 0; $i -lt 2; $i++) { $pp2 += [pscustomobject][ordered]@{ x = (& $r3 $row."X$i"); y = (& $r3 $row."Y$i"); w = (& $r3 $row."W$i"); h = (& $r3 $row."H$i"); s = (& $r3 $row."S$i"); top = (& $r3 $row."Top$i"); vis = (& $r3 $row."Vis$i") } }
+                $pts += [pscustomobject][ordered]@{ t = (& $r3 $t); panels = @($pp2) }
+            }
+            $o.points = @($pts)
+        } elseif ($rxPic.Layout.PSObject.Properties['Pan'] -and $rxPic.Layout.Pan) {
+            $o.kind = 'one-person pan'; $pan = $rxPic.Layout.Pan; $px = @(Get-ExprPoints ([string]$pan.X)); $py = @(Get-ExprPoints ([string]$pan.Y))
+            $ts = @(@($px | ForEach-Object { $_.T }) + @($py | ForEach-Object { $_.T }) | Sort-Object -Unique); $pts = @()
+            foreach ($t in $ts) { $pts += [pscustomobject][ordered]@{ t = (& $r3 $t); panels = @([pscustomobject][ordered]@{ x = (& $r3 (Get-PointsAt $px $t)); y = (& $r3 (Get-PointsAt $py $t)); w = [int]$pan.Cw; h = [int]$pan.Ch; s = (& $r3 ([double]$pan.S)); top = 0; vis = [int]$H }) } }
+            $o.points = @($pts)
+        } elseif ($rxPic.Shots) {
+            $o.kind = 'still push'; $o.push = @(foreach ($sp in @($rxPic.Shots)) { , @(@($sp | ForEach-Object { [pscustomobject][ordered]@{ a = (& $r3 [double]$_.A); b = (& $r3 [double]$_.B); z0 = [Math]::Round([double]$_.Z0, 4); z1 = [Math]::Round([double]$_.Z1, 4) } })) })
+        }
+        Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "motion_$layoutName" = ([pscustomobject]$o) }
+    }
     function Invoke-FinishedCheck([string]$file, [string]$layoutName, $capList, [double]$headSeconds, $layer) {
         try {
             $drawn = [pscustomobject][ordered]@{
@@ -925,6 +972,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 bar = $(if ($layer -and $layer.Bar) { [pscustomobject]@{ x = [int]$layer.Bar.Box.X; y = [int]$layer.Bar.Box.Y; w = [int]$layer.Bar.Box.W; h = [int]$layer.Bar.Box.H; title = [string]$rx.Song.title; artist = [string]$rx.Song.artist; clock = 'version'; from = [Math]::Round([double]$layer.Bar.HideUntil, 2); gone = @($layer.Bar.CardGone | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ a = [Math]::Round([double]$_[0], 2); b = [Math]::Round([double]$_[1], 2) } }) } } else { $null })
                 ending = [string]$ending; faces = [bool]($job.Faces -and $rxPic); people = $(if ($rxPic) { [int]$rxPic.Layout.People } else { 0 }) }
             Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "drawn_$layoutName" = $drawn }
+            if ($job.Faces -and $rxPic) { try { Save-PictureMotion $layoutName } catch { Add-SilentError $_ } }
             $res = Test-FinishedClip $file
             if ($res) { Write-Log "$(Split-Path $file -Leaf): CHECK: $($res.said)"; if ([string]$res.result -ne 'passed') { $script:needLook += $layoutName } }
             elseif ($verN -gt 0) { Write-Log "$(Split-Path $file -Leaf): the check does not read the name of a new version yet, so this clip is NOT passed as clean"; $script:needLook += $layoutName }

@@ -384,6 +384,32 @@ clip and a Resolve tab. `Clip-Record.ps1` holds all of it; nothing else writes a
   Mac is not built (it would open a port).
 - The window is 1452 px wide (was 1276) so the tabs fit beside the wordmark (nine since Made clips became the Finished view of the Library). The Library is ONE tab with a switch above the page: All clips (page key `records`, Library-Page.ps1) and Finished (page key `library`, Clip-Library.ps1). Each page stays its own module; the shell lights the Library tab for both, draws the switch once, remembers the last view in a note in the temp folder (clipstudio-libview.txt), and puts the green not-watched dot on the Library tab. Show-Page records shows All clips, Show-Page library shows Finished, and the nav drop file takes either key.
 
+### The clip machine, round 2: the record as a Resolve timeline
+
+`Resolve-Build.ps1` (with `helpers\resolve_import.py`) turns a clip's record into a Resolve timeline he can open and change. Nothing is
+rendered; Resolve is never started, closed or saved by the app.
+- **One plan, two writers.** `Get-ClipTimelinePlan` reads the record and returns the plan: one project per recording, one timeline per
+  version ("<title> v<N>", never overwritten), 1080x1920 at the recording's rate, "scale full frame with crop", and its tracks: V1 the
+  pieces on the ORIGINAL recording at their true in/out (whole frames, handles kept; the found clip when the recording is gone, and the
+  plan says so); V2/V3 named lanes for the headline and the song card; a top lane "House finish (to come)"; A1 the sound at the record's
+  level with every swear he says as volume points at the word's own times; S1 the captions as Resolve subtitles (an .srt + FCPXML
+  captions, swears starred; the clip maker's caption look does not carry over). `Write-ClipTimelineFcpxml` writes it as a file;
+  `resolve_import.py --build` builds it in an OPEN Resolve. The script way cannot set keyframes or volume points: it puts the first value
+  and a marker ("Framing moves", red "MUTE"); the file way has them.
+- **Framing in Resolve's units.** `$script:ResolveUnits` holds LOKI's measured numbers (Resolve 21.2, 1080x1920, 3840x2160 source): base
+  fill x0.8889; Zoom x0.8889; Pan px = Pan x 3.1605 for 16:9; Tilt in output px, +up; anchor the frame centre. A piece that needs anything not
+  measured (rotation, flip, other sizes) is "not mapped (not measured)", never guessed.
+- **The movement is kept.** `Convert-Clip.ps1` writes `motion_<layout>` in the clip's entry (facts only; no output byte changes): the one-person
+  pan path's own key points, the two-person follow plan and speaker leans per panel, or the still push. The plan turns them into keyframes.
+  Measured against the finished frames: the two-person clip within 1 px; clip 04 within 3 px except 7 to 26 px sideways in the fast pans
+  after cuts (cause not measured).
+- **Notes back.** `Import-ClipTimelineNotes` reads the newest timeline's markers (his, not the plan's own) into the record's notes with the
+  frame and the version (`record.timelines[]`); pressing it twice adds nothing twice.
+- **In the Library, under Finished > More:** "Open in Resolve" builds the timeline (the script way when Resolve is open and lets scripts in,
+  else the file, with how to import it); "Bring my notes in". Both run in a hidden process and say a working line at once.
+- **His live check** (never done by a seat): open Resolve Studio, Preferences > System > General > External scripting: Local; press Open in
+  Resolve on clip 04; look at the framing against the finished clip, the subtitles, and the MUTE markers; add a marker; press Bring my notes in.
+
 ### Open in DaVinci Resolve
 
 The Finished view of the Library has "Open in Resolve". `New-ResolveTimeline` (Resolve-Timeline.ps1) writes `<clip>.fcpxml` beside the clip
