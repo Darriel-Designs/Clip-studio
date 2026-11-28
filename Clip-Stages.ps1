@@ -34,7 +34,7 @@ $c = Get-ClipTheme; $light = [bool]$c.Light
 # to-do-again are grey here, not green or amber, and the rail node, the stage dot and every chip that read them follow.
 function Get-ClipStateLook([hashtable]$c, [string]$state) {
     switch ($state) {
-        'done'      { return @{ Colour = $c.Accent; Glyph = 'E73E'; Word = 'Done' } }
+        'done'      { return @{ Colour = $c.On; Glyph = 'E73E'; Word = 'Done' } }
         'needs you' { return @{ Colour = $c.Bad; Glyph = ''; Word = 'Needs you' } }
         'ready'     { return @{ Colour = $c.Sub; Glyph = 'E724'; Word = 'Ready' } }
         'held'      { return @{ Colour = $c.Sub; Glyph = 'E769'; Word = 'Held' } }
@@ -46,7 +46,7 @@ function Get-ClipStateLook([hashtable]$c, [string]$state) {
 function Get-ClipStateChipXaml([hashtable]$c, [string]$text, [string]$kind = 'plain', [string]$margin = '0,0,6,0') {
     $bg = $c.Track; $fg = $c.Sub; $bd = $c.SecBorder
     switch ($kind) {
-        'done'      { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.Accent }
+        'done'      { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.On }
         'needs you' { $bg = Get-ClipTint $c.Bad; $fg = $c.Bad; $bd = $c.Bad }
         'the AI'    { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.Sel }
         'you'       { $bg = $c.Text; $fg = $c.Bottom; $bd = $c.Text }
@@ -464,7 +464,7 @@ function Show-Rail {
         (N "RH_$($s.id)").Text = [string]$r.head; (N "RS_$($s.id)").Text = [string]$r.sub
         $look = Get-ClipStateLook $c $draw
         (N "RH_$($s.id)").Foreground = Get-Brush $(if ($draw -in 'needs you', 'ready', 'held') { $look.Colour } elseif ($draw -eq 'done') { $c.Text } else { $c.Sub })
-        $ln = N "Line_$($s.id)"; if ($ln) { $ln.Background = Get-Brush $(if ($draw -eq 'done') { $c.Accent } else { $c.Hair }); $ln.Opacity = $(if ($draw -eq 'done') { 0.7 } else { 1.0 }) }
+        $ln = N "Line_$($s.id)"; if ($ln) { $ln.Background = Get-Brush $(if ($draw -eq 'done') { $c.On } else { $c.Hair }); $ln.Opacity = $(if ($draw -eq 'done') { 0.7 } else { 1.0 }) }
         (N "Rail_$($s.id)").ToolTip = "$(Get-CrewSeatName (Get-CrewSeatOfStage $s.id)): $($s.does) $(if ($s.id -eq $script:stage) { 'Its desk is shown below.' } else { 'Press to see its desk below.' })"
     }
     Show-SeatRail
@@ -744,7 +744,7 @@ function Add-StoryBody($panel, [switch]$HeldOnly) {
         $song = if ($cl.Song -and [string]$cl.Song.title) { "<Border CornerRadius='9' Padding='8,1,8,2' Margin='12,0,0,0' VerticalAlignment='Center' Background='$($c.Sel)'><StackPanel Orientation='Horizontal'><TextBlock Text='&#xE8D6;' FontFamily='$iconFont' FontSize='11' Foreground='$linkColour' VerticalAlignment='Center' Margin='0,1,6,0'/><TextBlock Text='$(Esc ([string]$cl.Song.title))' FontSize='11' FontWeight='SemiBold' Foreground='$linkColour'/></StackPanel></Border>" } else { '' }
         $held = ([string]$cl.Stages.story.state -eq 'held')
         $x = "<Grid $NS Margin='0,0,0,16'><Grid.ColumnDefinitions><ColumnDefinition Width='44'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
-             "<Border Width='28' Height='28' CornerRadius='14' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(if ($held) { Get-ClipTint $c.Sub } else { $c.Accent })'><TextBlock Text='$n' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($held) { $c.Sub } else { $c.AccentText })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+             "<Border Width='28' Height='28' CornerRadius='14' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(if ($held) { Get-ClipTint $c.Sub } else { $c.On })'><TextBlock Text='$n' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($held) { $c.Sub } else { $c.OnText })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
              "<StackPanel Grid.Column='1'><Grid><StackPanel Orientation='Horizontal'><TextBlock Text='$(Esc (Get-ClipName $cl))' FontSize='15' FontWeight='SemiBold' VerticalAlignment='Center' MaxWidth='460' TextTrimming='CharacterEllipsis'/>$song" +
              "<Border Margin='12,0,0,0' VerticalAlignment='Center'>$((Get-WhoChip $who) -replace " xmlns='[^']+'", '')</Border>$(if ($held) { (Get-ClipStateChipXaml $c 'Held back by you' 'held') -replace " xmlns='[^']+'", '' })</StackPanel>" +
              "<TextBlock Text='$(Esc (Fmt $cl.Length))' FontSize='12' Foreground='$($c.Sub)' HorizontalAlignment='Right' VerticalAlignment='Center'/></Grid>$rows</StackPanel></Grid>"
@@ -951,7 +951,7 @@ function Show-Clip($clip) {
     foreach ($s in $stageList) {
         $st = [string]$clip.Stages.($s.id).state; $draw = Get-DrawState $s.id $st; $now = ($s.id -eq $clip.Stage)
         $x = "<StackPanel $NS Orientation='Horizontal' VerticalAlignment='Center' ToolTip='$(Esc ([string]$clip.Stages.($s.id).line))' Background='Transparent'>" +
-             $(if ($k) { "<Border Width='20' Height='2' CornerRadius='1' Background='$(if ($draw -eq 'done') { $c.Accent } else { $c.Hair })' VerticalAlignment='Center' Margin='8,0,8,0'/>" } else { '' }) +
+             $(if ($k) { "<Border Width='20' Height='2' CornerRadius='1' Background='$(if ($draw -eq 'done') { $c.On } else { $c.Hair })' VerticalAlignment='Center' Margin='8,0,8,0'/>" } else { '' }) +
              "<Border CornerRadius='16' Padding='$(if ($now) { '6,4,12,4' } else { '0' })' Background='$(if ($now) { $c.Sel } else { 'Transparent' })' BorderBrush='$(if ($now) { $c.Accent } else { 'Transparent' })' BorderThickness='1'><StackPanel Orientation='Horizontal'>" +
              "$((Get-ClipRailNodeXaml $c $draw ([string]$s.number) 24) -replace " xmlns='[^']+'", '')<TextBlock Text='$(Get-CrewSeatName (Get-CrewSeatOfStage $s.id))' FontSize='13' FontWeight='$(if ($now) { 'SemiBold' } else { 'Normal' })' Foreground='$(if ($draw -in 'not done yet', 'not used') { $c.Sub } else { $c.Text })' VerticalAlignment='Center' Margin='8,0,0,0'/></StackPanel></Border></StackPanel>"
         [void]$mr.Children.Add((New-Xaml $x)); $k++

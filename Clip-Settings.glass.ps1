@@ -13,6 +13,7 @@ $hasAi =($s.PSObject.Properties.Name -contains 'aiPicks')
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$saveFg = $(if ($c.Calm) { $c.MainText } else { 'White' })      # the Save button: white lettering as before, or the look's own lettering for its main-action colour
 $capNote = if (Test-CaptionSupport) { 'Adds roughly as long as the clip itself to the conversion time.' } else { 'Caption tools are not installed, so this has no effect yet.' }
 $hasKey = [bool]($env:ANTHROPIC_API_KEY -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User') -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'Machine'))
 $focusNote = if ($hasKey) { 'Claude reads Clips to include as you wrote it.' } else { 'No Claude API key is set, so Clips to include works by listening for those words in what is said. Simple words work best.' }
@@ -27,10 +28,10 @@ $xaml = @"
   <Window.Resources>
 $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
     <Style x:Key="Head" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="Margin" Value="6,0,0,8"/>
+      <Setter Property="FontSize" Value="12.5"/><Setter Property="FontWeight" Value="SemiBold"/>$($c.LabelSetter)<Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="Margin" Value="6,0,0,8"/>
     </Style>
     <Style x:Key="Sub" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,2,0,0"/>
+      <Setter Property="FontSize" Value="12"/>$($c.LabelSetter)<Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,2,0,0"/>
     </Style>
     <Style x:Key="Group" TargetType="Border">
       <Setter Property="CornerRadius" Value="16"/><Setter Property="Background" Value="$($c.Group)"/><Setter Property="Padding" Value="16,4"/>
@@ -76,7 +77,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           <Grid Width="40" Height="40">
             <Border CornerRadius="11">
               <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1"><GradientStop Color="$($c.Accent)" Offset="0"/><GradientStop Color="$($c.AccentHover)" Offset="1"/></LinearGradientBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1"><GradientStop Color="$($c.Accent)" Offset="0"/>$($c.GradMid)<GradientStop Color="$($c.AccentHover)" Offset="1"/></LinearGradientBrush>
               </Border.Background>
             </Border>
             <Border CornerRadius="11" BorderThickness="1" BorderBrush="#59FFFFFF">
@@ -293,9 +294,9 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
         <CheckBox x:Name="ShowHelp" Style="{StaticResource Switch}" Margin="0,0,24,0" VerticalAlignment="Center" ToolTip="Shows or hides the longer sentence under some of the choices."><TextBlock Text="Show what each choice means"/></CheckBox>
         <Button x:Name="CancelButton" Style="{StaticResource Pill}" Content="Cancel" Width="120" IsCancel="True"/>
-        <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Save" Width="140" Margin="10,0,0,0" IsDefault="True" Foreground="White" BorderBrush="#40FFFFFF">
+        <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Save" Width="140" Margin="10,0,0,0" IsDefault="True" Foreground="$saveFg" BorderBrush="#40FFFFFF" Uid="main">
           <Button.Background>
-            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Accent)" Offset="0"/><GradientStop Color="$($c.Accent)" Offset="1"/></LinearGradientBrush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Main)" Offset="0"/><GradientStop Color="$($c.Main)" Offset="1"/></LinearGradientBrush>
           </Button.Background>
         </Button>
       </StackPanel>

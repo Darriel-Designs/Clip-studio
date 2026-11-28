@@ -1249,6 +1249,7 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Library-Tests.ps1')      # the clip machine, round 1: the Library tab and the Resolve tab (a stand-in window, never Resolve)
 . (Join-Path $PSScriptRoot 'Calm-Tests.ps1')      # the calm-down pass (11-27): one colour for what needs him, long explanations folded behind one click (Worker J's pages)
 . (Join-Path $PSScriptRoot 'Organize-M-Tests.ps1')      # the organize pass (11-27), Worker M: Library and Found clips as input, output, details
+. (Join-Path $PSScriptRoot 'Skins-Tests.ps1')      # the looks beside studio (11-27): violet, violetgold, forest, and the studio default that must not move
 if (Test-Path (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1') }      # the organize pass (11-27), Worker L: Home and Post as input, output, details
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

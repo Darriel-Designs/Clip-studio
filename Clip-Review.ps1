@@ -81,7 +81,7 @@ $(Get-ClipThemeXaml $c)
       <Grid Margin="0,0,0,16">
         <StackPanel Orientation="Horizontal">
           <Grid Width="40" Height="40">
-            <Border CornerRadius="11"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1"><GradientStop Color="$($c.Accent)" Offset="0"/><GradientStop Color="$($c.AccentHover)" Offset="1"/></LinearGradientBrush></Border.Background></Border>
+            <Border CornerRadius="11"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1"><GradientStop Color="$($c.Accent)" Offset="0"/>$($c.GradMid)<GradientStop Color="$($c.AccentHover)" Offset="1"/></LinearGradientBrush></Border.Background></Border>
             <TextBlock Text="&#xE8C6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="19" Foreground="$($c.AccentText)" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>
           <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
@@ -274,6 +274,7 @@ function Set-Empty([string]$name, [string]$code = '', [string]$line = '', [strin
 function Set-PlayLook([bool]$playing) {
     $b = N 'PlayButton'
     if ($playing) { $b.Content = 'Pause'; $b.Tag = [string][char]0xE769 } else { $b.Content = 'Play'; $b.Tag = [string][char]0xE768 }
+    if ($c.Calm) { Start-ClipIconBlur $b }
 }
 # The picture laid over a thumbnail tile, with the tile's rounded corners.
 function Get-ThumbImageXaml([int]$w, [int]$h, [int]$r = 8) {
@@ -616,7 +617,7 @@ function Set-FormFromChat([string]$json) {
 function Add-Bubble([string]$text, [string]$who, [string]$fill = '') {
     $b = New-Object Windows.Controls.Border; $b.CornerRadius = New-Object Windows.CornerRadius 11; $b.Padding = New-Object Windows.Thickness 10, 7, 10, 8; $b.MaxWidth = 240
     $t = New-Object Windows.Controls.TextBlock; $t.Text = $text; $t.TextWrapping = 'Wrap'; $t.FontSize = 12.5; $t.LineHeight = 17
-    if ($who -eq 'user') { $b.Background = $brushes.ConvertFromString($c.Accent); $t.Foreground = $brushes.ConvertFromString($c.AccentText); $b.HorizontalAlignment = 'Right'; $b.Margin = New-Object Windows.Thickness 24, 0, 0, 8 }
+    if ($who -eq 'user') { $b.Background = $brushes.ConvertFromString($c.On); $t.Foreground = $brushes.ConvertFromString($c.OnText); $b.HorizontalAlignment = 'Right'; $b.Margin = New-Object Windows.Thickness 24, 0, 0, 8 }
     else { $b.Background = $brushes.ConvertFromString($c.Track); $b.HorizontalAlignment = 'Left'; $b.Margin = New-Object Windows.Thickness 0, 0, 24, 8; if ($who -eq 'note') { $t.Opacity = 0.7 } }
     if ($fill) {
         $sp = New-Object Windows.Controls.StackPanel; [void]$sp.Children.Add($t)

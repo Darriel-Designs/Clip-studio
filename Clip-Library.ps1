@@ -211,6 +211,7 @@ function Set-Empty([string]$name, [string]$code = '', [string]$line = '', [strin
 function Set-PlayLook([bool]$playing) {
     $b = N 'PlayButton'
     if ($playing) { $b.Content = 'Pause'; $b.Tag = [string][char]0xE769 } else { $b.Content = 'Play'; $b.Tag = [string][char]0xE768 }
+    if ($c.Calm) { Start-ClipIconBlur $b }
 }
 # The picture laid over a thumbnail tile, with the tile's rounded corners.
 function Get-ThumbImageXaml([int]$w, [int]$h, [int]$r = 8) {
@@ -425,7 +426,7 @@ function Get-ChatFile($m) { return (Join-Path (Join-Path $env:TEMP 'clip-chat') 
 function Add-Bubble([string]$text, [string]$who, [string]$apply = '') {
     $b = New-Object Windows.Controls.Border; $b.CornerRadius = New-Object Windows.CornerRadius 11; $b.Padding = New-Object Windows.Thickness 10, 7, 10, 8; $b.MaxWidth = 288
     $t = New-Object Windows.Controls.TextBlock; $t.Text = $text; $t.TextWrapping = 'Wrap'; $t.FontSize = 12.5; $t.LineHeight = 17
-    if ($who -eq 'user') { $b.Background = $brushes.ConvertFromString($c.Accent); $t.Foreground = $brushes.ConvertFromString($c.AccentText); $b.HorizontalAlignment = 'Right'; $b.Margin = New-Object Windows.Thickness 30, 0, 0, 8 }
+    if ($who -eq 'user') { $b.Background = $brushes.ConvertFromString($c.On); $t.Foreground = $brushes.ConvertFromString($c.OnText); $b.HorizontalAlignment = 'Right'; $b.Margin = New-Object Windows.Thickness 30, 0, 0, 8 }
     else { $b.Background = $brushes.ConvertFromString($c.Track); $b.HorizontalAlignment = 'Left'; $b.Margin = New-Object Windows.Thickness 0, 0, 30, 8; if ($who -eq 'note') { $t.Opacity = 0.7 } }
     if ($apply) {
         $sp = New-Object Windows.Controls.StackPanel; [void]$sp.Children.Add($t)

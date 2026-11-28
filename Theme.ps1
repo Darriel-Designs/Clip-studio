@@ -18,6 +18,40 @@ $script:ClipSkins = @{
     studio = @{ Accent = '#FF6D4AFF'; AccentHover = '#FF8266FF'; AccentText = '#FFFFFFFF'; Focus = '#FF9D86FF'; SelDark = '#FF2B2744'; SelLight = '#FFE9E4FF' }
     ocean  = @{ Accent = '#FF0A6BEB'; AccentHover = '#FF2F86F5'; AccentText = '#FFFFFFFF'; Focus = '#FF6FB1FF'; SelDark = '#FF1D2C45'; SelLight = '#FFDCEBFF' }
     volt   = @{ Accent = '#FFC8FF2E'; AccentHover = '#FFD8FF66'; AccentText = '#FF10130A'; Focus = '#FFE4FF94'; SelDark = '#FF2B3314'; SelLight = '#FFEFFBC8' }
+    # Three looks that carry their own whole DARK palette (Pal), not only an accent (his words 11-27, W-0561 to W-0565). They are always dark:
+    # Windows light mode does not change them. Roles beyond the studio set (each equals Accent in studio, ocean and volt, so nothing there moves):
+    #   Main = the one main-action button       On = the quiet tone of an "on" thing (switch, tick, done, a chip, the logo tile)
+    #   Accent stays "the selected thing"       Thumb = the scrollbar thumb      GradMid = the OKLCH midpoint of a gradient, so its middle does not go grey
+    # 60-30-10: the page and panels are the 60 and 30 (greys tinted about 4 percent toward the hue, raised surfaces a little lighter, borders 12 percent white),
+    # the 10 is Main and Accent. Lightness (HSL): page 13, cards 15, tab bars 17, menus and buttons 19.
+    violet = @{ Look = 'calm'; Accent = '#FF6D4AFF'; AccentHover = '#FF8266FF'; AccentText = '#FFFFFFFF'; Focus = '#FF9D86FF'; SelDark = '#FF2B2743'; SelLight = '#FF2B2743'
+        On = '#FF625DAB'; OnText = '#FFFFFFFF'; GradMid = '#FF7759FF'
+        Pal = @{ Top = '#FF1E1F24'; Bottom = '#FF1E1F24'; Text = '#FFF1F1F6'; Sub = '#FFAAAAB2'; Faint = '#FF9797A0'
+            Group = '#FF242429'; Hair = '#1FFFFFFF'; Track = '#FF28292E'; SegOn = '#FF3A3B40'
+            Field = '#FF191A1F'; FieldBorder = '#29FFFFFF'; Rim1 = '#1FFFFFFF'; Rim2 = '#1FFFFFFF'; Sheen = '#00FFFFFF'
+            Sec = '#FF2D2E33'; SecBorder = '#1FFFFFFF'; SwitchOff = '#FF424248'; Stage = '#FF08080A'
+            Good = '#FF61CB7C'; GoodText = '#FF06250F'; Bad = '#FFFE8B7F'; Warn = '#FFE1A536'; Thumb = '#47FFFFFF' } }
+    violetgold = @{ Look = 'calm'; Accent = '#FF7856FD'; AccentHover = '#FF8A6EFF'; AccentText = '#FFFFFFFF'; Focus = '#FFAA99FF'; SelDark = '#FF2F2758'; SelLight = '#FF2F2758'
+        Main = '#FFF4B93C'; MainHover = '#FFFFC758'; MainText = '#FF1B1405'; On = '#FF7856FD'; OnText = '#FFFFFFFF'; GradMid = '#FF8162FE'
+        Pal = @{ Top = '#FF1A192A'; Bottom = '#FF1A192A'; Text = '#FFF1F1F7'; Sub = '#FFAAA9B7'; Faint = '#FF9797A4'
+            Group = '#FF1F1E2F'; Hair = '#1FFFFFFF'; Track = '#FF242234'; SegOn = '#FF353447'
+            Field = '#FF151425'; FieldBorder = '#29FFFFFF'; Rim1 = '#1FFFFFFF'; Rim2 = '#1FFFFFFF'; Sheen = '#00FFFFFF'
+            Sec = '#FF282739'; SecBorder = '#1FFFFFFF'; SwitchOff = '#FF3C3B4F'; Stage = '#FF08080A'
+            Good = '#FF61CB7C'; GoodText = '#FF06250F'; Bad = '#FFFE8B7F'; Warn = '#FFE1A536'; Thumb = '#47FFFFFF' } }
+    violetpeach = @{ Look = 'calm'; Accent = '#FF7856FD'; AccentHover = '#FF8A6EFF'; AccentText = '#FFFFFFFF'; Focus = '#FFAA99FF'; SelDark = '#FF2F2758'; SelLight = '#FF2F2758'
+        Main = '#FFFEB19D'; MainHover = '#FFFFC4B3'; MainText = '#FF2A1210'; On = '#FF7856FD'; OnText = '#FFFFFFFF'; GradMid = '#FF8162FE'
+        Pal = @{ Top = '#FF1A192A'; Bottom = '#FF1A192A'; Text = '#FFF1F1F7'; Sub = '#FFAAA9B7'; Faint = '#FF9797A4'
+            Group = '#FF1F1E2F'; Hair = '#1FFFFFFF'; Track = '#FF242234'; SegOn = '#FF353447'
+            Field = '#FF151425'; FieldBorder = '#29FFFFFF'; Rim1 = '#1FFFFFFF'; Rim2 = '#1FFFFFFF'; Sheen = '#00FFFFFF'
+            Sec = '#FF282739'; SecBorder = '#1FFFFFFF'; SwitchOff = '#FF3C3B4F'; Stage = '#FF08080A'
+            Good = '#FF61CB7C'; GoodText = '#FF06250F'; Bad = '#FFFE8B7F'; Warn = '#FFE1A536'; Thumb = '#47FFFFFF' } }
+    forest = @{ Look = 'forest'; Accent = '#FF00C987'; AccentHover = '#FF16DF9E'; AccentText = '#FF01281D'; Focus = '#FF77E3B7'; SelDark = '#FF014933'; SelLight = '#FF014933'
+        Main = '#FFFFFFFF'; MainHover = '#FFE4F4EC'; MainText = '#FF01281D'; On = '#FF24A479'; OnText = '#FF01281D'; GradMid = '#FF0CD492'
+        Pal = @{ Top = '#FF01281D'; Bottom = '#FF01281D'; Text = '#FFEBF7F1'; Sub = '#FFAAC5B8'; Faint = '#FF9AB1A6'
+            Group = '#C80A3024'; Hair = '#1FFFFFFF'; Track = '#FF12372B'; SegOn = '#FF2B4F42'
+            Field = '#FF002016'; FieldBorder = '#29FFFFFF'; Rim1 = '#1FFFFFFF'; Rim2 = '#1FFFFFFF'; Sheen = '#00FFFFFF'
+            Sec = '#FF1A3F33'; SecBorder = '#1FFFFFFF'; SwitchOff = '#FF23483B'; Stage = '#FF08080A'
+            Good = '#FF7AC869'; GoodText = '#FF06250F'; Bad = '#FFFE8B7F'; Warn = '#FFE1A536'; Thumb = '#47FFFFFF' } }
 }
 
 # The colours, by job. Every page reads these names; none of them is a colour a page may type itself.
@@ -31,6 +65,7 @@ function Get-ClipTheme([string]$Skin) {
     $light = $false
     try { $light = ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme -eq 1) } catch { $light = $false }
     if ($env:CLIPSTUDIO_LIGHT) { $light = ($env:CLIPSTUDIO_LIGHT -eq '1') }     # lets a page be drawn in either mode without changing Windows
+    if ($a.Pal) { $light = $false }                                              # violet, violetgold, violetpeach and forest are dark looks, whatever Windows says
     if ($light) {
         $c = @{ Top = '#FFFFFFFF'; Bottom = '#FFF5F5F8'; Text = '#FF17171A'; Sub = '#FF5A5A66'; Faint = '#FF8B8B96'
                 Group = '#FFF0F1F4'; Hair = '#FFE0E1E6'; Track = '#FFE6E7EC'; SegOn = '#FFFFFFFF'
@@ -44,8 +79,20 @@ function Get-ClipTheme([string]$Skin) {
                 Sec = '#FF2A2A32'; SecBorder = '#FF3A3A44'; Sel = $a.SelDark; SwitchOff = '#FF3C3C47'; Stage = '#FF08080A'
                 Good = '#FF30D158'; GoodText = '#FF06250F'; Bad = '#FFFF6B61'; Warn = '#FFFFB020' }
     }
+    if ($a.Pal) { foreach ($k in @($a.Pal.Keys)) { $c[$k] = $a.Pal[$k] } }
     $c.Accent = $a.Accent; $c.AccentHover = $a.AccentHover; $c.AccentText = $a.AccentText; $c.Focus = $a.Focus
     $c.Light = $light; $c.Skin = $Skin.ToLower()
+    # The roles. A skin that names none of them gets the accent for all (studio, ocean, volt), which is exactly what the pages drew before the roles existed.
+    $c.Main = $(if ($a.Main) { $a.Main } else { $c.Accent }); $c.MainHover = $(if ($a.MainHover) { $a.MainHover } else { $c.AccentHover }); $c.MainText = $(if ($a.MainText) { $a.MainText } else { $c.AccentText })
+    $c.On = $(if ($a.On) { $a.On } else { $c.Accent }); $c.OnText = $(if ($a.OnText) { $a.OnText } else { $c.AccentText })
+    $c.Thumb = $(if ($c.Thumb) { $c.Thumb } else { $c.SecBorder })
+    $c.GradMid = $(if ($a.GradMid) { "<GradientStop Color=`"$($a.GradMid)`" Offset=`"0.5`"/>" } else { '' })
+    $c.Calm = [bool]$a.Look; $c.Forest = ([string]$a.Look -eq 'forest')
+    # Corners, sizes and the letters of the labels: the studio values, unless the forest look says otherwise (it is squarer, and its labels are small monospace capitals).
+    $c.RPill = 20; $c.RFocus = 23; $c.RRound = 16; $c.RSeg = 8; $c.RGroup = 12; $c.RItem = 10; $c.RCard = 12; $c.RField = 8; $c.FsSmall = 12; $c.FsTitle = 24; $c.TitleWeight = 'SemiBold'; $c.RThumb = 8; $c.IcoSize = 15
+    $c.FontMono = 'Cascadia Mono, Consolas'; $c.FontLabel = ''; $c.LabelSetter = ''
+    if ($c.Calm) { $c.RSeg = 9; $c.RThumb = 6 }          # concentric: a tab inside a track of radius 11 to 13 with 3 px of padding is 8 to 10; a thumbnail inside a card of radius 12 with 6 px of padding is 6
+    if ($c.Forest) { $c.RPill = 4; $c.RFocus = 7; $c.RRound = 4; $c.RSeg = 4; $c.RGroup = 6; $c.RItem = 5; $c.RCard = 6; $c.RField = 4; $c.FsSmall = 11; $c.FsTitle = 30; $c.TitleWeight = 'Bold'; $c.IcoSize = 13; $c.FontLabel = $c.FontMono; $c.LabelSetter = "<Setter Property=`"FontFamily`" Value=`"$($c.FontMono)`"/>" }
     # A stage is the dark surface a clip or a cover is shown on. It is dark in both modes, so it has its own text colours.
     $c.StageText = '#FFF4F4F6'; $c.StageSub = '#FFA3A3AD'; $c.StageChip = '#FF1D1D23'
     # Typefaces. Text is the cut made for small sizes; Display is for 20 px and up; Brand is the wordmark.
@@ -64,30 +111,40 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
     $icon = 'Segoe Fluent Icons, Segoe MDL2 Assets'
     $s = [ordered]@{}
     $s.Focus = @"
-<Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border BorderBrush="$($c.Focus)" BorderThickness="2" CornerRadius="23" Margin="-3" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
-<Style x:Key="FocusBox"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border BorderBrush="$($c.Focus)" BorderThickness="2" CornerRadius="10" Margin="-2" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border BorderBrush="$($c.Focus)" BorderThickness="2" CornerRadius="$($c.RFocus)" Margin="-3" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key="FocusBox"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border BorderBrush="$($c.Focus)" BorderThickness="2" CornerRadius="$([Math]::Max(5, $c.RItem))" Margin="-2" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
 "@
-    $s.Head = "<Style x:Key=`"Head`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"12`"/><Setter Property=`"FontWeight`" Value=`"SemiBold`"/><Setter Property=`"Foreground`" Value=`"$($c.Sub)`"/><Setter Property=`"Margin`" Value=`"4,0,0,8`"/></Style>"
-    $s.Sub = "<Style x:Key=`"Sub`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"12`"/><Setter Property=`"Foreground`" Value=`"$($c.Sub)`"/><Setter Property=`"TextWrapping`" Value=`"Wrap`"/></Style>"
-    $s.Note = "<Style x:Key=`"Note`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"12`"/><Setter Property=`"Foreground`" Value=`"$($c.Sub)`"/><Setter Property=`"TextWrapping`" Value=`"Wrap`"/><Setter Property=`"Margin`" Value=`"4,8,4,0`"/><Setter Property=`"LineHeight`" Value=`"17`"/></Style>"
-    $s.Title = "<Style x:Key=`"Title`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"24`"/><Setter Property=`"FontFamily`" Value=`"$($c.FontDisplay)`"/><Setter Property=`"FontWeight`" Value=`"SemiBold`"/><Setter Property=`"Foreground`" Value=`"$($c.Text)`"/></Style>"
-    $s.Group = "<Style x:Key=`"Group`" TargetType=`"Border`"><Setter Property=`"CornerRadius`" Value=`"12`"/><Setter Property=`"Background`" Value=`"$($c.Group)`"/><Setter Property=`"BorderBrush`" Value=`"$($c.Hair)`"/><Setter Property=`"BorderThickness`" Value=`"1`"/><Setter Property=`"Padding`" Value=`"16,12`"/></Style>"
+    $labelFont = $(if ($c.FontLabel) { "<Setter Property=`"FontFamily`" Value=`"$($c.FontLabel)`"/>" } else { '' })
+    $s.Head = "<Style x:Key=`"Head`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"$($c.FsSmall)`"/><Setter Property=`"FontWeight`" Value=`"SemiBold`"/>$labelFont<Setter Property=`"Foreground`" Value=`"$($c.Sub)`"/><Setter Property=`"Margin`" Value=`"4,0,0,8`"/></Style>"
+    $s.Sub = "<Style x:Key=`"Sub`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"$($c.FsSmall)`"/>$labelFont<Setter Property=`"Foreground`" Value=`"$($c.Sub)`"/><Setter Property=`"TextWrapping`" Value=`"Wrap`"/></Style>"
+    $s.Note = "<Style x:Key=`"Note`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"$($c.FsSmall)`"/>$labelFont<Setter Property=`"Foreground`" Value=`"$($c.Sub)`"/><Setter Property=`"TextWrapping`" Value=`"Wrap`"/><Setter Property=`"Margin`" Value=`"4,8,4,0`"/><Setter Property=`"LineHeight`" Value=`"17`"/></Style>"
+    $s.Title = "<Style x:Key=`"Title`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"$($c.FsTitle)`"/><Setter Property=`"FontFamily`" Value=`"$($c.FontDisplay)`"/><Setter Property=`"FontWeight`" Value=`"$($c.TitleWeight)`"/><Setter Property=`"Foreground`" Value=`"$($c.Text)`"/></Style>"
+    $s.Group = "<Style x:Key=`"Group`" TargetType=`"Border`"><Setter Property=`"CornerRadius`" Value=`"$($c.RGroup)`"/><Setter Property=`"Background`" Value=`"$($c.Group)`"/><Setter Property=`"BorderBrush`" Value=`"$($c.Hair)`"/><Setter Property=`"BorderThickness`" Value=`"1`"/><Setter Property=`"Padding`" Value=`"16,12`"/></Style>"
     $s.Hair = "<Style x:Key=`"Hair`" TargetType=`"Border`"><Setter Property=`"Height`" Value=`"1`"/><Setter Property=`"Background`" Value=`"$($c.Hair)`"/></Style>"
+    # Per-look pieces of the buttons. In studio, ocean and volt every one of these is empty, so the XAML is exactly what it was.
+    $pillFont = $(if ($c.FontLabel) { "<Setter Property=`"FontFamily`" Value=`"$($c.FontLabel)`"/>" } else { '' })
+    $pillArrow = ''; $pillMainTrigger = ''; $blueMain = ''
+    if ($c.Forest) {      # the main action is a plain solid button with an arrow at its end: its Uid says "main", and the template shows the arrow
+        $pillArrow = "`r`n        <TextBlock x:Name=`"arr`" Text=`"&#xE72A;`" FontFamily=`"$icon`" FontSize=`"13`" FontWeight=`"Normal`" VerticalAlignment=`"Center`" Margin=`"12,1,0,0`" Visibility=`"Collapsed`"/>"
+        $pillMainTrigger = "`r`n      <Trigger Property=`"Uid`" Value=`"main`"><Setter TargetName=`"arr`" Property=`"Visibility`" Value=`"Visible`"/><Setter TargetName=`"ico`" Property=`"Visibility`" Value=`"Collapsed`"/></Trigger>"
+        $blueMain = '<Setter Property="Uid" Value="main"/>'
+    }
+    $blueFx = $(if ($c.Calm) { '<Setter Property="Effect" Value="{x:Null}"/>' } else { "<Setter Property=`"Effect`"><Setter.Value><DropShadowEffect Color=`"$($c.Main)`" BlurRadius=`"18`" ShadowDepth=`"0`" Opacity=`"0.45`"/></Setter.Value></Setter>" })
     $s.Pill = @"
 <Style x:Key="Pill" TargetType="Button">
-  <Setter Property="Height" Value="40"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+  <Setter Property="Height" Value="40"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/>$pillFont<Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
   <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$($c.Sec)"/><Setter Property="BorderBrush" Value="$($c.SecBorder)"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
     <Grid x:Name="g" RenderTransformOrigin="0.5,0.5">
       <Grid.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
-      <Border x:Name="b" CornerRadius="20" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
+      <Border x:Name="b" CornerRadius="$($c.RPill)" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,0,12,1">
-        <TextBlock x:Name="ico" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="$icon" FontSize="15" FontWeight="Normal" VerticalAlignment="Center" Margin="0,1,6,0"/>
-        <ContentPresenter VerticalAlignment="Center"/>
+        <TextBlock x:Name="ico" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="$icon" FontSize="$($c.IcoSize)" FontWeight="Normal" VerticalAlignment="Center" Margin="0,1,6,0"/>
+        <ContentPresenter VerticalAlignment="Center"/>$pillArrow
       </StackPanel>
     </Grid>
     <ControlTemplate.Triggers>
-      <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="ico" Property="Visibility" Value="Collapsed"/></Trigger>
+      <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="ico" Property="Visibility" Value="Collapsed"/></Trigger>$pillMainTrigger
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86"/></Trigger>
       <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.7"/><Setter TargetName="g" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="0.97" ScaleY="0.97"/></Setter.Value></Setter></Trigger>
       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="g" Property="Opacity" Value="0.38"/></Trigger>
@@ -96,8 +153,8 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
 </Style>
 <Style x:Key="Btn" TargetType="Button" BasedOn="{StaticResource Pill}"/>
 <Style x:Key="Blue" TargetType="Button" BasedOn="{StaticResource Pill}">
-  <Setter Property="Foreground" Value="$($c.AccentText)"/><Setter Property="BorderBrush" Value="$($c.Accent)"/><Setter Property="Background" Value="$($c.Accent)"/>
-  <Setter Property="Effect"><Setter.Value><DropShadowEffect Color="$($c.Accent)" BlurRadius="18" ShadowDepth="0" Opacity="0.45"/></Setter.Value></Setter>
+  <Setter Property="Foreground" Value="$($c.MainText)"/><Setter Property="BorderBrush" Value="$($c.Main)"/><Setter Property="Background" Value="$($c.Main)"/>$blueMain
+  $blueFx
   <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Effect" Value="{x:Null}"/></Trigger></Style.Triggers>
 </Style>
 <Style x:Key="Red" TargetType="Button" BasedOn="{StaticResource Pill}"><Setter Property="Foreground" Value="$($c.Bad)"/></Style>
@@ -110,7 +167,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
   <Setter Property="Width" Value="32"/><Setter Property="Height" Value="32"/><Setter Property="FontSize" Value="16"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
   <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$($c.Sec)"/><Setter Property="BorderBrush" Value="$($c.SecBorder)"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Grid><Border x:Name="b" CornerRadius="16" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,2"/></Grid>
+    <Grid><Border x:Name="b" CornerRadius="$($c.RRound)" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,2"/></Grid>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.8"/></Trigger>
       <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.6"/></Trigger>
@@ -122,7 +179,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
 <Style x:Key="Seg" TargetType="RadioButton">
   <Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/><Setter Property="Padding" Value="9,6"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-    <Border x:Name="b" CornerRadius="8" Background="Transparent" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+    <Border x:Name="b" CornerRadius="$($c.RSeg)" Background="Transparent" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="$($c.Text)"/></Trigger>
       <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.SegOn)"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
@@ -131,6 +188,27 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
   </ControlTemplate></Setter.Value></Setter>
 </Style>
 "@
+    # SegNav: the tabs of the shell's own bar, in the looks that mark the chosen tab with the accent (a short bar under it). Studio, ocean and volt keep Seg.
+    if ($c.Calm) {
+        $navOn = $(if ($c.Forest) { "<Setter TargetName=`"b`" Property=`"Background`" Value=`"Transparent`"/><Setter Property=`"Foreground`" Value=`"$($c.Accent)`"/>" } else { "<Setter TargetName=`"b`" Property=`"Background`" Value=`"$($c.SegOn)`"/><Setter Property=`"Foreground`" Value=`"$($c.Text)`"/>" })
+        $navSize = $(if ($c.Forest) { 12 } else { 13 })
+        $s.SegNav = @"
+<Style x:Key="SegNav" TargetType="RadioButton">
+  <Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="FontSize" Value="$navSize"/>$pillFont<Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/><Setter Property="Padding" Value="9,6"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Grid>
+      <Border x:Name="b" CornerRadius="$($c.RSeg)" Background="Transparent" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+      <Border x:Name="ul" Height="2" Width="22" CornerRadius="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1" Background="$($c.Accent)" Visibility="Collapsed"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="$($c.Text)"/></Trigger>
+      <Trigger Property="IsChecked" Value="True">$navOn<Setter TargetName="ul" Property="Visibility" Value="Visible"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+</Style>
+"@
+    }
     # Dot: one colour among a few. A disc of the colour (the control's Background) with a ring that lights when chosen.
     $s.Dot = @"
 <Style x:Key="Dot" TargetType="RadioButton">
@@ -149,7 +227,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
 <Style x:Key="Pick" TargetType="RadioButton">
   <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/><Setter Property="Padding" Value="8"/><Setter Property="Margin" Value="0,0,8,8"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-    <Border x:Name="b" CornerRadius="12" Background="$($c.Track)" BorderBrush="$($c.Hair)" BorderThickness="1.5" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+    <Border x:Name="b" CornerRadius="$($c.RCard)" Background="$($c.Track)" BorderBrush="$($c.Hair)" BorderThickness="1.5" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sec)"/></Trigger>
       <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="b" Property="BorderBrush" Value="$($c.Accent)"/></Trigger>
@@ -169,7 +247,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
         <Border x:Name="thumb" Width="20" Height="20" CornerRadius="10" Background="White" HorizontalAlignment="Left" Margin="3,0,3,0"/>
       </Grid>
     </Grid>
-    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="$($c.Accent)"/><Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
+    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="$($c.On)"/><Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
 <Style x:Key="Sw" TargetType="CheckBox">
@@ -182,7 +260,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
       </Grid>
       <ContentPresenter VerticalAlignment="Center"/>
     </StackPanel>
-    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="$($c.Accent)"/><Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
+    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="$($c.On)"/><Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
 "@
@@ -192,11 +270,11 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
     <StackPanel Orientation="Horizontal" Background="Transparent">
       <Border x:Name="box" Width="18" Height="18" CornerRadius="9" Background="$($c.Track)" BorderBrush="$($c.SecBorder)" BorderThickness="1" VerticalAlignment="Center">
-        <TextBlock x:Name="mark" Text="&#xE73E;" FontFamily="$icon" FontSize="10" Foreground="$($c.AccentText)" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden"/>
+        <TextBlock x:Name="mark" Text="&#xE73E;" FontFamily="$icon" FontSize="10" Foreground="$($c.OnText)" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden"/>
       </Border>
       <ContentPresenter VerticalAlignment="Center" Margin="6,0,0,0"/>
     </StackPanel>
-    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="box" Property="Background" Value="$($c.Accent)"/><Setter TargetName="box" Property="BorderBrush" Value="$($c.Accent)"/><Setter TargetName="mark" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
+    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="box" Property="Background" Value="$($c.On)"/><Setter TargetName="box" Property="BorderBrush" Value="$($c.On)"/><Setter TargetName="mark" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
 "@
@@ -204,7 +282,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
 <Style x:Key="Item" TargetType="ListBoxItem">
   <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/><Setter Property="Margin" Value="0,0,0,4"/><Setter Property="Foreground" Value="$($c.Text)"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-    <Border x:Name="b" CornerRadius="10" Padding="12,8" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"><ContentPresenter/></Border>
+    <Border x:Name="b" CornerRadius="$($c.RItem)" Padding="12,8" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"><ContentPresenter/></Border>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sec)"/></Trigger>
       <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="b" Property="BorderBrush" Value="$($c.Accent)"/></Trigger>
@@ -216,7 +294,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
 <Style x:Key="CardItem" TargetType="ListBoxItem">
   <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/><Setter Property="Margin" Value="0,0,8,8"/><Setter Property="Foreground" Value="$($c.Text)"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-    <Border x:Name="b" CornerRadius="12" Padding="6" Background="$($c.Group)" BorderThickness="1.5" BorderBrush="$($c.Hair)"><ContentPresenter/></Border>
+    <Border x:Name="b" CornerRadius="$($c.RCard)" Padding="6" Background="$($c.Group)" BorderThickness="1.5" BorderBrush="$($c.Hair)"><ContentPresenter/></Border>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sec)"/></Trigger>
       <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="b" Property="BorderBrush" Value="$($c.Accent)"/></Trigger>
@@ -251,7 +329,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
 <Style x:Key="Txt" TargetType="TextBox">
   <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="CaretBrush" Value="$($c.Text)"/><Setter Property="FontSize" Value="14"/><Setter Property="MinHeight" Value="36"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-    <Border x:Name="b" CornerRadius="8" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1"><ScrollViewer x:Name="PART_ContentHost" Margin="8,6"/></Border>
+    <Border x:Name="b" CornerRadius="$($c.RField)" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1"><ScrollViewer x:Name="PART_ContentHost" Margin="8,6"/></Border>
     <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="$($c.Focus)"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
@@ -261,7 +339,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
   <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="CaretBrush" Value="$($c.Text)"/><Setter Property="FontSize" Value="14"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
   <Setter Property="TextAlignment" Value="Center"/><Setter Property="Height" Value="32"/><Setter Property="MaxLength" Value="4"/><Setter Property="VerticalContentAlignment" Value="Center"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-    <Border x:Name="b" CornerRadius="8" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1"><ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Margin="4,0"/></Border>
+    <Border x:Name="b" CornerRadius="$($c.RField)" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1"><ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Margin="4,0"/></Border>
     <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="$($c.Focus)"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
@@ -271,14 +349,14 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
   <Setter Property="Background" Value="Transparent"/><Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
     <Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True">
-      <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="$($c.SecBorder)" Margin="1,2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+      <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="$($c.Thumb)" Margin="1,2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
     </Track></Grid>
   </ControlTemplate></Setter.Value></Setter>
   <Style.Triggers><Trigger Property="Orientation" Value="Horizontal">
     <Setter Property="Width" Value="Auto"/><Setter Property="MinWidth" Value="0"/><Setter Property="Height" Value="8"/><Setter Property="MinHeight" Value="8"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
       <Grid Background="Transparent"><Track x:Name="PART_Track">
-        <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="$($c.SecBorder)" Margin="2,1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+        <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="$($c.Thumb)" Margin="2,1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
       </Track></Grid>
     </ControlTemplate></Setter.Value></Setter>
   </Trigger></Style.Triggers>
@@ -301,7 +379,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
   <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Top"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
     <Grid>
-      <Border x:Name="b" CornerRadius="12" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"/>
+      <Border x:Name="b" CornerRadius="$($c.RCard)" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"/>
       <ContentPresenter Margin="{TemplateBinding Padding}"/>
     </Grid>
     <ControlTemplate.Triggers>
@@ -339,6 +417,17 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
     return (@($s.Keys | Where-Object { $skip -notcontains $_ } | ForEach-Object { $s[$_] }) -join "`r`n")
 }
 
+# A small blur that clears when a button's icon is swapped (Play and Pause), so the swap reads as one change and not a jump. 180 ms, on the icon only.
+# The pages call it only for the calm looks (`if ($c.Calm)`); studio, ocean and volt swap the icon as they always did.
+function Start-ClipIconBlur($button) {
+    try {
+        [void]$button.ApplyTemplate(); $ico = $button.Template.FindName('ico', $button)
+        if (-not $ico) { return }
+        $fx = New-Object Windows.Media.Effects.BlurEffect; $fx.Radius = 4; $ico.Effect = $fx
+        $fx.BeginAnimation([Windows.Media.Effects.BlurEffect]::RadiusProperty, (New-Object Windows.Media.Animation.DoubleAnimation 4, 0, ([TimeSpan]::FromMilliseconds(180))))
+    } catch { Add-SilentError $_ }
+}
+
 # One icon, as XAML, for places that are not a button (tabs, headings). $code is the four hex digits of the glyph.
 function Get-ClipIconXaml([string]$code, [double]$size = 15, [string]$margin = '0,1,8,0') {
     return "<TextBlock Text=`"&#x$code;`" FontFamily=`"Segoe Fluent Icons, Segoe MDL2 Assets`" FontSize=`"$size`" VerticalAlignment=`"Center`" Margin=`"$margin`"/>"
@@ -356,6 +445,7 @@ function Get-ClipEmptyXaml([hashtable]$c, [string]$code, [string]$line, [string]
 # What a thumbnail shows before its picture exists: a quiet tile with a film icon, never a black hole.
 # $imageXaml is the <Image .../> to lay over it, or '' when there is no picture yet.
 function Get-ClipThumbXaml([hashtable]$c, [double]$w, [double]$h, [string]$imageXaml, [double]$radius = 8) {
+    if ($c.Calm -and $radius -eq 8) { $radius = $c.RThumb }
     $ph = "<TextBlock Text='&#xE714;' FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' FontSize='$([Math]::Round([Math]::Min($w, $h) * 0.3))' Foreground='$($c.Faint)' HorizontalAlignment='Center' VerticalAlignment='Center'/>"
     return "<Border Width='$w' Height='$h' CornerRadius='$radius' Background='$($c.Sec)' ClipToBounds='True'><Grid>$ph$imageXaml</Grid></Border>"
 }
@@ -369,7 +459,7 @@ function Get-ClipThumbXaml([hashtable]$c, [double]$w, [double]$h, [string]$image
 #   to do again     amber, the again arrow (a clip sent back to an earlier stage: this one has to run again)
 function Get-ClipStateLook([hashtable]$c, [string]$state) {
     switch ($state) {
-        'done'      { return @{ Colour = $c.Accent; Glyph = 'E73E'; Word = 'Done' } }
+        'done'      { return @{ Colour = $c.On; Glyph = 'E73E'; Word = 'Done' } }
         'needs you' { return @{ Colour = $c.Bad; Glyph = ''; Word = 'Needs you' } }
         'ready'     { return @{ Colour = $c.Good; Glyph = 'E724'; Word = 'Ready' } }
         'held'      { return @{ Colour = $c.Warn; Glyph = 'E769'; Word = 'Held' } }
@@ -385,8 +475,9 @@ function Get-ClipRailNodeXaml([hashtable]$c, [string]$state, [string]$label = ''
     $k = Get-ClipStateLook $c $state; $icon = 'Segoe Fluent Icons, Segoe MDL2 Assets'; $r = $size / 2; $fs = [Math]::Max(11, [Math]::Round($size * 0.36))
     $ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'"
     if ($state -eq 'done') {
-        return "<Grid $ns Width='$size' Height='$size'><Border CornerRadius='$r' Background='$($k.Colour)'><Border.Effect><DropShadowEffect Color='$($k.Colour)' BlurRadius='14' ShadowDepth='0' Opacity='0.5'/></Border.Effect></Border>" +
-               "<TextBlock Text='&#x$($k.Glyph);' FontFamily='$icon' FontSize='$fs' Foreground='$($c.AccentText)' HorizontalAlignment='Center' VerticalAlignment='Center'/></Grid>"
+        $glow = $(if ($c.Calm) { '' } else { "<Border.Effect><DropShadowEffect Color='$($k.Colour)' BlurRadius='14' ShadowDepth='0' Opacity='0.5'/></Border.Effect>" })
+        return "<Grid $ns Width='$size' Height='$size'><Border CornerRadius='$r' Background='$($k.Colour)'>$glow</Border>" +
+               "<TextBlock Text='&#x$($k.Glyph);' FontFamily='$icon' FontSize='$fs' Foreground='$($c.OnText)' HorizontalAlignment='Center' VerticalAlignment='Center'/></Grid>"
     }
     if ($state -eq 'needs you') {
         return "<Grid $ns Width='$size' Height='$size'><Border CornerRadius='$r' Background='$(Get-ClipTint $k.Colour)' BorderBrush='$($k.Colour)' BorderThickness='2'/>" +
@@ -416,7 +507,7 @@ function Get-ClipStageDotXaml([hashtable]$c, [string]$state, [double]$size = 22)
 function Get-ClipStateChipXaml([hashtable]$c, [string]$text, [string]$kind = 'plain', [string]$margin = '0,0,6,0') {
     $bg = $c.Track; $fg = $c.Sub; $bd = $c.SecBorder
     switch ($kind) {
-        'done'      { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.Accent }
+        'done'      { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.On }
         'needs you' { $bg = Get-ClipTint $c.Bad; $fg = $c.Bad; $bd = $c.Bad }
         'ready'     { $bg = Get-ClipTint $c.Good; $fg = $c.Good; $bd = $c.Good }
         'held'      { $bg = Get-ClipTint $c.Warn; $fg = $c.Warn; $bd = $c.Warn }

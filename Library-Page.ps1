@@ -158,6 +158,7 @@ function Set-Empty([string]$name, [string]$code = '', [string]$line = '', [strin
 function Set-PlayLook([bool]$playing) {
     $b = N 'PlayButton'
     if ($playing) { $b.Content = 'Pause'; $b.Tag = [string][char]0xE769 } else { $b.Content = 'Play'; $b.Tag = [string][char]0xE768 }
+    if ($c.Calm) { Start-ClipIconBlur $b }
 }
 
 $script:rows = @(); $script:cur = $null; $script:playing = $false; $script:drag = $false; $script:quiet = $false; $script:sig = ''

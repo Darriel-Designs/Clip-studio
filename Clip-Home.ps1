@@ -34,6 +34,17 @@ function Test-KeySaved { return [bool]([Environment]::GetEnvironmentVariable('AN
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+# The calm looks (violet, violetgold, forest) draw depth with lighter surfaces, not with a shadow, a glow or a sheen; studio, ocean and volt are drawn as they were.
+$navStyle = $(if ($c.Calm) { 'SegNav' } else { 'Seg' }); $winShadow = $(if ($c.Calm) { '0' } else { '0.5' })
+$logoFx = $(if ($c.Calm) { '' } else { "<Border.Effect><DropShadowEffect Color=`"$($c.Accent)`" BlurRadius=`"18`" ShadowDepth=`"0`" Opacity=`"0.55`"/></Border.Effect>" })
+
+# FOREST only (empty for every other look): the one soft green glow behind the main thing on screen, and the hairline grid with its small plus marks.
+$forestBack = ''; $forestFront = ''; $wordSize = 17; $statusW = 175
+if ($c.Forest) {
+    $wordSize = 21; $statusW = 150
+    $forestBack = '<Border CornerRadius="16" ClipToBounds="True" IsHitTestVisible="False"><Canvas x:Name="ForestBack"><Ellipse x:Name="ForestGlow" Width="700" Height="560"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#E03CBF7A" Offset="0"/><GradientStop Color="#802A9A62" Offset="0.42"/><GradientStop Color="#001F8A55" Offset="1"/></RadialGradientBrush></Ellipse.Fill></Ellipse></Canvas></Border>'
+    $forestFront = '<Canvas x:Name="ForestLines" IsHitTestVisible="False" ClipToBounds="True"/>'
+}
 
 # Every page gets the same window: as tall as fits this screen, 800 at most. Pages taller than that scroll inside it.
 $hostH = 800; try { Add-Type -AssemblyName System.Windows.Forms; $hostH = [int][Math]::Max(520, [Math]::Min(800, [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height - 226)) } catch { Add-SilentError $_ }
@@ -50,50 +61,51 @@ $(Get-ClipThemeXaml $c)
   <Grid x:Name="Root" Margin="30">
     <Border CornerRadius="16">
       <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Top)" Offset="0"/><GradientStop Color="$($c.Bottom)" Offset="1"/></LinearGradientBrush></Border.Background>
-      <Border.Effect><DropShadowEffect BlurRadius="44" ShadowDepth="14" Direction="270" Opacity="0.5" Color="#000000"/></Border.Effect>
+      <Border.Effect><DropShadowEffect BlurRadius="44" ShadowDepth="14" Direction="270" Opacity="$winShadow" Color="#000000"/></Border.Effect>
     </Border>
     <Border CornerRadius="16" IsHitTestVisible="False"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Sheen)" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="0.22"/></LinearGradientBrush></Border.Background></Border>
     <Border CornerRadius="16" BorderThickness="1.2" IsHitTestVisible="False">
       <Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($c.Rim1)" Offset="0"/><GradientStop Color="$($c.Rim2)" Offset="0.4"/><GradientStop Color="$($c.Rim2)" Offset="0.75"/><GradientStop Color="$($c.Rim1)" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
     </Border>
+    $forestBack
 
     <Grid Margin="26,20,26,22" Width="1340" HorizontalAlignment="Center" RenderOptions.ClearTypeHint="Enabled" TextOptions.TextRenderingMode="ClearType">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <Grid Margin="0,0,0,16">
+      <Grid x:Name="HeaderRow" Margin="0,0,0,16">
         <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="13" Background="$($c.Track)" Padding="3">
           <StackPanel Orientation="Horizontal">
-            <RadioButton x:Name="NavHome" GroupName="nav" Tag="home" AutomationProperties.Name="Home" Style="{StaticResource Seg}" MinWidth="90" IsChecked="True"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Home" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavReview" GroupName="nav" Tag="review" AutomationProperties.Name="Found clips" Style="{StaticResource Seg}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Found clips" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavStages" GroupName="nav" Tag="stages" AutomationProperties.Name="Stages" Style="{StaticResource Seg}" MinWidth="80" ToolTip="One recording, stage by stage: what each stage did to its clips, and what is waiting for you."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Stages" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavRecords" GroupName="nav" Tag="records" AutomationProperties.Name="Library" Style="{StaticResource Seg}" MinWidth="80" ToolTip="Every clip at every stage, and the finished ones to watch."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Library" VerticalAlignment="Center"/>
+            <RadioButton x:Name="NavHome" GroupName="nav" Tag="home" AutomationProperties.Name="Home" Style="{StaticResource $navStyle}" MinWidth="90" IsChecked="True"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Home" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavReview" GroupName="nav" Tag="review" AutomationProperties.Name="Found clips" Style="{StaticResource $navStyle}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Found clips" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavStages" GroupName="nav" Tag="stages" AutomationProperties.Name="Stages" Style="{StaticResource $navStyle}" MinWidth="80" ToolTip="One recording, stage by stage: what each stage did to its clips, and what is waiting for you."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Stages" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavRecords" GroupName="nav" Tag="records" AutomationProperties.Name="Library" Style="{StaticResource $navStyle}" MinWidth="80" ToolTip="Every clip at every stage, and the finished ones to watch."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Library" VerticalAlignment="Center"/>
                 <Ellipse x:Name="LibraryDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Sub)" Visibility="Collapsed"/>
               </StackPanel></RadioButton>
-            <RadioButton x:Name="NavPost" GroupName="nav" Tag="post" Style="{StaticResource Seg}" MinWidth="90" ToolTip="Clips saved as ready to post, one at a time onto TikTok." AutomationProperties.Name="Post">
+            <RadioButton x:Name="NavPost" GroupName="nav" Tag="post" Style="{StaticResource $navStyle}" MinWidth="90" ToolTip="Clips saved as ready to post, one at a time onto TikTok." AutomationProperties.Name="Post">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE724;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Post" VerticalAlignment="Center"/>
                 <Ellipse x:Name="PostDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Sub)" Visibility="Collapsed"/>
               </StackPanel>
             </RadioButton>
-            <RadioButton x:Name="NavBrand" GroupName="nav" Tag="brand" AutomationProperties.Name="Brand" Style="{StaticResource Seg}" MinWidth="80" ToolTip="Your look: the cover and headline style every clip gets."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Brand" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavSocials" GroupName="nav" Tag="socials" AutomationProperties.Name="My socials" Style="{StaticResource Seg}" MinWidth="90" ToolTip="Your handles, and the tag shown on your clips."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="My socials" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavResolve" GroupName="nav" Tag="resolve" AutomationProperties.Name="Resolve" Style="{StaticResource Seg}" MinWidth="80" ToolTip="DaVinci Resolve, fitted in here under the tabs."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Resolve" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavSettings" GroupName="nav" Tag="settings" AutomationProperties.Name="Settings" Style="{StaticResource Seg}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Settings" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavBrand" GroupName="nav" Tag="brand" AutomationProperties.Name="Brand" Style="{StaticResource $navStyle}" MinWidth="80" ToolTip="Your look: the cover and headline style every clip gets."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Brand" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavSocials" GroupName="nav" Tag="socials" AutomationProperties.Name="My socials" Style="{StaticResource $navStyle}" MinWidth="90" ToolTip="Your handles, and the tag shown on your clips."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="My socials" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavResolve" GroupName="nav" Tag="resolve" AutomationProperties.Name="Resolve" Style="{StaticResource $navStyle}" MinWidth="80" ToolTip="DaVinci Resolve, fitted in here under the tabs."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Resolve" VerticalAlignment="Center"/></StackPanel></RadioButton>
+            <RadioButton x:Name="NavSettings" GroupName="nav" Tag="settings" AutomationProperties.Name="Settings" Style="{StaticResource $navStyle}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Settings" VerticalAlignment="Center"/></StackPanel></RadioButton>
           </StackPanel>
         </Border>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
           <Grid Width="40" Height="40" VerticalAlignment="Top">
-            <Border CornerRadius="12" Background="$($c.Accent)"><Border.Effect><DropShadowEffect Color="$($c.Accent)" BlurRadius="18" ShadowDepth="0" Opacity="0.55"/></Border.Effect></Border>
-            <Rectangle Width="26" Height="15" RadiusX="3" RadiusY="3" Stroke="$($c.AccentText)" StrokeThickness="1.6" Opacity="0.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            <Rectangle Width="13" Height="23" RadiusX="3.5" RadiusY="3.5" Fill="$($c.AccentText)" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            <Polygon Points="0,0 5.5,3.5 0,7" Fill="$($c.Accent)" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1.5,0,0,0"/>
+            <Border CornerRadius="12" Background="$($c.On)">$logoFx</Border>
+            <Rectangle Width="26" Height="15" RadiusX="3" RadiusY="3" Stroke="$($c.OnText)" StrokeThickness="1.6" Opacity="0.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Rectangle Width="13" Height="23" RadiusX="3.5" RadiusY="3.5" Fill="$($c.OnText)" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Polygon Points="0,0 5.5,3.5 0,7" Fill="$($c.On)" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1.5,0,0,0"/>
           </Grid>
           <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-            <TextBlock Text="CLIP STUDIO" FontSize="17" FontFamily="$($c.FontBrand)" IsHitTestVisible="False"/>
+            <TextBlock Text="CLIP STUDIO" FontSize="$wordSize" FontFamily="$($c.FontBrand)" IsHitTestVisible="False"/>
             <!-- The one status line of the window: what the app is doing now. Its tooltip carries the longer facts. -->
             <Grid Margin="0,1,0,0">
               <StackPanel Orientation="Horizontal" Background="Transparent">
                 <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="$($c.Faint)" Margin="0,1,7,0" VerticalAlignment="Center"/>
-                <TextBlock x:Name="StatusLine" Text="" Style="{StaticResource Sub}" FontSize="11.5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="175" VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatusLine" Text="" Style="{StaticResource Sub}" FontSize="11.5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="$statusW" VerticalAlignment="Center"/>
               </StackPanel>
               <Border x:Name="BusyBar" Width="96" Height="2" CornerRadius="1" Background="$($c.Track)" ClipToBounds="True" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,-3" Visibility="Collapsed" IsHitTestVisible="False">
                 <Border Width="36" HorizontalAlignment="Left" CornerRadius="1" Background="$($c.Accent)"><Border.RenderTransform><TranslateTransform x:Name="BusyX" X="-36"/></Border.RenderTransform></Border>
@@ -263,6 +275,7 @@ $(Get-ClipThemeXaml $c)
       </Grid>
       </ScrollViewer>
     </Grid>
+    $forestFront
   </Grid>
 </Window>
 "@
@@ -309,7 +322,7 @@ function New-RecItem($r) {
     $when = Get-RecWhen $r.File
     $size = if ($r.File.Length -ge 1e9) { '{0:N1} GB' -f ($r.File.Length / 1e9) } else { '{0:N0} MB' -f ($r.File.Length / 1e6) }
     $chips = ''
-    $chips += if ($r.Highlights) { "<Border CornerRadius='7' Background='$($c.Accent)' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='$($r.Highlights) clips' FontSize='10.5' FontWeight='SemiBold' Foreground='$($c.AccentText)'/></Border>" } else { "<Border CornerRadius='7' Background='$($c.Sec)' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='no clips yet' FontSize='10.5'/></Border>" }
+    $chips += if ($r.Highlights) { "<Border CornerRadius='7' Background='$($c.On)' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='$($r.Highlights) clips' FontSize='10.5' FontWeight='SemiBold' Foreground='$($c.OnText)'/></Border>" } else { "<Border CornerRadius='7' Background='$($c.Sec)' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='no clips yet' FontSize='10.5'/></Border>" }
     $chips += if ($r.Parts) { "<Border CornerRadius='7' Background='$($c.Sec)' Padding='7,1'><TextBlock Text='$($r.Parts) parts' FontSize='10.5' FontWeight='SemiBold' Foreground='$($c.Sub)'/></Border>" } elseif ($r.File.Length -gt 1e9) { "<Border CornerRadius='7' Background='$($c.Sec)' Padding='7,1'><TextBlock Text='not split' FontSize='10.5'/></Border>" } else { '' }
     $thumb = Get-RecThumb $r.File
     $pic = if (Test-Path $thumb) { "<Image Source='$([Security.SecurityElement]::Escape($thumb))' Stretch='UniformToFill'/>" } else { '' }
@@ -332,6 +345,7 @@ function Refresh-Recs([switch]$Force) {
     if ($list.Items.Count) { $list.SelectedIndex = $i }
     (N 'RecHead').Text = "Your recordings ($($recs.Count))"; (N 'RecHead').ToolTip = "Recordings are read from $folder"
     $hlTotal = ($recs | Measure-Object Highlights -Sum).Sum
+    $script:hlTotalN = [int]$hlTotal
     $posted = @(Get-PostedClips).Count
     (N 'ClipSummary').Text = "All recordings: $([int]$hlTotal) found, $posted ready to post."
 }
@@ -375,6 +389,7 @@ function Update-Buttons {
     (N 'SplitButton').IsEnabled = ($r.File.Length -gt 1e9 -and $r.Parts -eq 0)
     (N 'OutHead').Text = "From $(Get-RecWhen $r.File)"
     (N 'OutCount').Text = if ($r.Highlights) { "$($r.Highlights) clip$(if ($r.Highlights -ne 1) { 's' }) found" } else { 'No clips found yet' }
+    if ($c.Forest) { try { Set-BigCount (N 'OutCount') } catch { Add-SilentError $_ } }
     (N 'OutCount').ToolTip = 'Finding clips again keeps the ones already found: they are set aside, not deleted.'
     (N 'OutSplit').Text = if ($r.Parts) { "Split into $($r.Parts) parts" } elseif ($r.File.Length -gt 1e9) { 'Not split yet' } else { 'Under 1 GB: no need to split' }
     (N 'OutTitles').Text = Get-RecTitlesText $r
@@ -680,6 +695,86 @@ function Show-Page([string]$name) {
     if ($inLib) { (N 'LibAll').IsChecked = ($name -eq 'records'); (N 'LibFinished').IsChecked = ($name -eq 'library'); Set-LibraryView $name }
     if ($script:mods.ContainsKey($name)) { try { & $script:mods[$name] { Enter-Page } } catch { Write-Log "page $name : $($_.Exception.Message)" } }
     if ($name -eq 'home') { Refresh-Recs -Force; Update-Buttons; try { Show-Seats } catch { Add-SilentError $_ } }
+    if ($c.Forest) { try { Set-ForestTabs; Set-ForestCase $win.Content; Update-ForestChrome $name } catch { Write-Log "forest look: $($_.Exception.Message)" } }
+}
+# ---------- FOREST only: nothing here runs for any other look ----------
+# A count is shown as a big number with a small label beside it: "6 clips found" becomes a large 6 and CLIPS FOUND. The control and its name are the same; only its runs change.
+function Set-BigCount($tb) {
+    $t = [string]$tb.Text
+    if ($t -notmatch '^(\d+)\s+(.+)$') { return }
+    $n = $Matches[1]; $label = $Matches[2].ToUpper()
+    $tb.Inlines.Clear()
+    $r1 = New-Object Windows.Documents.Run $n; $r1.FontSize = 52; $r1.FontWeight = 'Bold'; $r1.FontFamily = (New-Object Windows.Media.FontFamily $c.FontDisplay)
+    $r2 = New-Object Windows.Documents.Run ('  ' + $label); $r2.FontSize = 11; $r2.FontWeight = 'Normal'; $r2.FontFamily = (New-Object Windows.Media.FontFamily $c.FontMono)
+    $r2.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($c.Sub)
+    [void]$tb.Inlines.Add($r1); [void]$tb.Inlines.Add($r2)
+}
+# The tab bar: the words in capitals and the monospace face, and a count in brackets after the tabs that have one (FOUND CLIPS [6]).
+function Set-ForestTabs {
+    $counts = @{ NavReview = $script:hlTotalN; NavPost = $script:postN; NavRecords = $script:unseenN }
+    foreach ($n in $navNames) {
+        $b = N $n; if (-not $b) { continue }
+        $tb = $null
+        if ($b.Content -is [Windows.Controls.StackPanel]) { foreach ($ch in $b.Content.Children) { if ($ch -is [Windows.Controls.TextBlock] -and $ch.FontFamily.Source -notmatch 'Segoe Fluent|MDL2') { $tb = $ch } } }
+        if (-not $tb) { continue }
+        $base = $script:forestTabWords[$n]; if (-not $base) { $base = ([string]$tb.Text -replace '\s*\[\d+\]$', ''); $script:forestTabWords[$n] = $base }
+        $word = $base.ToUpper(); if ($counts.ContainsKey($n) -and $counts[$n]) { $word += " [$($counts[$n])]" }
+        if ($tb.Text -cne $word) { $tb.Text = $word }
+    }
+}
+$script:forestTabWords = @{}; $script:forestSeen = New-Object 'System.Collections.Generic.HashSet[object]'
+# Small text (12 px and under) is set in capitals, as the labels and helper text of this look are, and so is the text of a button. A text written later by a page is
+# set in capitals too (a change of its text is watched). Page titles and the big counts are made bolder. Clip pictures, covers and the Brand and Editor pages are left as they are.
+function Set-ForestCase($root) {
+    if (-not $c.Forest -or -not $root) { return }
+    $round = $win.TryFindResource('Round'); $link = $win.TryFindResource('Link')
+    $upper = [EventHandler]{ param($s, $e) try { $t = [string]$s.Text; if ($t -and $t -cne $t.ToUpper()) { $s.Text = $t.ToUpper() } } catch { Add-SilentError $_ } }
+    $upperB = [EventHandler]{ param($s, $e) try { $t = $s.Content; if ($t -is [string] -and $t -and $t -cne $t.ToUpper()) { $s.Content = $t.ToUpper() } } catch { Add-SilentError $_ } }
+    $dpT = [ComponentModel.DependencyPropertyDescriptor]::FromProperty([Windows.Controls.TextBlock]::TextProperty, [Windows.Controls.TextBlock])
+    $dpC = [ComponentModel.DependencyPropertyDescriptor]::FromProperty([Windows.Controls.ContentControl]::ContentProperty, [Windows.Controls.ContentControl])
+    $stack = New-Object Collections.Stack; $stack.Push($root)
+    while ($stack.Count) {
+        $o = $stack.Pop()
+        if ($o -is [Windows.Controls.TextBlock]) {
+            if ($script:forestSeen.Add($o) -and $o.Inlines.Count -le 1 -and $o.Name -ne 'OutCount' -and [string]$o.Text) {
+                if ($o.FontSize -le 12.5) { $o.Text = ([string]$o.Text).ToUpper(); $dpT.AddValueChanged($o, $upper) }
+                elseif ($o.FontSize -ge 22 -and $o.FontSize -le 32 -and $o.FontFamily.Source -notmatch 'Segoe Fluent|MDL2') { $o.FontWeight = 'Bold' }
+            }
+        } elseif ($o -is [Windows.Controls.Button] -and $o.Content -is [string] -and $o.Style -ne $round -and $o.Style -ne $link) {
+            if ($script:forestSeen.Add($o)) { $o.Content = ([string]$o.Content).ToUpper(); $dpC.AddValueChanged($o, $upperB) }
+        }
+        if ($o -is [Windows.DependencyObject]) { foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren($o)) { if ($ch -is [Windows.DependencyObject]) { $stack.Push($ch) } } }
+    }
+}
+# The glow stands behind the main thing on the page (the player where there is one), and the hairlines run between the header, the page and the foot, with a plus where two cross.
+function Update-ForestChrome([string]$name) {
+    if (-not $c.Forest) { return }
+    $rootG = $win.Content; $glow = N 'ForestGlow'; $lines = N 'ForestLines'; $host1 = N 'HostScroll'; $hdr = N 'HeaderRow'
+    if (-not $glow -or -not $lines -or -not $host1 -or -not $hdr) { return }
+    if ($win.IsLoaded) { $win.UpdateLayout() }
+    else { $rootG.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $sz = $rootG.DesiredSize; $rootG.Arrange([Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)); $rootG.UpdateLayout() }      # a picture is drawn without the window ever being shown
+    $target = $null
+    try { if ($script:pages.ContainsKey($name)) { $target = [Windows.LogicalTreeHelper]::FindLogicalNode($script:pages[$name], 'Media'); if ($target -and $target.Parent) { $target = $target.Parent } } } catch { Add-SilentError $_ }
+    if (-not $target -and $name -eq 'home') { $target = (N 'OutCount').Parent }
+    if (-not $target) { $target = $host1 }
+    $tp = $target.TransformToAncestor($rootG).Transform([Windows.Point]::new(0, 0)); $tw = [double]$target.ActualWidth; $th = [double]$target.ActualHeight
+    if ($env:CLIPSTUDIO_DEBUG_FOREST) { Write-Log "forest chrome $name target=$($target.GetType().Name) $($target.Name) at $([int]$tp.X),$([int]$tp.Y) size $([int]$tw)x$([int]$th)" }
+    if ($target -eq $host1) { $th = [Math]::Min($th, 560) }
+    $glow.Width = [Math]::Max(520, $tw * 2.0); $glow.Height = [Math]::Max(420, $th * 1.5)
+    [Windows.Controls.Canvas]::SetLeft($glow, $tp.X + $tw / 2 - $glow.Width / 2); [Windows.Controls.Canvas]::SetTop($glow, $tp.Y + $th / 2 - $glow.Height / 2)
+    # the hairlines
+    $lines.Children.Clear()
+    $W = [double]$rootG.ActualWidth; $H = [double]$rootG.ActualHeight
+    $hp = $hdr.TransformToAncestor($rootG).Transform([Windows.Point]::new(0, 0)); $y1 = [Math]::Round($hp.Y + $hdr.ActualHeight + 8)
+    $hostP = $host1.TransformToAncestor($rootG).Transform([Windows.Point]::new(0, 0)); $y2 = [Math]::Round($hostP.Y + $host1.ActualHeight + 11)
+    $left = [Math]::Round(($W - 1340) / 2 - 13); $right = $left + 1340 + 26
+    $xs = @($left, $right)
+    if ($name -eq 'home') { $xs += @(($left + 13 + 389), ($left + 13 + 1340 - 429)) }
+    $brush = (New-Object Windows.Media.BrushConverter).ConvertFromString('#38FFFFFF'); $plus = (New-Object Windows.Media.BrushConverter).ConvertFromString('#B3FFFFFF')
+    function Add-Rule($x, $y, $w, $h, $b) { $r = New-Object Windows.Shapes.Rectangle; $r.Width = $w; $r.Height = $h; $r.Fill = $b; [Windows.Controls.Canvas]::SetLeft($r, $x); [Windows.Controls.Canvas]::SetTop($r, $y); [void]$lines.Children.Add($r) }
+    foreach ($y in @($y1, $y2)) { Add-Rule 0 $y $W 1 $brush }
+    foreach ($x in $xs) { $top = $(if ($x -in @($left, $right)) { 0 } else { $y1 }); $bot = $(if ($x -in @($left, $right)) { $H } else { $y2 }); Add-Rule $x $top 1 ($bot - $top) $brush }
+    foreach ($y in @($y1, $y2)) { foreach ($x in $xs) { Add-Rule ($x - 5) $y 11 1 $plus; Add-Rule $x ($y - 5) 1 11 $plus } }
 }
 foreach ($n in $navNames) { (N $n).Add_Click({ param($src, $e) $t = [string]$src.Tag; if ($t -eq 'records') { $t = Get-LibraryView }; Show-Page $t }) }
 foreach ($n in 'LibAll', 'LibFinished') { (N $n).Add_Click({ param($src, $e) Show-Page ([string]$src.Tag) }) }
@@ -763,6 +858,7 @@ $timer.Add_Tick({
         Show-Learning $(if ($u) { [string]$u.message } else { 'The update check did not finish. Try again.' })
     }
     if ($script:curPage -eq 'home') { try { Step-Thumbs } catch { Add-SilentError $_ }; Refresh-Recs }; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-LibraryDot } catch { Add-SilentError $_ }; Refresh-Status
+    if ($c.Forest) { try { Set-ForestTabs; Set-ForestCase $win.Content } catch { Add-SilentError $_ } }
     if ($script:delUntil -and (Get-Date) -gt $script:delUntil) { Reset-Delete; Update-Buttons }
     if ($script:appReview -and $script:appReview.Proc.HasExited) {
         $ar = $script:appReview; $script:appReview = $null; $r = $null
@@ -804,14 +900,46 @@ try { Initialize-Feedback } catch { Add-SilentError $_ }; Show-Learning
 try { $script:cli = Get-ClaudeCliStatus } catch { Add-SilentError $_ }
 Show-KeyStatus; try { Show-Seats } catch { Add-SilentError $_ }
 
+# For the pictures only (CLIPSTUDIO_COUNT_ACCENT = a file to write): how many things on the page carry each of the look's strong colours, counted from what is drawn.
+# A thing is a control (or a stand-alone shape) with at least one visible part painted exactly in that colour; the parts of one control count once.
+function Write-AccentCount($root, [string]$file) {
+    $want = [ordered]@{}; foreach ($k in 'Main', 'Accent', 'On', 'Focus') { $want[$k] = ([string]$c[$k]).Substring(3).ToUpper() }
+    $found = @{}; foreach ($k in $want.Keys) { $found[$k] = @{} }
+    $vt = [Windows.Media.VisualTreeHelper]
+    $stack = New-Object Collections.Stack; $stack.Push($root)
+    while ($stack.Count) {
+        $v = $stack.Pop()
+        for ($i = 0; $i -lt $vt::GetChildrenCount($v); $i++) { $stack.Push($vt::GetChild($v, $i)) }
+        if ($v -isnot [Windows.FrameworkElement] -or $v.ActualWidth -lt 1 -or $v.ActualHeight -lt 1) { continue }
+        $shown = $true; $p = $v; $owner = $null
+        while ($p) { if ($p -is [Windows.UIElement] -and ($p.Visibility -ne 'Visible' -or $p.Opacity -lt 0.3)) { $shown = $false; break }; if ($p -is [Windows.FrameworkElement] -and $p.Name -in 'StatusDot', 'BusyBar') { $shown = $false; break }; if (-not $owner -and $p -is [Windows.Controls.Control]) { $owner = $p }; $p = $vt::GetParent($p) }
+        if (-not $shown) { continue }
+        if (-not $owner) { $owner = $v }
+        $bs = @(); if ($v -is [Windows.Controls.Border]) { $bs = @($v.Background, $v.BorderBrush) } elseif ($v -is [Windows.Shapes.Shape]) { $bs = @($v.Fill, $v.Stroke) } elseif ($v -is [Windows.Controls.TextBlock]) { $bs = @($v.Foreground) }
+        if ($v -is [Windows.Controls.Control] -and $v.Background) { $bs += $v.Background }       # a button painted by its own Background (the Save button is a gradient of one colour)
+        foreach ($b in $bs) {
+            if ($b -is [Windows.Media.GradientBrush] -and $b.GradientStops.Count) { $b = New-Object Windows.Media.SolidColorBrush $b.GradientStops[0].Color }
+            if ($b -isnot [Windows.Media.SolidColorBrush] -or $b.Color.A -lt 0x80) { continue }
+            $hex = ('{0:X2}{1:X2}{2:X2}' -f $b.Color.R, $b.Color.G, $b.Color.B)
+            foreach ($k in $want.Keys) { if ($hex -eq $want[$k]) { $pt = $owner.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)); $found[$k]["$($owner.GetType().Name) $($owner.Name) $(if (-not $owner.Name -and $owner -is [Windows.FrameworkElement]) { "$([int]$owner.ActualWidth)x$([int]$owner.ActualHeight)" }) @$([int]$pt.X),$([int]$pt.Y)"] = $true } }
+        }
+    }
+    $out = @("look $($c.Skin) page $Page"); foreach ($k in $want.Keys) { $out += "$k #$($want[$k]) : $($found[$k].Count)"; foreach ($n in ($found[$k].Keys | Sort-Object)) { $out += "    $n" } }
+    [IO.File]::WriteAllLines($file, $out)
+}
+
 if ($Preview) {
     if ($env:CLIP_PREVIEW_TAB -in $homeTabs) { Show-HomeTab $env:CLIP_PREVIEW_TAB }      # to draw one tab of Details: stream, ai, better or activity
     if ($Page -and $Page.ToLower() -ne 'home') { Show-Page $Page.ToLower(); "page shown: $($script:curPage); loaded: $(($script:mods.Keys) -join ',')" }
+    elseif ($c.Forest) { try { Set-ForestTabs; Set-ForestCase $win.Content; Update-ForestChrome 'home' } catch { Write-Log "forest look: $($_.Exception.Message)" } }
     $root = $win.Content
     $root.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $sz = $root.DesiredSize
     $root.Arrange([Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)); $root.UpdateLayout()
+    if ($env:CLIPSTUDIO_COUNT_ACCENT) { try { Write-AccentCount $root $env:CLIPSTUDIO_COUNT_ACCENT } catch { Add-SilentError $_ } }
     $dv = New-Object Windows.Media.DrawingVisual; $dc = $dv.RenderOpen(); $rect = [Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)
-    $dc.DrawRectangle((New-Object Windows.Media.LinearGradientBrush ([Windows.Media.Color]::FromRgb(0x2B, 0x3A, 0x67)), ([Windows.Media.Color]::FromRgb(0x8E, 0x4B, 0x7A)), 35), $null, $rect)
+    # What lies behind the window in the picture: the studio, ocean and volt pictures have always had a blue-to-pink backdrop; the calm looks sit on one flat colour, so a picture shows the look and not the backdrop.
+    if ($c.Calm) { $dc.DrawRectangle((New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($c.Field))), $null, $rect) }
+    else { $dc.DrawRectangle((New-Object Windows.Media.LinearGradientBrush ([Windows.Media.Color]::FromRgb(0x2B, 0x3A, 0x67)), ([Windows.Media.Color]::FromRgb(0x8E, 0x4B, 0x7A)), 35), $null, $rect) }
     $dc.DrawRectangle((New-Object Windows.Media.VisualBrush $root), $null, $rect); $dc.Close()
     $rtb = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$sz.Width), ([int]$sz.Height), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32); $rtb.Render($dv)
     $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder; $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($rtb))
