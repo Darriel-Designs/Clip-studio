@@ -150,9 +150,9 @@ Check 'the forest-only touches are drawn only for forest: the shell holds them b
     $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1'))
     if ($t -notmatch "Background='\`$\(\`$c\.On\)' Padding='7,1'") { throw 'the clips chip does not read On' }
 }
-Check 'the nav bar of a calm look is its own style (SegNav) and studio keeps Seg; the Play icon blur is asked for by calm looks only' {
+Check 'the nine pages are buttons of the one side menu (MenuNav, the same in every look); the Play icon blur is asked for by calm looks only' {
     $h = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1'))
-    if ($h -notmatch "\`$navStyle = \`$\(if \(\`$c\.Calm\) \{ 'SegNav' \} else \{ 'Seg' \}\)") { throw 'the nav style is not chosen by the look' }
-    if ([regex]::Matches($h, 'GroupName="nav"[^\r\n]*StaticResource \$navStyle').Count -ne 9) { throw 'not all nine tabs use the nav style' }
+    if ($h -notmatch "\`$navStyle = 'MenuNav'") { throw 'the menu style is not the nav style' }
+    if ([regex]::Matches($h, 'GroupName="nav"[^\r\n]*StaticResource \$navStyle').Count -ne 9) { throw 'not all nine pages use the menu style' }
     foreach ($f in 'Clip-Review.ps1', 'Clip-Library.ps1', 'Library-Page.ps1') { $t = [IO.File]::ReadAllText((Join-Path $root $f)); if ($t -notmatch 'if \(\$c\.Calm\) \{ Start-ClipIconBlur \$b \}') { throw "$f swaps Play without the calm guard" } }
 }

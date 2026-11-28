@@ -34,6 +34,26 @@ function Get-SkinAsk([string]$File = $script:SettingsFile) {
     return $ask
 }
 
+# The side menu of Clip Studio folds to a strip of icons or opens to icons and names, and keeps the way he left it: key "menu" in the same settings.json,
+# 'open' or 'folded'. Missing, empty or anything else gives folded (the thin strip, the page with the most room).
+function Get-MenuFold([string]$File = $script:SettingsFile) {
+    $m = 'folded'
+    try {
+        if ($File -and (Test-Path $File)) { $j = Get-Content $File -Raw -Encoding UTF8 | ConvertFrom-Json; if ($j.menu -and ([string]$j.menu).Trim().ToLower() -eq 'open') { $m = 'open' } }
+    } catch { Add-SilentError $_; $m = 'folded' }
+    return $m
+}
+# Saves the menu's state the way Save-SkinChoice saves the look: through Save-ClipSettings, keeping every other key as it is. Anything but open or folded is refused ($false).
+function Save-MenuFold([string]$State) {
+    $State = $State.Trim().ToLower(); if ($State -notin 'open', 'folded') { return $false }
+    $o = [ordered]@{}
+    $j = $null; try { if (Test-Path $script:SettingsFile) { $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json } } catch { Add-SilentError $_ }
+    if ($j) { foreach ($p in $j.PSObject.Properties) { $o[$p.Name] = $p.Value } } else { foreach ($p in (Get-ClipSettings).PSObject.Properties) { $o[$p.Name] = $p.Value } }
+    $o['menu'] = $State
+    Save-ClipSettings $o
+    return $true
+}
+
 # Saves the pick and/or the "ask" answer through Save-ClipSettings (Save-TextSafe), keeping every other key as it is.
 # -Skin '' leaves the look alone; -Ask $null leaves the question alone. A name that is no look is refused ($false) and nothing is written.
 function Save-SkinChoice([string]$Skin = '', $Ask = $null) {

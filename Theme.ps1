@@ -209,6 +209,38 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
 </Style>
 "@
     }
+    # MenuNav and MenuBtn: the folding glass side menu in Clip-Home.ps1. The page he is on has an edge in the accent and the look's selected tone (Sel);
+    # hover is the quiet Sec tone. Nothing here moves: the only animation of the menu is its own width.
+    $menuSize = $(if ($c.Forest) { 12 } else { 13 })
+    $s.MenuNav = @"
+<Style x:Key="MenuNav" TargetType="RadioButton">
+  <Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="FontSize" Value="$menuSize"/>$pillFont<Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/><Setter Property="MinHeight" Value="44"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Grid Background="Transparent" MinHeight="44">
+      <Border x:Name="b" Background="Transparent"/>
+      <Border x:Name="edge" Width="3" HorizontalAlignment="Left" Margin="0,6" Background="$($c.Accent)" Visibility="Collapsed"/>
+      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sec)"/><Setter Property="Foreground" Value="$($c.Text)"/></Trigger>
+      <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="edge" Property="Visibility" Value="Visible"/><Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+</Style>
+<Style x:Key="MenuBtn" TargetType="Button">
+  <Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="FontSize" Value="$menuSize"/>$pillFont<Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/><Setter Property="MinHeight" Value="44"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Grid Background="Transparent" MinHeight="44">
+      <Border x:Name="b" Background="Transparent"/>
+      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sec)"/><Setter Property="Foreground" Value="$($c.Text)"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+</Style>
+"@
     # Dot: one colour among a few. A disc of the colour (the control's Background) with a ring that lights when chosen.
     $s.Dot = @"
 <Style x:Key="Dot" TargetType="RadioButton">

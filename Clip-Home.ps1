@@ -7,6 +7,7 @@
 param([string]$Preview,
       [string]$Page = 'home',   # which page to show: home, review or settings
       [switch]$SkipSkinPick,    # do not open the look picker (a restart that was itself the choice of a look)
+      [string]$PreviewMenu,         # with -Preview only: draw the side menu 'open' or 'folded' whatever was saved (a picture never saves anything)
       [string]$PreviewSkinPicker,   # draw the opening look picker to this picture and stop (never opens a window, never takes the one-window lock)
       [int]$AfterPid = 0)       # wait for this process to end first (a restart: the old window still holds the one-window lock until it is gone)
 
@@ -52,7 +53,13 @@ function Test-KeySaved { return [bool]([Environment]::GetEnvironmentVariable('AN
 if (Test-SkinPickerWanted ([bool]$Preview) ([bool]$SkipSkinPick) ([string]$env:CLIPSTUDIO_SKIN) (Get-SkinAsk)) { [void](Invoke-SkinPicker (Get-ClipTheme)) }
 $c = Get-ClipTheme; $light = [bool]$c.Light
 # The calm looks (violet, violetgold, forest) draw depth with lighter surfaces, not with a shadow, a glow or a sheen; studio, ocean and volt are drawn as they were.
-$navStyle = $(if ($c.Calm) { 'SegNav' } else { 'Seg' }); $winShadow = $(if ($c.Calm) { '0' } else { '0.5' })
+. (Join-Path $PSScriptRoot 'Side-Menu.ps1')
+# The nine pages are one folding glass menu on the left, in every look (it was a row of tabs along the top). It is open or folded as he last left it.
+$menuOpen = ((Get-MenuFold) -eq 'open'); if ($Preview -and $PreviewMenu) { $menuOpen = ($PreviewMenu.ToLower() -eq 'open') }
+$menuW = Get-MenuWidth $menuOpen; $frostVis = $(if ($menuOpen) { 'Visible' } else { 'Collapsed' })
+$menuFillOp = $(if ($c.Forest) { '1' } else { '0.92' })      # a light frost: the page shows through at 8 percent, so no word behind the menu can be read through its names
+$menuFill = $(if ($c.Forest) { '#EB' + ([string]$c.Group).Substring(3) } else { [string]$c.Group })   # forest's panel colour carries its own alpha (78 percent): the menu takes the same colour at 92
+$navStyle = 'MenuNav'; $winShadow = $(if ($c.Calm) { '0' } else { '0.5' })
 $logoFx = $(if ($c.Calm) { '' } else { "<Border.Effect><DropShadowEffect Color=`"$($c.Accent)`" BlurRadius=`"18`" ShadowDepth=`"0`" Opacity=`"0.55`"/></Border.Effect>" })
 
 # FOREST only (empty for every other look): the one soft green glow behind the main thing on screen, and the hairline grid with its small plus marks.
@@ -68,7 +75,7 @@ $hostH = 800; try { Add-Type -AssemblyName System.Windows.Forms; $hostH = [int][
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Clip Studio" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="CanResize"
-        Width="1452" Height="$($hostH + 204)" MinWidth="1452" MinHeight="620" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
+        Width="1508" Height="$($hostH + 204)" MinWidth="1508" MinHeight="620" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
         FontFamily="$($c.Font)" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <WindowChrome.WindowChrome><WindowChrome CaptionHeight="0" ResizeBorderThickness="36" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
   <Window.Resources>
@@ -86,29 +93,9 @@ $(Get-ClipThemeXaml $c)
     </Border>
     $forestBack
 
-    <Grid Margin="26,20,26,22" Width="1340" HorizontalAlignment="Center" RenderOptions.ClearTypeHint="Enabled" TextOptions.TextRenderingMode="ClearType">
+    <Grid x:Name="Content" Margin="82,20,26,22" Width="1340" HorizontalAlignment="Center" RenderOptions.ClearTypeHint="Enabled" TextOptions.TextRenderingMode="ClearType">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
       <Grid x:Name="HeaderRow" Margin="0,0,0,16">
-        <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="13" Background="$($c.Track)" Padding="3">
-          <StackPanel Orientation="Horizontal">
-            <RadioButton x:Name="NavHome" GroupName="nav" Tag="home" AutomationProperties.Name="Home" Style="{StaticResource $navStyle}" MinWidth="90" IsChecked="True"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Home" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavReview" GroupName="nav" Tag="review" AutomationProperties.Name="Found clips" Style="{StaticResource $navStyle}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Found clips" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavStages" GroupName="nav" Tag="stages" AutomationProperties.Name="Stages" Style="{StaticResource $navStyle}" MinWidth="80" ToolTip="One recording, stage by stage: what each stage did to its clips, and what is waiting for you."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Stages" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavRecords" GroupName="nav" Tag="records" AutomationProperties.Name="Library" Style="{StaticResource $navStyle}" MinWidth="80" ToolTip="Every clip at every stage, and the finished ones to watch."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Library" VerticalAlignment="Center"/>
-                <Ellipse x:Name="LibraryDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Sub)" Visibility="Collapsed"/>
-              </StackPanel></RadioButton>
-            <RadioButton x:Name="NavPost" GroupName="nav" Tag="post" Style="{StaticResource $navStyle}" MinWidth="90" ToolTip="Clips saved as ready to post, one at a time onto TikTok." AutomationProperties.Name="Post">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="&#xE724;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Post" VerticalAlignment="Center"/>
-                <Ellipse x:Name="PostDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Sub)" Visibility="Collapsed"/>
-              </StackPanel>
-            </RadioButton>
-            <RadioButton x:Name="NavBrand" GroupName="nav" Tag="brand" AutomationProperties.Name="Brand" Style="{StaticResource $navStyle}" MinWidth="80" ToolTip="Your look: the cover and headline style every clip gets."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Brand" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavSocials" GroupName="nav" Tag="socials" AutomationProperties.Name="My socials" Style="{StaticResource $navStyle}" MinWidth="90" ToolTip="Your handles, and the tag shown on your clips."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="My socials" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavResolve" GroupName="nav" Tag="resolve" AutomationProperties.Name="Resolve" Style="{StaticResource $navStyle}" MinWidth="80" ToolTip="DaVinci Resolve, fitted in here under the tabs."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Resolve" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavSettings" GroupName="nav" Tag="settings" AutomationProperties.Name="Settings" Style="{StaticResource $navStyle}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Settings" VerticalAlignment="Center"/></StackPanel></RadioButton>
-          </StackPanel>
-        </Border>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
           <Grid Width="40" Height="40" VerticalAlignment="Top">
             <Border CornerRadius="12" Background="$($c.On)">$logoFx</Border>
@@ -293,6 +280,35 @@ $(Get-ClipThemeXaml $c)
       </ScrollViewer>
     </Grid>
     $forestFront
+
+    <!-- THE SIDE MENU: folded it is a thin strip of icons (each with its page name as a tooltip), open it shows icon, name and the count in brackets. It opens OVER the page.
+         Glass: a see-through fill and a one-pixel hairline, with a light blurred copy of the page under it (only while open). Every colour is a Theme.ps1 value. -->
+    <Border x:Name="SideMenu" Width="$menuW" HorizontalAlignment="Left" VerticalAlignment="Stretch" Margin="14,14,0,14" BorderBrush="$($c.FieldBorder)" BorderThickness="1" ClipToBounds="True">
+      <Grid>
+        <Rectangle x:Name="MenuFrost" HorizontalAlignment="Left" VerticalAlignment="Stretch" Width="224" Margin="-12" IsHitTestVisible="False" Visibility="$frostVis">
+          <Rectangle.Fill><VisualBrush x:Name="FrostBrush" Stretch="None" AlignmentX="Left" AlignmentY="Top" ViewboxUnits="Absolute" Viewbox="0,0,224,600"/></Rectangle.Fill>
+          <Rectangle.Effect><BlurEffect Radius="10" RenderingBias="Performance"/></Rectangle.Effect>
+        </Rectangle>
+        <Border x:Name="MenuFill" Background="$menuFill" Opacity="$menuFillOp" IsHitTestVisible="False"/>
+        <StackPanel Margin="0,6,0,0">
+          <Button x:Name="MenuToggle" Style="{StaticResource MenuBtn}" AutomationProperties.Name="Menu" ToolTip="Open the menu"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE700;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="Menu" VerticalAlignment="Center" TextWrapping="NoWrap"/></Grid></Button>
+          <Border Style="{StaticResource Hair}" Margin="10,5,10,5"/>
+          <RadioButton x:Name="NavHome" GroupName="nav" Tag="home" AutomationProperties.Name="Home" Style="{StaticResource $navStyle}" IsChecked="True"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Home" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
+          <RadioButton x:Name="NavReview" GroupName="nav" Tag="review" AutomationProperties.Name="Found clips" Style="{StaticResource $navStyle}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Found clips" TextWrapping="NoWrap"/><TextBlock x:Name="CountReview" Tag="cnt" Text="" Margin="6,0,0,0" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
+          <RadioButton x:Name="NavStages" GroupName="nav" Tag="stages" AutomationProperties.Name="Stages" Style="{StaticResource $navStyle}" ToolTip="One recording, stage by stage: what each stage did to its clips, and what is waiting for you."><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Stages" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
+          <RadioButton x:Name="NavRecords" GroupName="nav" Tag="records" AutomationProperties.Name="Library" Style="{StaticResource $navStyle}" ToolTip="Every clip at every stage, and the finished ones to watch."><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Ellipse x:Name="LibraryDot" Width="8" Height="8" Margin="0,8,9,0" HorizontalAlignment="Right" VerticalAlignment="Top" Fill="$($c.Sub)" Visibility="Collapsed"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Library" TextWrapping="NoWrap"/><TextBlock x:Name="CountRecords" Tag="cnt" Text="" Margin="6,0,0,0" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
+          <RadioButton x:Name="NavPost" GroupName="nav" Tag="post" Style="{StaticResource $navStyle}" ToolTip="Clips saved as ready to post, one at a time onto TikTok." AutomationProperties.Name="Post"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE724;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Ellipse x:Name="PostDot" Width="8" Height="8" Margin="0,8,9,0" HorizontalAlignment="Right" VerticalAlignment="Top" Fill="$($c.Sub)" Visibility="Collapsed"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Post" TextWrapping="NoWrap"/><TextBlock x:Name="CountPost" Tag="cnt" Text="" Margin="6,0,0,0" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
+          <RadioButton x:Name="NavBrand" GroupName="nav" Tag="brand" AutomationProperties.Name="Brand" Style="{StaticResource $navStyle}" ToolTip="Your look: the cover and headline style every clip gets."><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Brand" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
+          <RadioButton x:Name="NavSocials" GroupName="nav" Tag="socials" AutomationProperties.Name="My socials" Style="{StaticResource $navStyle}" ToolTip="Your handles, and the tag shown on your clips."><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="My socials" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
+          <RadioButton x:Name="NavResolve" GroupName="nav" Tag="resolve" AutomationProperties.Name="Resolve" Style="{StaticResource $navStyle}" ToolTip="DaVinci Resolve, fitted in here in the page."><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Resolve" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
+          <RadioButton x:Name="NavSettings" GroupName="nav" Tag="settings" AutomationProperties.Name="Settings" Style="{StaticResource $navStyle}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Settings" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
+        </StackPanel>
+      </Grid>
+    </Border>
   </Grid>
 </Window>
 "@
@@ -361,7 +377,7 @@ function Refresh-Recs([switch]$Force) {
     if ($list.Items.Count) { $list.SelectedIndex = $i }
     (N 'RecHead').Text = "Your recordings ($($recs.Count))"; (N 'RecHead').ToolTip = "Recordings are read from $folder"
     $hlTotal = ($recs | Measure-Object Highlights -Sum).Sum
-    $script:hlTotalN = [int]$hlTotal
+    $script:hlTotalN = [int]$hlTotal; try { Update-MenuCounts } catch { Add-SilentError $_ }
     $posted = @(Get-PostedClips).Count
     (N 'ClipSummary').Text = "All recordings: $([int]$hlTotal) found, $posted ready to post."
 }
@@ -655,12 +671,25 @@ function Test-RecordingBusy($file) {
 $script:pages = @{ home = (N 'HomePage') }; $script:mods = @{}; $script:curPage = 'home'
 $pageFiles = @{ records = 'Library-Page.ps1'; resolve = 'Resolve-Tab.ps1'; review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1'; stages = 'Clip-Stages.ps1'; seats = 'Clip-Seats.ps1' }
 $navNames = 'NavHome', 'NavReview', 'NavStages', 'NavRecords', 'NavPost', 'NavBrand', 'NavSocials', 'NavResolve', 'NavSettings'
+# The menu's counts in brackets (shown by the open menu): Found clips, Library (finished clips not watched yet) and Post. Nothing shows for a count of none.
+function Update-MenuCounts {
+    foreach ($p in @(@('CountReview', $script:hlTotalN), @('CountRecords', $script:unseenN), @('CountPost', $script:postN))) {
+        $tb = N $p[0]; if ($tb) { $tb.Text = $(if ([int]$p[1] -gt 0) { "[$([int]$p[1])]" } else { '' }) }
+    }
+}
+# What a button of the menu says on hover: its page name first (the only thing a folded menu shows), then what it did say.
+function Set-MenuTip($b) {
+    $name = [Windows.Automation.AutomationProperties]::GetName($b); $t = [string]$b.ToolTip
+    if (-not $t) { $b.ToolTip = $name } elseif (-not $t.StartsWith($name + ': ')) { $b.ToolTip = "${name}: $t" }
+}
+function Update-MenuTips { foreach ($n in $navNames) { Set-MenuTip (N $n) } }
 # A quiet grey dot on the Library tab while finished clips have not been watched yet.
 function Update-LibraryDot {
     $n = 0; try { $n = Get-UnseenMadeCount } catch { Add-SilentError $_ }
     $script:unseenN = $n
     (N 'LibraryDot').Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }
     (N 'NavRecords').ToolTip = if ($n -gt 0) { "$n finished clip$(if ($n -ne 1) { 's' }) in the Library you have not watched yet." } else { 'Every clip at every stage, and the finished ones to watch. Every finished clip has been watched.' }
+    Update-MenuCounts; Update-MenuTips
 }
 # The Library is one tab with two views: All clips (page key 'records') and Finished (page key 'library').
 # Which one he was last on is kept in a small note in the temp folder (never in settings.json).
@@ -678,6 +707,7 @@ function Update-PostDot {
     $script:postN = $n
     (N 'PostDot').Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }
     (N 'NavPost').ToolTip = if ($n -gt 0) { "$n clip$(if ($n -ne 1) { 's' }) waiting to post." } else { 'Nothing waiting to post. Clips you mark Ready to post show up here.' }
+    Update-MenuCounts; Update-MenuTips
 }
 function Load-Page([string]$name) {
     # Each page runs in its own module, so its buttons keep working after loading and the pages cannot trip over each other.
@@ -725,16 +755,19 @@ function Set-BigCount($tb) {
     $r2.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($c.Sub)
     [void]$tb.Inlines.Add($r1); [void]$tb.Inlines.Add($r2)
 }
-# The tab bar: the words in capitals and the monospace face, and a count in brackets after the tabs that have one (FOUND CLIPS [6]).
+# The menu's page names in capitals and the monospace face (FOUND CLIPS). The counts in brackets are the menu's own, the same in every look (Update-MenuCounts).
 function Set-ForestTabs {
-    $counts = @{ NavReview = $script:hlTotalN; NavPost = $script:postN; NavRecords = $script:unseenN }
     foreach ($n in $navNames) {
         $b = N $n; if (-not $b) { continue }
-        $tb = $null
-        if ($b.Content -is [Windows.Controls.StackPanel]) { foreach ($ch in $b.Content.Children) { if ($ch -is [Windows.Controls.TextBlock] -and $ch.FontFamily.Source -notmatch 'Segoe Fluent|MDL2') { $tb = $ch } } }
+        $tb = $null; $stack = New-Object Collections.Stack; $stack.Push($b)
+        while ($stack.Count -and -not $tb) {
+            $o = $stack.Pop()
+            if ($o -is [Windows.Controls.TextBlock] -and [string]$o.Tag -eq 'lbl') { $tb = $o; break }
+            if ($o -is [Windows.DependencyObject]) { foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren($o)) { if ($ch -is [Windows.DependencyObject]) { $stack.Push($ch) } } }
+        }
         if (-not $tb) { continue }
-        $base = $script:forestTabWords[$n]; if (-not $base) { $base = ([string]$tb.Text -replace '\s*\[\d+\]$', ''); $script:forestTabWords[$n] = $base }
-        $word = $base.ToUpper(); if ($counts.ContainsKey($n) -and $counts[$n]) { $word += " [$($counts[$n])]" }
+        $base = $script:forestTabWords[$n]; if (-not $base) { $base = [string]$tb.Text; $script:forestTabWords[$n] = $base }
+        $word = $base.ToUpper()
         if ($tb.Text -cne $word) { $tb.Text = $word }
     }
 }
@@ -783,7 +816,7 @@ function Update-ForestChrome([string]$name) {
     $W = [double]$rootG.ActualWidth; $H = [double]$rootG.ActualHeight
     $hp = $hdr.TransformToAncestor($rootG).Transform([Windows.Point]::new(0, 0)); $y1 = [Math]::Round($hp.Y + $hdr.ActualHeight + 8)
     $hostP = $host1.TransformToAncestor($rootG).Transform([Windows.Point]::new(0, 0)); $y2 = [Math]::Round($hostP.Y + $host1.ActualHeight + 11)
-    $left = [Math]::Round(($W - 1340) / 2 - 13); $right = $left + 1340 + 26
+    $left = [Math]::Round(82 + ($W - 108 - 1340) / 2 - 13); $right = $left + 1340 + 26
     $xs = @($left, $right)
     if ($name -eq 'home') { $xs += @(($left + 13 + 389), ($left + 13 + 1340 - 429)) }
     $brush = (New-Object Windows.Media.BrushConverter).ConvertFromString('#38FFFFFF'); $plus = (New-Object Windows.Media.BrushConverter).ConvertFromString('#B3FFFFFF')
@@ -793,6 +826,17 @@ function Update-ForestChrome([string]$name) {
     foreach ($y in @($y1, $y2)) { foreach ($x in $xs) { Add-Rule ($x - 5) $y 11 1 $plus; Add-Rule $x ($y - 5) 1 11 $plus } }
 }
 foreach ($n in $navNames) { (N $n).Add_Click({ param($src, $e) $t = [string]$src.Tag; if ($t -eq 'records') { $t = Get-LibraryView }; Show-Page $t }) }
+# The menu's one button: folds it or opens it (200 ms, ease in and out) and remembers which way he left it, beside his look in settings.json. A picture saves nothing.
+$script:menuOpen = $menuOpen
+(N 'FrostBrush').Visual = (N 'Content')
+function Set-MenuToggleText { (N 'MenuToggle').ToolTip = $(if ($script:menuOpen) { 'Fold the menu' } else { 'Open the menu' }) }
+function Switch-Menu {
+    $script:menuOpen = -not $script:menuOpen
+    if (-not $Preview) { try { [void](Save-MenuFold $(if ($script:menuOpen) { 'open' } else { 'folded' })) } catch { Add-SilentError $_ } }
+    Set-MenuToggleText
+    [void](Start-MenuFold (N 'SideMenu') (N 'MenuFrost') (N 'Content') $script:menuOpen $null)
+}
+(N 'MenuToggle').Add_Click({ Switch-Menu }); Set-MenuToggleText
 foreach ($n in 'LibAll', 'LibFinished') { (N $n).Add_Click({ param($src, $e) Show-Page ([string]$src.Tag) }) }
 (N 'ReviewButton').Add_Click({ Show-Page 'review' })
 (N 'SeatsButton').Add_Click({ Show-Page 'ai' })
@@ -1010,6 +1054,7 @@ if ($Preview) {
     $root = $win.Content
     $root.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $sz = $root.DesiredSize
     $root.Arrange([Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)); $root.UpdateLayout()
+    if ($script:menuOpen) { Update-MenuFrost (N 'MenuFrost') (N 'Content') }
     if ($env:CLIPSTUDIO_COUNT_ACCENT) { try { Write-AccentCount $root $env:CLIPSTUDIO_COUNT_ACCENT } catch { Add-SilentError $_ } }
     if ($env:CLIPSTUDIO_SCAN_TEXT) { try { Write-TextScan $root $env:CLIPSTUDIO_SCAN_TEXT } catch { Add-SilentError $_ } }
     $dv = New-Object Windows.Media.DrawingVisual; $dc = $dv.RenderOpen(); $rect = [Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)
@@ -1024,5 +1069,6 @@ if ($Preview) {
     return
 }
 Remove-Item $navFile -Force -ErrorAction SilentlyContinue
-$win.Add_Loaded({ $win.Activate() | Out-Null; $timer.Start(); $navTimer.Start(); if ($Page -and $Page.ToLower() -ne 'home') { Show-Page $Page.ToLower() } })
+$win.Add_SizeChanged({ if ($script:menuOpen) { Update-MenuFrost (N 'MenuFrost') (N 'Content') } })
+$win.Add_Loaded({ if ($script:menuOpen) { Update-MenuFrost (N 'MenuFrost') (N 'Content') }; $win.Activate() | Out-Null; $timer.Start(); $navTimer.Start(); if ($Page -and $Page.ToLower() -ne 'home') { Show-Page $Page.ToLower() } })
 [void]$win.ShowDialog()
