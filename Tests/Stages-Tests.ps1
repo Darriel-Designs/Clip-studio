@@ -179,7 +179,7 @@ function Invoke-StagesDraw([string]$png, [string]$stage = '', [string]$clip = ''
     try {
         if ($skin) { $env:CLIPSTUDIO_SKIN = $skin }      # light is a studio, ocean or volt thing: Control room is always dark, and is the default now
         $env:CLIPSTUDIO_RECORDINGS = Join-Path $tmp 'stages\recs'; $env:CLIP_PREVIEW_STAGE = $stage; $env:CLIP_PREVIEW_CLIP = $clip; $env:CLIPSTUDIO_LIGHT = $light
-        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Stages.ps1') -Preview $png 2>&1 | Out-String
+        $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Stages.ps1') -Preview $png 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0 -or $out.Trim()) { throw "the page said: $($out.Trim())" }
         if (-not (Test-Path -LiteralPath $png) -or (Get-Item -LiteralPath $png).Length -lt 20000) { throw 'no picture, or an empty one' }
         Add-Type -AssemblyName PresentationCore; $fs = [IO.File]::OpenRead($png); try { $d = [Windows.Media.Imaging.BitmapDecoder]::Create($fs, 'None', 'OnLoad'); return [pscustomobject]@{ W = $d.Frames[0].PixelWidth; H = $d.Frames[0].PixelHeight } } finally { $fs.Close() }

@@ -21,7 +21,7 @@ function Get-CpFacts([string]$page, [string]$menu = 'folded') {
     foreach ($f in $png, $facts) { if (Test-Path $f) { Remove-Item $f -Force } }
     $env:CLIPSTUDIO_SKIN = 'controlroom'; $env:CLIPSTUDIO_LIGHT = '0'; $env:CLIPSTUDIO_ROOM_FACTS = $facts
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu $menu -SkipSkinPick 2>&1 | Out-String }
+    try { $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu $menu -SkipSkinPick 2>&1 | Out-String }
     finally { $ErrorActionPreference = $eap; Remove-Item Env:\CLIPSTUDIO_ROOM_FACTS -ErrorAction SilentlyContinue; Reset-CpEnv }
     if (-not (Test-Path $png) -or (Get-Item $png).Length -lt 20000) { throw "no picture of the $page page: $out" }
     if ($out -match 'Exception|Cannot |cannot be|is not recognized') { throw "the $page page said: $out" }
@@ -49,7 +49,7 @@ Check 'every page draws in Control room without error: Preview, Recordings (Home
     foreach ($p in $cpPages) { [void](Get-CpFactsOnce $p) }
     $env:CLIPSTUDIO_SKIN = 'controlroom'; $env:CLIPSTUDIO_LIGHT = '0'
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $png = Join-Path $cpDir 'editor-empty.png'; $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Editor.ps1') -Preview $png 2>&1 | Out-String }
+    try { $png = Join-Path $cpDir 'editor-empty.png'; $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Editor.ps1') -Preview $png 2>&1 | Out-String }
     finally { $ErrorActionPreference = $eap; Reset-CpEnv }
     if (-not (Test-Path $png) -or (Get-Item $png).Length -lt 20000) { throw "no picture of the editor: $out" }
     if ($out -match 'Exception|Cannot |cannot be|is not recognized') { throw "the editor said: $out" }

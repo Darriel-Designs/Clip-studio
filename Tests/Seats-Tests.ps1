@@ -152,7 +152,7 @@ $seFf = Get-ClipFfmpeg
 Check 'the Seats page draws to a picture, with a seat set to you and a brief of your own' {
     Reset-Seats; Set-CrewSeatWho 'editor' 'you'; [void](Set-CrewBrief 'gate' 'You are the GATE. Check, never fix.'); [void](Add-CrewSeatRule 'gate' 'Never pass a clip that ends on "you know".')
     $png = Join-Path $seT 'seats-page.png'; $oldS = $env:CLIP_PREVIEW_SEAT; $env:CLIP_PREVIEW_SEAT = 'gate'
-    try { $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Seats.ps1') -Preview $png 2>&1 | Out-String } finally { $env:CLIP_PREVIEW_SEAT = $oldS }
+    try { $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Seats.ps1') -Preview $png 2>&1 | Out-String } finally { $env:CLIP_PREVIEW_SEAT = $oldS }
     if (-not (Test-Path $png) -or (Get-Item $png).Length -lt 20000) { throw "no picture: $out" }; Add-Type -AssemblyName System.Drawing; $im = [Drawing.Image]::FromFile($png); try { if ($im.Width -ne 1262) { throw "it is $($im.Width) wide, the other pages are 1262" } } finally { $im.Dispose() }; Reset-Seats }
 # a stand-in AI on this PC that counts what reaches it: the proof that a seat which stays on the PC makes no request
 $sePort = 18950 + (Get-Random -Maximum 40); $sePs = $null
@@ -330,20 +330,20 @@ Check 'the runner the page starts has the three doors and never calls an AI' {
 Check 'loading the send-back script where it is needed empties nothing of the caller''s (it has parameters with the same names)' {
     $ps = Join-Path $seT 'imp.ps1'
     [IO.File]::WriteAllText($ps, ". '$root\Common.ps1'; . '$root\Stages.ps1'`r`n`$Stage = 'mine'; `$Clip = 'my clip'; `$Note = 'n'`r`nfunction T { param([string]`$MetaFile, [string]`$Note) Import-CrewSendBack; `"`$MetaFile|`$Note`" }`r`n(T 'a.json' 'keep me') + '|' + `$Stage + '|' + `$Clip + '|' + `$Note + '|' + [bool](Get-Command Invoke-SendBack -ErrorAction SilentlyContinue) + '|' + [bool](Get-Command Get-MomentSentences -ErrorAction SilentlyContinue)")
-    $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps 2>&1 | Out-String).Trim(); Equal $out 'a.json|keep me|mine|my clip|n|True|True'
+    $out = (& (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File $ps 2>&1 | Out-String).Trim(); Equal $out 'a.json|keep me|mine|my clip|n|True|True'
     $t = [IO.File]::ReadAllText((Join-Path $root 'Seats.ps1')); Equal ([regex]::Matches($t, "\. \(Join-Path \`$PSScriptRoot 'Send-Back\.ps1'\)")).Count 1 }
 Check 'the runner sends a clip back through the door for real: a made-up clip, its name and the note with spaces in them, nothing made again' {
     Reset-Seats; $d = New-SeDir 'run1'; $mf = Join-Path $d 'clips.json'; $res = Join-Path $seT 'run1.json'
-    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Seat-Run.ps1') -SendBack -MetaFile $mf -Clip $seClip -Seat editor -Note 'end earlier by 2 seconds' -MakeRule -NoRemake -ResultFile $res 2>&1 | Out-String
+    $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Seat-Run.ps1') -SendBack -MetaFile $mf -Clip $seClip -Seat editor -Note 'end earlier by 2 seconds' -MakeRule -NoRemake -ResultFile $res 2>&1 | Out-String
     $r = Get-Content $res -Raw | ConvertFrom-Json; Equal $r.Ok 'True'; Equal $r.Rule 'True'; $m = Get-SeMeta $d; Equal $m.sendBacks[0].note 'end earlier by 2 seconds'; Equal $m.sendBacks[0].seat 'editor'; Equal $m.moment.pieces[-1].end 299; Equal (Get-CrewSeat 'editor').rules[0] 'end earlier by 2 seconds'
-    Set-CrewClipWait $mf $seClip 'gate'; $res2 = Join-Path $seT 'run2.json'; $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Seat-Run.ps1') -HandOn -Dir $d -NoRemake -ResultFile $res2 2>&1 | Out-String
+    Set-CrewClipWait $mf $seClip 'gate'; $res2 = Join-Path $seT 'run2.json'; $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Seat-Run.ps1') -HandOn -Dir $d -NoRemake -ResultFile $res2 2>&1 | Out-String
     $r = Get-Content $res2 -Raw | ConvertFrom-Json; Equal $r.From 'gate'; Equal $r.To 'poster'; if ((Get-SeMeta $d).PSObject.Properties['seatWait']) { throw 'still waiting' }; Reset-Seats }
 if ($seFf) {
     Check 'the Stages page still draws with the seats on it, and a clip''s page draws the card of a send-back' {
         Reset-Seats; $d0 = Join-Path $seT 'back1'; $rr = Join-Path $seT 'recs'; $hl = Join-Path (Join-Path $rr 'Highlights') '2031-01-02 03-04-05'; New-Item -ItemType Directory -Force $hl | Out-Null; Copy-Item (Join-Path $d0 '*.json') $hl
         $old = $env:CLIPSTUDIO_RECORDINGS; $oc = $env:CLIP_PREVIEW_CLIP; $os = $env:CLIP_PREVIEW_STAGE
         try { $env:CLIPSTUDIO_RECORDINGS = $rr; foreach ($pair in @(@('', 'cut', 'desk.png'), @('1', '', 'clip.png'))) { $env:CLIP_PREVIEW_CLIP = $pair[0]; $env:CLIP_PREVIEW_STAGE = $pair[1]; $png = Join-Path $seT $pair[2]
-            $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Stages.ps1') -Preview $png 2>&1 | Out-String; if (-not (Test-Path $png) -or (Get-Item $png).Length -lt 20000) { throw "no picture $($pair[2]): $out" } } }
+            $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Stages.ps1') -Preview $png 2>&1 | Out-String; if (-not (Test-Path $png) -or (Get-Item $png).Length -lt 20000) { throw "no picture $($pair[2]): $out" } } }
         finally { $env:CLIPSTUDIO_RECORDINGS = $old; $env:CLIP_PREVIEW_CLIP = $oc; $env:CLIP_PREVIEW_STAGE = $os } }
 } else { Skip 'the Stages page with the seats on it was not drawn: ffmpeg is not on this PC' }
 Reset-Seats
@@ -372,7 +372,7 @@ Check 'the Stages page keeps each clip to one line that opens, one open at a tim
     $h = @{}
     try { $env:CLIPSTUDIO_RECORDINGS = $rr
         foreach ($st in 'check', 'look') { foreach ($open in '', '1') { $env:CLIP_PREVIEW_STAGE = $st; $env:CLIP_PREVIEW_ROWOPEN = $open; $env:CLIP_PREVIEW_CHECKOPEN = $open; $env:CLIP_PREVIEW_BLOCKOPEN = $open
-            $png = Join-Path $seT "one-$st-$open.png"; $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Stages.ps1') -Preview $png 2>&1 | Out-String
+            $png = Join-Path $seT "one-$st-$open.png"; $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Stages.ps1') -Preview $png 2>&1 | Out-String
             if ($out.Trim() -or -not (Test-Path $png) -or (Get-Item $png).Length -lt 20000) { throw "no picture $st/$open`: $out" }
             Add-Type -AssemblyName PresentationCore; $fs = [IO.File]::OpenRead($png); try { $h["$st/$open"] = [Windows.Media.Imaging.BitmapDecoder]::Create($fs, 'None', 'OnLoad').Frames[0].PixelHeight } finally { $fs.Close() } } }
         foreach ($st in 'check', 'look') { if ($h["$st/1"] -lt $h["$st/"]) { throw "$st drew shorter with a line open ($($h["$st/1"]) against $($h["$st/"]))" } } }

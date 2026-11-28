@@ -17,7 +17,7 @@ function Use-MenuSettings([string]$json) { $f = Join-Path $mnDir ([Guid]::NewGui
 function Get-HomePicture([string]$skin, [string]$page, [string]$menu) {
     $png = Join-Path $mnDir ("$skin-$page-$menu.png"); if (Test-Path $png) { Remove-Item $png -Force }
     $env:CLIPSTUDIO_SKIN = $skin; $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'      # a PC with no settings.json yet writes a harmless line to stderr: not a failure
-    try { $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu $menu 2>&1 | Out-String } finally { $ErrorActionPreference = $eap; if ($null -eq $mnOldSkin) { Remove-Item Env:\CLIPSTUDIO_SKIN -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_SKIN = $mnOldSkin } }
+    try { $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu $menu 2>&1 | Out-String } finally { $ErrorActionPreference = $eap; if ($null -eq $mnOldSkin) { Remove-Item Env:\CLIPSTUDIO_SKIN -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_SKIN = $mnOldSkin } }
     return [pscustomobject]@{ Png = $png; Out = $out }
 }
 

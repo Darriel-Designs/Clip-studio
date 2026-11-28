@@ -21,7 +21,7 @@ function Get-CrPicture([string]$page, [string]$count = '') {
     $env:CLIPSTUDIO_SKIN = 'controlroom'; $env:CLIPSTUDIO_LIGHT = '0'
     $cf = ''; if ($count) { $cf = Join-Path $crDir "count-$page.txt"; $env:CLIPSTUDIO_COUNT_ACCENT = $cf }
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu folded -SkipSkinPick 2>&1 | Out-String }
+    try { $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu folded -SkipSkinPick 2>&1 | Out-String }
     finally { $ErrorActionPreference = $eap; Remove-Item Env:\CLIPSTUDIO_COUNT_ACCENT -ErrorAction SilentlyContinue; Reset-CrEnv }
     return [pscustomobject]@{ Png = $png; Out = $out; Count = $cf }
 }

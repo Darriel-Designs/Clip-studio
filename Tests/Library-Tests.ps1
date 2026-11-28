@@ -197,7 +197,7 @@ $f = New-Object Windows.Forms.Form; $f.Text = 'Clip Studio test stand-in'; $f.St
 '@)
         try {
             $env:CLIPSTUDIO_RESOLVE_MATCH = $title
-            $sp = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$standFile`""
+            $hsL = Get-ClipHiddenStyle; $sp = Start-Process (Get-ClipHostExe) @hsL -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$standFile`""
             $rw = $null; $t0 = [DateTime]::UtcNow; while (-not $rw -and ([DateTime]::UtcNow - $t0).TotalSeconds -lt 20) { Start-Sleep -Milliseconds 250; $rw = Find-ResolveWindow }
             if (-not $rw) { throw 'the stand-in window did not open' }
             $r0 = Get-WindowRectPx $rw.Handle; Equal "$($r0.Left),$($r0.Top)" '100,100'

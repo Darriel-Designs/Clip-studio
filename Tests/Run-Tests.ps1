@@ -243,7 +243,7 @@ if (-not $ffT -or -not (Test-Path $probeT)) {
         $whole = [double[]]$env2[$before]; $mid = New-Object double[] ($whole.Length - 200); [Array]::Copy($whole, 100, $mid, 0, $mid.Length)
         $r = [ClipStudio.Lag]::Best($mid, [double[]]$env2[$after]); if ($r[1] -lt 0.6) { throw "the two sounds are not alike enough to compare (likeness $([Math]::Round($r[1], 2)))" }
         return ($r[0] - 100) / 100.0 }
-    function Run-Script([string]$name, [string[]]$more) { $o = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root $name) @more; if ($LASTEXITCODE -ne 0) { throw "$name ended with an error (see ClipHotkeys.log): $(@($o) -join ' ')" }; return (@($o) -join "`n") }
+    function Run-Script([string]$name, [string[]]$more) { $o = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root $name) @more; if ($LASTEXITCODE -ne 0) { throw "$name ended with an error (see ClipHotkeys.log): $(@($o) -join ' ')" }; return (@($o) -join "`n") }
     $oldEnv = @{}; foreach ($n in 'CLIPSTUDIO_RECORDINGS', 'CLIP_BRAND_FILE', 'CLIP_SOCIALS_FILE') { $oldEnv[$n] = [Environment]::GetEnvironmentVariable($n) }
     $env:CLIPSTUDIO_RECORDINGS = $mkRecs; $env:CLIP_BRAND_FILE = Join-Path $mk 'brand.json'; $env:CLIP_SOCIALS_FILE = Join-Path $mk 'socials.json'
     try {

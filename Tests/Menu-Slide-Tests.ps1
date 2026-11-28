@@ -30,7 +30,7 @@ function Wait-Ms([int]$ms) {
 function Get-MarkFacts([string]$page, [string]$menu) {
     $facts = Join-Path $env:TEMP ('clipstudio-markfacts-' + [Guid]::NewGuid().ToString('N') + '.txt'); $png = $facts + '.png'
     $env:CLIPSTUDIO_SKIN = 'controlroom'; $env:CLIPSTUDIO_MARK_FACTS = $facts; $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu $menu -SkipSkinPick 2>&1 | Out-String }
+    try { $null = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu $menu -SkipSkinPick 2>&1 | Out-String }
     finally { $ErrorActionPreference = $eap; Remove-Item Env:\CLIPSTUDIO_MARK_FACTS -ErrorAction SilentlyContinue; if ($null -eq $msOldSkin) { Remove-Item Env:\CLIPSTUDIO_SKIN -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_SKIN = $msOldSkin } }
     $lines = @(); if (Test-Path $facts) { $lines = @([IO.File]::ReadAllLines($facts)); Remove-Item $facts -Force -ErrorAction SilentlyContinue }; if (Test-Path $png) { Remove-Item $png -Force -ErrorAction SilentlyContinue }
     return $lines

@@ -64,7 +64,7 @@ function Get-PvPicture([string]$skin, [string]$recs, [string]$name, [string]$pag
     $env:CLIPSTUDIO_SKIN = $skin; $env:CLIPSTUDIO_LIGHT = '0'; $env:CLIPSTUDIO_RECORDINGS = $recs; $env:CLIP_PREVIEW_AT = '5'
     $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'Clip-Home.ps1'), '-Preview', $png, '-PreviewMenu', 'folded', '-SkipSkinPick'); if ($page) { $args2 += @('-Page', $page) }
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & powershell.exe @args2 2>&1 | Out-String } finally { $ErrorActionPreference = $eap; Reset-PvEnv }
+    try { $out = & (Get-ClipHostExe) @args2 2>&1 | Out-String } finally { $ErrorActionPreference = $eap; Reset-PvEnv }
     return [pscustomobject]@{ Png = $png; Out = $out }
 }
 
