@@ -79,6 +79,18 @@ function Get-ShownStretches($map) {
     return @($out)
 }
 function Get-CheckTokens([string]$s) { return @((Get-RxKey $s) -split ' ' | Where-Object { $_ }) }
+# How bright a frame is (0 to 255): the mean of 0.299 R + 0.587 G + 0.114 B over every 24th pixel from (8, 8). Windows
+# PowerShell 5.1 reads the pixels through System.Drawing as before; PowerShell 7 and a Mac through Image.ps1 (same sum).
+function Get-FrameBrightness([string]$file) {
+    if (-not (Test-ClipDrawingRoute)) {
+        $pic = Read-ClipPixels $file; $b = $pic.Bgra; $w = $pic.Width; $sum = 0.0; $cnt = 0
+        for ($y = 8; $y -lt $pic.Height; $y += 24) { for ($x = 8; $x -lt $w; $x += 24) { $i = ($y * $w + $x) * 4; $sum += (0.299 * $b[$i + 2] + 0.587 * $b[$i + 1] + 0.114 * $b[$i]); $cnt++ } }
+        return $(if ($cnt) { $sum / $cnt } else { 0 })
+    }
+    Add-Type -AssemblyName System.Drawing; $bmp = New-Object Drawing.Bitmap $file; $sum = 0.0; $cnt = 0
+    try { for ($y = 8; $y -lt $bmp.Height; $y += 24) { for ($x = 8; $x -lt $bmp.Width; $x += 24) { $px = $bmp.GetPixel($x, $y); $sum += (0.299 * $px.R + 0.587 * $px.G + 0.114 * $px.B); $cnt++ } } } finally { $bmp.Dispose() }
+    return $(if ($cnt) { $sum / $cnt } else { 0 })
+}
 # The headline read back off one frame (round 5). Two things the text reader built into Windows does, measured on clips 02 and 03:
 #   - a single letter is not read reliably ("R&B" is the tokens "r" and "b", and was never read, not even black on white), so
 #     only words of two or more letters are counted, unless the headline has nothing else;
@@ -95,16 +107,19 @@ function Get-HeadlineReadBack([string]$text, $lines, [string]$file) {
             $top = [int][Math]::Max(0, (($mine | ForEach-Object { [double]$_.Y } | Measure-Object -Minimum).Minimum) - 6)
             $foot = [int](($mine | ForEach-Object { [double]$_.Y + [double]$_.H } | Measure-Object -Maximum).Maximum + 8)
             $crop = Join-Path ([IO.Path]::GetDirectoryName($file)) ([IO.Path]::GetFileNameWithoutExtension($file) + '-head.png')
-            $bmp = $null; $part = $null
+            $bmp = $null; $part = $null; $px = $null
             try {
-                Add-Type -AssemblyName System.Drawing; $bmp = New-Object Drawing.Bitmap $file; $foot = [Math]::Min($bmp.Height, $foot)
+                if (Test-ClipDrawingRoute) { Add-Type -AssemblyName System.Drawing; $bmp = New-Object Drawing.Bitmap $file; $foot = [Math]::Min($bmp.Height, $foot) }
+                else { $px = Read-ClipPixels $file; $foot = [Math]::Min($px.Height, $foot) }      # PowerShell 7 and a Mac: the same crop without System.Drawing (Image.ps1)
                 if ($foot - $top -gt 20) {
                     # the crop is set on a dark canvas with a margin round it: read tight to the letters, the reader still dropped
                     # "HE THOUGHT" (round 5, clip 03); with 24 px or 120 px of margin it read every line, so both are read
                     foreach ($pad in 24, 120) {
+                        if ($bmp) {
                         $part = New-Object Drawing.Bitmap $bmp.Width, ($foot - $top + 2 * $pad); $g = [Drawing.Graphics]::FromImage($part)
                         try { $g.Clear([Drawing.Color]::FromArgb(16, 16, 18)); $g.DrawImage($bmp, (New-Object Drawing.Rectangle 0, $pad, $bmp.Width, ($foot - $top)), (New-Object Drawing.Rectangle 0, $top, $bmp.Width, ($foot - $top)), [Drawing.GraphicsUnit]::Pixel) } finally { $g.Dispose() }
                         $part.Save($crop, [Drawing.Imaging.ImageFormat]::Png); $part.Dispose(); $part = $null
+                        } else { $cv = New-Object ClipStudio.Pixels $px.Width, ($foot - $top + 2 * $pad), 18, 16, 16, 255; $cv.PasteRows($px, $top, ($foot - $top), $pad); $cv.Save($crop) }
                         $got += @(Read-ImageText $crop | ForEach-Object { Get-CheckTokens ([string]$_.Text) }); $n = Get-TokenHits $want $got
                         if ($n -ge [Math]::Ceiling(0.8 * $want.Count)) { break }
                     }
@@ -360,7 +375,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     $work = Join-Path (Get-ClipTempDir) ('clip-check-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
     $kept = @()      # the frames that failed, to be saved beside the clip
     try {
-    Add-Type -AssemblyName System.Drawing
+    if (Test-ClipDrawingRoute) { Add-Type -AssemblyName System.Drawing }
     # one look at a frame of the finished clip: the words read on it and the faces found on it, in its own pixels
     $looks = @{}
     $look = { param([double]$t)
@@ -508,9 +523,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
         $first = & $look 0.0
         if (-not $first.Ok) { & $add 'first-frame' $names['first-frame'] 'not checked' '' 'the first frame could not be read from the clip' }
         else {
-            $bmp = New-Object Drawing.Bitmap $first.File; $sum = 0.0; $cnt = 0
-            try { for ($y = 8; $y -lt $bmp.Height; $y += 24) { for ($x = 8; $x -lt $bmp.Width; $x += 24) { $px = $bmp.GetPixel($x, $y); $sum += (0.299 * $px.R + 0.587 * $px.G + 0.114 * $px.B); $cnt++ } } } finally { $bmp.Dispose() }
-            $avg = $(if ($cnt) { $sum / $cnt } else { 0 }); $val = "brightness $([int]$avg) of 255"
+            $avg = Get-FrameBrightness $first.File; $val = "brightness $([int]$avg) of 255"
             if ($avg -lt 20) { & $add 'first-frame' $names['first-frame'] 'fail' $val 'The first frame is black.' (& $save $first 'first-frame') }
             elseif (-not $isRx) { & $add 'first-frame' $names['first-frame'] 'pass' $val 'The first frame is not black. (A face is only looked for on a Reactions clip.)' }
             elseif (-not $first.Found) { & $add 'first-frame' $names['first-frame'] 'not checked' $val 'The first frame is not black, but the face finder built into Windows could not be used on it.' }

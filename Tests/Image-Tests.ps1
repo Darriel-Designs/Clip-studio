@@ -112,6 +112,21 @@ Check 'BOTH ROUTES: the brightness of the lyric lines is the same on a PNG, and 
         Equal (([ClipStudio.LineLight]::Of($f, $boxes)) -join ',') (([ClipStudio.RawPictureMath]::LineLight([ClipStudio.Pixels]::Read($f), $boxes)) -join ',')
         $o = [ClipStudio.LineLight]::Of($j, $boxes); $n = [ClipStudio.RawPictureMath]::LineLight([ClipStudio.Pixels]::Read($j), $boxes); for ($i = 0; $i -lt $o.Count; $i++) { $worst = [Math]::Max($worst, [Math]::Abs($o[$i] - $n[$i])) } }
     $script:imNotes += "lyric line brightness on JPEG: largest difference $worst of 255"; if ($worst -gt 3) { throw "a line's brightness differs by $worst" } }
+Check 'BOTH ROUTES: a frame''s brightness (the first-frame check) and a picture''s size are the same' {
+    if (Skip-ImOn7) { return }
+    $p = New-ImScene 1080 1920 9; $f = Join-Path $imT 'b.png'; $p.Save($f); $j = Join-Path $imT 'b.jpg'; $p.Save($j)
+    $o = Invoke-ImOld { Get-FrameBrightness $f }; $n = Invoke-ImRaw { Get-FrameBrightness $f }; Equal $n $o
+    $oj = Invoke-ImOld { Get-FrameBrightness $j }; $nj = Invoke-ImRaw { Get-FrameBrightness $j }; $script:imNotes += "first-frame brightness on a JPEG: $oj (System.Drawing) and $nj (ffmpeg)"; if ([Math]::Abs($oj - $nj) -gt 0.5) { throw "the brightness of a JPEG frame: $oj and $nj" }
+    foreach ($x in $f, $j) { Equal ((Invoke-ImRaw { Get-ClipImageSize $x }) -join 'x') ((Invoke-ImOld { Get-ClipImageSize $x }) -join 'x') } }
+Check 'BOTH ROUTES: the headline crop read again by the text reader is the same picture' {
+    if (Skip-ImOn7) { return }
+    $p = New-ImScene 1080 1920 10; $f = Join-Path $imT 'h.png'; $p.Save($f); $lines = @([pscustomobject]@{ Text = 'BIG'; Y = 600.0; H = 90.0 }, [pscustomobject]@{ Text = 'TODAY'; Y = 700.0; H = 90.0 })
+    $got = @{}
+    foreach ($route in 'old', 'raw') { $n = 0
+        & { function Read-ImageText([string]$path) { $script:imN++; Copy-Item -LiteralPath $path (Join-Path $imT "crop-$route-$($script:imN).png") -Force; return @() }
+            $script:imN = 0; if ($route -eq 'raw') { Invoke-ImRaw { [void](Get-HeadlineReadBack 'big words today' $lines $f) } } else { Invoke-ImOld { [void](Get-HeadlineReadBack 'big words today' $lines $f) } } } }
+    foreach ($k in 1, 2) { $a = Join-Path $imT "crop-old-$k.png"; $b = Join-Path $imT "crop-raw-$k.png"; if (-not (Test-Path $a) -or -not (Test-Path $b)) { throw "crop $k was not made by both" }
+        $c = [ClipStudio.Pixels]::Compare((Read-ImGdi $a), [ClipStudio.Pixels]::Read($b)); Equal "$($c[0]) $($c[1])" '0 0' } }
 Check 'BOTH ROUTES: the song''s rounded cover tile is the same inside; on the curve of its corners the see-through edge is within 100 of 255' {
     if (Skip-ImOn7) { return }
     $worstA = 0; $worstC = 0; $inside = 0
