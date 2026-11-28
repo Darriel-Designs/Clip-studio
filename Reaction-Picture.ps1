@@ -1216,6 +1216,7 @@ function Get-FirstFrameCardFit([string]$title, [string]$artist, [string]$font, [
     } finally { $g.Dispose(); $bmp.Dispose(); $fam.Dispose() }
 }
 function New-FirstFrameCardPng([string]$path, $fit, $look, [double]$k) {
+    if (-not (Test-ClipDrawingRoute)) { return (New-FirstFrameCardPngRaw $path $fit $look $k) }      # PowerShell 7 and a Mac: ffmpeg's drawtext with the same font file (Text.ps1)
     Add-Type -AssemblyName System.Drawing
     $bmp = New-Object Drawing.Bitmap ([int]$fit.W), ([int]$fit.H), ([Drawing.Imaging.PixelFormat]::Format32bppArgb); $g = [Drawing.Graphics]::FromImage($bmp)
     try {

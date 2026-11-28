@@ -233,6 +233,28 @@ namespace ClipStudio {
     // The line a subtitle size stands for, as a part of the em: (cell ascent + cell descent) / unitsPerEm.
     public static double LineEm(FontFace f) { return (f.CellAscent + f.CellDescent) / (double)f.Upm; }
   }
+
+  // The song card's ground: a rectangle with quarter-circle corners of radius r filling (0,0)-(w-1,h-1), as a GraphicsPath of
+  // four AddArc calls draws it; a pixel on its edge gets the share of it that is inside (samples x samples points, shifted
+  // by offset: -0.5 puts the points round GDI+'s pixel centres) times alpha. BGRA bytes, 4 a pixel, outside (0,0,0,0).
+  public static class CardShape {
+    public static byte[] Rounded(int w, int h, int r, byte b, byte g, byte rr, int alpha, int samples, double offset) {
+      byte[] o = new byte[checked(w * h * 4)]; double x1 = w - 1, y1 = h - 1, rad = Math.Max(0.5, r); int n = Math.Max(1, samples);
+      for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        int inside = 0;
+        for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+          double fx = x + (i + 0.5) / n + offset, fy = y + (j + 0.5) / n + offset;
+          if (fx < 0 || fy < 0 || fx > x1 || fy > y1) continue;
+          double cx = fx < rad ? rad : (fx > x1 - rad ? x1 - rad : fx), cy = fy < rad ? rad : (fy > y1 - rad ? y1 - rad : fy);
+          if ((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy) <= rad * rad) inside++;
+        }
+        if (inside == 0) continue;
+        int a = (int)Math.Round(alpha * inside / (double)(n * n)); if (a == 0) continue; int q = (y * w + x) * 4;
+        o[q] = b; o[q + 1] = g; o[q + 2] = rr; o[q + 3] = (byte)a;
+      }
+      return o;
+    }
+  }
 }
 '@
 
@@ -315,3 +337,53 @@ function Get-FirstFrameCardFitRaw([string]$title, [string]$artist, [string]$font
     return $null
 }
 
+# The song card drawn without GDI+: the rounded ground in pixel code (CardShape), then every letter by ffmpeg's drawtext
+# from the same font FILE, each at the pen position GDI+ lays it at (TextMeasure.Pens: no kerning, GDI+'s emboldening
+# added to the advances), its baseline where DrawString puts it (the line's top plus the font's cell ascent). Where GDI+
+# emboldens the face (Anton), each letter gets an outline of its own colour of about 0.01 em, moved right and up by as
+# much, so it is about 0.02 em heavier to the right and upwards, as GDI+'s is. drawtext sets a whole-pixel size (the em
+# is rounded) and grid-fits with FreeType's hinting, not GDI+'s: the letters are not GDI+'s pixels.
+function ConvertFrom-ClipHexColour([string]$h) { $h = ([string]$h).TrimStart('#'); if ($h -notmatch '^[0-9A-Fa-f]{6}$') { $h = 'FFFFFF' }; return @([Convert]::ToByte($h.Substring(0, 2), 16), [Convert]::ToByte($h.Substring(2, 2), 16), [Convert]::ToByte($h.Substring(4, 2), 16)) }
+function Invoke-ClipFfmpegIn([string]$Dir, [string[]]$FfArgs) {
+    Initialize-ClipPixels; $ff = [ClipStudio.Pixels]::Ffmpeg; if (-not $ff) { $ff = 'ffmpeg' }
+    $line = (@($FfArgs | ForEach-Object { [ClipStudio.Pixels]::Quote([string]$_) }) -join ' ')
+    $psi = New-Object Diagnostics.ProcessStartInfo $ff, $line; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true; $psi.WorkingDirectory = $Dir
+    $p = [Diagnostics.Process]::Start($psi); $errTask = $p.StandardError.ReadToEndAsync(); [void]$p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+    if ($p.ExitCode -ne 0) { throw "ffmpeg stopped with $($p.ExitCode) drawing lettering: $($errTask.Result.Trim())" }
+}
+function New-FirstFrameCardPngRaw([string]$path, $fit, $look, [double]$k) {
+    Initialize-ClipPixels; Initialize-ClipFonts
+    $w = [int]$fit.W; $hh = [int]$fit.H; $r = [int](22 * $k); $ink = ConvertFrom-ClipHexColour ([string]$look.Ink)
+    $card = New-Object ClipStudio.Pixels $w, $hh; $card.Bgra = [ClipStudio.CardShape]::Rounded($w, $hh, $r, $ink[2], $ink[1], $ink[0], 245, 16, -0.5)
+    $ff = Get-ClipBoldFaceOrArial ([string]$fit.Font)
+    $dir = Join-Path (Get-ClipTempDir) ('clip-card-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $dir | Out-Null
+    try {
+        $card.Save((Join-Path $dir 'ground.png'))
+        $fonts = @{}; $n = 0; $chain = New-Object Collections.ArrayList; $inv = [Globalization.CultureInfo]::InvariantCulture
+        $put = {
+            param([string]$text, [double]$px, [double]$top, [string]$colour)
+            $faces = New-Object 'Collections.Generic.List[ClipStudio.FontFace]'; $cps = New-Object 'Collections.Generic.List[int]'
+            $pens = [ClipStudio.TextMeasure]::Pens($ff.Face, $text, [double][single]$px, [bool]$ff.Synth, $false, $faces, $cps)
+            $x0 = ($w - $pens[$pens.Length - 1]) / 2.0
+            for ($i = 0; $i -lt $cps.Count; $i++) {
+                $cp = $cps[$i]; if ([char]::IsWhiteSpace([char]::ConvertFromUtf32($cp), 0)) { continue }
+                $face = $faces[$i]; if (-not $fonts.ContainsKey($face.Path)) { $fonts[$face.Path] = "f$($fonts.Count)$([IO.Path]::GetExtension($face.Path))"; Copy-Item -LiteralPath $face.Path (Join-Path $dir $fonts[$face.Path]) }
+                $gf = "g$($script:cardGlyphN).txt"; $script:cardGlyphN++; [IO.File]::WriteAllText((Join-Path $dir $gf), [char]::ConvertFromUtf32($cp), (New-Object Text.UTF8Encoding($false)))
+                $base = $top + $face.CellAscent * $px / $face.Upm; $x = $x0 + $pens[$i]; $bw = 0
+                if ($ff.Synth -and $face -eq $ff.Face -and -not $face.Variable) { $bw = [int][Math]::Round(0.5 * $face.SynthBold()[1] * $px / $face.Upm) }
+                $f = "drawtext=fontfile=$($fonts[$face.Path]):textfile=$($gf):expansion=none:text_shaping=0:fontsize=$(([Math]::Round($px, 3)).ToString($inv)):fontcolor=0x$($colour):x=$(([Math]::Round($x + $bw, 3)).ToString($inv)):y=$(([Math]::Round($base - $bw, 3)).ToString($inv)):y_align=baseline"
+                if ($bw -gt 0) { $f += ":borderw=$($bw):bordercolor=0x$($colour)" }
+                [void]$chain.Add($f)
+            }
+        }
+        $script:cardGlyphN = 0; $paper = (ConvertFrom-ClipHexColour ([string]$look.Paper) | ForEach-Object { $_.ToString('X2') }) -join ''; $acc = (ConvertFrom-ClipHexColour ([string]$look.Accent) | ForEach-Object { $_.ToString('X2') }) -join ''
+        $y = [double]($script:CardPad * $k); foreach ($l in @($fit.Lines)) { & $put ([string]$l) ([double]$fit.TitlePx) ($y - 0.28 * [double]$fit.TitlePx) $paper; $y += [double]$fit.LineH }
+        if ([string]$fit.Artist) { & $put ([string]$fit.Artist) ([double]$fit.ArtistPx) ($y + 0.18 * [double]$fit.TitlePx - 0.28 * [double]$fit.ArtistPx) $acc }
+        if (-not $chain.Count) { [void]$chain.Add('null') }
+        [IO.File]::WriteAllText((Join-Path $dir 'letters.txt'), ($chain -join ",`n"), (New-Object Text.UTF8Encoding($false)))
+        $out = Join-Path $dir 'card.png'
+        Invoke-ClipFfmpegIn $dir @('-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', 'ground.png', '-/vf', 'letters.txt', '-frames:v', '1', '-update', '1', '-pix_fmt', 'rgba', 'card.png')
+        Copy-Item -LiteralPath $out $path -Force
+    } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    return $path
+}
