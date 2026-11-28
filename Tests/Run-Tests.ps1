@@ -1247,3 +1247,28 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Round4-Tests.ps1')      # one person, one clip, one place for its words: UNDER or OVER decided once, the fixed slot, the eye line, the slim song line
 . (Join-Path $PSScriptRoot 'Round5-Tests.ps1')      # round 5: the shade's foot, the side of the frame, swears starred and muted, the headline check, one slim-line rule, the words setting, the home count
 . (Join-Path $PSScriptRoot 'Round3-Cut-Tests.ps1')      # round 3 (11-27), Worker S: a clip opens on the song, about 75 percent song, no length of its own, a pause that makes a point stays, the check and the hold line
+. (Join-Path $PSScriptRoot 'Machine-Tests.ps1')      # the clip machine, round 1: one record per clip, the render rule, the Mac page, the 30 s smoke test
+. (Join-Path $PSScriptRoot 'Library-Tests.ps1')      # the clip machine, round 1: the Library tab and the Resolve tab (a stand-in window, never Resolve)
+. (Join-Path $PSScriptRoot 'Calm-Tests.ps1')      # the calm-down pass (11-27): one colour for what needs him, long explanations folded behind one click (Worker J's pages)
+. (Join-Path $PSScriptRoot 'Organize-M-Tests.ps1')      # the organize pass (11-27), Worker M: Library and Found clips as input, output, details
+. (Join-Path $PSScriptRoot 'Skins-Tests.ps1')      # the looks beside studio (11-27): violet, violetgold, forest, and the studio default that must not move
+. (Join-Path $PSScriptRoot 'Picker-Tests.ps1')      # the look picker (11-27, W-0578): the pick and the question saved under one key each, Esc, Don't ask, and nothing asks under -Preview
+. (Join-Path $PSScriptRoot 'Menu-Tests.ps1')      # the folding glass side menu (11-28, round G1): the nine pages one click from it, its fold saved and timed, its colours from the theme, in every look
+. (Join-Path $PSScriptRoot 'Menu-Slide-Tests.ps1')      # the sliding mark of the side menu (11-28, round G4b): one gold element that slides to the page picked, Control room only
+. (Join-Path $PSScriptRoot 'MicLevels-Tests.ps1')      # the microphone's level is really read off a made-up clip (11-28: the reading had failed on every clip and no test ran it)
+. (Join-Path $PSScriptRoot 'ControlRoom-Tests.ps1')      # the Control room look (11-28, round G2): the default look, gold and red used sparingly, square edges, no gradient or glow, its two bundled fonts, every page, and every other look unchanged
+. (Join-Path $PSScriptRoot 'ControlRoom-Pages-Tests.ps1')      # Control room on every page (11-28, round G4): one left edge, one gold button, one section label, hairlines for boxes in boxes, a toggle that tells on from off, the open menu above the Preview timeline
+. (Join-Path $PSScriptRoot 'Preview-Tests.ps1')      # the Preview monitor (11-28, round G3): the opening page, the 9:16 monitor, the clip's checks, its song and talk timeline, waveform, playhead and markers, all from the record
+. (Join-Path $PSScriptRoot 'Resolve-Build-Tests.ps1')      # the clip machine, round 2 (11-27, W-0568): a clip's record as a Resolve timeline plan, the FCPXML and the script way from one plan, notes back (a stand-in Resolve, never the real one)
+. (Join-Path $PSScriptRoot 'Resolve-Ui-Tests.ps1')      # round 2 in the Library, under Finished: Open in Resolve builds the timeline, Bring my notes in (a stand-in Resolve)
+if (Test-Path (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1') }      # the organize pass (11-27), Worker L: Home and Post as input, output, details
+
+if (Test-Path (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1') }      # machine round 3 (11-27), Worker T: the artist on top, the voice meeting the song, music under talk (off), swears
+. (Join-Path $PSScriptRoot 'Image-Tests.ps1')      # pictures without System.Drawing (Image.ps1): ffmpeg's raw frames, and the old and new picture code compared under 5.1
+. (Join-Path $PSScriptRoot 'Text-Tests.ps1')      # lettering from the font files and drawtext (Text.ps1), the reader and finder through one door (Vision.ps1), frames read once
+. (Join-Path $PSScriptRoot 'Platform-Tests.ps1')      # what this machine is (Platform.ps1): the PowerShell running, temp, program names, data folders, hidden children, the app's own jobs, JSON dates, address escaping
+
+Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+Write-Output ''
+Write-Output "$($script:pass) passed, $($script:fail) failed.$(if ($script:skipped) { ' SKIPPED: the checks that make a clip and measure its sound did not run (no ffmpeg on this PC).' })$(if ($script:skipNotes) { " SKIPPED on purpose or for want of a tool: $($script:skipNotes.Count) part(s), each on a SKIPPED line above." })"
+exit $(if ($script:fail) { 1 } else { 0 })
