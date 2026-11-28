@@ -432,7 +432,7 @@ try {
                 Send-BrKey 'Right'; Wait-BrIdle
                 $o = Invoke-BrJs '({ t: ClipStudio.shell.defs.brand._state.brand.template, says: document.getElementById(''br-says'').textContent, st: document.getElementById(''br-status'').textContent, f: document.activeElement.getAttribute(''aria-label'') })'
                 Test-WsSame $o.t 'masthead' 'template'; Test-WsSame $o.says 'Poster type, Masthead cover' 'the sheet'; Test-WsSame $o.st 'Not saved yet.' 'status'; Test-WsSame $o.f 'Masthead cover' 'focus moved'
-                Invoke-BrJs 'document.getElementById(''br-undo'').focus(); 1' | Out-Null; Send-BrKey 'Enter'; Wait-BrIdle
+                Invoke-BrJs 'document.getElementById(''br-undo'').focus(); 1' | Out-Null; Send-BrKey 'Enter'; Wait-BrIdle; [void](Wait-WebJs $script:brE "document.getElementById('br-status').textContent === 'Back to the saved brand.'" 10000)      # the reload can take longer than the idle wait under the full suite's load
                 $o = Invoke-BrJs '({ t: ClipStudio.shell.defs.brand._state.brand.template, st: document.getElementById(''br-status'').textContent, d: ClipStudio.shell.defs.brand._state.dirty })'
                 Test-WsSame $o.t 'marquee' 'back'; Test-WsSame $o.st 'Back to the saved brand.' 'status'; Test-WsSame $o.d $false 'dirty'
             }
