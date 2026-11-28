@@ -28,7 +28,7 @@ try {
     # Two kinds of clip can be talked about: a finished one (the Library, under Finished), or a found one that has not been made yet (Found clips tab).
     $review = $false
     if ($mm.Success) { $base = $mm.Groups['base'].Value; $layout = $mm.Groups['layout'].Value; $dir = Split-Path $made.DirectoryName; $src = Join-Path $dir "$base.mp4" }
-    elseif ($made.BaseName -match '^.+ highlight \d+ at [\d-]+$' -and $made.DirectoryName -notmatch '\\(Formatted|Posted|CapCut)$') { $review = $true; $base = $made.BaseName; $layout = 'raw'; $dir = $made.DirectoryName; $src = $made.FullName }
+    elseif ($made.BaseName -match '^.+ highlight \d+ at [\d-]+$' -and $made.DirectoryName -notmatch '[\\/](Formatted|Posted|CapCut)$') { $review = $true; $base = $made.BaseName; $layout = 'raw'; $dir = $made.DirectoryName; $src = $made.FullName }
     else { Finish $false '' '' 'This file is not a clip from Clip Studio.' }
     $metaFile = Join-Path $dir 'clips.json'
     $chatDir = Join-Path (Get-ClipTempDir) 'clip-chat'; New-Item -ItemType Directory -Force $chatDir | Out-Null

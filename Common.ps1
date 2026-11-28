@@ -4,7 +4,7 @@ $script:ClipRoot = $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Platform.ps1')      # what this machine is: the PowerShell running, temp, program names, data folders, hidden children, JSON dates
 . (Join-Path $PSScriptRoot 'Image.ps1')      # pictures without System.Drawing (PowerShell 7 and a Mac); under 5.1 only Test-ClipDrawingRoute is asked
 $script:ToolsDir = Join-Path $PSScriptRoot 'tools'
-$script:SettingsFile = Join-Path $PSScriptRoot 'settings.json'
+$script:SettingsFile = Join-Path $PSScriptRoot 'settings.json'; if ($env:CLIPSTUDIO_SETTINGS_FILE) { $script:SettingsFile = $env:CLIPSTUDIO_SETTINGS_FILE }      # the web server hands its own settings file to every child it starts (tests point it at a copy); unset, the app's own
 $script:WhisperModelRel = 'models/ggml-small.en.bin'
 
 function Get-ClipSettings {
@@ -1065,7 +1065,7 @@ function Get-RoomShortLine([string]$Text) {
 # The found clips of every recording. Finished versions, saved copies and clips set aside by an earlier search are not found clips.
 function Get-FoundClipFiles {
     return @(Get-ChildItem (Get-HighlightsRoot) -Recurse -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch '\\(Formatted|Vertical|CapCut|Posted|AI cuts|Earlier)\\' } | Sort-Object FullName)
+        Where-Object { $_.FullName -notmatch '[\\/](Formatted|Vertical|CapCut|Posted|AI cuts|Earlier)[\\/]' } | Sort-Object FullName)
 }
 
 # ---------- finding highlights again never deletes ----------
