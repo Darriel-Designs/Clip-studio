@@ -1254,6 +1254,8 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Skins-Tests.ps1')      # the looks beside studio (11-27): violet, violetgold, forest, and the studio default that must not move
 . (Join-Path $PSScriptRoot 'Picker-Tests.ps1')      # the look picker (11-27, W-0578): the pick and the question saved under one key each, Esc, Don't ask, and nothing asks under -Preview
 . (Join-Path $PSScriptRoot 'Menu-Tests.ps1')      # the folding glass side menu (11-28, round G1): the nine pages one click from it, its fold saved and timed, its colours from the theme, in every look
+. (Join-Path $PSScriptRoot 'Menu-Slide-Tests.ps1')      # the sliding mark of the side menu (11-28, round G4b): one gold element that slides to the page picked, Control room only
+. (Join-Path $PSScriptRoot 'MicLevels-Tests.ps1')      # the microphone's level is really read off a made-up clip (11-28: the reading had failed on every clip and no test ran it)
 . (Join-Path $PSScriptRoot 'ControlRoom-Tests.ps1')      # the Control room look (11-28, round G2): the default look, gold and red used sparingly, square edges, no gradient or glow, its two bundled fonts, every page, and every other look unchanged
 . (Join-Path $PSScriptRoot 'ControlRoom-Pages-Tests.ps1')      # Control room on every page (11-28, round G4): one left edge, one gold button, one section label, hairlines for boxes in boxes, a toggle that tells on from off, the open menu above the Preview timeline
 . (Join-Path $PSScriptRoot 'Preview-Tests.ps1')      # the Preview monitor (11-28, round G3): the opening page, the 9:16 monitor, the clip's checks, its song and talk timeline, waveform, playhead and markers, all from the record

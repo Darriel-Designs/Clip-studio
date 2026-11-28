@@ -167,7 +167,7 @@ function Get-MicLevels([string]$clipFile) {
     $probe = Join-Path (Split-Path $ff) 'ffprobe.exe'; $n = @(& $probe -v error -select_streams a -show_entries stream=index -of csv=p=0 $clipFile).Count; if ($n -lt 2) { return @() }
     $tmp = Join-Path $env:TEMP ('miclv-' + [Guid]::NewGuid().ToString('N') + '.txt')
     try {
-        $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clipFile, '-map', '0:a:1', '-vn', '-af', "asetnsamples=n=12000:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=$(($tmp -replace '\', '/') -replace ':', '\:')", '-f', 'null', '-') 'Idle'
+        $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clipFile, '-map', '0:a:1', '-vn', '-af', "asetnsamples=n=12000:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=$(($tmp -replace '\\', '/') -replace ':', '\\:')", '-f', 'null', '-') 'Idle'
         if ($r.ExitCode -ne 0 -or -not (Test-Path $tmp)) { return @() }
         $out = @(); $t0 = $null
         foreach ($l in [IO.File]::ReadAllLines($tmp)) {

@@ -64,6 +64,8 @@ $menuFillOp = $(if ($c.Forest) { '1' } else { '0.92' })      # a light frost: th
 $menuFill = $(if ($c.Forest) { '#EB' + ([string]$c.Group).Substring(3) } else { [string]$c.Group })   # forest's panel colour carries its own alpha (78 percent): the menu takes the same colour at 92
 if ($c.Room) { $menuFill = [string]$c.Glass }      # Control room: the glass has its own tone, a little lighter than the page
 $navStyle = 'MenuNav'; $winShadow = $(if ($c.Calm) { '0' } else { '0.5' })
+# Control room: the page he is on is marked by one element behind the rows (gold edge 2 px, the warm fill) that Side-Menu.ps1 slides from row to row. The other looks have none.
+$menuMarkXaml = ''; if ($c.Room) { $menuMarkXaml = '<Grid x:Name="MenuMark" VerticalAlignment="Top" Height="44" Visibility="Collapsed" IsHitTestVisible="False"><Grid.RenderTransform><TranslateTransform Y="0"/></Grid.RenderTransform><Border Background="' + $c.Sel + '"/><Border Width="2" HorizontalAlignment="Left" Margin="0,6" Background="' + $c.Accent + '"/></Grid>' }
 $wordFx = $(if ($c.Room) { ' FontWeight="Bold"' } else { '' })      # Control room: the wordmark is the condensed face in bold
 $libSwitchLook = 'HorizontalAlignment="Center" CornerRadius="11" Background="' + $c.Track + '" Padding="3"'
 if ($c.Room) { $libSwitchLook = 'HorizontalAlignment="Left" Background="Transparent" BorderBrush="' + $c.Hair + '" BorderThickness="0,0,0,1" Padding="0"' }      # Control room: the page's own left edge, a hairline under the two choices, no box
@@ -296,7 +298,7 @@ $(Get-ClipThemeXaml $c)
           <Rectangle.Fill><VisualBrush x:Name="FrostBrush" Stretch="None" AlignmentX="Left" AlignmentY="Top" ViewboxUnits="Absolute" Viewbox="0,0,224,600"/></Rectangle.Fill>
           <Rectangle.Effect><BlurEffect Radius="10" RenderingBias="Performance"/></Rectangle.Effect>
         </Rectangle>
-        <Border x:Name="MenuFill" Background="$menuFill" Opacity="$menuFillOp" IsHitTestVisible="False"/>
+        <Border x:Name="MenuFill" Background="$menuFill" Opacity="$menuFillOp" IsHitTestVisible="False"/>$menuMarkXaml
         <StackPanel Margin="0,6,0,0">
           <Button x:Name="MenuToggle" Style="{StaticResource MenuBtn}" AutomationProperties.Name="Menu" ToolTip="Open the menu"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE700;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="Menu" VerticalAlignment="Center" TextWrapping="NoWrap"/></Grid></Button>
           <Border Style="{StaticResource Hair}" Margin="10,5,10,5"/>
@@ -751,7 +753,15 @@ function Show-Page([string]$name) {
     if ($script:mods.ContainsKey($name)) { try { & $script:mods[$name] { Enter-Page } } catch { Write-Log "page $name : $($_.Exception.Message)" } }
     if ($name -eq 'home') { Refresh-Recs -Force; Update-Buttons; try { Show-Seats } catch { Add-SilentError $_ } }
     if ($c.Forest) { try { Set-ForestTabs; Set-ForestCase $win.Content; Update-ForestChrome $name } catch { Write-Log "forest look: $($_.Exception.Message)" } }
-    elseif ($c.Room) { try { Set-ForestCase $win.Content; Set-RoomLook $name; Set-MenuReach } catch { Write-Log "control room look: $($_.Exception.Message)" } }
+    elseif ($c.Room) { try { Set-ForestCase $win.Content; Set-RoomLook $name; Set-MenuReach; Move-MenuMark } catch { Write-Log "control room look: $($_.Exception.Message)" } }
+}
+# CONTROL ROOM only: puts the sliding mark on the menu row of the page now shown (no row checked: hidden). It slides only in a live window; before the window is laid out, or with -Still,
+# it is placed with no motion. A change of size (fold, open, resize) re-places it, glued to its row, only when its row has really moved.
+function Move-MenuMark([switch]$Still) {
+    if (-not $c.Room) { return }
+    $mk = N 'MenuMark'; if (-not $mk) { return }
+    $row = $null; foreach ($n in $navNames) { $b = N $n; if ($b.IsChecked) { $row = $b; break } }
+    [void](Set-MenuMark $mk $row $mk.Parent ($win.IsLoaded -and -not $Still))
 }
 # CONTROL ROOM only: the page-level pass (Theme.ps1 Set-RoomPage) on the page just shown, and Home's own page.
 function Set-RoomLook([string]$name) {
@@ -871,6 +881,7 @@ function Switch-Menu {
     [void](Start-MenuFold (N 'SideMenu') (N 'MenuFrost') (N 'Content') $script:menuOpen $null)
 }
 (N 'MenuToggle').Add_Click({ Switch-Menu }); Set-MenuToggleText
+if ($c.Room) { try { $mmGrid = (N 'MenuMark').Parent; $mmGrid.Add_SizeChanged({ Move-MenuMark -Still }); $mmGrid.Children[$mmGrid.Children.Count - 1].Add_SizeChanged({ Move-MenuMark -Still }) } catch { Add-SilentError $_ } }      # Control room: the mark stays glued to its row when the menu folds or opens and when the window is resized
 foreach ($n in 'LibAll', 'LibFinished') { (N $n).Add_Click({ param($src, $e) Show-Page ([string]$src.Tag) }) }
 (N 'ReviewButton').Add_Click({ Show-Page 'review' })
 (N 'SeatsButton').Add_Click({ Show-Page 'ai' })
@@ -1092,6 +1103,10 @@ if ($Preview) {
     $root.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $sz = $root.DesiredSize
     $root.Arrange([Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)); $root.UpdateLayout()
     if ($script:menuOpen) { Update-MenuFrost (N 'MenuFrost') (N 'Content') }
+    if ($c.Room) { Move-MenuMark -Still }
+    # Diagnostic, Control room only: CLIPSTUDIO_MARK_MIDDLE=<page tag> draws the slide from that page's row to the page now shown (-Page) frozen HALF WAY: the slide's clock sought to 50 percent. CLIPSTUDIO_MARK_FACTS=<file> writes where the mark and every row are.
+    if ($env:CLIPSTUDIO_MARK_MIDDLE -and $c.Room) { try { $mkM = N 'MenuMark'; $ttM = $mkM.RenderTransform; $rowFrom = $null; $rowTo = $null; foreach ($n in $navNames) { if ([string](N $n).Tag -eq $env:CLIPSTUDIO_MARK_MIDDLE.ToLower()) { $rowFrom = N $n }; if ((N $n).IsChecked) { $rowTo = N $n } }; $fromM = (Get-MenuMarkTarget $rowFrom $mkM.Parent).Y; $tM = Get-MenuMarkTarget $rowTo $mkM.Parent; $animM = New-MenuSlideAnimation $fromM $tM.Y; $clkM = $animM.CreateClock(); $ttM.BeginAnimation([Windows.Media.TranslateTransform]::YProperty, $null); $ttM.ApplyAnimationClock([Windows.Media.TranslateTransform]::YProperty, $clkM); $clkM.Controller.Begin(); $clkM.Controller.Pause(); $clkM.Controller.Seek([TimeSpan]::FromMilliseconds($script:MenuSlideMs / 2), [Windows.Media.Animation.TimeSeekOrigin]::BeginTime); for ($k = 0; $k -lt 5 -and [Math]::Abs($ttM.Y - ($fromM + $tM.Y) / 2) -gt 1; $k++) { $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render); Start-Sleep -Milliseconds 40 }; $how = 'clock'; if ([Math]::Abs($ttM.Y - ($fromM + $tM.Y) / 2) -gt 1) { $how = 'easing evaluated at 0.5 (a window that is never shown has no ticking clock)'; $ttM.ApplyAnimationClock([Windows.Media.TranslateTransform]::YProperty, $null); $ttM.Y = $fromM + ($tM.Y - $fromM) * $animM.EasingFunction.Ease(0.5) }; "mark half way ($how): from $fromM to $($tM.Y) now $($ttM.Y)" } catch { Add-SilentError $_; "mark half way FAILED: $($_.Exception.Message)" } }
+    if ($env:CLIPSTUDIO_MARK_FACTS -and $c.Room) { try { $mkF = N 'MenuMark'; $lines = @("mark visible $($mkF.Visibility) y $($mkF.RenderTransform.Y) height $($mkF.ActualHeight) width $($mkF.ActualWidth) tag $($mkF.Tag)"); foreach ($n in $navNames) { $tF = Get-MenuMarkTarget (N $n) $mkF.Parent; $lines += "row $n y $($tF.Y) height $($tF.H) checked $((N $n).IsChecked)" }; [IO.File]::WriteAllLines($env:CLIPSTUDIO_MARK_FACTS, $lines) } catch { Add-SilentError $_ } }
     if ($env:CLIPSTUDIO_ROOM_FACTS -and $c.Room) { try { $pg = $null; if ($script:pages.ContainsKey($script:curPage)) { $pg = $script:pages[$script:curPage] } else { $pg = N 'HomePage' }; $mh = [Windows.LogicalTreeHelper]::FindLogicalNode($pg, 'PvTimeline'); $mi = (N 'SideMenu'); $extra = @("menu open $($script:menuOpen) height $([int]$mi.ActualHeight) top $([int]$mi.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)).Y)"); if ($mh) { $extra += "timeline top $([int]$mh.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)).Y)" }; $pp = $pg.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)); $extra += "page left $([int]$pp.X) top $([int]$pp.Y)"; $extra += "root height $([int]$root.ActualHeight)"; [IO.File]::WriteAllLines($env:CLIPSTUDIO_ROOM_FACTS, @(@(Get-RoomFacts $pg $c) + $extra)) } catch { Add-SilentError $_ } }
     if ($env:CLIPSTUDIO_COUNT_ACCENT) { try { Write-AccentCount $root $env:CLIPSTUDIO_COUNT_ACCENT } catch { Add-SilentError $_ } }
     if ($env:CLIPSTUDIO_SCAN_TEXT) { try { Write-TextScan $root $env:CLIPSTUDIO_SCAN_TEXT } catch { Add-SilentError $_ } }
@@ -1108,5 +1123,5 @@ if ($Preview) {
 }
 Remove-Item $navFile -Force -ErrorAction SilentlyContinue
 $win.Add_SizeChanged({ if ($script:menuOpen) { Update-MenuFrost (N 'MenuFrost') (N 'Content') } })
-$win.Add_Loaded({ if ($script:menuOpen) { Update-MenuFrost (N 'MenuFrost') (N 'Content') }; $win.Activate() | Out-Null; $timer.Start(); $navTimer.Start(); if ($Page -and $Page.ToLower() -ne 'home') { Show-Page $Page.ToLower() } })
+$win.Add_Loaded({ Move-MenuMark -Still; if ($script:menuOpen) { Update-MenuFrost (N 'MenuFrost') (N 'Content') }; $win.Activate() | Out-Null; $timer.Start(); $navTimer.Start(); if ($Page -and $Page.ToLower() -ne 'home') { Show-Page $Page.ToLower() } })
 [void]$win.ShowDialog()

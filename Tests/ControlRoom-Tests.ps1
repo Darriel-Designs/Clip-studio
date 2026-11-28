@@ -109,7 +109,9 @@ Check 'colours: gold is the main button and the page edge, red is only the tally
         $x = Get-ClipThemeXaml $c; $blue = $x.Substring($x.IndexOf('x:Key="Blue"')); $blue = $blue.Substring(0, $blue.IndexOf('</Style>'))
         if ($blue -notmatch 'Property="Background" Value="#FFFFB000"') { throw 'the main button is not gold' }
         $menu = $x.Substring($x.IndexOf('x:Key="MenuNav"')); $menu = $menu.Substring(0, $menu.IndexOf('</Style>'))
-        if ($menu -notmatch 'x:Name="edge" Width="3"[^>]*Background="#FFFFB000"') { throw 'the page in the menu is not marked by a gold edge' }
+        $crMark = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1')), '\$menuMarkXaml = ''<Grid x:Name="MenuMark"[^
+]*').Value      # the page in the menu is marked by ONE sliding element (round G4b), no longer by an edge in the row's own style
+        if ($menu -match 'x:Name="edge"' -or $crMark -notmatch 'Width="2" HorizontalAlignment="Left"[^>]*Background="'' \+ \$c\.Accent' -or $c.Accent -ne $crGold) { throw 'the page in the menu is not marked by a gold edge' }
         foreach ($k in $c.Keys) {
             $v = [string]$c[$k]; if ($v -notmatch '^#[0-9A-Fa-f]{8}$') { continue }
             if ($v -ieq $crRed -and $k -notin 'Bad', 'Tally') { throw "red is used by $k" }
@@ -140,7 +142,9 @@ Check 'the glass menu in this look: a thin line, a light frost, the page he is o
     try {
         $c = Get-ClipTheme 'controlroom'; $x = Get-ClipThemeXaml $c
         $menu = $x.Substring($x.IndexOf('x:Key="MenuNav"')); $menu = $menu.Substring(0, $menu.IndexOf('</Style>'))
-        if ($menu -notmatch [regex]::Escape('Value="#FF251E0D"')) { throw 'the chosen row is not the warm dark tone' }
+        $crMark = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1')), '\$menuMarkXaml = ''<Grid x:Name="MenuMark"[^
+]*').Value      # the warm dark row is the sliding mark's fill (round G4b)
+        if ($c.Sel -ne '#FF251E0D' -or $crMark -notmatch '<Border Background="'' \+ \$c\.Sel') { throw 'the chosen row is not the warm dark tone' }
         if ($menu -notmatch 'JetBrains Mono') { throw 'the menu names are not in the label face' }
         if ($menu -match 'Effect|Gradient') { throw 'the menu has a glow or a gradient' }
         $crHome = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1'))

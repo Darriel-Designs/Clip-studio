@@ -74,9 +74,9 @@ Check 'colours: the menu takes every colour from Theme.ps1 values, in every look
     if ($blk -match '#[0-9A-Fa-f]{6,8}|Gradient|DropShadow') { throw 'the menu block types a colour of its own, or has a gradient or a glow' }
     if ($blk -notmatch 'x:Name="MenuFill" Background="\$menuFill"' -or $mnHome -notmatch '\$menuFill = \$\(if \(\$c\.Forest\) \{ ''#EB'' \+ \(\[string\]\$c\.Group\)\.Substring\(3\) \} else \{ \[string\]\$c\.Group \}\)' -or $blk -notmatch 'BorderThickness="1"' -or $blk -notmatch '<BlurEffect Radius="10"') { throw 'the glass is not a see-through theme fill, a one-pixel hairline and a small blur' }
 }
-Check 'the fold is the one animation: the width, 180 ms, ease in and out, on nothing else' {
+Check 'the fold is the one animation of the menu itself: the width, 180 ms, ease in and out, on nothing else (the one other mover is the Control room mark''s own offset, tested in Menu-Slide-Tests.ps1)' {
     $sm = [IO.File]::ReadAllText((Join-Path $root 'Side-Menu.ps1'))
-    if ([regex]::Matches($sm, 'BeginAnimation').Count -ne 3 -or [regex]::Matches($sm, 'WidthProperty').Count -ne 3) { throw 'something besides the width is animated' }
+    if (([regex]::Matches($sm, 'BeginAnimation').Count - [regex]::Matches($sm, 'BeginAnimation\(\[Windows\.Media\.TranslateTransform\]::YProperty').Count) -ne 3 -or [regex]::Matches($sm, 'WidthProperty').Count -ne 3) { throw 'something besides the width is animated' }
     if ($sm -notmatch 'CubicEase' -or $sm -notmatch "EasingMode = 'EaseInOut'") { throw 'not ease in and out' }
     if ($script:MenuFoldMs -ge 300) { throw "the fold takes $($script:MenuFoldMs) ms" }
     $b0 = $mnHome.IndexOf('x:Name="SideMenu"'); $blk = $mnHome.Substring($b0, $mnHome.IndexOf('</Window>', $b0) - $b0)

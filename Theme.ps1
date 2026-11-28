@@ -278,6 +278,10 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
   </ControlTemplate></Setter.Value></Setter>
 </Style>
 "@
+    if ($c.Room) {      # Control room: the page he is on is marked by ONE element that slides (MenuMark in Clip-Home.ps1), so the row itself draws no edge and no fill of its own, only the bolder name
+        $s.MenuNav = $s.MenuNav.Replace('<Border x:Name="edge" Width="3" HorizontalAlignment="Left" Margin="0,6" Background="$($c.Accent)" Visibility="Collapsed"/>'.Replace('$($c.Accent)', [string]$c.Accent), '')
+        $s.MenuNav = $s.MenuNav.Replace('<Setter TargetName="b" Property="Background" Value="' + $c.Sel + '"/><Setter TargetName="edge" Property="Visibility" Value="Visible"/>', '<Setter TargetName="b" Property="Background" Value="Transparent"/>')
+    }
     # What marks a chosen card, row or colour: the accent, except in Control room, where gold belongs to the song, the main action and the page in the menu.
     $selEdge = Get-ClipSelEdge $c
     # What a chosen card, row or step is filled with: Control room, a quiet grey (the chosen segment's tone) because the brown of Sel reads as gold and gold is for the song, the main action and the menu's page; the other looks keep Sel.
