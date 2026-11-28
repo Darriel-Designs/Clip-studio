@@ -441,7 +441,7 @@ function Add-ClipTimelineNote([string]$MetaFile, [string]$ClipBase, [string]$Tim
 function Get-ClipBuildPython {
     if ($env:CLIPSTUDIO_PYTHON -and (Test-Path -LiteralPath $env:CLIPSTUDIO_PYTHON)) { return [string]$env:CLIPSTUDIO_PYTHON }
     $i = Get-ResolveInfo; if ($i.Python) { return [string]$i.Python }
-    try { $c = Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c -and $c.Source -notmatch '\\WindowsApps\\') { return [string]$c.Source } } catch { Add-SilentError $_ }
+    try { $c = Get-Command (Get-ClipToolName 'python') -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c -and $c.Source -notmatch '\\WindowsApps\\') { return [string]$c.Source } } catch { Add-SilentError $_ }
     return ''
 }
 # Runs the helper with $HelperArgs; returns the one JSON line it prints (as an object), or an object with ok = false and why. $Py and $EnvVars are for the tests' stand-in.

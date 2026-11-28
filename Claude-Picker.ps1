@@ -11,7 +11,7 @@ $script:ClaudeModel = 'claude-opus-5-5'
 # Get-AnthropicKey now lives in Common.ps1, with the AI seats.
 
 function Get-FrameBase64([string]$ffmpeg, [string]$file, [double]$atSec) {
-    $tmp = Join-Path $env:TEMP ("frame-{0}.jpg" -f [Guid]::NewGuid().ToString('N'))
+    $tmp = Join-Path (Get-ClipTempDir) ("frame-{0}.jpg" -f [Guid]::NewGuid().ToString('N'))
     try {
         $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([Math]::Max(0, $atSec)).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture), '-i', $file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', $tmp)
         if ($r.ExitCode -ne 0 -or -not (Test-Path $tmp)) { return $null }
@@ -192,7 +192,7 @@ function Invoke-ClaudePicker([string]$recording, $candidates, [double]$recording
     if (-not $key) { $st = Get-ClaudeCliStatus; if ($st.LoggedIn) { $cli = $st.Exe } }
     if (-not $key -and -not $cli) { Log 'no API key saved and no Claude login connected; using the loudness picker instead'; return $null }
     $cliDir = $null; $md = New-Object Text.StringBuilder
-    if ($cli) { $cliDir = Join-Path $env:TEMP ("clip-claude-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null }
+    if ($cli) { $cliDir = Join-Path (Get-ClipTempDir) ("clip-claude-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null }
     $undWords = $false; if ($understanding -and (Get-Command Test-UnderstoodWords -ErrorAction SilentlyContinue)) { $undWords = Test-UnderstoodWords $understanding }
     if (-not $undWords -and -not (Test-CaptionSupport)) { Log 'Whisper is not installed; using the loudness picker instead'; return $null }
     $ffmpeg = Get-ClipFfmpeg
@@ -352,7 +352,7 @@ function Invoke-MomentJudge([string]$recording, $understanding, $built, [int]$re
     if (-not $key) { $st = Get-ClaudeCliStatus; if ($st.LoggedIn) { $cli = $st.Exe } }
     if (-not $key -and -not $cli) { Log 'no API key saved and no Claude login connected; the moments stay as the plain rules made them'; return $null }
     if (-not (Test-UnderstoodWords $understanding)) { Log 'the words of this recording were not heard, so there is nothing for the AI to judge moments on; they stay as the plain rules made them'; return $null }
-    $cliDir = $null; if ($cli) { $cliDir = Join-Path $env:TEMP ("clip-claude-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null }
+    $cliDir = $null; if ($cli) { $cliDir = Join-Path (Get-ClipTempDir) ("clip-claude-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null }
     $ffmpeg = Get-ClipFfmpeg; $inv = [Globalization.CultureInfo]::InvariantCulture
     $page = Get-MomentJudgePage $understanding $built $recSeconds
     $script:JudgeSent.Route = $(if ($cli) { 'your Claude plan, through your login on this PC' } elseif ($key -eq 'gateway') { 'the AI you chose on the AI page' } else { 'your API key' }); $script:JudgeSent.Lines = @(([string]$page) -split "`n" | Where-Object { $_.Trim() }).Count

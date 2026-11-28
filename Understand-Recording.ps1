@@ -70,7 +70,7 @@
 param([string]$UnderstandThis, [switch]$UnderstandAgain, [string]$UnderstandSettings)
 
 $script:UnderstandVersion = 1
-$script:UnderstandHelper = Join-Path $PSScriptRoot 'helpers\understand.py'
+$script:UnderstandHelper = Join-Path (Join-Path $PSScriptRoot 'helpers') 'understand.py'
 $script:UnderstandLogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 $script:Inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -133,7 +133,7 @@ function Get-UnderstandSettings {
 
 function Get-RecordingFacts([string]$file) {
     $ff = Get-ClipFfmpeg; if (-not $ff) { throw 'the video tool (ffmpeg) was not found on this PC' }
-    $probe = Join-Path (Split-Path $ff) 'ffprobe.exe'; $it = Get-Item -LiteralPath $file
+    $probe = Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe'); $it = Get-Item -LiteralPath $file
     $o = [ordered]@{ name = $it.Name; size = $it.Length; modified = $it.LastWriteTimeUtc.ToString('s'); seconds = 0.0; width = 0; height = 0; soundTracks = 0 }
     if (Test-Path $probe) {
         try { $o.seconds = [Math]::Round([double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $file | Select-Object -First 1), $script:Inv), 2) } catch { Add-SilentError $_ }
@@ -145,7 +145,7 @@ function Get-RecordingFacts([string]$file) {
 
 # The loudness of every second, and the stretches of music. Returns $null when the sound could not be read.
 function Get-SoundMap([string]$file) {
-    $ff = Get-ClipFfmpeg; $raw = Join-Path $env:TEMP ("understand-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
+    $ff = Get-ClipFfmpeg; $raw = Join-Path (Get-ClipTempDir) ("understand-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
     try {
         $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-i', $file, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', $raw)
         if ($r.ExitCode -ne 0 -or -not (Test-Path $raw) -or (Get-Item $raw).Length -lt 16000) { return $null }
@@ -195,7 +195,7 @@ function Read-ImageText([string]$path) {
 # Looks at the recording every $step seconds: the text on screen and the faces. One list entry per look.
 function Get-ScreenSamples([string]$file, [double]$seconds, [int]$width, [bool]$wantFaces = $true) {
     $ff = Get-ClipFfmpeg; $step = [int][Math]::Max(10, [Math]::Ceiling($seconds / 400.0))
-    $shot = Join-Path $env:TEMP ("understand-{0}.jpg" -f [Guid]::NewGuid().ToString('N')); $out = New-Object Collections.ArrayList
+    $shot = Join-Path (Get-ClipTempDir) ("understand-{0}.jpg" -f [Guid]::NewGuid().ToString('N')); $out = New-Object Collections.ArrayList
     # small text is read better from a larger picture: a recording under 2560 wide is doubled first
     $vf = @(); if ($width -gt 0 -and $width -lt 2560) { $vf = @('-vf', 'scale=iw*2:ih*2:flags=lanczos') }
     Add-Type -AssemblyName System.Drawing
@@ -434,14 +434,14 @@ function Get-UnderstandPython {
     $py = Get-Command py.exe -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($py) { $script:UnderstandPy = [pscustomobject]@{ Exe = $py.Source; Pre = @('-3') }; return $script:UnderstandPy }
     # "python.exe" under WindowsApps is the Store's stand-in, which opens the Store instead of running anything
-    $p = Get-Command python.exe -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notmatch '\\WindowsApps\\' } | Select-Object -First 1
+    $p = Get-Command (Get-ClipToolName 'python') -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notmatch '\\WindowsApps\\' } | Select-Object -First 1
     if ($p) { $script:UnderstandPy = [pscustomobject]@{ Exe = $p.Source; Pre = @() } }
     return $script:UnderstandPy
 }
 # Runs the helper and returns what it wrote (an object), or an object with only "error".
 function Invoke-UnderstandHelper([string[]]$helperArgs, [int]$timeoutSec = 600, [string]$helper = '') {
     $py = Get-UnderstandPython; if (-not $py) { return [pscustomobject]@{ error = 'Python was not found on this PC' } }
-    $outFile = Join-Path $env:TEMP ("understand-{0}.json" -f [Guid]::NewGuid().ToString('N'))
+    $outFile = Join-Path (Get-ClipTempDir) ("understand-{0}.json" -f [Guid]::NewGuid().ToString('N'))
     if (-not $helper) { $helper = $script:UnderstandHelper }      # helpers\speakers.py is run the same way (who is speaking, following a face)
     $all = @($py.Pre) + @($helper) + $helperArgs + @('--out', $outFile)
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $py.Exe
@@ -453,7 +453,7 @@ function Invoke-UnderstandHelper([string[]]$helperArgs, [int]$timeoutSec = 600, 
         try {
             try { $p.PriorityClass = 'BelowNormal' } catch { Add-SilentError $_ }
             $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-            if (-not $p.WaitForExit($timeoutSec * 1000)) { try { & taskkill.exe /F /T /PID $p.Id 2>$null | Out-Null } catch { Add-SilentError $_ }; return [pscustomobject]@{ error = "it did not finish in $timeoutSec seconds" } }
+            if (-not $p.WaitForExit($timeoutSec * 1000)) { try { Stop-ClipProcessTree $p } catch { Add-SilentError $_ }; return [pscustomobject]@{ error = "it did not finish in $timeoutSec seconds" } }
             [void]$o.Wait(5000); [void]$e.Wait(5000)
             if (Test-Path $outFile) { return (Get-Content $outFile -Raw -Encoding UTF8 | ConvertFrom-Json) }
             $said = ([string]$e.Result).Trim(); if ($said.Length -gt 300) { $said = $said.Substring($said.Length - 300) }
@@ -500,14 +500,14 @@ function Get-SongBySoundText([bool]$on) {
 # the left of the camera picture) or person 2 (on the right), or to nobody. It runs here, on this PC, with a speaker
 # model that is already on the disk: nothing is fetched and nothing is sent. Without the model, or when the voices
 # cannot be trusted for this recording, only a clearly moving mouth names a line. What cannot be told is "not told".
-$script:SpeakerHelper = Join-Path $PSScriptRoot 'helpers\speakers.py'
+$script:SpeakerHelper = Join-Path (Join-Path $PSScriptRoot 'helpers') 'speakers.py'
 $script:SpeakersVersion = 1
 # The speaker model file to use: the one settings.json names ("voiceModel"), else one kept with the app's own tools,
 # else one a neighbouring project on this PC already keeps. '' when there is none (nothing is ever fetched).
 function Get-VoiceModelPath {
     $want = ([string](Get-UnderstandSettings).voiceModel).Trim()
     try { if ($want -and (Test-Path -LiteralPath $want -ErrorAction Stop)) { return $want } } catch { Add-SilentError $_ }      # a path that cannot be one is the same as none
-    $places = @((Join-Path $PSScriptRoot 'tools\models\voice\*.onnx'), (Join-Path (Split-Path $PSScriptRoot -Parent) '*\data\models\voice-id\*titanet*.onnx'))
+    $places = @((Join-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot 'tools') 'models') 'voice') '*.onnx'), (Join-Path (Join-Path (Join-Path (Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) '*') 'data') 'models') 'voice-id') '*titanet*.onnx'))
     foreach ($pl in $places) { try { $f = Get-ChildItem -Path $pl -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1; if ($f) { return $f.FullName } } catch { Add-SilentError $_ } }
     return ''
 }
@@ -588,7 +588,7 @@ function Get-RecordingSpeakers([string]$file, $facts, $people, $songs, $soundSpa
     }
     if (-not $spans) { return (& $no "Not worked out: no stretch of talk without a song under it was found to learn the voices from. $nobody") }
     $job = [ordered]@{ recording = $file; ffmpeg = $ff; width = [int]$facts.width; height = [int]$facts.height; audio = $(if ($mic) { 1 } else { 0 }); seats = @($seats); spans = @($spans); music = @($music); words = @($units); model = (Get-VoiceModelPath) }
-    $jobFile = Join-Path $env:TEMP ("understand-who-{0}.json" -f [Guid]::NewGuid().ToString('N'))
+    $jobFile = Join-Path (Get-ClipTempDir) ("understand-who-{0}.json" -f [Guid]::NewGuid().ToString('N'))
     try {
         [IO.File]::WriteAllText($jobFile, (ConvertTo-Json -InputObject $job -Depth 6 -Compress), (New-Object Text.UTF8Encoding($false)))
         $res = Invoke-UnderstandHelper @('who', '--job', $jobFile) ([int][Math]::Max(900, [double]$facts.seconds * 2)) $script:SpeakerHelper
@@ -624,7 +624,7 @@ function Get-RecordingWords([string]$file, $facts, $set) {
     $trk = 0; if ([int]$facts.soundTracks -ge 3) { $trk = 1; $t.track = 'mic' }
     $ff = Get-ClipFfmpeg; $why = @()
     if (Get-UnderstandPython) {
-        $wav = Join-Path $env:TEMP ("understand-{0}.wav" -f [Guid]::NewGuid().ToString('N'))
+        $wav = Join-Path (Get-ClipTempDir) ("understand-{0}.wav" -f [Guid]::NewGuid().ToString('N'))
         try {
             $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-i', $file, '-vn', '-map', "0:a:$trk", '-ac', '1', '-ar', '16000', $wav)
             if ($r.ExitCode -eq 0 -and (Test-Path $wav)) {
@@ -708,7 +708,7 @@ function Add-SongNamesBySound([string]$file, $songs, $set, $notes) {
     if (-not @($songs).Count) { return 'no song was found, so there was nothing to name' }
     if ($set.songBySound -ne $true) { foreach ($s in $songs) { $s.bySound.note = 'not asked: naming a song by its sound is switched off' }; return 'switched off, as it is unless you turn it on: titles come from the player on screen only, and nothing was sent off this PC. Turning it on ("songBySound": true in settings.json) sends a 15 second piece of each song to Shazam.' }
     if (-not (Get-UnderstandPython)) { foreach ($s in $songs) { $s.bySound.note = 'not asked: Python was not found' }; return 'not done: Python (or helpers\understand.py) was not found on this PC' }
-    $ff = Get-ClipFfmpeg; $dir = Join-Path $env:TEMP ("understand-id-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $dir | Out-Null
+    $ff = Get-ClipFfmpeg; $dir = Join-Path (Get-ClipTempDir) ("understand-id-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $dir | Out-Null
     try {
         $job = @()
         foreach ($s in $songs) {
@@ -788,7 +788,7 @@ function Add-MissingSongLength([string]$Recording, $u, [string]$file) {
     if (-not $need) { return $false }
     $reader = $null; try { $reader = Get-ScreenReader } catch { Add-SilentError $_ }; if (-not $reader) { return $false }
     $ff = Get-ClipFfmpeg; if (-not $ff) { return $false }
-    $shot = Join-Path $env:TEMP ("understand-len-{0}.jpg" -f [Guid]::NewGuid().ToString('N')); $changed = $false
+    $shot = Join-Path (Get-ClipTempDir) ("understand-len-{0}.jpg" -f [Guid]::NewGuid().ToString('N')); $changed = $false
     $vf = @(); if ([int]$u.recording.width -gt 0 -and [int]$u.recording.width -lt 2560) { $vf = @('-vf', 'scale=iw*2:ih*2:flags=lanczos') }
     try {
         foreach ($s in $need) {
@@ -1019,14 +1019,14 @@ function ConvertTo-LyricLines($looks, [double]$step) {
 function Get-LyricTimeline([string]$file, $box, [double]$from, [double]$length, [double]$perSecond = 2.0) {
     if (-not $box -or $length -lt 0.5) { return $null }
     $reader = $null; try { $reader = Get-ScreenReader } catch { Add-SilentError $_ }; if (-not $reader) { return $null }
-    $ff = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ff) 'ffprobe.exe'; $sw = 0; $sh = 0
+    $ff = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe'); $sw = 0; $sh = 0
     try { $wh = [string](& $probe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x $file | Select-Object -First 1); if ($wh -match '^(\d+)x(\d+)') { $sw = [int]$Matches[1]; $sh = [int]$Matches[2] } } catch { Add-SilentError $_ }
     if (-not $sw -or -not $sh) { return $null }
     # a little wider and taller than where lines were seen: a line can be longer than any seen so far
     $x0 = [Math]::Max(0.0, [double]$box.x - 0.02); $y0 = [Math]::Max(0.0, [double]$box.y - 0.06); $x1 = [Math]::Min(1.0, [double]$box.x + [double]$box.w + 0.06); $y1 = [Math]::Min(1.0, [double]$box.y + [double]$box.h + 0.06)
     $cw = [int]([Math]::Floor(($x1 - $x0) * $sw / 2) * 2); $ch = [int]([Math]::Floor(($y1 - $y0) * $sh / 2) * 2); $cx = [int]($x0 * $sw); $cy = [int]($y0 * $sh); if ($cw -lt 40 -or $ch -lt 20) { return $null }
     $vf = "crop=$($cw):$($ch):$($cx):$($cy),fps=$($perSecond.ToString('0.###', $script:Inv))"; if ($sw -lt 2560) { $vf += ',scale=iw*2:ih*2:flags=lanczos' }
-    $dir = Join-Path $env:TEMP ("understand-lyrics-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $dir | Out-Null
+    $dir = Join-Path (Get-ClipTempDir) ("understand-lyrics-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $dir | Out-Null
     try {
         $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $from.ToString('0.###', $script:Inv), '-t', $length.ToString('0.###', $script:Inv), '-i', $file, '-an', '-vf', $vf, '-q:v', '2', (Join-Path $dir 'l%05d.jpg')) 'BelowNormal'
         $shots = @(Get-ChildItem -LiteralPath $dir -Filter 'l*.jpg' | Sort-Object Name); if (-not $shots) { return $null }

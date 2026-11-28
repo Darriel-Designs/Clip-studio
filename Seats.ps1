@@ -798,10 +798,10 @@ function Invoke-CrewMake([string]$Dir, [string[]]$Clips, [string]$SettingsOverri
         $meta = Read-StageMeta $mf $c; $peak = -1.0; if ($meta -and $null -ne $meta.payoff) { $peak = [double]$meta.payoff }
         if ($on.Count -ge 2 -and $meta -and $meta.PSObject.Properties['moment'] -and $meta.moment) {
             $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Make-Story.ps1'), '-Path', $found, '-Formats', ($on -join ','), '-PeakOffset', $peak.ToString('0.0', $inv), '-Quiet', '-NoPlan'); if ($SettingsOverride) { $a += @('-SettingsOverride', $SettingsOverride) }
-            & powershell.exe @a | Out-Null
+            & (Get-ClipHostExe) @a | Out-Null
         } else {
             $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Convert-Clip.ps1'), '-Path', $found, '-Quiet', '-PeakOffset', $peak.ToString('0.0', $inv)); if ($SettingsOverride) { $a += @('-SettingsOverride', $SettingsOverride) }
-            & powershell.exe @a | Out-Null
+            & (Get-ClipHostExe) @a | Out-Null
         }
         $made++
     }

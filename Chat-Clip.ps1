@@ -31,7 +31,7 @@ try {
     elseif ($made.BaseName -match '^.+ highlight \d+ at [\d-]+$' -and $made.DirectoryName -notmatch '\\(Formatted|Posted|CapCut)$') { $review = $true; $base = $made.BaseName; $layout = 'raw'; $dir = $made.DirectoryName; $src = $made.FullName }
     else { Finish $false '' '' 'This file is not a clip from Clip Studio.' }
     $metaFile = Join-Path $dir 'clips.json'
-    $chatDir = Join-Path $env:TEMP 'clip-chat'; New-Item -ItemType Directory -Force $chatDir | Out-Null
+    $chatDir = Join-Path (Get-ClipTempDir) 'clip-chat'; New-Item -ItemType Directory -Force $chatDir | Out-Null
     $safe = $made.BaseName -replace '[^\w\- ]', '_'
     $histFile = Join-Path $chatDir "$safe.json"
 
@@ -221,7 +221,7 @@ You cannot watch the video. You have the form as it stands, a transcript of the 
 
     $reply = ''
     if ($cli) {
-        $cliDir = Join-Path $env:TEMP ("clip-chat-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null
+        $cliDir = Join-Path (Get-ClipTempDir) ("clip-chat-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null
         try {
             $talk = if ($hist) { ($hist | ForEach-Object { "$(if ($_.role -eq 'user') { 'Streamer' } else { 'You' }): $($_.text)$(if ($_.apply) { "`nAPPLY: $($_.apply)" })" }) -join "`n`n" } else { '(this is the first message)' }
             $request = "$context`n`n----- The chat so far -----`n$talk`n`n----- The streamer's new message -----`n$ask"

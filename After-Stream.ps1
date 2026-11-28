@@ -8,12 +8,12 @@ param([Parameter(Mandatory = $true)][string]$Path, [string[]]$Do)
 
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'Common.ps1')
-. (Join-Path $PSScriptRoot 'Splitter\ClipSplitter.UI.ps1')
-$Icon = Join-Path $PSScriptRoot 'Splitter\ClipSplitter.png'
+. (Join-Path (Join-Path $PSScriptRoot 'Splitter') 'ClipSplitter.UI.ps1')
+$Icon = Join-Path (Join-Path $PSScriptRoot 'Splitter') 'ClipSplitter.png'
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [stream] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
 function Run-Hidden([string]$script, [string]$more) {
-    return Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" $more"
+    return Start-ClipChild -Script $script -More $more
 }
 
 if (-not (Test-Path $Path)) { Write-Log "recording not found: $Path"; return }
@@ -51,7 +51,7 @@ try {
         Write-Log "$($rec.Name): split into parts? $(if ($wantSplit) { 'yes' } else { 'not now' })"
     }
     if ($wantSplit) {
-        $p = Run-Hidden (Join-Path $PSScriptRoot 'Splitter\ClipSplitter.ps1') "-SplitFile `"$($rec.FullName)`" -ShowProgress -NoDoneDialog"
+        $p = Run-Hidden (Join-Path (Join-Path $PSScriptRoot 'Splitter') 'ClipSplitter.ps1') "-SplitFile `"$($rec.FullName)`" -ShowProgress -NoDoneDialog"
         $p.WaitForExit(); $didSplit = (Test-Path $partsDir)
     }
 

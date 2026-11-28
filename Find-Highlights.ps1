@@ -165,7 +165,7 @@ function Update-Taste {
         $clipPath = Join-Path $hlRoot $e.clip
         $folder = Split-Path $clipPath
         if ($postedNames | Where-Object { $_.StartsWith($base) }) { $e.label = 'kept'; $changed = $true; continue }
-        $left = @(); if (Test-Path $folder) { $left = @(Get-ChildItem $folder -File -Recurse -Filter '*.mp4' | Where-Object { $_.BaseName.StartsWith($base) -and $_.FullName -notmatch '\\Earlier\\' }) }
+        $left = @(); if (Test-Path $folder) { $left = @(Get-ChildItem $folder -File -Recurse -Filter '*.mp4' | Where-Object { $_.BaseName.StartsWith($base) -and $_.FullName -notmatch '[\\/]Earlier[\\/]' }) }
         if ($left.Count -eq 0) { $e.label = 'deleted'; $changed = $true }
     }
     if ($changed) { Write-Ledger $ledger }
@@ -190,7 +190,7 @@ function Update-Taste {
 
 if (-not $resume) {      # sections 1 to 3 (Understand and Story). A run that carries on from Story reads their answer from story.json instead, further down.
 # ---------- 1. Listen to the whole recording (audio only, so this is quick) ----------
-$raw = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
+$raw = Join-Path (Get-ClipTempDir) ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
 try {
     $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-i', $rec.FullName, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $raw)
     if ($r.ExitCode -ne 0) { throw "could not read the audio: $($r.Error)" }
@@ -221,7 +221,7 @@ $built = $null; $momentBy = 'the plain rules'; $momentsOn = [bool]($und -and @(G
 if ($momentsOn) { . (Join-Path $PSScriptRoot 'Reaction-Layers.ps1'); . (Join-Path $PSScriptRoot 'Reaction-Moments.ps1') }
 # The sound of one stretch of the recording, a hundred readings a second (dBFS), for putting cuts on quiet points.
 function Get-MomentSound([double]$from, [double]$len) {
-    $rawM = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N')); $invM = [Globalization.CultureInfo]::InvariantCulture
+    $rawM = Join-Path (Get-ClipTempDir) ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N')); $invM = [Globalization.CultureInfo]::InvariantCulture
     try {
         $rM = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $from.ToString('0.###', $invM), '-t', $len.ToString('0.###', $invM), '-i', $rec.FullName, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $rawM)
         if ($rM.ExitCode -ne 0 -or -not (Test-Path $rawM)) { return $null }
@@ -236,7 +236,7 @@ function Get-MomentSound([double]$from, [double]$len) {
 $script:SongHeardSaid = ''
 function Test-MomentSongHeard($mo) {
     $a = [double]$mo.songSpan.start; $len = [double]$mo.songSpan.end - $a; if ($len -lt 6.0) { return $null }
-    $rawS = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N')); $invS = [Globalization.CultureInfo]::InvariantCulture
+    $rawS = Join-Path (Get-ClipTempDir) ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N')); $invS = [Globalization.CultureInfo]::InvariantCulture
     try {
         $rS = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $a.ToString('0.###', $invS), '-t', $len.ToString('0.###', $invS), '-i', $rec.FullName, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', $rawS)
         if ($rS.ExitCode -ne 0 -or -not (Test-Path $rawS) -or (Get-Item $rawS).Length -lt 16000) { return $null }
@@ -270,7 +270,7 @@ if ($crewAi -and $settings.aiPicks -and ((Get-AnthropicKey) -or (Get-ClaudeCliSt
     #   mic  - your own microphone spikes (a shout, a laugh), on recordings that keep the mic on its own audio track
     # Claude still judges every one of them; this only decides what it gets to look at.
     function Get-BandScore([string[]]$pick) {
-        $rawB = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
+        $rawB = Join-Path (Get-ClipTempDir) ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
         try {
             $rB = Invoke-ClipFfmpeg $ffmpeg (@('-hide_banner', '-loglevel', 'error', '-y', '-i', $rec.FullName, '-vn') + $pick + @('-ac', '1', '-ar', '8000', '-f', 's16le', $rawB))
             if ($rB.ExitCode -ne 0) { return $null }
@@ -655,7 +655,7 @@ if (-not $NoFormat) {
             # The settings handed to this run are handed on (the Story maker read the saved settings whatever was asked).
             $moreS = ''; if (@($script:titles | Where-Object { $_.clip -eq [IO.Path]::GetFileNameWithoutExtension($c.Path) -and $_.PSObject.Properties['moment'] }).Count) { $moreS += ' -NoPlan' }
             if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $moreS += " -SettingsOverride `"$SettingsOverride`"" }
-            $p = Start-Process powershell.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$storyMaker`" -Path `"$($c.Path)`" -Formats `"$($on -join ',')`" -PeakOffset $(([double]$c.Peak).ToString('0.0', $invF)) -Quiet$moreS"
+            $p = Start-ClipChild -Wait -Script $storyMaker -More "-Path `"$($c.Path)`" -Formats `"$($on -join ',')`" -PeakOffset $(([double]$c.Peak).ToString('0.0', $invF)) -Quiet$moreS"
             if ($p.ExitCode -ne 0) { Write-Log "$([IO.Path]::GetFileName($c.Path)): the mixed clip could not be made (see the lines above)" }
         } else { & $converter -Path $c.Path -PeakOffset $c.Peak -Quiet -SettingsOverride $SettingsOverride }
     }

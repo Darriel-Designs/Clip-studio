@@ -262,7 +262,7 @@ function ConvertTo-SeamList([double[]]$scores, [double]$scale = 1.0, [double]$sh
 function Measure-ReactionPicture([string]$clipFile, [int]$sw, [int]$sh, [double]$dur, $seats) {
     $res = [pscustomobject]@{ V = @(); H = @(); Motion = @(); Note = '' }
     $ff = Get-ClipFfmpeg; if (-not $ff -or $dur -le 0.5) { $res.Note = 'the clip could not be looked at'; return $res }
-    $dir = Join-Path $env:TEMP ('clip-picture-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $dir | Out-Null
+    $dir = Join-Path (Get-ClipTempDir) ('clip-picture-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $dir | Out-Null
     try {
         $f = { param([double]$v) $v.ToString('0.###', $script:PicInv) }
         $step = [Math]::Max(0.5, $dur / 5.0); $aw = $sw; $ah = Get-PicEven ([Math]::Max(16, $sh / 8.0)); $bw = Get-PicEven ([Math]::Max(16, $sw / 8.0)); $bh = $sh
@@ -588,7 +588,7 @@ function Get-FaceTracks([string]$clipFile, [int]$sw, [int]$sh, [double]$dur, $se
         elseif (-not (Get-UnderstandPython) -or -not (Test-Path $script:SpeakerHelper)) { $why = 'Python (or helpers\speakers.py) was not found' }
         else {
             $job = [ordered]@{ video = $clipFile; ffmpeg = $ff; width = $sw; height = $sh; from = 0.0; to = $dur; fps = $fps; seats = @($ss | ForEach-Object { [pscustomobject]@{ x = [double]$_.X; y = [double]$_.Y; w = [double]$_.W; h = [double]$_.H } }) }
-            $jobFile = Join-Path $env:TEMP ("clip-track-{0}.json" -f [Guid]::NewGuid().ToString('N'))
+            $jobFile = Join-Path (Get-ClipTempDir) ("clip-track-{0}.json" -f [Guid]::NewGuid().ToString('N'))
             try {
                 [IO.File]::WriteAllText($jobFile, (ConvertTo-Json -InputObject $job -Depth 5 -Compress), (New-Object Text.UTF8Encoding($false)))
                 $r = Invoke-UnderstandHelper @('track', '--job', $jobFile) ([int][Math]::Max(300, $dur * 6)) $script:SpeakerHelper
@@ -1075,7 +1075,7 @@ function Get-OpeningShift([string]$clipFile, $seats, [double]$from = 0.0) {
     $res = [pscustomobject]@{ Shift = 0.0; Said = '' }
     $ss = @($seats | Where-Object { $_ }); if (-not $ss) { return $res }
     $ff = Get-ClipFfmpeg; if (-not $ff -or -not (Get-Command Find-FacesInImage -ErrorAction SilentlyContinue)) { return $res }
-    $shot = Join-Path $env:TEMP ('clip-open-' + [Guid]::NewGuid().ToString('N') + '.jpg'); $seen = @()
+    $shot = Join-Path (Get-ClipTempDir) ('clip-open-' + [Guid]::NewGuid().ToString('N') + '.jpg'); $seen = @()
     try {
         foreach ($t in 0.0, 0.25, 0.5, 0.75, 1.0) {
             Remove-Item $shot -Force -ErrorAction SilentlyContinue

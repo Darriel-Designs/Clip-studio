@@ -51,9 +51,9 @@ try {
     $cli = Get-ClaudeCli
     if (-not $cli -and -not $viaGw) { Save-Draft $key (Get-Fallback 'Claude is not available on this PC, so this is a plain caption.'); Write-Log "$key : no Claude, plain caption"; return }
 
-    $work = Join-Path $env:TEMP ("clip-draft-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
+    $work = Join-Path (Get-ClipTempDir) ("clip-draft-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
     try {
-        $ffmpeg = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ffmpeg) 'ffprobe.exe'
+        $ffmpeg = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')
         $dur = 30.0; try { $dur = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture) } catch { Add-SilentError $_ }
         # Six stills across the clip, stamped with their time, in one picture.
         $times = @(0.08, 0.25, 0.42, 0.58, 0.75, 0.92 | ForEach-Object { [Math]::Round($dur * $_, 1) })

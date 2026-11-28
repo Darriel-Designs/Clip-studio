@@ -42,8 +42,8 @@ try {
     function S([string]$k) { if ($srcMeta -and $srcMeta.PSObject.Properties[$k]) { return $srcMeta.$k }; return $null }
 
     # ---------- 1. the work folder ----------
-    $ffmpeg = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ffmpeg) 'ffprobe.exe'
-    $work = Join-Path $env:TEMP ("clip-free-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
+    $ffmpeg = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')
+    $work = Join-Path (Get-ClipTempDir) ("clip-free-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
     $srcCopy = Join-Path $work 'source.mp4'
     try { New-Item -ItemType HardLink -Path $srcCopy -Target $found.FullName -ErrorAction Stop | Out-Null } catch { Copy-Item -LiteralPath $found.FullName -Destination $srcCopy -Force }
     function Probe([string]$file, [string]$entries, [string]$stream = '') { $a = @('-v', 'error'); if ($stream) { $a += @('-select_streams', $stream) }; $a += @('-show_entries', $entries, '-of', 'csv=p=0', $file); return ((& $probe @a | Select-Object -First 1) -as [string]) }
@@ -58,7 +58,7 @@ try {
         $k = 0; $srt = foreach ($sg in $segs) { $k++; $a = [TimeSpan]::FromSeconds([double]$sg.Start); $b = [TimeSpan]::FromSeconds([double]$sg.End); "$k`n$($a.ToString('hh\:mm\:ss\,fff')) --> $($b.ToString('hh\:mm\:ss\,fff'))`n$([string]$sg.Text)`n" }
         [IO.File]::WriteAllText((Join-Path $work 'captions.srt'), ($srt -join "`n"), $utf8)
     }
-    $fontDir = Join-Path $PSScriptRoot 'tools\fonts'; $soundDir = Join-Path $PSScriptRoot 'tools\sounds'
+    $fontDir = Join-Path (Join-Path $PSScriptRoot 'tools') 'fonts'; $soundDir = Join-Path (Join-Path $PSScriptRoot 'tools') 'sounds'
     New-Item -ItemType Directory -Force (Join-Path $work 'fonts'), (Join-Path $work 'sounds') | Out-Null
     $fonts = @(Get-ChildItem $fontDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(otf|ttf)$' }); foreach ($f in $fonts) { Copy-Item $f.FullName (Join-Path $work 'fonts') -Force }
     foreach ($wf in 'arialbd.ttf', 'impact.ttf', 'seguisb.ttf') { $p = Join-Path $env:WINDIR "Fonts\$wf"; if (Test-Path $p) { Copy-Item $p (Join-Path $work 'fonts') -Force } }

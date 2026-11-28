@@ -136,7 +136,7 @@ function Measure-ClipFaces([string]$File, [int]$W, [int]$H, [double]$len, [doubl
         if ($box -le 0) { $box = 0.19 * $H }
         $eyes = @(($seam / 3.0), ($seam + ($H - $seam) / 3.0))
         $job = [ordered]@{ video = $File; ffmpeg = $ff; width = $W; height = $H; from = 0.0; to = $len; fps = 2.0; seats = @($eyes | ForEach-Object { [pscustomobject]@{ x = $W / 2.0 - $box / 2.0; y = $_ - 0.38 * $box; w = $box; h = $box } }) }
-        $jobFile = Join-Path $env:TEMP ("clip-faces-{0}.json" -f [Guid]::NewGuid().ToString('N'))
+        $jobFile = Join-Path (Get-ClipTempDir) ("clip-faces-{0}.json" -f [Guid]::NewGuid().ToString('N'))
         try { [IO.File]::WriteAllText($jobFile, (ConvertTo-Json -InputObject $job -Depth 5 -Compress), (New-Object Text.UTF8Encoding($false))); $r = Invoke-UnderstandHelper @('track', '--job', $jobFile) ([int][Math]::Max(300, $len * 6)) $script:SpeakerHelper }
         finally { Remove-Item $jobFile -Force -ErrorAction SilentlyContinue }
         if ($r.PSObject.Properties['error'] -and $r.error) { $res.Why = "the faces could not be looked for ($([string]$r.error))"; return $res }
@@ -332,7 +332,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     $fi = Get-Item -LiteralPath $File; $inv = [Globalization.CultureInfo]::InvariantCulture
     $nm = [regex]::Match($fi.BaseName, '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)(?: v\d+)?$')
     # the plain vertical versions (Convert-Vertical.ps1) are finished clips too: Vertical\<clip> blur.mp4 and <clip> crop.mp4
-    if (-not $nm.Success -and $fi.DirectoryName -match '\\Vertical$') { $nm = [regex]::Match($fi.BaseName, '^(?<base>.+) (?<layout>blur|crop)$') }
+    if (-not $nm.Success -and $fi.DirectoryName -match '[\\/]Vertical$') { $nm = [regex]::Match($fi.BaseName, '^(?<base>.+) (?<layout>blur|crop)$') }
     if (-not $nm.Success) { return $null }
     $base = $nm.Groups['base'].Value; $layout = $nm.Groups['layout'].Value; $dir = Split-Path $fi.DirectoryName -Parent; $metaFile = Join-Path $dir 'clips.json'
     $meta = $null; if (Test-Path -LiteralPath $metaFile) { try { $meta = @((Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $base } | Select-Object -First 1 } catch { Add-SilentError $_ } }
@@ -341,7 +341,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     $isRx = [bool]($u -and $u.PSObject.Properties['songs']); $recStart = $null; if ($isRx) { $recStart = Get-ClipRecStart $meta $base }
     $checks = New-Object Collections.ArrayList; $script:holdLine = $null
     $add = { param([string]$id, [string]$name, [string]$result, [string]$value, [string]$said, [string]$frame = '') [void]$checks.Add([pscustomobject][ordered]@{ id = $id; name = $name; result = $result; value = $value; said = $said; frame = $frame }) }
-    $ff = Get-ClipFfmpeg; $probe = $null; if ($ff) { $probe = Join-Path (Split-Path $ff) 'ffprobe.exe' }
+    $ff = Get-ClipFfmpeg; $probe = $null; if ($ff) { $probe = Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe') }
     $names = [ordered]@{ 'song-heard' = 'The song is heard, and is about 75 percent of the clip'; 'song-first' = 'The song is heard inside the first 3 seconds'; 'reaction-shown' = 'The reaction shows while the song plays'; 'first-frame' = 'The first frame is not black and has a face'; 'black-frozen' = 'No black or frozen stretch'
         'loudness' = 'Loudness'; 'picture-sound' = 'Picture and sound the same length'; 'safe-areas' = 'Words inside the safe areas'; 'words-over-face' = 'No words over a face'; 'face-edge' = 'No face cut by the edge'
         'captions-yours' = 'Captions only where your words are'; 'headline' = 'The headline'; 'song-card' = 'The song card shows the song''s title'; 'sentence-end' = 'The clip ends where a sentence ends' }
@@ -357,7 +357,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
         if ($aS) { $ad = [double]::Parse([string]$aS.duration, $inv) }
     } catch { Add-SilentError $_ }
     $len = $(if ($null -ne $vd) { $vd } else { 0.0 })
-    $work = Join-Path $env:TEMP ('clip-check-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
+    $work = Join-Path (Get-ClipTempDir) ('clip-check-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
     $kept = @()      # the frames that failed, to be saved beside the clip
     try {
     Add-Type -AssemblyName System.Drawing

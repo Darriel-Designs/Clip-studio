@@ -64,7 +64,7 @@ try {
     if (-not (Test-Path $src)) { Finish $false 'The source highlight for this clip is gone, so it cannot be made again.' }
     $settingsRaw = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json
     $ffmpeg = Get-ClipFfmpeg
-    $dur = 0.0; try { $dur = [double]::Parse((& (Join-Path (Split-Path $ffmpeg) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $src | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+    $dur = 0.0; try { $dur = [double]::Parse((& (Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $src | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
 
     # ---------- what the clip is now ----------
     function Pick($a, $b) { if ($null -ne $a -and [string]$a -ne '') { return $a }; return $b }
@@ -166,7 +166,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
         try {
             if ($cli) {
                 $how = 'your Claude login'
-                $cliDir = Join-Path $env:TEMP ("clip-change-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null
+                $cliDir = Join-Path (Get-ClipTempDir) ("clip-change-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null
                 try {
                     [IO.File]::WriteAllText((Join-Path $cliDir 'request.md'), $request, $utf8); [IO.File]::WriteAllText((Join-Path $cliDir 'brief.md'), $system, $utf8)
                     $r = Invoke-ClaudeCli $cli @('-p', 'Read request.md in the current folder with the Read tool, then answer it following your instructions.', '--output-format', 'json', '--json-schema', ($schema | ConvertTo-Json -Depth 20 -Compress), '--system-prompt-file', (Join-Path $cliDir 'brief.md'), '--tools', 'Read', '--allowedTools', 'Read', '--no-session-persistence') $cliDir 300
@@ -236,8 +236,8 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
     $hookShaped = ($layout -eq 'hook') -or ($isMix -and $mixFormats -contains 'hook')
     $ext = [Math]::Min($ext, $leadAvail)
     if ($ext -ge 1 -and $recFile -and -not $PlanOnly) {
-        $probe = Join-Path (Split-Path $ffmpeg) 'ffprobe.exe'
-        $work0 = Join-Path $env:TEMP 'clip-review'; New-Item -ItemType Directory -Force $work0 | Out-Null
+        $probe = Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')
+        $work0 = Join-Path (Get-ClipTempDir) 'clip-review'; New-Item -ItemType Directory -Force $work0 | Out-Null
         $longer = Join-Path $work0 ("earlier-" + [Guid]::NewGuid().ToString('N') + '.mp4')
         $newStart = [Math]::Max(0.0, $at - $leadNow - $ext)
         $r0 = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $newStart.ToString('0.###', $inv), '-i', $recFile.FullName, '-t', ($dur + $ext).ToString('0.###', $inv), '-map', '0', '-c', 'copy', '-movflags', '+faststart', $longer) 'Normal'
@@ -248,7 +248,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
         $gained = $newDur - $dur; $dur = $newDur
         $new.payoff = [double]$new.payoff + $gained
         Save-Meta @{ leadAdded = [Math]::Round($leadNow + $gained, 1); payoff = [Math]::Round([double]$cur.payoff + $gained, 1) }
-        Remove-Item (Join-Path (Join-Path $env:TEMP 'clip-chat') (($base -replace '[^\w\- ]', '_') + '.transcript.txt')) -Force -ErrorAction SilentlyContinue
+        Remove-Item (Join-Path (Join-Path (Get-ClipTempDir) 'clip-chat') (($base -replace '[^\w\- ]', '_') + '.transcript.txt')) -Force -ErrorAction SilentlyContinue
         Write-Log "$($base): $([Math]::Round($gained, 1)) s of earlier footage pulled from the recording"
     }
     if ($gained -gt 0) {
@@ -259,7 +259,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
     }
     $tailGained = 0.0
     if ($ExtendEnd -ge 1 -and $recFile -and -not $PlanOnly) {
-        $probe = Join-Path (Split-Path $ffmpeg) 'ffprobe.exe'; $work0 = Join-Path $env:TEMP 'clip-review'; New-Item -ItemType Directory -Force $work0 | Out-Null
+        $probe = Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe'); $work0 = Join-Path (Get-ClipTempDir) 'clip-review'; New-Item -ItemType Directory -Force $work0 | Out-Null
         $longer = Join-Path $work0 ("later-" + [Guid]::NewGuid().ToString('N') + '.mp4')
         $curStart = [Math]::Max(0.0, $at - $leadNow - $gained)
         $r1 = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $curStart.ToString('0.###', $inv), '-i', $recFile.FullName, '-t', ($dur + [Math]::Min(60.0, $ExtendEnd)).ToString('0.###', $inv), '-map', '0', '-c', 'copy', '-movflags', '+faststart', $longer) 'Normal'
@@ -364,11 +364,11 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
     $o.ending = [string]$new.ending; $o.captionFrom = [string]$new.caption_from
     $o.clipStart = $(if ($null -ne $clipStart) { $clipStart } else { -1 }); $o.clipEnd = $(if ($null -ne $clipEnd) { $clipEnd } else { -1 })
     $o.hookTease = [bool]$new.open_on_tease; $o.bridgeSeconds = [double]$new.bridge_seconds; $o.resolutionSeconds = [double]$new.resolution_seconds
-    $work = Join-Path $env:TEMP 'clip-review'; New-Item -ItemType Directory -Force $work | Out-Null
+    $work = Join-Path (Get-ClipTempDir) 'clip-review'; New-Item -ItemType Directory -Force $work | Out-Null
     $sf = Join-Path $work ("change-settings-" + [Guid]::NewGuid().ToString('N') + '.json'); [IO.File]::WriteAllText($sf, ($o | ConvertTo-Json -Depth 5), $utf8)
     $started = Get-Date
     Write-Log "$($made.Name): asked `"$($Ask.Trim())`" -> $summary (read by $how)"
-    $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Convert-Clip.ps1')`" -Path `"$src`" -PeakOffset $(([double]$new.payoff).ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet"
+    $proc = Start-ClipChild -Wait -Script (Join-Path $PSScriptRoot 'Convert-Clip.ps1') -More "-Path `"$src`" -PeakOffset $(([double]$new.payoff).ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet"
     Remove-Item $sf -Force -ErrorAction SilentlyContinue
 
     $fresh = (Test-Path $outFile) -and ((Get-Item $outFile).LastWriteTime -ge $started.AddSeconds(-2)) -and ((Get-Item $outFile).Length -gt 0)
@@ -385,7 +385,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
     Save-Meta @{ changes = @($history | Select-Object -Last 12); prev = $pv; "prev_$newLayout" = $pv }
     try {
         $mp = (Read-All | Where-Object { $_.clip -eq $base } | Select-Object -First 1)."map_$newLayout"
-        if ($mp) { $lenOut = 0.0; try { $lenOut = [double]::Parse((& (Join-Path (Split-Path $ffmpeg) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $outFile | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+        if ($mp) { $lenOut = 0.0; try { $lenOut = [double]::Parse((& (Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $outFile | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
             $summary = ($summary + " What came out: the clip is $([Math]::Round($lenOut, 1)) seconds long and shows source seconds $([Math]::Round([double]$mp.s0, 1)) to $([Math]::Round([double]$mp.e, 1))$(if ([double]$mp.T0 -gt 0) { ", after a $([Math]::Round([double]$mp.T0, 1)) second tease" }).").Trim() }
     } catch { Add-SilentError $_ }
     Finish $true $summary $cannot $outFile $how

@@ -16,7 +16,7 @@ if (-not (Test-Path $draftsRoot)) { throw 'CapCut project folder not found. Is C
 $mainName = 'gameplay.mp4'
 if ($ClipFile) {
     if (-not (Test-Path -LiteralPath $ClipFile)) { throw "The clip file is gone: $ClipFile" }
-    $gameSrc = (Get-Item -LiteralPath $ClipFile).FullName; $none = Join-Path $env:TEMP 'clipstudio-no-such-file'; $camSrc = "$none.mp4"; $srtSrc = "$none.srt"; $mainName = 'clip.mp4'
+    $gameSrc = (Get-Item -LiteralPath $ClipFile).FullName; $none = Join-Path (Get-ClipTempDir) 'clipstudio-no-such-file'; $camSrc = "$none.mp4"; $srtSrc = "$none.srt"; $mainName = 'clip.mp4'
     if (-not $Name) { $Name = [IO.Path]::GetFileNameWithoutExtension($gameSrc) }
 } else {
     if (-not $KitPath) { throw 'Give either -KitPath or -ClipFile.' }
@@ -32,7 +32,7 @@ $Name = Split-Path $draftDir -Leaf
 $mediaDir = Join-Path $draftDir 'media'
 New-Item -ItemType Directory -Force $mediaDir | Out-Null
 
-$ffmpeg = Get-ClipFfmpeg; $ffprobe = Join-Path (Split-Path $ffmpeg) 'ffprobe.exe'
+$ffmpeg = Get-ClipFfmpeg; $ffprobe = Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')
 function Get-Media([string]$src, [string]$destName) {
     $dest = Join-Path $mediaDir $destName
     Copy-Item $src $dest -Force

@@ -318,19 +318,19 @@ function Invoke-SendBackRemake([string]$MetaFile, [string]$ClipBase, [string[]]$
     $own = @($layouts | Where-Object { $_ -in 'hook', 'gameplay', 'story', 'fill', 'fit' }); $skipped = @($layouts | Where-Object { $_ -notin 'hook', 'gameplay', 'story', 'fill', 'fit', 'mix' })
     $said = @(); $ok = $true; $before = @{}; foreach ($l in $layouts) { $ck = $meta."check_$l"; $before[$l] = $(if ($ck) { [string]$ck.checked } else { '' }) }
     $peak = -1.0; if ($null -ne $meta.payoff) { $peak = [double]$meta.payoff }
-    $tmpSet = Join-Path $env:TEMP ("clip-sendback-" + [Guid]::NewGuid().ToString('N') + '.json')
+    $tmpSet = Join-Path (Get-ClipTempDir) ("clip-sendback-" + [Guid]::NewGuid().ToString('N') + '.json')
     try {
         if ($own.Count) {
             foreach ($pair in @(@('hook', 'layoutHook'), @('gameplay', 'layoutGameplay'), @('story', 'layoutStory'), @('fill', 'layoutFill'), @('fit', 'layoutFit'))) { $set | Add-Member -NotePropertyName $pair[1] -NotePropertyValue ($own -contains $pair[0]) -Force }
             $set | Add-Member -NotePropertyName layoutMix -NotePropertyValue $false -Force
             [IO.File]::WriteAllText($tmpSet, ($set | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding($false)))
             $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Convert-Clip.ps1'), '-Path', $found, '-Quiet', '-PeakOffset', $peak.ToString('0.0', $script:SendBackInv), '-SettingsOverride', $tmpSet)
-            & powershell.exe @a | Out-Null
+            & (Get-ClipHostExe) @a | Out-Null
         }
         if ($layouts -contains 'mix') {
             if ($meta.PSObject.Properties['moment'] -and $meta.moment) {
                 $on = @(); foreach ($pair in @(@('hook', 'layoutHook'), @('gameplay', 'layoutGameplay'), @('story', 'layoutStory'), @('fill', 'layoutFill'), @('fit', 'layoutFit'))) { $raw = $null; try { $raw = Get-Content -LiteralPath $base -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ }; if ($raw -and $raw.($pair[1]) -eq $true) { $on += $pair[0] } }
-                if ($on.Count -ge 2) { $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Make-Story.ps1'), '-Path', $found, '-Formats', ($on -join ','), '-PeakOffset', $peak.ToString('0.0', $script:SendBackInv), '-Quiet', '-NoPlan'); if ($SettingsOverride -and (Test-Path -LiteralPath $SettingsOverride)) { $a += @('-SettingsOverride', $SettingsOverride) }; & powershell.exe @a | Out-Null }
+                if ($on.Count -ge 2) { $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Make-Story.ps1'), '-Path', $found, '-Formats', ($on -join ','), '-PeakOffset', $peak.ToString('0.0', $script:SendBackInv), '-Quiet', '-NoPlan'); if ($SettingsOverride -and (Test-Path -LiteralPath $SettingsOverride)) { $a += @('-SettingsOverride', $SettingsOverride) }; & (Get-ClipHostExe) @a | Out-Null }
                 else { $skipped += 'mix' }
             } else { $skipped += 'mix' }
         }

@@ -82,7 +82,7 @@ function Get-ClipRecordingFacts($File) {
     $ck = "$($File.FullName)|$($File.Length)|$($File.LastWriteTimeUtc.Ticks)"; if ($script:ClipRecordFacts.ContainsKey($ck)) { return $script:ClipRecordFacts[$ck] }
     $inv = [Globalization.CultureInfo]::InvariantCulture
     try {
-        $ff = Get-ClipFfmpeg; $probe = $null; if ($ff) { $probe = Join-Path (Split-Path $ff) 'ffprobe.exe' }
+        $ff = Get-ClipFfmpeg; $probe = $null; if ($ff) { $probe = Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe') }
         if (-not $probe -or -not (Test-Path -LiteralPath $probe)) { $o.Why = @('the video tool (ffmpeg) is not on this PC') }
         else {
             $txt = (@(& $probe -v error -show_entries stream=codec_type,r_frame_rate,start_time -of json $File.FullName) -join "`n")
@@ -111,10 +111,10 @@ function Get-ClipPostedFrom([string]$ClipsDir, [string]$ClipBase) {
     try {
         $pf = Join-Path (Join-Path (Split-Path $ClipsDir -Parent) 'Posted') 'posted-from.json'; if (-not [IO.File]::Exists($pf)) { return $null }
         $m = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-Json; if (-not $m) { return $null }
-        $here = [IO.Path]::GetFullPath($ClipsDir).TrimEnd('\')
+        $here = [IO.Path]::GetFullPath($ClipsDir).TrimEnd('\', '/')
         foreach ($p in $m.PSObject.Properties) {
             $v = $p.Value; if (-not $v -or [string]$v.clip -ne $ClipBase -or -not [string]$v.dir) { continue }
-            if ([IO.Path]::GetFullPath([string]$v.dir).TrimEnd('\') -ieq $here) { return [pscustomobject]@{ Name = [string]$p.Name; Saved = ([string]$v.saved -replace 'T', ' ') } }
+            if ([IO.Path]::GetFullPath([string]$v.dir).TrimEnd('\', '/') -ieq $here) { return [pscustomobject]@{ Name = [string]$p.Name; Saved = ([string]$v.saved -replace 'T', ' ') } }
         }
     } catch { Add-SilentError $_ }
     return $null

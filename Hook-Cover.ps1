@@ -104,10 +104,10 @@ function Get-EdgePath {
 function Invoke-EdgeShot([string]$HtmlPath, [string]$PngPath, [int]$Width, [int]$Height, [double]$Scale = 1, [string]$ProfileName = 'clip-hook-edge', [switch]$NoWait) {
     $edge = Get-EdgePath; if (-not $edge) { return $false }
     Remove-Item $PngPath -Force -ErrorAction SilentlyContinue
-    $prof = Join-Path $env:TEMP $ProfileName
+    $prof = Join-Path (Get-ClipTempDir) $ProfileName
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $edgeArgs = "--headless=new --disable-gpu --no-first-run --no-default-browser-check --disable-extensions --hide-scrollbars --allow-file-access-from-files --force-device-scale-factor=$($Scale.ToString('0.##', $inv)) --default-background-color=00000000 --user-data-dir=`"$prof`" --window-size=$Width,$Height --screenshot=`"$PngPath`" `"file:///$($HtmlPath -replace '\\', '/')`""
-    $p = Start-Process $edge -ArgumentList $edgeArgs -WindowStyle Hidden -PassThru
+    $hs = Get-ClipHiddenStyle; $p = Start-Process $edge -ArgumentList $edgeArgs @hs -PassThru
     if ($NoWait) { return $p }      # the caller watches for the picture itself, so a window stays responsive
     if (-not $p.WaitForExit(25000)) { try { $p.Kill() } catch { Add-SilentError $_ } }
     for ($i = 0; $i -lt 20 -and -not (Test-Path $PngPath); $i++) { Start-Sleep -Milliseconds 150 }

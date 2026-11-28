@@ -71,7 +71,7 @@ function Get-LiftGamma {
     if ($null -ne $script:liftGamma) { return $script:liftGamma }
     $script:liftGamma = 1.0
     if ($s.PSObject.Properties['autoBrighten'] -and $s.autoBrighten -eq $false) { return 1.0 }
-    $raw = Join-Path $env:TEMP ("clip-luma-" + [Guid]::NewGuid().ToString('N') + '.raw')
+    $raw = Join-Path (Get-ClipTempDir) ("clip-luma-" + [Guid]::NewGuid().ToString('N') + '.raw')
     try {
         $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-an', '-vf', 'fps=1/2,scale=32:18,format=gray', '-f', 'rawvideo', $raw) 'Idle' $ToolsDir
         if ($r.ExitCode -eq 0 -and (Test-Path $raw)) {
@@ -115,7 +115,7 @@ $W = $shapes[$ratio][0]; $H = $shapes[$ratio][1]
 $tag = $ratio -replace ':', 'x'
 
 # Source size.
-$probe = & (Join-Path (Split-Path $ffmpeg) 'ffprobe.exe') -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 $clip.FullName
+$probe = & (Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')) -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 $clip.FullName
 $sw, $sh = ($probe | Select-Object -First 1) -split ',' | ForEach-Object { [int]$_ }
 if (-not $sw -or -not $sh) { Write-Log "could not read the size of $($clip.Name)"; exit 1 }
 
@@ -124,7 +124,7 @@ if (-not $sw -or -not $sh) { Write-Log "could not read the size of $($clip.Name)
 $rx = $null
 if (-not $PreviewDir) {
     try {
-        $lenRx = 0.0; try { $lenRx = [double]::Parse((& (Join-Path (Split-Path $ffmpeg) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture) } catch { Add-SilentError $_ }
+        $lenRx = 0.0; try { $lenRx = [double]::Parse((& (Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture) } catch { Add-SilentError $_ }
         $rx = Get-ReactionContext $clip $lenRx
     } catch { Write-Log "$($clip.Name): what was understood of the recording could not be read ($($_.Exception.Message)), so this clip is made the plain way"; $rx = $null }
 }
@@ -295,7 +295,7 @@ if ($PreviewDir) {
     Get-ChildItem $PreviewDir -Include *.png, preview.json -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     $full = Get-FullFfmpeg; $pf = if ($full) { $full } else { $ffmpeg }
     $dur = 0.0
-    try { $dur = [double]::Parse((& (Join-Path (Split-Path $ffmpeg) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $invP) } catch { Add-SilentError $_ }
+    try { $dur = [double]::Parse((& (Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $invP) } catch { Add-SilentError $_ }
     $at = if ($PreviewAt -ge 0) { $PreviewAt } else { $dur / 3 }
     if ($dur -gt 2) { $at = $at % ($dur - 1) }
     $atS = $at.ToString('0.00', $invP)
@@ -797,7 +797,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     # fades out and in for a twenty-fifth of a second either side of each cut, so a join does not click.
     function Remove-ClipSections([string]$file, $ranges) {
         $rs = @($ranges | Where-Object { $_ -and $_[1] - $_[0] -ge 0.2 } | Sort-Object { [double]$_[0] }); if (-not $rs) { return $false }
-        $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }; $probe = Join-Path (Split-Path $full) 'ffprobe.exe'
+        $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }; $probe = Join-Path (Split-Path $full) (Get-ClipToolName 'ffprobe')
         $aud = [bool](& $probe -v error -select_streams a -show_entries stream=index -of csv=p=0 $file | Select-Object -First 1)
         $dur = 0.0; try { $dur = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $file | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
         $fps = 30.0; try { $fr = [string](& $probe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 $file | Select-Object -First 1); if ($fr -match '^(\d+)/(\d+)') { if ([int]$Matches[2] -gt 0) { $fps = [int]$Matches[1] / [double][int]$Matches[2] } } } catch { Add-SilentError $_ }
@@ -837,7 +837,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     # all, after the final levelling, so nothing round them moves; the picture is copied as it is. On any failure the clip is left as it was.
     # $spans: on the clip's clock before the cut pieces ($cuts) were taken out; they are carried through them here, on whole frames.
     function Add-SwearMute([string]$file, $spans, $cuts = @()) {
-        $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }; $probe = Join-Path (Split-Path $full) 'ffprobe.exe'
+        $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }; $probe = Join-Path (Split-Path $full) (Get-ClipToolName 'ffprobe')
         $fps = 30.0; try { $fr = [string](& $probe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 $file | Select-Object -First 1); if ($fr -match '^(\d+)/(\d+)') { if ([int]$Matches[2] -gt 0) { $fps = [int]$Matches[1] / [double][int]$Matches[2] } } } catch { Add-SilentError $_ }
         $ps = @(@(foreach ($sp in @($spans | Where-Object { $_ })) { Convert-SpanAfterCuts $sp $cuts $fps }) | Where-Object { $_ }); $mf = Get-SwearMuteFilter $ps; if (-not $mf) { return }
         $tmpOut = [IO.Path]::Combine((Split-Path $file), ('~mute ' + [Guid]::NewGuid().ToString('N') + '.mp4'))
@@ -935,7 +935,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     # Mixes sounds into a finished clip. $items: At (seconds into the finished clip), File, Volume. The picture is copied untouched.
     function Add-ClipSounds([string]$file, $items) {
         $use = @($items | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path (Join-Path $ToolsDir 'sounds') ([string]$_.File))) }); if (-not $use) { return }
-        $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }; $probe = Join-Path (Split-Path $full) 'ffprobe.exe'
+        $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }; $probe = Join-Path (Split-Path $full) (Get-ClipToolName 'ffprobe')
         $aud = [bool](& $probe -v error -select_streams a -show_entries stream=index -of csv=p=0 $file | Select-Object -First 1)
         $len = 0.0; try { $len = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $file | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
         $in = @('-i', $file); $g = if ($aud) { '[0:a:0]aresample=48000,aformat=channel_layouts=stereo[m0];' } else { "anullsrc=r=48000:cl=stereo,atrim=0:$($len.ToString('0.###', $inv))[m0];" }
@@ -952,7 +952,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     # GTA-style ending: the last frame freezes and turns grey, a dark band and red WASTED come up, with a low hit sound.
     function Add-WastedEnding([string]$file) {
         $full = Get-FullFfmpeg; if (-not $full) { Write-Log "WASTED ending skipped for $(Split-Path $file -Leaf): it needs the full ffmpeg"; return }
-        $probe = Join-Path (Split-Path $full) 'ffprobe.exe'
+        $probe = Join-Path (Split-Path $full) (Get-ClipToolName 'ffprobe')
         $len = 0.0; try { $len = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $file | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
         if ($len -le 1) { return }
         $aud = [bool](& $probe -v error -select_streams a -show_entries stream=index -of csv=p=0 $file | Select-Object -First 1)
@@ -963,7 +963,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
         $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"
         # GTA's own lettering is the Pricedown font (free from its maker, Typodermic; the licence is kept next to it). Without the file, Impact is used.
-        $hasPd = Test-Path (Join-Path $ToolsDir 'fonts\Pricedown Bl.otf')
+        $hasPd = Test-Path (Join-Path (Join-Path $ToolsDir 'fonts') 'Pricedown Bl.otf')
         $wFont = if ($hasPd) { 'Pricedown Black' } else { 'Impact' }; $wSize = if ($hasPd) { 0.125 } else { 0.105 }; $wSpace = if ($hasPd) { 3 } else { 6 }
         $bandH = [int]($H * 0.15); $bandY = [int](($H - $bandH) / 2)
         $ass = @('[Script Info]', 'ScriptType: v4.00+', "PlayResX: $W", "PlayResY: $H", 'ScaledBorderAndShadow: yes', '', '[V4+ Styles]',
@@ -1079,8 +1079,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             # a few seconds of it. No hook line or no room to build up to the payoff means it is not a clip.
             $p = [double]$PeakOffset
             $clipDur = 0.0
-            try { $clipDur = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
-            $hasAudio = [bool](& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -select_streams a:0 -show_entries stream=index -of csv=p=0 $clip.FullName)
+            try { $clipDur = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+            $hasAudio = [bool](& (Join-Path (Split-Path (Get-ClipFfmpeg)) (Get-ClipToolName 'ffprobe')) -v error -select_streams a:0 -show_entries stream=index -of csv=p=0 $clip.FullName)
             $isMix = [bool]$job.Mix; $useHook = (-not $isMix) -or [bool]$s.mixHook
             $mixMeta = $null
             if ($isMix) { try { $tfM = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfM) { $mixMeta = @((Get-Content $tfM -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 } } catch { Add-SilentError $_ } }
@@ -1305,7 +1305,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($zi) { $filter = $filter + '[zin];' + (Get-ZoomGraph 'zin' $zi) }
         }
         $cutA = if ($null -ne $exactStart) { $exactStart } else { 0.0 }; $cutB = $null
-        $lenAll = 0.0; try { $lenAll = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+        $lenAll = 0.0; try { $lenAll = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
         if ($lenAll -gt 0) { $cutA = [Math]::Min($cutA, [Math]::Max(0.0, $lenAll - 3)); if ($null -ne $exactEnd -and $exactEnd -lt $lenAll - 0.2) { $cutB = [Math]::Max($cutA + 3, $exactEnd) } }
         $trimmed = ($cutA -gt 0.05 -or $null -ne $cutB); $shownEnd = $(if ($null -ne $cutB) { $cutB } else { $lenAll })
         # One person: UNDER or OVER, decided once for the whole clip (the cues get Place, BottomY and FsOver; an OVER clip's picture is made again)
@@ -1318,7 +1318,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         if ($job.Faces -and $rxPic -and $hookText) { $cuesJ = @(Get-CuesClearOfCover $cues $cutA ($cutA + $coverSpan)) }      # the headline and the words share the band between the faces
         if ($trimmed -and $hookText -and -not $cover) { $extra2 += [pscustomobject]@{ Start = $cutA; End = $cutA + 3.5; Text = $hookText; Align = [int]$job.HookAlign; MarginV = [int]$job.HookMargin; Style = 'Hook' } }      # the headline follows the new start
         if ($socialText) {
-            $len2 = 0.0; try { $len2 = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+            $len2 = 0.0; try { $len2 = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
             $sc = Get-SocialCue $(if ($trimmed -and $shownEnd -gt 0) { $shownEnd } else { $len2 }); if ($sc) { $extra2 += $sc }
         }
         $camArgs2 = @()
@@ -1357,7 +1357,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         if ($r.ExitCode -eq 0) { Write-Log "$(Split-Path $out -Leaf): $((Set-StageLevel $outTmp (Set-ClipLoudness $outTmp)).Said)" }
         if (Complete-ClipRender $outTmp $out $r.ExitCode) {
             $done += $job.Name
-            $lenP = 0.0; try { $lenP = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
+            $lenP = 0.0; try { $lenP = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
             $endP = $(if ($null -ne $cutB) { $cutB } else { $lenP }); $cutSrc = @(); $cutFin = @(); $left = $endP - $cutA
             foreach ($cc in (Get-ClipCuts $job.Name)) { $ca = [Math]::Max($cutA, [double]$cc.from); $cb = [Math]::Min($endP, [double]$cc.to); if ($cb - $ca -ge 0.2 -and $left - ($cb - $ca) -ge 3) { $left -= ($cb - $ca); $cutSrc += [pscustomobject]@{ from = [Math]::Round($ca, 3); to = [Math]::Round($cb, 3) }; $cutFin += , @(($ca - $cutA), ($cb - $cutA)) } }
             if ($cutFin -and -not (Remove-ClipSections $out $cutFin)) { $cutSrc = @(); $cutFin = @() }

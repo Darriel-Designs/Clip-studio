@@ -21,7 +21,7 @@
 
 $script:ResolveDir = 'C:\Program Files\Blackmagic Design\DaVinci Resolve'
 $script:ResolveApiDir = Join-Path $(if ($env:PROGRAMDATA) { $env:PROGRAMDATA } else { 'C:\ProgramData' }) 'Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting'
-$script:ResolveHelper = Join-Path $PSScriptRoot 'helpers\resolve_import.py'
+$script:ResolveHelper = Join-Path (Join-Path $PSScriptRoot 'helpers') 'resolve_import.py'
 $script:ResolveByHand = 'In DaVinci Resolve: open a project, then File > Import > Timeline..., and choose this file. If Resolve asks where the footage is, point it at the folder of the recording.'
 $script:ResolveNotAcross = 'Not carried over: captions, the player bar, the headline, the close-ups of the faces, zooms, the socials tag, an ending, added sounds, the fades at each cut and the levelling of the sound. The pieces show the recording as it was recorded.'
 
@@ -58,7 +58,7 @@ function ConvertFrom-FileUrl([string]$url) { return ([Uri]::UnescapeDataString((
 # (how many sound tracks), Channels, SampleRate. $null when it could not be read.
 function Get-TimelineMedia([string]$file) {
     $ff = Get-ClipFfmpeg; if (-not $ff -or -not (Test-Path -LiteralPath $file)) { return $null }
-    $probe = Join-Path (Split-Path $ff) 'ffprobe.exe'; if (-not (Test-Path -LiteralPath $probe)) { return $null }
+    $probe = Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe'); if (-not (Test-Path -LiteralPath $probe)) { return $null }
     $inv = [Globalization.CultureInfo]::InvariantCulture
     try {
         $j = (& $probe -v error -show_entries 'stream=codec_type,r_frame_rate,width,height,sample_rate,channels:format=duration' -of json $file | Out-String | ConvertFrom-Json)
@@ -131,7 +131,7 @@ function New-ResolveTimeline([string]$File, [string]$OutPath = '') {
     if (-not $File -or -not (Test-Path -LiteralPath $File)) { $res.Why = 'the clip was not found'; return $res }
     $fi = Get-Item -LiteralPath $File; $layout = ''; $found = $null; $clipsDir = ''
     $nm = [regex]::Match($fi.BaseName, '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$')
-    if ($nm.Success -and $fi.DirectoryName -match '\\Formatted$') {
+    if ($nm.Success -and $fi.DirectoryName -match '[\\/]Formatted$') {
         $layout = $nm.Groups['layout'].Value; $base = $nm.Groups['base'].Value; $clipsDir = Split-Path $fi.DirectoryName -Parent
         $fp = Join-Path $clipsDir ($base + '.mp4'); if (Test-Path -LiteralPath $fp) { $found = Get-Item -LiteralPath $fp }
     } else { $base = $fi.BaseName; $clipsDir = $fi.DirectoryName; $found = $fi }
@@ -224,7 +224,7 @@ function Get-ResolveImportCall([string]$timelineFile, [string]$name, $info = $nu
     if (-not $info) { $info = Get-ResolveInfo }
     if (-not $info.Api -or -not (Test-Path -LiteralPath $script:ResolveHelper)) { return $null }
     $py = [string]$info.Python
-    if (-not $py) { try { $c = Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c -and $c.Source -notmatch '\\WindowsApps\\') { $py = [string]$c.Source } } catch { Add-SilentError $_ } }
+    if (-not $py) { try { $c = Get-Command (Get-ClipToolName 'python') -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c -and $c.Source -notmatch '\\WindowsApps\\') { $py = [string]$c.Source } } catch { Add-SilentError $_ } }
     if (-not $py) { return $null }
     return [pscustomobject]@{ Exe = $py; Args = @($script:ResolveHelper, $timelineFile, $name); Env = @{ RESOLVE_SCRIPT_API = $script:ResolveApiDir; RESOLVE_SCRIPT_LIB = (Join-Path $script:ResolveDir 'fusionscript.dll') } }
 }
