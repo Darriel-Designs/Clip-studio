@@ -12,11 +12,7 @@
 # route everywhere would move numbers on the app that runs today. CLIP_IMAGE_ROUTE=raw forces this route under 5.1 too
 # (for the checks that compare the two routes, and for making a clip with it), and nothing else reads that variable.
 #
-# What is NOT here, on purpose: measuring and drawing TEXT (Reaction-Layers.ps1 Get-CapFontSize, Get-CaptionTextWidth;
-# Reaction-Picture.ps1 Get-TextCapsRatio, Get-FirstFrameCardFit, New-FirstFrameCardPng; Cover-Design.ps1 Test-BrandFont).
-# Those ask the fonts installed on the PC through GDI+ and draw lettering with it; without a library there is nothing that
-# measures a font the same way, so they stay on System.Drawing (which works under PowerShell 7 on Windows) and are the
-# open part of the Mac work.
+# Measuring and drawing TEXT is Text.ps1 (the font files' own tables, and ffmpeg's drawtext), on the same two routes.
 # Dot-sourced by Common.ps1 after Platform.ps1. ASCII-only source.
 
 function Test-ClipDrawingRoute {

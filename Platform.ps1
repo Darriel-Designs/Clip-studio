@@ -45,6 +45,20 @@ function Get-ClipDataDir([ValidateSet('Roaming', 'Local', 'Home')][string]$Kind 
     return [Environment]::GetFolderPath('LocalApplicationData')
 }
 
+# The folders this machine keeps typefaces in (the app's own Fonts folder is added by Text.ps1). Windows: the Fonts
+# folder and the one a font installed for this user alone goes to. A Mac: the system's, its Supplemental set (where
+# Arial, Arial Black and the other classic faces are), the machine's and the user's own.
+function Get-ClipFontDirs {
+    if (Test-ClipIsWindows) {
+        $w = [string]$env:WINDIR; if (-not $w) { $w = 'C:\Windows' }; $o = @(Join-Path $w 'Fonts')
+        $l = [string]$env:LOCALAPPDATA; if ($l) { $o += (Join-Path (Join-Path (Join-Path $l 'Microsoft') 'Windows') 'Fonts') }
+        return $o
+    }
+    $h = Get-ClipDataDir 'Home'
+    if (Test-ClipIsMac) { return @('/System/Library/Fonts', '/System/Library/Fonts/Supplemental', '/Library/Fonts', (Join-Path (Join-Path $h 'Library') 'Fonts')) }
+    return @('/usr/share/fonts', '/usr/local/share/fonts', (Join-Path (Join-Path (Join-Path $h '.local') 'share') 'fonts'))
+}
+
 # ----- starting a child script with no window -----
 # Start-Process -WindowStyle and the -WindowStyle switch of PowerShell itself exist only on Windows; elsewhere a child
 # started without a terminal has no window anyway. Splat this into Start-Process: @{ WindowStyle = 'Hidden' } on

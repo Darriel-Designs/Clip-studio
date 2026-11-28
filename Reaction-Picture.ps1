@@ -1186,12 +1186,14 @@ $script:CardCapsMax = 96.0
 $script:CardArtistMin = 34.0       # px of the artist's lettering at 1920 (it is half the title's font size above that)
 $script:CardPad = 16.0
 function Get-TextCapsRatio([string]$font) {
+    if (-not (Test-ClipDrawingRoute)) { return (Get-TextCapsRatioRaw $font) }      # PowerShell 7 and a Mac: the font file itself (Text.ps1)
     Add-Type -AssemblyName System.Drawing
     $gp = New-Object Drawing.Drawing2D.GraphicsPath; try { $ff = New-Object Drawing.FontFamily $font } catch { $ff = New-Object Drawing.FontFamily 'Arial' }
     $gp.AddString('H', $ff, 1, 100.0, (New-Object Drawing.PointF 0, 0), [Drawing.StringFormat]::GenericTypographic); $b = $gp.GetBounds(); $gp.Dispose(); $ff.Dispose(); return [double]($b.Height / 100.0)
 }
 # The largest card that fits: Lines (the title, in capitals, broken on words, at most three), TitlePx (the font size), CapsPx (the height of its capitals), ArtistPx, W, H. $null when none fits.
 function Get-FirstFrameCardFit([string]$title, [string]$artist, [string]$font, [double]$maxW, [double]$maxH, [double]$k) {
+    if (-not (Test-ClipDrawingRoute)) { return (Get-FirstFrameCardFitRaw $title $artist $font $maxW $maxH $k) }      # PowerShell 7 and a Mac: the font file itself (Text.ps1)
     Add-Type -AssemblyName System.Drawing
     $title = ([string]$title).Trim().ToUpper(); $artist = ([string]$artist).Trim(); if (-not $title) { return $null }
     try { $fam = New-Object Drawing.FontFamily $font } catch { $fam = New-Object Drawing.FontFamily 'Arial' }

@@ -41,6 +41,7 @@ function Get-CaptionLetterHeight([int]$H, [string]$size = '') { if (-not $size) 
 # the whole line (the part above the baseline plus the part below), which differs from font to font, so it is measured.
 $script:CapRatio = @{}
 function Get-CapFontSize([string]$font, [double]$letterPx) {
+    if (-not (Test-ClipDrawingRoute)) { return (Get-CapFontSizeRaw $font $letterPx) }      # PowerShell 7 and a Mac: the font file itself (Text.ps1)
     if (-not $script:CapRatio.ContainsKey($font)) {
         $ratio = 0.51      # Arial Black, measured; used when the font cannot be asked
         try {
@@ -649,6 +650,7 @@ function Get-SlimFontSize([double]$k = 1.0) { return [int][Math]::Round([double]
 # font is asked through System.Drawing; when it cannot be asked, a width per letter that holds for a condensed brand face.
 $script:CapMeter = @{}
 function Get-CaptionTextWidth([string]$font, [double]$fs, [string]$text) {
+    if (-not (Test-ClipDrawingRoute)) { return (Get-CaptionTextWidthRaw $font $fs $text) }      # PowerShell 7 and a Mac: the font file itself (Text.ps1)
     if (-not $text) { return 0.0 }
     try {
         if (-not $script:CapMeter.ContainsKey($font)) {
