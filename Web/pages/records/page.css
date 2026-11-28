@@ -1,0 +1,2 @@
+/* The Library row's page only hands over to the library page (Web\pages\library): it has no look of its own. */
+#page-records { display: none; }
