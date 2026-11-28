@@ -420,7 +420,7 @@ function Get-ClipSubLine($clip) {
 function Get-ClipWhere($clip) {
     $id = [string]$clip.Stage; $stg = $clip.Stages.$id; $state = [string]$stg.state; $title = Get-StageTitle $id
     if ($id -eq 'post' -and $state -eq 'done') { return @{ Head = 'Saved to post'; Colour = $c.Sub; Sub = 'It is on the Post page.' } }
-    if ($id -eq 'post' -and $state -eq 'needs you') { return @{ Head = 'Ready to post'; Colour = $c.Sub; Sub = ([string]$clip.Stages.check.line) } }
+    if ($id -eq 'post' -and $state -eq 'needs you') { return @{ Head = 'Ready to watch'; Colour = $c.Sub; Sub = ([string]$clip.Stages.check.line) } }
     if ($state -eq 'needs you') { return @{ Head = $(if ($id -eq 'check') { 'Stopped at Check' } else { "Needs you at $title" }); Colour = $c.Bad; Sub = ([string]$stg.line) } }
     if ($state -eq 'to do again') { return @{ Head = "Sent back to $title"; Colour = $c.Sub; Sub = ([string]$stg.line) } }
     if ($state -eq 'held') { return @{ Head = "Held at $title"; Colour = $c.Sub; Sub = ([string]$stg.line) } }

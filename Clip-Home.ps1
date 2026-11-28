@@ -388,7 +388,7 @@ function Refresh-Recs([switch]$Force) {
     (N 'RecHead').Text = $(if ($c.Room) { "Your recordings [$($recs.Count)]" } else { "Your recordings ($($recs.Count))" }); (N 'RecHead').ToolTip = "Recordings are read from $folder"
     $hlTotal = ($recs | Measure-Object Highlights -Sum).Sum
     $script:hlTotalN = [int]$hlTotal; try { Update-MenuCounts } catch { Add-SilentError $_ }
-    $posted = @(Get-PostedClips).Count
+    $posted = @(Get-ReadyToPostClips).Count
     (N 'ClipSummary').Text = "All recordings: $([int]$hlTotal) found, $posted ready to post."
 }
 # The clips of a recording as a short list for the middle of Home: their titles, at most six. Read only.
@@ -714,7 +714,7 @@ function Set-LibraryView([string]$view) {
 }
 function Update-PostDot {
     $n = 0
-    try { $n = @(Get-PostedClips).Count } catch { Add-SilentError $_ }
+    try { $n = @(Get-ReadyToPostClips).Count } catch { Add-SilentError $_ }
     $script:postN = $n
     (N 'PostDot').Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }
     (N 'NavPost').ToolTip = if ($n -gt 0) { "$n clip$(if ($n -ne 1) { 's' }) waiting to post." } else { 'Nothing waiting to post. Clips you mark Ready to post show up here.' }
@@ -1084,6 +1084,7 @@ function Write-TextScan($root, [string]$file) {
         if ($v.TextAlignment -eq 'Center') { $x0 = $pt.X + ($v.ActualWidth - $drawn) / 2 } elseif ($v.TextAlignment -eq 'Right') { $x0 = $pt.X + $v.ActualWidth - $drawn }
         $t = ([string]$v.Text -replace '\s+', ' '); if ($t.Length -gt 60) { $t = $t.Substring(0, 60) + '...' }
         [void]$items.Add([pscustomobject]@{ X = $x0; Y = $pt.Y; W = $drawn; H = $v.ActualHeight; Text = $t; Size = $v.FontSize })
+        if ($env:CLIPSTUDIO_SCAN_ALL) { [void]$out.Add("shown  size $($v.FontSize) face $($v.FontFamily.Source -replace '^.*#', '' -replace ',.*$', '')  `"$([string]$v.Text -replace '\s+', ' ')`"") }      # W1: every text shown, whole (the tests read what a page says)
         if ($kind) { [void]$out.Add("$kind  [$([int]$pt.X),$([int]$pt.Y) $([int]$v.ActualWidth)x$([int]$v.ActualHeight) size $($v.FontSize)]  `"$t`"") }
     }
     for ($a = 0; $a -lt $items.Count; $a++) { for ($b = $a + 1; $b -lt $items.Count; $b++) {

@@ -346,7 +346,8 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
         else { $lines += New-StageLine 'post' 'you' 'Saved as ready to post.' 'You pressed Ready to post. The app posts nothing without your yes.' '' 'post' }
     }
     elseif ($yours.Count) { $st.post = New-StageState 'needs you' "You passed it for posting yourself ($((@($yours | ForEach-Object { Get-StageLayoutLabel $_ })) -join ', ')), though the rule had refused it. Save it as ready to post in the Library, under Finished." 'you' }
-    elseif ($st.check.state -eq 'done') { $st.post = New-StageState 'needs you' 'Ready for you: watch it, then press Ready to post. You post, not the app.' }
+    elseif ($st.check.state -eq 'done' -and $st.look.state -eq 'needs you') { $st.post = New-StageState 'not done yet' 'Not ready to watch yet: Look needs you first.' }
+    elseif ($st.check.state -eq 'done') { $st.post = New-StageState 'needs you' 'Ready to watch: watch it, then press Ready to post.' }
     else { $st.post = New-StageState 'not done yet' 'Waiting for a clip that has passed Check.' }
 
     if ($wait -and (Get-CrewStageOfSeat $wait)) { $now = Get-CrewStageOfSeat $wait; return [pscustomobject]@{ stage = $now; stages = ([pscustomobject]$st); lines = @($lines) } }
@@ -634,7 +635,7 @@ function Get-RecordingStages([string]$Dir) {
             'look' { $rail.look = & $mk $state $(if ($need) { "$need with no headline" } else { "$done of $n done" }) $(if ($need) { "$done of $n done" } elseif ($done -lt $n) { "$($n - $done) not made yet" } else { 'in your Brand' }) 'What was put on each version is noted as it is made: the caption lines, the headline, the player bar. Check then reads them back off the frames.' }
             'sound' { $rail.sound = & $mk $state "$done of $n levelled" $(if ($need) { "$need not at the level" } elseif ($done -lt $n) { "$($n - $done) not made yet" } else { 'to -14, measured' }) 'Measured with the broadcast loudness meter, before and after, on the finished file.' }
             'check' { $rail.check = & $mk $state $(if ($need) { "$need stopped here" } else { "$done passed" }) $(if ($need -and $done) { "$done passed every check" } elseif ($done -lt $n -and -not $need) { "$($n - $done) not checked yet" } else { 'nobody has listened' }) 'A fixed list measured on the finished file. A check that could not run counts as not passed.' }
-            'post' { $rail.post = & $mk $(if ($need) { 'needs you' } else { $state }) $(if ($need) { "$need ready for you" } elseif ($done) { "$done saved to post" } else { 'none ready' }) $(if ($hold) { "$hold held" } else { 'you post, not the app' }) 'A clip waits here once it has passed Check. Saving it as ready to post is your yes.' }
+            'post' { $saved = @(Get-ReadyToPostClips $Dir).Count; $rail.post = & $mk $(if ($need) { 'needs you' } else { $state }) $(if ($need) { "$need ready to watch" } elseif ($saved) { "$saved ready to post" } else { 'none ready' }) $(if ($hold) { "$hold held" } elseif ($need -and $saved) { "$saved ready to post" } else { 'posted from the Post page' }) 'A clip waits here once it has passed Check, and Look has nothing left for you. Saving it as ready to post is your yes.' }
         }
     }
     if ($story) { $needs += [pscustomobject]@{ Stage = 'story'; Clip = ''; Kind = 'story'; Head = 'Story is waiting for you.'; Text = "$(Get-StagePlural $waiting.Count 'clip was' 'clips were') picked and nothing is cut yet. Look at them under Story: hold one back, or keep one the rules held back. Then press Hand on to the Editor.$(if ($n) { ' The clips listed here are from an earlier search; they are set aside, not deleted, when the new ones are cut.' })" } }
@@ -650,7 +651,7 @@ function Get-RecordingStages([string]$Dir) {
     if ($crewWait.Dirty.Count) { $needs += [pscustomobject]@{ Stage = 'cut'; Clip = [string]$crewWait.Dirty[0]; Kind = 'seat'; Head = "$(Get-StagePlural $crewWait.Dirty.Count 'clip was' 'clips were') changed by you."; Text = 'Not made again yet. Hand on at the desk to make it with your changes.' } }
     if ($crewWait.Seat -and $crewWait.Seat -ne 'story') { $ws = Get-CrewStageOfSeat $crewWait.Seat; $rail[$ws] = & $mk 'needs you' "$($crewWait.Clips.Count) waiting for you" 'at this desk, until you hand on' ([string]$rail[$ws].knows) }
     $ready = @($clips | Where-Object { $_.Stages.post.state -eq 'needs you' })
-    if ($ready.Count) { $needs += [pscustomobject]@{ Stage = 'post'; Clip = $ready[0].Clip; Kind = 'ready'; Head = "$(Get-StagePlural $ready.Count 'clip is' 'clips are') ready to post."; Text = 'Watch it in the Library, under Finished, then press Ready to post, or leave it.' } }
+    if ($ready.Count) { $needs += [pscustomobject]@{ Stage = 'post'; Clip = $ready[0].Clip; Kind = 'ready'; Head = "$(Get-StagePlural $ready.Count 'clip is' 'clips are') ready to watch."; Text = 'Watch it in the Library, under Finished, then press Ready to post, or leave it.' } }
 
     return [pscustomobject]@{ Dir = $Dir; Name = $name; When = $when; Understood = $uf; Clips = $clips; Held = @($held); DecidedBy = $decided; Notes = $notes; Waiting = @($waiting); IsWaiting = [bool]$story; RecordingFile = $recFile
                               Rail = ([pscustomobject]$rail); Needs = @($needs); Kind = $(if ($uf) { 'Reactions' } else { 'found by loudness' }); CrewWait = $crewWait }

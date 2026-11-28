@@ -1012,6 +1012,17 @@ function Get-PostedClips {
     if (-not (Test-Path -LiteralPath $p)) { return @() }
     return @(Get-ChildItem -LiteralPath $p -File -Filter '*.mp4' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)
 }
+# THE one meaning of "ready to post", for every page and every count: a clip he SAVED with Ready to post (the Library, under Finished, or a run
+# set to wait never), waiting in Highlights\Posted until it goes up. A clip that passed Check and has not been saved is "ready to watch", never
+# "ready to post". With -Dir, only the saved clips that came from that recording's clips folder (posted-from.json, kept by Post-Rule.ps1).
+function Get-ReadyToPostClips([string]$Dir = '') {
+    $all = @(Get-PostedClips)
+    if (-not $Dir -or -not $all.Count) { return $all }
+    $map = $null; try { $mf = Join-Path (Get-PostedFolder) 'posted-from.json'; if (Test-Path -LiteralPath $mf) { $map = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { Add-SilentError $_ }
+    if (-not $map) { return @() }
+    $want = [IO.Path]::GetFullPath($Dir).TrimEnd([char]92)
+    return @($all | Where-Object { $p = $map.PSObject.Properties[$_.Name]; $p -and $p.Value -and [string]$p.Value.dir -and ([IO.Path]::GetFullPath([string]$p.Value.dir).TrimEnd([char]92) -ieq $want) })
+}
 # The found clips of every recording. Finished versions, saved copies and clips set aside by an earlier search are not found clips.
 function Get-FoundClipFiles {
     return @(Get-ChildItem (Get-HighlightsRoot) -Recurse -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue |

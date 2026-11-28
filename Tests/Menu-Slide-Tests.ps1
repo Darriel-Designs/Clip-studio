@@ -91,9 +91,17 @@ Check 'picking another page slides the mark from the old row to the new one in a
         $a = Set-MenuMark $s.Mark $s.Rows[9] $s.Grid $true
         if ($null -eq $a) { throw 'no slide started' }
         Equal $a.From 61; Equal $a.To 457
-        $sw = [Diagnostics.Stopwatch]::StartNew(); Wait-Ms 60
-        $mid = $s.Mark.RenderTransform.Y; if ($mid -le 61 -or $mid -ge 457) { throw "after 60 ms the mark is at $mid, not part way" }
-        Wait-Ms 400
+        if (-not $s.Mark.RenderTransform.HasAnimatedProperties) { throw 'the mark is not being animated' }
+        # part way, read off the slide's own clock and not the wall clock (W1, 11-28: "after 60 ms" by the wall clock failed when other jobs ran beside it,
+        # because the first frame can come later than 60 ms): a clock of the very animation Set-MenuMark started, stopped at 60 ms and at 160 ms of its time
+        $at = { param([int]$ms) $k = $a.CreateClock(); $k.Controller.Begin(); $k.Controller.Pause(); $k.Controller.SeekAlignedToLastTick([TimeSpan]::FromMilliseconds($ms), [Windows.Media.Animation.TimeSeekOrigin]::BeginTime); $v = [double]$a.GetCurrentValue([double]61, [double]457, $k); $k.Controller.Stop(); $v }
+        $m60 = & $at 60; $m160 = & $at 160
+        if ($m60 -le 61 -or $m60 -ge 457) { throw "60 ms into the slide the mark is at $m60, not part way" }
+        if ($m160 -le $m60 -or $m160 -ge 457) { throw "160 ms into the slide the mark is at $m160, not further on than $m60 and short of 457" }
+        # and on the screen: every place the mark is drawn at while it slides lies between the two rows and never goes back, and it ends exactly on the row
+        $seen = New-Object Collections.Generic.List[double]; $sw = [Diagnostics.Stopwatch]::StartNew()
+        while ($sw.ElapsedMilliseconds -lt 5000) { $seen.Add([double]$s.Mark.RenderTransform.Y); if (-not $s.Mark.RenderTransform.HasAnimatedProperties -and [double]$s.Mark.RenderTransform.Y -eq 457) { break }; Wait-Ms 10 }
+        for ($k = 0; $k -lt $seen.Count; $k++) { if ($seen[$k] -lt 61 -or $seen[$k] -gt 457) { throw "the mark was drawn at $($seen[$k]), outside the two rows" }; if ($k -and $seen[$k] + 0.01 -lt $seen[$k - 1]) { throw "the mark went back from $($seen[$k - 1]) to $($seen[$k])" } }
         Equal $s.Mark.RenderTransform.Y 457; Equal $s.Mark.Tag 457
         if ($s.Mark.RenderTransform.HasAnimatedProperties) { throw 'the slide is still holding the position' }
         Equal $s.Rows[9].ActualHeight 44; Equal $s.Menu.Width 56

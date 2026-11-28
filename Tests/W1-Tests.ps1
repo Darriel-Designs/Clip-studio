@@ -1,0 +1,124 @@
+# Round W1 (11-28): real defects, the house finish's switches (R4, W-0626), and the cheap text items of the AI-tells audit in Control room (W-0617, W-0618).
+# Run by Tests\Run-Tests.ps1, which dot-sources this file after the others: it uses that file's Check, Equal, $root and $tmp, and the helpers of
+# Stages-Tests.ps1 (New-StClip, Add-StVersion, $stU), Library-Tests.ps1 (New-LibPageModule, New-LibShell, Add-LibPage, Invoke-LibPump, New-LibFixture,
+# Get-LibPageTexts) and ControlRoom-Tests.ps1 (Get-CrXamlHash). Not meant to be run by itself.
+# Everything here is made up, in the temp folder. No window of the app opens (pictures are drawn by Clip-Home.ps1 -Preview), nothing talks to Resolve. ASCII-only source.
+Write-Output 'Round W1 (defects, the house finish switches, the AI-tells text items):'
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
+if (-not (Get-Command Get-ClipFinishPack -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Clip-Record.ps1'); . (Join-Path $root 'Resolve-Finish.ps1') }
+if (-not (Get-Command Save-ClipToPost -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Post-Rule.ps1') }
+$w1Base = Join-Path $env:TEMP ('clipstudio-w1-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $w1Base | Out-Null
+$w1OldRec = $env:CLIPSTUDIO_RECORDINGS; $w1OldSkin = $env:CLIPSTUDIO_SKIN; $w1OldLight = $env:CLIPSTUDIO_LIGHT
+function Reset-W1Env {
+    if ($null -eq $w1OldRec) { Remove-Item Env:\CLIPSTUDIO_RECORDINGS -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_RECORDINGS = $w1OldRec }
+    if ($null -eq $w1OldSkin) { Remove-Item Env:\CLIPSTUDIO_SKIN -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_SKIN = $w1OldSkin }
+    if ($null -eq $w1OldLight) { Remove-Item Env:\CLIPSTUDIO_LIGHT -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_LIGHT = $w1OldLight }
+    foreach ($v in 'CLIPSTUDIO_SCAN_TEXT', 'CLIPSTUDIO_SCAN_ALL', 'CLIPSTUDIO_ROOM_FACTS') { Remove-Item "Env:\$v" -ErrorAction SilentlyContinue }
+}
+# A made-up recordings folder: one recording, understood, with two clips that passed Check: one has a headline, one has none (so Look needs him).
+$w1RecName = '2031-02-03 04-05-06'
+function New-W1Recordings([string]$name) {
+    $rec = Join-Path $w1Base $name; $d = Join-Path $rec "Highlights\$w1RecName"; New-Item -ItemType Directory -Force (Join-Path $d 'Formatted') | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $rec "$w1RecName.mkv"), [byte[]](0, 0, 0, 0))
+    $a = Add-StVersion (New-StClip "$w1RecName highlight 01 at 0-03-58" 'A written headline') 'gameplay' 'passed' 'A written headline'
+    $b = Add-StVersion (New-StClip "$w1RecName highlight 02 at 0-09-47") 'gameplay' 'passed'
+    $b.song = [pscustomobject]@{ id = 1; title = 'Let Me Love U Better'; artist = 'Ezra' }; $b.moment.song = $b.song
+    foreach ($e in $a, $b) { [IO.File]::WriteAllBytes((Join-Path $d "$($e.clip).mp4"), [byte[]](0, 0, 0, 0)); [IO.File]::WriteAllBytes((Join-Path $d "Formatted\$($e.clip) gameplay 1080x1920.mp4"), [byte[]](0, 0, 0, 0)) }
+    Save-TextSafe (Join-Path $d 'clips.json') (ConvertTo-Json @($a, $b) -Depth 10)
+    Save-TextSafe (Join-Path $d 'understanding.json') (ConvertTo-Json $stU -Depth 10)
+    return [pscustomobject]@{ Root = $rec; Dir = $d; A = [string]$a.clip; B = [string]$b.clip; Meta = (Join-Path $d 'clips.json') }
+}
+# Draws one page with Clip-Home.ps1 -Preview and returns every text it shows (CLIPSTUDIO_SCAN_ALL), as 'size|face|text'.
+function Get-W1Shown([string]$page, [string]$skin, [string]$recs) {
+    $png = Join-Path $w1Base "$skin-$page.png"; $scan = Join-Path $w1Base "$skin-$page.txt"; foreach ($f in $png, $scan) { if (Test-Path $f) { Remove-Item $f -Force } }
+    $env:CLIPSTUDIO_SKIN = $skin; $env:CLIPSTUDIO_LIGHT = '0'; $env:CLIPSTUDIO_RECORDINGS = $recs; $env:CLIPSTUDIO_SCAN_TEXT = $scan; $env:CLIPSTUDIO_SCAN_ALL = '1'
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu folded -SkipSkinPick 2>&1 | Out-String }
+    finally { $ErrorActionPreference = $eap; Reset-W1Env }
+    if (-not (Test-Path $scan)) { throw "the $page page wrote no text scan: $out" }
+    $lines = @([IO.File]::ReadAllLines($scan))
+    return [pscustomobject]@{ Shown = @($lines | Where-Object { $_ -match '^shown  size ([\d.]+) face (.*?)  "(.*)"$' } | ForEach-Object { [pscustomobject]@{ Size = [double]$Matches[1]; Face = $Matches[2]; Text = $Matches[3] } }); Findings = @($lines | Select-Object -Skip 1 | Where-Object { $_ -notmatch '^shown  ' }) }
+}
+
+# ---------------- A1: "ready to post" means one thing, from one function ----------------
+Check 'A1: a clip that passed Check but needs a headline is not counted as ready; one with a headline is "ready to watch", never "ready to post" until he saves it' {
+    $b = Get-ClipStageRecord (Add-StVersion (New-StClip 'R highlight 02 at 0-09-47') 'gameplay' 'passed') $stU
+    Equal $b.stages.look.state 'needs you'; Equal $b.stages.check.state 'done'; Equal $b.stages.post.state 'not done yet'; if ($b.stages.post.line -match '(?i)ready to post|ready for you') { throw $b.stages.post.line }
+    $a = Get-ClipStageRecord (Add-StVersion (New-StClip 'R highlight 01 at 0-03-58' 'A written headline') 'gameplay' 'passed' 'A written headline') $stU
+    Equal $a.stages.post.state 'needs you'; if ($a.stages.post.line -notmatch '^Ready to watch') { throw $a.stages.post.line } }
+Check 'A1: every page counts "ready to post" with Get-ReadyToPostClips: nothing saved is 0 on Home and on Stages; a saved clip is 1 on both, and only for its own recording' {
+    $f = New-W1Recordings 'a1'; $env:CLIPSTUDIO_RECORDINGS = $f.Root
+    try {
+        Equal @(Get-ReadyToPostClips).Count 0; Equal @(Get-ReadyToPostClips $f.Dir).Count 0
+        $r = Get-RecordingStages $f.Dir
+        Equal $r.Rail.post.head '1 ready to watch'; Equal $r.Rail.post.state 'needs you'
+        $all = (@($r.Rail.post.head, $r.Rail.post.sub) + @($r.Needs | ForEach-Object { "$($_.Head) $($_.Text)" })) -join ' | '
+        if ($all -match '(?i)\d+ (clips? (is|are) )?ready to post') { throw "a clip nobody saved is called ready to post: $all" }
+        Equal @($r.Needs | Where-Object { $_.Kind -eq 'ready' }).Count 1; Equal @($r.Needs | Where-Object { $_.Kind -eq 'ready' })[0].Head '1 clip is ready to watch.'
+        # he saves the one with a headline, as the Library does (Save-ClipToPost, then status saved)
+        $fin = Join-Path $f.Dir "Formatted\$($f.A) gameplay 1080x1920.mp4"
+        $s = Save-ClipToPost $fin (Get-PostedFolder) 'A written headline.mp4' $f.Meta $f.A 'gameplay'; if (-not $s.Ok) { throw $s.Said }; Update-ClipMeta $f.Meta $f.A @{ status = 'saved' }
+        Equal @(Get-ReadyToPostClips).Count 1; Equal @(Get-ReadyToPostClips $f.Dir).Count 1; Equal @(Get-ReadyToPostClips (Join-Path $f.Root 'Highlights\another')).Count 0
+        $r = Get-RecordingStages $f.Dir; Equal $r.Rail.post.head '1 ready to post'; Equal @($r.Needs | Where-Object { $_.Kind -eq 'ready' }).Count 0
+    } finally { Reset-W1Env }
+    $h = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1'))
+    Equal ([regex]::Matches($h, '@\(Get-ReadyToPostClips\)\.Count')).Count 2; if ($h -match '@\(Get-PostedClips\)\.Count') { throw 'Home still counts ready to post its own way' } }
+Check 'A1: Home draws the same number as Stages for the same clips (made-up recording: 0 ready to post on both, 1 ready to watch on Stages)' {
+    $f = New-W1Recordings 'a1draw'
+    $home1 = Get-W1Shown 'home' 'controlroom' $f.Root; $st = Get-W1Shown 'stages' 'controlroom' $f.Root
+    $hs = @($home1.Shown | Where-Object { $_.Text -match 'ready to post' }); if (-not $hs.Count -or $hs[0].Text -notmatch '0 ready to post') { throw "Home says: $(($hs | ForEach-Object { $_.Text }) -join ' | ')" }
+    if (@($st.Shown | Where-Object { $_.Text -match '(?i)\b[1-9]\d* (clips? (is|are) )?ready to post' }).Count) { throw 'Stages calls a clip nobody saved ready to post' }
+    if (-not @($st.Shown | Where-Object { $_.Text -eq '1 ready to watch' }).Count) { throw "the Post stage does not say 1 ready to watch: $((@($st.Shown | Where-Object { $_.Text -match 'ready' }) | ForEach-Object { $_.Text }) -join ' | ')" } }
+
+# ---------------- A2: the All clips page shows the whole time ----------------
+Check 'A2: the Last change column is wide enough for the longest time, "28 Nov, 12:59 pm", in this look''s faces (the row''s and the mono one), and the header and the rows use the one width' {
+    $src = [IO.File]::ReadAllText((Join-Path $root 'Library-Page.ps1'))
+    if ($src -notmatch '\$script:WhenColW = \$\(if \(\$c\.Room\) \{ (\d+) \} else \{ 100 \}\)') { throw 'no column width for the time' }; $w = [int]$Matches[1]
+    Equal ([regex]::Matches($src, "ColumnDefinition Width=.\`$script:WhenColW.")).Count 2
+    $cR = Get-ClipTheme 'controlroom'
+    foreach ($face in $cR.Font, $cR.FontMono) { foreach ($t in '28 Nov, 12:59 pm', '28 NOV, 12:59 PM') {
+        $tf = New-Object Windows.Media.Typeface((New-Object Windows.Media.FontFamily $face), 'Normal', 'Normal', 'Normal')
+        $ft = New-Object Windows.Media.FormattedText($t, [Globalization.CultureInfo]::InvariantCulture, 'LeftToRight', $tf, 12, [Windows.Media.Brushes]::Black, 1.0)
+        if ($ft.WidthIncludingTrailingWhitespace -gt $w) { throw "'$t' in $face is $([int]$ft.WidthIncludingTrailingWhitespace) px, the column $w" } } } }
+Check 'A2: drawn in Control room, no time on the All clips page is cut (the made-up library: four rows)' {
+    $d = Join-Path $w1Base 'a2lib'; New-Item -ItemType Directory -Force $d | Out-Null; [void](New-LibFixture $d)
+    $s = Get-W1Shown 'records' 'controlroom' $d
+    $times = @($s.Shown | Where-Object { $_.Text -match '^\d{1,2} [A-Za-z]{3}, \d{1,2}:\d\d [ap]m$' }); if ($times.Count -lt 4) { throw "the times shown: $(($s.Shown | ForEach-Object { $_.Text }) -join ' | ')" }
+    $cut = @($s.Findings | Where-Object { $_ -match '"\d{1,2} [A-Za-z]{3}, \d{1,2}:\d\d' }); if ($cut.Count) { throw ($cut -join ' / ') } }
+
+# ---------------- A3: the theme XAML's hash does not depend on how Theme.ps1's lines end ----------------
+Check 'A3: the older looks'' recorded XAML hash is the same from an LF copy and a CRLF copy of Theme.ps1 (the text is the same; only the line ends differ)' {
+    $want = @{}; foreach ($l in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'skin-tables-head.txt'))) { if ($l -match '^(.+)\|XAML=(.+)$') { $want[$Matches[1]] = $Matches[2] } }
+    $raw = @{}; $text = [IO.File]::ReadAllText((Join-Path $root 'Theme.ps1')); $lf = $text.Replace("`r`n", "`n"); $crlf = $lf.Replace("`n", "`r`n")
+    foreach ($case in @(@('lf', $lf), @('crlf', $crlf))) {
+        $d = Join-Path $w1Base "theme-$($case[0])"; New-Item -ItemType Directory -Force $d | Out-Null; Copy-Item -Recurse -Force (Join-Path $root 'Fonts') (Join-Path $d 'Fonts')
+        [IO.File]::WriteAllBytes((Join-Path $d 'Theme.ps1'), [Text.Encoding]::ASCII.GetBytes($case[1]))
+        $outF = Join-Path $d 'xaml.txt'
+        $cmd = "`$ErrorActionPreference = 'Stop'; . '$((Join-Path $root 'Common.ps1'))'; . '$((Join-Path $d 'Theme.ps1'))'; `$env:CLIPSTUDIO_LIGHT = '0'; `$fu = ([Uri]((Join-Path '$d' 'Fonts') + '\')).AbsoluteUri; [IO.File]::WriteAllText('$outF', (Get-ClipThemeXaml (Get-ClipTheme 'studio')).Replace(`$fu, '<FONTS>/'))"
+        $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $cmd 2>&1
+        $x = [IO.File]::ReadAllText($outF)
+        $raw[$case[0]] = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($x))).Replace('-', '').ToLower()
+        $h = Get-CrXamlHash $x; if ($h -ne $want['studio|0']) { throw "$($case[0]): got $h, recorded $($want['studio|0'])" }
+    }
+    if ($raw['lf'] -eq $raw['crlf']) { throw 'the two copies gave the same bytes: the check would not test anything' }
+    Equal $raw['crlf'] $want['studio|0'] }
+
+# ---------------- A5: the All clips list panel is as tall as its rows in Control room ----------------
+Check 'A5: in Control room the All clips list''s panel is as tall as its rows (at most 560), so four rows leave no large empty lit area; the older looks keep 560' {
+    $src = [IO.File]::ReadAllText((Join-Path $root 'Library-Page.ps1'))
+    if ($src -notmatch [regex]::Escape("'MaxHeight=`"560`" VerticalAlignment=`"Top`"' } else { 'Height=`"560`"' }")) { throw 'the panel is not sized to its rows in Control room' }
+    $d = Join-Path $w1Base 'a5lib'; New-Item -ItemType Directory -Force $d | Out-Null; [void](New-LibFixture $d)
+    $env:CLIPSTUDIO_RECORDINGS = $d; $env:CLIPSTUDIO_SKIN = 'controlroom'; $mod = $null; $shell = $null
+    try {
+        $mod = New-LibPageModule 'Library-Page.ps1' $root; $shell = New-LibShell -12000 100 $false; $shell.Win.Height = 1100; [void](Add-LibPage $shell $mod); $shell.Win.Show(); Invoke-LibPump 300
+        & $mod { Enter-Page }; Invoke-LibPump 400
+        $lb = & $mod { N 'List' }; $panel = $lb; while ($panel -and $panel -isnot [Windows.Controls.Border]) { $panel = [Windows.Media.VisualTreeHelper]::GetParent($panel) }
+        while ($panel -and -not ($panel -is [Windows.Controls.Border] -and $panel.Padding.Top -eq 8 -and $panel.Padding.Left -eq 8)) { $panel = [Windows.Media.VisualTreeHelper]::GetParent($panel) }
+        if (-not $panel) { throw 'the list panel was not found' }
+        $rowsH = 0.0; foreach ($it in @($lb.Items)) { $c0 = $lb.ItemContainerGenerator.ContainerFromItem($it); if ($c0) { $rowsH += $c0.ActualHeight + $c0.Margin.Top + $c0.Margin.Bottom } }
+        Equal @($lb.Items).Count 4
+        if ($panel.ActualHeight -ge 400 -or $panel.ActualHeight -gt $rowsH + 40) { throw "the panel is $([int]$panel.ActualHeight) px for $([int]$rowsH) px of rows" }
+    } finally { if ($mod) { try { & $mod { Close-Page } } catch { } }; if ($shell) { $shell.Win.Close() }; Reset-W1Env } }
+
+Remove-Item $w1Base -Recurse -Force -ErrorAction SilentlyContinue

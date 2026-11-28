@@ -185,6 +185,13 @@ Check 'the picker shows Control room with its own small tile: square, hairlined,
         if ((Get-Item $png).Length -lt 20000) { throw 'the picker drew nothing' }
     } finally { Reset-CrEnv }
 }
+# The hash of a theme's XAML does not depend on how Theme.ps1's lines end on disk (W1, 11-28): the XAML is a here-string in Theme.ps1, so a checkout with
+# LF endings gave other bytes than one with CRLF, and the check failed on the same text. Every line end is made CRLF before hashing, which is what the
+# recorded values were taken from (a CRLF checkout), so the recorded values did not change.
+function Get-CrXamlHash([string]$x) {
+    $x = $x.Replace("`r`n", "`n").Replace("`n", "`r`n")
+    return [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($x))).Replace('-', '').ToLower()
+}
 Check 'every other look is untouched: its whole theme table and its whole theme XAML equal the values recorded from the commit before this round' {
     $want = @([IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'skin-tables-head.txt')) | Where-Object { $_ })
     $fu = ([Uri]((Join-Path $root 'Fonts') + '\')).AbsoluteUri
@@ -193,8 +200,7 @@ Check 'every other look is untouched: its whole theme table and its whole theme 
         foreach ($s in 'studio', 'ocean', 'volt', 'violet', 'violetgold', 'violetpeach', 'forest') { foreach ($l in '0', '1') {
             $env:CLIPSTUDIO_LIGHT = $l; $c = Get-ClipTheme $s
             foreach ($k in ($c.Keys | Sort-Object)) { $got.Add("$s|$l|$k=" + ([string]$c[$k]).Replace($fu, '<FONTS>/')) }
-            $x = (Get-ClipThemeXaml $c).Replace($fu, '<FONTS>/')
-            $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($x))).Replace('-', '').ToLower()
+            $h = Get-CrXamlHash ((Get-ClipThemeXaml $c).Replace($fu, '<FONTS>/'))
             $got.Add("$s|$l|XAML=$h")
         } }
     } finally { Reset-CrEnv }

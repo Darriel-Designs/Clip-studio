@@ -27,6 +27,9 @@ function Get-NumBoxXaml([string]$name, [string]$tip, [int]$col, [int]$row) {
     return "<StackPanel Grid.Column=`"$col`" Grid.Row=`"$row`" Margin=`"0,0,0,10`"><TextBlock Text=`"$name`" Style=`"{StaticResource Sub}`" Margin=`"2,0,0,3`"/><Border CornerRadius=`"8`" Background=`"$($c.Track)`" BorderBrush=`"$($c.SecBorder)`" BorderThickness=`"1`" Padding=`"6,0`" Height=`"44`"><TextBox x:Name=`"$name`" Background=`"Transparent`" BorderThickness=`"0`" Foreground=`"$($c.Text)`" CaretBrush=`"$($c.Text)`" FontSize=`"13`" VerticalContentAlignment=`"Center`" MaxLength=`"12`" IsEnabled=`"False`" ToolTip=`"$tip`"/></Border></StackPanel>"
 }
 
+# The Last change column: as wide as its longest time can be ("28 Nov, 12:59 pm"), measured in the face the rows are drawn in (W1, 11-28: it was 100 and
+# Control room cut "9:36 am" to "9:36 A"). 100 in the older looks, which always had room for it.
+$script:WhenColW = $(if ($c.Room) { 128 } else { 100 })
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Library" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
@@ -66,7 +69,7 @@ $(Get-ClipThemeXaml $c)
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="250"/><ColumnDefinition Width="18"/><ColumnDefinition Width="270"/></Grid.ColumnDefinitions>
       <StackPanel Grid.Column="0">
         <Grid Margin="13,0,17,5">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="100"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="$script:WhenColW"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
           <TextBlock Text="Clip" Style="{StaticResource Head}" Margin="4,0,0,0"/>
           <TextBlock Grid.Column="1" Text="Stage" Style="{StaticResource Head}" Margin="0"/>
           <TextBlock Grid.Column="2" Text="Last change" Style="{StaticResource Head}" Margin="0"/>
@@ -75,7 +78,7 @@ $(Get-ClipThemeXaml $c)
           <TextBlock Grid.Column="5" Text="Shares" Style="{StaticResource Head}" Margin="0"/>
           <TextBlock Grid.Column="6" Text="Views" Style="{StaticResource Head}" Margin="0"/>
         </Grid>
-        <Border CornerRadius="16" Background="$($c.Group)" Padding="8,8,2,8" Height="560">
+        <Border CornerRadius="16" Background="$($c.Group)" Padding="8,8,2,8" $(if ($c.Room) { 'MaxHeight="560" VerticalAlignment="Top"' } else { 'Height="560"' })>
           <Grid>
             <ListBox x:Name="List" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="False" ItemContainerStyle="{StaticResource Item}"/>
             <Border x:Name="EmptyBox" Margin="0,0,6,0" Visibility="Collapsed"/>
@@ -183,7 +186,7 @@ function New-RowItem($r) {
     $ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'"
     $chip = Get-ClipStateChipXaml $c (Get-StageWord ([string]$r.Stage)) $(if ($StageKind.ContainsKey([string]$r.Stage)) { $StageKind[[string]$r.Stage] } else { 'plain' }) '0,0,0,0'
     $num = { param($col, $v) "<TextBlock Grid.Column='$col' Text='$(Esc (Get-NumText $v))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center'/>" }
-    $x = "<Grid $ns Height='46'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='80'/><ColumnDefinition Width='100'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/></Grid.ColumnDefinitions>" +
+    $x = "<Grid $ns Height='46'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='80'/><ColumnDefinition Width='$script:WhenColW'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/></Grid.ColumnDefinitions>" +
          "<StackPanel VerticalAlignment='Center' Margin='0,0,10,0'>$(if ($noHead) { "<TextBlock FontSize='13' Foreground='$($c.Sub)' Text='$(Esc $title)'/>" } else { "<TextBlock FontSize='13' FontWeight='SemiBold' TextTrimming='CharacterEllipsis' ToolTip='$(Esc $title)'>$(Get-EmojiXaml $title 13)</TextBlock>" })" +
          "<TextBlock Text='$(Esc ([string]$r.Recording))' FontSize='11' Foreground='$($c.Sub)' TextTrimming='CharacterEllipsis' Margin='0,1,0,0'/></StackPanel>" +
          "<Grid Grid.Column='1' VerticalAlignment='Center' HorizontalAlignment='Left'>$chip</Grid>" +
