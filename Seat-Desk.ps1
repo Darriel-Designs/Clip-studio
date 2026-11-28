@@ -12,7 +12,8 @@ $SeatWhoWord = @{ 'measured' = 'Measured'; 'the rules' = 'The rules'; 'the AI' =
 $script:deskClip = ''; $script:deskSaid = ''; $script:deskOk = $true; $script:deskSeat = ''
 function Get-Bare([string]$x) { return ($x -replace " xmlns='[^']+'", '') }
 function Get-SeatWhoChip([string]$who, [string]$margin = '0,0,6,0') { return (Get-ClipStateChipXaml $c $(if ($SeatWhoWord.ContainsKey($who)) { $SeatWhoWord[$who] } else { $who }) $who $margin) }
-function Get-NowColour([string]$kind) { switch ($kind) { 'ready' { return $c.Good } 'saved' { return $linkColour } 'bad' { return $c.Bad } 'again' { return $c.Warn } 'held' { return $c.Warn } 'wait' { return $linkColour } default { return $c.Text } } }
+# CALM (W-0558): red only where the clip cannot move on until you do something; every other state is quiet grey.
+function Get-NowColour([string]$kind) { switch ($kind) { 'bad' { return $c.Bad } 'wait' { return $c.Bad } 'ready' { return $c.Sub } 'saved' { return $c.Sub } 'again' { return $c.Sub } 'held' { return $c.Sub } default { return $c.Text } } }
 function Get-CardOpen([string]$margin = '0') { return "<Border $NS CornerRadius='12' Background='$($c.Track)' BorderBrush='$($c.Hair)' BorderThickness='1' Padding='14,12,14,14' Margin='$margin'>" }
 # A recording clock typed by hand: "4:12", "4:12.5" or plain seconds. $null when it is neither.
 function Read-Clock([string]$t) {
@@ -46,7 +47,7 @@ function Show-NotesPassed {
     if (-not $notes.Count) { [void]$p.Children.Add((New-Xaml (Get-QuietXaml 'Nobody has left a note for the next job yet. A note is only ever what a job really recorded: nothing is written to fill the space.'))); return }
     $first = $true
     foreach ($n in $notes) {
-        $col = if ($n.Kind -eq 'back') { $c.Warn } else { $c.Text }
+        $col = $c.Text
         $x = "<StackPanel $NS Margin='0,$(if ($first) { 4 } else { 12 }),0,0'>" + $(if (-not $first) { "<Border Height='1' Background='$($c.Hair)' Margin='0,0,0,12'/>" } else { '' }) +
              "<TextBlock FontSize='12' TextTrimming='CharacterEllipsis'><Run FontWeight='SemiBold' Foreground='$col' Text='$(Esc "$($n.From) to $($n.To)")'/><Run Foreground='$($c.Faint)' Text='  $([char]0xB7)  '/><Run Foreground='$($c.Sub)' Text='$(Esc (Get-StageShort $n.Clip 34))'/></TextBlock>" +
              "<TextBlock Text='$(Esc (Get-StageShort $n.Text 210))' FontSize='13' TextWrapping='Wrap' LineHeight='19' Margin='0,4,0,0'/></StackPanel>"
@@ -59,18 +60,18 @@ function Show-ThisRun {
     $p = N 'RunFacts'; if (-not $p) { return }; $p.Children.Clear(); $d = $script:data; $l = Get-CrewRunLedger $d.Dir; $u = $d.Understood
     if ($l.Known) {
         Add-Fact $p 'Calls to the AI' "$($l.Calls) of $($l.Limit)"
-        if ($l.Calls) { Add-Fact $p 'On' $l.On; Add-Fact $p 'Sent off this PC' "the words heard, once ($($l.Lines) lines of text); $(Get-StagePlural $l.Stills 'still picture')" $c.Warn }
+        if ($l.Calls) { Add-Fact $p 'On' $l.On; Add-Fact $p 'Sent off this PC' "the words heard, once ($($l.Lines) lines of text); $(Get-StagePlural $l.Stills 'still picture')" }
         else { Add-Fact $p 'Sent off this PC' 'nothing'; if ($l.NotAsked) { [void]$p.Children.Add((New-Xaml "<TextBlock $NS Text='$(Esc $l.NotAsked)' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,6,0,0'/>")) } }
         if ($l.Stayed.Count) { Add-Fact $p 'Stayed on this PC' ($l.Stayed -join ', ') }
         if ($l.Login) { Add-Fact $p 'Claude login used' $l.Login }
-        foreach ($sw in @($l.Switches)) { [void]$p.Children.Add((New-Xaml "<TextBlock $NS Text='$(Esc $sw)' FontSize='12' Foreground='$($c.Warn)' TextWrapping='Wrap' LineHeight='17' Margin='0,6,0,0'/>")) }
+        foreach ($sw in @($l.Switches)) { [void]$p.Children.Add((New-Xaml "<TextBlock $NS Text='$(Esc $sw)' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,6,0,0'/>")) }
     } else {
         [void]$p.Children.Add((New-Xaml (Get-QuietXaml 'This recording was made before the app kept a count for the jobs, so no call is on record for it. The next run writes one.')))
     }
     if ($u) { Add-Fact $p 'Naming a song by its sound' $(if ($u.SongBySound -match '^switched off') { 'off: nothing sent' } elseif ($u.SongBySound) { 'on: a piece of each song was sent' } else { 'not on record' }) }
     # the Claude logins as they stand now (read from settings and the app's own note of them: nothing is asked of the Claude tool)
     $lgs = @(); try { $lgs = @(Get-ClaudeLoginStates) } catch { Add-SilentError $_ }
-    if ($lgs.Count -gt 1 -or @($lgs | Where-Object { $_.State -ne 'ready' }).Count) { foreach ($lg in $lgs) { Add-Fact $p "Claude login: $($lg.Name)" "$($lg.Said). $($lg.UsedSaid)." $(if ($lg.State -eq 'out') { $c.Warn } elseif ($lg.State -eq 'off') { $c.Sub } else { '' }) } }
+    if ($lgs.Count -gt 1 -or @($lgs | Where-Object { $_.State -ne 'ready' }).Count) { foreach ($lg in $lgs) { Add-Fact $p "Claude login: $($lg.Name)" "$($lg.Said). $($lg.UsedSaid)." $(if ($lg.State -eq 'out') { $c.Sub } elseif ($lg.State -eq 'off') { $c.Sub } else { '' }) } }
     [void]$p.Children.Add((New-Xaml "<Border $NS Height='1' Background='$($c.Hair)' Margin='0,12,0,0'/>"))
     $waits = switch (Get-RunWaits) { 'story' { 'A run waits for you after Story.' } 'never' { 'A run does not wait: clips that pass their check go into the post queue.' } default { 'A run waits for you before Post.' } }
     $ws = @(Get-CrewWaitSeats | ForEach-Object { Get-CrewSeatName $_ }); if ($ws.Count) { $waits += " It also stops at: $($ws -join ', ')." }
@@ -92,7 +93,7 @@ function Invoke-Desk([scriptblock]$do, [string]$what) {
 }
 function Add-DeskSaid($panel) {
     if (-not $script:deskSaid) { return }
-    $col = if ($script:deskOk) { $c.Good } else { $c.Bad }
+    $col = if ($script:deskOk) { $c.Sub } else { $c.Bad }
     [void]$panel.Children.Add((New-Xaml "<Border $NS CornerRadius='10' Padding='12,8' Margin='0,0,0,12' Background='$(Get-ClipTint $col '18')' BorderBrush='$col' BorderThickness='1'><TextBlock Text='$(Esc $script:deskSaid)' FontSize='13' TextWrapping='Wrap' LineHeight='19'/></Border>"))
 }
 function New-LinkButton([string]$text, [string]$tip, $tag, [scriptblock]$click, [string]$style = 'Link') {
@@ -120,8 +121,8 @@ function Add-StoryDesk($panel) {
                 if ($mo.after -and [string]$mo.after.words) { $rows += Get-DeskRowXaml 'AFTER' ('"' + (Get-StageShort ([string]$mo.after.words) 130) + '"') 'measured' }
                 $rows += Get-DeskRowXaml 'WHY' ([string]$mo.standsAlone)
             }
-            $card = New-Xaml ("<Border $NS CornerRadius='12' Padding='12,10,12,10' Margin='0,0,0,8' Background='$($c.Group)' BorderBrush='$(if ($w.HeldByYou) { $c.Warn } else { $c.Hair })' BorderThickness='1'><StackPanel>" +
-                "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width='36'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions><Border Width='26' Height='26' CornerRadius='13' HorizontalAlignment='Left' VerticalAlignment='Center' Background='$(if ($w.HeldByYou) { Get-ClipTint $c.Warn } else { $c.Accent })'><TextBlock Text='$($w.Rank)' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($w.HeldByYou) { $c.Warn } else { $c.AccentText })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+            $card = New-Xaml ("<Border $NS CornerRadius='12' Padding='12,10,12,10' Margin='0,0,0,8' Background='$($c.Group)' BorderBrush='$(if ($w.HeldByYou) { $c.Sub } else { $c.Hair })' BorderThickness='1'><StackPanel>" +
+                "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width='36'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions><Border Width='26' Height='26' CornerRadius='13' HorizontalAlignment='Left' VerticalAlignment='Center' Background='$(if ($w.HeldByYou) { Get-ClipTint $c.Sub } else { $c.Accent })'><TextBlock Text='$($w.Rank)' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($w.HeldByYou) { $c.Sub } else { $c.AccentText })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
                 "<TextBox Grid.Column='1' Style='{DynamicResource Txt}' FontSize='14' FontWeight='SemiBold' MaxLength='60' Text='$(Esc $w.Title)' AutomationProperties.Name='Headline of clip $($w.Rank)' ToolTip='The headline. Three to six words, never a line of the song. Leave it empty and none is put on.'/></Grid>" +
                 "<TextBlock Text='$(Esc ("$(Fmt $w.Length)  $([char]0xB7)  $(if ($w.HeldByYou) { 'held back by you: it will not be cut' } else { 'picked, not cut yet' })"))' FontSize='12' Foreground='$($c.Sub)' Margin='36,6,0,0'/>$rows<WrapPanel Margin='36,10,0,0'/></StackPanel></Border>")
             $sp = $card.Child; $box = $sp.Children[0].Children[1]; $acts = $sp.Children[$sp.Children.Count - 1]; $rank = [int]$w.Rank
@@ -145,14 +146,14 @@ function Add-StoryDesk($panel) {
         if ($isOpen) {
             if ($mo) {
                 $rows += Get-DeskRowXaml 'SONG' "$(Get-StageSongLabel $mo.song), $(Get-StageClock ([double]$mo.songSpan.start)) to $(Get-StageClock ([double]$mo.songSpan.end)) of the recording. $([int][Math]::Round([double]$mo.songSeconds)) seconds of it are in the clip." 'measured'
-                if ($mo.reaction -and [string]$mo.reaction.what -and [string]$mo.reaction.what -ne 'not written') { $rows += Get-DeskRowXaml 'DURING' ([string]$mo.reaction.what) $who } else { $rows += Get-DeskRowXaml 'DURING' 'Not written: the plain rules know when it happens, not what it is.' '' $c.Warn }
+                if ($mo.reaction -and [string]$mo.reaction.what -and [string]$mo.reaction.what -ne 'not written') { $rows += Get-DeskRowXaml 'DURING' ([string]$mo.reaction.what) $who } else { $rows += Get-DeskRowXaml 'DURING' 'Not written: the plain rules know when it happens, not what it is.' '' $c.Sub }
                 if ($mo.after -and [string]$mo.after.words) { $rows += Get-DeskRowXaml 'AFTER' ('"' + (Get-StageShort ([string]$mo.after.words) 150) + '"') 'measured' }
                 if ($mo.firstThreeSeconds) { $rows += Get-DeskRowXaml 'FIRST 3 S' ((@([string]$mo.firstThreeSeconds.sees, [string]$mo.firstThreeSeconds.hears) | Where-Object { $_ }) -join ' ') $who }
                 $rows += Get-DeskRowXaml 'WHY' ([string]$mo.standsAlone) $who
             } else { $rows += Get-DeskRowXaml 'WHY' $(if ([string]$cl.Meta.why) { [string]$cl.Meta.why } else { 'Not on record.' }) $who }
         }
-        $card = New-Xaml ("<Border $NS CornerRadius='12' Padding='12,10,12,10' Margin='0,0,0,8' Background='$(if ($isOpen) { $c.Sel } else { $c.Group })' BorderBrush='$(if ($isOpen) { $c.Accent } elseif ($held) { $c.Warn } else { $c.Hair })' BorderThickness='1'><StackPanel>" +
-            "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width='36'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><Border Width='26' Height='26' CornerRadius='13' HorizontalAlignment='Left' VerticalAlignment='Center' Background='$(if ($held) { Get-ClipTint $c.Warn } else { $c.Accent })'><TextBlock Text='$n' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($held) { $c.Warn } else { $c.AccentText })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+        $card = New-Xaml ("<Border $NS CornerRadius='12' Padding='12,10,12,10' Margin='0,0,0,8' Background='$(if ($isOpen) { $c.Sel } else { $c.Group })' BorderBrush='$(if ($isOpen) { $c.Accent } elseif ($held) { $c.Sub } else { $c.Hair })' BorderThickness='1'><StackPanel>" +
+            "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width='36'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><Border Width='26' Height='26' CornerRadius='13' HorizontalAlignment='Left' VerticalAlignment='Center' Background='$(if ($held) { Get-ClipTint $c.Sub } else { $c.Accent })'><TextBlock Text='$n' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($held) { $c.Sub } else { $c.AccentText })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
             "<TextBox Grid.Column='1' Style='{DynamicResource Txt}' FontSize='14' FontWeight='SemiBold' MaxLength='60' Text='$(Esc $cl.Title)' AutomationProperties.Name='Headline of clip $n' ToolTip='The headline. Three to six words, never a line of the song. What you write here is held to the same test as any other.'/>" +
             "<Border Grid.Column='2' VerticalAlignment='Center' Margin='10,0,0,0'>$(if ($headBy) { Get-Bare (Get-SeatWhoChip $headBy '0,0,0,0') } else { Get-Bare (Get-ClipStateChipXaml $c 'No headline' 'held' '0,0,0,0') })</Border></Grid>" +
             "<TextBlock Text='$(Esc ((Get-ClipSubLine $cl) + $(if ($held) { "  $([char]0xB7)  held back by you" } else { '' })))' FontSize='12' Foreground='$($c.Sub)' Margin='36,6,0,0' TextTrimming='CharacterEllipsis'/>$rows<WrapPanel Margin='36,10,0,0'/></StackPanel></Border>")
@@ -194,7 +195,7 @@ function Add-EditorDesk($panel) {
                 "<TextBlock Grid.Column='3' Text='$(Esc ((([double]$it.end - [double]$it.start)).ToString('0.0', $inv) + ' s'))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center' Margin='8,0,0,0'/></Grid>")))
         } else {
             $said = ''; if ([string]$it.words) { $said = '  Said there: "' + (Get-StageShort ([string]$it.words) 70) + '"' }
-            $g = New-Xaml ("<Border $NS CornerRadius='8' Padding='0,4,8,6' Margin='0,4,0,0' Background='$(Get-ClipTint $c.Warn '14')'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='8'/><ColumnDefinition Width='132'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><Border Width='3' CornerRadius='1.5' Background='$($c.Warn)' HorizontalAlignment='Left' Margin='0,2,0,0'/>" +
+            $g = New-Xaml ("<Border $NS CornerRadius='8' Padding='0,4,8,6' Margin='0,4,0,0' Background='$(Get-ClipTint $c.Sub '14')'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='8'/><ColumnDefinition Width='132'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><Border Width='3' CornerRadius='1.5' Background='$($c.Sub)' HorizontalAlignment='Left' Margin='0,2,0,0'/>" +
                 "<TextBlock Grid.Column='1' Text='$(Esc $span)' FontSize='12' Foreground='$($c.Sub)' Margin='4,4,0,0'/><StackPanel Grid.Column='2'><TextBlock Text='$(Esc ("Out, $(([double]$it.seconds).ToString('0.0', $inv)) s: $([string]$it.why).$said"))' FontSize='13' TextWrapping='Wrap' LineHeight='18' Margin='0,2,0,0'/></StackPanel>" +
                 "<Border Grid.Column='3' VerticalAlignment='Top' Margin='8,3,0,0'>$(Get-Bare (Get-SeatWhoChip (Get-StageWho ([string]$it.by) -Choice) '0,0,0,0'))</Border></Grid></Border>")
             $b = New-LinkButton 'Put it back' 'This stretch goes back into the clip. Held to the same rules as any cut.' @{ Clip = $base; N = [int]$r.N } { param($src, $e) $t = $src.DataContext; $mf2 = Join-Path $script:data.Dir 'clips.json'; Invoke-Desk { Edit-CrewCut $mf2 ([string]$t.Clip) 'putBack' ([int]$t.N) } "$($t.Clip): a stretch put back by you." }
@@ -215,7 +216,7 @@ function Add-EditorDesk($panel) {
         if ($null -eq $a -or $null -eq $b2) { $script:deskOk = $false; $script:deskSaid = 'Type both times as they stand in the cut list, such as 4:12 and 4:15.5.'; Show-Recording -Keep; return }
         Invoke-Desk { Edit-CrewCut $mf2 ([string]$t.Clip) 'takeOut' 0 $a $b2 } "$($t.Clip): a stretch taken out by you." } 'PillS'
     $b.Margin = New-Object Windows.Thickness 0; [void]$row.Children[4].Children.Add($b); [void]$panel.Children.Add($row)
-    if ($cl.Meta.PSObject.Properties['seatDirty'] -and $cl.Meta.seatDirty) { [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='Changed by you, not made again yet. Press Hand on, at the top of the page, to make the clip with your cut. The version there is now is set aside first, never deleted.' FontSize='12' Foreground='$($c.Warn)' TextWrapping='Wrap' LineHeight='17' Margin='0,12,0,0'/>")) }
+    if ($cl.Meta.PSObject.Properties['seatDirty'] -and $cl.Meta.seatDirty) { [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='Changed by you, not made again yet. Press Hand on, at the top of the page, to make the clip with your cut. The version there is now is set aside first, never deleted.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,12,0,0'/>")) }
     [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='Nobody has listened: the times are word times, and a cut you place is where you put it, not on a quiet point.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,12,0,0'/>"))
 }
 # The Designer's desk: the picture of the desk's clip. Who is on top is yours to choose here (the same choice as in
@@ -245,17 +246,17 @@ function Add-DesignerDesk($panel) {
                 $bar += "<Grid Margin='0,6,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='132'/><ColumnDefinition Width='*'/><ColumnDefinition Width='150'/></Grid.ColumnDefinitions><TextBlock Text='$($pr[0])' FontSize='12' Foreground='$($c.Faint)' VerticalAlignment='Center'/>" +
                         "<Border Grid.Column='1' Height='8' CornerRadius='4' Background='$($c.Hair)'><Border HorizontalAlignment='Left' Width='$([int](220 * $pr[1] / $mx))' CornerRadius='4' Background='$($c.Accent)'/></Border><TextBlock Grid.Column='2' Text='$([int][Math]::Round($pr[1])) px, eye to chin' FontSize='13' Foreground='$($c.Text)' TextAlignment='Right' VerticalAlignment='Center'/></Grid>" } }
             $rows += $bar
-            $rows += Get-PairXaml 'How far apart' "$([double]$pic.Faces.apart)%. $(if ($pic.Faces.even) { 'The same size, within 5 percent.' } else { 'NOT the same size.' })" $(if ($pic.Faces.even) { $c.Good } else { $c.Warn }) 132
+            $rows += Get-PairXaml 'How far apart' "$([double]$pic.Faces.apart)%. $(if ($pic.Faces.even) { 'The same size, within 5 percent.' } else { 'NOT the same size.' })" '' 132
             if ($pic.Line) { $rows += Get-PairXaml 'How' $pic.Line '' 132 }
-            if ([string]$pic.Faces.said -match ':\s*([^:]+)$') { $rows += Get-PairXaml 'What was done' ((Get-CrewSentence $Matches[1])) $(if ([string]$pic.Faces.shrunk -or -not $pic.Faces.even) { $c.Warn } else { '' }) 132 }
+            if ([string]$pic.Faces.said -match ':\s*([^:]+)$') { $rows += Get-PairXaml 'What was done' ((Get-CrewSentence $Matches[1])) '' 132 }
             if ($pic.Split) { $rows += Get-PairXaml 'The panels' ((Get-CrewSentence $pic.Split)) $c.Text 132 }
             $rows += Get-PairXaml 'Measured' 'When the clip was made, from the face boxes followed through it. The check measures both faces again on the finished file.' '' 132
-        } else { $rows += Get-PairXaml 'The two faces' 'Not measured: this clip was made before the faces were matched. Make it again and the sizes are kept here.' $c.Warn 132 }
+        } else { $rows += Get-PairXaml 'The two faces' 'Not measured: this clip was made before the faces were matched. Make it again and the sizes are kept here.' $c.Sub 132 }
         $ck = $null; foreach ($v in @($cl.Meta.PSObject.Properties | Where-Object { $_.Name -like 'check_*' })) { $cm = $v.Value; if ($cm) { $x = @(Get-StageList2 $cm.checks | Where-Object { [string]$_.id -eq 'faces-even' }) | Select-Object -First 1; if ($x) { $ck = $x; break } } }
-        if ($ck) { $rows += Get-PairXaml 'On the finished file' "$((Get-CrewSentence ([string]$ck.value)))" $(if ([string]$ck.result -eq 'pass') { $c.Good } elseif ([string]$ck.result -eq 'fail') { $c.Bad } else { $c.Warn }) 132 }
+        if ($ck) { $rows += Get-PairXaml 'On the finished file' "$((Get-CrewSentence ([string]$ck.value)))" $(if ([string]$ck.result -eq 'fail') { $c.Bad } else { '' }) 132 }
         [void]$panel.Children.Add((New-Xaml "<StackPanel $NS>$rows</StackPanel>"))
     }
-    if ($cl.Meta.PSObject.Properties['seatDirty'] -and $cl.Meta.seatDirty) { [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='Changed by you, not made again yet. Press Hand on, at the top of the page, to make the clip again. The version there is now is set aside first, never deleted.' FontSize='12' Foreground='$($c.Warn)' TextWrapping='Wrap' LineHeight='17' Margin='0,12,0,0'/>")) }
+    if ($cl.Meta.PSObject.Properties['seatDirty'] -and $cl.Meta.seatDirty) { [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='Changed by you, not made again yet. Press Hand on, at the top of the page, to make the clip again. The version there is now is set aside first, never deleted.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,12,0,0'/>")) }
     [void]$panel.Children.Add((New-Xaml "<Border $NS Height='1' Background='$($c.Hair)' Margin='0,16,0,12'/>"))
     $first = $true; foreach ($x in $d.Clips) { Add-ClipBlock $panel $x 'look' $first; $first = $false }
 }
@@ -281,12 +282,12 @@ function Show-DeskGiven([string]$seat) {
             $rows += Get-PairXaml 'From the rules' "$(Get-StagePlural ($d.Clips.Count + $d.Waiting.Count) 'clip') found, $($d.Held.Count) held back." '' 112
             $focus = ''; try { $focus = ([string](Get-ClipSettings).focus).Trim() } catch { Add-SilentError $_ }
             $rows += Get-PairXaml 'From you' $(if ($focus) { '"' + (Get-StageShort $focus 110) + '"' } else { 'Nothing typed under "Clips to include" in Settings.' }) '' 112
-            if ($cl -and $cl.Seats -and [string]$cl.Seats.labeller.note.unsure) { $rows += Get-PairXaml 'The Labeller''s note' ([string]$cl.Seats.labeller.note.unsure) $c.Warn 112 }
+            if ($cl -and $cl.Seats -and [string]$cl.Seats.labeller.note.unsure) { $rows += Get-PairXaml 'The Labeller''s note' ([string]$cl.Seats.labeller.note.unsure) $c.Sub 112 }
         }
         'editor' {
             $rows += Get-PairXaml 'From the Story writer' (& $prev 'story') '' 132
             if ($cl -and $cl.Seats -and [string]$cl.Seats.story.note.keep) { $rows += Get-PairXaml 'It must keep' ([string]$cl.Seats.story.note.keep) $c.Text 132 }
-            if ($cl -and $cl.Seats -and [string]$cl.Seats.story.note.unsure) { $rows += Get-PairXaml 'It was unsure of' ([string]$cl.Seats.story.note.unsure) $c.Warn 132 }
+            if ($cl -and $cl.Seats -and [string]$cl.Seats.story.note.unsure) { $rows += Get-PairXaml 'It was unsure of' ([string]$cl.Seats.story.note.unsure) $c.Sub 132 }
             $rows += Get-PairXaml 'From the Labeller' $(if ($u) { "The words in and around the clip, $($u.Words), and where the song plays." } else { 'No words: this recording was not understood first.' }) '' 132
         }
         'designer' { $rows += Get-PairXaml 'From the Editor' (& $prev 'editor') '' 112; if ($cl -and $cl.Seats -and [string]$cl.Seats.editor.note.keep) { $rows += Get-PairXaml 'It must keep' ([string]$cl.Seats.editor.note.keep) $c.Text 112 }; $rows += Get-PairXaml 'From you' 'Your Brand: the caption look, the kit and the cover template.' '' 112 }
@@ -307,7 +308,7 @@ function Show-DeskNote([string]$seat) {
     $any = $false
     if ($s) { foreach ($pair in @(@('DID', 'did'), @('WHY', 'why'), @('KEEP', 'keep'), @('UNSURE', 'unsure'))) { $t = ([string]$s.note.($pair[1])) -replace "this seat's job", 'this job'; if (-not $t) { continue }; $any = $true
         [void]$p.Children.Add((New-Xaml ("<Grid $NS Margin='0,10,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='60'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions><TextBlock Text='$($pair[0])' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Faint)' Margin='0,2,0,0'/>" +
-            "<TextBlock Grid.Column='1' Text='$(Esc (Get-StageShort $t 300))' FontSize='13' TextWrapping='Wrap' LineHeight='19' Foreground='$(if ($pair[1] -eq 'unsure') { $c.Warn } else { $c.Text })'/></Grid>"))) } }
+            "<TextBlock Grid.Column='1' Text='$(Esc (Get-StageShort $t 300))' FontSize='13' TextWrapping='Wrap' LineHeight='19' Foreground='$(if ($pair[1] -eq 'unsure') { $c.Sub } else { $c.Text })'/></Grid>"))) } }
     if (-not $any) { [void]$p.Children.Add((New-Xaml (Get-QuietXaml 'Nothing yet: this job has not worked on this clip.'))) }
     $kb = N 'KeepBox'; $own = ''; if ($cl -and $cl.Meta.PSObject.Properties['seatNotes'] -and $cl.Meta.seatNotes -and $cl.Meta.seatNotes.PSObject.Properties[$seat]) { $own = [string]$cl.Meta.seatNotes.$seat.keep }
     $kb.Text = $own; (N 'KeepPanel').Visibility = $(if ($cl -and $next) { 'Visible' } else { 'Collapsed' })
@@ -357,7 +358,7 @@ function Show-Desk([string]$stage) {
     (N 'DeskLock').Child = New-Xaml (Get-ClipStateChipXaml $c $s.lock 'measured' '0,0,0,0')
     $says = [string]$w.Says; $wait = $d.CrewWait
     if ($wait -and $wait.Seat -eq $seat) { $says = "Waiting for you at this desk$(if ($seat -eq 'story') { ': nothing is cut until you hand on' } elseif ($seat -in 'editor', 'designer') { ': the clips are cut and nothing is made until you hand on' } else { ': nothing goes on to Post until you hand on' }). " + $says }
-    (N 'DeskSays').Text = $says; (N 'DeskSays').Foreground = Get-Brush $(if ($w.NotBuilt) { $c.Warn } else { $c.Text })
+    (N 'DeskSays').Text = $says; (N 'DeskSays').Foreground = Get-Brush $(if ($w.NotBuilt) { $c.Sub } else { $c.Text })
     Show-DeskBrief $seat; Show-DeskGiven $seat; Show-DeskPick $stage; Show-DeskNote $seat
     $nw = N 'DeskWroteNote'; $nw.Text = switch ($stage) { 'story' { "$($d.Clips.Count + $d.Waiting.Count) kept  $([char]0xB7)  $($d.Held.Count) held back" } 'understand' { $(if ($d.Understood) { "$($d.Understood.SongCount) song(s)" } else { '' }) } default { "$(Get-StagePlural $d.Clips.Count 'clip')" } }
 }
@@ -383,7 +384,7 @@ function Start-HandOn([string]$clip = '') {
 # ---------- one clip's page: the rounds, and the card of a send-back ----------
 function Show-Rounds($clip) {
     $p = N 'RoundsBox'; if (-not $p) { return }; $p.Children.Clear(); $r = Get-CrewRounds $clip.Meta
-    $bars = ''; for ($i = 1; $i -le [Math]::Max(1, $r.Limit); $i++) { $bars += "<Border Width='48' Height='4' CornerRadius='2' Margin='0,0,6,0' Background='$(if ($i -le $r.ByApp) { $c.Warn } else { $c.Hair })'/>" }
+    $bars = ''; for ($i = 1; $i -le [Math]::Max(1, $r.Limit); $i++) { $bars += "<Border Width='48' Height='4' CornerRadius='2' Margin='0,0,6,0' Background='$(if ($i -le $r.ByApp) { $c.Sub } else { $c.Hair })'/>" }
     $text = if ($r.Limit -le 0) { 'The app does not send a clip back by itself: the limit is 0, in Settings, under Who does what.' } elseif ($r.Stopped) { "The app stopped it: $([string]$clip.Meta.seatStop.why) Every version is kept." } else { "The app has sent this clip back $($r.ByApp) of $($r.Limit) times. After $($r.Limit) it waits for you." }
     if ($r.ByYou) { $text += " You sent it back $(Get-StagePlural $r.ByYou 'time')." }
     [void]$p.Children.Add((New-Xaml "<StackPanel $NS><StackPanel Orientation='Horizontal' Margin='0,0,0,8'>$bars</StackPanel><TextBlock Text='$(Esc $text)' FontSize='12' Foreground='$(if ($r.Stopped) { $c.Bad } else { $c.Sub })' TextWrapping='Wrap' LineHeight='17'/></StackPanel>"))
@@ -399,7 +400,7 @@ function Get-SentBackCardXaml($clip, $h) {
     if ([string]$sb.note) { $rows += Get-PairXaml 'YOUR NOTE' ('"' + [string]$sb.note + '"' + $(if ($sb.rule) { " Now a rule for $(Get-CrewThe ([string]$sb.seat))." } else { '' })) $c.Text 132 }
     $ag = @(Get-StageList2 $sb.again | ForEach-Object { [string]$_ -replace '^Gate$', 'Check' }); if ($ag.Count) { $rows += Get-PairXaml 'DONE AGAIN' ("$($ag -join ', '), after $(Get-CrewThe ([string]$sb.seat)).") $c.Text 132 }
     if ([string]$sb.said) { $rows += Get-PairXaml 'WHAT HAPPENED' (Get-StageShort ([string]$sb.said) 320) $c.Sub 132 }
-    $col = $c.Bad; if ([string]$sb.by -eq 'you') { $col = $c.Warn }
+    $col = $c.Sub
     return "<Border CornerRadius='10' Padding='12,10,12,12' Margin='0,10,0,0' Background='$(Get-ClipTint $col '14')' BorderBrush='$col' BorderThickness='1'><StackPanel><Grid><StackPanel Orientation='Horizontal'><TextBlock Text='&#xE72B;' FontFamily='$iconFont' FontSize='13' Foreground='$col' VerticalAlignment='Center' Margin='0,1,8,0'/>" +
            "<TextBlock Text='$(Esc ("Sent back to $(Get-CrewThe ([string]$sb.seat))"))' FontSize='14' FontWeight='SemiBold'/></StackPanel><TextBlock Text='$(Esc $(if ([int]$sb.round -gt 0) { "round $([int]$sb.round) of $([int]$sb.of)" } else { 'by you' }))' FontSize='12' Foreground='$($c.Sub)' HorizontalAlignment='Right' VerticalAlignment='Center'/></Grid>$rows</StackPanel></Border>"
 }

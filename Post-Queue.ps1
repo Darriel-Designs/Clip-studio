@@ -182,7 +182,7 @@ function Show-Gate {
     (N 'AnywayButton').Visibility = $(if ($ok) { 'Collapsed' } else { 'Visible' })
     (N 'GateNote').Text = $(if (-not $g) { '' } elseif (-not $ok) { [string]$g.Why } elseif ($g.Anyway) { [string]$g.Line + '. Nobody has listened.' } else { [string]$g.Line + '. Nobody has listened.' })
     (N 'RedraftButton').Visibility = $(if ($ok) { 'Visible' } else { 'Collapsed' })      # no caption is drafted for a clip the rule refuses, and the button makes room
-    (N 'GateNote').Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (-not $ok) { $c.Bad } elseif ($g.Anyway) { $c.Warn } else { $c.Good }))
+    (N 'GateNote').Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($(Get-CalmStatusColour $c (-not $ok)))
 }
 function Do-Post {
     Save-Prefs
@@ -238,7 +238,7 @@ function Load-List([string]$keep) {
         $t2 = New-Object Windows.Controls.TextBlock; $t2.Text = "$($q.Layout)  -  saved $($q.Saved.ToString('MMM d, h:mm tt'))"; $t2.Opacity = 0.65; $t2.FontSize = 12
         [void]$sp.Children.Add($t1); [void]$sp.Children.Add($t2)
         $t3 = New-Object Windows.Controls.TextBlock; $t3.Text = [string]$q.Gate.Line; $t3.FontSize = 12; $t3.FontWeight = 'SemiBold'; $t3.TextWrapping = 'Wrap'
-        $t3.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (-not $q.Gate.Ok) { $c.Bad } elseif ($q.Gate.Anyway) { $c.Warn } else { $c.Good })); [void]$sp.Children.Add($t3)
+        $t3.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($(Get-CalmStatusColour $c (-not $q.Gate.Ok))); [void]$sp.Children.Add($t3)
         $item = New-Object Windows.Controls.ListBoxItem; $item.Content = $sp; $item.Tag = $q
         [void]$list.Items.Add($item)
     }

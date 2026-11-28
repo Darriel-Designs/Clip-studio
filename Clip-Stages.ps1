@@ -29,6 +29,33 @@ $ffmpeg = $null; try { $ffmpeg = Get-ClipFfmpeg } catch { Add-SilentError $_ }
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+# CALM (his word W-0558): ONE colour for "needs YOU to act", the theme's red. Every other state (ready, held, sent back, passed, built)
+# is quiet grey. A page is its own module, so these two copies of the theme's look and chip change this page alone: ready, held and
+# to-do-again are grey here, not green or amber, and the rail node, the stage dot and every chip that read them follow.
+function Get-ClipStateLook([hashtable]$c, [string]$state) {
+    switch ($state) {
+        'done'      { return @{ Colour = $c.Accent; Glyph = 'E73E'; Word = 'Done' } }
+        'needs you' { return @{ Colour = $c.Bad; Glyph = ''; Word = 'Needs you' } }
+        'ready'     { return @{ Colour = $c.Sub; Glyph = 'E724'; Word = 'Ready' } }
+        'held'      { return @{ Colour = $c.Sub; Glyph = 'E769'; Word = 'Held' } }
+        'to do again' { return @{ Colour = $c.Sub; Glyph = 'E72C'; Word = 'To do again' } }
+        'not used'  { return @{ Colour = $c.Faint; Glyph = ''; Word = 'Not used' } }
+        default     { return @{ Colour = $c.Faint; Glyph = ''; Word = 'Not done yet' } }
+    }
+}
+function Get-ClipStateChipXaml([hashtable]$c, [string]$text, [string]$kind = 'plain', [string]$margin = '0,0,6,0') {
+    $bg = $c.Track; $fg = $c.Sub; $bd = $c.SecBorder
+    switch ($kind) {
+        'done'      { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.Accent }
+        'needs you' { $bg = Get-ClipTint $c.Bad; $fg = $c.Bad; $bd = $c.Bad }
+        'the AI'    { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.Sel }
+        'you'       { $bg = $c.Text; $fg = $c.Bottom; $bd = $c.Text }
+        'the rules' { $bg = $c.Sec; $fg = $c.Text; $bd = $c.SecBorder }
+        'measured'  { $bg = 'Transparent'; $fg = $c.Sub; $bd = $c.SecBorder }
+    }
+    return "<Border xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' CornerRadius='9' Padding='8,1,8,2' Margin='$margin' VerticalAlignment='Center' Background='$bg' BorderBrush='$bd' BorderThickness='1'>" +
+           "<TextBlock Text='$([Security.SecurityElement]::Escape($text))' FontSize='11' FontWeight='SemiBold' Foreground='$fg'/></Border>"
+}
 $iconFont = 'Segoe Fluent Icons, Segoe MDL2 Assets'
 $NS = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'"
 $StageIcon = @{ understand = 'E7B3'; story = 'E8FD'; cut = 'E8C6'; look = 'E790'; sound = 'E767'; check = 'E9D5'; post = 'E724' }
@@ -140,12 +167,6 @@ $railXaml
               <Border x:Name="ClipsEmpty" Height="200" Visibility="Collapsed"/>
             </StackPanel>
           </Border>
-            <Border Style="{StaticResource Group}" Padding="16,12,16,16" Margin="0,16,0,0">
-              <StackPanel>
-                <TextBlock Text="Notes passed along" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                <StackPanel x:Name="NotesList"/>
-              </StackPanel>
-            </Border>
           </StackPanel>
           <StackPanel Grid.Column="2">
             <Border Style="{StaticResource Group}" Padding="16,12,16,16">
@@ -158,16 +179,10 @@ $railXaml
                 <StackPanel x:Name="NeedsList"/>
               </StackPanel>
             </Border>
-            <Border Style="{StaticResource Group}" Padding="16,12,16,14" Margin="0,16,0,0">
-              <StackPanel>
-                <TextBlock Text="This run" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,2"/>
-                <StackPanel x:Name="RunFacts"/>
-              </StackPanel>
-            </Border>
           </StackPanel>
         </Grid>
 
-        <!-- the stage picked on the rail, as its seat's desk: the brief, the work, the note and the door -->
+        <!-- the stage picked on the rail, as its seat's desk: the work, then ONE fold for how it works (W-0558) -->
         <Border x:Name="Detail" Style="{StaticResource Group}" Padding="20,16,20,20" Margin="0,16,0,0">
           <StackPanel>
             <Grid>
@@ -190,6 +205,16 @@ $railXaml
               </StackPanel>
             </Grid>
             <Border CornerRadius="10" Padding="12,8" Margin="0,12,0,0" Background="$($c.Track)"><TextBlock x:Name="DeskSays" Text="" FontSize="13" TextWrapping="Wrap" LineHeight="19"/></Border>
+                <Border CornerRadius="12" Background="$($c.Track)" BorderBrush="$($c.Hair)" BorderThickness="1" Padding="14,12,14,14" Margin="0,16,0,0">
+                  <StackPanel>
+                    <Grid Margin="0,0,0,2"><TextBlock Text="What it wrote" FontSize="17" FontWeight="SemiBold"/><TextBlock x:Name="DeskWroteNote" Text="" Style="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid>
+                    <TextBlock x:Name="DetailDid" Text="" Style="{StaticResource Sub}" FontSize="13" LineHeight="19" Margin="0,0,0,10"/>
+                    <Border x:Name="DeskPickBox" CornerRadius="12" Background="$($c.Group)" Padding="3" Margin="0,0,0,12" HorizontalAlignment="Left"><WrapPanel x:Name="DeskPick"/></Border>
+                    <StackPanel x:Name="StageBody"/>
+                  </StackPanel>
+                </Border>
+            <Button x:Name="HowToggle" Style="{StaticResource Link}" Content="Show how it works" HorizontalAlignment="Left" Margin="0,14,0,0" ToolTip="Opens the plan this job works from, its own rules, what it was given, its note to the next job, and what this run sent."/>
+            <StackPanel x:Name="HowBody" Visibility="Collapsed" Margin="0,12,0,0">
             <Grid Margin="0,16,0,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="288"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="272"/></Grid.ColumnDefinitions>
               <StackPanel>
@@ -224,14 +249,6 @@ $railXaml
                     <TextBlock x:Name="DetailKnows" Text="" Style="{StaticResource Sub}" LineHeight="17" Margin="0,10,0,0"/>
                   </StackPanel>
                 </Border>
-                <Border CornerRadius="12" Background="$($c.Track)" BorderBrush="$($c.Hair)" BorderThickness="1" Padding="14,12,14,14" Margin="0,12,0,0">
-                  <StackPanel>
-                    <Grid Margin="0,0,0,2"><TextBlock Text="What it wrote" FontSize="17" FontWeight="SemiBold"/><TextBlock x:Name="DeskWroteNote" Text="" Style="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid>
-                    <TextBlock x:Name="DetailDid" Text="" Style="{StaticResource Sub}" FontSize="13" LineHeight="19" Margin="0,0,0,10"/>
-                    <Border x:Name="DeskPickBox" CornerRadius="12" Background="$($c.Group)" Padding="3" Margin="0,0,0,12" HorizontalAlignment="Left"><WrapPanel x:Name="DeskPick"/></Border>
-                    <StackPanel x:Name="StageBody"/>
-                  </StackPanel>
-                </Border>
               </StackPanel>
               <StackPanel Grid.Column="4">
                 <Border CornerRadius="12" Background="$($c.Track)" BorderBrush="$($c.Hair)" BorderThickness="1" Padding="14,12,14,14" Margin="0">
@@ -255,11 +272,27 @@ $railXaml
                     <TextBlock Text="IT REFUSES TO PASS ON" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" Margin="0,12,0,0"/>
                     <TextBlock x:Name="DetailRefuses" Text="" FontSize="12" TextWrapping="Wrap" LineHeight="17" Margin="0,4,0,0"/>
                     <TextBlock Text="NOT HERE YET" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" Margin="0,12,0,0"/>
-                    <TextBlock x:Name="DetailNotYet" Text="" FontSize="12" Foreground="$($c.Warn)" TextWrapping="Wrap" LineHeight="17" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="DetailNotYet" Text="" FontSize="12" Foreground="$($c.Sub)" TextWrapping="Wrap" LineHeight="17" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Border>
               </StackPanel>
-            </Grid>
+              </Grid>
+              <Grid Margin="0,16,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border CornerRadius="12" Background="$($c.Track)" BorderBrush="$($c.Hair)" BorderThickness="1" Padding="14,12,14,14">
+                  <StackPanel>
+                    <TextBlock Text="Notes passed along" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                    <StackPanel x:Name="NotesList"/>
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="2" CornerRadius="12" Background="$($c.Track)" BorderBrush="$($c.Hair)" BorderThickness="1" Padding="14,12,14,14">
+                  <StackPanel>
+                    <TextBlock Text="This run" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                    <StackPanel x:Name="RunFacts"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </StackPanel>
           </StackPanel>
         </Border>
       </StackPanel>
@@ -384,11 +417,11 @@ function Get-ClipSubLine($clip) {
 # Where a clip is now, in a few words and a colour: the first stage that is not done.
 function Get-ClipWhere($clip) {
     $id = [string]$clip.Stage; $stg = $clip.Stages.$id; $state = [string]$stg.state; $title = Get-StageTitle $id
-    if ($id -eq 'post' -and $state -eq 'done') { return @{ Head = 'Saved to post'; Colour = $linkColour; Sub = 'It is on the Post page.' } }
-    if ($id -eq 'post' -and $state -eq 'needs you') { return @{ Head = 'Ready to post'; Colour = $c.Good; Sub = ([string]$clip.Stages.check.line) } }
+    if ($id -eq 'post' -and $state -eq 'done') { return @{ Head = 'Saved to post'; Colour = $c.Sub; Sub = 'It is on the Post page.' } }
+    if ($id -eq 'post' -and $state -eq 'needs you') { return @{ Head = 'Ready to post'; Colour = $c.Sub; Sub = ([string]$clip.Stages.check.line) } }
     if ($state -eq 'needs you') { return @{ Head = $(if ($id -eq 'check') { 'Stopped at Check' } else { "Needs you at $title" }); Colour = $c.Bad; Sub = ([string]$stg.line) } }
-    if ($state -eq 'to do again') { return @{ Head = "Sent back to $title"; Colour = $c.Warn; Sub = ([string]$stg.line) } }
-    if ($state -eq 'held') { return @{ Head = "Held at $title"; Colour = $c.Warn; Sub = ([string]$stg.line) } }
+    if ($state -eq 'to do again') { return @{ Head = "Sent back to $title"; Colour = $c.Sub; Sub = ([string]$stg.line) } }
+    if ($state -eq 'held') { return @{ Head = "Held at $title"; Colour = $c.Sub; Sub = ([string]$stg.line) } }
     return @{ Head = "Waiting for $title"; Colour = $c.Text; Sub = ([string]$stg.line) }
 }
 function Get-WhoChip([string]$who) { return (Get-ClipStateChipXaml $c $(if ($WhoWord.ContainsKey($who)) { $WhoWord[$who] } else { $who }) $who) }
@@ -440,7 +473,7 @@ function Show-Rail {
 function Get-ClipChecksLine($clip) {
     $s = Get-ClipChecksSummary $clip
     if (-not $s.Total) { return @{ Text = 'Not checked yet'; Colour = $c.Sub; Pass = 0; Total = 0 } }
-    return @{ Text = "$($s.Pass) of $($s.Total) checks passed"; Colour = $(if ($s.Pass -eq $s.Total) { $c.Good } elseif ($s.Fail) { $c.Bad } else { $c.Warn }); Pass = $s.Pass; Total = $s.Total }
+    return @{ Text = "$($s.Pass) of $($s.Total) checks passed"; Colour = $c.Sub; Pass = $s.Pass; Total = $s.Total }
 }
 # What opens under a clip's line: who has each stage and what it said, and how each finished version was checked.
 function Get-ClipDetail($clip, $w) {
@@ -503,9 +536,9 @@ function New-HeldRow($h) {
     $keptYou = [bool]($h.PSObject.Properties['keep'] -and $h.keep)
     $what = $(if ($keptYou) { 'Kept by you: to be cut' } else { "Held back by $(if ((Get-StageWho ([string]$h.decidedBy) -Choice) -eq 'you') { 'you' } else { 'the Story writer' })" })
     $x = "<Grid $NS>$rowCols" +
-         "<Border Width='22' Height='22' CornerRadius='6' HorizontalAlignment='Left' VerticalAlignment='Center' Background='$(Get-ClipTint $c.Warn)'><TextBlock Text='&#xE769;' FontFamily='$iconFont' FontSize='11' Foreground='$($c.Warn)' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+         "<Border Width='22' Height='22' CornerRadius='6' HorizontalAlignment='Left' VerticalAlignment='Center' Background='$(Get-ClipTint $c.Sub)'><TextBlock Text='&#xE769;' FontFamily='$iconFont' FontSize='11' Foreground='$($c.Sub)' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
          "<TextBlock Grid.Column='1' Text='$(Esc (Get-HeldTitle $h))' FontSize='14' FontWeight='SemiBold' Foreground='$($c.Sub)' VerticalAlignment='Center' TextTrimming='CharacterEllipsis' Margin='0,0,12,0'/>" +
-         "<TextBlock Grid.Column='2' Grid.ColumnSpan='2' Text='$(Esc $what)' FontSize='13' FontWeight='SemiBold' Foreground='$(if ($keptYou) { $c.Good } else { $c.Warn })' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>" +
+         "<TextBlock Grid.Column='2' Grid.ColumnSpan='2' Text='$(Esc $what)' FontSize='13' FontWeight='SemiBold' Foreground='$(if ($keptYou) { $c.Sub } else { $c.Sub })' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>" +
          "<TextBlock Grid.Column='4' Text='&#xE76C;' FontFamily='$iconFont' FontSize='10' Foreground='$($c.Faint)' VerticalAlignment='Center' HorizontalAlignment='Right'/></Grid>"
     $li = New-Object Windows.Controls.ListBoxItem; $li.Content = New-Xaml $x; $li.Tag = 'held'
     $li.ToolTip = "$([string]$h.why) Not made into a clip, nominated by $([string]$h.nominatedBy). Press to see the Story writer's desk."
@@ -515,7 +548,7 @@ function New-HeldRow($h) {
 function Get-WaitTitle($w) { if ($w.Title) { return $w.Title }; if ($w.Song -and [string]$w.Song.title) { return "The reaction to `"$([string]$w.Song.title)`", at $($w.Clock)" }; return "A clip at $($w.Clock)" }
 # one moment of a run that is waiting after Story: picked, not cut yet
 function New-WaitRow($w) {
-    $col = if ($w.HeldByYou) { $c.Warn } else { $linkColour }
+    $col = if ($w.HeldByYou) { $c.Sub } else { $c.Bad }
     $x = "<Grid $NS>$rowCols" +
          "<Border Width='22' Height='22' CornerRadius='6' HorizontalAlignment='Left' VerticalAlignment='Center' Background='$(Get-ClipTint $col)'><TextBlock Text='$(if ($w.HeldByYou) { '&#xE769;' } else { '&#xE8FD;' })' FontFamily='$iconFont' FontSize='11' Foreground='$col' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
          "<TextBlock Grid.Column='1' Text='$(Esc (Get-WaitTitle $w))' FontSize='14' FontWeight='SemiBold' VerticalAlignment='Center' TextTrimming='CharacterEllipsis' Margin='0,0,12,0'/>" +
@@ -538,10 +571,33 @@ function Show-Clips {
     (N 'ClipsHead').Text = "$(if ($d.IsWaiting) { "$($d.Waiting.Count) to cut, " })$(if ($d.IsWaiting) { Get-StagePlural $d.Clips.Count 'earlier clip' } else { Get-StagePlural $d.Clips.Count 'clip' })$(if ($d.Held.Count) { ", $($d.Held.Count) held back" })"
     if ($list.Items.Count) { Set-Empty 'ClipsEmpty' } else { Set-Empty 'ClipsEmpty' 'E8C6' 'No clips from this recording yet.' 'Nothing was kept at Story. The reasons are under Story, below.' }
 }
+# CALM (W-0558): each thing that needs you is ONE short line. The line is the failed check's own name in a few plain words (Stages.ps1,
+# Get-ClipStoppedShort); pressing the line opens the whole reason under it, and "Send it back" and "See how it was made" stay on it.
+$script:needsOpen = ''; $script:needsRows = @()
+function Set-NeedsOpen([string]$key) {
+    $script:needsOpen = $key
+    foreach ($r in @($script:needsRows)) { $on = ($key -and $r.Key -eq $key); $r.Body.Visibility = $(if ($on) { 'Visible' } else { 'Collapsed' }); $g = $(if ($on) { 0xE70D } else { 0xE76C }); $r.Chev.Text = [string][char]$g }
+}
+function Get-NeedShort($n, $d) {
+    $cl = $null; if ([string]$n.Clip) { $cl = $d.Clips | Where-Object { $_.Clip -eq [string]$n.Clip } | Select-Object -First 1 }
+    if ($n.Kind -eq 'stopped' -and $n.Stage -eq 'check' -and $cl) { $s = Get-ClipStoppedShort $cl; if ($s) { return $s } }
+    if ($n.Kind -eq 'stopped' -and $n.Stage -eq 'look') { return 'Needs a headline' }
+    if ($n.Kind -eq 'stopped' -and $n.Stage -eq 'sound') { return 'Not at the level' }
+    if ($n.Kind -eq 'stopped') { return 'The check stopped it' }
+    return ([string]$n.Head).TrimEnd('.')
+}
+function Get-NeedReason($n, $d) {
+    $bits = @([string]$n.Text)
+    if ($n.Kind -eq 'stopped' -and $n.Stage -eq 'check') {
+        $cl = $d.Clips | Where-Object { $_.Clip -eq [string]$n.Clip } | Select-Object -First 1
+        if ($cl) { foreach ($k in @(Get-ClipStoppedChecks $cl)) { $bits += "$($k.Name): $(if ($k.Said) { $k.Said } else { 'could not be checked' })" } }
+    }
+    return (@($bits | Select-Object -Unique) -join "`n")
+}
 function Show-Needs {
-    $d = $script:data; $p = N 'NeedsList'; $p.Children.Clear()
-    $stopped = @($d.Needs | Where-Object { $_.Kind -eq 'stopped' })
-    $badge = $(if ($stopped.Count) { $c.Bad } else { $c.Good })
+    $d = $script:data; $p = N 'NeedsList'; $p.Children.Clear(); $script:needsRows = @()
+    $act = @($d.Needs | Where-Object { $_.Kind -ne 'ready' })
+    $badge = $(if ($act.Count) { $c.Bad } else { $c.Sub })
     (N 'NeedsN').Text = [string]$d.Needs.Count; (N 'NeedsN').Foreground = Get-Brush $badge; (N 'NeedsBadge').BorderBrush = Get-Brush $badge; (N 'NeedsBadge').Background = Get-Brush (Get-ClipTint $badge)
     (N 'NeedsBadge').Visibility = $(if ($d.Needs.Count) { 'Visible' } else { 'Collapsed' })
     if (-not $d.Needs.Count) {
@@ -550,18 +606,33 @@ function Show-Needs {
     }
     $first = $true
     foreach ($n in $d.Needs) {
-        $col = if ($n.Kind -eq 'ready') { $c.Good } elseif ($n.Kind -in 'story', 'seat') { $linkColour } else { $c.Bad }; $gl = if ($n.Kind -eq 'ready') { 'E724' } elseif ($n.Kind -eq 'story') { 'E8FD' } elseif ($n.Kind -eq 'seat') { 'E70F' } else { 'E7BA' }
+        $col = if ($n.Kind -eq 'ready') { $c.Sub } else { $c.Bad }; $gl = if ($n.Kind -eq 'ready') { 'E724' } elseif ($n.Kind -eq 'story') { 'E8FD' } elseif ($n.Kind -eq 'seat') { 'E70F' } else { 'E7BA' }
         if (-not $first) { [void]$p.Children.Add((New-Xaml "<Border $NS Height='1' Background='$($c.Hair)' Margin='0,12,0,0'/>")) }; $first = $false
-        $g = New-Xaml ("<Grid $NS Margin='0,12,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='44'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
+        $key = "$($n.Kind)|$($n.Clip)|$($n.Stage)"
+        $cl = $null; if ([string]$n.Clip) { $cl = $d.Clips | Where-Object { $_.Clip -eq [string]$n.Clip } | Select-Object -First 1 }
+        $who = $(if ($n.Kind -eq 'stopped' -and $cl) { "  $([char]0xB7)  $(Get-StageShort (Get-ClipName $cl) 26)" } else { '' })
+        $g = New-Xaml ("<StackPanel $NS Margin='0,12,0,0'>" +
+            "<Border Background='Transparent' Cursor='Hand' ToolTip='Press the line to see the whole reason.'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='44'/><ColumnDefinition Width='*'/><ColumnDefinition Width='20'/></Grid.ColumnDefinitions>" +
             "<Border Width='32' Height='32' CornerRadius='8' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(Get-ClipTint $col)'><TextBlock Text='&#x$gl;' FontFamily='$iconFont' FontSize='14' Foreground='$col' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
-            "<StackPanel Grid.Column='1'><TextBlock FontSize='13' TextWrapping='Wrap' LineHeight='19'><Run FontWeight='SemiBold' Text='$(Esc $n.Head)'/><Run Text=' '/><Run Foreground='$($c.Sub)' Text='$(Esc $n.Text)'/></TextBlock></StackPanel></Grid>")
-        $b = New-Object Windows.Controls.Button; $b.Style = $win.FindResource('Link'); $b.Margin = New-Object Windows.Thickness 0, 4, 0, 0
-        if ($n.Kind -eq 'ready') { $b.Content = 'Watch in the Library'; $b.Add_Click({ Open-Made $null }) }
-        elseif ($n.Kind -eq 'story') { $b.Content = 'Open the Story writer''s desk'; $b.Add_Click({ Show-Stage 'story'; try { (N 'Detail').BringIntoView() } catch { Add-SilentError $_ } }) }
-        elseif ($n.Kind -eq 'seat') { $b.Content = 'Open the desk'; $b.Tag = [string]$n.Stage; $b.Add_Click({ param($src, $e) if ($script:data.CrewWait.Dirty.Count -and -not $script:data.CrewWait.Seat) { $script:deskClip = [string]$script:data.CrewWait.Dirty[0] }; Show-Stage ([string]$src.Tag); try { (N 'Detail').BringIntoView() } catch { Add-SilentError $_ } }) }
-        else { $b.Content = 'Send it back, or see how it was made'; $b.Tag = [string]$n.Clip; $b.ToolTip = 'Opens the clip: its history, and the door to send it back to a stage with a note or to pass it anyway.'; $b.Add_Click({ param($src, $e) Show-ClipByName ([string]$src.Tag) }) }
-        [void]$g.Children[1].Children.Add($b); [void]$p.Children.Add($g)
+            "<TextBlock Grid.Column='1' FontSize='13' TextWrapping='Wrap' LineHeight='19' VerticalAlignment='Center'><Run FontWeight='SemiBold' Text='$(Esc (Get-NeedShort $n $d))'/><Run Foreground='$($c.Sub)' Text='$(Esc $who)'/></TextBlock>" +
+            "<TextBlock Grid.Column='2' Text='&#xE76C;' FontFamily='$iconFont' FontSize='10' Foreground='$($c.Faint)' VerticalAlignment='Center' HorizontalAlignment='Right'/></Grid></Border>" +
+            "<Border Margin='44,6,0,0' Visibility='Collapsed'><TextBlock Text='$(Esc (Get-NeedReason $n $d))' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17'/></Border>" +
+            "<WrapPanel Margin='44,4,0,0'/></StackPanel>")
+        $head = $g.Children[0]; $body = $g.Children[1]; $btns = $g.Children[2]; $head.Tag = $key
+        $head.Add_MouseLeftButtonUp({ param($src, $e) Set-NeedsOpen $(if ($script:needsOpen -eq [string]$src.Tag) { '' } else { [string]$src.Tag }) })
+        $script:needsRows += , ([pscustomobject]@{ Key = $key; Body = $body; Chev = $head.Child.Children[2] })
+        if (-not $script:needsOpen -and $first -eq $false -and $script:needsRows.Count -eq 1 -and $env:CLIP_PREVIEW_NEEDSOPEN -and ($Preview -or $Embedded)) { $script:needsOpen = $key }
+        $mk = { param([string]$text) $b = New-Object Windows.Controls.Button; $b.Style = $win.FindResource('Link'); $b.Content = $text; $b.Margin = New-Object Windows.Thickness 0, 0, 16, 0; return $b }
+        if ($n.Kind -eq 'ready') { $b = & $mk 'Watch in the Library'; $b.Add_Click({ Open-Made $null }); [void]$btns.Children.Add($b) }
+        elseif ($n.Kind -eq 'story') { $b = & $mk 'Open the Story writer''s desk'; $b.Add_Click({ Show-Stage 'story'; try { (N 'Detail').BringIntoView() } catch { Add-SilentError $_ } }); [void]$btns.Children.Add($b) }
+        elseif ($n.Kind -eq 'seat') { $b = & $mk 'Open the desk'; $b.Tag = [string]$n.Stage; $b.Add_Click({ param($src, $e) if ($script:data.CrewWait.Dirty.Count -and -not $script:data.CrewWait.Seat) { $script:deskClip = [string]$script:data.CrewWait.Dirty[0] }; Show-Stage ([string]$src.Tag); try { (N 'Detail').BringIntoView() } catch { Add-SilentError $_ } }); [void]$btns.Children.Add($b) }
+        else {
+            $b = & $mk 'Send it back'; $b.Tag = [string]$n.Clip; $b.ToolTip = 'Opens the clip, where you pick who does it again and write the note, or pass it anyway.'; $b.Add_Click({ param($src, $e) Show-ClipByName ([string]$src.Tag) }); [void]$btns.Children.Add($b)
+            $b = & $mk 'See how it was made'; $b.Tag = [string]$n.Clip; $b.ToolTip = 'Opens the clip: its history, and the door to send it back to a stage with a note or to pass it anyway.'; $b.Add_Click({ param($src, $e) Show-ClipByName ([string]$src.Tag) }); [void]$btns.Children.Add($b)
+        }
+        [void]$p.Children.Add($g)
     }
+    Set-NeedsOpen $script:needsOpen
 }
 function Add-Fact($panel, [string]$label, [string]$value, [string]$colour = '') {
     [void]$panel.Children.Add((New-Xaml ("<Grid $NS Margin='0,6,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
@@ -644,7 +715,7 @@ function Add-StoryBody($panel, [switch]$HeldOnly) {
                 $rows += Get-PairXaml 'The cut will be' "$(Get-StagePlural @(Get-StageList2 $mo.pieces).Count 'piece'), $(Fmt $w.Length), with $(Get-StagePlural @(Get-StageList2 $mo.cuts).Count 'stretch' 'stretches') taken out"
             } else { $rows += Get-PairXaml 'Why it was picked' $(if ($w.Source -eq 'you') { 'You clipped it live with a hotkey.' } elseif ($w.Source -eq 'opus') { 'The AI picked it.' } else { 'Picked by loudness.' }) }
             $x = "<Grid $NS Margin='0,0,0,16'><Grid.ColumnDefinitions><ColumnDefinition Width='44'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
-                 "<Border Width='28' Height='28' CornerRadius='14' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(if ($w.HeldByYou) { Get-ClipTint $c.Warn } else { $c.Sel })'><TextBlock Text='$($w.Rank)' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($w.HeldByYou) { $c.Warn } else { $linkColour })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+                 "<Border Width='28' Height='28' CornerRadius='14' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(if ($w.HeldByYou) { Get-ClipTint $c.Sub } else { $c.Sel })'><TextBlock Text='$($w.Rank)' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($w.HeldByYou) { $c.Sub } else { $linkColour })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
                  "<StackPanel Grid.Column='1'><Grid><StackPanel Orientation='Horizontal'><TextBlock Text='$(Esc (Get-WaitTitle $w))' FontSize='15' FontWeight='SemiBold' VerticalAlignment='Center' MaxWidth='520' TextTrimming='CharacterEllipsis' Margin='0,0,12,0'/>" +
                  "$((Get-ClipStateChipXaml $c $(if ($w.HeldByYou) { 'Held back by you' } else { 'Not cut yet' }) $(if ($w.HeldByYou) { 'held' } else { 'plain' })) -replace " xmlns='[^']+'", '')</StackPanel>" +
                  "<TextBlock Text='$(Esc (Fmt $w.Length))' FontSize='12' Foreground='$($c.Sub)' HorizontalAlignment='Right' VerticalAlignment='Center'/></Grid>$rows</StackPanel></Grid>"
@@ -664,7 +735,7 @@ function Add-StoryBody($panel, [switch]$HeldOnly) {
         if ($mo) {
             $rows += Get-PairXaml 'Stands alone' ([string]$mo.standsAlone)
             if ($mo.firstThreeSeconds) { $rows += Get-PairXaml 'First 3 s, sees' ([string]$mo.firstThreeSeconds.sees); $rows += Get-PairXaml 'First 3 s, hears' ([string]$mo.firstThreeSeconds.hears) }
-            if ($mo.reaction) { if ([string]$mo.reaction.what -and [string]$mo.reaction.what -ne 'not written') { $rows += Get-PairXaml 'The reaction' ([string]$mo.reaction.what) } else { $rows += Get-PairXaml 'The reaction' 'Not written: the plain rules know when it happens, not what it is.' $c.Warn } }
+            if ($mo.reaction) { if ([string]$mo.reaction.what -and [string]$mo.reaction.what -ne 'not written') { $rows += Get-PairXaml 'The reaction' ([string]$mo.reaction.what) } else { $rows += Get-PairXaml 'The reaction' 'Not written: the plain rules know when it happens, not what it is.' $c.Sub } }
             if ($mo.after -and [string]$mo.after.words) { $rows += Get-PairXaml 'Said after it' ('"' + (Get-StageShort ([string]$mo.after.words) 150) + '"') }
         } else {
             $rows += Get-PairXaml 'Why it was picked' $(if ([string]$cl.Meta.why) { [string]$cl.Meta.why } else { 'Not on record.' })
@@ -673,7 +744,7 @@ function Add-StoryBody($panel, [switch]$HeldOnly) {
         $song = if ($cl.Song -and [string]$cl.Song.title) { "<Border CornerRadius='9' Padding='8,1,8,2' Margin='12,0,0,0' VerticalAlignment='Center' Background='$($c.Sel)'><StackPanel Orientation='Horizontal'><TextBlock Text='&#xE8D6;' FontFamily='$iconFont' FontSize='11' Foreground='$linkColour' VerticalAlignment='Center' Margin='0,1,6,0'/><TextBlock Text='$(Esc ([string]$cl.Song.title))' FontSize='11' FontWeight='SemiBold' Foreground='$linkColour'/></StackPanel></Border>" } else { '' }
         $held = ([string]$cl.Stages.story.state -eq 'held')
         $x = "<Grid $NS Margin='0,0,0,16'><Grid.ColumnDefinitions><ColumnDefinition Width='44'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
-             "<Border Width='28' Height='28' CornerRadius='14' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(if ($held) { Get-ClipTint $c.Warn } else { $c.Accent })'><TextBlock Text='$n' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($held) { $c.Warn } else { $c.AccentText })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+             "<Border Width='28' Height='28' CornerRadius='14' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(if ($held) { Get-ClipTint $c.Sub } else { $c.Accent })'><TextBlock Text='$n' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($held) { $c.Sub } else { $c.AccentText })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
              "<StackPanel Grid.Column='1'><Grid><StackPanel Orientation='Horizontal'><TextBlock Text='$(Esc (Get-ClipName $cl))' FontSize='15' FontWeight='SemiBold' VerticalAlignment='Center' MaxWidth='460' TextTrimming='CharacterEllipsis'/>$song" +
              "<Border Margin='12,0,0,0' VerticalAlignment='Center'>$((Get-WhoChip $who) -replace " xmlns='[^']+'", '')</Border>$(if ($held) { (Get-ClipStateChipXaml $c 'Held back by you' 'held') -replace " xmlns='[^']+'", '' })</StackPanel>" +
              "<TextBlock Text='$(Esc (Fmt $cl.Length))' FontSize='12' Foreground='$($c.Sub)' HorizontalAlignment='Right' VerticalAlignment='Center'/></Grid>$rows</StackPanel></Grid>"
@@ -715,8 +786,8 @@ function Add-UnderstandBody($panel) {
     foreach ($s in $u.Songs) {
         $parts = @(Get-StageList2 $s.parts); $named = [bool][string]$s.title
         $when = if ($parts.Count) { (@($parts | ForEach-Object { "$(Get-StageClock ([double]$_.start)) to $(Get-StageClock ([double]$_.end))" }) -join ', ') } else { 'not on record' }
-        $rows = (Get-PairXaml 'Plays' "$when of the recording" '' 160) + (Get-PairXaml 'How the name is known' $(if ($named) { [string]$s.titleBy } else { 'No name could be read off the player on screen. A name is never guessed.' }) $(if ($named) { '' } else { $c.Warn }) 160)
-        if ([string]$s.titleDoubt) { $rows += Get-PairXaml 'In doubt' ([string]$s.titleDoubt) $c.Warn 160 }
+        $rows = (Get-PairXaml 'Plays' "$when of the recording" '' 160) + (Get-PairXaml 'How the name is known' $(if ($named) { [string]$s.titleBy } else { 'No name could be read off the player on screen. A name is never guessed.' }) $(if ($named) { '' } else { $c.Sub }) 160)
+        if ([string]$s.titleDoubt) { $rows += Get-PairXaml 'In doubt' ([string]$s.titleDoubt) $c.Sub 160 }
         $x = "<Grid $NS Margin='0,0,0,16'><Grid.ColumnDefinitions><ColumnDefinition Width='44'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
              "<Border Width='32' Height='32' CornerRadius='8' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$($c.Sel)'><TextBlock Text='&#xE8D6;' FontFamily='$iconFont' FontSize='14' Foreground='$linkColour' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
              "<StackPanel Grid.Column='1'><StackPanel Orientation='Horizontal'><TextBlock Text='$(Esc $(if ($named) { [string]$s.title } else { 'A song the app could not name' }))' FontSize='15' FontWeight='SemiBold' VerticalAlignment='Center' Margin='0,0,8,0'/>" +
@@ -727,7 +798,7 @@ function Add-UnderstandBody($panel) {
     $tools = (Read-StageJson (Join-Path $d.Dir 'understanding.json')).tools
     if ($tools) { $rows = ''; foreach ($pair in @(@('Sound', 'sound'), @('The screen', 'screen'), @('Faces', 'faces'), @('Words', 'words'), @('Naming a song by its sound', 'songBySound'))) { if ([string]$tools.($pair[1])) { $rows += Get-PairXaml $pair[0] (([string]$tools.($pair[1])) -replace '\s*Turning it on .*$', '') '' 200 } }
         [void]$panel.Children.Add((New-Xaml "<StackPanel $NS>$rows</StackPanel>")) }
-    if (-not $u.SpeakersTold -and $u.SpeakersWhy) { [void]$panel.Children.Add((New-Xaml "<StackPanel $NS>$(Get-PairXaml 'Who is speaking when' $u.SpeakersWhy $c.Warn 200)</StackPanel>")) }
+    if (-not $u.SpeakersTold -and $u.SpeakersWhy) { [void]$panel.Children.Add((New-Xaml "<StackPanel $NS>$(Get-PairXaml 'Who is speaking when' $u.SpeakersWhy $c.Sub 200)</StackPanel>")) }
 }
 # A clip's checks come as ONE line (the clip, what failed, "N of M checks passed" over its finished versions) that opens to
 # each version: what failed first (with the frame that failed, when one was saved), then every check. One is open at a time.
@@ -750,14 +821,14 @@ function Get-CheckBodyXaml($clip, [string]$layout) {
     $x = "<StackPanel><TextBlock Text='$(Esc ((Get-StageLayoutLabel $layout) + $(if ([string]$ck.checked) { ", checked $(Get-TimeWord ([string]$ck.checked) -Day)" } else { '' })))' FontSize='12' FontWeight='SemiBold' Foreground='$($c.Sub)' Margin='0,10,0,8'/>"
     if (-not $all.Count) { $x += "<Border CornerRadius='10' Padding='12,10' Background='$(Get-ClipTint $c.Bad '18')' BorderBrush='$($c.Bad)' BorderThickness='1'><TextBlock Text='$(Esc ([string]$ck.said))' FontSize='13' TextWrapping='Wrap' LineHeight='19'/></Border>" }
     foreach ($f in (@($fail) + @($not))) {
-        $bad = ([string]$f.result -eq 'fail'); $col = if ($bad) { $c.Bad } else { $c.Warn }
+        $bad = ([string]$f.result -eq 'fail'); $col = if ($bad) { $c.Bad } else { $c.Sub }
         $pic = ''; if ([string]$f.frame) { $fp = Join-Path (Join-Path $script:data.Dir 'Formatted') ([string]$f.frame); if (Test-Path -LiteralPath $fp) { $pic = "<Border Grid.Column='1' Width='72' Height='128' CornerRadius='6' Margin='12,0,0,0' VerticalAlignment='Top' ToolTip='The frame that failed' ClipToBounds='True' Background='$($c.Stage)'><Image Source='$(Esc $fp)' Stretch='Uniform'/></Border>" } }
         $x += "<Border CornerRadius='10' Padding='12,10' Margin='0,0,0,8' Background='$(Get-ClipTint $col '18')' BorderBrush='$col' BorderThickness='1'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
               "<StackPanel><StackPanel Orientation='Horizontal'><TextBlock Text='$(if ($bad) { '&#xE7BA;' } else { '&#xE946;' })' FontFamily='$iconFont' FontSize='13' Foreground='$col' VerticalAlignment='Center' Margin='0,1,8,0'/><TextBlock Text='$(Esc ([string]$f.name))' FontSize='13' FontWeight='SemiBold' TextWrapping='Wrap'/></StackPanel>" +
               "<TextBlock Text='$(Esc ([string]$f.said))' FontSize='13' TextWrapping='Wrap' LineHeight='19' Margin='0,6,0,0'/>$(if ([string]$f.value) { "<TextBlock Text='$(Esc ('Measured: ' + [string]$f.value))' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,4,0,0'/>" })</StackPanel>$pic</Grid></Border>"
     }
     foreach ($k in $all) {
-        $r = [string]$k.result; $col = if ($r -eq 'pass') { $c.Good } elseif ($r -eq 'fail') { $c.Bad } else { $c.Warn }
+        $r = [string]$k.result; $col = if ($r -eq 'pass') { $c.Sub } elseif ($r -eq 'fail') { $c.Bad } else { $c.Sub }
         $x += "<Grid Margin='0,0,0,0' ToolTip='$(Esc ([string]$k.said + $(if ([string]$k.value) { ' Measured: ' + [string]$k.value } else { '' })))' Background='Transparent'><Grid.ColumnDefinitions><ColumnDefinition Width='20'/><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
               "<Border BorderBrush='$($c.Hair)' BorderThickness='0,1,0,0' Grid.ColumnSpan='3'/><Ellipse Width='8' Height='8' Fill='$col' HorizontalAlignment='Left' VerticalAlignment='Center'/>" +
               "<TextBlock Grid.Column='1' Text='$(Esc ([string]$k.name))' FontSize='13' Margin='0,8,12,8' VerticalAlignment='Center'/>" +
@@ -796,7 +867,7 @@ function Add-CheckBody($panel) {
     Set-CheckOpen $script:checkOpenKey
     $unchecked = @($d.Clips | Where-Object { [string]$_.Stages.check.state -eq 'not done yet' })
     if ($unchecked.Count -and $cols.Count) { [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='$(Esc ("Not checked yet: " + ((@($unchecked | ForEach-Object { Get-ClipName $_ })) -join ', ') + '.'))' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' Margin='0,16,0,0'/>")) }
-    [void]$panel.Children.Add((New-Xaml "<Grid $NS Margin='0,16,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='24'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions><TextBlock Text='&#xE946;' FontFamily='$iconFont' FontSize='14' Foreground='$($c.Warn)' VerticalAlignment='Top' Margin='0,2,0,0'/><TextBlock Grid.Column='1' Text='Nobody has listened to these clips or watched them through. The checks measure the finished file: levels, lengths, frames and word times. They cannot hear a bad join or judge whether the clip is a good one.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17'/></Grid>"))
+    [void]$panel.Children.Add((New-Xaml "<Grid $NS Margin='0,16,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='24'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions><TextBlock Text='&#xE946;' FontFamily='$iconFont' FontSize='14' Foreground='$($c.Sub)' VerticalAlignment='Top' Margin='0,2,0,0'/><TextBlock Grid.Column='1' Text='Nobody has listened to these clips or watched them through. The checks measure the finished file: levels, lengths, frames and word times. They cannot hear a bad join or judge whether the clip is a good one.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17'/></Grid>"))
 }
 function Show-Stage([string]$id) {
     if ($script:StageOrder -notcontains $id) { $id = 'story' }
@@ -906,11 +977,11 @@ function Show-Clip($clip) {
     if (-not $hist.Count) { [void]$tl.Children.Add((New-Xaml (Get-QuietXaml 'Nothing is on record for this clip.'))) }
     foreach ($h in $hist) {
         $i++; $id = [string]$h.stage; $mark = [string]$h.mark
-        $look = if ($mark -in 'stopped', 'sent back') { Get-ClipStateLook $c 'needs you' } elseif ($mark -eq 'passed') { Get-ClipStateLook $c 'ready' } else { $null }
+        $look = if ($mark -in 'stopped', 'sent back') { Get-ClipStateLook $c 'held' } elseif ($mark -eq 'passed') { Get-ClipStateLook $c 'ready' } else { $null }
         $ring = if ($look) { $look.Colour } else { $c.SecBorder }; $fill = if ($look) { Get-ClipTint $look.Colour } else { $c.Track }; $ink = if ($look) { $look.Colour } elseif ([string]$h.who -eq 'you') { $c.Text } else { $linkColour }
         $title = (Get-CrewSeatName (Get-CrewSeatOfStage $id)) + $(if ([int]$h.try -gt 1 -and [string]$h.key -notlike 'desk:*') { ', ' + (Get-CrewTryWord ([int]$h.try)) } else { '' })
         $backCard = ''; if ($mark -eq 'sent back') { $backCard = Get-SentBackCardXaml $clip $h }
-        $chips = (Get-SeatWhoChip ([string]$h.who)) + $(if ([string]$h.layout) { Get-ClipStateChipXaml $c (Get-StageLayoutLabel ([string]$h.layout)) 'plain' } else { '' }) + $(if ($mark -eq 'stopped') { Get-ClipStateChipXaml $c 'Stopped it' 'needs you' } elseif ($mark -eq 'sent back') { Get-ClipStateChipXaml $c 'Sent it back' 'held' } elseif ($mark -eq 'passed') { Get-ClipStateChipXaml $c 'Passed' 'ready' } else { '' })
+        $chips = (Get-SeatWhoChip ([string]$h.who)) + $(if ([string]$h.layout) { Get-ClipStateChipXaml $c (Get-StageLayoutLabel ([string]$h.layout)) 'plain' } else { '' }) + $(if ($mark -eq 'stopped') { Get-ClipStateChipXaml $c 'Stopped it' 'plain' } elseif ($mark -eq 'sent back') { Get-ClipStateChipXaml $c 'Sent it back' 'held' } elseif ($mark -eq 'passed') { Get-ClipStateChipXaml $c 'Passed' 'ready' } else { '' })
         $x = "<Grid $NS><Grid.ColumnDefinitions><ColumnDefinition Width='48'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
              $(if ($i -lt $hist.Count) { "<Border Width='2' Background='$($c.Hair)' HorizontalAlignment='Left' Margin='15,36,0,0'/>" } else { '' }) +
              "<Border Width='32' Height='32' CornerRadius='16' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$fill' BorderBrush='$ring' BorderThickness='1'><TextBlock Text='&#x$($StageIcon[$id]);' FontFamily='$iconFont' FontSize='13' Foreground='$ink' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
@@ -978,9 +1049,9 @@ function Show-SendCard($clip) {
     $refused = @($clip.Made | Where-Object { -not (Get-ClipPostGate $meta $_).Ok })
     (N 'PassButton').Visibility = $(if ($refused.Count -and [string]$clip.Stages.story.state -ne 'held' -and -not $busy -and -not ($meta.PSObject.Properties['seatWait'] -and $meta.seatWait)) { 'Visible' } else { 'Collapsed' })
     (N 'SendButton').IsEnabled = (-not $script:sending); (N 'SendNote').IsEnabled = (-not $busy)
-    if ($busy) { Set-SendStatus "Sent back to $(Get-CrewThe ([string]$script:sending.Seat)). It is being done again now$(if ([string]$script:sending.Seat -in 'editor', 'designer') { ': making a clip again takes a few minutes' }). You can leave this page." $c.Warn }
+    if ($busy) { Set-SendStatus "Sent back to $(Get-CrewThe ([string]$script:sending.Seat)). It is being done again now$(if ([string]$script:sending.Seat -in 'editor', 'designer') { ': making a clip again takes a few minutes' }). You can leave this page." $c.Sub }
     elseif ($script:sendSaid) { Set-SendStatus $script:sendSaid $(if ($script:sendOk) { $c.Text } else { $c.Bad }) }
-    elseif ($sb -and [string]$sb.state -eq 'running') { Set-SendStatus "Sent back to $(Get-CrewThe (Get-CrewSeatOfStage ([string]$sb.stage))) at $(Get-TimeWord ([string]$sb.at)): being done again now, or it was stopped part-way. Send it back again if nothing changes." $c.Warn }
+    elseif ($sb -and [string]$sb.state -eq 'running') { Set-SendStatus "Sent back to $(Get-CrewThe (Get-CrewSeatOfStage ([string]$sb.stage))) at $(Get-TimeWord ([string]$sb.at)): being done again now, or it was stopped part-way. Send it back again if nothing changes." $c.Sub }
     elseif ($sb) { $with = ''; if ([string]$sb.note) { $with = ' with "' + (Get-StageShort ([string]$sb.note) 60) + '"' }
         Set-SendStatus ("Last time ($(Get-CrewTryWord ([int]$sb.try)), $(Get-TimeWord ([string]$sb.at) -Day)): sent back to $(Get-CrewThe (Get-CrewSeatOfStage ([string]$sb.stage)))$with. " + (Get-StageShort ([string]$sb.said) 260)) $(if ([string]$sb.state -eq 'failed') { $c.Bad } else { '' }) }
     else { Set-SendStatus '' }
@@ -1043,6 +1114,12 @@ foreach ($k in 'ai', 'rules', 'you') { (N "DeskWho_$k").Add_Click({ param($src, 
 (N 'KeepSave').Add_Click({ Save-DeskKeep })
 (N 'BriefChange').Add_Click({ try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-seats-open.txt'), [string]$script:deskSeat) } catch { Add-SilentError $_ }; Go-Page 'seats' })
 (N 'SendButton').Add_Click({ Start-SendBack })
+# CALM (W-0558): the lower half of the page (the plan, its rules, what it was given, its note, what this run sent, the notes passed
+# along) is folded behind ONE "Show how it works". Opened, it is exactly what was there before. Nothing in it was a click deep.
+$script:howOpen = $false
+function Set-HowOpen([bool]$on) { $script:howOpen = $on; (N 'HowBody').Visibility = $(if ($on) { 'Visible' } else { 'Collapsed' }); (N 'HowToggle').Content = $(if ($on) { 'Hide how it works' } else { 'Show how it works' }) }
+(N 'HowToggle').Add_Click({ Set-HowOpen (-not $script:howOpen) })
+if ($env:CLIP_PREVIEW_HOWOPEN -and ($Preview -or $Embedded)) { Set-HowOpen $true }
 (N 'PassButton').Add_Click({ Set-PassAnyway })
 
 # The Library (and anything else) can ask for one clip's history: a note with the clips folder and the clip's name.

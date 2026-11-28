@@ -19,7 +19,8 @@ $c = Get-ClipTheme; $brushes = New-Object Windows.Media.BrushConverter
 $Stages = @('found', 'designed', 'built', 'his notes', 'approved', 'rendered', 'posted')
 $StageWord = @{ 'found' = 'Found'; 'designed' = 'Designed'; 'built' = 'Built'; 'his notes' = 'Your notes'; 'approved' = 'Approved'; 'rendered' = 'Rendered'; 'posted' = 'In Post' }
 # one look per stage (the chip kinds of Theme.ps1): the first stages quiet, then the accent, amber for his notes, green once he has said yes
-$StageKind = @{ 'found' = 'plain'; 'designed' = 'the rules'; 'built' = 'done'; 'his notes' = 'held'; 'approved' = 'ready'; 'rendered' = 'the AI'; 'posted' = 'you' }
+# Calm (11-27): every stage word is one quiet grey chip. None of these stages is something that needs him to act, so none gets the red.
+$StageKind = @{ 'found' = 'plain'; 'designed' = 'plain'; 'built' = 'plain'; 'his notes' = 'plain'; 'approved' = 'plain'; 'rendered' = 'plain'; 'posted' = 'plain' }
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -123,7 +124,7 @@ function Get-StageWord([string]$s) { if ($StageWord.ContainsKey($s)) { return [s
 function Get-RowKey($r) { if ($r) { return "$($r.Recording)|$($r.Clip)" } else { return '' } }
 function Show-Said([string]$text, [string]$kind = 'plain') {
     $t = N 'StatusText'; $t.Text = $text
-    $t.Foreground = $brushes.ConvertFromString($(if ($kind -eq 'bad') { $c.Bad } elseif ($kind -eq 'good') { $c.Good } else { $c.Sub }))
+    $t.Foreground = $brushes.ConvertFromString($(if ($kind -eq 'bad') { $c.Bad } else { $c.Sub }))
 }
 # An empty state in the box called $name: an icon, a line, an optional smaller line. With no line the box goes away.
 function Set-Empty([string]$name, [string]$code = '', [string]$line = '', [string]$sub = '') {

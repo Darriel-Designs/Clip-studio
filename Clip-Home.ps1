@@ -66,16 +66,12 @@ $(Get-ClipThemeXaml $c)
             <RadioButton x:Name="NavReview" GroupName="nav" Tag="review" AutomationProperties.Name="Found clips" Style="{StaticResource Seg}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Found clips" VerticalAlignment="Center"/></StackPanel></RadioButton>
             <RadioButton x:Name="NavStages" GroupName="nav" Tag="stages" AutomationProperties.Name="Stages" Style="{StaticResource Seg}" MinWidth="80" ToolTip="One recording, stage by stage: what each stage did to its clips, and what is waiting for you."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Stages" VerticalAlignment="Center"/></StackPanel></RadioButton>
             <RadioButton x:Name="NavRecords" GroupName="nav" Tag="records" AutomationProperties.Name="Library" Style="{StaticResource Seg}" MinWidth="80" ToolTip="Every clip at every stage, and the finished ones to watch."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Library" VerticalAlignment="Center"/>
-                <Ellipse x:Name="LibraryDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Good)" Visibility="Collapsed">
-                  <Ellipse.Effect><DropShadowEffect Color="$($c.Good)" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/></Ellipse.Effect>
-                </Ellipse>
+                <Ellipse x:Name="LibraryDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Sub)" Visibility="Collapsed"/>
               </StackPanel></RadioButton>
             <RadioButton x:Name="NavPost" GroupName="nav" Tag="post" Style="{StaticResource Seg}" MinWidth="90" ToolTip="Clips saved as ready to post, one at a time onto TikTok." AutomationProperties.Name="Post">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE724;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Post" VerticalAlignment="Center"/>
-                <Ellipse x:Name="PostDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Good)" Visibility="Collapsed">
-                  <Ellipse.Effect><DropShadowEffect Color="$($c.Good)" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/></Ellipse.Effect>
-                </Ellipse>
+                <Ellipse x:Name="PostDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Sub)" Visibility="Collapsed"/>
               </StackPanel>
             </RadioButton>
             <RadioButton x:Name="NavBrand" GroupName="nav" Tag="brand" AutomationProperties.Name="Brand" Style="{StaticResource Seg}" MinWidth="80" ToolTip="Your look: the cover and headline style every clip gets."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Brand" VerticalAlignment="Center"/></StackPanel></RadioButton>
@@ -293,7 +289,7 @@ function New-RecItem($r) {
     $size = if ($r.File.Length -ge 1e9) { '{0:N1} GB' -f ($r.File.Length / 1e9) } else { '{0:N0} MB' -f ($r.File.Length / 1e6) }
     $chips = ''
     $chips += if ($r.Highlights) { "<Border CornerRadius='7' Background='$($c.Accent)' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='$($r.Highlights) clips' FontSize='10.5' FontWeight='SemiBold' Foreground='$($c.AccentText)'/></Border>" } else { "<Border CornerRadius='7' Background='$($c.Sec)' Padding='7,1' Margin='0,0,6,0'><TextBlock Text='no clips yet' FontSize='10.5'/></Border>" }
-    $chips += if ($r.Parts) { "<Border CornerRadius='7' Background='$($c.Good)' Padding='7,1'><TextBlock Text='$($r.Parts) parts' FontSize='10.5' FontWeight='SemiBold' Foreground='$($c.GoodText)'/></Border>" } elseif ($r.File.Length -gt 1e9) { "<Border CornerRadius='7' Background='$($c.Sec)' Padding='7,1'><TextBlock Text='not split' FontSize='10.5'/></Border>" } else { '' }
+    $chips += if ($r.Parts) { "<Border CornerRadius='7' Background='$($c.Sec)' Padding='7,1'><TextBlock Text='$($r.Parts) parts' FontSize='10.5' FontWeight='SemiBold' Foreground='$($c.Sub)'/></Border>" } elseif ($r.File.Length -gt 1e9) { "<Border CornerRadius='7' Background='$($c.Sec)' Padding='7,1'><TextBlock Text='not split' FontSize='10.5'/></Border>" } else { '' }
     $thumb = Get-RecThumb $r.File
     $pic = if (Test-Path $thumb) { "<Image Source='$([Security.SecurityElement]::Escape($thumb))' Stretch='UniformToFill'/>" } else { '' }
     $x = "<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
@@ -410,7 +406,7 @@ function Refresh-Status {
     $jobs = Get-Jobs
     $work = if ($jobs -contains 'Find-Highlights') { 'Finding clips now.' } elseif ($jobs -contains 'Convert-Clip') { 'Editing clips now.' } elseif ($jobs -contains 'ClipSplitter') { 'Splitting a recording now.' } else { 'Idle.' }
     (N 'StatusLine').Text = "$(if ($tray) { 'Running: F7 saves the last 2 minutes, F8 the last 5.' } else { 'The background part is not running, so hotkeys and automatic steps are off.' }) $work"
-    try { (N 'StatusDot').Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (@($jobs).Count) { $c.Accent } elseif ($tray) { $c.Good } else { $c.Faint })) } catch { Add-SilentError $_ }
+    try { (N 'StatusDot').Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (@($jobs).Count) { $c.Accent } elseif ($tray) { $c.Sub } else { $c.Faint })) } catch { Add-SilentError $_ }
     try {
         $busy = [bool](@($jobs).Count)
         if ($busy -ne $script:busyShown) {
@@ -559,7 +555,7 @@ function Test-RecordingBusy($file) {
 $script:pages = @{ home = (N 'HomePage') }; $script:mods = @{}; $script:curPage = 'home'
 $pageFiles = @{ records = 'Library-Page.ps1'; resolve = 'Resolve-Tab.ps1'; review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1'; stages = 'Clip-Stages.ps1'; seats = 'Clip-Seats.ps1' }
 $navNames = 'NavHome', 'NavReview', 'NavStages', 'NavRecords', 'NavPost', 'NavBrand', 'NavSocials', 'NavResolve', 'NavSettings'
-# Green light on the Library tab while finished clips have not been watched yet.
+# A quiet grey dot on the Library tab while finished clips have not been watched yet.
 function Update-LibraryDot {
     $n = 0; try { $n = Get-UnseenMadeCount } catch { Add-SilentError $_ }
     (N 'LibraryDot').Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }

@@ -134,12 +134,17 @@ $(Get-ClipThemeXaml $c)
             <StackPanel>
               <TextBlock x:Name="TitleText" Text="" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <TextBlock x:Name="KindText" Text="" Style="{StaticResource Sub}" Margin="0,4,0,0" LineHeight="18"/>
-              <TextBlock Text="Structure" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,10,0,1"/>
-              <TextBlock x:Name="StructText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
-              <TextBlock Text="Why it was picked" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,10,0,1"/>
-              <TextBlock x:Name="WhyText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
-              <TextBlock Text="Story" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,10,0,1"/>
-              <TextBlock x:Name="StoryText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
+              <TextBlock x:Name="CheckLine" Text="" Foreground="$($c.Bad)" FontWeight="SemiBold" FontSize="12.5" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+              <Expander x:Name="FoldInfo" Style="{StaticResource Fold}" Header="Why it was picked, and the check" Margin="0,4,0,0" IsExpanded="False">
+                <StackPanel>
+                  <TextBlock Text="Structure" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,2,0,1"/>
+                  <TextBlock x:Name="StructText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
+                  <TextBlock Text="Why it was picked" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,10,0,1"/>
+                  <TextBlock x:Name="WhyText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
+                  <TextBlock Text="Story" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,10,0,1"/>
+                  <TextBlock x:Name="StoryText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
+                </StackPanel>
+              </Expander>
               <Button x:Name="HowButton" Style="{StaticResource Link}" Content="How it was made: every stage, and who decided what" Margin="0,10,0,0" ToolTip="Opens this clip's history on the Stages page."/>
             </StackPanel>
           </Border>
@@ -213,11 +218,11 @@ function New-Item2($m) {
     # The chips: what kind of clip, Saved once it is ready to post, and a green New until it has been watched.
     $chip = "<Border CornerRadius='8' Padding='6,1' Margin='0,0,4,4' VerticalAlignment='Center'"
     $kind = "$chip Background='$($c.Track)' BorderBrush='$($c.SecBorder)' BorderThickness='1'><TextBlock Text='$(Esc $m.Kind)' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Text)'/></Border>"
-    $badge = if ($m.Saved) { "$chip Background='$($c.Good)' BorderBrush='$($c.Good)' BorderThickness='1'><TextBlock Text='In Post' FontSize='11' FontWeight='SemiBold' Foreground='$($c.GoodText)'/></Border>" } else { '' }
+    $badge = if ($m.Saved) { "$chip Background='$($c.Track)' BorderBrush='$($c.SecBorder)' BorderThickness='1'><TextBlock Text='In Post' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Sub)'/></Border>" } else { '' }
     # a clip that failed its check (or could not be checked) is not shown as ready: it says so, and the tooltip says why
-    $look = if ($m.Check -and $m.Check.Mark) { "$chip Background='Transparent' BorderBrush='$($c.Warn)' BorderThickness='1'><TextBlock Text='$(Esc $m.Check.Mark)' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Warn)'/></Border>" } else { '' }
+    $look = if ($m.Check -and $m.Check.Mark) { "$chip Background='Transparent' BorderBrush='$($c.Bad)' BorderThickness='1'><TextBlock Text='$(Esc $m.Check.Mark)' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Bad)'/></Border>" } else { '' }
     $seenMark = if ($m.Seen) { "<TextBlock Text='Watched' FontSize='11' Foreground='$($c.Faint)' VerticalAlignment='Center' Margin='2,0,4,4'/>" }
-                else { "<StackPanel Orientation='Horizontal' VerticalAlignment='Center' Margin='2,0,4,4'><Ellipse Width='8' Height='8' Fill='$($c.Good)' VerticalAlignment='Center'/><TextBlock Text='New' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Good)' VerticalAlignment='Center' Margin='4,0,0,0'/></StackPanel>" }
+                else { "<StackPanel Orientation='Horizontal' VerticalAlignment='Center' Margin='2,0,4,4'><Ellipse Width='8' Height='8' Fill='$($c.Sub)' VerticalAlignment='Center'/><TextBlock Text='New' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Sub)' VerticalAlignment='Center' Margin='4,0,0,0'/></StackPanel>" }
     $x = "<StackPanel xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Width='150'>" +
          (Get-ClipThumbXaml $c 150 267 (Get-ThumbImageXaml 150 267)) +
          "<TextBlock FontSize='13' FontWeight='SemiBold' TextWrapping='Wrap' TextTrimming='CharacterEllipsis' LineHeight='18' LineStackingStrategy='BlockLineHeight' Height='36' Margin='2,8,2,0'>$(Get-EmojiXaml $title 13)</TextBlock>" +
@@ -257,7 +262,7 @@ function Show-Clip($m) {
     (N 'AskButton').IsEnabled = [bool]$m -and -not $script:chg
     if ((N 'ModeChat').IsChecked) { Load-Chat }
     (N 'UndoButton').IsEnabled = [bool]$m -and -not $script:chg -and $m.Meta -and ((($m.Meta."prev_$($m.Layout)") -and ([string]$m.Meta."prev_$($m.Layout)".file -eq $m.File.Name)) -or ($m.Meta.prev -and ([string]$m.Meta.prev.file -eq $m.File.Name))) -and (Test-Path (Join-Path (Join-Path $m.File.DirectoryName 'Previous') $m.File.Name))
-    if (-not $m) { $media.Stop(); $media.Source = $null; (N 'TitleText').Text = ''; (N 'KindText').Text = ''; (N 'StructText').Text = ''; (N 'WhyText').Text = ''; (N 'StoryText').Text = ''; (N 'WatchHead').Text = 'Watch'; Set-PlayLook $false; Set-Empty 'MediaEmpty' 'E714' 'Nothing to watch yet.' 'A made clip plays here.'; return }
+    if (-not $m) { $media.Stop(); $media.Source = $null; (N 'TitleText').Text = ''; (N 'KindText').Text = ''; (N 'StructText').Text = ''; (N 'WhyText').Text = ''; (N 'StoryText').Text = ''; (N 'CheckLine').Visibility = 'Collapsed'; (N 'WatchHead').Text = 'Watch'; Set-PlayLook $false; Set-Empty 'MediaEmpty' 'E714' 'Nothing to watch yet.' 'A made clip plays here.'; return }
     $meta = $m.Meta
     Set-EmojiText (N 'TitleText') $(if ($m.Title) { $m.Title } else { "Clip $([int]$m.Rank) (no headline yet)" }) 17
     (N 'KindText').Text = "$($m.Kind), $($m.Tag -replace 'x', ':'). From found clip $([int]$m.Rank) of the $($m.Rec) stream, at $($m.At). Made $($m.File.LastWriteTime.ToString('ddd h:mm tt')), $('{0:N0}' -f ($m.File.Length / 1MB)) MB."
@@ -268,6 +273,8 @@ function Show-Clip($m) {
                              elseif ($m.Layout -eq 'hook' -and $meta -and $meta.structure) { [string]$meta.structure } elseif ($m.Layout -eq 'hook') { 'Hook, bridge, re-hook, payoff, resolution. Timings were not recorded for this one; make it again to see them.' } elseif ($m.Layout -eq 'story') { 'The whole clip: camera on top, full screen around the big moment.' } else { 'The whole clip in this layout, start to finish.' }
     (N 'WhyText').Text = $(if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'Not recorded.' }) + $(if ($m.Check -and $m.Check.Said) { "`n`n" + $m.Check.Said } else { '' })
     (N 'StoryText').Text = if ($meta -and $meta.story) { [string]$meta.story } else { 'None written. Add one on Found clips.' }
+    # One red line when the check says he has to look before posting; the reasons themselves are in the fold.
+    (N 'CheckLine').Text = 'Needs a look before posting. The reasons are in the fold just below.'; (N 'CheckLine').Visibility = if ($m.Check -and $m.Check.Mark) { 'Visible' } else { 'Collapsed' }
     (N 'SaveButton').Content = if ($m.Saved) { 'In Post (add again)' } else { 'Ready to post' }; $script:saveAnyway = $null
     (N 'WatchHead').Text = "Watch: $($m.Kind)"
     Set-Status ''

@@ -429,3 +429,6 @@ function Get-ClipStateChipXaml([hashtable]$c, [string]$text, [string]$kind = 'pl
     return "<Border xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' CornerRadius='9' Padding='8,1,8,2' Margin='$margin' VerticalAlignment='Center' Background='$bg' BorderBrush='$bd' BorderThickness='1'>" +
            "<TextBlock Text='$([Security.SecurityElement]::Escape($text))' FontSize='11' FontWeight='SemiBold' Foreground='$fg'/></Border>"
 }
+# The calm-down rule (11-27): ONE colour says "this needs YOU to act", the theme's red ($c.Bad), and only where the clip cannot move on until
+# he does something. Every other status (stopped by the check, held back, ready, in Post, built, passed, levelled) is the calm grey, $c.Sub.
+function Get-CalmStatusColour([hashtable]$c, [bool]$needsYou = $false) { if ($needsYou) { return $c.Bad }; return $c.Sub }

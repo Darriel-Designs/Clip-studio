@@ -376,3 +376,21 @@ Check 'the Stages page keeps each clip to one line that opens, one open at a tim
             Add-Type -AssemblyName PresentationCore; $fs = [IO.File]::OpenRead($png); try { $h["$st/$open"] = [Windows.Media.Imaging.BitmapDecoder]::Create($fs, 'None', 'OnLoad').Frames[0].PixelHeight } finally { $fs.Close() } } }
         foreach ($st in 'check', 'look') { if ($h["$st/1"] -lt $h["$st/"]) { throw "$st drew shorter with a line open ($($h["$st/1"]) against $($h["$st/"]))" } } }
     finally { $env:CLIPSTUDIO_RECORDINGS = $old.r; $env:CLIP_PREVIEW_STAGE = $old.s; $env:CLIP_PREVIEW_ROWOPEN = $old.a; $env:CLIP_PREVIEW_CHECKOPEN = $old.b; $env:CLIP_PREVIEW_BLOCKOPEN = $old.c } }
+
+# ---------- calm pass (W-0558): Stages, its desks ----------
+Check 'calm: the Stages page and its desks use red only for "needs you": no green and no amber is left in them' {
+    foreach ($f in 'Clip-Stages.ps1', 'Seat-Desk.ps1') { $n = 0; foreach ($line in [IO.File]::ReadAllLines((Join-Path $root $f))) { $n++; if ($line -match '\$c\.(Good|Warn)\b') { throw "$f line $n uses green or amber" } } } }
+Check 'calm: a clip a check stopped is said in one short line from the failed check, and the whole reason is kept for the click' {
+    . (Join-Path $root 'Stages.ps1')
+    $mk = { param($id, $r, $said) [pscustomobject]@{ id = $id; name = "Name of $id"; result = $r; said = $said; value = 'v' } }
+    $clip = [pscustomobject]@{ Made = @('hook'); Meta = [pscustomobject]@{ check_hook = [pscustomobject]@{ result = 'needs a look'; checks = @((& $mk 'sentence-end' 'fail' 'The clip stops mid-sentence.'), (& $mk 'loudness' 'pass' 'ok'), (& $mk 'song-heard' 'fail' 'The song is the bigger part of this clip.')) } } }
+    Equal (Get-ClipStoppedShort $clip) 'Ends mid-sentence and 1 more'
+    $one = [pscustomobject]@{ Made = @('hook'); Meta = [pscustomobject]@{ check_hook = [pscustomobject]@{ result = 'needs a look'; checks = @((& $mk 'song-heard' 'fail' 'The song is the bigger part of this clip.')) } } }
+    Equal (Get-ClipStoppedShort $one) 'Song is the bigger part'
+    Equal @(Get-ClipStoppedChecks $clip).Count 2; Equal (@(Get-ClipStoppedChecks $clip)[0].Said) 'The clip stops mid-sentence.' }
+Check 'calm: the lower half is folded behind one "Show how it works" and holds what it held before, with the work and the clip picks left outside' {
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Stages.ps1'))
+    foreach ($need in 'x:Name="HowToggle"', 'x:Name="HowBody"', 'Show how it works') { if ($t -notmatch $need) { throw "no $need" } }
+    $a = $t.IndexOf('x:Name="HowBody"'); $b = $t.IndexOf('<!-- one clip: how it was made -->'); $in = $t.Substring($a, $b - $a)
+    foreach ($need in 'x:Name="BriefText"', 'x:Name="BriefChange"', 'x:Name="RuleNew"', 'x:Name="RuleAdd"', 'x:Name="KeepBox"', 'x:Name="KeepSave"', 'x:Name="NotesList"', 'x:Name="RunFacts"', 'x:Name="DeskGiven"', 'x:Name="DeskNote"') { if ($in -notmatch $need) { throw "the fold does not hold $need" } }
+    foreach ($out in 'x:Name="StageBody"', 'x:Name="DeskPick"', 'x:Name="DeskWho_ai"') { if ($in -match $out) { throw "$out is inside the fold" } } }

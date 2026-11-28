@@ -506,6 +506,40 @@ function Get-SendBackSuggestion($check) {
     return [pscustomobject]@{ Stage = 'sound'; Why = 'Only the sound level failed, which Sound sets.' }
 }
 
+# ---------- one short line for a clip the check stopped (W-0558: the Needs you card says it in a few words) ----------
+# The failed check's own name in plain words. The whole reason (what it measured, what it said) opens under the line on a click.
+$script:CheckShort = @{
+    'song-heard' = 'The song is not clearly in it'; 'song-first' = 'Opens on your words before the song'; 'reaction-shown' = 'No face while the song plays'
+    'first-frame' = 'First frame is black or has no face'; 'black-frozen' = 'A black or frozen stretch'; 'loudness' = 'Sound is not at the level'
+    'picture-sound' = 'Picture and sound differ in length'; 'safe-areas' = 'Words too near the edges'; 'words-over-face' = 'Words cover a face'
+    'face-edge' = 'A face is cut by the edge'; 'captions-yours' = 'Captions over the song'; 'headline' = 'Headline does not read whole'
+    'song-card' = 'The song card is wrong'; 'sentence-end' = 'Ends mid-sentence'; 'faces-even' = 'The two faces differ in size'; 'framing' = 'Faces framed too low or too large' }
+function Get-CheckShortName($k) {
+    $id = [string]$k.id
+    if ($id -eq 'song-heard' -and [string]$k.said -match 'bigger') { return 'Song is the bigger part' }
+    if ($script:CheckShort.ContainsKey($id)) { return [string]$script:CheckShort[$id] }
+    $n = [string]$k.name; if ($n) { return (Get-StageShort $n 40) }
+    return 'Needs a look'
+}
+# Every check of every finished version of a clip that did not pass, the failed ones first: Short, Name, Said, Value, Failed.
+function Get-ClipStoppedChecks($clip) {
+    $out = @(); if (-not $clip -or -not $clip.Meta) { return @() }
+    foreach ($lay in @(@($clip.Made | Where-Object { $_ }) + @(Get-StageLayouts $clip.Meta) | Select-Object -Unique)) {
+        $ck = $clip.Meta."check_$lay"; if (-not $ck) { continue }
+        $all = @(Get-StageList2 $ck.checks)
+        foreach ($k in $all) { $r = [string]$k.result; if ($r -eq 'pass') { continue }
+            $out += [pscustomobject]@{ Short = $(if ($r -eq 'fail') { Get-CheckShortName $k } else { 'Could not be checked' }); Name = [string]$k.name; Said = [string]$k.said; Value = [string]$k.value; Failed = ($r -eq 'fail') } }
+        if (-not $all.Count -and [string]$ck.result -ne 'passed') { $out += [pscustomobject]@{ Short = 'The check could not be run'; Name = 'The check'; Said = [string]$ck.said; Value = ''; Failed = $false } }
+    }
+    return @(@($out | Where-Object { $_.Failed }) + @($out | Where-Object { -not $_.Failed }))
+}
+function Get-ClipStoppedShort($clip) {
+    $s = @(Get-ClipStoppedChecks $clip | ForEach-Object { $_.Short } | Select-Object -Unique)
+    if (-not $s.Count) { return '' }
+    if ($s.Count -eq 1) { return $s[0] }
+    return "$($s[0]) and $($s.Count - 1) more"
+}
+
 # ---------- the sound level, before and after ----------
 # The clip maker levels a version once on its side file and, when cuts, sounds or an ending changed it, once more on the
 # finished file. Each result of Set-ClipLoudness is handed through here (it comes back unchanged) and kept until

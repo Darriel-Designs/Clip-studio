@@ -221,8 +221,12 @@ $(Get-SegRow 'Your size' 'camSize' @('S=Small', 'M=Medium', 'L=Large'))
           </Grid>
         </Border>
 
-        <Grid Margin="4,16,4,8"><TextBlock Text="Page check" Style="{StaticResource Head}" Margin="0"/><TextBlock x:Name="CheckCount" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" Text=""/></Grid>
-        <Border Style="{StaticResource Group}" Padding="16,12,6,4" Height="188"><ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="Checks"/></ScrollViewer></Border>
+        <Grid Margin="4,8,4,8">
+          <Expander x:Name="FoldChecks" Style="{StaticResource Fold}" Header="Page check" IsExpanded="False">
+            <Border Style="{StaticResource Group}" Padding="16,12,6,4" Height="188"><ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="Checks"/></ScrollViewer></Border>
+          </Expander>
+          <TextBlock x:Name="CheckCount" FontSize="12" FontWeight="SemiBold" Foreground="$($c.Sub)" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,0,0" IsHitTestVisible="False" Text=""/>
+        </Grid>
       </StackPanel>
     </Grid>
   </Grid>
@@ -254,7 +258,7 @@ function Show-Swatches {
 }
 function Add-CheckRow($panel, [bool]$ok, [string]$text, [double]$width) {
     $row = New-Object Windows.Controls.StackPanel; $row.Orientation = 'Horizontal'; $row.Margin = New-Object Windows.Thickness 0, 0, 0, 8
-    $dot = New-Object Windows.Shapes.Ellipse; $dot.Width = 8; $dot.Height = 8; $dot.Margin = New-Object Windows.Thickness 0, 5, 8, 0; $dot.VerticalAlignment = 'Top'; $dot.Fill = $bc.ConvertFromString($(if ($ok) { $c.Good } else { $c.Warn }))
+    $dot = New-Object Windows.Shapes.Ellipse; $dot.Width = 8; $dot.Height = 8; $dot.Margin = New-Object Windows.Thickness 0, 5, 8, 0; $dot.VerticalAlignment = 'Top'; $dot.Fill = $bc.ConvertFromString($(if ($ok) { $c.Faint } else { $c.Text }))      # calm: nothing on this page blocks a clip, so no green and no amber
     $tb = New-Object Windows.Controls.TextBlock; $tb.Text = $text; $tb.TextWrapping = 'Wrap'; $tb.Width = $width; $tb.FontSize = 12; $tb.LineHeight = 17; if (-not $ok) { $tb.FontWeight = 'SemiBold' }
     [void]$row.Children.Add($dot); [void]$row.Children.Add($tb); [void]$panel.Children.Add($row)
 }
@@ -267,7 +271,7 @@ function Show-Checks {
     $p = N 'Checks'; $p.Children.Clear()
     $all = @(Test-BrandCohesion $script:b (Get-GridTitles) $script:b.recent); $fix = @($all | Where-Object { -not $_.Ok })
     foreach ($it in ($fix + @($all | Where-Object { $_.Ok }))) { Add-CheckRow $p ([bool]$it.Ok) $(if ($it.Ok) { $it.Good } else { $it.Bad }) 336 }      # what needs fixing comes first
-    $cc = N 'CheckCount'; $cc.Text = if ($fix.Count) { "$($fix.Count) to fix" } else { "All $($all.Count) pass" }; $cc.Foreground = $bc.ConvertFromString($(if ($fix.Count) { $c.Warn } else { $c.Good }))
+    $cc = N 'CheckCount'; $cc.Text = if ($fix.Count) { "$($fix.Count) to fix" } else { "All $($all.Count) pass" }; $cc.Foreground = $bc.ConvertFromString($c.Sub); if ($fix.Count) { (N 'FoldChecks').IsExpanded = $true }      # shut while everything passes, open by itself when something needs fixing
     $q = N 'PaletteChecks'; $q.Children.Clear()
     foreach ($it in (Test-BrandPalette $script:b)) { Add-CheckRow $q ([bool]$it.Ok) $(if ($it.Ok) { $it.Good } else { $it.Bad }) 342 }
 }

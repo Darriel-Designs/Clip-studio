@@ -165,9 +165,11 @@ $(Get-ClipThemeXaml $c)
 $formatCards
             </StackPanel>
           </Border>
-          <Border CornerRadius="14" Background="$($c.Group)" Padding="14,9" Margin="0,12,0,0">
+          <Expander x:Name="FoldGloss" Style="{StaticResource Fold}" Header="What Hook, Bridge, Re-hook, Payoff and Resolution mean" Margin="0,6,0,0" IsExpanded="False">
+          <Border CornerRadius="14" Background="$($c.Group)" Padding="14,9" Margin="0,0,0,0">
             <TextBlock Style="{StaticResource Sub}" LineHeight="17" FontSize="11.5"><Run FontWeight="SemiBold" Text="Hook"/><Run Text=": the first 1 to 3 seconds, the reason to keep watching. It never shows the outcome.  "/><Run FontWeight="SemiBold" Text="Bridge"/><Run Text=": the build-up, only what is needed to follow what is coming.  "/><Run FontWeight="SemiBold" Text="Re-hook"/><Run Text=": a line just before the payoff, for anyone about to leave.  "/><Run FontWeight="SemiBold" Text="Payoff"/><Run Text=": the event that answers the hook. It comes late, never in the first seconds.  "/><Run FontWeight="SemiBold" Text="Resolution"/><Run Text=": a few seconds of reaction, then the clip ends."/></TextBlock>
           </Border>
+          </Expander>
         </StackPanel>
 
         <!-- say what it is, then act -->
@@ -199,10 +201,14 @@ $formatCards
           <Border x:Name="WhyCard" CornerRadius="14" Background="$($c.Group)" Padding="12,10" Margin="0,0,0,16">
             <StackPanel>
               <TextBlock x:Name="WhyText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
-              <TextBlock Text="Hook" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,8,0,1"/>
-              <TextBlock x:Name="HookNote" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
-              <TextBlock Text="Payoff" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,8,0,1"/>
-              <TextBlock x:Name="PayoffNote" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
+              <Expander x:Name="FoldWhyMore" Style="{StaticResource Fold}" Header="How it opens, and where the payoff is" Margin="0,4,0,0" IsExpanded="False">
+                <StackPanel>
+                  <TextBlock Text="Hook" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,2,0,1"/>
+                  <TextBlock x:Name="HookNote" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
+                  <TextBlock Text="Payoff" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,8,0,1"/>
+                  <TextBlock x:Name="PayoffNote" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
+                </StackPanel>
+              </Expander>
             </StackPanel>
           </Border>
           <TextBlock Text="What is this clip? (the hook)" Style="{StaticResource Head}"/>
@@ -275,7 +281,7 @@ function Load-Image([string]$file) {
     $bmp.BeginInit(); $bmp.CacheOption = 'OnLoad'; $bmp.CreateOptions = 'IgnoreImageCache'; $bmp.UriSource = [Uri]$file; $bmp.EndInit(); return $bmp
 }
 $statusLabel = @{ made = 'Made'; saved = 'In Post'; capcut = 'In CapCut'; skipped = 'Not a clip' }
-$statusLook = @{ made = @{ Bg = $c.Accent; Fg = $c.AccentText; Line = $c.Accent }; saved = @{ Bg = $c.Good; Fg = $c.GoodText; Line = $c.Good }; capcut = @{ Bg = $c.Track; Fg = $c.Text; Line = $c.SecBorder }; skipped = @{ Bg = $c.Track; Fg = $c.Faint; Line = $c.Hair } }
+$statusLook = @{ made = @{ Bg = $c.Track; Fg = $c.Sub; Line = $c.SecBorder }; saved = @{ Bg = $c.Track; Fg = $c.Sub; Line = $c.SecBorder }; capcut = @{ Bg = $c.Track; Fg = $c.Text; Line = $c.SecBorder }; skipped = @{ Bg = $c.Track; Fg = $c.Faint; Line = $c.Hair } }
 
 # ---------- the list ----------
 function Get-Thumb($clip) {
@@ -355,6 +361,8 @@ function Select-Clip($clip) {
     (N 'WhyText').Text = if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'No note was kept for this clip. It was found before the tool started recording its reasons.' }
     (N 'HookNote').Text = $(if ($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim()) { 'NEEDS A HEADLINE: none was written for this clip, so none is put on it. Type one in the box below. ' } else { '' }) + $(if ($meta -and $meta.hookNote) { [string]$meta.hookNote } else { 'Not recorded.' })
     (N 'PayoffNote').Text = if ($meta -and $meta.payoffNote) { [string]$meta.payoffNote } else { "Assumed to be $(Fmt $script:payoff) into the clip. Mark it yourself with Payoff is here." }
+    # The fold stays shut unless the clip still NEEDS A HEADLINE: that is something he has to see and do.
+    (N 'FoldWhyMore').IsExpanded = [bool]($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim())
     (N 'WatchHead').Text = "Watch: $RawName"
     $script:solo = $false; $script:hasTracks = ((Get-AudioTrackCount $clip.Path) -ge 3)
     $script:quietSeg = $true

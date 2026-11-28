@@ -130,7 +130,7 @@ $(Get-LimitRow 'LimCalls' 'Calls to the AI in one run, at most' '5:1:400' $false
               <StackPanel>
                 <TextBlock Text="What a run costs, as set" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,2"/>
                 <StackPanel x:Name="CostFacts"/>
-                <TextBlock x:Name="CostNote" Text="" FontSize="12" Foreground="$($c.Warn)" TextWrapping="Wrap" LineHeight="17" Margin="0,10,0,0"/>
+                <TextBlock x:Name="CostNote" Text="" FontSize="12" Foreground="$($c.Sub)" TextWrapping="Wrap" LineHeight="17" Margin="0,10,0,0"/>
               </StackPanel>
             </Border>
           </Grid>
@@ -139,7 +139,9 @@ $(Get-LimitRow 'LimCalls' 'Calls to the AI in one run, at most' '5:1:400' $false
         <Border Grid.Column="2" Style="{StaticResource Group}" Padding="16,12,16,16" VerticalAlignment="Top">
           <StackPanel>
             <Grid><TextBlock x:Name="BriefTitle" Text="" FontSize="17" FontWeight="SemiBold"/><Border x:Name="BriefChip" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid>
-            <TextBlock x:Name="BriefSub" Text="" Style="{StaticResource Sub}" LineHeight="17" Margin="0,4,0,10"/>
+            <Expander x:Name="FoldBriefHow" Style="{StaticResource Fold}" Header="How this plan is used" Margin="0,0,0,4" IsExpanded="False">
+              <TextBlock x:Name="BriefSub" Text="" Style="{StaticResource Sub}" LineHeight="17" Margin="0,0,0,4"/>
+            </Expander>
             <TextBox x:Name="BriefBox" Style="{StaticResource Txt}" FontSize="13" AcceptsReturn="True" Height="300" VerticalScrollBarVisibility="Auto" MaxLength="12000" AutomationProperties.Name="The plan of this job"/>
             <Grid Margin="0,10,0,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -155,8 +157,9 @@ $(Get-LimitRow 'LimCalls' 'Calls to the AI in one run, at most' '5:1:400' $false
               <Button x:Name="RuleAdd" Style="{StaticResource Link}" Content="Add it as a rule for this job" Margin="0,6,0,0"/>
             </StackPanel>
             <Border Style="{StaticResource Hair}" Margin="0,14,0,10"/>
-            <TextBlock Text="Holds whatever the plan says" FontSize="13" FontWeight="SemiBold" Foreground="$($c.Sub)"/>
-            <StackPanel x:Name="SeatHolds"/>
+            <Expander x:Name="FoldHolds" Style="{StaticResource Fold}" Header="Holds whatever the plan says" IsExpanded="False">
+              <StackPanel x:Name="SeatHolds"/>
+            </Expander>
           </StackPanel>
         </Border>
       </Grid>
@@ -196,8 +199,8 @@ function Show-Leaves([string]$id) {
     elseif ($s.stays) { $rest = 'It stays on this PC: the rules do this job.' }
     elseif ($w.NotBuilt) { $rest = $(if ($id -eq 'poster') { 'Not built yet: captions are drafted on the Post page, as before.' } else { 'Not built yet: the rules do this job. The AI has no call for this job.' }) }
     else { $rest = '"Let the AI pick and trim" is off in Settings, so no AI is asked.' }
-    $r1 = New-Object Windows.Documents.Run $bold; $r1.FontWeight = 'SemiBold'; $r1.Foreground = Get-Brush $(if ($w.Sends) { $c.Warn } else { $c.Text }); [void]$t.Inlines.Add($r1)
-    if ($rest) { $r2 = New-Object Windows.Documents.Run (' ' + $rest); $r2.Foreground = Get-Brush $(if ($w.NotBuilt) { $c.Warn } else { $c.Sub }); [void]$t.Inlines.Add($r2) }
+    $r1 = New-Object Windows.Documents.Run $bold; $r1.FontWeight = 'SemiBold'; $r1.Foreground = Get-Brush $c.Text; [void]$t.Inlines.Add($r1)
+    if ($rest) { $r2 = New-Object Windows.Documents.Run (' ' + $rest); $r2.Foreground = Get-Brush $c.Sub; [void]$t.Inlines.Add($r2) }
 }
 function Add-Fact($panel, [string]$label, [string]$value, [string]$colour = '') {
     [void]$panel.Children.Add((New-Xaml ("<Grid $NS Margin='0,8,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +

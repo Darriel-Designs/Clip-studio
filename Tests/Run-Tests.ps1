@@ -1247,6 +1247,7 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Round5-Tests.ps1')      # round 5: the shade's foot, the side of the frame, swears starred and muted, the headline check, one slim-line rule, the words setting, the home count
 . (Join-Path $PSScriptRoot 'Machine-Tests.ps1')      # the clip machine, round 1: one record per clip, the render rule, the Mac page, the 30 s smoke test
 . (Join-Path $PSScriptRoot 'Library-Tests.ps1')      # the clip machine, round 1: the Library tab and the Resolve tab (a stand-in window, never Resolve)
+. (Join-Path $PSScriptRoot 'Calm-Tests.ps1')      # the calm-down pass (11-27): one colour for what needs him, long explanations folded behind one click (Worker J's pages)
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''

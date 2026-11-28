@@ -89,7 +89,9 @@ $(Get-SeatCard 'C' 'Co-pilot' 'A second, different AI beside the pilot. Leave it
         <StackPanel>
           <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Blue}" Content="Save your AI" Width="190" HorizontalAlignment="Left"/>
           <TextBlock x:Name="StatusText" Style="{StaticResource Sub}" Margin="4,10,4,0" Text=""/>
-          <TextBlock Style="{StaticResource Sub}" Margin="4,12,4,0" Text="One thing still needs Claude through the login on this PC, whichever AI you choose here: AI free hand. Everything else follows your AI and your second AI. Which stage of a clip the AI works is chosen under Seats, in Settings."/>
+          <Expander x:Name="FoldAiFree" Style="{StaticResource Fold}" Header="What still needs the Claude login on this PC" Margin="0,6,0,0" IsExpanded="False">
+          <TextBlock Style="{StaticResource Sub}" Margin="4,0,4,0" Text="One thing still needs Claude through the login on this PC, whichever AI you choose here: AI free hand. Everything else follows your AI and your second AI. Which stage of a clip the AI works is chosen under Seats, in Settings."/>
+          </Expander>
         </StackPanel>
         <StackPanel Grid.Column="2" x:Name="RolePanel">
           <TextBlock Text="What the co-pilot does" Style="{StaticResource Head}"/>
@@ -104,7 +106,9 @@ $(Get-SeatCard 'C' 'Co-pilot' 'A second, different AI beside the pilot. Leave it
       </Grid>
       <Border Height="1" Background="$($c.Hair)" Margin="0,22,0,16"/>
       <TextBlock Text="Claude logins" FontSize="18" FontWeight="SemiBold" Margin="4,0,0,2"/>
-      <TextBlock Style="{StaticResource Sub}" Margin="4,0,0,10" Text="Every call to Claude goes to the first login here that is on. When its answer says it is out of usage, it rests until its reset time and the same call goes to the next one. Any other failure is never sent twice."/>
+      <Expander x:Name="FoldLoginHow" Style="{StaticResource Fold}" Header="How the logins are tried" Margin="0,0,0,6" IsExpanded="False">
+      <TextBlock Style="{StaticResource Sub}" Margin="4,0,0,4" Text="Every call to Claude goes to the first login here that is on. When its answer says it is out of usage, it rests until its reset time and the same call goes to the next one. Any other failure is never sent twice."/>
+      </Expander>
       <Border Style="{StaticResource Group}">
         <StackPanel>
           <StackPanel x:Name="LoginRows"/>
@@ -121,9 +125,11 @@ $(Get-SeatCard 'C' 'Co-pilot' 'A second, different AI beside the pilot. Leave it
             <Button x:Name="LoginAddFolder" Grid.Column="2" Style="{StaticResource PillS}" Tag="&#xE710;" Content="Add this folder" Margin="8,0,0,0"/>
           </Grid>
           <TextBlock x:Name="LoginSaid" Style="{StaticResource Sub}" Margin="2,10,0,0" Text=""/>
-          <TextBlock Style="{StaticResource Sub}" Margin="2,6,0,0" Text="Adding another Claude sign-in is a one-time setup on this PC; ask for help with it."/>
           <Expander Style="{StaticResource Fold}" Header="How to add another sign-in" Margin="0,2,0,0" IsExpanded="False">
+          <StackPanel>
+          <TextBlock Style="{StaticResource Sub}" Margin="2,2,0,4" Text="Adding another Claude sign-in is a one-time setup on this PC; ask for help with it."/>
           <TextBlock Style="{StaticResource Sub}" Margin="2,2,0,0" Text="Signing in is yours to do, in a terminal: run  set CLAUDE_CONFIG_DIR=&lt;the login's folder&gt;  then  claude, then type /login. The usual sign-in needs no set line. Check sign-in asks the Claude tool about that one login, only when you press it."/>
+          </StackPanel>
           </Expander>
         </StackPanel>
       </Border>
@@ -255,7 +261,7 @@ function Show-Logins {
         [Windows.Controls.Grid]::SetColumn($tb, 1); [void]$g.Children.Add($tb)
         $mid = New-Object Windows.Controls.StackPanel; $mid.Margin = New-Object Windows.Thickness 14, 0, 10, 0; $mid.VerticalAlignment = 'Center'
         $top = New-Object Windows.Controls.WrapPanel
-        $kind = switch ($s.State) { 'ready' { 'ready' } 'out' { 'held' } 'missing' { 'needs you' } default { 'plain' } }
+        $kind = switch ($s.State) { 'missing' { 'needs you' } default { 'plain' } }      # calm (11-27): ready and signed-out-for-now are plain grey; only a sign-in that is missing needs him
         [void]$top.Children.Add([Windows.Markup.XamlReader]::Parse((Get-ClipStateChipXaml $c $s.Said $kind '0,0,8,0')))
         $used = New-LoginText "$(if ($i -eq 0) { 'Asked first. ' } else { "Asked $(@('first', 'second', 'third', 'fourth', 'fifth', 'sixth')[[Math]::Min($i, 5)]). " })$($s.UsedSaid)." 12; [void]$top.Children.Add($used)
         [void]$mid.Children.Add($top)
@@ -282,7 +288,7 @@ function Show-Logins {
         [Windows.Controls.Grid]::SetColumn($bp, 3); [void]$g.Children.Add($bp)
         $line = ''
         if ($script:loginSaid.ContainsKey($s.Key)) { $line = $script:loginSaid[$s.Key] } elseif ($s.State -eq 'out' -and $s.OutSaid) { $line = "The Claude tool said: $($s.OutSaid)" }
-        if ($line) { $lt = New-LoginText $line 12 $(if ($s.State -eq 'out') { $c.Warn } else { $c.Sub }); $lt.TextWrapping = 'Wrap'; $lt.TextTrimming = 'None'; $lt.Margin = New-Object Windows.Thickness 0, 6, 0, 0; [Windows.Controls.Grid]::SetRow($lt, 1); [Windows.Controls.Grid]::SetColumn($lt, 1); [Windows.Controls.Grid]::SetColumnSpan($lt, 3); [void]$g.Children.Add($lt) }
+        if ($line) { $lt = New-LoginText $line 12 $c.Sub; $lt.TextWrapping = 'Wrap'; $lt.TextTrimming = 'None'; $lt.Margin = New-Object Windows.Thickness 0, 6, 0, 0; [Windows.Controls.Grid]::SetRow($lt, 1); [Windows.Controls.Grid]::SetColumn($lt, 1); [Windows.Controls.Grid]::SetColumnSpan($lt, 3); [void]$g.Children.Add($lt) }
         [void]$rows.Children.Add($g)
         if ($i -lt $n - 1) { $hr = New-Object Windows.Controls.Border; $hr.Height = 1; $hr.Background = Get-LoginBrush $c.Hair; [void]$rows.Children.Add($hr) }
     }

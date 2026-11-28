@@ -101,6 +101,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
 
         <StackPanel Grid.Column="0">
+          <CheckBox x:Name="ShowHelp" Style="{StaticResource Switch}" Margin="0,0,0,12" ToolTip="Shows or hides the longer sentence under some of the choices."><TextBlock Text="Show what each choice means"/></CheckBox>
           <TextBlock Text="Shape" Style="{StaticResource Head}"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
@@ -110,7 +111,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
               <RadioButton x:Name="R45" GroupName="ratio" Content="4:5" Style="{StaticResource Seg}"/>
             </UniformGrid>
           </Border>
-          <TextBlock Text="9:16 suits TikTok and Shorts. 16:9 only adds captions." Style="{StaticResource Note}"/>
+          <TextBlock x:Name="HelpShape" Visibility="Collapsed" Text="9:16 suits TikTok and Shorts. 16:9 only adds captions." Style="{StaticResource Note}"/>
 
           <TextBlock Text="Where a run waits for you" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
@@ -120,7 +121,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
               <RadioButton x:Name="WaitNever" GroupName="runwaits" Tag="never" Content="Never" Style="{StaticResource Seg}" ToolTip="Clips that pass their check are put in the post queue by themselves. Posting is still yours to press."/>
             </UniformGrid>
           </Border>
-          <TextBlock Text="After Story: you approve the clips before anything is cut. Before Post: the usual. Never: checked clips go straight to the post queue. A clip that fails a check always stops, and nothing is posted without your yes." Style="{StaticResource Note}"/>
+          <TextBlock x:Name="HelpWaits" Visibility="Collapsed" Text="After Story: you approve the clips before anything is cut. Before Post: the usual. Never: checked clips go straight to the post queue. A clip that fails a check always stops, and nothing is posted without your yes." Style="{StaticResource Note}"/>
           <Button x:Name="SeatsButton" Style="{StaticResource Pill}" Content="Who does what" Height="36" Margin="0,12,0,0" ToolTip="Who works on each step of a clip (the AI, the plain rules, or you), what stays on this PC, what waits for you, each one's plan and its own rules, and the limits of a run."/>
 
           <TextBlock Text="Layouts to make" Style="{StaticResource Head}" Margin="6,22,0,8"/>
@@ -137,7 +138,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
               <CheckBox x:Name="Story" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Story cut"/><TextBlock Text="Camera on top, full screen at the big moment" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
             </StackPanel>
           </Border>
-          <TextBlock Text="Hook cut and Story cut need clips found automatically." Style="{StaticResource Note}"/>
+          <TextBlock x:Name="HelpNeed" Visibility="Collapsed" Text="Hook cut and Story cut need clips found automatically." Style="{StaticResource Note}"/>
 
           <TextBlock Text="Whole picture: how much of the picture to show" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
@@ -147,7 +148,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
               <RadioButton x:Name="F11" GroupName="fit" Content="1:1" Style="{StaticResource Seg}"/>
             </UniformGrid>
           </Border>
-          <TextBlock Text="4:3 and 1:1 trim the sides so the picture is bigger." Style="{StaticResource Note}"/>
+          <TextBlock x:Name="HelpTrim" Visibility="Collapsed" Text="4:3 and 1:1 trim the sides so the picture is bigger." Style="{StaticResource Note}"/>
 
           <TextBlock Text="Reactions: the picture" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
@@ -156,17 +157,17 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
               <RadioButton x:Name="RxCamera" GroupName="rxpic" Tag="camera" Content="Camera on top" Style="{StaticResource Seg}"/>
             </UniformGrid>
           </Border>
-          <TextBlock Text="Faces: close-ups of the people, with the song named in a player bar. Camera on top: your camera over the music app." Style="{StaticResource Note}"/>
+          <TextBlock x:Name="HelpRxPic" Visibility="Collapsed" Text="Faces: close-ups of the people, with the song named in a player bar. Camera on top: your camera over the music app." Style="{StaticResource Note}"/>
 
           <TextBlock Text="Reactions: who is on top" Style="{StaticResource Head}" Margin="6,22,0,8"/>
-          <TextBlock Text="When two close-ups are stacked, who has the top one. The panels are equal and both faces are made the same size. The same choice is on the Designer's desk, on the Stages tab." Style="{StaticResource Note}" Margin="6,0,0,8"/>
+          <TextBlock x:Name="HelpRxTop" Visibility="Collapsed" Text="When two close-ups are stacked, who has the top one. The panels are equal and both faces are made the same size. The same choice is on the Designer's desk, on the Stages tab." Style="{StaticResource Note}" Margin="6,0,0,8"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
               <RadioButton x:Name="RxTopLeft" GroupName="rxtop" Tag="left" Content="Left person" Style="{StaticResource Seg}"/>
               <RadioButton x:Name="RxTopRight" GroupName="rxtop" Tag="right" Content="Right person" Style="{StaticResource Seg}"/>
             </UniformGrid>
           </Border>
-          <TextBlock Text="When two close-ups are stacked. Left and right as the camera sees you." Style="{StaticResource Note}"/>
+          <TextBlock x:Name="HelpRxSide" Visibility="Collapsed" Text="When two close-ups are stacked. Left and right as the camera sees you." Style="{StaticResource Note}"/>
 
           <TextBlock Text="Reactions: where the words go when you lean in" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
@@ -175,7 +176,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
               <RadioButton x:Name="LowUnder" GroupName="lowchin" Tag="below" Content="Under your chin" Style="{StaticResource Seg}"/>
             </UniformGrid>
           </Border>
-          <TextBlock Text="One person on camera: when you sit close and there is no room under your chin, the words go in one place for the whole clip. Over your hair: every word at the top of the frame. Under your chin: always under it, as before." Style="{StaticResource Note}"/>
+          <TextBlock x:Name="HelpLow" Visibility="Collapsed" Text="One person on camera: when you sit close and there is no room under your chin, the words go in one place for the whole clip. Over your hair: every word at the top of the frame. Under your chin: always under it, as before." Style="{StaticResource Note}"/>
 
           <TextBlock Text="Facecam area (for the Gameplay layout)" Style="{StaticResource Head}" Margin="6,22,0,8"/>
           <Border Style="{StaticResource Group}" Padding="16,14">
@@ -476,6 +477,9 @@ $win.Add_Closed({
 (N 'SeatsButton').Add_Click({ try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-nav.txt'), 'seats') } catch { Add-SilentError $_ }; if (-not $script:Embedded) { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Clip-Seats.ps1')`"" } })
 (N 'CancelButton').Add_Click({ $win.Close() })
 (N 'CloseButton').Add_Click({ $win.Close() })
+# Calm (11-27): the longer sentences under the choices are shut until he asks for them. Nothing they sit under moves or changes.
+$script:helpNotes = 'HelpShape', 'HelpWaits', 'HelpNeed', 'HelpTrim', 'HelpRxPic', 'HelpRxTop', 'HelpRxSide', 'HelpLow'
+(N 'ShowHelp').Add_Click({ $v = if ((N 'ShowHelp').IsChecked) { 'Visible' } else { 'Collapsed' }; foreach ($n in $script:helpNotes) { (N $n).Visibility = $v } })
 $win.Add_Loaded({ $win.Activate() | Out-Null; Start-Preview })
 if ($script:Embedded) {
     # Hand the page's contents to the Clip Studio window; this script's own window is never shown.

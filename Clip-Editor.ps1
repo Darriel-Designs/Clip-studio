@@ -358,7 +358,7 @@ function Add-Lane([double]$top, [double]$ht, [string]$fill, [double]$radius) {
     [Windows.Controls.Canvas]::SetTop($r, $top); [void](N 'Timeline').Children.Add($r)
 }
 # Every colour here is a theme name: lanes are fields, the video lane is the stage, what is selected is the accent,
-# sounds are green, cuts are red, the payoff and its tease are amber, markers are the accent's light tint, the playhead is the text colour.
+# sounds, cuts, the payoff and its tease are calm greys (11-27: red is only for what needs him to act), markers are the accent's light tint, the playhead is the text colour.
 function Draw-Timeline {
     $cv = N 'Timeline'; $cv.Children.Clear(); $script:playLine = $null
     # the ruler and the three lanes are always drawn, so with no clip open the timeline is still a timeline and not an empty box
@@ -376,9 +376,9 @@ function Draw-Timeline {
             $img.Clip = New-Object Windows.Media.RectangleGeometry (New-Object Windows.Rect ($pps * $ka), 0, ($pps * ($kb - $ka)), $TL.VidH)
             [Windows.Controls.Canvas]::SetLeft($img, (TX $ka) - $pps * $ka); [Windows.Controls.Canvas]::SetTop($img, $TL.VidY); [void]$cv.Children.Add($img) }
     }
-    # the tease is the payoff shown early, so both wear the same amber; their words are tags because they sit on the pictures
-    if ($script:T0 -gt 0.3) { [void](Add-Rect 0 $script:T0 $TL.VidY $TL.VidH (Tint $c.Warn '59') 6); Add-Label 'tease' 4 ($TL.VidY + 4) $c.Stage 11 $c.Warn }
-    $pf = SrcToFin $script:payoff; if ($null -ne $pf) { [void](Add-Rect $pf ($pf + 0.0001) ($TL.VidY - 2) ($TL.VidH + 4) $c.Warn); $px = TX $pf; Add-Label 'payoff' $(if ($px -gt $w - 56) { $px - 50 } else { $px + 4 }) ($TL.VidY + $TL.VidH - 19) $c.Stage 11 $c.Warn }
+    # the tease is the payoff shown early, so both wear the same calm grey (11-27: no amber, nothing on this timeline needs him to act); their words are tags because they sit on the pictures
+    if ($script:T0 -gt 0.3) { [void](Add-Rect 0 $script:T0 $TL.VidY $TL.VidH (Tint $c.Sub '59') 6); Add-Label 'tease' 4 ($TL.VidY + 4) $c.Stage 11 $c.Sub }
+    $pf = SrcToFin $script:payoff; if ($null -ne $pf) { [void](Add-Rect $pf ($pf + 0.0001) ($TL.VidY - 2) ($TL.VidH + 4) $c.Sub); $px = TX $pf; Add-Label 'payoff' $(if ($px -gt $w - 56) { $px - 50 } else { $px + 4 }) ($TL.VidY + $TL.VidH - 19) $c.Stage 11 $c.Sub }
     # the pieces of the clip: a gap at every split, an accent frame round the selected one
     foreach ($pc in (Get-Pieces)) {
         $isSel = ($script:sel -and $script:sel.Kind -eq 'piece' -and [Math]::Abs($script:sel.A - $pc.A) -lt 0.02 -and [Math]::Abs($script:sel.B - $pc.B) -lt 0.02)
@@ -427,7 +427,7 @@ function Draw-Timeline {
             [Windows.Controls.Canvas]::SetLeft($bd, (TX $a)); [Windows.Controls.Canvas]::SetTop($bd, $TL.CapY)
         } else {
             $j = $script:T0 + [double]$cu.from - $script:s0; foreach ($o in $script:baseCuts) { if ([double]$o.to -le [double]$cu.from) { $j -= ([double]$o.to - [double]$o.from) } }
-            $bd.Width = 9; $bd.Height = $TL.VidH + 8; $bd.CornerRadius = New-Object Windows.CornerRadius 3; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Bad }); $bd.ToolTip = "A section was cut out here ($([Math]::Round([double]$cu.to - [double]$cu.from, 1)) s). Click to select it and put it back."
+            $bd.Width = 9; $bd.Height = $TL.VidH + 8; $bd.CornerRadius = New-Object Windows.CornerRadius 3; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Sub }); $bd.ToolTip = "A section was cut out here ($([Math]::Round([double]$cu.to - [double]$cu.from, 1)) s). Click to select it and put it back."
             [Windows.Controls.Canvas]::SetLeft($bd, (TX $j) - 4); [Windows.Controls.Canvas]::SetTop($bd, $TL.VidY - 4)
         }
         $bd.Add_MouseLeftButtonDown({ param($src, $e) $e.Handled = $true; Select-Thing @{ Kind = 'cut'; Index = [int]$src.Tag } })
@@ -439,8 +439,8 @@ function Draw-Timeline {
         $sidx = $si; $si++
         $f = Get-SoundFin $sd; if ($null -eq $f) { continue }
         $isSel = ($script:sel -and $script:sel.Kind -eq 'sound' -and $script:sel.Index -eq $sidx)
-        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 5; $bd.Height = $TL.SndH - 4; $bd.Padding = New-Object Windows.Thickness 6, 0, 6, 1; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.Good }); $bd.Cursor = 'SizeWE'; $bd.Tag = $sidx; $bd.ToolTip = 'Drag to move. Click to select.'
-        $tb = New-Object Windows.Controls.TextBlock; $tb.Text = [IO.Path]::GetFileNameWithoutExtension([string]$sd.file); $tb.FontSize = 11; $tb.FontWeight = 'SemiBold'; $tb.Foreground = Brush $(if ($isSel) { $c.AccentText } else { $c.GoodText }); $tb.VerticalAlignment = 'Center'; $tb.IsHitTestVisible = $false; $tb.MaxWidth = 110; $tb.TextTrimming = 'CharacterEllipsis'; $bd.Child = $tb
+        $bd = New-Object Windows.Controls.Border; $bd.CornerRadius = New-Object Windows.CornerRadius 5; $bd.Height = $TL.SndH - 4; $bd.Padding = New-Object Windows.Thickness 6, 0, 6, 1; $bd.Background = Brush $(if ($isSel) { $c.Accent } else { $c.SecBorder }); $bd.Cursor = 'SizeWE'; $bd.Tag = $sidx; $bd.ToolTip = 'Drag to move. Click to select.'
+        $tb = New-Object Windows.Controls.TextBlock; $tb.Text = [IO.Path]::GetFileNameWithoutExtension([string]$sd.file); $tb.FontSize = 11; $tb.FontWeight = 'SemiBold'; $tb.Foreground = Brush $(if ($isSel) { $c.AccentText } else { $c.Text }); $tb.VerticalAlignment = 'Center'; $tb.IsHitTestVisible = $false; $tb.MaxWidth = 110; $tb.TextTrimming = 'CharacterEllipsis'; $bd.Child = $tb
         $bd.Add_MouseLeftButtonDown({ param($src, $e) $e.Handled = $true; $script:drag = @{ Kind = 'sound'; Index = [int]$src.Tag; El = $src; StartX = $e.GetPosition((N 'Timeline')).X; Left = [Windows.Controls.Canvas]::GetLeft($src); Moved = $false }; [void](N 'Timeline').CaptureMouse() })
         [Windows.Controls.Canvas]::SetLeft($bd, (TX $f)); [Windows.Controls.Canvas]::SetTop($bd, $TL.SndY + 2); [void]$cv.Children.Add($bd)
     }
