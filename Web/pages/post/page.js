@@ -1,0 +1,340 @@
+// The Post page (Post-Queue.ps1), as a page module: the clips saved as ready to post, one at a time onto TikTok. Every word and number of data comes from /api/post
+// (Routes\post.ps1: the engine's Post-Rule.ps1 and faithful copies of Post-Queue.ps1's own functions). The words are today's, shortened where the audit asks (12 words
+// shown, the full sentence in the tooltip). Posting shows the confirm step first (press again), as does Post it anyway.
+// Text is only ever set with textContent; elements only with createElement (through api.el and the components).
+(function () {
+  'use strict';
+  var POLL_MS = 3000;      // today's 3 s timer (Post-Queue.ps1 $watch)
+
+  ClipStudio.registerPage('post', {
+    mount: function (root, api) {
+      var ui = api.ui, el = api.el;
+      var st = { data: null, items: [], cur: null, dirty: false, setting: false, postWhenReady: null, askedFor: null, posting: null, drafts: {}, armed: 0, sig: '', gsig: '', poll: 0, entered: false, lastCopy: '' };
+      function $(id) { return document.getElementById(id); }
+      function enc(s) { return encodeURIComponent(String(s)); }
+
+      // ---------- the head: the page's name and the summary under it ----------
+      var head = el('div', { id: 'po-head' });
+      head.appendChild(el('h1', { id: 'po-title', text: 'Post queue' }));
+      var summary = el('div', { id: 'po-summary' }); head.appendChild(summary);
+      root.appendChild(head);
+
+      // ---------- in: the queue ----------
+      var listCol = el('div', { id: 'po-listcol', cls: 'ui-scroll' });
+      var list = ui.list({ label: 'Post queue', onPick: function (it) { pick(it.data, true); }, make: makeRow });
+      list.root.id = 'po-list';
+      listCol.appendChild(list.root);
+      root.appendChild(listCol);
+      root.appendChild(el('div', { cls: 'po-vrule one', attrs: { 'aria-hidden': 'true' } }));
+      function makeRow(it) {
+        var q = it.data;
+        var b = el('button', { cls: 'ui-row po-row' }); b.type = 'button';
+        b.appendChild(el('span', 'title', q.Title || q.Name));
+        b.appendChild(el('span', 'ui-sub', (q.Layout ? q.Layout + ', saved ' : 'Saved ') + q.SavedText));
+        var g = el('span', 'po-gate' + (q.Gate.Ok ? '' : ' bad'), q.Gate.Line); b.appendChild(g);
+        ui.tip(b, q.Gate.Why);
+        return b;
+      }
+
+      // ---------- out: the clip, and the one main action ----------
+      var media = el('div', { id: 'po-media' });
+      var block = ui.videoBlock({ onError: function () { block.note.textContent = 'Can\'t play this here. Use Show file.'; block.note.hidden = false; } });
+      block.root.id = 'po-frame'; block.video.id = 'po-video'; block.poster.id = 'po-poster'; block.note.id = 'po-note';
+      block.video.loop = true;      // today's MediaEnded starts it again
+      block.picture.addEventListener('click', function () { if (st.cur) { block.toggle(); } });
+      media.appendChild(block.root);
+      var gateNote = el('div', { id: 'po-gatenote' }); media.appendChild(gateNote);
+      var postB = ui.mainButton('Post to TikTok', { onClick: pressPost, tip: 'Uses the drafted caption (waits for it if Claude is still writing), copies it, opens TikTok\'s upload page.' });
+      postB.id = 'po-post'; media.appendChild(postB);
+      var status = ui.statusLine(); status.root.id = 'po-status'; media.appendChild(status.root);
+      var showB = ui.button('Show file', { icon: 'folder', onClick: showFile }); showB.id = 'po-show';
+      var doneB = ui.button('Mark posted', { icon: 'check', onClick: markPosted, tip: 'Takes it off this list and files it with the clips you have already posted. Press it after you post by hand.' }); doneB.id = 'po-done';
+      var anyway = ui.confirmButton('Post it anyway', { icon: 'flag', ask: 'Press again: your call, written in its history.', tip: 'Your call: overrules the rule for this one clip. It is written in the clip\'s history as yours. Nothing is posted until you press Post.', onConfirm: postAnyway });
+      anyway.id = 'po-anyway-wrap'; anyway.button.id = 'po-anyway';
+      var more = ui.fold('More', function (body) {
+        var row = el('div', 'po-pair'); row.appendChild(showB); row.appendChild(doneB); body.appendChild(row); body.appendChild(anyway);
+      }, { open: false });
+      more.root.id = 'po-more'; more.root.querySelector('button').id = 'po-more-btn';
+      media.appendChild(more.root);
+      root.appendChild(media);
+      root.appendChild(el('div', { cls: 'po-vrule two', attrs: { 'aria-hidden': 'true' } }));
+
+      // ---------- details: the inspector with two tabs ----------
+      var insp = el('div', { id: 'po-insp' });
+      var tabs = ui.tabs([{ value: 'caption', text: 'Caption' }, { value: 'settings', text: 'Settings' }], { value: 'caption', label: 'Caption or settings', onChange: showTab });
+      tabs.root.id = 'po-tabs'; insp.appendChild(tabs.root);
+      var capTab = el('div', { id: 'po-tab-caption', attrs: { role: 'tabpanel' } });
+      capTab.appendChild(ui.sectionLabel('Caption', { tip: 'Written by Claude: hook, search-friendly description and hashtags. Edit freely.' }));
+      var cap = ui.textField({ multiline: true, rows: 7, ariaLabel: 'Caption', maxLength: 4000, onInput: function () { if (!st.setting) { st.dirty = true; } } });
+      cap.root.id = 'po-caption-field'; cap.input.id = 'po-caption'; capTab.appendChild(cap.root);
+      var draftNote = el('div', { id: 'po-draftnote', cls: 'ui-sub' }); capTab.appendChild(draftNote);
+      var whyText = el('div', { id: 'po-whytext', cls: 'ui-sub' });
+      var why = ui.fold('Why?', function (body) { body.appendChild(whyText); }, { open: false }); why.root.id = 'po-why'; why.root.querySelector('button').id = 'po-why-btn'; capTab.appendChild(why.root);
+      // Claude's questions: one level of box, so a hairline above it, not a box round it (the audit, ruling 2)
+      var askBlock = el('div', { id: 'po-askblock' });
+      askBlock.appendChild(el('div', { id: 'po-askhead', text: 'Claude has a question:' }));
+      var askText = el('div', { id: 'po-asktext' }); askBlock.appendChild(askText);
+      var askRow = el('div', 'po-askrow');
+      var answer = ui.textField({ ariaLabel: 'Your answer', maxLength: 1000 }); answer.root.id = 'po-answer-field'; answer.input.id = 'po-answer'; ui.tip(answer.input, 'Answer in a few words. Leave out anything you don\'t know.');
+      var answerB = ui.button('Answer and redraft', { icon: 'post', onClick: answerRedraft }); answerB.id = 'po-answerbtn';
+      askRow.appendChild(answer.root); askRow.appendChild(answerB); askBlock.appendChild(askRow);
+      capTab.appendChild(askBlock);
+      var tags = ui.textField({ label: 'Always add these hashtags:', maxLength: 500, onChange: function () { savePrefs({ always: tags.get() }); } });
+      tags.root.id = 'po-tags-field'; tags.input.id = 'po-tags'; capTab.appendChild(tags.root);
+      var pair = el('div', 'po-pair');
+      var redraftB = ui.button('Redraft', { icon: 'refresh', onClick: redraft, tip: 'Ask Claude for a fresh caption and hashtags.' }); redraftB.id = 'po-redraft';
+      var copyB = ui.button('Copy caption', { icon: 'save', onClick: copyCaption }); copyB.id = 'po-copy';
+      pair.appendChild(redraftB); pair.appendChild(copyB); capTab.appendChild(pair);
+      insp.appendChild(capTab);
+
+      var setTab = el('div', { id: 'po-tab-settings', attrs: { role: 'tabpanel' } }); setTab.hidden = true;
+      var autoPost = ui.toggle({ text: 'Post for me', tip: 'Off: Post copies the caption, opens TikTok and shows you the file to drag in. On: Clip Studio drives its own signed-in TikTok window and posts for you. TikTok does not allow posting this way, so it could put your account at risk. Your choice.',
+        onChange: function (on) { savePrefs({ autoPost: on }); showAutoParts(); setStatus(on ? 'Post for me is on. At your own risk.' : 'Post for me is off. You finish on TikTok.', 'On: Clip Studio posts through its own TikTok window. TikTok does not allow this, so it could put your account at risk. Off: Post copies the caption and opens TikTok for you to finish.'); } });
+      autoPost.root.id = 'po-autopost-row'; autoPost.button.id = 'po-autopost';
+      var autoOpen = ui.toggle({ text: 'Open when a clip is ready to post', tip: 'When a new clip is marked ready to post, this window opens on its own (after your stream if you\'re live).',
+        onChange: function (on) { savePrefs({ autoOpen: on }); setStatus(on ? 'Opens by itself when a clip is ready.' : 'Open it from the Post tab.'); } });
+      autoOpen.root.id = 'po-autoopen-row'; autoOpen.button.id = 'po-autoopen';
+      // "Quiet trending sound" is renamed by the audit (tell 8, ruling 16)
+      var sound = ui.toggle({ text: 'Trending sound, turned down', tip: 'Used when Post for me is on. Posting adds a sound from TikTok\'s For You suggestions (a GTA one when there is one), turned down to 1% (-40 dB) so it isn\'t heard.',
+        onChange: function (on) { savePrefs({ sound: on }); } });
+      sound.root.id = 'po-sound-row'; sound.button.id = 'po-sound';
+      var windowB = ui.button('TikTok window', { onClick: openWindow, tip: 'Used when Post for me is on. Opens Clip Studio\'s own TikTok window, where posting happens. Sign in there once.' }); windowB.id = 'po-window';
+      [autoPost.root, autoOpen.root, sound.root].forEach(function (r) { setTab.appendChild(r); });
+      setTab.appendChild(windowB);
+      insp.appendChild(setTab);
+      root.appendChild(insp);
+
+      // ---------- drawing ----------
+      function showTab(v) { capTab.hidden = v !== 'caption'; setTab.hidden = v !== 'settings'; }
+      function setStatus(t, tipText, kind) { status.set(t, kind); if (tipText) { ui.tip(status.root, tipText); } else { status.root.removeAttribute('title'); status.root.removeAttribute('aria-description'); } }
+      function setCaption(t) { st.setting = true; cap.set(t); st.setting = false; st.dirty = false; }
+      function showAutoParts() { var on = autoPost.get(); sound.setDisabled(!on); windowB.disabled = !on; }
+      function find(name) { for (var i = 0; i < st.items.length; i++) { if (st.items[i].Name === name) { return st.items[i]; } } return null; }
+      function drawSummary(d) { summary.textContent = d.Summary.Text; if (d.Summary.Tip) { ui.tip(summary, d.Summary.Tip); } else { summary.removeAttribute('title'); } }
+      // COPIED in spirit from Post-Queue.ps1:208-216 (Show-Gate) and 280 (what is off with nothing waiting)
+      function drawGate() {
+        var q = st.cur, any = st.items.length > 0;
+        [copyB, showB, doneB, redraftB].forEach(function (b) { b.disabled = !any; });
+        postB.disabled = !any || !!st.posting;
+        if (!q) { anyway.hidden = true; redraftB.hidden = false; redraftB.disabled = true; gateNote.textContent = ''; gateNote.removeAttribute('title'); return; }
+        var ok = !!q.Gate.Ok;
+        anyway.hidden = ok; redraftB.hidden = !ok;      // no caption is drafted for a clip the rule refuses, and the button makes room
+        gateNote.textContent = q.Gate.Line || ''; gateNote.className = ok ? '' : 'bad'; ui.tip(gateNote, q.Gate.Why);      // "Nobody has listened." goes (the audit, ruling 14)
+        if (!ok) { more.open(true); }
+      }
+      function drawDraft() {
+        var q = st.cur; if (!q) { draftNote.textContent = ''; why.root.hidden = true; askBlock.hidden = true; return; }
+        var d = q.Draft;
+        if (d.Ready && !st.dirty) { setCaption(d.Caption); }
+        draftNote.textContent = st.drafts[q.Name] ? (st.drafts[q.Name].note || 'Claude is writing the caption (about a minute)...') : d.Note;
+        whyText.textContent = d.Why || ''; why.root.hidden = !(d.Ready && d.Why);
+        askBlock.hidden = !(d.Ask && !st.drafts[q.Name]);
+        askText.textContent = (d.Questions || []).map(function (s) { return '- ' + s; }).join('\n');
+      }
+      function loadMedia(q, play) {
+        block.pause(); block.note.hidden = true; block.poster.hidden = true;
+        // POST TO TIKTOK is off until a clip is there; its reason is this line, as today (read out with the button)
+        if (!q) { block.video.removeAttribute('src'); block.video.load(); block.picture.hidden = true; block.note.textContent = 'Press Ready to post in the Library, under Finished.'; block.note.hidden = false; postB.setAttribute('aria-describedby', 'po-note'); return; }
+        postB.removeAttribute('aria-describedby'); block.picture.hidden = false;
+        block.poster.onload = function () { block.poster.hidden = false; };
+        block.poster.src = '/api/post/still?name=' + enc(q.Name);
+        block.video.src = '/api/post/clip?name=' + enc(q.Name); block.video.load();
+        if (play) { block.play(); }
+      }
+      // A clip is chosen (today's List SelectionChanged): its draft, or its title as the caption and a draft started; the clip plays.
+      function pick(q, fromUser) {
+        var same = st.cur && q && st.cur.Name === q.Name;
+        st.cur = q; if (!same) { st.dirty = false; st.armedOff && st.armedOff(); }
+        if (!q) { setCaption(''); loadMedia(null); drawGate(); drawDraft(); return; }
+        if (!same) {
+          if (!q.Draft.Ready) { setCaption(q.Title); if (!q.Draft.Writing) { startDraft(q, false, ''); } }
+          loadMedia(q, fromUser);
+          setStatus('');
+        }
+        drawGate(); drawDraft();
+      }
+      function draw(d, keep) {
+        st.data = d; st.items = d.Queue || [];
+        drawSummary(d);
+        tags.set(d.Prefs.always); autoPost.set(!!d.Prefs.autoPost); autoOpen.set(!!d.Prefs.autoOpen); sound.set(!!d.Prefs.sound); showAutoParts();
+        list.setItems(st.items.map(function (q) { return { data: q }; }));
+        st.sig = st.items.map(function (q) { return q.Name; }).join('|'); st.gsig = st.items.map(function (q) { return q.Gate.Line; }).join('|');
+        var k = -1; if (keep) { for (var i = 0; i < st.items.length; i++) { if (st.items[i].Name === keep) { k = i; } } }
+        if (k < 0 && st.items.length) { k = 0; }
+        if (k >= 0) { list.choose(k); var q = st.items[k]; if (st.cur && st.cur.Name === q.Name) { st.cur = q; drawGate(); drawDraft(); } else { pick(q, false); } }
+        else { st.cur = null; pick(null, false); }
+        if (d.Posting && !st.posting) { watchPost(d.Posting.JobId, find(d.Posting.Name)); }
+      }
+      function load(keep) {
+        return api.fetchJson('/api/post').then(function (d) { draw(d, keep); return d; }, function (e) { setStatus('The page could not read the post queue: ' + String(e.message || e), null, 'bad'); });
+      }
+      // Today's 3 s timer: a draft shows as soon as it lands, new clips and changed checks redraw the list.
+      function poll() {
+        if (!api.isCurrent()) { return; }
+        api.fetchJson('/api/post').then(function (d) {
+          var items = d.Queue || [];
+          var sig = items.map(function (q) { return q.Name; }).join('|'), gsig = items.map(function (q) { return q.Gate.Line; }).join('|');
+          if (sig !== st.sig || gsig !== st.gsig) {
+            var before = st.sig ? st.sig.split('|') : [], added = sig.split('|').filter(function (n) { return n && before.indexOf(n) < 0; }).length;
+            draw(d, st.cur ? st.cur.Name : null);
+            if (added) { setStatus(added + ' new clip' + (added > 1 ? 's' : '') + ' added to the queue.'); }
+          } else {
+            st.data = d; st.items = items; drawSummary(d);
+            if (st.cur) { var q = find(st.cur.Name); if (q) { st.cur = q; drawDraft(); } }
+          }
+        }, function () { /* the next poll tries again */ });
+      }
+
+      // ---------- the drafts (Draft-Post.ps1, a job) ----------
+      function startDraft(q, force, answers) {
+        if (st.drafts[q.Name]) { return Promise.resolve(null); }
+        if (!q.Gate.Ok && !force) { return Promise.resolve(null); }
+        st.drafts[q.Name] = { note: force ? (answers ? 'Thanks. Redrafting (about a minute)...' : 'Writing a fresh caption (about a minute)...') : 'Claude is writing the caption (about a minute)...' };
+        drawDraft();
+        return api.startJob('/api/post/draft', { name: q.Name, force: !!force, answers: answers || '' }, function (j) {
+          if (j.State === 'running') { return; }
+          var w = st.drafts[q.Name]; if (w && w.job) { w.job.stop(); } delete st.drafts[q.Name];
+          api.fetchJson('/api/post').then(function (d) {
+            st.data = d; st.items = d.Queue || []; drawSummary(d);
+            var now = find(q.Name); if (!now) { return; }
+            if (st.cur && st.cur.Name === q.Name) {
+              st.cur = now; drawDraft();
+              if (!now.Draft.Ready) { draftNote.textContent = 'No draft came back. Redraft, or write it yourself.'; }
+              else if (st.postWhenReady === q.Name) { st.postWhenReady = null; doPost(); }
+            }
+          });
+        }, 1500).then(function (watch) { if (st.drafts[q.Name]) { st.drafts[q.Name].job = watch; } return watch; }, function (e) {
+          delete st.drafts[q.Name];
+          if (st.cur && st.cur.Name === q.Name) { draftNote.textContent = e.status === 409 ? String(e.message || '') : 'No draft came back. Redraft, or write it yourself.'; }
+          if (st.postWhenReady === q.Name) { st.postWhenReady = null; setStatus('No caption to post yet. Write one, then press Post.'); }
+          return null;
+        });
+      }
+      function redraft() { var q = st.cur; if (!q) { return; } st.dirty = false; startDraft(q, true, ''); setStatus(''); }
+      function answerRedraft() {
+        var q = st.cur; if (!q) { return; }
+        var a = answer.get().trim(); if (!a) { setStatus('Type an answer first.'); return; }
+        st.dirty = false; startDraft(q, true, a); answer.set(''); askBlock.hidden = true; setStatus('');
+      }
+
+      // ---------- the preferences (postqueue.json) ----------
+      function savePrefs(o) { return api.postJson('/api/post/prefs', o).then(function (r) { return r; }, function (e) { setStatus('Not saved: ' + String(e.message || e), null, 'bad'); }); }
+      function capBody() { return { name: st.cur.Name, caption: cap.get(), always: tags.get() }; }
+
+      // ---------- copy caption: the browser's clipboard, with a plain fallback ----------
+      function copyText(t) {
+        function plain() {
+          var ta = el('textarea', { cls: 'po-copybuf', attrs: { 'aria-hidden': 'true', readonly: 'readonly' } }); ta.value = t; document.body.appendChild(ta); ta.select();
+          var ok = false; try { ok = document.execCommand('copy'); } catch (x) { ok = false; }
+          document.body.removeChild(ta); return ok ? 'fallback' : 'none';
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) { return navigator.clipboard.writeText(t).then(function () { return 'clipboard'; }, function () { return plain(); }); }
+        return Promise.resolve(plain());
+      }
+      function copyCaption() {
+        if (!st.cur) { return; }
+        api.postJson('/api/post/copy', capBody()).then(function (r) {
+          st.lastCopy = r.data.Caption;
+          return copyText(r.data.Caption).then(function (how) {
+            st.lastCopyHow = how;
+            if (how === 'none') { cap.input.focus(); cap.input.select(); setStatus('Not copied: press Ctrl+C to copy it.', 'The browser would not copy the caption. The caption box is selected: press Ctrl+C (Cmd+C on a Mac).'); }
+            else { setStatus('Caption copied.'); }
+          });
+        }, function (e) { setStatus(String(e.message || e), null, 'bad'); });
+      }
+
+      // ---------- Post to TikTok: the rule, Claude's question, the confirm step, then the post ----------
+      function disarm() { if (st.armed) { clearTimeout(st.armed); st.armed = 0; } postB.classList.remove('po-armed'); postB.setText('Post to TikTok'); }
+      st.armedOff = disarm;
+      function pressPost() {
+        var q = st.cur; if (!q || st.posting) { return; }
+        if (!q.Gate.Ok) { disarm(); setStatus('Not posted. Post it anyway is under More.', q.Gate.Why + ' Post it anyway overrules that for this one clip; it is written in the clip\'s history as your call.'); more.open(true); return; }
+        if (q.Draft.Ask && q.Draft.Questions.length && st.askedFor !== q.Name) { st.askedFor = q.Name; setStatus('Claude has a question. Answer it, or press Post again.'); return; }
+        if (!st.armed) {
+          postB.classList.add('po-armed'); postB.setText('Post to TikTok: press again');
+          setStatus(autoPost.get() ? 'Press again to post. Clip Studio posts it to TikTok.' : 'Press again: the caption is copied and TikTok opens.', null, 'bad');
+          st.armed = setTimeout(function () { disarm(); setStatus(''); }, 4000);
+          return;
+        }
+        disarm();
+        if (!st.dirty && !q.Draft.Ready) {
+          // Not drafted yet: start it if needed, and post the moment it is ready (Post-Queue.ps1:319-325).
+          st.postWhenReady = q.Name;
+          if (!st.drafts[q.Name] && !q.Draft.Writing) { startDraft(q, false, ''); }
+          setStatus('Writing the caption. Posting starts when it is ready.'); return;
+        }
+        doPost();
+      }
+      function doPost() {
+        var q = st.cur; if (!q) { return; }
+        setStatus('Working on it...');
+        if (autoPost.get()) {
+          api.postJson('/api/post/autopilot', capBody()).then(function (a) { api.refreshShell(); watchPost(a.data.JobId, q); }, refused);
+          return;
+        }
+        api.postJson('/api/post/manual', capBody()).then(function (r) {
+          var d = r.data;
+          return copyText(d.Caption).then(function (how) {
+            st.lastCopy = d.Caption; st.lastCopyHow = how; st.lastManual = d;
+            if (d.UploadUrl) { window.open(d.UploadUrl, '_blank', 'noopener,noreferrer'); }
+            setStatus((how === 'none' ? 'Copy the caption, then drag the file in, paste, post.' : 'Caption copied. Drag the file in, paste, post.'),
+              'Drag the file into TikTok, paste the caption (Ctrl+V), post it, then click Mark posted (under More). Showing the file is not available here yet: it is ' + d.Path);
+          });
+        }, refused);
+      }
+      function refused(e) { setStatus(String(e.message || e), null, e.status === 409 ? '' : 'bad'); if (e.status === 409) { more.open(true); } }
+      // the autopilot job: Post is off while it runs; its result says what happened (Post-Queue.ps1:239-253 Check-Posting)
+      function watchPost(id, q) {
+        st.posting = { id: id, q: q }; postB.disabled = true;
+        setStatus('Posting to TikTok. About a minute.', 'Uploading the clip and writing the caption in Clip Studio\'s TikTok window.');
+        st.posting.watch = api.watchJob(id, function (j) {
+          if (j.State === 'running') { return; }
+          var p = st.posting; st.posting = null; if (p && p.watch) { p.watch.stop(); }
+          var r = j.Result;
+          if (r && r.ok) { load(null).then(function () { setStatus('Posted: ' + (p && p.q ? (p.q.Title || p.q.Name) : 'the clip') + '. Next one is up.'); }); return; }
+          drawGate();
+          var msg = r && r.message ? String(r.message) : '';
+          if (/not signed in/.test(msg)) { setStatus('Signed out of TikTok. Sign in in its window, then Post again.', 'TikTok is signed out in Clip Studio\'s TikTok window, so nothing was posted. It is open on the login page.'); }
+          else { setStatus('Could not post it automatically. Try Post again.', (msg ? msg + ' ' : '') + 'The clip may still be waiting in Clip Studio\'s TikTok window: you can finish it there.'); }
+        }, 1500);
+      }
+
+      // ---------- More: Show file, Mark posted, Post it anyway ----------
+      function showFile() {
+        if (!st.cur) { return; }
+        // Today: the file manager opens with the file chosen (a Windows-only call). Not available in the web build yet: the path is said instead.
+        setStatus('Not available yet: showing the file. Its path is in the tooltip.', 'Not available yet: showing the file in the file manager. The file is ' + (st.data.Folder || '') + ' / ' + st.cur.Name);
+      }
+      function markPosted() {
+        var q = st.cur; if (!q) { return; }
+        block.pause(); block.video.removeAttribute('src'); block.video.load();
+        api.postJson('/api/post/markposted', capBody()).then(function () {
+          st.cur = null; return load(null).then(function () { setStatus('Marked posted. Next one is up.'); });
+        }, function (e) { setStatus(String(e.message || e), null, 'bad'); loadMedia(st.cur, false); });
+      }
+      function postAnyway() {
+        var q = st.cur; if (!q) { return; }
+        api.postJson('/api/post/anyway', { name: q.Name }).then(function (r) {
+          return load(q.Name).then(function () { setStatus(r.data.Said); });
+        }, function (e) { setStatus(String(e.message || e), null, 'bad'); });
+      }
+      function openWindow() {
+        api.startJob('/api/post/window', {}, function () { }, 2000).then(function () {
+          setStatus('Clip Studio\'s TikTok window is opening. Sign in there once.', 'Clip Studio\'s TikTok window is opening. If TikTok asks, sign in there once; it stays signed in.');
+        }, function (e) { setStatus(String(e.message || e), null, 'bad'); });
+      }
+
+      this._load = function () { return load(st.cur ? st.cur.Name : null); };
+      this._start = function () { if (!st.poll) { st.poll = setInterval(poll, POLL_MS); } };
+      this._stop = function () {
+        if (st.poll) { clearInterval(st.poll); st.poll = 0; } block.pause();
+        if (st.cur) { savePrefs({ always: tags.get() }); }      // today's Leave-Page saves the preferences
+      };
+      // what the test reads
+      window.ClipPostPage = { state: st, list: list, block: block, tabs: tabs, more: more, why: why, copyText: copyText, reload: this._load };
+    },
+    enter: function () { this._start(); return this._load(); },
+    leave: function () { this._stop(); },
+    menuStop: function () { return null; }
+  });
+})();
