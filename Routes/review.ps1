@@ -540,7 +540,7 @@ Register-ClipJob -Page review -Name make -Key { param($Body) $(if ([string]$Body
         $what = $(switch ($x.Who) { 'ai' { 'The AI is cutting it' } 'free' { 'The AI is editing free-hand' } default { $(if ($x.Mixed) { 'Making one clip of your formats' } else { "Making the $($script:RvLayouts[$x.Kinds[0]])" }) } })
         return "$what, $sec s so far."
     }
-    if ($x.Done) { return $x.Said }
+    if ($x.Done) { return (Get-RvEndWord $x) }
     # COPIED FROM Clip-Review.ps1:420-453 (Finish-Job), once, when the job has ended: which versions are new, the record's status, and what is said.
     Use-ClipLock {
         if ($x.Done) { return }
@@ -567,8 +567,12 @@ Register-ClipJob -Page review -Name make -Key { param($Body) $(if ([string]$Body
         if ($Job.State -eq 'cancelled' -and $x.Who -eq 'me' -and -not $x.Made) { $x.Said = 'Stopped. Nothing was made.' }
         $x.Done = $true
     }
-    return $x.Said
+    return (Get-RvEndWord $x)
 }
+# The make job's word once it has ended, for the page: { Said, Tip, Made } as one line of JSON (the page's parseSaid). Made, the finished clip's path under the
+# recordings folder, is what sends the page on to the Library under Finished on that clip (Clip-Review.ps1 went there itself); before 11-28 only Said was
+# returned, so the page never went on (found by the first end-to-end run on branch one).
+function Get-RvEndWord($x) { return (ConvertTo-Json -Compress -InputObject ([ordered]@{ Said = [string]$x.Said; Tip = [string]$x.Tip; Made = [string]$x.Made })) }
 # COPIED FROM Clip-Review.ps1:357-363 (Start-FormatPreview): one preview at a time; a new one stops the one before (any clip), as today. So it has no key: a second
 # start is never refused, it replaces.
 Register-ClipJob -Page review -Name formats -Start {

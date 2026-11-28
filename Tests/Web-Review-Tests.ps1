@@ -67,6 +67,9 @@ function Invoke-WsRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [str
     return [pscustomobject]@{ Status = $status; Headers = $hd; Body = $body; Text = [Text.Encoding]::UTF8.GetString($body) }
 }
 # The server, with the stand-ins in its environment (no Claude, no CapCut) and a settings.json whose AI is "your Claude login".
+# The make job's last word is { Said, Tip, Made } as JSON (Routes\review.ps1 Get-RvEndWord); plain words are read as Said
+function Get-RvEndSaid($v) { $p = [string]$v.Progress; if ($p.StartsWith('{')) { return ($p | ConvertFrom-Json) }; return [pscustomobject]@{ Said = $p; Tip = ''; Made = '' } }
+function Get-LbRelRv([string]$full) { return ($full.Substring(([IO.Path]::GetFullPath($rvScratch).TrimEnd('\', '/')).Length + 1) -replace '\\', '/') }
 function Start-RvServer([string]$Recs, [string[]]$More = @()) {
     $exe = (Get-Process -Id $PID).Path
     $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -386,13 +389,13 @@ else {
                 $r = Invoke-RvPost $ss $sess '/api/review/delete' @{ path = $rA1 }; Test-RvSame $r.Status 409 'delete while making'
                 $v = Wait-RvJob $ss $id 900
                 if (-not $rvConvertRuns) {
-                    Test-RvSame $v.State 'failed' 'State under PowerShell 7 (Convert-Clip.ps1 does not load)'; Test-RvSame $v.Progress 'Nothing was made. The details are in the activity list.' 'what is said'
+                    Test-RvSame $v.State 'failed' 'State under PowerShell 7 (Convert-Clip.ps1 does not load)'; Test-RvSame (Get-RvEndSaid $v).Said 'Nothing was made. The details are in the activity list.' 'what is said'
                     if ([string](Read-RvRecord $hA $b1).status -eq 'made') { throw 'the record says something was made' }
                     [void]$rvNotes.Add('make clip under PowerShell 7: the job failed as Convert-Clip.ps1 does not load; nothing made, said plainly'); return
                 }
                 Test-RvSame $v.State 'done' "State (exit $($v.ExitCode))"
                 $tag = '9x16'; $out = Join-Path (Join-Path $hA 'Formatted') "$b1 fit $tag.mp4"; if (-not (Test-Path -LiteralPath $out)) { throw 'no made file' }
-                Test-RvSame $v.Progress 'Made: Whole picture. It is in the Library, under Finished.' 'what is said'
+                $ew = Get-RvEndSaid $v; Test-RvSame $ew.Said 'Made: Whole picture. It is in the Library, under Finished.' 'what is said'; Test-RvSame $ew.Made (Get-LbRelRv $out) 'the made clip the page goes on to (Made)'
                 Test-RvSame (Read-RvRecord $hA $b1).status 'made' 'status'
                 $c = (Get-RvJson $ss ('/api/review?clip=' + [Uri]::EscapeDataString($rA1))).Clip; Test-RvSame $c.MadeCount 1 'MadeCount'; Test-RvSame $c.Versions[1].Name 'Whole picture' 'version'
                 $g = Invoke-WsRaw $ss.Port ('/media/clip?path=' + [Uri]::EscapeDataString($c.Versions[1].Rel)) @{ 'X-Clip-Token' = $ss.Token; Range = 'bytes=0-9' }; Test-RvSame $g.Status 206 'the made version is served by /media/clip'
@@ -414,7 +417,7 @@ else {
                 Start-Sleep -Milliseconds 1500; Test-RvSame (Get-RvJson $ss "/api/jobs/status?id=$id").State 'running' 'running before the cancel'
                 $r = Invoke-RvPost $ss $sess '/api/jobs/cancel' @{ id = $id }; Test-RvSame $r.Status 200 $r.Text
                 $v = Get-RvJson $ss "/api/jobs/status?id=$id"; Test-RvSame $v.State 'cancelled' 'State'; if (Get-Process -Id $v.Pid -ErrorAction SilentlyContinue) { throw "process $($v.Pid) still runs" }
-                Test-RvSame $v.Progress 'Stopped. Nothing was made.' 'what is said'
+                Test-RvSame (Get-RvEndSaid $v).Said 'Stopped. Nothing was made.' 'what is said'
             }
         }
         if ($NoProbe) { Skip 'the headless page probe (-NoProbe)' }
