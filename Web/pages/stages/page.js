@@ -14,7 +14,8 @@
       function $(id) { return document.getElementById(id); }
 
       // ---------- words ----------
-      // A shown line is its first sentence, or its first 12 words; the whole line is the tooltip (ruling 17).
+      // A help sentence or label is shown as its first sentence, or its first 12 words, with the whole line as the tooltip (ruling 17). A RECORD (a history line, a note,
+      // a job's scope, a clip's name) is shown whole and wrapped, never cut: whole().
       function shortWords(t) {
         t = String(t || '').trim(); if (!t) { return ''; }
         if (t.split(/\s+/).length <= 12) { return t; }
@@ -27,12 +28,14 @@
         var full = tipAlso || (s !== t.trim() ? t : ''); if (full) { ui.tip(node, full); } else { node.removeAttribute('title'); }
         return node;
       }
-      function line(cls, t, tip) { return say(el('p', 'st-line' + (cls ? ' ' + cls : '')), t, tip); }
+      function whole(node, t) { node.textContent = String(t || '').trim(); node.removeAttribute('title'); return node; }
+      function line(cls, t, tip) { return whole(el('p', 'st-line' + (cls ? ' ' + cls : '')), t); }
+      function help(cls, t, tip) { return say(el('p', 'st-line' + (cls ? ' ' + cls : '')), t, tip); }
       function label(t) { return el('h3', 'st-label', t); }
 
       // ---------- the structure ----------
       var recView = el('div', { id: 'st-rec' }), clipView = el('div', { id: 'st-clip' }); clipView.hidden = true;
-      var empty = el('p', { id: 'st-empty', cls: 'st-line' }); empty.hidden = true;
+      var empty = ui.emptyLine(''); empty.id = 'st-empty'; empty.hidden = true;
       root.appendChild(empty); root.appendChild(recView); root.appendChild(clipView);
 
       // the header: crumb, title, short line; on the right the recording picker, the folder, the one gold button
@@ -55,7 +58,7 @@
       // the rail: the seven jobs
       var railWrap = el('div', 'st-railwrap');
       var groups = el('div', 'st-groups'); groups.appendChild(el('span', 'g1', 'The whole recording')); groups.appendChild(el('span', 'g2', 'Each clip, on its own')); railWrap.appendChild(groups);
-      var rail = el('div', { id: 'st-rail', cls: 'st-rail', attrs: { role: 'tablist', 'aria-label': 'The seven jobs' } }); railWrap.appendChild(rail);
+      var rail = ui.stageRail({ label: 'The seven jobs', onPick: function (v) { openDesk(v, ''); } }); rail.root.id = 'st-rail'; railWrap.appendChild(rail.root);
       recView.appendChild(railWrap);
 
       // the clips and what needs you: two columns, one hairline between
@@ -107,39 +110,26 @@
       }
       function stateCls(s) { return 'is-' + String(s || 'not').replace(/\s+/g, '-'); }
       function drawRail(d) {
-        ui.clear(rail);
-        d.Rail.forEach(function (r) {
-          var b = el('button', { cls: 'st-step ' + stateCls(r.State), attrs: { role: 'tab', 'aria-selected': r.Id === d.Stage ? 'true' : 'false', 'data-stage': r.Id } }); b.type = 'button';
-          b.tabIndex = r.Id === d.Stage ? 0 : -1;
-          var node = el('span', 'node'); node.appendChild(el('span', 'num', String(r.Number))); b.appendChild(node);
-          b.appendChild(el('span', 'stitle', r.Title));
-          b.appendChild(el('span', 'seat', r.SeatName));
-          var chips = el('span', 'chips'); r.Whos.forEach(function (w) { chips.appendChild(ui.chip(w)); }); if (r.Extra) { chips.appendChild(ui.chip(r.Extra)); } b.appendChild(chips);
-          b.appendChild(say(el('span', 'rhead'), r.Head)); b.appendChild(say(el('span', 'rsub'), r.Sub));
-          ui.tip(b, r.SeatName + ': ' + r.Does + ' ' + (r.Id === d.Stage ? 'Its desk is shown below.' : 'Press to see its desk below.'));
-          b.setAttribute('aria-label', r.Number + ', ' + r.Title + ', ' + r.SeatName + ': ' + r.Head);
-          b.addEventListener('click', function () { openDesk(r.Id, ''); });
-          b.addEventListener('keydown', function (e) {
-            var all = Array.prototype.slice.call(rail.children), i = all.indexOf(b), j = -1;
-            if (e.key === 'ArrowRight') { j = Math.min(all.length - 1, i + 1); } else if (e.key === 'ArrowLeft') { j = Math.max(0, i - 1); }
-            if (j >= 0 && j !== i) { e.preventDefault(); all[j].focus(); }
-          });
-          rail.appendChild(b);
-        });
+        rail.setItems(d.Rail.map(function (r) {
+          var chips = r.Whos.slice(); if (r.Extra) { chips.push(r.Extra); }
+          return { value: r.Id, num: r.Number, state: r.State, word: r.Word, title: r.Title, name: r.SeatName, chips: chips, head: r.Head, sub: r.Sub,
+            tip: r.SeatName + ': ' + r.Does + ' ' + (r.Id === d.Stage ? 'Its desk is shown below.' : 'Press to see its desk below.'),
+            ariaLabel: r.Number + ', ' + r.Title + ', ' + r.SeatName + ': ' + r.Word + '. ' + r.Head };
+        }), d.Stage);
       }
       function caret(open) { var c = el('span', { cls: 'st-caret' + (open ? ' open' : ''), attrs: { 'aria-hidden': 'true' } }); c.appendChild(api.icon('chevron', 2)); return c; }
       function toggleKey(k) { st.open[k] = !st.open[k]; }
       function drawRows(d) {
         ui.clear(rows);
         $('st-clipscount').textContent = d.ClipsHead;
-        if (!d.Rows.length) { rows.appendChild(line('', d.ClipsEmpty, d.ClipsEmptyTip)); return; }
+        if (!d.Rows.length) { rows.appendChild(ui.emptyLine(d.ClipsEmpty, d.ClipsEmptyTip)); return; }
         d.Rows.forEach(function (r) {
           var wrap = el('div', 'st-row ' + r.Kind + (st.open['row|' + r.Key] ? ' open' : ''));
           var b = el('button', { cls: 'st-rowbtn', attrs: { 'aria-expanded': r.Kind === 'clip' ? (st.open['row|' + r.Key] ? 'true' : 'false') : null } }); b.type = 'button';
           if (r.Kind !== 'clip') { b.removeAttribute('aria-expanded'); }
           var thumb = el('span', 'thumb'); if (r.Still) { var im = el('img', { attrs: { alt: '' } }); im.loading = 'lazy'; im.src = '/media/still?path=' + encodeURIComponent(r.Still) + '&at=1'; thumb.appendChild(im); } b.appendChild(thumb);
           var nm = el('span', 'name'); nm.appendChild(el('span', 'n1', r.Name)); if (r.NoHeadline) { nm.appendChild(el('span', 'n2', 'No headline yet')); } b.appendChild(nm);
-          b.appendChild(say(el('span', 'where'), r.Where, r.WhereTip || r.Tip));
+          b.appendChild(whole(el('span', 'where'), r.Where));
           b.appendChild(el('span', 'checks', r.Checks || ''));
           b.appendChild(caret(!!st.open['row|' + r.Key]));
           if (r.Kind === 'clip') {
@@ -159,8 +149,8 @@
       function rowDetail(r) {
         var dt = r.Detail, box = el('div', 'st-rowbody');
         if (dt.Sub) { box.appendChild(line('', dt.Sub)); }
-        dt.Stages.forEach(function (s) { var g = el('div', 'st-pair ' + stateCls(s.State)); g.appendChild(el('span', 'k', s.Seat)); g.appendChild(say(el('span', 'v'), s.Line)); box.appendChild(g); });
-        dt.Versions.forEach(function (v) { var g = el('div', 'st-pair'); g.appendChild(el('span', 'k', v.Label)); g.appendChild(say(el('span', 'v'), v.Said)); box.appendChild(g); });
+        dt.Stages.forEach(function (s) { var g = el('div', 'st-pair ' + stateCls(s.State)); g.appendChild(el('span', 'k', s.Seat)); g.appendChild(whole(el('span', 'v'), s.Line)); box.appendChild(g); });
+        dt.Versions.forEach(function (v) { var g = el('div', 'st-pair'); g.appendChild(el('span', 'k', v.Label)); g.appendChild(whole(el('span', 'v'), v.Said)); box.appendChild(g); });
         var acts = el('div', 'st-acts');
         acts.appendChild(ui.button('Open clip', { tip: 'See how it was made, and send it back with a note or pass it anyway.', onClick: function () { loadClip(r.Key); } }));
         if (dt.HasChecks) { acts.appendChild(ui.button('See every check', { tip: 'Opens this clip\'s checks, with what each one measured.', onClick: function () { st.open['check|check|' + r.Key] = true; openDesk('check'); } })); }
@@ -170,7 +160,7 @@
       function drawNeeds(d) {
         ui.clear(needs);
         var n = $('st-needsn'); n.textContent = d.Needs.Count ? '[' + d.Needs.Count + ']' : ''; n.classList.toggle('act', d.Needs.Act > 0);
-        if (!d.Needs.Items.length) { needs.appendChild(line('', d.Needs.None)); return; }
+        if (!d.Needs.Items.length) { needs.appendChild(ui.emptyLine(d.Needs.None)); return; }
         d.Needs.Items.forEach(function (it) {
           var key = 'need|' + it.Key, open = !!st.open[key];
           var item = el('div', 'st-need' + (open ? ' open' : ''));
@@ -188,8 +178,8 @@
       function doButton(bt) {
         if (bt.Do === 'clip') { loadClip(bt.Clip); }
         else if (bt.Do === 'desk') { openDesk(bt.Stage, bt.Clip || ''); }
-        else if (bt.Do === 'made') { api.navigate('library', { clip: bt.Rel || '' }); }
-        else if (bt.Do === 'review') { api.navigate('review', {}); }
+        else if (bt.Do === 'made') { api.navigate('library', { clip: bt.Rel || '', view: 'finished' }); }
+        else if (bt.Do === 'review') { api.navigate('review', { rec: st.rec }); }
         else if (bt.Do === 'home') { api.navigate('home', {}); }
       }
       function doMain() {
@@ -209,8 +199,8 @@
           if (j.State === 'running') { line_.set('Working: ' + Math.round(j.Seconds || 0) + ' s' + (j.Progress ? ', ' + j.Progress : '') + '.'); return; }
           st.jobs[slot] = { running: false };
           var said = j.Result && (j.Result.Said || j.Result.summary) ? String(j.Result.Said || j.Result.summary) : '';
-          if (j.State === 'done') { line_.set(said ? shortWords(said) : 'Done.', 'good'); } else if (j.State === 'cancelled') { line_.set('Stopped.'); }
-          else { line_.set(said ? shortWords(said) : 'It stopped with an error. Nothing that was there has been lost.', 'bad'); }
+          if (j.State === 'done') { line_.set(said || 'Done.', 'good'); } else if (j.State === 'cancelled') { line_.set('Stopped.'); }
+          else { line_.set(said || 'It stopped with an error. Nothing that was there has been lost.', 'bad'); }
           load(true);
         }, 2000).then(function (w) { st.jobs[slot].watch = w; }, function (e) { st.jobs[slot] = { running: false }; line_.set(String(e.message || e), 'bad'); if (slot === 'main') { load(true); } });
       }
@@ -221,7 +211,7 @@
           function (e) { st.said = { text: String(e.message || e), ok: false }; drawSaid(); });
       }
       var deskSaid = ui.statusLine(); deskSaid.root.id = 'st-desksaid';
-      function drawSaid() { if (st.said) { deskSaid.set(shortWords(st.said.text), st.said.ok ? '' : 'bad'); ui.tip(deskSaid.root, st.said.text); } else { deskSaid.set(''); } }
+      function drawSaid() { if (st.said) { deskSaid.set(st.said.text, st.said.ok ? '' : 'bad'); } else { deskSaid.set(''); } }
       function runAct(a, extra) {
         if (a.Desk) { openDesk(a.Desk.Stage, a.Desk.Clip); return; }
         if (a.Open) { loadClip(a.Open); return; }
@@ -232,19 +222,19 @@
       function actButton(a, extra) { var b = ui.button(a.Text, { size: 'small', tip: a.Tip, onClick: function () { runAct(a, typeof extra === 'function' ? extra() : extra); } }); if (a.Job && jobRunning('desk')) { b.disabled = true; } return b; }
       function rowsBox(list, cls) {
         var box = el('div', 'st-pairs' + (cls ? ' ' + cls : ''));
-        (list || []).forEach(function (r) { var g = el('div', 'st-pair' + (r.Dim ? ' dim' : '')); g.appendChild(el('span', 'k', r.Label)); g.appendChild(say(el('span', 'v'), r.Text)); if (r.Who) { g.appendChild(ui.chip(r.Who)); } box.appendChild(g); });
+        (list || []).forEach(function (r) { var g = el('div', 'st-pair' + (r.Dim ? ' dim' : '')); g.appendChild(el('span', 'k', r.Label)); g.appendChild(whole(el('span', 'v'), r.Text)); if (r.Who) { g.appendChild(ui.chip(r.Who)); } box.appendChild(g); });
         return box;
       }
       function drawBlock(b) {
         var key = 'block|' + b.Key, open = !!st.open[key], wrap = el('div', 'st-item' + (open ? ' open' : ''));
         var h = el('button', { cls: 'st-itembtn', attrs: { 'aria-expanded': open ? 'true' : 'false' } }); h.type = 'button';
-        h.appendChild(el('span', 'dot ' + stateCls(b.State))); h.appendChild(el('span', 'name', b.Title)); h.appendChild(say(el('span', 'v'), b.Line)); h.appendChild(caret(open));
+        h.appendChild(el('span', 'dot ' + stateCls(b.State))); h.appendChild(el('span', 'name', b.Title)); h.appendChild(whole(el('span', 'v'), b.Line)); h.appendChild(caret(open));
         h.addEventListener('click', function () { toggleKey(key); drawDesk(st.data.Desk); });
         wrap.appendChild(h);
         if (open) {
           var body = el('div', 'st-itembody');
           if (!b.Lines.length) { body.appendChild(line('', b.Line)); }
-          b.Lines.forEach(function (x) { var g = el('div', 'st-hline'); var c = el('div', 'chips'); x.Chips.forEach(function (t) { c.appendChild(ui.chip(t)); }); g.appendChild(c); g.appendChild(say(el('p', 'what'), x.What)); if (x.Why) { g.appendChild(line('', x.Why)); } body.appendChild(g); });
+          b.Lines.forEach(function (x) { var g = el('div', 'st-hline'); var c = el('div', 'chips'); x.Chips.forEach(function (t) { c.appendChild(ui.chip(t)); }); g.appendChild(c); g.appendChild(whole(el('p', 'what'), x.What)); if (x.Why) { g.appendChild(line('', x.Why)); } body.appendChild(g); });
           wrap.appendChild(body);
         }
         return wrap;
@@ -259,7 +249,7 @@
           var body = el('div', 'st-itembody');
           b.Versions.forEach(function (v) {
             body.appendChild(el('p', 'st-vhead', v.Head)); if (v.Said) { body.appendChild(line('', v.Said)); }
-            v.Bad.forEach(function (f) { var g = el('div', 'st-bad'); g.appendChild(el('p', 'name', (f.Failed ? 'Failed: ' : 'Not checked: ') + f.Name)); g.appendChild(say(el('p', 'said'), f.Said)); if (f.Value) { g.appendChild(say(el('p', 'st-line'), 'Measured: ' + f.Value)); } body.appendChild(g); });
+            v.Bad.forEach(function (f) { var g = el('div', 'st-bad'); g.appendChild(el('p', 'name', (f.Failed ? 'Failed: ' : 'Not checked: ') + f.Name)); g.appendChild(whole(el('p', 'said'), f.Said)); if (f.Value) { g.appendChild(line('', 'Measured: ' + f.Value)); } body.appendChild(g); });
             v.All.forEach(function (k) { var g = el('div', 'st-ck'); ui.tip(g, k.Tip); g.appendChild(el('span', 'mark ' + (k.Result === 'pass' ? 'pass' : k.Result === 'fail' ? 'fail' : 'not'))); g.appendChild(el('span', 'name', k.Name)); g.appendChild(el('span', 'val', k.Value)); body.appendChild(g); });
           });
           if (b.Action) { body.appendChild(el('div', 'st-acts', [actButton(b.Action)])); }
@@ -282,7 +272,7 @@
         var chips = el('span', 'chips'); (b.Chips || []).forEach(function (t) { if (t) { chips.appendChild(ui.chip(t)); } }); if (b.Chip) { chips.appendChild(ui.chip(b.Chip)); } top.appendChild(chips);
         card.appendChild(top);
         function saveEdit() { post(b.Edit.Post, Object.assign({}, b.Edit.Body, { text: edit.get() })); }
-        if (b.Sub) { card.appendChild(say(el('p', 'st-line'), b.Sub)); }
+        if (b.Sub) { card.appendChild(line('', b.Sub)); }
         if (b.Strike) { var s = el('p', 'st-line'); s.appendChild(document.createTextNode(b.Strike.Lead)); s.appendChild(el('s', null, b.Strike.Text)); card.appendChild(s); }
         (b.Lines || []).forEach(function (t) { card.appendChild(line('', t)); });
         if (b.Rows && b.Rows.length) { card.appendChild(rowsBox(b.Rows)); }
@@ -306,7 +296,7 @@
             (b.Bars || []).forEach(function (r) { var g = el('div', 'st-bar'); g.appendChild(el('span', 'k', r.Label)); var tr = el('span', 'track'); var f = el('span', 'fill'); f.style.width = Math.round(r.Share * 100) + '%'; tr.appendChild(f); g.appendChild(tr); g.appendChild(el('span', 'v', r.Text)); box.appendChild(g); });
           }
           else if (b.T === 'cutrow') {
-            var g = el('div', 'st-cut ' + b.Kind); g.appendChild(el('span', 'span', b.Span)); g.appendChild(say(el('span', 'v'), b.Text)); if (b.Right) { g.appendChild(el('span', 'right', b.Right)); } if (b.Who) { g.appendChild(ui.chip(b.Who)); }
+            var g = el('div', 'st-cut ' + b.Kind); g.appendChild(el('span', 'span', b.Span)); g.appendChild(whole(el('span', 'v'), b.Text)); if (b.Right) { g.appendChild(el('span', 'right', b.Right)); } if (b.Who) { g.appendChild(ui.chip(b.Who)); }
             if (b.Action) { g.appendChild(actButton(b.Action)); } box.appendChild(g);
           }
           else if (b.T === 'buttons') { var a = el('div', 'st-acts'); b.Actions.forEach(function (x) { a.appendChild(actButton(x)); }); box.appendChild(a); }
@@ -325,7 +315,7 @@
       function drawDesk(k) {
         ui.clear(desk); if (!k) { return; }
         var hd = el('div', 'st-deskhead');
-        var hl = el('div', 'l'); hl.appendChild(el('h2', { id: 'st-desktitle', cls: 'st-desktitle', text: k.Title })); hl.appendChild(say(el('p', 'st-sub'), k.Scope)); hd.appendChild(hl);
+        var hl = el('div', 'l'); hl.appendChild(el('h2', { id: 'st-desktitle', cls: 'st-desktitle', text: k.Title })); hl.appendChild(whole(el('p', 'st-sub'), k.Scope)); hd.appendChild(hl);
         var hr = el('div', 'r');
         if (k.Who.May.length) {
           hr.appendChild(el('span', 'st-whol', 'Who works on it'));
@@ -336,10 +326,10 @@
         hd.appendChild(hr); desk.appendChild(hd);
         desk.appendChild(say(el('p', 'st-says' + (k.SaysDim ? ' dim' : '')), k.Says));
         var wrote = el('div', 'st-wrote'); wrote.appendChild(el('h3', 'st-label', 'What it wrote')); wrote.appendChild(el('span', 'note', k.Wrote)); desk.appendChild(wrote);
-        desk.appendChild(say(el('p', 'st-line'), k.Did));
+        desk.appendChild(line('', k.Did));
         drawSaid(); desk.appendChild(deskSaid.root);
         if (k.Pick.length) {
-          var pk = ui.segmented(k.Pick.map(function (p) { return { value: p.Clip, text: p.Text, tip: p.Full }; }), { value: k.Clip, label: 'Which clip', onChange: function (v) { st.desk = v; st.said = null; load(true); } });
+          var pk = ui.segmented(k.Pick.map(function (p) { return { value: p.Clip, text: p.Full || p.Text }; }), { value: k.Clip, label: 'Which clip', onChange: function (v) { st.desk = v; st.said = null; load(true); } });
           pk.root.classList.add('st-pick'); desk.appendChild(pk.root);
         }
         var body = el('div', { id: 'st-deskbody', cls: 'st-deskbody' }); drawBody(k.Body, body); desk.appendChild(body);
@@ -351,14 +341,14 @@
         var h = k.How, cols = el('div', 'st-howcols');
         var c1 = el('div', 'col');
         var ph = el('div', 'st-wrote'); ph.appendChild(el('h3', 'st-label', 'The plan')); ph.appendChild(ui.chip(h.BriefIs)); c1.appendChild(ph);
-        c1.appendChild(say(el('p', 'st-line'), h.BriefUse));
+        c1.appendChild(help('', h.BriefUse));
         var brief = ui.textField({ multiline: true, rows: 10, value: h.Brief, ariaLabel: 'The plan this job works from' }); brief.input.readOnly = true; brief.root.classList.add('st-brief'); c1.appendChild(brief.root);
         c1.appendChild(el('div', 'st-acts', [ui.button('Change the plan', { size: 'small', tip: 'Opens Who does what in Settings, where the plan is changed and the app\'s own can be put back.', onClick: function () { api.navigate('seats', { seat: k.Seat }); } })]));
         c1.appendChild(el('h3', 'st-label', 'This job\'s own rules'));
         c1.appendChild(line('', 'Yours. For this job and no other.'));
-        if (!h.Rules.length) { c1.appendChild(line('', h.RulesNone)); }
+        if (!h.Rules.length) { c1.appendChild(ui.emptyLine(h.RulesNone)); }
         h.Rules.forEach(function (r) {
-          var g = el('div', 'st-rule'); g.appendChild(say(el('span', 'v'), r, r));
+          var g = el('div', 'st-rule'); g.appendChild(whole(el('span', 'v'), r));
           var del = ui.confirmButton('Delete', { size: 'small', ask: 'Press again to delete this rule.', tip: 'Delete this rule', onConfirm: function () { post('/api/stages/rule-remove', { seat: k.Seat, rule: r }); } });
           del.button.setAttribute('aria-label', 'Delete the rule: ' + r); g.appendChild(del); c1.appendChild(g);
         });
@@ -373,13 +363,13 @@
         var gh = el('div', 'st-wrote'); gh.appendChild(el('h3', 'st-label', 'What it was given')); gh.appendChild(ui.chip(h.Sent)); c2.appendChild(gh);
         c2.appendChild(rowsBox(h.Given)); c2.appendChild(line('', h.Knows));
         c2.appendChild(el('h3', 'st-label', 'Notes passed along'));
-        if (!h.Passed.length) { c2.appendChild(line('', h.PassedNone, h.PassedNoneTip)); }
-        h.Passed.forEach(function (n) { var g = el('div', 'st-passed'); g.appendChild(el('p', 'h', n.Head)); g.appendChild(say(el('p', 'st-line'), n.Text)); c2.appendChild(g); });
+        if (!h.Passed.length) { c2.appendChild(ui.emptyLine(h.PassedNone, h.PassedNoneTip)); }
+        h.Passed.forEach(function (n) { var g = el('div', 'st-passed'); g.appendChild(el('p', 'h', n.Head)); g.appendChild(line('', n.Text)); c2.appendChild(g); });
         c2.appendChild(el('h3', 'st-label', 'This run'));
         c2.appendChild(rowsBox(h.Run.Rows)); h.Run.Lines.forEach(function (t) { c2.appendChild(line('', t)); });
         var c3 = el('div', 'col'), nt = h.Note;
-        c3.appendChild(el('h3', 'st-label', nt.Title)); c3.appendChild(say(el('p', 'st-line'), nt.For));
-        if (!nt.Rows.length) { c3.appendChild(line('', nt.None)); } else { c3.appendChild(rowsBox(nt.Rows)); }
+        c3.appendChild(el('h3', 'st-label', nt.Title)); c3.appendChild(line('', nt.For));
+        if (!nt.Rows.length) { c3.appendChild(ui.emptyLine(nt.None)); } else { c3.appendChild(rowsBox(nt.Rows)); }
         if (nt.Keep.Show) {
           c3.appendChild(el('h3', 'st-label', nt.Keep.Head));
           var kb = ui.textField({ multiline: true, rows: 3, maxLength: 300, value: nt.Keep.Value, ariaLabel: 'What the next job must keep' }); ui.tip(kb.input, 'The one thing the next job must not undo. Written down as yours.'); kb.input.id = 'st-keep'; c3.appendChild(kb.root);
@@ -399,7 +389,7 @@
         recView.hidden = true; clipView.hidden = false; ui.clear(clipView);
         var hd = el('div', 'st-head'), l = el('div', 'st-head-l');
         var back = ui.button('Stages: ' + c.RecTitle, { size: 'small', tip: 'Back to the recording\'s stages', onClick: function () { showRec(); load(true); } }); back.id = 'st-back'; back.classList.add('st-crumbbtn');
-        l.appendChild(back); l.appendChild(el('h1', { cls: 'st-title', id: 'st-cliptitle', text: c.Name })); var csub = el('p', 'st-sub'); say(csub, (c.NoHeadline ? 'No headline yet. ' : '') + c.Sub); l.appendChild(csub); hd.appendChild(l);
+        l.appendChild(back); l.appendChild(el('h1', { cls: 'st-title', id: 'st-cliptitle', text: c.Name })); var csub = whole(el('p', 'st-sub'), (c.NoHeadline ? 'No headline yet. ' : '') + c.Sub); l.appendChild(csub); hd.appendChild(l);
         var r = el('div', 'st-head-r');
         r.appendChild(ui.button('All clips', { tip: 'Back to the recording\'s clips', onClick: function () { showRec(); load(true); } }));
         var fb = ui.button('Open its folder', { icon: 'folder', tip: 'Shows where this clip is kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { fl.hidden = !fl.hidden; } }); r.appendChild(fb);
@@ -408,23 +398,23 @@
         var fl = el('p', 'st-line st-mono', c.Folder); fl.hidden = true; clipView.appendChild(fl);
         var mr = el('div', 'st-mini');
         c.Mini.forEach(function (m) { var s = el('span', 'step ' + stateCls(m.State) + (m.Now ? ' now' : '')); ui.tip(s, m.Line); s.appendChild(el('span', 'num', String(m.Number))); s.appendChild(el('span', 'seat', m.Seat)); mr.appendChild(s); });
-        var wh = say(el('span', 'where'), c.Where, c.WhereTip); mr.appendChild(wh); clipView.appendChild(mr);
+        var wh = whole(el('span', 'where'), c.Where); mr.appendChild(wh); clipView.appendChild(mr);
         var cols = el('div', 'st-clipcols');
         var c1 = el('div', 'col c1');
         var th = el('div', 'st-bigthumb'); if (c.Still) { var im = el('img', { attrs: { alt: '' } }); im.src = '/media/still?path=' + encodeURIComponent(c.Still) + '&at=1'; th.appendChild(im); } c1.appendChild(th);
-        var vc = el('div', 'chips'); c.Versions.forEach(function (v) { vc.appendChild(ui.chip(v)); }); c1.appendChild(vc); c1.appendChild(say(el('p', 'st-line'), c.VersionNote));
+        var vc = el('div', 'chips'); c.Versions.forEach(function (v) { vc.appendChild(ui.chip(v)); }); c1.appendChild(vc); c1.appendChild(line('', c.VersionNote));
         c1.appendChild(el('h3', 'st-label', 'Rounds'));
-        var bars = el('div', 'st-rounds'); for (var i = 1; i <= Math.max(1, c.Rounds.Limit); i++) { bars.appendChild(el('span', i <= c.Rounds.ByApp ? 'on' : '')); } c1.appendChild(bars); c1.appendChild(say(el('p', 'st-line'), c.Rounds.Text));
+        var bars = el('div', 'st-rounds'); for (var i = 1; i <= Math.max(1, c.Rounds.Limit); i++) { bars.appendChild(el('span', i <= c.Rounds.ByApp ? 'on' : '')); } c1.appendChild(bars); c1.appendChild(line('', c.Rounds.Text));
         c1.appendChild(el('h3', 'st-label', 'Who decided what'));
         c.Legend.forEach(function (g) { var x = el('div', 'st-pair' + (g.N ? '' : ' dim')); x.appendChild(ui.chip(g.Who)); x.appendChild(el('span', 'v', g.Text)); c1.appendChild(x); });
         var c2 = el('div', 'col c2');
         var tlh = el('div', 'st-wrote'); tlh.appendChild(el('h3', 'st-label', 'How this clip was made')); tlh.appendChild(el('span', 'note', 'oldest first')); c2.appendChild(tlh);
-        if (!c.Timeline.length) { c2.appendChild(line('', c.TimelineNone)); }
+        if (!c.Timeline.length) { c2.appendChild(ui.emptyLine(c.TimelineNone)); }
         c.Timeline.forEach(function (h) {
           var g = el('div', 'st-hist');
           var t = el('div', 'top'); t.appendChild(el('span', 'ttl', h.Title)); var ch = el('span', 'chips'); h.Chips.forEach(function (x) { ch.appendChild(ui.chip(x)); }); t.appendChild(ch);
           var tm = el('span', 'time', h.Time); if (h.TimeTip) { ui.tip(tm, h.TimeTip); } t.appendChild(tm); g.appendChild(t);
-          g.appendChild(say(el('p', 'what'), h.What));
+          g.appendChild(whole(el('p', 'what'), h.What));
           if (h.Back) { var bk = el('div', 'st-back'); var bh = el('p', 'h'); bh.appendChild(document.createTextNode(h.Back.Head + ', ' + h.Back.Round)); bk.appendChild(bh); bk.appendChild(rowsBox(h.Back.Rows)); g.appendChild(bk); }
           else if (h.Why) { g.appendChild(line('', h.Why)); }
           c2.appendChild(g);
@@ -432,7 +422,7 @@
         if (c.TimelineNote) { c2.appendChild(line('', c.TimelineNote)); }
         var c3 = el('div', 'col c3');
         c3.appendChild(el('h3', 'st-label', 'Where it is now'));
-        c.Now.forEach(function (n) { var x = el('div', 'st-pair ' + stateCls(n.State)); x.appendChild(el('span', 'k', n.Seat)); var v = el('span', 'v'); v.appendChild(el('span', 'word', n.Word + ': ')); v.appendChild(document.createTextNode(shortWords(n.Line))); ui.tip(v, n.Line); x.appendChild(v); c3.appendChild(x); });
+        c.Now.forEach(function (n) { var x = el('div', 'st-pair ' + stateCls(n.State)); x.appendChild(el('span', 'k', n.Seat)); var v = el('span', 'v'); v.appendChild(el('span', 'word', n.Word + ': ')); v.appendChild(document.createTextNode(n.Line)); x.appendChild(v); c3.appendChild(x); });
         c3.appendChild(ui.rule());
         drawSend(c, c3);
         cols.appendChild(c1); cols.appendChild(c2); cols.appendChild(c3); clipView.appendChild(cols);
@@ -441,15 +431,15 @@
         var sd = c.Send;
         if (send.forClip !== c.Clip) { send.forClip = c.Clip; send.seat = sd.Want; send.note = ''; send.rule = false; }
         box.appendChild(el('h3', 'st-label', 'Send it back yourself'));
-        box.appendChild(say(el('p', 'st-line'), sd.Hint));
+        box.appendChild(line('', sd.Hint));
         box.appendChild(el('h3', 'st-label', 'Who does its part again'));
-        var seg = ui.segmented(sd.Seats.map(function (s) { return { value: s.Id, text: s.Name, tip: s.Hint }; }), { value: send.seat, label: 'Who does its part again', onChange: function (v) { send.seat = v; paint(); } });
-        seg.root.classList.add('st-seats'); seg.root.id = 'st-sendseat'; box.appendChild(seg.root);
-        var help = el('p', 'st-line'); box.appendChild(help);
+        var seg = ui.segmented(sd.Seats.map(function (s) { return { value: s.Id, text: s.Name, tip: s.Hint }; }), { value: send.seat, label: 'Who does its part again', vertical: true, onChange: function (v) { send.seat = v; paint(); } });
+        seg.root.id = 'st-sendseat'; box.appendChild(seg.root);
+        var helpP = el('p', 'st-line'); box.appendChild(helpP);
         var nh = el('h3', 'st-label'); box.appendChild(nh);
         var note = ui.textField({ multiline: true, rows: 3, maxLength: 600, value: send.note, ariaLabel: 'Your note' }); ui.tip(note.input, 'Say what you want, in your own words. It is kept with the clip whatever happens.'); note.input.id = 'st-sendnote';
         note.input.addEventListener('input', function () { send.note = note.get(); }); box.appendChild(note.root);
-        var rule = ui.toggle({ text: '', on: !!send.rule, onChange: function (on) { send.rule = on; } }); rule.root.id = 'st-sendrule'; box.appendChild(rule.root);
+        var rule = ui.toggle({ text: 'Make this a rule', on: !!send.rule, onChange: function (on) { send.rule = on; } }); rule.root.id = 'st-sendrule'; box.appendChild(rule.root);
         var ruleNote = el('p', 'st-line'); box.appendChild(ruleNote);
         var busy = jobRunning('send');
         var sb = ui.button('Send it back', { tip: 'Sets the version there is now aside (it is never deleted), then that job is done again and the jobs after it run again. The AI is not called.', onClick: function () {
@@ -457,15 +447,15 @@
           sb.disabled = true;
         } }); sb.id = 'st-sendbtn'; sb.disabled = busy; box.appendChild(sb);
         if (sd.Pass) {
-          var pa = ui.confirmButton('Pass it anyway', { icon: 'check', ask: 'Press again: your call, written in its history as yours.', tip: 'Your call, and yours alone: lets this clip go on to Post though the check stopped it. It is written in the clip\'s history as yours.',
-            onConfirm: function () { api.postJson('/api/stages/pass-anyway', { rec: c.Rec, clip: c.Clip }).then(function (r) { var dd = r.data || {}; clipStatus.set(shortWords(dd.Said || 'Passed anyway.'), dd.Ok === false ? 'bad' : ''); ui.tip(clipStatus.root, dd.Said || ''); load(true); }, function (e) { clipStatus.set(String(e.message || e), 'bad'); }); } });
+          var pa = ui.confirmButton('Pass it anyway', { plain: true, icon: 'check', ask: 'Press again: your call, written in its history as yours.', tip: 'Your call, and yours alone: lets this clip go on to Post though the check stopped it. It is written in the clip\'s history as yours.',
+            onConfirm: function () { api.postJson('/api/stages/pass-anyway', { rec: c.Rec, clip: c.Clip }).then(function (r) { var dd = r.data || {}; clipStatus.set(dd.Said || 'Passed anyway.', dd.Ok === false ? 'bad' : ''); load(true); }, function (e) { clipStatus.set(String(e.message || e), 'bad'); }); } });
           pa.id = 'st-pass'; box.appendChild(pa);
         }
         box.appendChild(clipStatus.root);
-        if (!busy && !clipStatus.root.textContent && sd.Last) { clipStatus.set(shortWords(sd.Last), sd.LastBad ? 'bad' : ''); ui.tip(clipStatus.root, sd.Last); }
+        if (!busy && !clipStatus.root.textContent && sd.Last) { clipStatus.set(sd.Last, sd.LastBad ? 'bad' : ''); }
         function paint() {
           var s = sd.Seats.filter(function (x) { return x.Id === send.seat; })[0] || sd.Seats[0];
-          say(help, s.Help); nh.textContent = s.NoteHead; rule.root.querySelector('.text').textContent = s.Rule; rule.button.setAttribute('aria-label', s.Rule); say(ruleNote, s.RuleNote); sb.setText(s.Button);
+          say(helpP, s.Help); nh.textContent = s.NoteHead; rule.root.querySelector('.text').textContent = s.Rule; rule.button.setAttribute('aria-label', s.Rule); say(ruleNote, s.RuleNote); sb.setText(s.Button);
         }
         paint();
       }
@@ -484,11 +474,25 @@
           }, function () { watch(); });
         }, 3000);
       }
+      // The navigate table: stages { rec, clip }. rec is the recording's folder name; clip is the clip base, or the rel path of one of its finished files (the Library
+      // sends that): the recording is the part of the path that names one of the recordings, and the clip is the one whose name the file's name begins with.
+      var PATH = /[\\/]/;
+      function recOfFile(rel, recs) { var hit = ''; String(rel).split(PATH).forEach(function (x) { if (!hit && x && (recs || []).indexOf(x) >= 0) { hit = x; } }); return hit; }
+      function clipOfFile(rel, d) {
+        var file = String(rel).split(PATH).pop().replace(/\.[A-Za-z0-9]+$/, '').toLowerCase(), best = '';
+        (d && d.Rows || []).forEach(function (r) { var k = String(r.Key || ''); if (r.Kind === 'clip' && k && file.indexOf(k.toLowerCase()) === 0 && k.length > best.length) { best = k; } });
+        return best;
+      }
       this._enter = function (params) {
         params = params || {};
+        var want = params.clip ? String(params.clip) : '', isPath = PATH.test(want);
         if (params.rec) { st.rec = String(params.rec); st.stage = ''; st.desk = ''; }
+        if (params.rec || want) { st.view = 'rec'; st.clip = null; clipView.hidden = true; }
         var p = load(false);
-        if (params.clip) { p = p.then(function () { return loadClip(String(params.clip)); }); }
+        if (isPath && !params.rec) {
+          p = p.then(function (d) { var r = d && d.Recs ? recOfFile(want, d.Recs) : ''; if (r && d.Rec && r !== d.Rec.Name) { st.rec = r; st.stage = ''; st.desk = ''; return load(false); } return d; });
+        }
+        if (want) { p = p.then(function (d) { var base = isPath ? clipOfFile(want, st.data) : want; return base ? loadClip(base) : d; }); }
         st.sig = ''; watch(); return p;
       };
       this._leave = function () { clearTimeout(st.poll); };

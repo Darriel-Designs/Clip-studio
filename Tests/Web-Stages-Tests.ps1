@@ -3,9 +3,9 @@
 #   - reading: every GET is compared with what the engine functions return when called here, in this process, on the fresh test recordings (read only)
 #   - writing: every action on a SCRATCH COPY of those recordings' notes (clips.json, moments.json, understanding.json, seats.json) and finished clips, with empty
 #     stand-ins for the recording and the found clips; the seats file and settings.json are temp files; nothing of the app's own, and nothing under the fresh recordings, is written
-#   - the long jobs: with -TestHooks and CLIPSTUDIO_WEB_STAGES_STANDIN=1 the route runs Tests\Web-Test-Job.ps1 in place of Find-Highlights.ps1 / Seat-Run.ps1 and
-#     says in the job's Note what the real script would have been given: start, status, the same key refused, cancel, done with its result
-#   - the page: a headless Edge (its own temp profile, no window) driven over the DevTools protocol: it loads, its controls respond, Tab order, Enter and Space,
+#   - the long jobs: the route always calls Start-ClipChild with the real script and its real arguments; the server is given -Seam "StandIn=<script>><Tests\Web-Stages-Standin.ps1>"
+#     and the stand-in records the arguments it was given (and CLIPSTUDIO_STANDIN_FOR) in a file this test reads: start, status, the same key refused, cancel, done with its result
+#   - the page: a headless Edge (Tests\Web-Cdp.ps1: its own temp profile, no window): it loads, its controls respond, Tab order, Enter and Space,
 #     the focus ring, the 44 px targets, and the list of every control (the inventory)
 # Runs on its own:  powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Stages-Tests.ps1   (or the same with pwsh). ASCII-only source.
 $wsAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
@@ -59,16 +59,20 @@ function Invoke-WsRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [str
     return [pscustomobject]@{ Status = $status; Headers = $hd; Body = $body; Text = [Text.Encoding]::UTF8.GetString($body) }
 }
 # Starts the server under this same PowerShell with its own temp settings, seen file, log and seats file. -Recs picks the recordings folder; -StandIn the job stand-in.
-function Start-WsServer([string[]]$More = @(), [string]$Recs = $wsRecs, [switch]$StandIn) {
+function Start-WsServer([string[]]$More = @(), [string]$Recs = $wsRecs, [switch]$StandIn) {      # always under -TestHooks: the seats file is a -Seam
     $exe = (Get-Process -Id $PID).Path
     $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12)
     $set = Join-Path $wsTmp "settings-$tag.json"; [IO.File]::WriteAllText($set, '{}')
     $seen = Join-Path $wsTmp "seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}')
     $log = Join-Path $wsTmp "log-$tag.log"; $seats = Join-Path $wsTmp "seats-$tag.json"
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $psi.EnvironmentVariables['CLIP_SEATS_FILE'] = $seats
-    $psi.EnvironmentVariables['CLIPSTUDIO_WEB_STAGES_STANDIN'] = $(if ($StandIn) { '1' } else { '' })
-    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-Recordings', $Recs, '-Instance', "test-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log) + $More
+    $record = Join-Path $wsTmp "standin-$tag.log"
+    $seam = "SeatsFile=$seats"
+    if ($StandIn) {
+        $psi.EnvironmentVariables['CLIPSTUDIO_WEB_STAGES_RECORD'] = $record; $psi.EnvironmentVariables['CLIPSTUDIO_WEB_STAGES_STANDIN_SECONDS'] = '2'
+        foreach ($one in 'Find-Highlights.ps1', 'Seat-Run.ps1') { $seam += ";StandIn=$one>Tests/Web-Stages-Standin.ps1" }
+    }
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-Recordings', $Recs, '-Instance', "test-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log, '-TestHooks', '-Seam', $seam) + $More
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $p = [Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()
@@ -76,9 +80,15 @@ function Start-WsServer([string[]]$More = @(), [string]$Recs = $wsRecs, [switch]
     $first = $t.Result
     if (-not $first.StartsWith('URL ')) { try { $p.Kill() } catch { }; throw "the server did not start: $first" }
     $u = [Uri]$first.Substring(4); $tok = ($u.Query -replace '^\?t=', '')
-    return [pscustomobject]@{ Process = $p; Port = $u.Port; Token = $tok; Url = $first.Substring(4); Settings = $set; Seen = $seen; Log = $log; Seats = $seats; Recs = $Recs }
+    return [pscustomobject]@{ Process = $p; Port = $u.Port; Token = $tok; Url = $first.Substring(4); Settings = $set; Seen = $seen; Log = $log; Seats = $seats; Recs = $Recs; Record = $record }
 }
 function Stop-WsServer($s) { if ($s -and $s.Process -and -not $s.Process.HasExited) { try { $s.Process.Kill(); [void]$s.Process.WaitForExit(5000) } catch { } } }
+# what the stand-in recorded: its n-th line (the script it stood for and the arguments it was given), waited for
+function Get-StStandin($s, [int]$N, [int]$Seconds = 30) {
+    $until = (Get-Date).AddSeconds($Seconds)
+    do { $l = @(); if (Test-Path -LiteralPath $s.Record) { $l = @(Get-Content -LiteralPath $s.Record -Encoding UTF8 | Where-Object { $_ }) }; if ($l.Count -ge $N) { return ($l[$N - 1] | ConvertFrom-Json) }; Start-Sleep -Milliseconds 200 } while ((Get-Date) -lt $until)
+    throw "the stand-in recorded $($l.Count) call(s), not $N"
+}
 function Test-WsSame($a, $b, [string]$what) { if ("$a" -cne "$b") { throw "$what : got '$a', wanted '$b'" } }
 function Get-WsSession($s) {
     $r = Invoke-WsRaw $s.Port ('/?t=' + $s.Token)
@@ -100,7 +110,7 @@ function Wait-WsJob($s, [string]$Id, [int]$Seconds = 40) { $until = (Get-Date).A
 function Get-WsFiles([string]$Dir, [string[]]$Ext) { return @(Get-ChildItem -LiteralPath $Dir -Recurse -File | Where-Object { $Ext -contains $_.Extension.ToLower() }) }
 
 # ---------- the files ----------
-$stFiles = @('Routes\stages.ps1', 'Web\pages\stages\page.js', 'Web\pages\stages\page.css', 'Tests\Web-Stages-Tests.ps1')
+$stFiles = @('Routes\stages.ps1', 'Web\pages\stages\page.js', 'Web\pages\stages\page.css', 'Tests\Web-Stages-Tests.ps1', 'Tests\Web-Stages-Standin.ps1')
 Check 'the page''s files are there, ASCII only; the page never builds HTML from text; every style is scoped under #page-stages and names no colour of its own' {
     foreach ($f in $stFiles) { $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
     $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\stages\page.js'))
@@ -241,7 +251,7 @@ else {
 
     $wv = $null
     try {
-        $wv = Start-WsServer -Recs $scr -More @('-TestHooks') -StandIn
+        $wv = Start-WsServer -Recs $scr -StandIn
         $sess = Get-WsSession $wv
         function Post($p, $o) { return (Invoke-WsPost $wv $sess $p (ConvertTo-WsBody $o)) }
         function Get-Data($r) { return (($r.Text | ConvertFrom-Json).data) }
@@ -325,24 +335,31 @@ else {
             Test-WsSame ([IO.File]::ReadAllText($mf)) $before 'clips.json'
             $r = Invoke-WsPost $wv $sess '/api/stages/headline' ('{"rec":"' + $refName + '","clip":"' + $c1n + '","text":"' + ('y' * 3000) + '"}'); if ($r.Status -ne 413) { throw "a long body answered $($r.Status)" }
         }
-        Check 'send it back (send-back), a long job: started by a guarded POST with the arguments Seat-Run.ps1 -SendBack takes (the note in a file), watched, the same clip refused while it runs (409), cancelled; started again it ends done with its result' {
+        Check 'send it back (send-back), a long job: started by a guarded POST, the stand-in is given Seat-Run.ps1''s own arguments (the note in a file), watched, the same clip refused while it runs (409), cancelled; started again it ends done with its result' {
             $r = Post '/api/stages/send-back' @{ rec = $refName; clip = $c1n; seat = 'editor'; note = 'end earlier'; rule = $true }; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
             $id = (Get-Data $r).JobId; $v = Get-WsJson $wv "/api/jobs/status?id=$id"; Test-WsSame $v.State 'running' 'State'
-            foreach ($w in 'STANDIN Seat-Run.ps1 -SendBack -MetaFile ', [regex]::Escape($mf), "-Clip `"$c1n`"", '-Seat editor', '-NoteFile ', '-ResultFile ', '-MakeRule') { if ($v.Note -notmatch $(if ($w -like '*\*') { $w } else { [regex]::Escape($w) })) { throw "the job's Note lacks $w : $($v.Note)" } }
-            $nf = [regex]::Match($v.Note, '-NoteFile "?([^" ]+\.txt)').Groups[1].Value; Test-WsSame ([IO.File]::ReadAllText($nf)) 'end earlier' 'the note file'
+            $c = Get-StStandin $wv 1; Test-WsSame $c.for 'Seat-Run.ps1' 'the script stood in for'; $a = @($c.args)
+            Test-WsSame ($a[0..7] -join '|') (@('-SendBack', '-MetaFile', $mf, '-Clip', $c1n, '-Seat', 'editor', '-NoteFile') -join '|') 'the first arguments'
+            if ($a[8] -notmatch '\.txt$' -or $a[9] -cne '-ResultFile' -or $a[10] -notmatch '\.json$' -or $a[11] -cne '-MakeRule' -or $a.Count -ne 12) { throw "the last arguments: $($a[8..($a.Count - 1)] -join ' | ')" }
+            Test-WsSame ([IO.File]::ReadAllText($a[8])) 'end earlier' 'the note file'
             $r = Post '/api/stages/send-back' @{ rec = $refName; clip = $c1n; seat = 'editor'; note = 'x' }; if ($r.Status -ne 409) { throw "a second start answered $($r.Status)" }
             $r = Post '/api/jobs/cancel' @{ id = $id }; if ($r.Status -ne 200) { throw "cancel answered $($r.Status)" }; Test-WsSame (Get-WsJson $wv "/api/jobs/status?id=$id").State 'cancelled' 'after cancel'
             $r = Post '/api/stages/send-back' @{ rec = $refName; clip = $c1n; seat = 'gate'; note = '' }; $id2 = (Get-Data $r).JobId; $v = Wait-WsJob $wv $id2
-            Test-WsSame $v.State 'done' 'State'; if (-not $v.Result -or $v.Result.ok -ne $true) { throw 'no result read back' }; if ($v.Note -match '-MakeRule') { throw 'a rule with no note' }
+            Test-WsSame $v.State 'done' 'State'; if (-not $v.Result -or $v.Result.ok -ne $true) { throw 'no result read back' }
+            $a = @((Get-StStandin $wv 2).args); if ($a -contains '-MakeRule') { throw 'a rule with no note' }; Test-WsSame $a[6] 'gate' 'the seat'
             foreach ($bad in @(@{ rec = $refName; clip = $c1n; seat = 'poster'; note = 'x' }, @{ rec = $refName; clip = $c1n; seat = 'editor'; note = ('n' * 601) }, @{ rec = $refName; clip = 'nope'; seat = 'editor'; note = 'x' })) { $r = Post '/api/stages/send-back' $bad; if ($r.Status -notin 400, 404) { throw "$(ConvertTo-WsBody $bad) answered $($r.Status)" } }
             if ((& $log) -notmatch 'stages\.send-back : started job stages\.send-back') { throw 'not in the log' }
         }
-        Check 'hand on (hand-on) runs Seat-Run.ps1 -HandOn -Dir <the clips folder> once a clip was changed at a desk; keep a held-back moment (keep-held) runs Find-Highlights.ps1 -Path <recording> -KeepHeld <s>; Hand on to the Editor (rest) is 409 with no run waiting' {
+        Check 'hand on (hand-on) gives Seat-Run.ps1 -HandOn -Dir <the clips folder> -ResultFile once a clip was changed at a desk; keep a held-back moment (keep-held) gives Find-Highlights.ps1 -Path <recording> -KeepHeld <s>; Hand on to the Editor (rest) is 409 with no run waiting' {
             $r = Post '/api/stages/hand-on' @{ rec = $refName }; if ($r.Status -ne 200) { throw "hand-on answered $($r.Status): $($r.Text)" }
-            $v = Wait-WsJob $wv (Get-Data $r).JobId; if ($v.Note -notmatch [regex]::Escape("STANDIN Seat-Run.ps1 -HandOn -Dir `"$scrDir`"")) { throw "Note: $($v.Note)" }; Test-WsSame $v.State 'done' 'hand-on State'
+            $v = Wait-WsJob $wv (Get-Data $r).JobId; Test-WsSame $v.State 'done' 'hand-on State'
+            $c = Get-StStandin $wv 3; Test-WsSame $c.for 'Seat-Run.ps1' 'hand-on script'; $a = @($c.args)
+            if ($a.Count -ne 5 -or $a[0] -cne '-HandOn' -or $a[1] -cne '-Dir' -or $a[2] -cne $scrDir -or $a[3] -cne '-ResultFile' -or $a[4] -notmatch '\.json$') { throw "hand-on arguments: $($a -join ' | ')" }
             $h = @($ref.Held)[0]; $at = [double]$h.at
             $r = Post '/api/stages/keep-held' @{ rec = $refName; at = $at }; if ($r.Status -ne 200) { throw "keep-held answered $($r.Status): $($r.Text)" }
-            $v = Wait-WsJob $wv (Get-Data $r).JobId; if ($v.Note -notmatch [regex]::Escape("STANDIN Find-Highlights.ps1 -Path ") -or $v.Note -notmatch [regex]::Escape("-KeepHeld $($at.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture))")) { throw "Note: $($v.Note)" }
+            $v = Wait-WsJob $wv (Get-Data $r).JobId; Test-WsSame $v.State 'done' 'keep-held State'
+            $c = Get-StStandin $wv 4; Test-WsSame $c.for 'Find-Highlights.ps1' 'keep-held script'; $a = @($c.args)
+            if ($a.Count -ne 4 -or $a[0] -cne '-Path' -or $a[1] -notmatch '\.(mkv|mp4|mov)$' -or $a[2] -cne '-KeepHeld' -or $a[3] -cne $at.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)) { throw "keep-held arguments: $($a -join ' | ')" }
             $r = Post '/api/stages/keep-held' @{ rec = $refName; at = 1.5 }; if ($r.Status -ne 404) { throw "a moment not held back answered $($r.Status)" }
             $r = Post '/api/stages/rest' @{ rec = $refName }; if ($r.Status -ne 409) { throw "rest answered $($r.Status)" }
         }
@@ -353,89 +370,101 @@ else {
     } finally { Stop-WsServer $wv }
 
     # ---------- the page itself, in a headless Edge driven over the DevTools protocol ----------
-    $edge = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if (-not $edge) { Skip 'the headless page probe (no Microsoft Edge on this machine)' }
+    . (Join-Path $root 'Tests\Web-Cdp.ps1')
+    if (-not $script:WebEdgeExe) { Skip 'the headless page probe (no Microsoft Edge on this machine)' }
     else {
-        $wp = $null; $ep = $null; $prof = Join-Path $wsTmp ('edge-' + [Guid]::NewGuid().ToString('N'))
+        $wp = $null; $ep = $null
         try {
             # a second clip's check is made to have failed in the copy, so the clip page offers Pass it anyway (the first was passed above)
             $raw = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json; $entries = @($raw | ForEach-Object { $_ }); $failClip = [string]$entries[-2].clip
             $lay2 = @($entries[-2].PSObject.Properties | Where-Object { $_.Name -like 'check_*' } | ForEach-Object { $_.Name })[0]; $entries[-2].$lay2.result = 'failed'; (@($entries[-2].$lay2.checks))[0].result = 'fail'
             [IO.File]::WriteAllText($mf, (ConvertTo-Json -InputObject @($entries) -Depth 30), (New-Object Text.UTF8Encoding($false)))
-            $wp = Start-WsServer -Recs $scr -More @('-TestHooks') -StandIn
-            $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $edge; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
-            $psi.Arguments = "--headless=new --disable-gpu --mute-audio --no-first-run --disable-sync --no-default-browser-check --disable-extensions --user-data-dir=`"$prof`" --window-size=1448,889 --remote-debugging-port=0 `"$($wp.Url)&page=stages&menu=folded`""
-            $ep = [Diagnostics.Process]::Start($psi)
-            $portFile = Join-Path $prof 'DevToolsActivePort'; $until = (Get-Date).AddSeconds(30); while (-not (Test-Path $portFile) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }
-            $dport = [int](Get-Content $portFile)[0]
-            $wc = New-Object Net.WebClient; $targets = $null; $until = (Get-Date).AddSeconds(60)
-            do { try { $targets = $wc.DownloadString("http://127.0.0.1:$dport/json") | ConvertFrom-Json } catch { }; Start-Sleep -Milliseconds 300 } while (-not @($targets | Where-Object { $_.type -eq 'page' -and [string]$_.url -like "http://127.0.0.1:$($wp.Port)/*" -and [string]$_.url -notmatch '[?&]t=' }).Count -and (Get-Date) -lt $until)
-            $wsUrl = @($targets | Where-Object { $_.type -eq 'page' -and [string]$_.url -like "http://127.0.0.1:$($wp.Port)/*" })[0].webSocketDebuggerUrl
-            $cdp = New-Object Net.WebSockets.ClientWebSocket; [void]$cdp.ConnectAsync([Uri]$wsUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
-            $script:cdpId = 0
-            function Invoke-Cdp([string]$Method, $Params = @{}) {
-                $script:cdpId++; $id = $script:cdpId
-                $msg = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -Depth 8 @{ id = $id; method = $Method; params = $Params }))
-                [void]$cdp.SendAsync((New-Object ArraySegment[byte] -ArgumentList @(, $msg)), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
-                $buf = New-Object byte[] 1048576
-                while ($true) {
-                    $ms = New-Object IO.MemoryStream
-                    do { $seg = New-Object ArraySegment[byte] -ArgumentList @(, $buf); $r = $cdp.ReceiveAsync($seg, [Threading.CancellationToken]::None).GetAwaiter().GetResult(); $ms.Write($buf, 0, $r.Count) } while (-not $r.EndOfMessage)
-                    $o = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
-                    if ($o.PSObject.Properties['id'] -and $o.id -eq $id) { return $o }
-                }
-            }
-            function Invoke-Js([string]$Expr) {
-                $o = Invoke-Cdp 'Runtime.evaluate' @{ expression = $Expr; awaitPromise = $true; returnByValue = $true }
-                if ($o.result.exceptionDetails) { throw "page script failed: $($o.result.exceptionDetails.exception.description)" }
-                return $o.result.result.value
-            }
-            function Send-Key([string]$Key, [string]$Code, [int]$Vk, [string]$Text = '') {
-                $down = @{ type = 'keyDown'; key = $Key; code = $Code; windowsVirtualKeyCode = $Vk }; if ($Text) { $down.text = $Text }
-                [void](Invoke-Cdp 'Input.dispatchKeyEvent' $down); [void](Invoke-Cdp 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $Key; code = $Code; windowsVirtualKeyCode = $Vk })
-            }
-            $wait = 'new Promise(function(res){var n=0;(function t(){var ok=document.documentElement.getAttribute("data-ready")==="1"&&document.querySelectorAll("#st-rail .st-step").length===7&&document.querySelector("#st-deskbody");if(ok||n++>300){res(!!ok);}else{setTimeout(t,100);}})();})'
+            $wp = Start-WsServer -Recs $scr -StandIn
+            $ep = Start-WebEdge "$($wp.Url)&page=stages&menu=folded" -TmpDir $wsTmp
+            function Invoke-StJs([string]$Expr) { return (Invoke-WebJs $ep $Expr) }
+            function Send-StKey([string]$Key) { Send-WebKey $ep $Key }
+            $wait = 'new Promise(function(res){var n=0;(function t(){var ok=document.documentElement.getAttribute("data-ready")==="1"&&document.querySelectorAll("#st-rail .ui-step").length===7&&document.querySelector("#st-deskbody");if(ok||n++>300){res(!!ok);}else{setTimeout(t,100);}})();})'
             Check 'the page loads in a headless browser: the seven jobs, a row per clip and moment, the Needs you items, the chosen desk; one gold button; red only on the stopped stage and the Needs you count' {
-                if (-not (Invoke-Js $wait)) { throw "the page did not come up: $(Invoke-Js 'location.href+'' ready=''+document.documentElement.getAttribute(''data-ready'')+'' note=''+(document.getElementById(''page-note'')||{}).textContent+'' empty=''+((document.getElementById(''st-empty'')||{}).textContent)+'' body=''+document.body.innerText.slice(0,300)')" }
-                $o = Invoke-Js 'JSON.stringify({rows:document.querySelectorAll("#st-rows .st-row").length,needs:document.querySelectorAll("#st-needslist .st-need").length,desk:document.getElementById("st-desktitle").textContent,gold:Array.prototype.filter.call(document.querySelectorAll("#page-stages *"),function(e){var s=getComputedStyle(e);return e.offsetParent&&(s.backgroundColor==="rgb(255, 176, 0)"||s.color==="rgb(255, 176, 0)");}).map(function(e){return e.id||e.className;}),red:Array.prototype.filter.call(document.querySelectorAll("#page-stages *"),function(e){var s=getComputedStyle(e);return e.offsetParent&&e.childElementCount===0&&(s.color==="rgb(255, 59, 48)"||s.borderTopColor==="rgb(255, 59, 48)"||s.backgroundColor==="rgb(255, 59, 48)");}).map(function(e){return (e.parentNode.className||"")+">"+e.className;})})' | ConvertFrom-Json
+                if (-not (Invoke-StJs $wait)) { throw "the page did not come up: $(Invoke-StJs 'location.href+'' ready=''+document.documentElement.getAttribute(''data-ready'')+'' note=''+(document.getElementById(''page-note'')||{}).textContent+'' empty=''+((document.getElementById(''st-empty'')||{}).textContent)+'' body=''+document.body.innerText.slice(0,300)')" }
+                $o = Invoke-StJs 'JSON.stringify({rows:document.querySelectorAll("#st-rows .st-row").length,needs:document.querySelectorAll("#st-needslist .st-need").length,desk:document.getElementById("st-desktitle").textContent,gold:Array.prototype.filter.call(document.querySelectorAll("#page-stages *"),function(e){var s=getComputedStyle(e);return e.offsetParent&&(s.backgroundColor==="rgb(255, 176, 0)"||s.color==="rgb(255, 176, 0)");}).map(function(e){return e.id||e.className;}),red:Array.prototype.filter.call(document.querySelectorAll("#page-stages *"),function(e){var s=getComputedStyle(e);return e.offsetParent&&e.childElementCount===0&&(s.color==="rgb(255, 59, 48)"||s.borderTopColor==="rgb(255, 59, 48)"||s.backgroundColor==="rgb(255, 59, 48)");}).map(function(e){return (e.parentNode.className||"")+">"+e.className;})})' | ConvertFrom-Json
                 [void]$wsNotes.Add("page: $($o.rows) rows, $($o.needs) needs items, desk '$($o.desk)'; gold: $(@($o.gold) -join ', '); red marks: $(@($o.red) -join ', ')")
                 if ($o.rows -lt 1 -or $o.needs -lt 1) { throw "rows $($o.rows), needs $($o.needs)" }
                 if (@($o.gold).Count -lt 1 -or @($o.gold | Where-Object { $_ -notmatch 'st-main|words' }).Count) { throw "gold on: $(@($o.gold) -join ', ')" }
-                $kinds = @($o.red | ForEach-Object { if ($_ -match 'node') { 'node' } elseif ($_ -match 'st-needsn') { 'count' } else { $_ } } | Select-Object -Unique)
+                $kinds = @($o.red | ForEach-Object { if ($_ -match 'node|mark') { 'node' } elseif ($_ -match 'st-needsn') { 'count' } else { $_ } } | Select-Object -Unique)
                 if (@($kinds | Where-Object { $_ -notin 'node', 'count' }).Count) { throw "red on: $($kinds -join ', ')" }
             }
             Check 'the controls respond: a clip row opens and shows Open clip; a rail job shows its desk; Open clip shows the clip, and its All clips comes back; Show how it works opens' {
-                $o = Invoke-Js '(async function(){var w=function(ms){return new Promise(function(r){setTimeout(r,ms);});};var r={};var b=document.querySelector("#st-rows .st-row.clip .st-rowbtn");b.click();await w(100);r.opened=document.querySelector("#st-rows .st-row.clip.open .st-rowbody .st-acts button").textContent;document.querySelector(".st-step[data-stage=cut]").click();for(var i=0;i<60&&document.getElementById("st-desktitle").textContent!=="Editor";i++){await w(100);}r.desk=document.getElementById("st-desktitle").textContent;r.cutrows=document.querySelectorAll("#st-deskbody .st-cut").length;document.querySelector("#st-rows .st-row.clip.open .st-acts button").click();for(i=0;i<60&&(!document.getElementById("st-cliptitle")||document.getElementById("st-clip").hidden);i++){await w(100);}r.clip=document.getElementById("st-cliptitle").textContent;r.seats=document.querySelectorAll("#st-sendseat [role=radio]").length;Array.prototype.filter.call(document.querySelectorAll("#st-clip button"),function(x){return x.textContent==="All clips";})[0].click();for(i=0;i<60&&document.getElementById("st-rec").hidden;i++){await w(100);}r.back=!document.getElementById("st-rec").hidden;document.querySelector("#st-how > button").click();await w(100);r.how=document.querySelectorAll("#st-how .st-howcols .col").length;return JSON.stringify(r);})()' | ConvertFrom-Json
+                $o = Invoke-StJs '(async function(){var w=function(ms){return new Promise(function(r){setTimeout(r,ms);});};var r={};var b=document.querySelector("#st-rows .st-row.clip .st-rowbtn");b.click();await w(100);r.opened=document.querySelector("#st-rows .st-row.clip.open .st-rowbody .st-acts button").textContent;document.querySelector(".ui-step[data-stage=cut]").click();for(var i=0;i<60&&document.getElementById("st-desktitle").textContent!=="Editor";i++){await w(100);}r.desk=document.getElementById("st-desktitle").textContent;r.cutrows=document.querySelectorAll("#st-deskbody .st-cut").length;document.querySelector("#st-rows .st-row.clip.open .st-acts button").click();for(i=0;i<60&&(!document.getElementById("st-cliptitle")||document.getElementById("st-clip").hidden);i++){await w(100);}r.clip=document.getElementById("st-cliptitle").textContent;r.seats=document.querySelectorAll("#st-sendseat [role=radio]").length;Array.prototype.filter.call(document.querySelectorAll("#st-clip button"),function(x){return x.textContent==="All clips";})[0].click();for(i=0;i<60&&document.getElementById("st-rec").hidden;i++){await w(100);}r.back=!document.getElementById("st-rec").hidden;document.querySelector("#st-how > button").click();await w(100);r.how=document.querySelectorAll("#st-how .st-howcols .col").length;return JSON.stringify(r);})()' | ConvertFrom-Json
                 if ($o.opened -notmatch '(?i)open clip') { throw "opened: $($o.opened)" }
                 Test-WsSame $o.desk 'Editor' 'the desk after pressing Cut'; if ($o.cutrows -lt 1) { throw 'no cut list' }
                 if (-not $o.clip) { throw 'the clip did not open' }; Test-WsSame $o.seats 5 'send-back seats'; if (-not $o.back) { throw 'All clips did not come back' }; Test-WsSame $o.how 3 'how it works columns'
             }
+            Check 'the rail is the framework''s: each stage shows its number AND the word of its state (a tick on done), one tab stop, the state''s word is the route''s (Get-StStateWord)' {
+                $j3 = Get-WsJson $wp '/api/stages'
+                $o = Invoke-WebJsBody $ep 'return { steps: Array.prototype.map.call(document.querySelectorAll("#st-rail .ui-step"), function (b) { var m = b.querySelector(".mark"); return { w: m.textContent, n: b.querySelector(".num").textContent, tick: !!m.querySelector("svg"), cls: b.className, stop: b.tabIndex === 0 }; }), old: document.querySelectorAll(".st-rail, .st-step").length };'
+                Test-WsSame @($o.steps).Count 7 'rail items'; Test-WsSame $o.old 0 'the page''s own rail is gone'
+                for ($i = 0; $i -lt 7; $i++) {
+                    $r = @($j3.Rail)[$i]; $x = @($o.steps)[$i]
+                    $ww = @{ 'done' = 'Done'; 'needs you' = 'Needs you'; 'ready' = 'Ready'; 'held' = 'Held'; 'to do again' = 'To do again'; 'not used' = 'Not used' }[[string]$r.State]; if (-not $ww) { $ww = 'Not done yet' }; Test-WsSame $r.Word $ww "route word of stage $($r.Id)"; Test-WsSame $x.w $r.Word "word of stage $($r.Id)"; Test-WsSame $x.n ([string]$r.Number) "number of stage $($r.Id)"
+                    if (($r.State -eq 'done') -ne $x.tick) { throw "the tick of stage $($r.Id): $($x.tick), state $($r.State)" }
+                }
+                Test-WsSame @($o.steps | Where-Object { $_.stop }).Count 1 'tab stops in the rail'
+            }
+            Check 'records are shown whole: the desk''s "Job N of 7" line, the clip picker''s full names, and a clip''s history lines, wrapped and never cut with "..."' {
+                $j4 = Get-WsJson $wp '/api/stages?stage=sound'; $dk = $j4.Desk
+                if (@($dk.Pick).Count -lt 2) { throw 'no clip picker to look at' }
+                foreach ($p in @($dk.Pick)) { Test-WsSame $p.Text $p.Full 'the picker label is the whole name'; if ($p.Text.EndsWith('...')) { throw "cut: $($p.Text)" } }
+                if (-not @($dk.Pick | Where-Object { $_.Full.Length -gt 26 }).Count) { throw 'no clip name longer than the old 26 letters to prove it with' }
+                $o = Invoke-WebJsBody $ep 'await window.ClipStudioStages.openDesk("sound", ""); return { scope: document.querySelector("#st-desk .st-deskhead .st-sub").textContent, pick: Array.prototype.map.call(document.querySelectorAll("#st-desk .st-pick [role=radio]"), function (b) { return b.textContent; }), wrap: getComputedStyle(document.querySelector("#st-desk .st-deskhead .st-sub")).whiteSpace };'
+                Test-WsSame $o.scope $dk.Scope 'the scope line'; if ($o.scope.EndsWith('...')) { throw 'the scope is cut' }
+                Test-WsSame (@($o.pick) -join '|') (@($dk.Pick | ForEach-Object { $_.Full }) -join '|') 'the picker labels on the page'
+                $cq = [Uri]::EscapeDataString($failClip); $cj = Get-WsJson $wp "/api/stages/clip?rec=$refQ&clip=$cq"
+                $o = Invoke-WebJsBody $ep ('await window.ClipStudioStages.loadClip("' + $failClip + '"); return Array.prototype.map.call(document.querySelectorAll("#st-clip .st-hist .what"), function (e) { return e.textContent; });')
+                Test-WsSame @($o).Count @($cj.Timeline).Count 'history lines on the page'
+                for ($i = 0; $i -lt @($cj.Timeline).Count; $i++) { Test-WsSame @($o)[$i] ([string]@($cj.Timeline)[$i].What).Trim() "history line $i"; if (@($o)[$i].EndsWith('...') -and -not ([string]@($cj.Timeline)[$i].What).EndsWith('...')) { throw "history line $i is cut" } }
+            }
+            Check 'the send-back seats are the framework''s vertical choice; "Pass it anyway" is the plain two-press button (armed it is outlined, never red)' {
+                $o = Invoke-WebJsBody $ep ('await window.ClipStudioStages.loadClip("' + $failClip + '"); var seg = document.getElementById("st-sendseat"); var pa = document.querySelector("#st-pass > button"); var r = { vertical: seg.classList.contains("vertical"), old: document.querySelectorAll(".st-seats").length, plain: pa.classList.contains("ui-plain"), stop: pa.classList.contains("ui-stop") }; pa.click(); r.armed = pa.classList.contains("ui-armed"); var s = getComputedStyle(pa); r.red = (s.color === "rgb(255, 59, 48)" || s.borderTopColor === "rgb(255, 59, 48)"); r.text = pa.textContent; return r;')
+                if (-not $o.vertical -or $o.old) { throw "the seats: vertical $($o.vertical), old class $($o.old)" }
+                if (-not $o.plain -or -not $o.armed) { throw "Pass it anyway: plain $($o.plain), armed $($o.armed)" }; if ($o.red) { throw 'Pass it anyway is red when armed' }
+            }
+            Check 'navigate parameters: stages { rec, clip } opens that clip (clip as its base or as a finished file''s rel path), stages { rec } opens the recording' {
+                $cq = [Uri]::EscapeDataString($failClip); $cj = Get-WsJson $wp "/api/stages/clip?rec=$refQ&clip=$cq"; $j5 = Get-WsJson $wp '/api/stages'
+                $rel = [string]@($j5.Rows | Where-Object { $_.Key -ceq $failClip })[0].Still; if (-not $rel) { throw 'no finished file to send' }
+                foreach ($arg in @(@{ rec = $refName; clip = $failClip }, @{ clip = $rel }, @{ rec = $refName; clip = $rel })) {
+                    $js = 'ClipStudio.showPage("stages", ' + (ConvertTo-Json -Compress -InputObject $arg) + '); return 1;'
+                    [void](Invoke-WebJsBody $ep $js)
+                    if (-not (Wait-WebJs $ep ('!document.getElementById("st-clip").hidden && !!document.getElementById("st-cliptitle") && document.getElementById("st-cliptitle").textContent === ' + (ConvertTo-Json -InputObject ([string]$cj.Name))) 15000)) { throw "the clip did not open for $(ConvertTo-Json -Compress -InputObject $arg)" }
+                }
+                [void](Invoke-WebJsBody $ep ('ClipStudio.showPage("stages", { rec: "' + $refName + '" }); return 1;'))
+                if (-not (Wait-WebJs $ep '!document.getElementById("st-rec").hidden && document.getElementById("st-clip").hidden' 15000)) { throw 'stages { rec } did not open the recording' }
+            }
             Check 'the keyboard: Tab goes header, rail, clips, needs, desk in reading order; Enter on a rail job and Space on a row work; the focused control shows a ring' {
-                [void](Invoke-Js 'document.activeElement&&document.activeElement.blur();window.scrollTo(0,0);document.getElementById("page-stages").scrollTop=0;true')
-                [void](Invoke-Js 'document.getElementById("st-folder").focus();true')
-                $seq = @(); for ($i = 0; $i -lt 12; $i++) { Send-Key 'Tab' 'Tab' 9; $seq += (Invoke-Js 'var a=document.activeElement;(a.id||a.className||a.tagName)+":"+(a.getAttribute("data-stage")||a.textContent.trim().slice(0,24))') }
+                [void](Invoke-StJs 'document.activeElement&&document.activeElement.blur();window.scrollTo(0,0);document.getElementById("page-stages").scrollTop=0;true')
+                [void](Invoke-StJs 'document.getElementById("st-folder").focus();true')
+                $seq = @(); for ($i = 0; $i -lt 12; $i++) { Send-StKey 'Tab'; $seq += (Invoke-StJs 'var a=document.activeElement;(a.id||a.className||a.tagName)+":"+(a.getAttribute("data-stage")||a.textContent.trim().slice(0,24))') }
                 [void]$wsNotes.Add("Tab order from Open its folder: $($seq -join ' | ')")
-                $iMain = [array]::IndexOf(@($seq | ForEach-Object { $_ -match '^st-main' }), $true); $iRail = [array]::IndexOf(@($seq | ForEach-Object { $_ -match 'st-step' }), $true); $iRow = [array]::IndexOf(@($seq | ForEach-Object { $_ -match 'st-rowbtn' }), $true)
+                $iMain = [array]::IndexOf(@($seq | ForEach-Object { $_ -match '^st-main' }), $true); $iRail = [array]::IndexOf(@($seq | ForEach-Object { $_ -match 'ui-step' }), $true); $iRow = [array]::IndexOf(@($seq | ForEach-Object { $_ -match 'st-rowbtn' }), $true)
                 if (-not ($iMain -ge 0 -and $iRail -gt $iMain -and $iRow -gt $iRail)) { throw "order: $($seq -join ' | ')" }
-                if (@($seq | Where-Object { $_ -match 'st-step' }).Count -ne 1) { throw 'the rail takes more than one Tab stop (Left and Right move inside it)' }
-                $ring = Invoke-Js 'var a=document.activeElement;var s=getComputedStyle(a);s.outlineStyle+" "+s.outlineWidth'; if ($ring -notmatch '^solid [1-9]') { throw "no focus ring: $ring" }
-                [void](Invoke-Js 'document.querySelector(".st-step[data-stage=check]").focus();true'); Send-Key 'Enter' 'Enter' 13 "`r"
-                $t = Invoke-Js 'new Promise(function(res){var n=0;(function t(){var d=document.getElementById("st-desktitle").textContent;if(d==="Check"||n++>80){res(d);}else{setTimeout(t,100);}})();})'; Test-WsSame $t 'Check' 'Enter on the Check job'
-                [void](Invoke-Js 'document.querySelector("#st-rows .st-row.clip .st-rowbtn").focus();true'); $was = Invoke-Js 'document.querySelector("#st-rows .st-row.clip .st-rowbtn").getAttribute("aria-expanded")'
-                Send-Key ' ' 'Space' 32 ' '; Start-Sleep -Milliseconds 300
-                $now = Invoke-Js 'document.querySelector("#st-rows .st-row.clip .st-rowbtn").getAttribute("aria-expanded")'; if ($was -eq $now) { throw "Space did not open or close the row ($was -> $now)" }
+                if (@($seq | Where-Object { $_ -match 'ui-step' }).Count -ne 1) { throw 'the rail takes more than one Tab stop (Left and Right move inside it)' }
+                $ring = Invoke-StJs 'var a=document.activeElement;var s=getComputedStyle(a);s.outlineStyle+" "+s.outlineWidth'; if ($ring -notmatch '^solid [1-9]') { throw "no focus ring: $ring" }
+                [void](Invoke-StJs 'document.querySelector(".ui-step[data-stage=check]").focus();true'); Send-StKey 'Enter'
+                $t = Invoke-StJs 'new Promise(function(res){var n=0;(function t(){var d=document.getElementById("st-desktitle").textContent;if(d==="Check"||n++>80){res(d);}else{setTimeout(t,100);}})();})'; Test-WsSame $t 'Check' 'Enter on the Check job'
+                [void](Invoke-StJs 'document.querySelector("#st-rows .st-row.clip .st-rowbtn").focus();true'); $was = Invoke-StJs 'document.querySelector("#st-rows .st-row.clip .st-rowbtn").getAttribute("aria-expanded")'
+                Send-StKey 'Space'; Start-Sleep -Milliseconds 300
+                $now = Invoke-StJs 'document.querySelector("#st-rows .st-row.clip .st-rowbtn").getAttribute("aria-expanded")'; if ($was -eq $now) { throw "Space did not open or close the row ($was -> $now)" }
             }
             Check 'every control on the page is at least 44 px tall (ruling 10), measured' {
-                $small = Invoke-Js 'JSON.stringify(Array.prototype.filter.call(document.querySelectorAll("#page-stages button, #page-stages input, #page-stages textarea, #page-stages [role=radio], #page-stages [role=tab], #page-stages [role=switch]"),function(e){return e.offsetParent&&e.getBoundingClientRect().height<43.5;}).map(function(e){return (e.id||e.className)+" "+Math.round(e.getBoundingClientRect().height)+": "+e.textContent.trim().slice(0,20);}))' | ConvertFrom-Json
+                $small = Invoke-StJs 'JSON.stringify(Array.prototype.filter.call(document.querySelectorAll("#page-stages button, #page-stages input, #page-stages textarea, #page-stages [role=radio], #page-stages [role=tab], #page-stages [role=switch]"),function(e){return e.offsetParent&&e.getBoundingClientRect().height<43.5;}).map(function(e){return (e.id||e.className)+" "+Math.round(e.getBoundingClientRect().height)+": "+e.textContent.trim().slice(0,20);}))' | ConvertFrom-Json
                 if (@($small).Count) { throw "under 44 px: $(@($small) -join '; ')" }
             }
             Check 'the inventory of the page''s controls (every button, field, switch, tab and radio with its words), on the recording with each desk and how it works open, and on a clip' {
                 $js = 'function inv(){return Array.prototype.filter.call(document.querySelectorAll("#page-stages button, #page-stages input, #page-stages textarea, #page-stages [role=switch], #page-stages [role=tab], #page-stages [role=radio]"),function(e){return e.offsetParent;}).map(function(e){return (e.getAttribute("role")||e.tagName.toLowerCase())+": "+(e.getAttribute("aria-label")||e.textContent.trim()||e.placeholder||"").slice(0,60);});}'
                 $all = @()
                 foreach ($s in 'understand', 'story', 'cut', 'look', 'sound', 'check', 'post') {
-                    $all += ((Invoke-Js "(async function(){$js;await window.ClipStudioStages.openDesk('$s','');var h=document.querySelector('#st-how > button');if(h.getAttribute('aria-expanded')!=='true'){h.click();}Array.prototype.forEach.call(document.querySelectorAll('#st-deskbody .st-itembtn[aria-expanded=false]'),function(b,i){if(i===0){b.click();}});Array.prototype.forEach.call(document.querySelectorAll('#st-rows .st-rowbtn[aria-expanded=false]'),function(b,i){if(i===0){b.click();}});return JSON.stringify(inv());})()") | ConvertFrom-Json) | ForEach-Object { "$s | $_" }
+                    $all += ((Invoke-StJs "(async function(){$js;await window.ClipStudioStages.openDesk('$s','');var h=document.querySelector('#st-how > button');if(h.getAttribute('aria-expanded')!=='true'){h.click();}Array.prototype.forEach.call(document.querySelectorAll('#st-deskbody .st-itembtn[aria-expanded=false]'),function(b,i){if(i===0){b.click();}});Array.prototype.forEach.call(document.querySelectorAll('#st-rows .st-rowbtn[aria-expanded=false]'),function(b,i){if(i===0){b.click();}});return JSON.stringify(inv());})()") | ConvertFrom-Json) | ForEach-Object { "$s | $_" }
                 }
-                $all += ((Invoke-Js "(async function(){$js;await window.ClipStudioStages.loadClip('$failClip');return JSON.stringify(inv());})()") | ConvertFrom-Json) | ForEach-Object { "clip | $_" }
+                $all += ((Invoke-StJs "(async function(){$js;await window.ClipStudioStages.loadClip('$failClip');return JSON.stringify(inv());})()") | ConvertFrom-Json) | ForEach-Object { "clip | $_" }
                 $out = Join-Path $wsTmp "inventory-$($PSVersionTable.PSVersion.Major).txt"; [IO.File]::WriteAllLines($out, [string[]]@($all | Select-Object -Unique))
                 if ($env:CLIPSTUDIO_WEB_STAGES_INVENTORY) { Copy-Item -LiteralPath $out -Destination $env:CLIPSTUDIO_WEB_STAGES_INVENTORY -Force }
                 [void]$wsNotes.Add("inventory: $(@($all | Select-Object -Unique).Count) controls listed")
@@ -444,10 +473,8 @@ else {
                 }
             }
         } finally {
-            try { if ($cdp) { $cdp.Dispose() } } catch { }
-            if ($ep -and -not $ep.HasExited) { try { $ep.Kill(); [void]$ep.WaitForExit(5000) } catch { } }
+            Stop-WebEdge $ep
             Stop-WsServer $wp
-            Start-Sleep -Milliseconds 500; try { Remove-Item -LiteralPath $prof -Recurse -Force -ErrorAction SilentlyContinue } catch { }
         }
     }
     $env:CLIPSTUDIO_RECORDINGS = $wsWasRecs; $env:CLIP_SEATS_FILE = $wsWasSeats

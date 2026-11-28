@@ -25,8 +25,8 @@
 #   POST /api/stages/keep-held      { rec, at }                             Find-Highlights.ps1 -Path <recording> -KeepHeld <at>
 #   POST /api/stages/hand-on        { rec }                                 Seat-Run.ps1 -HandOn -Dir <clips folder>
 #   POST /api/stages/send-back      { rec, clip, seat, note, rule }         Seat-Run.ps1 -SendBack -MetaFile -Clip -Seat -NoteFile -ResultFile [-MakeRule]
-# TEST ONLY: with -TestHooks and CLIPSTUDIO_WEB_STAGES_STANDIN=1 the four jobs run Tests\Web-Test-Job.ps1 instead (a stand-in that sleeps and writes a result), and
-# their Note carries the arguments the real script would have been given, so a test proves the arguments without cutting or making anything.
+# TEST ONLY: the four jobs always call Start-ClipChild with the real script and its real arguments; a test passes -Seam "StandIn=<Script.ps1>><Tests\Web-Stages-Standin.ps1>"
+# and the stand-in runs in its place with the same arguments (it records them and changes nothing). The seats file is the -Seam SeatsFile.
 # ASCII-only source.
 . (Join-Path $script:CoreRoot 'Stages.ps1')      # Stages.ps1 loads Run-Wait.ps1, Post-Rule.ps1 and Seats.ps1
 
@@ -181,7 +181,7 @@ function Get-StRail($d, [int]$readyPost, [int]$readyWatch) {
         $chips = @(foreach ($x in ($script:StageWhos | Where-Object { $who -contains $_ })) { Get-StWho $x })
         $set = Get-CrewSeat $seat; $extra = ''
         if ($set.who -eq 'you' -and $who -notcontains 'you') { $extra = 'Yours next run' } elseif ($set.wait -and $seat -ne 'poster') { $extra = 'Waits for you' }
-        $out += [ordered]@{ Id = $id; Number = [int]$s.number; Title = [string]$s.title; Seat = $seat; SeatName = (Get-CrewSeatName $seat); State = (Get-StDraw $id $state)
+        $out += [ordered]@{ Id = $id; Number = [int]$s.number; Title = [string]$s.title; Seat = $seat; SeatName = (Get-CrewSeatName $seat); State = (Get-StDraw $id $state); Word = (Get-StStateWord (Get-StDraw $id $state))
             Head = (W $head); Sub = (W $sub); Does = (W ([string]$s.does)); Whos = @($chips); Extra = $extra }
     }
     return $out
@@ -300,7 +300,7 @@ function Get-StStoryBody($d, $rec, [string]$deskWant) {
             $mo = $w.Moment; $rows = @()
             if ($mo) {
                 $rows += New-StRow 'Song' "$(Get-StageSongLabel $mo.song), $(Get-StageClock ([double]$mo.songSpan.start)) to $(Get-StageClock ([double]$mo.songSpan.end)) of the recording." 'measured'
-                if ($mo.after -and [string]$mo.after.words) { $rows += New-StRow 'After' ('"' + (Get-StageShort ([string]$mo.after.words) 130) + '"') 'measured' }
+                if ($mo.after -and [string]$mo.after.words) { $rows += New-StRow 'After' ('"' + ([string]$mo.after.words).Trim() + '"') 'measured' }
                 $rows += New-StRow 'Why' ([string]$mo.standsAlone)
             }
             $r = [int]$w.Rank
@@ -326,7 +326,7 @@ function Get-StStoryBody($d, $rec, [string]$deskWant) {
             if ($mo) {
                 $rows += New-StRow 'Song' "$(Get-StageSongLabel $mo.song), $(Get-StageClock ([double]$mo.songSpan.start)) to $(Get-StageClock ([double]$mo.songSpan.end)) of the recording. $([int][Math]::Round([double]$mo.songSeconds)) seconds of it are in the clip." 'measured'
                 if ($mo.reaction -and [string]$mo.reaction.what -and [string]$mo.reaction.what -ne 'not written') { $rows += New-StRow 'During' ([string]$mo.reaction.what) $who } else { $rows += New-StRow 'During' 'Not written: the plain rules know when it happens, not what it is.' '' $true }
-                if ($mo.after -and [string]$mo.after.words) { $rows += New-StRow 'After' ('"' + (Get-StageShort ([string]$mo.after.words) 150) + '"') 'measured' }
+                if ($mo.after -and [string]$mo.after.words) { $rows += New-StRow 'After' ('"' + ([string]$mo.after.words).Trim() + '"') 'measured' }
                 if ($mo.firstThreeSeconds) { $rows += New-StRow 'First 3 s' ((@([string]$mo.firstThreeSeconds.sees, [string]$mo.firstThreeSeconds.hears) | Where-Object { $_ }) -join ' ') $who }
                 $rows += New-StRow 'Why' ([string]$mo.standsAlone) $who
             } else { $rows += New-StRow 'Why' $(if ([string]$cl.Meta.why) { [string]$cl.Meta.why } else { 'Not on record.' }) $who }
@@ -382,7 +382,7 @@ function Get-StEditorBody($d, [string]$deskWant) {
         $it = $r.It; $span = "$(Get-StClockTenth ([double]$it.start)) to $(Get-StClockTenth ([double]$it.end))"
         if ($r.Kind -eq 'piece') { $b += [ordered]@{ T = 'cutrow'; Kind = 'piece'; Span = $span; Text = (W "Kept: $([string]$it.what)"); Right = ((([double]$it.end - [double]$it.start)).ToString('0.0', $script:StInv) + ' s') } }
         else {
-            $said = ''; if ([string]$it.words) { $said = '  Said there: "' + (Get-StageShort ([string]$it.words) 70) + '"' }
+            $said = ''; if ([string]$it.words) { $said = '  Said there: "' + ([string]$it.words).Trim() + '"' }
             $b += [ordered]@{ T = 'cutrow'; Kind = 'cut'; Span = $span; Text = (W "Out, $(([double]$it.seconds).ToString('0.0', $script:StInv)) s: $([string]$it.why).$said"); Who = (Get-StWho (Get-StageWho ([string]$it.by) -Choice))
                 Action = (New-StAct 'Put it back' 'This stretch goes back into the clip. Held to the same rules as any cut.' @{ Post = '/api/stages/cut'; Body = [ordered]@{ rec = $name; clip = $base; act = 'putBack'; index = [int]$r.N } }) }
         }
@@ -405,7 +405,7 @@ function Get-StDesignerBody($d, [string]$deskWant) {
     $b += [ordered]@{ T = 'seg'; Label = 'Who is on top'; Value = $top; Tip = 'Equal panels; each face zoomed to the same size.'; Post = '/api/stages/top'; Body = [ordered]@{ rec = $name }
         Items = @([ordered]@{ Value = 'left'; Text = 'The person on the left of the camera' }, [ordered]@{ Value = 'right'; Text = 'The person on the right of the camera' }) }
     $b += [ordered]@{ T = 'line'; Text = 'Who is on top when two faces are stacked. Same as in Settings.'; Tip = 'When two close-ups are stacked. It is your choice, and the same one as in Settings. The panels are equal while nobody speaks, and each close-up has its own zoom so that both faces come out the same size.' }
-    $b += [ordered]@{ T = 'label'; Text = "The two faces in `"$(Get-StageShort (Get-StClipName $cl) 40)`"" }
+    $b += [ordered]@{ T = 'label'; Text = "The two faces in `"$(Get-StClipName $cl)`"" }
     if (-not $pic.Stacked) { $b += [ordered]@{ T = 'line'; Text = 'Not a stacked clip: no two faces to compare.' } }
     else {
         $rows = @((New-StRow 'Made with on top' $(if ($pic.Top) { "The person on the $($pic.Top) of the camera." } else { 'Not on record: it was made before this was kept. The person on the left, unless Settings said otherwise then.' })))
@@ -483,7 +483,7 @@ function Get-StGiven([string]$seat, $d, $cl) {
             $rows += New-StRow 'From the Labeller' $(if ($u) { "$(Get-StagePlural $u.SongCount 'song'), $($u.Named) named. $(if ($u.WordCount) { "$($u.WordCount) words $($u.Words)." } else { "Words $($u.Words)." }) $(if ($null -ne $u.People) { "$(Get-StagePlural $u.People 'person' 'people') on camera." })" } else { 'Nothing: this recording was not understood first, so its clips were found by loudness.' })
             $rows += New-StRow 'From the rules' "$(Get-StagePlural ($d.Clips.Count + @($d.Waiting).Count) 'clip') found, $(@($d.Held).Count) held back."
             $focus = ''; try { $focus = ([string](Get-ClipSettings).focus).Trim() } catch { Add-SilentError $_ }
-            $rows += New-StRow 'From you' $(if ($focus) { '"' + (Get-StageShort $focus 110) + '"' } else { 'Nothing typed under "Clips to include" in Settings.' })
+            $rows += New-StRow 'From you' $(if ($focus) { '"' + $focus.Trim() + '"' } else { 'Nothing typed under "Clips to include" in Settings.' })
             if ($cl -and $cl.Seats -and [string]$cl.Seats.labeller.note.unsure) { $rows += New-StRow 'The Labeller''s note' ([string]$cl.Seats.labeller.note.unsure) '' $true }
         }
         'editor' {
@@ -502,9 +502,9 @@ function Get-StGiven([string]$seat, $d, $cl) {
 # COPIED FROM Seat-Desk.ps1:303-318 (Show-DeskNote: the note a seat left the next one, and your own note of what to keep)
 function Get-StNote([string]$seat, $cl) {
     $next = Get-CrewNextSeat $seat; $s = $null; if ($cl -and $cl.Seats) { $s = $cl.Seats.$seat }
-    $rows = @(); if ($s) { foreach ($pair in @(@('Did', 'did'), @('Why', 'why'), @('Keep', 'keep'), @('Unsure', 'unsure'))) { $t = ([string]$s.note.($pair[1])) -replace "this seat's job", 'this job'; if ($t) { $rows += New-StRow $pair[0] (Get-StageShort $t 300) '' ($pair[1] -eq 'unsure') } } }
+    $rows = @(); if ($s) { foreach ($pair in @(@('Did', 'did'), @('Why', 'why'), @('Keep', 'keep'), @('Unsure', 'unsure'))) { $t = ([string]$s.note.($pair[1])) -replace "this seat's job", 'this job'; if ($t) { $rows += New-StRow $pair[0] $t.Trim() '' ($pair[1] -eq 'unsure') } } }
     $own = ''; if ($cl -and $cl.Meta.PSObject.Properties['seatNotes'] -and $cl.Meta.seatNotes -and $cl.Meta.seatNotes.PSObject.Properties[$seat]) { $own = [string]$cl.Meta.seatNotes.$seat.keep }
-    return [ordered]@{ Title = $(if ($next) { "Its note to $(Get-CrewThe $next)" } else { 'Its note to you' }); For = $(if ($cl) { "For `"$(Get-StageShort (Get-StClipName $cl) 40)`". It goes with the clip." } else { 'There is no clip yet, so there is no note.' })
+    return [ordered]@{ Title = $(if ($next) { "Its note to $(Get-CrewThe $next)" } else { 'Its note to you' }); For = $(if ($cl) { "For `"$(Get-StClipName $cl)`". It goes with the clip." } else { 'There is no clip yet, so there is no note.' })
         Rows = @($rows); None = 'Nothing yet: this job has not worked on this clip.'; Keep = [ordered]@{ Show = [bool]($cl -and $next); Head = $(if ($next) { "What $(Get-CrewThe $next) must keep, in your words" } else { '' }); Value = $own; Rule = "Also make it a rule for $(Get-CrewThe $seat)"; Clip = $(if ($cl) { [string]$cl.Clip } else { '' }) } }
 }
 # COPIED FROM Seat-Desk.ps1:59-79 (Show-ThisRun: what the seats sent, read from the run's ledger)
@@ -529,7 +529,7 @@ function Get-StThisRun($d) {
 # COPIED FROM Seat-Desk.ps1:44-56 (Show-NotesPassed)
 function Get-StNotesPassed($d) {
     $named = @($d.Clips | ForEach-Object { $c = $_; [pscustomobject]@{ Clip = $c.Clip; Title = (Get-StClipName $c); Rank = $c.Rank; Meta = $c.Meta; Seats = $c.Seats } })      # AUDIT 7: the clip's name, not "Clip 3"
-    return @(Get-CrewNotesPassed $named 4 | ForEach-Object { [ordered]@{ Head = "$($_.From) to $($_.To), $(Get-StageShort $_.Clip 34)"; Text = (W (Get-StageShort $_.Text 210)) } })
+    return @(Get-CrewNotesPassed $named 4 | ForEach-Object { [ordered]@{ Head = "$($_.From) to $($_.To), $($_.Clip)"; Text = (W ([string]$_.Text).Trim()) } })
 }
 
 # The desk of the stage picked on the rail: COPIED FROM Clip-Stages.ps1:873-896 (Show-Stage) and Seat-Desk.ps1:350-364 (Show-Desk), 264-272 (the clip picker),
@@ -549,7 +549,7 @@ function Get-StDesk($d, [string]$id, [string]$deskWant) {
         'check' { Get-StCheckBody $d }
         default { $x = @(); if (-not $d.Clips.Count) { $x += [ordered]@{ T = 'line'; Text = 'No clip has reached this stage.' } }; foreach ($c in @($d.Clips)) { $x += Get-StBlock $c $id }; $x }
     }
-    $pick = @(); if ($id -notin 'understand', 'story', 'check' -and $d.Clips.Count -ge 2) { $pick = @(foreach ($c in @($d.Clips)) { [ordered]@{ Clip = [string]$c.Clip; Text = (Get-StageShort (Get-StClipName $c) 26); Full = (Get-StClipName $c); On = [bool]($cl -and $c.Clip -eq $cl.Clip) } }) }
+    $pick = @(); if ($id -notin 'understand', 'story', 'check' -and $d.Clips.Count -ge 2) { $pick = @(foreach ($c in @($d.Clips)) { [ordered]@{ Clip = [string]$c.Clip; Text = (Get-StClipName $c); Full = (Get-StClipName $c); On = [bool]($cl -and $c.Clip -eq $cl.Clip) } }) }
     $wrote = switch ($id) { 'story' { "$($d.Clips.Count + @($d.Waiting).Count) kept, $(@($d.Held).Count) held back" } 'understand' { $(if ($d.Understood) { "$($d.Understood.SongCount) song(s)" } else { '' }) } default { Get-StagePlural $d.Clips.Count 'clip' } }
     $sends = $wk.Sends
     return [ordered]@{
@@ -640,7 +640,7 @@ function Get-StClipPage([string]$RecName, [string]$Base) {
                 if ([string]$sb.fix) { $rows += New-StRow 'What would fix it' ([string]$sb.fix) }
                 if ([string]$sb.note) { $rows += New-StRow 'Your note' ('"' + [string]$sb.note + '"' + $(if ($sb.rule) { " Now a rule for $(Get-CrewThe ([string]$sb.seat))." } else { '' })) }
                 $ag = @(Get-StageList2 $sb.again | ForEach-Object { [string]$_ -replace '^Gate$', 'Check' }); if ($ag.Count) { $rows += New-StRow 'Done again' ("$($ag -join ', '), after $(Get-CrewThe ([string]$sb.seat)).") }
-                if ([string]$sb.said) { $rows += New-StRow 'What happened' (Get-StageShort ([string]$sb.said) 320) '' $true }
+                if ([string]$sb.said) { $rows += New-StRow 'What happened' ([string]$sb.said).Trim() '' $true }
                 $back = [ordered]@{ Head = "Sent back to $(Get-CrewThe ([string]$sb.seat))"; Round = $(if ([int]$sb.round -gt 0) { "round $([int]$sb.round) of $([int]$sb.of)" } else { 'by you' }); Rows = @($rows) }
             }
         }
@@ -650,11 +650,11 @@ function Get-StClipPage([string]$RecName, [string]$Base) {
     $stopped = ([string]$clip.Stages.check.state -eq 'needs you'); $t = Get-CrewSendBackTarget $meta
     $sb = $null; if ($meta.PSObject.Properties['sendBack']) { $sb = $meta.sendBack }
     $wantSeat = 'editor'; if ($stopped -and $t.Seat -and $script:StSeatsBack -contains [string]$t.Seat) { $wantSeat = [string]$t.Seat }
-    $hint = if ($stopped -and $t.Kind -ne 'none') { W "The check stopped this clip ($(Get-StageLayoutLabel $t.Layout)). $(Get-StageShort ([string]$t.Reason) 170) $($t.Why) Send it back with a note, or pass it anyway: your call, written in its history." } else { 'Pick who should do its part again, and say what to change. The version there is now is set aside, never deleted. The AI is not called.' }
+    $hint = if ($stopped -and $t.Kind -ne 'none') { W "The check stopped this clip ($(Get-StageLayoutLabel $t.Layout)). $(([string]$t.Reason).Trim()) $($t.Why) Send it back with a note, or pass it anyway: your call, written in its history." } else { 'Pick who should do its part again, and say what to change. The version there is now is set aside, never deleted. The AI is not called.' }
     $refused = @($clip.Made | Where-Object { -not (Get-ClipPostGate $meta $_).Ok })
     $last = ''; $lastBad = $false
     if ($sb -and [string]$sb.state -eq 'running') { $last = "Sent back to $(Get-CrewThe (Get-CrewSeatOfStage ([string]$sb.stage))) at $(Get-StTimeWord ([string]$sb.at)): being done again now, or it was stopped part-way. Send it back again if nothing changes." }
-    elseif ($sb) { $with = ''; if ([string]$sb.note) { $with = ' with "' + (Get-StageShort ([string]$sb.note) 60) + '"' }; $last = "Last time ($(Get-CrewTryWord ([int]$sb.try)), $(Get-StTimeWord ([string]$sb.at) -Day)): sent back to $(Get-CrewThe (Get-CrewSeatOfStage ([string]$sb.stage)))$with. " + (Get-StageShort ([string]$sb.said) 260); $lastBad = ([string]$sb.state -eq 'failed') }
+    elseif ($sb) { $with = ''; if ([string]$sb.note) { $with = ' with "' + ([string]$sb.note).Trim() + '"' }; $last = "Last time ($(Get-CrewTryWord ([int]$sb.try)), $(Get-StTimeWord ([string]$sb.at) -Day)): sent back to $(Get-CrewThe (Get-CrewSeatOfStage ([string]$sb.stage)))$with. " + ([string]$sb.said).Trim(); $lastBad = ([string]$sb.state -eq 'failed') }
     $seats = @(foreach ($k in $script:StSendHints.Keys) {
         $the = Get-CrewThe $k
         $help = if ($k -eq 'story') { 'The rules cannot pick a different clip or write a headline, and a send-back never calls the AI. Your note is kept for the Story writer and written in the history; nothing is made again. To change the headline or hold the clip back, use the Story writer''s desk.' } else { Get-SendBackHelp (Get-CrewStageOfSeat $k) }
@@ -856,12 +856,7 @@ Register-ClipRoute -Method POST -Page stages -Path '/api/stages/pass-anyway' -Ma
 # Today's page starts these as hidden child processes of Windows PowerShell (Clip-Stages.ps1:689, 699, 1067; Seat-Desk.ps1:377) and watches them exit on a 3 s
 # timer. Here each is a registered job: Start-ClipChild runs the same script with the same arguments under the server's own PowerShell, no window.
 function Start-StJob([string]$Script, [string[]]$Arguments, [string]$Note, [string]$ResultFile = '') {
-    if ($ClipShared.TestHooks -and $env:CLIPSTUDIO_WEB_STAGES_STANDIN -eq '1') {
-        $res = $ResultFile; if (-not $res) { $res = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-web-stages-standin-' + [Guid]::NewGuid().ToString('N') + '.json') }
-        $sec = '2'; if ($env:CLIPSTUDIO_WEB_STAGES_STANDIN_SECONDS) { $sec = [string]$env:CLIPSTUDIO_WEB_STAGES_STANDIN_SECONDS }
-        $r = Start-ClipChild 'Tests/Web-Test-Job.ps1' @('-Seconds', $sec, '-ExitCode', '0', '-ResultFile', $res)
-        $r.ResultFile = $res; $r.Note = "STANDIN $Script $(@($Arguments | ForEach-Object { ConvertTo-ClipArg ([string]$_) }) -join ' ') | $Note"; return $r
-    }
+    # a test stands a script in through the server's StandIn seam (Start-ClipChild does it); the route always names the real script with its real arguments
     $r = Start-ClipChild $Script $Arguments; $r.ResultFile = $ResultFile; $r.Note = $Note; return $r
 }
 Register-ClipJob -Page stages -Name rest -Key { param($Body) 'rec:' + [string]$Body.rec } -Start {

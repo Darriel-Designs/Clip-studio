@@ -14,7 +14,7 @@
 #page-stages .st-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 0 0 14px 0; }
 #page-stages .st-head-l { min-width: 0; flex: 1; }
 #page-stages .st-crumb { font-size: 15px; color: var(--sub); line-height: 19px; }
-#page-stages .st-title { margin: 2px 0 0 0; font-weight: 700; font-size: 34px; line-height: 40px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-stages .st-title { margin: 2px 0 0 0; font-weight: 700; font-size: 34px; line-height: 40px; color: var(--text); overflow-wrap: anywhere; }
 #page-stages .st-sub { font-size: 15px; line-height: 19px; color: var(--sub); margin-top: 2px; }
 #page-stages .st-head-r { display: flex; align-items: center; gap: 8px; flex: none; }
 #page-stages .st-picker { display: flex; align-items: center; gap: 8px; margin-right: 8px; }
@@ -23,24 +23,10 @@
 #page-stages .st-crumbbtn { border: 0; padding: 0 2px; text-transform: none; font-family: var(--font); font-weight: 400; font-size: 15px; color: var(--sub); }
 #page-stages #st-status { margin: -6px 0 8px 0; }
 
-/* ---------- the rail: seven columns, a hairline above and below; the chosen job on the grey fill ---------- */
+/* ---------- the rail: the framework's stage rail (ui.stageRail), under a hairline above and below ---------- */
 #page-stages .st-railwrap { border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); padding: 10px 0 8px 0; }
 #page-stages .st-groups { display: grid; grid-template-columns: 2fr 5fr; font-size: 14px; color: var(--sub); padding: 0 10px 6px 10px; }
 #page-stages .st-groups .g2 { padding-left: 4px; }
-#page-stages .st-rail { display: grid; grid-template-columns: repeat(7, 1fr); }
-#page-stages .st-step { display: flex; flex-direction: column; align-items: flex-start; min-height: 44px; padding: 10px 10px 10px 10px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: var(--text); text-align: left; cursor: pointer; font-family: var(--font); }
-#page-stages .st-step:hover { background: var(--sec); }
-#page-stages .st-step[aria-selected="true"] { background: var(--sel-page); border-color: var(--sel-edge); }
-#page-stages .st-step:focus-visible { outline-offset: -2px; }
-#page-stages .st-step .node { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--sec-border); color: var(--sub); }
-#page-stages .st-step .num { font-family: var(--font-mono); font-size: 13px; }
-#page-stages .st-step.is-done .node { background: var(--on); border-color: var(--on); color: var(--on-text); }
-#page-stages .st-step.is-needs-you .node { border-color: var(--bad); color: var(--bad); }      /* one of the two red marks: the stopped stage */
-#page-stages .st-step .stitle { margin-top: 10px; font-size: 14px; color: var(--sub); line-height: 17px; }
-#page-stages .st-step .seat { font-size: 17px; font-weight: 600; line-height: 21px; }
-#page-stages .st-step .chips { margin-top: 5px; min-height: 19px; }
-#page-stages .st-step .rhead { margin-top: 6px; font-size: 14px; line-height: 18px; color: var(--text); }
-#page-stages .st-step .rsub { font-size: 14px; line-height: 18px; color: var(--sub); }
 
 /* ---------- the clips and what needs you: two columns, one hairline between ---------- */
 #page-stages .st-mid { display: grid; grid-template-columns: 1fr 344px; border-bottom: 1px solid var(--hair); }
@@ -56,11 +42,11 @@
 #page-stages .st-row .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 #page-stages .st-row.held .thumb, #page-stages .st-row.wait .thumb { border-style: dashed; }
 #page-stages .st-row .name { min-width: 0; display: flex; flex-direction: column; }
-#page-stages .st-row .n1 { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-stages .st-row .n1 { font-size: 15px; font-weight: 600; }
 #page-stages .st-row.held .n1, #page-stages .st-row.wait .n1 { font-weight: 400; color: var(--sub); }
 #page-stages .st-row .n2 { font-size: 13px; color: var(--sub); line-height: 16px; }
-#page-stages .st-row .where { font-size: 14px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#page-stages .st-row .checks { font-size: 14px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-stages .st-row .where { font-size: 14px; color: var(--sub); }
+#page-stages .st-row .checks { font-size: 14px; color: var(--sub); }
 #page-stages .st-rowbody { padding: 2px 8px 12px 48px; }
 /* the caret: only on the open row, and on hover (ruling 13) */
 #page-stages .st-caret { width: 12px; height: 12px; color: var(--sub); visibility: hidden; display: inline-flex; }
@@ -82,7 +68,7 @@
 #page-stages .st-needbtn { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 4px 0; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; font-family: var(--font); }
 #page-stages .st-needbtn .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #page-stages .st-needbtn .short { font-size: 15px; font-weight: 600; }
-#page-stages .st-needbtn .who { font-size: 14px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-stages .st-needbtn .who { font-size: 14px; color: var(--sub); }
 #page-stages .st-need .reason p { font-size: 14px; line-height: 19px; color: var(--sub); margin: 2px 0; }
 #page-stages .st-need .st-acts { margin-top: 4px; }
 
@@ -115,8 +101,8 @@
 #page-stages .st-item { border-bottom: 1px solid var(--hair); }
 #page-stages .st-itembtn { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 4px; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; font-family: var(--font); }
 #page-stages .st-itembtn:hover { background: var(--sec); }
-#page-stages .st-itembtn .name { font-size: 15px; font-weight: 600; flex: none; max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#page-stages .st-itembtn .v { flex: 1; min-width: 0; font-size: 14px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-stages .st-itembtn .name { font-size: 15px; font-weight: 600; flex: 0 1 auto; }
+#page-stages .st-itembtn .v { flex: 1; min-width: 0; font-size: 14px; color: var(--sub); }
 #page-stages .st-itembtn .chips { margin-left: auto; display: flex; }
 #page-stages .st-itembtn .dot { width: 8px; height: 8px; flex: none; background: var(--faint); }
 #page-stages .st-itembtn .dot.is-done { background: var(--on); }
@@ -130,7 +116,7 @@
 #page-stages .st-ck { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; column-gap: 6px; min-height: 32px; border-top: 1px solid var(--hair); font-size: 14px; }
 #page-stages .st-ck .mark { width: 7px; height: 7px; background: var(--faint); }
 #page-stages .st-ck .mark.pass { background: var(--good); }
-#page-stages .st-ck .val { color: var(--sub); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; text-align: right; }
+#page-stages .st-ck .val { color: var(--sub); font-size: 13px; text-align: right; }
 #page-stages .st-cut { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto auto; align-items: center; column-gap: 10px; min-height: 40px; border-bottom: 1px solid var(--hair); font-size: 14px; padding-left: 10px; border-left: 3px solid var(--on); }
 #page-stages .st-cut.cut { border-left-color: var(--sub); }
 #page-stages .st-cut .span { font-family: var(--font-mono); font-size: 12px; color: var(--sub); }
@@ -180,8 +166,10 @@
 #page-stages .st-back { border-left: 2px solid var(--sub); padding: 4px 0 4px 10px; margin-top: 8px; }
 #page-stages .st-back .h { font-size: 14px; font-weight: 600; }
 #page-stages .st-clipcols .c3 .st-pair { grid-template-columns: 96px minmax(0, 1fr); }
-#page-stages .st-seats { flex-direction: column; border-bottom: 0; }
-#page-stages .st-seats button { text-align: left; }
 #page-stages #st-sendbtn { width: 100%; margin-top: 10px; }
 #page-stages #st-pass { margin-top: 8px; }
 #page-stages #st-sendstatus { margin-top: 8px; }
+#page-stages .st-pick button { flex: 0 1 auto; max-width: 100%; text-align: left; }
+#page-stages .st-row .where, #page-stages .st-row .checks, #page-stages .st-itembtn .v { overflow-wrap: anywhere; }
+#page-stages .st-itembtn { align-items: flex-start; }
+#page-stages .st-row .n1 { overflow-wrap: anywhere; }
