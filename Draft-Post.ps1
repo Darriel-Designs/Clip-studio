@@ -15,7 +15,7 @@ $utf8 = New-Object Text.UTF8Encoding($false)
 $draftsFile = Join-Path $PSScriptRoot 'postdrafts.json'
 $prefsFile = Join-Path $PSScriptRoot 'postqueue.json'
 
-function Read-Drafts { if (Test-Path $draftsFile) { try { $o = Get-Content $draftsFile -Raw -Encoding UTF8 | ConvertFrom-Json; if ($o) { return $o } } catch { Add-SilentError $_ } }; return [pscustomobject]@{} }
+function Read-Drafts { if (Test-Path $draftsFile) { try { $o = Get-Content $draftsFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; if ($o) { return $o } } catch { Add-SilentError $_ } }; return [pscustomobject]@{} }
 function Save-Draft([string]$key, $value) {
     # Several drafts can finish close together: take turns writing the shared file.
     $m = New-Object Threading.Mutex($false, 'StreamClipPostDrafts'); [void]$m.WaitOne(30000)
@@ -31,7 +31,7 @@ Save-Draft $key ([pscustomobject]@{ status = 'drafting'; started = (Get-Date -Fo
 $title = ($clip.BaseName -replace '\s*\([^)]*\)\s*$', '').Trim()
 $layout = if ($clip.BaseName -match '\(([^)]*)\)\s*$') { $Matches[1] } else { '' }
 $always = Get-ContentTag
-if (Test-Path $prefsFile) { try { $p = Get-Content $prefsFile -Raw -Encoding UTF8 | ConvertFrom-Json; if ($p.always -ne $null) { $always = [string]$p.always } } catch { Add-SilentError $_ } }
+if (Test-Path $prefsFile) { try { $p = Get-Content $prefsFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; if ($p.always -ne $null) { $always = [string]$p.always } } catch { Add-SilentError $_ } }
 $alwaysTags = @([regex]::Matches($always, '#[\w]+') | ForEach-Object { $_.Value })
 
 function Get-Fallback([string]$why) {
@@ -44,16 +44,16 @@ try {
     $meta = $null
     $root = Get-HighlightsRoot
     foreach ($f in Get-ChildItem $root -Recurse -Filter clips.json -ErrorAction SilentlyContinue) {
-        try { foreach ($e in @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })) { if ($e.title -and ([string]$e.title).Trim() -eq $title) { $meta = $e } } } catch { Add-SilentError $_ }
+        try { foreach ($e in @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ })) { if ($e.title -and ([string]$e.title).Trim() -eq $title) { $meta = $e } } } catch { Add-SilentError $_ }
     }
 
     $viaGw = $false; try { $viaGw = ((Get-AnthropicKey) -eq 'gateway') } catch { Add-SilentError $_ }      # another AI, or a pilot with a co-pilot
     $cli = Get-ClaudeCli
     if (-not $cli -and -not $viaGw) { Save-Draft $key (Get-Fallback 'Claude is not available on this PC, so this is a plain caption.'); Write-Log "$key : no Claude, plain caption"; return }
 
-    $work = Join-Path $env:TEMP ("clip-draft-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
+    $work = Join-Path (Get-ClipTempDir) ("clip-draft-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
     try {
-        $ffmpeg = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ffmpeg) 'ffprobe.exe'
+        $ffmpeg = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')
         $dur = 30.0; try { $dur = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture) } catch { Add-SilentError $_ }
         # Six stills across the clip, stamped with their time, in one picture.
         $times = @(0.08, 0.25, 0.42, 0.58, 0.75, 0.92 | ForEach-Object { [Math]::Round($dur * $_, 1) })

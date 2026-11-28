@@ -27,7 +27,7 @@ $local = ''; try { $local = ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VE
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 # ----- a git checkout: the maker's own copy -----
-$git = @("$env:ProgramFiles\Git\cmd\git.exe", "$env:LOCALAPPDATA\Programs\Git\cmd\git.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+$git = @("$env:ProgramFiles\Git\cmd\git.exe", "$env:LOCALAPPDATA\Programs\Git\cmd\git.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1; if (-not $git -and -not (Test-ClipIsWindows)) { $git = [string](Get-Command git -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
 if (-not $ZipPath -and $git -and (Test-Path (Join-Path $PSScriptRoot '.git')) -and (& $git -C $PSScriptRoot remote 2>$null)) {
     & $git -C $PSScriptRoot fetch --quiet origin $branch 2>$null
     if ($LASTEXITCODE -ne 0) { Done $false $false 'Could not reach the shared project to check. It may be offline, or this PC is not signed in to GitHub.' }
@@ -48,7 +48,7 @@ if (-not $ZipPath) {
     if (-not $remote -or $remote -le $local) { Done $false $false "You are up to date (version $local)." }
     if (-not $Apply) { Done $true $false "Version $remote is available (you have $local). Press Install update to get it." }
 }
-$work = Join-Path $env:TEMP ("clipstudio-update-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
+$work = Join-Path (Get-ClipTempDir) ("clipstudio-update-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
 try {
     $zip = $ZipPath
     if (-not $zip) { $zip = Join-Path $work 'update.zip'; Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -Uri "https://github.com/$repo/archive/refs/heads/$branch.zip" -OutFile $zip }
@@ -61,8 +61,8 @@ try {
     try { & (Join-Path $PSScriptRoot 'Save-Snapshot.ps1') -Note 'before update' | Out-Null } catch { Add-SilentError $_ }
     $n = 0
     foreach ($f in (Get-ChildItem $src -Recurse -File)) {
-        $rel = $f.FullName.Substring($src.Length).TrimStart('\'); $top = ($rel -split '\\')[0]
-        if ($keepDirs -contains $top -or ($rel -notmatch '\\' -and $keep -contains $rel)) { continue }
+        $rel = $f.FullName.Substring($src.Length).TrimStart('\', '/'); $top = ($rel -split '[\\/]')[0]
+        if ($keepDirs -contains $top -or ($rel -notmatch '[\\/]' -and $keep -contains $rel)) { continue }
         $dest = Join-Path $PSScriptRoot $rel; New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
         Copy-Item -LiteralPath $f.FullName -Destination $dest -Force; $n++
     }

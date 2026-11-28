@@ -22,17 +22,17 @@ try {
 
     # ---------- evidence: what happened to the clips ----------
     $found = @(Get-FoundClipFiles)
-    $made = @(Get-ChildItem $hlRoot -Recurse -File -Filter '*.mp4' -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -match '\\Formatted$' })
+    $made = @(Get-ChildItem $hlRoot -Recurse -File -Filter '*.mp4' -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -match '[\\/]Formatted$' })
     $posted = @(Get-PostedClips)
     $metas = @()
-    foreach ($f in @(Get-ChildItem $hlRoot -Recurse -File -Filter 'clips.json' -ErrorAction SilentlyContinue)) { try { $metas += @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
+    foreach ($f in @(Get-ChildItem $hlRoot -Recurse -File -Filter 'clips.json' -ErrorAction SilentlyContinue)) { try { $metas += @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
     $status = @{}; foreach ($m in $metas) { $s = if ($m.status) { [string]$m.status } else { 'untouched' }; $status[$s] = 1 + [int]$status[$s] }
     $lead = @($metas | Where-Object { $_.leadAdded })
     $asks = @(); foreach ($m in $metas) { foreach ($c in @($m.changes | ForEach-Object { $_ })) { if ($c) { $asks += ($c | ConvertTo-Json -Compress -Depth 4) } } }
     $asks = @($asks | Select-Object -Last 40)
     $chats = @()
-    foreach ($f in @(Get-ChildItem (Join-Path $env:TEMP 'clip-chat') -File -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {
-        try { $h = @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }); $chats += "Clip: $($f.BaseName)`n" + (($h | Select-Object -Last 10 | ForEach-Object { "  $(if ($_.role -eq 'user') { 'Streamer' } else { 'Opus' }): $($_.text)" }) -join "`n") } catch { Add-SilentError $_ }
+    foreach ($f in @(Get-ChildItem (Join-Path (Get-ClipTempDir) 'clip-chat') -File -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {
+        try { $h = @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }); $chats += "Clip: $($f.BaseName)`n" + (($h | Select-Object -Last 10 | ForEach-Object { "  $(if ($_.role -eq 'user') { 'Streamer' } else { 'Opus' }): $($_.text)" }) -join "`n") } catch { Add-SilentError $_ }
     }
     $log = @(Get-Content $LogFile -Tail 400 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'FAILED|failed|skipped|could not|0 clips found|done -|Recycle Bin|start moved|not made|did not' } | Select-Object -Last 70)
     $settings = ''; try { $settings = Get-Content $script:SettingsFile -Raw } catch { Add-SilentError $_ }
@@ -91,7 +91,7 @@ Write for a reader who is not a programmer: plain words, no jargon. For each ide
 
     $out = $null
     if ($cli) {
-        $cliDir = Join-Path $env:TEMP ("clip-appreview-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null
+        $cliDir = Join-Path (Get-ClipTempDir) ("clip-appreview-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cliDir | Out-Null
         try {
             [IO.File]::WriteAllText((Join-Path $cliDir 'evidence.md'), $evidence, $utf8); [IO.File]::WriteAllText((Join-Path $cliDir 'brief.md'), $system, $utf8)
             $common = @('--output-format', 'json', '--json-schema', ($schema | ConvertTo-Json -Depth 20 -Compress), '--system-prompt-file', (Join-Path $cliDir 'brief.md'), '--tools', 'Read', '--allowedTools', 'Read', '--no-session-persistence')

@@ -32,12 +32,12 @@ try {
     New-Item -ItemType Directory -Force $aiDir | Out-Null
     $clipPath = Join-Path $aiDir $found.Name
 
-    function Read-From([string]$dir) { $f = Join-Path $dir 'clips.json'; if (Test-Path $f) { try { return @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
+    function Read-From([string]$dir) { $f = Join-Path $dir 'clips.json'; if (Test-Path $f) { try { return @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
     $srcMeta = Read-From $srcDir | Where-Object { $_.clip -eq $base } | Select-Object -First 1
     function S([string]$k) { if ($srcMeta -and $srcMeta.PSObject.Properties[$k]) { return $srcMeta.$k }; return $null }
 
     # ---------- 1. the private copy ----------
-    $ffmpeg = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ffmpeg) 'ffprobe.exe'
+    $ffmpeg = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')
     $tagNow = '9x16'; try { $tg = ([string](Get-Content $(if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $SettingsOverride } else { $script:SettingsFile }) -Raw | ConvertFrom-Json).ratio) -replace ':', 'x'; if ($tg) { $tagNow = $tg } } catch { Add-SilentError $_ }
     $outFile = Join-Path (Join-Path $aiDir 'Formatted') "$base mix $tagNow.mp4"
     if (Test-Path $outFile) { try { $fs = [IO.File]::Open($outFile, 'Open', 'ReadWrite', 'None'); $fs.Close() } catch { Finish $false 'The AI''s cut of this moment is open somewhere (the player, the editor or CapCut). Close it and try again.' } }
@@ -54,10 +54,10 @@ try {
     $payoff0 = if ($PeakOffset -ge 0) { $PeakOffset } elseif ($null -ne (S 'payoff')) { [double](S 'payoff') } else { [Math]::Min(30.0, $dur / 2) }
 
     # ---------- 2. the plan ----------
-    $soundDir = Join-Path $PSScriptRoot 'tools\sounds'
+    $soundDir = Join-Path (Join-Path $PSScriptRoot 'tools') 'sounds'
     $soundFiles = @(Get-ChildItem $soundDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(mp3|wav|m4a|ogg)$' -and $_.BaseName -ne 'wasted' } | ForEach-Object Name)
     $plan = $null; $how = ''
-    if ($PlanFile -and (Test-Path $PlanFile)) { $plan = Get-Content $PlanFile -Raw -Encoding UTF8 | ConvertFrom-Json; $how = 'a plan handed in' }
+    if ($PlanFile -and (Test-Path $PlanFile)) { $plan = Get-Content $PlanFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; $how = 'a plan handed in' }
     else {
         $key = Get-AnthropicKey; $cli = $null
         if (-not $key) { try { $st = Get-ClaudeCliStatus; if ($st.LoggedIn) { $cli = $st.Exe } } catch { Add-SilentError $_ } }
@@ -108,7 +108,7 @@ You cannot play the video. You have the transcript with times, the reason the mo
                 zooms = @{ type = 'array'; items = @{ type = 'object'; additionalProperties = $false; required = @('at', 'seconds', 'amount', 'target'); properties = @{ at = $num; seconds = $num; amount = $num; target = @{ type = 'string'; enum = @('game', 'face', 'all') } } } }
                 sounds = @{ type = 'array'; items = @{ type = 'object'; additionalProperties = $false; required = @('at', 'file', 'volume'); properties = @{ at = $num; file = @{ type = 'string' }; volume = $num } } }
                 ending = @{ type = 'string'; enum = @('none', 'wasted') }; note = @{ type = 'string' }; wishes = @{ type = 'array'; items = @{ type = 'string' } } } }
-        $work = Join-Path $env:TEMP ("clip-aicut-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
+        $work = Join-Path (Get-ClipTempDir) ("clip-aicut-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
         try {
             $sheet = Join-Path $work 'frames.jpg'
             [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ($step / 2).ToString('0.###', $inv), '-i', $clip.FullName, '-vf', "fps=$((12.0 / $dur).ToString('0.####', $inv)),scale=-2:300,tile=4x3", '-frames:v', '1', '-update', '1', '-q:v', '4', $sheet) 'Normal')
@@ -170,15 +170,15 @@ You cannot play the video. You have the transcript with times, the reason the mo
     Write-Log "$base : planned by $how - $(if ($hookShape) { 'hook shape' } else { 'played straight' }), source $start to $end, $($cuts.Count) cut(s), $($shots.Count) shot(s), $($zooms.Count) zoom(s), $($sounds.Count) sound(s), ending $ending$(if ($wishes) { ", $($wishes.Count) wish(es) sent to the builder" }). $note"
 
     $baseSettings = if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $SettingsOverride } else { $script:SettingsFile }
-    $j0 = Get-Content $baseSettings -Raw | ConvertFrom-Json
+    $j0 = Get-Content $baseSettings -Raw | ConvertFrom-ClipJson
     $o = [ordered]@{}; foreach ($p in $j0.PSObject.Properties) { $o[$p.Name] = $p.Value }
     foreach ($k in 'layoutHook', 'layoutGameplay', 'layoutStory', 'layoutFill', 'layoutFit', 'blur', 'crop', 'editKit') { $o[$k] = $false }
     $o.layoutMix = $true; $o.mixVariant = 'mix'; $o.mixLayouts = @('gameplay', 'fill', 'fit'); $o.mixHook = [bool]$hookShape; $o.hook = $true
     $o.hookText = $headline; $o.rehookText = $rehook; $o.hookTease = [bool]$plan.open_on_tease; $o.ending = $ending
     foreach ($k in 'clipStart', 'clipEnd', 'bridgeSeconds', 'resolutionSeconds') { if ($o.Contains($k)) { $o.Remove($k) } }
-    $sf = Join-Path $env:TEMP ("clip-aicut-settings-" + [Guid]::NewGuid().ToString('N') + '.json'); [IO.File]::WriteAllText($sf, ($o | ConvertTo-Json -Depth 6), $utf8)
+    $sf = Join-Path (Get-ClipTempDir) ("clip-aicut-settings-" + [Guid]::NewGuid().ToString('N') + '.json'); [IO.File]::WriteAllText($sf, ($o | ConvertTo-Json -Depth 6), $utf8)
     $began = Get-Date
-    $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Convert-Clip.ps1')`" -Path `"$($clip.FullName)`" -PeakOffset $($payoff.ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet"
+    $proc = Start-ClipChild -Wait -Script (Join-Path $PSScriptRoot 'Convert-Clip.ps1') -More "-Path `"$($clip.FullName)`" -PeakOffset $($payoff.ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet"
     Remove-Item $sf -Force -ErrorAction SilentlyContinue
     if (-not (Test-Path $outFile) -or (Get-Item $outFile).LastWriteTime -lt $began.AddSeconds(-2)) { Write-Log "FAILED: the AI's cut of $base was planned but the clip was not made"; Finish $false 'The AI planned its cut, but the clip did not get made. The reason is in the activity log on the Home tab.' }
     $len = 0.0; try { $len = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $outFile | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }

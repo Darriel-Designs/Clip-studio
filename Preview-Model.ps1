@@ -75,7 +75,7 @@ function Get-PreviewWaveBars($Peaks, [double]$Length, [double]$Width, [double]$H
 }
 
 # ---------- the cache ----------
-function Get-PreviewCacheDir { $d = Join-Path (Join-Path $env:TEMP 'clip-review') 'preview'; try { New-Item -ItemType Directory -Force $d | Out-Null } catch { Add-SilentError $_ }; return $d }
+function Get-PreviewCacheDir { $d = Join-Path (Join-Path (Get-ClipTempDir) 'clip-review') 'preview'; try { New-Item -ItemType Directory -Force $d | Out-Null } catch { Add-SilentError $_ }; return $d }
 function Get-PreviewKey([IO.FileInfo]$File, [string]$What) {
     $s = "$($File.FullName.ToLower())|$($File.Length)|$($File.LastWriteTimeUtc.Ticks)|$What"
     $h = [Security.Cryptography.SHA1]::Create(); try { return ([BitConverter]::ToString($h.ComputeHash([Text.Encoding]::UTF8.GetBytes($s))) -replace '-', '').Substring(0, 24).ToLower() } finally { $h.Dispose() }
@@ -103,7 +103,7 @@ function Get-PreviewFacts([IO.FileInfo]$File) {
     $ck = Get-PreviewKey $File 'facts'; if ($script:PvFacts.ContainsKey($ck)) { return $script:PvFacts[$ck] }
     $o = [pscustomobject]@{ Length = $null; Fps = $null; W = $null; H = $null; Why = '' }
     try {
-        $ff = Get-ClipFfmpeg; $probe = $null; if ($ff) { $probe = Join-Path (Split-Path $ff) 'ffprobe.exe' }
+        $ff = Get-ClipFfmpeg; $probe = $null; if ($ff) { $probe = Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe') }
         if (-not $probe -or -not (Test-Path -LiteralPath $probe)) { $o.Why = 'the video tool (ffmpeg) is not on this PC' }
         else {
             $txt = (@(& $probe -v error -select_streams v:0 -show_entries 'stream=width,height,r_frame_rate,duration' -show_entries 'format=duration' -of json $File.FullName) -join "`n")

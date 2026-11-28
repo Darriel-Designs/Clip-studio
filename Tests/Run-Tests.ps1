@@ -243,7 +243,7 @@ if (-not $ffT -or -not (Test-Path $probeT)) {
         $whole = [double[]]$env2[$before]; $mid = New-Object double[] ($whole.Length - 200); [Array]::Copy($whole, 100, $mid, 0, $mid.Length)
         $r = [ClipStudio.Lag]::Best($mid, [double[]]$env2[$after]); if ($r[1] -lt 0.6) { throw "the two sounds are not alike enough to compare (likeness $([Math]::Round($r[1], 2)))" }
         return ($r[0] - 100) / 100.0 }
-    function Run-Script([string]$name, [string[]]$more) { $o = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root $name) @more; if ($LASTEXITCODE -ne 0) { throw "$name ended with an error (see ClipHotkeys.log): $(@($o) -join ' ')" }; return (@($o) -join "`n") }
+    function Run-Script([string]$name, [string[]]$more) { $o = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root $name) @more; if ($LASTEXITCODE -ne 0) { throw "$name ended with an error (see ClipHotkeys.log): $(@($o) -join ' ')" }; return (@($o) -join "`n") }
     $oldEnv = @{}; foreach ($n in 'CLIPSTUDIO_RECORDINGS', 'CLIP_BRAND_FILE', 'CLIP_SOCIALS_FILE') { $oldEnv[$n] = [Environment]::GetEnvironmentVariable($n) }
     $env:CLIPSTUDIO_RECORDINGS = $mkRecs; $env:CLIP_BRAND_FILE = Join-Path $mk 'brand.json'; $env:CLIP_SOCIALS_FILE = Join-Path $mk 'socials.json'
     try {
@@ -1275,6 +1275,8 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 if (Test-Path (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1') }      # the organize pass (11-27), Worker L: Home and Post as input, output, details
 
 if (Test-Path (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1') }      # machine round 3 (11-27), Worker T: the artist on top, the voice meeting the song, music under talk (off), swears
+. (Join-Path $PSScriptRoot 'Image-Tests.ps1')      # pictures without System.Drawing (Image.ps1): ffmpeg's raw frames, and the old and new picture code compared under 5.1
+. (Join-Path $PSScriptRoot 'Platform-Tests.ps1')      # what this machine is (Platform.ps1): the PowerShell running, temp, program names, data folders, hidden children, the app's own jobs, JSON dates, address escaping
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''

@@ -23,6 +23,7 @@ $StateFile = Join-Path $Home_ 'state.json'
 $LogFile   = Join-Path $Home_ 'ClipSplitter.log'
 $IconPng   = Join-Path $Home_ 'ClipSplitter.png'
 . (Join-Path $Home_ 'ClipSplitter.UI.ps1')
+. (Join-Path (Split-Path $Home_ -Parent) 'Platform.ps1')      # what this machine is (the temp folder)
 $Dots = [string][char]0x2026
 $script:Prog = $null
 
@@ -52,7 +53,7 @@ function Dialog {
 
 function Load-State {
   if (Test-Path $StateFile) {
-    try { $s = Get-Content $StateFile -Raw | ConvertFrom-Json; return @{ handled = @($s.handled) } } catch { }
+    try { $s = Get-Content $StateFile -Raw | ConvertFrom-ClipJson; return @{ handled = @($s.handled) } } catch { }
   }
   return @{ handled = @() }
 }
@@ -105,8 +106,8 @@ function Split-Recording($ff, $in, $out) {
   $inLen = (Get-Item $in).Length
   $dur = Get-Duration $ff $in
   $id = [guid]::NewGuid().ToString('N')
-  $crc = Join-Path $env:TEMP "clipsplitter-$id.txt"
-  $prg = Join-Path $env:TEMP "clipsplitter-$id.progress"
+  $crc = Join-Path (Get-ClipTempDir) "clipsplitter-$id.txt"
+  $prg = Join-Path (Get-ClipTempDir) "clipsplitter-$id.progress"
   $madeDir = -not (Test-Path $out)
   $done = $false
   try {

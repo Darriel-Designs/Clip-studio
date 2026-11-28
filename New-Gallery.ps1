@@ -8,13 +8,13 @@ $videos = Get-RecordingFolder
 $root = Get-HighlightsRoot
 if (-not (Test-Path $root)) { 'No highlights yet.'; return }
 
-function Rel([string]$path) { (($path.Substring($root.Length + 1) -split '\\') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/' }
+function Rel([string]$path) { (($path.Substring($root.Length + 1) -split '[\\/]') | ForEach-Object { ConvertTo-ClipUrlPart $_ }) -join '/' }
 function Html([string]$s) { [Net.WebUtility]::HtmlEncode($s) }
 
 $sections = foreach ($dir in (Get-ChildItem $root -Directory | Where-Object { $_.Name -ne 'Posted' } | Sort-Object Name -Descending)) {
     $titles = @{}
     $tf = Join-Path $dir.FullName 'clips.json'
-    if (Test-Path $tf) { try { foreach ($t in @((Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })) { $titles[$t.clip] = $t } } catch { Add-SilentError $_ } }
+    if (Test-Path $tf) { try { foreach ($t in @((Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ })) { $titles[$t.clip] = $t } } catch { Add-SilentError $_ } }
     $cards = foreach ($clip in (Get-ChildItem $dir.FullName -File -Filter '*.mp4' | Sort-Object Name)) {
         # Formatted versions: new ones live in "Formatted" (named "<clip> <layout> <shape>"), older ones in "Vertical".
         $versions = @()

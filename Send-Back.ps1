@@ -103,7 +103,7 @@ function Get-SendBackWords($u, [double]$from, [double]$to) { if (-not $u) { retu
 # $recStart and $clipLength say what footage the found clip holds: nothing outside it can be shown.
 # Returns Moment (a changed copy, or $null when nothing changed), Did (what was done, in plain words) and NotDone.
 function Edit-MomentForNote($moment, $u, $actions, [double]$recStart, [double]$clipLength) {
-    $m = $moment | ConvertTo-Json -Depth 9 | ConvertFrom-Json
+    $m = $moment | ConvertTo-Json -Depth 9 | ConvertFrom-ClipJson
     $did = @(); $not = @(); $changed = $false; $r = $script:MomentRules; $clipEnd = $recStart + $clipLength
     $whose = 'your note'; if ([string]$script:SendBackWhose) { $whose = [string]$script:SendBackWhose }; $cutBy = 'you'; if ($whose -like '*Gate*') { $cutBy = 'the rules' }      # who asked: you, or the Gate (the app's own send-back)
     $m.pieces = @($m.pieces | ForEach-Object { $_ } | Sort-Object { [double]$_.start })
@@ -291,7 +291,7 @@ function Invoke-SendBack([string]$MetaFile, [string]$ClipBase, [string]$Stage, [
         elseif ($Stage -eq 'sound') { $x = Invoke-SendBackLevel $MetaFile $ClipBase $versions; $ran = $x.Said; $ok = $x.Ok }
         else { $x = Invoke-SendBackCheck $MetaFile $ClipBase $versions; $ran = $x.Said; $ok = $x.Ok }
     } catch { $ok = $false; $ran = "Doing it again failed: $($_.Exception.Message)" }
-    $sb = (Read-StageMeta $MetaFile $ClipBase).sendBack | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+    $sb = (Read-StageMeta $MetaFile $ClipBase).sendBack | ConvertTo-Json -Depth 5 | ConvertFrom-ClipJson
     $sb.state = $(if ($ok) { 'done' } else { 'failed' }); $sb.said = $ran
     Update-ClipMeta $MetaFile $ClipBase @{ sendBack = $sb } -OnlyIfExists
     Save-ClipStages $MetaFile $ClipBase
@@ -314,23 +314,23 @@ function Invoke-SendBackRemake([string]$MetaFile, [string]$ClipBase, [string[]]$
     if (-not (Test-Path -LiteralPath $found)) { return [pscustomobject]@{ Ok = $false; Said = 'The found clip is no longer there, so the clip could not be made again.' } }
     $meta = Read-StageMeta $MetaFile $ClipBase
     $base = $script:SettingsFile; if ($SettingsOverride -and (Test-Path -LiteralPath $SettingsOverride)) { $base = $SettingsOverride }
-    $set = $null; try { $set = Get-Content -LiteralPath $base -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $set = [pscustomobject]@{} }
+    $set = $null; try { $set = Get-Content -LiteralPath $base -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { $set = [pscustomobject]@{} }
     $own = @($layouts | Where-Object { $_ -in 'hook', 'gameplay', 'story', 'fill', 'fit' }); $skipped = @($layouts | Where-Object { $_ -notin 'hook', 'gameplay', 'story', 'fill', 'fit', 'mix' })
     $said = @(); $ok = $true; $before = @{}; foreach ($l in $layouts) { $ck = $meta."check_$l"; $before[$l] = $(if ($ck) { [string]$ck.checked } else { '' }) }
     $peak = -1.0; if ($null -ne $meta.payoff) { $peak = [double]$meta.payoff }
-    $tmpSet = Join-Path $env:TEMP ("clip-sendback-" + [Guid]::NewGuid().ToString('N') + '.json')
+    $tmpSet = Join-Path (Get-ClipTempDir) ("clip-sendback-" + [Guid]::NewGuid().ToString('N') + '.json')
     try {
         if ($own.Count) {
             foreach ($pair in @(@('hook', 'layoutHook'), @('gameplay', 'layoutGameplay'), @('story', 'layoutStory'), @('fill', 'layoutFill'), @('fit', 'layoutFit'))) { $set | Add-Member -NotePropertyName $pair[1] -NotePropertyValue ($own -contains $pair[0]) -Force }
             $set | Add-Member -NotePropertyName layoutMix -NotePropertyValue $false -Force
             [IO.File]::WriteAllText($tmpSet, ($set | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding($false)))
             $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Convert-Clip.ps1'), '-Path', $found, '-Quiet', '-PeakOffset', $peak.ToString('0.0', $script:SendBackInv), '-SettingsOverride', $tmpSet)
-            & powershell.exe @a | Out-Null
+            & (Get-ClipHostExe) @a | Out-Null
         }
         if ($layouts -contains 'mix') {
             if ($meta.PSObject.Properties['moment'] -and $meta.moment) {
                 $on = @(); foreach ($pair in @(@('hook', 'layoutHook'), @('gameplay', 'layoutGameplay'), @('story', 'layoutStory'), @('fill', 'layoutFill'), @('fit', 'layoutFit'))) { $raw = $null; try { $raw = Get-Content -LiteralPath $base -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ }; if ($raw -and $raw.($pair[1]) -eq $true) { $on += $pair[0] } }
-                if ($on.Count -ge 2) { $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Make-Story.ps1'), '-Path', $found, '-Formats', ($on -join ','), '-PeakOffset', $peak.ToString('0.0', $script:SendBackInv), '-Quiet', '-NoPlan'); if ($SettingsOverride -and (Test-Path -LiteralPath $SettingsOverride)) { $a += @('-SettingsOverride', $SettingsOverride) }; & powershell.exe @a | Out-Null }
+                if ($on.Count -ge 2) { $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Make-Story.ps1'), '-Path', $found, '-Formats', ($on -join ','), '-PeakOffset', $peak.ToString('0.0', $script:SendBackInv), '-Quiet', '-NoPlan'); if ($SettingsOverride -and (Test-Path -LiteralPath $SettingsOverride)) { $a += @('-SettingsOverride', $SettingsOverride) }; & (Get-ClipHostExe) @a | Out-Null }
                 else { $skipped += 'mix' }
             } else { $skipped += 'mix' }
         }

@@ -33,7 +33,7 @@ function Get-BrandDefaults {
 # colours it had, so clips keep the look they were given until the creator picks something new.
 function Get-Brand {
     $b = Get-BrandDefaults; $j = $null; $old = $false
-    if (Test-Path $script:BrandFile) { try { $j = Get-Content $script:BrandFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ } }
+    if (Test-Path $script:BrandFile) { try { $j = Get-Content $script:BrandFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { Add-SilentError $_ } }
     if ($j) {
         $old = ($null -eq $j.version)
         if ($old) { $b.template = 'classic'; $b.pair = ''; $b.font = 'Segoe UI Black'; $b.round = 26; $b.caps = $false }
@@ -104,10 +104,10 @@ function Get-EdgePath {
 function Invoke-EdgeShot([string]$HtmlPath, [string]$PngPath, [int]$Width, [int]$Height, [double]$Scale = 1, [string]$ProfileName = 'clip-hook-edge', [switch]$NoWait) {
     $edge = Get-EdgePath; if (-not $edge) { return $false }
     Remove-Item $PngPath -Force -ErrorAction SilentlyContinue
-    $prof = Join-Path $env:TEMP $ProfileName
+    $prof = Join-Path (Get-ClipTempDir) $ProfileName
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $edgeArgs = "--headless=new --disable-gpu --no-first-run --no-default-browser-check --disable-extensions --hide-scrollbars --allow-file-access-from-files --force-device-scale-factor=$($Scale.ToString('0.##', $inv)) --default-background-color=00000000 --user-data-dir=`"$prof`" --window-size=$Width,$Height --screenshot=`"$PngPath`" `"file:///$($HtmlPath -replace '\\', '/')`""
-    $p = Start-Process $edge -ArgumentList $edgeArgs -WindowStyle Hidden -PassThru
+    $hs = Get-ClipHiddenStyle; $p = Start-Process $edge -ArgumentList $edgeArgs @hs -PassThru
     if ($NoWait) { return $p }      # the caller watches for the picture itself, so a window stays responsive
     if (-not $p.WaitForExit(25000)) { try { $p.Kill() } catch { Add-SilentError $_ } }
     for ($i = 0; $i -lt 20 -and -not (Test-Path $PngPath); $i++) { Start-Sleep -Milliseconds 150 }
@@ -197,6 +197,14 @@ function New-HookCover([string]$Text, [int]$W, [string]$OutDir, $Brand, [int]$H 
         [IO.File]::WriteAllText($html, $page, (New-Object Text.UTF8Encoding($false)))
         if (-not (Invoke-EdgeShot $html $shot $W $canvasH)) { return $null }
         # Trim the picture to what was drawn.
+        if (-not (Test-ClipDrawingRoute)) {      # PowerShell 7 and a Mac: the same trim without System.Drawing (Image.ps1)
+            $pic = Read-ClipPixels $shot; $bb = $pic.AlphaBounds(2, 6); if (-not $bb) { return $null }
+            $x0 = [Math]::Max(0, $bb[0] - 2); $y0 = [Math]::Max(0, $bb[1] - 2); $cw = [Math]::Min($pic.Width - $x0, $bb[2] - $x0 + 5); $ch = [Math]::Min($pic.Height - $y0, $bb[3] - $y0 + 5)
+            $cw -= $cw % 2; $ch -= $ch % 2
+            $pic.Crop($x0, $y0, $cw, $ch).Save($png)
+            Remove-Item $html, $shot -Force -ErrorAction SilentlyContinue
+            if ($record) { Register-CoverDrawn $Text $Brand $num }; return @{ Path = $png; Width = $cw; Height = $ch }
+        }
         Add-Type -AssemblyName System.Drawing
         $bmp = New-Object Drawing.Bitmap $shot
         try {
@@ -240,7 +248,7 @@ function Get-BrandSamples([int]$Count = 9) {
     $ff = Get-ClipFfmpeg
     if ($ff -and (Test-Path $root)) {
         foreach ($tf in (Get-ChildItem $root -Recurse -Filter clips.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {
-            $metas = @(); try { $metas = @((Get-Content $tf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ }
+            $metas = @(); try { $metas = @((Get-Content $tf.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ }
             foreach ($m in $metas) {
                 if ($out.Count -ge $Count) { break }
                 if (-not $m.title -or -not $m.clip) { continue }
@@ -335,9 +343,11 @@ function Initialize-EmojiImages([string]$text) {
         $cells = ($need | ForEach-Object { "<div>$_</div>" }) -join ''
         [IO.File]::WriteAllText($html, "<!doctype html><html><head><meta charset=`"utf-8`"><style>html,body{margin:0;background:transparent;overflow:hidden}body{display:flex}div{width:96px;height:96px;font:74px/96px 'Segoe UI Emoji';text-align:center;flex:none}</style></head><body>$cells</body></html>", (New-Object Text.UTF8Encoding($false)))
         if (Invoke-EdgeShot $html $shot (96 * $need.Count) 96 1 'clip-emoji-edge') {
+            if (-not (Test-ClipDrawingRoute)) { $pic = Read-ClipPixels $shot; for ($i = 0; $i -lt $need.Count; $i++) { $pic.Crop(96 * $i, 0, 96, 96).Save((Get-EmojiFile $need[$i])) } } else {      # PowerShell 7 and a Mac: the same cells without System.Drawing (Image.ps1)
             Add-Type -AssemblyName System.Drawing
             $bmp = New-Object Drawing.Bitmap $shot
             try { for ($i = 0; $i -lt $need.Count; $i++) { $cut = $bmp.Clone((New-Object Drawing.Rectangle (96 * $i), 0, 96, 96), [Drawing.Imaging.PixelFormat]::Format32bppArgb); $cut.Save((Get-EmojiFile $need[$i]), [Drawing.Imaging.ImageFormat]::Png); $cut.Dispose() } } finally { $bmp.Dispose() }
+            }
         }
         Remove-Item $html, $shot -Force -ErrorAction SilentlyContinue
     } catch { Add-SilentError $_ }

@@ -147,7 +147,7 @@ function Get-ZScores([double[]]$v) {
 
 # ---------- Your taste: learn from clips you deleted or posted ----------
 function Read-Ledger {
-    if (Test-Path $ledgerFile) { try { return @((Get-Content $ledgerFile -Raw | ConvertFrom-Json) | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { if (-not $_.PSObject.Properties['label']) { $_ | Add-Member -NotePropertyName label -NotePropertyValue $null }; $_ }) } catch { return @() } }
+    if (Test-Path $ledgerFile) { try { return @((Get-Content $ledgerFile -Raw | ConvertFrom-ClipJson) | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { if (-not $_.PSObject.Properties['label']) { $_ | Add-Member -NotePropertyName label -NotePropertyValue $null }; $_ }) } catch { return @() } }
     return @()
 }
 function Write-Ledger($entries) { New-Item -ItemType Directory -Force $hlRoot | Out-Null; [IO.File]::WriteAllText($ledgerFile, (ConvertTo-Json @($entries) -Depth 4)) }
@@ -165,7 +165,7 @@ function Update-Taste {
         $clipPath = Join-Path $hlRoot $e.clip
         $folder = Split-Path $clipPath
         if ($postedNames | Where-Object { $_.StartsWith($base) }) { $e.label = 'kept'; $changed = $true; continue }
-        $left = @(); if (Test-Path $folder) { $left = @(Get-ChildItem $folder -File -Recurse -Filter '*.mp4' | Where-Object { $_.BaseName.StartsWith($base) -and $_.FullName -notmatch '\\Earlier\\' }) }
+        $left = @(); if (Test-Path $folder) { $left = @(Get-ChildItem $folder -File -Recurse -Filter '*.mp4' | Where-Object { $_.BaseName.StartsWith($base) -and $_.FullName -notmatch '[\\/]Earlier[\\/]' }) }
         if ($left.Count -eq 0) { $e.label = 'deleted'; $changed = $true }
     }
     if ($changed) { Write-Ledger $ledger }
@@ -190,7 +190,7 @@ function Update-Taste {
 
 if (-not $resume) {      # sections 1 to 3 (Understand and Story). A run that carries on from Story reads their answer from story.json instead, further down.
 # ---------- 1. Listen to the whole recording (audio only, so this is quick) ----------
-$raw = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
+$raw = Join-Path (Get-ClipTempDir) ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
 try {
     $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-i', $rec.FullName, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $raw)
     if ($r.ExitCode -ne 0) { throw "could not read the audio: $($r.Error)" }
@@ -221,7 +221,7 @@ $built = $null; $momentBy = 'the plain rules'; $momentsOn = [bool]($und -and @(G
 if ($momentsOn) { . (Join-Path $PSScriptRoot 'Reaction-Layers.ps1'); . (Join-Path $PSScriptRoot 'Reaction-Moments.ps1') }
 # The sound of one stretch of the recording, a hundred readings a second (dBFS), for putting cuts on quiet points.
 function Get-MomentSound([double]$from, [double]$len) {
-    $rawM = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N')); $invM = [Globalization.CultureInfo]::InvariantCulture
+    $rawM = Join-Path (Get-ClipTempDir) ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N')); $invM = [Globalization.CultureInfo]::InvariantCulture
     try {
         $rM = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $from.ToString('0.###', $invM), '-t', $len.ToString('0.###', $invM), '-i', $rec.FullName, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $rawM)
         if ($rM.ExitCode -ne 0 -or -not (Test-Path $rawM)) { return $null }
@@ -236,7 +236,7 @@ function Get-MomentSound([double]$from, [double]$len) {
 $script:SongHeardSaid = ''
 function Test-MomentSongHeard($mo) {
     $a = [double]$mo.songSpan.start; $len = [double]$mo.songSpan.end - $a; if ($len -lt 6.0) { return $null }
-    $rawS = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N')); $invS = [Globalization.CultureInfo]::InvariantCulture
+    $rawS = Join-Path (Get-ClipTempDir) ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N')); $invS = [Globalization.CultureInfo]::InvariantCulture
     try {
         $rS = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $a.ToString('0.###', $invS), '-t', $len.ToString('0.###', $invS), '-i', $rec.FullName, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', $rawS)
         if ($rS.ExitCode -ne 0 -or -not (Test-Path $rawS) -or (Get-Item $rawS).Length -lt 16000) { return $null }
@@ -270,7 +270,7 @@ if ($crewAi -and $settings.aiPicks -and ((Get-AnthropicKey) -or (Get-ClaudeCliSt
     #   mic  - your own microphone spikes (a shout, a laugh), on recordings that keep the mic on its own audio track
     # Claude still judges every one of them; this only decides what it gets to look at.
     function Get-BandScore([string[]]$pick) {
-        $rawB = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
+        $rawB = Join-Path (Get-ClipTempDir) ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
         try {
             $rB = Invoke-ClipFfmpeg $ffmpeg (@('-hide_banner', '-loglevel', 'error', '-y', '-i', $rec.FullName, '-vn') + $pick + @('-ac', '1', '-ar', '8000', '-f', 's16le', $rawB))
             if ($rB.ExitCode -ne 0) { return $null }
@@ -479,7 +479,7 @@ else {
     }
     if ($FromCut) {
         if (-not (Test-Path -LiteralPath $storyFile)) { throw 'No run is waiting after Story for this recording, so there is nothing to carry on.' }
-        $story = Get-Content -LiteralPath $storyFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $story = Get-Content -LiteralPath $storyFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson
         $momentBy = [string]$story.momentBy; $momentsOn = [bool]$story.momentsOn; $fromSongs = [bool]$story.fromSongs; $useWords = [bool]$story.useWords; $botAlsoFound = [int]$story.botAlsoFound
         if ($null -ne $story.aiCount) { $aiPicks = @(1..([Math]::Max(1, [int]$story.aiCount))) }      # only how many there were is said, in the notes
         $built = [pscustomobject]@{ Notes = @($story.notes | ForEach-Object { $_ } | Where-Object { $_ }) }
@@ -498,14 +498,14 @@ else {
     } else {
         $kdir = Get-RecordingClipsFolder $rec.FullName; $momFile = Join-Path $kdir 'moments.json'
         if (-not (Test-Path -LiteralPath $momFile)) { throw 'No held-back moments are on record for this recording.' }
-        $mom = Get-Content -LiteralPath $momFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $mom = Get-Content -LiteralPath $momFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson
         $want = 0.0; if (-not [double]::TryParse($KeepHeld, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$want)) { throw "'$KeepHeld' is not a second of the recording." }
         $heldAll = @($mom.heldBack | ForEach-Object { $_ } | Where-Object { $_ }); $pick = $heldAll | Where-Object { [Math]::Abs([double]$_.at - $want) -lt 0.26 } | Select-Object -First 1
         if (-not $pick) { throw "No held-back moment is on record at $KeepHeld seconds of this recording." }
         $momentBy = [string]$mom.decidedBy; $momentsOn = $true; $fromSongs = $true; $built = [pscustomobject]@{ Notes = @($mom.notes | ForEach-Object { $_ } | Where-Object { $_ }) }
         $heldList = @($heldAll | Where-Object { -not [object]::ReferenceEquals($_, $pick) }); $script:madeBefore = @($mom.made | ForEach-Object { $_ } | Where-Object { $_ })
         $kh = ConvertTo-KeptHighlight $pick; $top = 0
-        foreach ($e0 in @($(if (Test-Path -LiteralPath (Join-Path $kdir 'clips.json')) { Get-Content -LiteralPath (Join-Path $kdir 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json }) | ForEach-Object { $_ })) { if ([string]$e0.clip -match ' highlight (\d+) at ') { $top = [Math]::Max($top, [int]$Matches[1]) } }
+        foreach ($e0 in @($(if (Test-Path -LiteralPath (Join-Path $kdir 'clips.json')) { Get-Content -LiteralPath (Join-Path $kdir 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-ClipJson }) | ForEach-Object { $_ })) { if ([string]$e0.clip -match ' highlight (\d+) at ') { $top = [Math]::Max($top, [int]$Matches[1]) } }
         $kh | Add-Member -NotePropertyName Rank -NotePropertyValue ($top + 1) -Force; $highlights = @($kh)
         Write-Log "$($rec.Name): keeping the moment at $([string]$pick.clock) that was held back, as you asked. The rule had said: $([string]$pick.why)"
     }
@@ -655,7 +655,7 @@ if (-not $NoFormat) {
             # The settings handed to this run are handed on (the Story maker read the saved settings whatever was asked).
             $moreS = ''; if (@($script:titles | Where-Object { $_.clip -eq [IO.Path]::GetFileNameWithoutExtension($c.Path) -and $_.PSObject.Properties['moment'] }).Count) { $moreS += ' -NoPlan' }
             if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $moreS += " -SettingsOverride `"$SettingsOverride`"" }
-            $p = Start-Process powershell.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$storyMaker`" -Path `"$($c.Path)`" -Formats `"$($on -join ',')`" -PeakOffset $(([double]$c.Peak).ToString('0.0', $invF)) -Quiet$moreS"
+            $p = Start-ClipChild -Wait -Script $storyMaker -More "-Path `"$($c.Path)`" -Formats `"$($on -join ',')`" -PeakOffset $(([double]$c.Peak).ToString('0.0', $invF)) -Quiet$moreS"
             if ($p.ExitCode -ne 0) { Write-Log "$([IO.Path]::GetFileName($c.Path)): the mixed clip could not be made (see the lines above)" }
         } else { & $converter -Path $c.Path -PeakOffset $c.Peak -Quiet -SettingsOverride $SettingsOverride }
     }

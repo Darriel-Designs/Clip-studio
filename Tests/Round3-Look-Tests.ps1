@@ -165,7 +165,7 @@ Check 'swears: starred in the words and the headline, silent in the sound for th
 # from 3.9 to 8.1 s and with no song from 9.4 s; made by Convert-Clip.ps1 itself with the app's own record rule and levelling.
 function Invoke-R3Make([string]$clipPath, [string]$settings, [string]$recs) {
     $old = $env:CLIPSTUDIO_RECORDINGS; $env:CLIPSTUDIO_RECORDINGS = $recs
-    try { $o = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Convert-Clip.ps1') -Path $clipPath -Quiet -SettingsOverride $settings; if ($LASTEXITCODE -ne 0) { throw "the clip maker ended with an error: $(@($o) -join ' ')" } } finally { $env:CLIPSTUDIO_RECORDINGS = $old }
+    try { $o = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Convert-Clip.ps1') -Path $clipPath -Quiet -SettingsOverride $settings; if ($LASTEXITCODE -ne 0) { throw "the clip maker ended with an error: $(@($o) -join ' ')" } } finally { $env:CLIPSTUDIO_RECORDINGS = $old }
 }
 $script:r3E = $null
 Check 'through the clip maker, microphone on its own track: his voice over the song comes up 4 dB, the song and the rest are untouched, the whole is -14 LUFS, and the clip says what it did' {

@@ -70,7 +70,7 @@ try {
     $done = @(); $look = @()
     # what goes on the picture, and what part of the clip is shown, for the check: the caption lines (when there are any) and the whole clip
     $capList = @(); if ($srtRel) { try { $capList = @(Read-Srt (Join-Path $ToolsDir $srtRel) | ForEach-Object { [pscustomobject]@{ s = [Math]::Round([double]$_.Start, 2); e = [Math]::Round([double]$_.End, 2); text = [string]$_.Text } }) } catch { Add-SilentError $_ } }
-    $clipLen = 0.0; try { $clipLen = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture) } catch { Add-SilentError $_ }
+    $clipLen = 0.0; try { $clipLen = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture) } catch { Add-SilentError $_ }
     $metaFile = Join-Path $clip.DirectoryName 'clips.json'
     foreach ($job in $jobs) {
         $final = Join-Path $outDir ("{0} {1}.mp4" -f $clip.BaseName, $job.Name)

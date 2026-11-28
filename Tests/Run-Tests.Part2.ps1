@@ -169,7 +169,7 @@ else {
     [IO.File]::WriteAllText((Join-Path $dirV 'clips.json'), (ConvertTo-Json @([pscustomobject]@{ clip = $baseV; title = 'A made-up clip' }) -Depth 4))
     $setV = Join-Path $tmp 'vert-settings.json'; [IO.File]::WriteAllText($setV, '{"blur":true,"crop":false,"captions":false,"aiPicks":false}')
     $wasV = Get-ClipLoudness $clipV; $oldRecsV = $env:CLIPSTUDIO_RECORDINGS; $env:CLIPSTUDIO_RECORDINGS = $recsV
-    try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Convert-Vertical.ps1') -Path $clipV -Quiet -SettingsOverride $setV | Out-Null } finally { $env:CLIPSTUDIO_RECORDINGS = $oldRecsV }
+    try { & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Convert-Vertical.ps1') -Path $clipV -Quiet -SettingsOverride $setV | Out-Null } finally { $env:CLIPSTUDIO_RECORDINGS = $oldRecsV }
     $outV = Join-Path $dirV "Vertical\$baseV blur.mp4"
     Check 'the vertical maker makes its version, tall, and leaves no side file behind' {
         if (-not (Test-Path -LiteralPath $outV)) { throw 'no vertical version was made' }; Equal (& $probeT -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 $outV | Select-Object -First 1) '1080,1920'

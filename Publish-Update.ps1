@@ -8,12 +8,13 @@
 param([Parameter(Mandatory = $true)][string]$Note, [switch]$NoPush)
 
 $root = $PSScriptRoot
-$git = @("$env:ProgramFiles\Git\cmd\git.exe", "$env:LOCALAPPDATA\Programs\Git\cmd\git.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+. (Join-Path $root 'Platform.ps1')      # what this machine is (the PowerShell running now)
+$git = @("$env:ProgramFiles\Git\cmd\git.exe", "$env:LOCALAPPDATA\Programs\Git\cmd\git.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1; if (-not $git -and -not (Test-ClipIsWindows)) { $git = [string](Get-Command git -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
 if (-not $git) { Write-Output 'Git is not installed on this PC.'; exit 1 }
 if (-not (Test-Path (Join-Path $root '.git'))) { Write-Output 'This folder is not under version control yet.'; exit 1 }
 
 Write-Output 'Running the checks...'
-$out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Tests\Run-Tests.ps1')
+$out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Join-Path $root 'Tests') 'Run-Tests.ps1')
 if ($LASTEXITCODE -ne 0) { $out | Where-Object { $_ -match 'FAIL|passed' } | Write-Output; Write-Output 'Not published: fix the failing checks first.'; exit 1 }
 
 $vf = Join-Path $root 'VERSION'; $old = ''; try { $old = ([IO.File]::ReadAllText($vf)).Trim() } catch { }

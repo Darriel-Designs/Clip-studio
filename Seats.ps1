@@ -244,7 +244,7 @@ function Get-CrewNth([int]$n) { switch ($n) { 1 { return 'first' } 2 { return 's
 function Get-CrewSeatsFile { if ($script:CrewSeatsFile) { return [string]$script:CrewSeatsFile }; if ($env:CLIP_SEATS_FILE) { return [string]$env:CLIP_SEATS_FILE }; return (Join-Path $script:FeedbackDir 'seats.json') }
 function Read-CrewFile {
     $f = Get-CrewSeatsFile; $o = $null
-    if ([IO.File]::Exists($f)) { try { $o = Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_; $o = $null } }
+    if ([IO.File]::Exists($f)) { try { $o = Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { Add-SilentError $_; $o = $null } }
     if (-not $o) { $o = [pscustomobject]@{ version = 1 } }
     if (-not $o.PSObject.Properties['seats'] -or -not $o.seats) { $o | Add-Member -NotePropertyName seats -NotePropertyValue ([pscustomobject]@{}) -Force }
     if (-not $o.PSObject.Properties['limits'] -or -not $o.limits) { $o | Add-Member -NotePropertyName limits -NotePropertyValue ([pscustomobject]@{}) -Force }
@@ -550,7 +550,7 @@ function Get-CrewNotesPassed($clips, [int]$max = 4) {
 function Get-CrewRunFile([string]$Dir) { return (Join-Path $Dir 'seats.json') }
 function Read-CrewRun([string]$Dir) {
     $o = $null; $f = Get-CrewRunFile $Dir
-    if ([IO.File]::Exists($f)) { try { $o = Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ } }
+    if ([IO.File]::Exists($f)) { try { $o = Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { Add-SilentError $_ } }
     return $o
 }
 # One call a seat made (or did not make), written down when it happened. $Lines and $Stills are what was counted as the
@@ -798,10 +798,10 @@ function Invoke-CrewMake([string]$Dir, [string[]]$Clips, [string]$SettingsOverri
         $meta = Read-StageMeta $mf $c; $peak = -1.0; if ($meta -and $null -ne $meta.payoff) { $peak = [double]$meta.payoff }
         if ($on.Count -ge 2 -and $meta -and $meta.PSObject.Properties['moment'] -and $meta.moment) {
             $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Make-Story.ps1'), '-Path', $found, '-Formats', ($on -join ','), '-PeakOffset', $peak.ToString('0.0', $inv), '-Quiet', '-NoPlan'); if ($SettingsOverride) { $a += @('-SettingsOverride', $SettingsOverride) }
-            & powershell.exe @a | Out-Null
+            & (Get-ClipHostExe) @a | Out-Null
         } else {
             $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Convert-Clip.ps1'), '-Path', $found, '-Quiet', '-PeakOffset', $peak.ToString('0.0', $inv)); if ($SettingsOverride) { $a += @('-SettingsOverride', $SettingsOverride) }
-            & powershell.exe @a | Out-Null
+            & (Get-ClipHostExe) @a | Out-Null
         }
         $made++
     }
@@ -962,7 +962,7 @@ function Edit-CrewCut([string]$MetaFile, [string]$ClipBase, [string]$Action, [in
     Import-CrewSendBack
     $dir = Split-Path $MetaFile -Parent; $u = Read-StageJson (Join-Path $dir 'understanding.json')
     $recStart = [double]$meta.recStart; $clipEnd = $recStart + [double]$meta.recLength; $inv = [Globalization.CultureInfo]::InvariantCulture
-    $m = $meta.moment | ConvertTo-Json -Depth 9 | ConvertFrom-Json
+    $m = $meta.moment | ConvertTo-Json -Depth 9 | ConvertFrom-ClipJson
     $m.pieces = @(Get-StageList2 $m.pieces | Sort-Object { [double]$_.start }); $m.cuts = @(Get-StageList2 $m.cuts | Sort-Object { [double]$_.start })
     $wasBy = Get-StageWho ([string]$m.decidedBy) -Choice; $wasLine = "$(Get-StagePlural @($m.pieces).Count 'piece'), $([int][Math]::Round([double]$m.length)) s"
     $did = ''
@@ -986,8 +986,8 @@ function Edit-CrewCut([string]$MetaFile, [string]$ClipBase, [string]$Action, [in
             foreach ($q in @($m.pieces)) {
                 if (-not [object]::ReferenceEquals($q, $p)) { [void]$ps.Add($q); continue }
                 $ls = $From - [double]$q.start; $rs = [double]$q.end - $To
-                if ($ls -gt 0.05) { $l = $q | ConvertTo-Json -Depth 5 | ConvertFrom-Json; $l.end = [Math]::Round($From, 2); [void]$ps.Add($l) }
-                if ($rs -gt 0.05) { $r2 = $q | ConvertTo-Json -Depth 5 | ConvertFrom-Json; $r2.start = [Math]::Round($To, 2); [void]$ps.Add($r2) }
+                if ($ls -gt 0.05) { $l = $q | ConvertTo-Json -Depth 5 | ConvertFrom-ClipJson; $l.end = [Math]::Round($From, 2); [void]$ps.Add($l) }
+                if ($rs -gt 0.05) { $r2 = $q | ConvertTo-Json -Depth 5 | ConvertFrom-ClipJson; $r2.start = [Math]::Round($To, 2); [void]$ps.Add($r2) }
             }
             $m.pieces = @($ps.ToArray())
             $m.cuts = @(@($m.cuts) + @([pscustomobject][ordered]@{ start = [Math]::Round($From, 2); end = [Math]::Round($To, 2); seconds = [Math]::Round($To - $From, 2); why = 'you took it out at the Editor''s desk'; kind = 'yours'; by = 'you'; words = $words; quiet = $false }) | Sort-Object { [double]$_.start })

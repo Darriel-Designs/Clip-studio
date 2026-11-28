@@ -19,7 +19,7 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 try {
     $clip = Get-Item -LiteralPath $Path
     $base = $clip.BaseName; $dir = $clip.DirectoryName; $metaFile = Join-Path $dir 'clips.json'
-    function Read-All { if (Test-Path $metaFile) { try { return @((Get-Content $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
+    function Read-All { if (Test-Path $metaFile) { try { return @((Get-Content $metaFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
     function Save-Meta([hashtable]$values) {
         Update-ClipMeta $metaFile $base $values
     }
@@ -33,7 +33,7 @@ try {
     if (-not $palette) { $palette = @('gameplay', 'fill') }
     $palette = @('gameplay', 'fill', 'fit' | Where-Object { $palette -contains $_ })
 
-    $ffmpeg = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ffmpeg) 'ffprobe.exe'
+    $ffmpeg = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')
     $dur = 0.0; try { $dur = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
     $payoff = if ($PeakOffset -ge 0) { $PeakOffset } elseif ($null -ne (M 'payoff')) { [double](M 'payoff') } else { [Math]::Min(30.0, $dur / 2) }
 
@@ -74,7 +74,7 @@ You cannot watch the video. You have the transcript with times, the reason the m
                             alternate = @{ type = @('object', 'null'); additionalProperties = $false; required = @('why', 'shots'); properties = @{ why = @{ type = 'string' }; shots = $shotSchema } } } }
         $plan = $null
         try {
-            $work = Join-Path $env:TEMP ("clip-story-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
+            $work = Join-Path (Get-ClipTempDir) ("clip-story-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
             try {
                 $sheet = Join-Path $work 'frames.jpg'
                 [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-vf', "fps=$((6.0 / $dur).ToString('0.####', $inv)),scale=-2:270,tile=3x2", '-frames:v', '1', '-update', '1', '-q:v', '4', $sheet) 'Normal')
@@ -116,14 +116,14 @@ You cannot watch the video. You have the transcript with times, the reason the m
 
     # ---------- 2 and 3. make the clip, and the alternate if there is one ----------
     $baseSettings = if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $SettingsOverride } else { $script:SettingsFile }
-    $j0 = Get-Content $baseSettings -Raw | ConvertFrom-Json
+    $j0 = Get-Content $baseSettings -Raw | ConvertFrom-ClipJson
     $tag = ([string]$j0.ratio) -replace ':', 'x'; if (-not $tag) { $tag = '9x16' }
     foreach ($variant in @('mix') + $(if ($alt) { @('alt') } else { @() })) {
         $o = [ordered]@{}; foreach ($p in $j0.PSObject.Properties) { $o[$p.Name] = $p.Value }
         foreach ($k in 'layoutHook', 'layoutGameplay', 'layoutStory', 'layoutFill', 'layoutFit', 'blur', 'crop', 'editKit') { $o[$k] = $false }
         $o.layoutMix = $true; $o.mixVariant = $variant; $o.mixLayouts = @($palette); $o.mixHook = [bool]$useHook; $o.hook = $true
-        $sf = Join-Path $env:TEMP ("clip-story-settings-" + [Guid]::NewGuid().ToString('N') + '.json'); [IO.File]::WriteAllText($sf, ($o | ConvertTo-Json -Depth 6), $utf8)
-        $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Convert-Clip.ps1')`" -Path `"$($clip.FullName)`" -PeakOffset $($payoff.ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet"
+        $sf = Join-Path (Get-ClipTempDir) ("clip-story-settings-" + [Guid]::NewGuid().ToString('N') + '.json'); [IO.File]::WriteAllText($sf, ($o | ConvertTo-Json -Depth 6), $utf8)
+        $proc = Start-ClipChild -Wait -Script (Join-Path $PSScriptRoot 'Convert-Clip.ps1') -More "-Path `"$($clip.FullName)`" -PeakOffset $($payoff.ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet"
         Remove-Item $sf -Force -ErrorAction SilentlyContinue
     }
     if (-not $alt) { Remove-Item (Join-Path (Join-Path $dir 'Formatted') "$base alt $tag.mp4") -Force -ErrorAction SilentlyContinue }      # an alternate from an earlier plan no longer applies

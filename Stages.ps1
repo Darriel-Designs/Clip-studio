@@ -80,7 +80,7 @@ function Get-StagePlural([int]$n, [string]$one, [string]$many = '') { if (-not $
 function Get-StageShort([string]$s, [int]$max = 140) { $s = ([string]$s).Trim(); if ($s.Length -le $max) { return $s }; return ($s.Substring(0, $max).TrimEnd() + '...') }
 function Read-StageJson([string]$path) {
     if (-not $path -or -not [IO.File]::Exists($path)) { return $null }
-    try { return (Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { Add-SilentError $_; return $null }
+    try { return (Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-ClipJson) } catch { Add-SilentError $_; return $null }
 }
 # Who decided, in the four words the record uses. What a step wrote as "measured" for a CHOICE (keep this moment, cut
 # this pause) is the plain rules at work on a measurement, so a choice is given to "the rules"; a fact stays "measured".

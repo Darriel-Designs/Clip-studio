@@ -1,6 +1,8 @@
 # Shared helpers for the clip scripts: settings, tool paths, running ffmpeg.
 
 $script:ClipRoot = $PSScriptRoot
+. (Join-Path $PSScriptRoot 'Platform.ps1')      # what this machine is: the PowerShell running, temp, program names, data folders, hidden children, JSON dates
+. (Join-Path $PSScriptRoot 'Image.ps1')      # pictures without System.Drawing (PowerShell 7 and a Mac); under 5.1 only Test-ClipDrawingRoute is asked
 $script:ToolsDir = Join-Path $PSScriptRoot 'tools'
 $script:SettingsFile = Join-Path $PSScriptRoot 'settings.json'
 $script:WhisperModelRel = 'models/ggml-small.en.bin'
@@ -13,7 +15,7 @@ function Get-ClipSettings {
                      cam = [pscustomobject]@{ x = 0; y = 0; w = 0; h = 0 } }
     if (Test-Path $script:SettingsFile) {
         try {
-            $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json
+            $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-ClipJson
             foreach ($k in @($s.Keys)) { if ($null -ne $j.$k) { $s[$k] = $j.$k } }
         } catch {}
     }
@@ -101,7 +103,7 @@ function Get-CamFileTimes([string]$file) {
     $ff = Get-FullFfmpeg; if (-not $ff) { return $null }
     $inv = [Globalization.CultureInfo]::InvariantCulture
     try {
-        $o = & (Join-Path (Split-Path $ff) 'ffprobe.exe') -v error -show_entries format=start_time,duration -of csv=p=0 $file | Select-Object -First 1
+        $o = & (Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=start_time,duration -of csv=p=0 $file | Select-Object -First 1
         $a = [double]::Parse(($o -split ',')[0], $inv); $b = [double]::Parse(($o -split ',')[1], $inv)
         return [pscustomobject]@{ Start = $a; End = $(if ($b -gt $a) { $b } else { $a + $b }) }      # with clock times kept, "duration" is the end time
     } catch { return $null }
@@ -136,7 +138,7 @@ namespace ClipStudio { public static class Lag {
 function Find-AudioLag([string]$fileA, [double]$startA, [string]$mapA, [string]$fileB, [double]$startB, [double]$length, [double]$maxLag = 2.5) {
     $ff = Get-FullFfmpeg; if (-not $ff) { return $null }
     $inv = [Globalization.CultureInfo]::InvariantCulture; $f = { param([double]$x) $x.ToString('0.###', $inv) }
-    $ra = Join-Path $env:TEMP ("clip-lag-" + [Guid]::NewGuid().ToString('N') + '-a.raw'); $rb = $ra -replace '-a\.raw$', '-b.raw'
+    $ra = Join-Path (Get-ClipTempDir) ("clip-lag-" + [Guid]::NewGuid().ToString('N') + '-a.raw'); $rb = $ra -replace '-a\.raw$', '-b.raw'
     try {
         $bFrom = [Math]::Max(0.0, $startB - $maxLag); $lead = $startB - $bFrom
         [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', (& $f $startA), '-t', (& $f $length), '-i', $fileA, '-map', $mapA, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $ra) 'BelowNormal')
@@ -152,7 +154,7 @@ function Find-AudioLag([string]$fileA, [double]$startA, [string]$mapA, [string]$
 # Returns @{ Colour = '0xRRGGBB'; Share = part of the picture that is green }, or $null when there is too little green to cut round.
 function Get-CamKey([string]$camFile, [double]$at = 5) {
     $ff = Get-FullFfmpeg; if (-not $ff) { return $null }
-    $raw = Join-Path $env:TEMP ("clip-key-" + [Guid]::NewGuid().ToString('N') + '.raw')
+    $raw = Join-Path (Get-ClipTempDir) ("clip-key-" + [Guid]::NewGuid().ToString('N') + '.raw')
     try {
         [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([string][int]$at), '-i', $camFile, '-frames:v', '1', '-vf', 'scale=96:54', '-pix_fmt', 'rgb24', '-f', 'rawvideo', $raw) 'BelowNormal')
         if (-not (Test-Path $raw)) { return $null }
@@ -215,7 +217,7 @@ function Update-ClipMeta([string]$MetaFile, [string]$ClipBase, [hashtable]$Value
     $mx = New-Object Threading.Mutex($false, 'ClipStudioClipNotes'); $got = $false
     try {
         try { $got = $mx.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $got = $true }      # the last holder was killed: the lock is ours
-        $all = @(); if ([IO.File]::Exists($MetaFile)) { try { $all = @((Get-Content -LiteralPath $MetaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { $all = @() } }
+        $all = @(); if ([IO.File]::Exists($MetaFile)) { try { $all = @((Get-Content -LiteralPath $MetaFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { $all = @() } }
         $e = $all | Where-Object { $_.clip -eq $ClipBase } | Select-Object -First 1
         if (-not $e) { if ($OnlyIfExists) { return }; $e = [pscustomobject]@{ clip = $ClipBase }; $all += $e }
         if ($Replace) { foreach ($old in @($e.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'clip' })) { $e.PSObject.Properties.Remove($old) } }
@@ -278,7 +280,7 @@ function Save-ClipSettings($settings) {
 
 # The full ffmpeg build (captions + Whisper) if installed, otherwise the one Streamlabs ships.
 function Get-FullFfmpeg {
-    $ff = Get-ChildItem (Join-Path $script:ToolsDir 'ffmpeg') -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    $ff = Get-ChildItem (Join-Path $script:ToolsDir 'ffmpeg') -Recurse -Filter (Get-ClipToolName 'ffmpeg') -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($ff) { return $ff.FullName }
     return $null
 }
@@ -322,7 +324,7 @@ function Invoke-ClipFfmpeg([string]$exe, [string[]]$ffArgs, [string]$priority = 
 # Recordings made with separate audio tracks carry: 1 = everything (what the stream heard), 2 = your mic, 3 = the game, 4 = alerts.
 # Clips cut from them keep all the tracks. Older recordings have just the one mixed track.
 function Get-AudioTrackCount([string]$file) {
-    try { $ff = Get-ClipFfmpeg; if (-not $ff) { return 0 }; return @(& (Join-Path (Split-Path $ff) 'ffprobe.exe') -v error -select_streams a -show_entries stream=index -of csv=p=0 $file).Count } catch { return 0 }
+    try { $ff = Get-ClipFfmpeg; if (-not $ff) { return 0 }; return @(& (Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe')) -v error -select_streams a -show_entries stream=index -of csv=p=0 $file).Count } catch { return 0 }
 }
 # Which audio stream to listen to for "me", "game" or "both". Falls back to the mix when the file has no separate tracks.
 function Get-AudioTrackIndex([string]$file, [string]$who) {
@@ -411,9 +413,9 @@ function New-ClipCaptions([string]$clipPath, [string]$who = 'both') {
 # ("claude auth login"), scripts can ask Claude things through your subscription instead of a paid API key.
 function Get-ClaudeCli {
     if ($env:CLIP_CLAUDE_EXE) { if (Test-Path -LiteralPath $env:CLIP_CLAUDE_EXE -PathType Leaf) { return [string]$env:CLIP_CLAUDE_EXE }; return $null }      # a stand-in the tests point the app at
-    $found =@(Get-Item (Join-Path $env:LOCALAPPDATA 'Claude-Data\*\claude-code\*\*\claude.exe') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+    $found =@(Get-Item (Join-Path (Get-ClipDataDir 'Local') 'Claude-Data\*\claude-code\*\*\claude.exe') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
     if ($found) { return $found[0].FullName }
-    $p = Join-Path $env:USERPROFILE '.local\bin\claude.exe'; if (Test-Path $p) { return $p }
+    $p = Join-Path (Join-Path (Join-Path (Get-ClipDataDir 'Home') '.local') 'bin') (Get-ClipToolName 'claude'); if (Test-Path $p) { return $p }
     $g = Get-Command claude -ErrorAction SilentlyContinue; if ($g) { return $g.Source }
     return $null
 }
@@ -455,14 +457,14 @@ function Save-ClaudeLogins($list) {
         $k = $l.name.ToLowerInvariant(); if ($names.ContainsKey($k)) { throw "Two logins are called $($l.name). Give each its own name." }; $names[$k] = $true
         $clean += [ordered]@{ name = $l.name; folder = $l.folder; on = [bool]$l.on }
     }
-    $o = [ordered]@{}; if (Test-Path -LiteralPath $script:SettingsFile) { $j = Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-Json; if ($j) { foreach ($pr in $j.PSObject.Properties) { $o[$pr.Name] = $pr.Value } } }
+    $o = [ordered]@{}; if (Test-Path -LiteralPath $script:SettingsFile) { $j = Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-ClipJson; if ($j) { foreach ($pr in $j.PSObject.Properties) { $o[$pr.Name] = $pr.Value } } }
     $o['claudeLogins'] = $clean
     Save-ClipSettings $o
 }
 # The folders under the user's own folder that hold a Claude sign-in (named .claude something, with the sign-in file in
 # them). Only whether the file is there is looked at; it is never opened.
 function Find-ClaudeSignInFolders([string]$root = '') {
-    if (-not $root) { $root = [string]$env:CLIP_LOGINS_HOME }; if (-not $root) { $root = [string]$env:USERPROFILE }
+    if (-not $root) { $root = [string]$env:CLIP_LOGINS_HOME }; if (-not $root) { $root = [string](Get-ClipDataDir 'Home') }
     if (-not $root -or -not (Test-Path -LiteralPath $root -PathType Container)) { return @() }
     return @(Get-ChildItem -LiteralPath $root -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.claude*' -and (Test-Path -LiteralPath (Join-Path $_.FullName '.credentials.json') -PathType Leaf) } | Sort-Object Name |
         ForEach-Object { [pscustomobject]@{ Folder = $_.FullName; Name = $_.Name; Usual = ($_.Name -eq '.claude') } })
@@ -470,7 +472,7 @@ function Find-ClaudeSignInFolders([string]$root = '') {
 # ----- what is remembered about each login -----
 function Read-ClaudeLoginState {
     $h = @{}; $f = Get-ClaudeLoginsStateFile
-    if ([IO.File]::Exists($f)) { try { $o = [IO.File]::ReadAllText($f) | ConvertFrom-Json; if ($o -and $o.logins) { foreach ($p in $o.logins.PSObject.Properties) { $h[$p.Name] = $p.Value } } } catch { Add-SilentError $_ } }
+    if ([IO.File]::Exists($f)) { try { $o = [IO.File]::ReadAllText($f) | ConvertFrom-ClipJson; if ($o -and $o.logins) { foreach ($p in $o.logins.PSObject.Properties) { $h[$p.Name] = $p.Value } } } catch { Add-SilentError $_ } }
     return $h
 }
 function Set-ClaudeLoginState([string]$key, [hashtable]$fields) {
@@ -795,7 +797,7 @@ function Invoke-AiSeat($seat, [string]$system, $messages, [int]$timeoutSec = 240
         }
         default {      # claude-login: the request goes into a folder as files, and the Claude tool reads them
             $st = Get-ClaudeCliStatus; if (-not $st.LoggedIn) { throw 'the Claude tool is not signed in on this PC' }
-            $work = Join-Path $env:TEMP ("clip-ai-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
+            $work = Join-Path (Get-ClipTempDir) ("clip-ai-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $work | Out-Null
             try {
                 $utf8 = New-Object Text.UTF8Encoding($false); $sb = New-Object Text.StringBuilder; $imgs = @()
                 foreach ($m in @($messages)) {
@@ -904,7 +906,7 @@ function Get-Socials {
     foreach ($p in $script:SocialPlatforms) { $o.handles[$p] = '' }
     if (Test-Path $script:SocialsFile) {
         try {
-            $j = Get-Content $script:SocialsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            $j = Get-Content $script:SocialsFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson
             foreach ($k in 'show', 'position', 'lead', 'other') { if ($j.PSObject.Properties[$k]) { $o[$k] = [string]$j.$k } }
             if ($j.PSObject.Properties['seconds']) { $o.seconds = [Math]::Min(15, [Math]::Max(2, [int]$j.seconds)) }
             if ($j.handles) { foreach ($p in $script:SocialPlatforms) { if ($j.handles.PSObject.Properties[$p]) { $o.handles[$p] = [string]$j.handles.$p } } }
@@ -1131,7 +1133,7 @@ function Set-ClipLoudness([string]$File) {
     try {
         if (-not (Test-Path -LiteralPath $File) -or (Get-Item -LiteralPath $File).Length -le 0) { $res.Said = 'there was no clip to level'; return $res }
         $ff = Get-ClipFfmpeg; if (-not $ff) { $res.Said = 'the sound was not levelled: ffmpeg was not found'; return $res }
-        $long = "$(& (Join-Path (Split-Path $ff) 'ffprobe.exe') -v error -select_streams a:0 -show_entries stream=duration -of csv=p=0 $File | Select-Object -First 1)".Trim()
+        $long = "$(& (Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe')) -v error -select_streams a:0 -show_entries stream=duration -of csv=p=0 $File | Select-Object -First 1)".Trim()
         if (-not $long) { $res.Said = 'the clip has no sound, so there was nothing to level'; return $res }
         # When its gain follows the sound, loudnorm pads the end of the sound out to a whole tenth of a second (seen: 20.003 s became 20.1 s).
         # The sound is cut back to the length it had, so the clip stays exactly as long as it was.
@@ -1399,11 +1401,11 @@ function Get-ClipCheckMark($meta, [string]$layout) {
 $script:SeenFile = Join-Path $PSScriptRoot 'seen-clips.json'
 function Get-MadeClipFiles {
     return @(Get-ChildItem (Get-HighlightsRoot) -Recurse -File -Filter '*.mp4' -ErrorAction SilentlyContinue |
-        Where-Object { $_.DirectoryName -match '\\Formatted$' -and $_.BaseName -match ' (hook|gameplay|story|fill|fit|mix|alt|captioned) \d+x\d+( v\d+)?$' })
+        Where-Object { $_.DirectoryName -match '[\\/]Formatted$' -and $_.BaseName -match ' (hook|gameplay|story|fill|fit|mix|alt|captioned) \d+x\d+( v\d+)?$' })
 }
 function Get-SeenMap {
     $map = @{}
-    if (Test-Path $script:SeenFile) { try { $j = Get-Content $script:SeenFile -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($p in $j.PSObject.Properties) { $map[$p.Name] = [string]$p.Value } } catch { } }
+    if (Test-Path $script:SeenFile) { try { $j = Get-Content $script:SeenFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; foreach ($p in $j.PSObject.Properties) { $map[$p.Name] = [string]$p.Value } } catch { } }
     else {
         # first time: everything made before this feature existed counts as already watched, so only new clips light up
         foreach ($f in (Get-MadeClipFiles)) { $map[$f.FullName.ToLower()] = [string]$f.LastWriteTimeUtc.Ticks }
@@ -1446,11 +1448,11 @@ function Get-FaceCentredCam([string]$clipFile, $cam) {
     try {
         if (-not $cam -or [int]$cam.w -le 20 -or [int]$cam.h -le 20) { return $null }
         $item = Get-Item -LiteralPath $clipFile
-        $cacheDir = Join-Path $env:TEMP 'clip-review\facebox'; New-Item -ItemType Directory -Force $cacheDir | Out-Null
+        $cacheDir = Join-Path (Join-Path (Get-ClipTempDir) 'clip-review') 'facebox'; New-Item -ItemType Directory -Force $cacheDir | Out-Null
         $cache = Join-Path $cacheDir ("{0}-{1}-{2}_{3}_{4}_{5}.json" -f ($item.BaseName -replace '[^\w\- ]', '_'), $item.LastWriteTimeUtc.Ticks, [int]$cam.x, [int]$cam.y, [int]$cam.w, [int]$cam.h)
-        if (Test-Path $cache) { $j = Get-Content $cache -Raw | ConvertFrom-Json; if ($j.found) { return [pscustomobject]@{ x = [int]$j.x; y = [int]$j.y; w = [int]$j.w; h = [int]$j.h } }; return $null }
+        if (Test-Path $cache) { $j = Get-Content $cache -Raw | ConvertFrom-ClipJson; if ($j.found) { return [pscustomobject]@{ x = [int]$j.x; y = [int]$j.y; w = [int]$j.w; h = [int]$j.h } }; return $null }
         $ff = Get-ClipFfmpeg; $inv = [Globalization.CultureInfo]::InvariantCulture
-        $dur = 0.0; try { $dur = [double]::Parse((& (Join-Path (Split-Path $ff) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $clipFile | Select-Object -First 1), $inv) } catch { }
+        $dur = 0.0; try { $dur = [double]::Parse((& (Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $clipFile | Select-Object -First 1), $inv) } catch { }
         if ($dur -le 1) { return $null }
         # look in a zone around the saved box, blown up three times: faces this small are missed at normal size, and it keeps game characters out
         $zx = [Math]::Max(0, [int]$cam.x - [int]$cam.w); $zy = [Math]::Max(0, [int]$cam.y - [int]($cam.h * 0.6))

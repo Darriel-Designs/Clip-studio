@@ -32,7 +32,7 @@ function Get-MtSnap([string]$dir) {
 function Compare-MtSnap($a, $b) { $d = @(); foreach ($k in $a.Keys) { if (-not $b.ContainsKey($k)) { $d += "gone: $k" } elseif ($b[$k] -ne $a[$k]) { $d += "changed: $k" } }; return $d }
 function Invoke-MtConvert([string]$clipPath, [string]$word = '') {
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'Convert-Clip.ps1'), '-Path', $clipPath, '-Quiet', '-SettingsOverride', $script:mtSet); if ($word) { $a += @('-HisWord', $word) }
-    $o = & powershell.exe @a; return [pscustomobject]@{ Code = $LASTEXITCODE; Out = (@($o) -join "`n").Trim() }
+    $o = & (Get-ClipHostExe) @a; return [pscustomobject]@{ Code = $LASTEXITCODE; Out = (@($o) -join "`n").Trim() }
 }
 # a found clip of $seconds (picture and a tone) in <recs>\Highlights\<rec>\, with an entry in clips.json and no record
 function New-MtFoundClip([string]$recs, [string]$rec, [string]$base, [double]$seconds) {

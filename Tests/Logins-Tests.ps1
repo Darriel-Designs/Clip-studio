@@ -30,7 +30,7 @@ $code = 0; $ef = Join-Path $where 'fake-exit.txt'; if (-not $auth -and (Test-Pat
 exit $code
 '@
 $lgExe = Join-Path $lgT 'fake\claude.cmd'; New-Item -ItemType Directory -Force (Split-Path $lgExe) | Out-Null
-[IO.File]::WriteAllText((Join-Path $lgT 'fake\fake-claude.ps1'), $lgSrc); [IO.File]::WriteAllText($lgExe, "@powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0fake-claude.ps1`" %*`r`n")
+[IO.File]::WriteAllText((Join-Path $lgT 'fake\fake-claude.ps1'), $lgSrc); [IO.File]::WriteAllText($lgExe, "@`"$(Get-ClipHostExe)`" -NoProfile -ExecutionPolicy Bypass -File `"%~dp0fake-claude.ps1`" %*`r`n")
 $lgMade = (Test-Path $lgExe)
 $dot = [string][char]0xB7
 function Set-LgAnswer([string]$dir, [string]$text, [int]$exit = 0) { $u = New-Object Text.UTF8Encoding($false); [IO.File]::WriteAllText((Join-Path $dir 'fake-answer.txt'), $text, $u); if ($exit) { [IO.File]::WriteAllText((Join-Path $dir 'fake-exit.txt'), [string]$exit) } else { Remove-Item (Join-Path $dir 'fake-exit.txt') -ErrorAction SilentlyContinue } }
@@ -139,7 +139,7 @@ try {
             Equal $a 'SEAT ANSWER'; $rec = @(Get-LgRecord | Where-Object { $_ -match 'first=-p' }); Equal $rec.Count 2; if ($rec[0] -notmatch [regex]::Escape($lgA) -or $rec[1] -notmatch [regex]::Escape($lgB)) { throw ($rec -join ' / ') } }
         Check 'drawing the Your AI page asks the Claude tool nothing (Check sign-in runs only when pressed)' {
             Reset-LgRecord; $png = Join-Path $lgT 'ai.png'
-            $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Ai.ps1') -Preview $png 2>&1 | Out-String
+            $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Ai.ps1') -Preview $png 2>&1 | Out-String
             if (-not (Test-Path $png)) { throw "no picture: $out" }; Equal @(Get-LgRecord).Count 0
             $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Ai.ps1')); if (@([regex]::Matches($t, 'Test-ClaudeLoginSignIn')).Count -ne 1 -or $t -notmatch '(?s)\$chk\.Add_Click\(\{.{0,400}?\$res = Test-ClaudeLoginSignIn') { throw 'Check sign-in is run somewhere other than its button' }
             if ($t -match 'Get-ClaudeCliStatus|Invoke-ClaudeCli') { throw 'the page asks the Claude tool on its own' } }
