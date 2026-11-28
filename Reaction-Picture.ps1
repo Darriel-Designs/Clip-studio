@@ -34,6 +34,7 @@ $script:PicInv = [Globalization.CultureInfo]::InvariantCulture
 $script:PicMaxUpscale = 1.25      # a close-up is never blown up past this
 $script:PicPunch = 1.12           # how much tighter the punch-in is than the wide shot of the same person
 
+if (-not ('ClipStudio.PictureMath' -as [type]) -and -not (Test-ClipDrawingRoute)) { Initialize-ClipPixels }      # PowerShell 7 and a Mac: the same class, without System.Drawing (Image.ps1)
 if (-not ('ClipStudio.PictureMath' -as [type])) {
     Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
@@ -1127,18 +1128,25 @@ function New-SongArtTile([string]$clipFile, $artBox, [int]$sw, [int]$sh, [double
         $w = [int]([double]$artBox.w * $sw); $h = [int]([double]$artBox.h * $sh); $side = Get-PicEven ([Math]::Min($w, $h) * 0.97); $x = [int]([double]$artBox.x * $sw + ($w - $side) / 2); $y = [int]([double]$artBox.y * $sh + ($h - $side) / 2)
         $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $at.ToString('0.###', $script:PicInv), '-i', $clipFile, '-frames:v', '1', '-update', '1', '-vf', "crop=$($side):$($side):$($x):$($y),scale=$($size):$($size):flags=lanczos", $raw) 'BelowNormal'
         if ($r.ExitCode -ne 0 -or -not (Test-Path $raw)) { return $null }
-        Add-Type -AssemblyName System.Drawing
-        $src = New-Object Drawing.Bitmap $raw; $bmp = New-Object Drawing.Bitmap $size, $size, ([Drawing.Imaging.PixelFormat]::Format32bppArgb)
-        try {
-            $g = [Drawing.Graphics]::FromImage($bmp); $g.SmoothingMode = 'AntiAlias'; $g.Clear([Drawing.Color]::Transparent)
-            $d = [Math]::Max(2, 2 * $round); $path = New-Object Drawing.Drawing2D.GraphicsPath
-            $path.AddArc(0, 0, $d, $d, 180, 90); $path.AddArc($size - $d, 0, $d, $d, 270, 90); $path.AddArc($size - $d, $size - $d, $d, $d, 0, 90); $path.AddArc(0, $size - $d, $d, $d, 90, 90); $path.CloseFigure()
-            $tb = New-Object Drawing.TextureBrush $src; $g.FillPath($tb, $path); $tb.Dispose(); $path.Dispose(); $g.Dispose()
-            $bmp.Save($png, [Drawing.Imaging.ImageFormat]::Png)
-        } finally { $src.Dispose(); $bmp.Dispose() }
+        Save-SongArtTile $raw $size $round $png
         return $png
     } catch { Add-SilentError $_; return $null }
     finally { Remove-Item $raw -Force -ErrorAction SilentlyContinue }
+}
+# The square $raw (a PNG $size pixels square) with its corners rounded ($round px), saved as the PNG $png. Windows
+# PowerShell 5.1 fills a rounded path with it through GDI+ as before; PowerShell 7 and a Mac work out each edge pixel's share
+# in Image.ps1 (inside: the same pixels; on the corners' curve the share differs from GDI+'s, measured in Tests\Image-Tests.ps1).
+function Save-SongArtTile([string]$raw, [int]$size, [int]$round, [string]$png) {
+    if (-not (Test-ClipDrawingRoute)) { Initialize-ClipPixels; ([ClipStudio.Pixels]::RoundedTile([ClipStudio.Pixels]::Read($raw), $size, $round, 16, -0.5)).Save($png); return }
+    Add-Type -AssemblyName System.Drawing
+    $src = New-Object Drawing.Bitmap $raw; $bmp = New-Object Drawing.Bitmap $size, $size, ([Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    try {
+        $g = [Drawing.Graphics]::FromImage($bmp); $g.SmoothingMode = 'AntiAlias'; $g.Clear([Drawing.Color]::Transparent)
+        $d = [Math]::Max(2, 2 * $round); $path = New-Object Drawing.Drawing2D.GraphicsPath
+        $path.AddArc(0, 0, $d, $d, 180, 90); $path.AddArc($size - $d, 0, $d, $d, 270, 90); $path.AddArc($size - $d, $size - $d, $d, $d, 0, 90); $path.AddArc(0, $size - $d, $d, $d, 90, 90); $path.CloseFigure()
+        $tb = New-Object Drawing.TextureBrush $src; $g.FillPath($tb, $path); $tb.Dispose(); $path.Dispose(); $g.Dispose()
+        $bmp.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $src.Dispose(); $bmp.Dispose() }
 }
 
 # ---------- the artist on top, from the first frame (round 3: W-0472 and W-0473) ----------

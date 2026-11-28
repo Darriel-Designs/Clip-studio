@@ -36,7 +36,8 @@ Check 'Image.ps1 is loaded by Common.ps1, and the route is System.Drawing under 
     foreach ($fn in 'Test-ClipDrawingRoute', 'Initialize-ClipPixels', 'Read-ClipPixels', 'Get-ClipImageSize') { if (-not (Get-Command $fn -CommandType Function -ErrorAction SilentlyContinue)) { throw "$fn is not loaded" } }
     Invoke-ImOld { Equal (Test-ClipDrawingRoute) (-not $imCore) }; Invoke-ImRaw { Equal (Test-ClipDrawingRoute) $false }
     foreach ($cs in $script:ClipPixelsSource, $script:ClipPixelsForward, $script:ClipLineLightForward) { if ($cs -match '(?m)^\s*using System\.Drawing|new Bitmap\(|\.LockBits\(|\.GetPixel\(|Graphics\.FromImage') { throw 'the C# of Image.ps1 uses System.Drawing' } }
-    Initialize-ClipPixels; if (-not [ClipStudio.Pixels]::Ffmpeg) { throw 'no ffmpeg was given to the picture code' } }
+    Initialize-ClipPixels; if (-not [ClipStudio.Pixels]::Ffmpeg) { throw 'no ffmpeg was given to the picture code' }
+    foreach ($ty in 'ClipStudio.PictureMath') { if (-not ($ty -as [type])) { throw "$ty is not loaded" } } }
 Check 'a picture written and read back through ffmpeg is the same, every byte, alpha included (PNG), and its size is read from its header' {
     Initialize-ClipPixels; $p = New-ImScene 333 217 1; for ($q = 3; $q -lt $p.Bgra.Length; $q += 28) { $p.Bgra[$q] = [byte]((($q - 3) / 4) % 256) }
     $f = Join-Path $imT 'round.png'; $p.Save($f); Equal (([ClipStudio.Pixels]::SizeOf($f)) -join 'x') '333x217'
@@ -71,5 +72,51 @@ Check 'BOTH ROUTES: a PNG reads as the same bytes through GDI+ and through ffmpe
     }
     $script:imNotes += "JPEG read by GDI+ and by ffmpeg: largest difference $worst of 255, on at most $([Math]::Round(100 * $share, 1)) percent of pixels"
     if ($worst -gt 3) { throw "a JPEG reads $worst of 255 apart" } }
+Check 'BOTH ROUTES: the seams, the movement, the cover above the title, the cover beside it and how much a box changed give the same answers' {
+    if (Skip-ImOn7) { return }
+    Initialize-ClipPixels; $rnd = New-Object Random 7; $raw = New-Object byte[] (120 * 60 * 3); $rnd.NextBytes($raw); for ($i = 0; $i -lt $raw.Length; $i += 120) { for ($k = 0; $k -lt 50 -and $i + $k -lt $raw.Length; $k++) { $raw[$i + $k] = 200 } }
+    Equal (([ClipStudio.PictureMath]::ColumnSeams($raw, 120, 60, 3)) -join ',') (([ClipStudio.RawPictureMath]::ColumnSeams($raw, 120, 60, 3)) -join ',')
+    Equal (([ClipStudio.PictureMath]::RowSeams($raw, 120, 60, 3)) -join ',') (([ClipStudio.RawPictureMath]::RowSeams($raw, 120, 60, 3)) -join ',')
+    $mo = New-Object byte[] (24 * 32 * 9); $rnd.NextBytes($mo); $a = [ClipStudio.PictureMath]::Movement($mo, 24, 32); $b = [ClipStudio.RawPictureMath]::Movement($mo, 24, 32); Equal ($a[0] -join ',') ($b[0] -join ','); Equal ($a[1] -join ',') ($b[1] -join ',')
+    # the pictures the app's own cover checks draw (Run-Tests.ps1), and made-up scenes, as PNG and as JPEG
+    $files = @(Get-ChildItem -LiteralPath $tmp -Filter 'art*.png' -File | ForEach-Object { $_.FullName })
+    foreach ($sd in 4, 5) { $p = New-ImScene 1920 1080 $sd; $f = Join-Path $imT "s$sd.png"; $p.Save($f); $files += $f; $j = Join-Path $imT "s$sd.jpg"; $p.Save($j); $files += $j }
+    Add-Type -AssemblyName System.Drawing      # a cover above a title (800 x 450) and one beside a title (1920 x 1080), drawn as the app's own cover checks draw them
+    foreach ($k in 1, 2, 3) { $bmp = New-Object Drawing.Bitmap 800, 450; $g = [Drawing.Graphics]::FromImage($bmp); $g.Clear([Drawing.Color]::FromArgb(40, 40, 44)); $rnd = New-Object Random $k; $aw = @(200, 200, 380)[$k - 1]; $ah = @(200, 200, 120)[$k - 1]
+        for ($i = 0; $i -lt 900; $i++) { $br = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb($rnd.Next(60, 255), $rnd.Next(60, 255), $rnd.Next(60, 255))); $g.FillRectangle($br, 300 + $rnd.Next(0, $aw - 8), 60 + $rnd.Next(0, $ah - 8), 8, 8); $br.Dispose() }
+        $g.Dispose(); $f = Join-Path $imT "above$k.png"; $bmp.Save($f, [Drawing.Imaging.ImageFormat]::Png); $j = Join-Path $imT "above$k.jpg"; $bmp.Save($j, [Drawing.Imaging.ImageFormat]::Jpeg); $bmp.Dispose(); $files += $f, $j }
+    foreach ($k in 1, 2) { $bmp = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($bmp); $g.Clear([Drawing.Color]::FromArgb(36, 34, 40)); $g.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAlias; $rnd = New-Object Random 5; $aw = @(100, 190)[$k - 1]; $ah = @(100, 56)[$k - 1]
+        for ($i = 0; $i -lt 700; $i++) { $br = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb($rnd.Next(40, 255), $rnd.Next(40, 255), $rnd.Next(40, 255))); $g.FillRectangle($br, 28 + $rnd.Next(0, $aw - 6), 26 + $rnd.Next(0, $ah - 6), 6, 6); $br.Dispose() }
+        $f1 = New-Object Drawing.Font 'Arial', 17, ([Drawing.FontStyle]::Bold), ([Drawing.GraphicsUnit]::Pixel); $f2 = New-Object Drawing.Font 'Arial', 34, ([Drawing.FontStyle]::Bold), ([Drawing.GraphicsUnit]::Pixel)
+        $g.DrawString('Asleep Talking', $f1, [Drawing.Brushes]::WhiteSmoke, 212, 50); $g.DrawString('Magnus Ferrell - Asleep', $f1, [Drawing.Brushes]::WhiteSmoke, 158, 98); $g.DrawString('Where did you go? We were falling', $f2, [Drawing.Brushes]::WhiteSmoke, 48, 215); $f1.Dispose(); $f2.Dispose()
+        $g.Dispose(); $f = Join-Path $imT "beside$k.png"; $bmp.Save($f, [Drawing.Imaging.ImageFormat]::Png); $j = Join-Path $imT "beside$k.jpg"; $bmp.Save($j, [Drawing.Imaging.ImageFormat]::Jpeg); $bmp.Dispose(); $files += $f, $j }
+    if ($files.Count -lt 14) { throw "only $($files.Count) pictures to compare" }
+    $found = 0
+    $asks = @(@(340, 290, 120, 40), @(44, 52, 394, 933), @(900, 600, 300, 60), @(100, 39, 50, 50), @(600, 380, 400, 80))
+    $read = @{}; foreach ($f in $files) { $read[$f] = [ClipStudio.Pixels]::Read($f) }
+    foreach ($f in $files) { $px = $read[$f]
+        foreach ($q in $asks) {
+            $o = [ClipStudio.PictureMath]::ArtBox($f, $q[0], $q[1], $q[2], $q[3]); $n = [ClipStudio.RawPictureMath]::ArtBox($px, $q[0], $q[1], $q[2], $q[3]); if ($o) { $found++ }; if ("$o" -ne "$n" -and $f -match '\.png$') { throw "ArtBox $($q -join ',') on $(Split-Path $f -Leaf): '$o' and '$n'" }
+            $o = [ClipStudio.PictureMath]::ArtBoxBeside($f, $q[0], $q[1], $q[2], $q[3]); $n = [ClipStudio.RawPictureMath]::ArtBoxBeside($px, $q[0], $q[1], $q[2], $q[3]); if ($o) { $found++ }; if ("$o" -ne "$n" -and $f -match '\.png$') { throw "ArtBoxBeside $($q -join ',') on $(Split-Path $f -Leaf): '$o' and '$n'" } }
+        foreach ($g in $files) { $pg = $read[$g]; if ($pg.Width -ne $px.Width -and ($f -notmatch '\.png$' -or $g -notmatch '\.png$')) { continue }
+            foreach ($bx in @(@(300, 60, 200, 200), @(0, 0, 4000, 4000), @(28, 26, 100, 100))) { $o = [ClipStudio.PictureMath]::BoxChange($f, $g, $bx[0], $bx[1], $bx[2], $bx[3]); $n = [ClipStudio.RawPictureMath]::BoxChange($px, $pg, $bx[0], $bx[1], $bx[2], $bx[3]); if ($f -match '\.png$' -and $g -match '\.png$') { Equal $n $o } } } }
+    if ($found -lt 4) { throw "only $found covers were found at all: the comparison says little" }
+    # on a JPEG the two readings may differ by a few levels: how often that changes an answer is counted
+    $same = 0; $all = 0; foreach ($f in @($files | Where-Object { $_ -match '\.jpg$' })) { $px = $read[$f]; foreach ($q in $asks) { $all += 2; if ("$([ClipStudio.PictureMath]::ArtBox($f, $q[0], $q[1], $q[2], $q[3]))" -eq "$([ClipStudio.RawPictureMath]::ArtBox($px, $q[0], $q[1], $q[2], $q[3]))") { $same++ }; if ("$([ClipStudio.PictureMath]::ArtBoxBeside($f, $q[0], $q[1], $q[2], $q[3]))" -eq "$([ClipStudio.RawPictureMath]::ArtBoxBeside($px, $q[0], $q[1], $q[2], $q[3]))") { $same++ } } }
+    $script:imNotes += "covers on PNG pictures: every answer the same ($found found by the old code); on JPEG pictures: $same of $all answers the same through both readings" }
+Check 'BOTH ROUTES: the song''s rounded cover tile is the same inside; on the curve of its corners the see-through edge is within 100 of 255' {
+    if (Skip-ImOn7) { return }
+    $worstA = 0; $worstC = 0; $inside = 0
+    foreach ($case in @(@(86, 14), @(172, 28), @(60, 3), @(40, 0))) { $sz = $case[0]; $rd = $case[1]
+        $src = New-ImScene $sz $sz (20 + $sz); $raw = Join-Path $imT "tile-$sz.png"; $src.Save($raw); $a = Join-Path $imT "tile-$sz-old.png"; $b = Join-Path $imT "tile-$sz-raw.png"
+        Invoke-ImOld { Save-SongArtTile $raw $sz $rd $a }; Invoke-ImRaw { Save-SongArtTile $raw $sz $rd $b }
+        $o = Read-ImGdi $a; $n = [ClipStudio.Pixels]::Read($b); $r = [Math]::Max(1, $rd) + 2
+        for ($y = 0; $y -lt $sz; $y++) { for ($x = 0; $x -lt $sz; $x++) { $q = ($y * $sz + $x) * 4
+            $corner = (($x -lt $r -or $x -ge $sz - $r) -and ($y -lt $r -or $y -ge $sz - $r)); $edge = ($x -eq 0 -or $y -eq 0 -or $x -eq $sz - 1 -or $y -eq $sz - 1)
+            $da = [Math]::Abs($o.Bgra[$q + 3] - $n.Bgra[$q + 3]); $dc = 0; if ($o.Bgra[$q + 3] -gt 0 -and $n.Bgra[$q + 3] -gt 0) { for ($k = 0; $k -lt 3; $k++) { $dc = [Math]::Max($dc, [Math]::Abs($o.Bgra[$q + $k] - $n.Bgra[$q + $k])) } }
+            if (-not $corner -and -not $edge) { if ($da -or $dc) { throw "tile $sz differs inside at $x,$y" }; $inside++ }
+            else { $worstA = [Math]::Max($worstA, $da); $worstC = [Math]::Max($worstC, $dc) } } } }
+    $script:imNotes += "rounded tile: $inside inside pixels equal; on the edges and corners the alpha differs by up to $worstA and the colour of a part-covered pixel by up to $worstC"
+    if ($worstA -gt 100) { throw "the corner's see-through edge differs by $worstA" } }
 foreach ($nt in $script:imNotes) { Write-Output "  measured: $nt" }
 Remove-Item -LiteralPath $imT -Recurse -Force -ErrorAction SilentlyContinue
