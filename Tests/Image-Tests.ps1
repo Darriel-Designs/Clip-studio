@@ -127,6 +127,25 @@ Check 'BOTH ROUTES: the headline crop read again by the text reader is the same 
             $script:imN = 0; if ($route -eq 'raw') { Invoke-ImRaw { [void](Get-HeadlineReadBack 'big words today' $lines $f) } } else { Invoke-ImOld { [void](Get-HeadlineReadBack 'big words today' $lines $f) } } } }
     foreach ($k in 1, 2) { $a = Join-Path $imT "crop-old-$k.png"; $b = Join-Path $imT "crop-raw-$k.png"; if (-not (Test-Path $a) -or -not (Test-Path $b)) { throw "crop $k was not made by both" }
         $c = [ClipStudio.Pixels]::Compare((Read-ImGdi $a), [ClipStudio.Pixels]::Read($b)); Equal "$($c[0]) $($c[1])" '0 0' } }
+Check 'BOTH ROUTES: a cover trimmed to what Edge drew, and the emoji cut from one strip, are the same pictures' {
+    if (Skip-ImOn7) { return }
+    $shotP = New-Object ClipStudio.Pixels 1080, 1000; $rnd = New-Object Random 11; for ($y = 170; $y -lt 410; $y++) { for ($x = 131; $x -lt 951; $x++) { $q = ($y * 1080 + $x) * 4; $shotP.Bgra[$q] = 255; $shotP.Bgra[$q + 1] = [byte]$rnd.Next(0, 256); $shotP.Bgra[$q + 2] = 40; $shotP.Bgra[$q + 3] = [byte]$(if ($x -lt 140 -or $y -lt 176) { 5 + ($x % 7) } else { 255 - ($y % 50) }) } }
+    $fake = Join-Path $imT 'edge.png'; $shotP.Save($fake); $br = Get-BrandDefaults; $br.template = 'classic'; $out = @{}
+    foreach ($route in 'old', 'raw') { $od = Join-Path $imT "cover-$route"
+        $r = & { function Get-EdgePath { 'edge' }; function Invoke-EdgeShot([string]$HtmlPath, [string]$PngPath) { Copy-Item -LiteralPath $fake $PngPath -Force; return $true }
+            if ($route -eq 'raw') { Invoke-ImRaw { New-HookCover 'A headline to trim' 1080 $od $br 1920 -NoRecord } } else { Invoke-ImOld { New-HookCover 'A headline to trim' 1080 $od $br 1920 -NoRecord } } }
+        if (-not $r) { throw "no cover by the $route route" }; $out[$route] = $r }
+    Equal "$($out.raw.Width)x$($out.raw.Height)" "$($out.old.Width)x$($out.old.Height)"
+    $c = [ClipStudio.Pixels]::Compare((Read-ImGdi $out.old.Path), [ClipStudio.Pixels]::Read($out.raw.Path)); Equal "$($c[0]) $($c[1])" '0 0'
+    $strip = New-ImScene 288 96 12; for ($q = 3; $q -lt $strip.Bgra.Length; $q += 4) { $strip.Bgra[$q] = [byte]((($q - 3) / 4) % 251) }; $sf = Join-Path $imT 'strip.png'; $strip.Save($sf)
+    $had = $script:EmojiDir
+    try { foreach ($route in 'old', 'raw') { $script:EmojiDir = Join-Path $imT "emoji-$route"
+            & { function Get-EdgePath { 'edge' }; function Invoke-EdgeShot([string]$HtmlPath, [string]$PngPath) { Copy-Item -LiteralPath $sf $PngPath -Force; return $true }
+                if ($route -eq 'raw') { Invoke-ImRaw { Initialize-EmojiImages "go $([char]0xD83D)$([char]0xDE00) $([char]0xD83D)$([char]0xDD25) $([char]0x2764)" } } else { Invoke-ImOld { Initialize-EmojiImages "go $([char]0xD83D)$([char]0xDE00) $([char]0xD83D)$([char]0xDD25) $([char]0x2764)" } } } } }
+    finally { $script:EmojiDir = $had }
+    $o = @(Get-ChildItem (Join-Path $imT 'emoji-old') -Filter *.png | Sort-Object Name); $n = @(Get-ChildItem (Join-Path $imT 'emoji-raw') -Filter *.png | Sort-Object Name)
+    if ($o.Count -lt 2) { throw "only $($o.Count) emoji were cut" }; Equal (($n | ForEach-Object { $_.Name }) -join ',') (($o | ForEach-Object { $_.Name }) -join ',')
+    for ($i = 0; $i -lt $o.Count; $i++) { $c = [ClipStudio.Pixels]::Compare((Read-ImGdi $o[$i].FullName), [ClipStudio.Pixels]::Read($n[$i].FullName)); Equal "$($c[0]) $($c[1])" '0 0' } }
 Check 'BOTH ROUTES: the song''s rounded cover tile is the same inside; on the curve of its corners the see-through edge is within 100 of 255' {
     if (Skip-ImOn7) { return }
     $worstA = 0; $worstC = 0; $inside = 0

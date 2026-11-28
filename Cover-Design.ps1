@@ -529,8 +529,7 @@ function New-HookCoverLayer([string]$Text, [int]$W, [int]$H, [string]$OutDir, $B
         $ok = Invoke-EdgeShot $html $png $W $H
         Remove-Item $html -Force -ErrorAction SilentlyContinue
         if (-not $ok) { return $null }
-        Add-Type -AssemblyName System.Drawing
-        $bmp = New-Object Drawing.Bitmap $png; $bw = $bmp.Width; $bh = $bmp.Height; $bmp.Dispose()
+        $wh = Get-ClipImageSize $png; $bw = $wh[0]; $bh = $wh[1]      # through System.Drawing under 5.1 as before; the PNG's header under 7 and on a Mac (Image.ps1)
         if ($bw -ne $W -or $bh -lt $H) { Remove-Item $png -Force -ErrorAction SilentlyContinue; return $null }      # a picture of the wrong size would sit in the wrong place
         $made = @{ Path = $png; Width = $bw; Height = $bh; Layer = $true }
         $ll = $script:LastCoverLayer; if ($ll -and $ll.InSlot) { $made.InSlot = $true; $made.FontSize = [int]$ll.Fit.FontSize; $made.CapPx = [int]$ll.CapPx; $made.Lines = [int]$ll.Fit.Lines; $made.Level = [string]$ll.Level; $made.Room = [int]$ll.Room; $made.Fits = [bool]$ll.Fit.Fits; $made.MaxFs = [int]$ll.Designed }
