@@ -9,7 +9,7 @@ if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Pa
 
 $crDir = Join-Path $env:TEMP ('clipstudio-room-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $crDir | Out-Null
 $crOldSkin = $env:CLIPSTUDIO_SKIN; $crOldLight = $env:CLIPSTUDIO_LIGHT; $crOldFile = $script:SettingsFile
-$crPages = 'home', 'review', 'stages', 'records', 'library', 'post', 'brand', 'socials', 'resolve', 'settings'
+$crPages = 'preview', 'home', 'review', 'stages', 'records', 'library', 'post', 'brand', 'socials', 'resolve', 'settings'
 $crGold = '#FFFFB000'; $crRed = '#FFFF3B30'
 function Reset-CrEnv {
     if ($null -eq $crOldSkin) { Remove-Item Env:\CLIPSTUDIO_SKIN -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_SKIN = $crOldSkin }
@@ -148,7 +148,7 @@ Check 'the glass menu in this look: a thin line, a light frost, the page he is o
         if ($crHome -notmatch 'BlurEffect Radius="10"') { throw 'the frost changed' }
     } finally { Reset-CrEnv }
 }
-Check 'every page draws in this look with -Preview and no error: Home, Found clips, Stages, Library (both views), Post, Brand, My socials, Resolve, Settings' {
+Check 'every page draws in this look with -Preview and no error: Preview, Home (Recordings), Found clips, Stages, Library (both views), Post, Brand, My socials, Resolve, Settings' {
     foreach ($p in $crPages) {
         $r = Get-CrPicture $p
         if (-not (Test-Path $r.Png) -or (Get-Item $r.Png).Length -lt 20000) { throw "no picture of the $p page: $($r.Out)" }
@@ -161,7 +161,7 @@ Check 'Home has exactly one gold main button (the next thing to do); no page has
     $lines = @(Get-Content $r.Count); $buttons = 0; $in = $false
     foreach ($l in $lines) { if ($l -match '^Main #') { $in = $true; continue }; if ($l -match '^\S') { $in = $false }; if ($in -and $l -match '^\s+Button ') { $buttons++ } }
     Equal $buttons 1
-    foreach ($p in 'review', 'stages', 'records', 'library', 'post', 'brand', 'socials', 'resolve', 'settings') {
+    foreach ($p in 'preview', 'review', 'stages', 'records', 'library', 'post', 'brand', 'socials', 'resolve', 'settings') {
         $r = Get-CrPicture $p 'count'; $buttons = 0; $in = $false
         foreach ($l in @(Get-Content $r.Count)) { if ($l -match '^Main #') { $in = $true; continue }; if ($l -match '^\S') { $in = $false }; if ($in -and $l -match '^\s+Button ') { $buttons++ } }
         if ($buttons -gt 1) { throw "the $p page has $buttons gold buttons" }

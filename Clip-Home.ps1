@@ -5,13 +5,14 @@
 #   - the Claude API key (typed here by you, stored in your Windows user settings, never written to a file by this tool)
 # ASCII-only source; glyphs are character codes.
 param([string]$Preview,
-      [string]$Page = 'home',   # which page to show: home, review or settings
+      [string]$Page = '',       # which page to show: preview, home (Recordings), review, settings ...; empty = the page the app opens on (Preview when there is a clip to preview, else Recordings)
       [switch]$SkipSkinPick,    # do not open the look picker (a restart that was itself the choice of a look)
       [string]$PreviewMenu,         # with -Preview only: draw the side menu 'open' or 'folded' whatever was saved (a picture never saves anything)
       [string]$PreviewSkinPicker,   # draw the opening look picker to this picture and stop (never opens a window, never takes the one-window lock)
       [int]$AfterPid = 0)       # wait for this process to end first (a restart: the old window still holds the one-window lock until it is gone)
 
 . (Join-Path $PSScriptRoot 'Common.ps1')
+if ($Preview) { $env:CLIPSTUDIO_PREVIEW_DRAW = '1' }      # a picture is being drawn: the Preview page opens no video and draws a decoded frame instead
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
 # The opening look picker, drawn to a picture for checking. It takes no lock and shows nothing.
@@ -54,7 +55,8 @@ if (Test-SkinPickerWanted ([bool]$Preview) ([bool]$SkipSkinPick) ([string]$env:C
 $c = Get-ClipTheme; $light = [bool]$c.Light
 # The calm looks (violet, violetgold, forest) draw depth with lighter surfaces, not with a shadow, a glow or a sheen; studio, ocean and volt are drawn as they were.
 . (Join-Path $PSScriptRoot 'Side-Menu.ps1')
-# The nine pages are one folding glass menu on the left, in every look (it was a row of tabs along the top). It is open or folded as he last left it.
+. (Join-Path $PSScriptRoot 'Preview-Model.ps1')      # which page the app opens on, and the Preview page's numbers
+# The ten pages are one folding glass menu on the left, in every look (it was a row of tabs along the top). It is open or folded as he last left it.
 $menuOpen = ((Get-MenuFold) -eq 'open'); if ($Preview -and $PreviewMenu) { $menuOpen = ($PreviewMenu.ToLower() -eq 'open') }
 $menuW = Get-MenuWidth $menuOpen; $frostVis = $(if ($menuOpen) { 'Visible' } else { 'Collapsed' })
 $menuFillOp = $(if ($c.Forest) { '1' } else { '0.92' })      # a light frost: the page shows through at 8 percent, so no word behind the menu can be read through its names
@@ -295,7 +297,8 @@ $(Get-ClipThemeXaml $c)
         <StackPanel Margin="0,6,0,0">
           <Button x:Name="MenuToggle" Style="{StaticResource MenuBtn}" AutomationProperties.Name="Menu" ToolTip="Open the menu"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE700;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="Menu" VerticalAlignment="Center" TextWrapping="NoWrap"/></Grid></Button>
           <Border Style="{StaticResource Hair}" Margin="10,5,10,5"/>
-          <RadioButton x:Name="NavHome" GroupName="nav" Tag="home" AutomationProperties.Name="Home" Style="{StaticResource $navStyle}" IsChecked="True"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Home" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
+          <RadioButton x:Name="NavPreview" GroupName="nav" Tag="preview" AutomationProperties.Name="Preview" Style="{StaticResource $navStyle}" ToolTip="The finished clips you have not heard yet, one at a time: the picture, its checks and its timeline."><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Preview" TextWrapping="NoWrap"/><TextBlock x:Name="CountPreview" Tag="cnt" Text="" Margin="6,0,0,0" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
+          <RadioButton x:Name="NavHome" GroupName="nav" Tag="home" AutomationProperties.Name="Recordings" Style="{StaticResource $navStyle}" IsChecked="True"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Recordings" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
           <RadioButton x:Name="NavReview" GroupName="nav" Tag="review" AutomationProperties.Name="Found clips" Style="{StaticResource $navStyle}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Found clips" TextWrapping="NoWrap"/><TextBlock x:Name="CountReview" Tag="cnt" Text="" Margin="6,0,0,0" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
           <RadioButton x:Name="NavStages" GroupName="nav" Tag="stages" AutomationProperties.Name="Stages" Style="{StaticResource $navStyle}" ToolTip="One recording, stage by stage: what each stage did to its clips, and what is waiting for you."><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Tag="lbl" Text="Stages" TextWrapping="NoWrap"/></StackPanel></Grid></RadioButton>
           <RadioButton x:Name="NavRecords" GroupName="nav" Tag="records" AutomationProperties.Name="Library" Style="{StaticResource $navStyle}" ToolTip="Every clip at every stage, and the finished ones to watch."><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -671,11 +674,11 @@ function Test-RecordingBusy($file) {
 })
 # ---------- pages: Review and Settings load inside this window ----------
 $script:pages = @{ home = (N 'HomePage') }; $script:mods = @{}; $script:curPage = 'home'
-$pageFiles = @{ records = 'Library-Page.ps1'; resolve = 'Resolve-Tab.ps1'; review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1'; stages = 'Clip-Stages.ps1'; seats = 'Clip-Seats.ps1' }
-$navNames = 'NavHome', 'NavReview', 'NavStages', 'NavRecords', 'NavPost', 'NavBrand', 'NavSocials', 'NavResolve', 'NavSettings'
+$pageFiles = @{ preview = 'Preview-Monitor.ps1'; records = 'Library-Page.ps1'; resolve = 'Resolve-Tab.ps1'; review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1'; stages = 'Clip-Stages.ps1'; seats = 'Clip-Seats.ps1' }
+$navNames = 'NavPreview', 'NavHome', 'NavReview', 'NavStages', 'NavRecords', 'NavPost', 'NavBrand', 'NavSocials', 'NavResolve', 'NavSettings'
 # The menu's counts in brackets (shown by the open menu): Found clips, Library (finished clips not watched yet) and Post. Nothing shows for a count of none.
 function Update-MenuCounts {
-    foreach ($p in @(@('CountReview', $script:hlTotalN), @('CountRecords', $script:unseenN), @('CountPost', $script:postN))) {
+    foreach ($p in @(@('CountPreview', $script:unseenN), @('CountReview', $script:hlTotalN), @('CountRecords', $script:unseenN), @('CountPost', $script:postN))) {
         $tb = N $p[0]; if ($tb) { $tb.Text = $(if ([int]$p[1] -gt 0) { "[$([int]$p[1])]" } else { '' }) }
     }
 }
@@ -970,6 +973,7 @@ $win.Add_Closed({
 })
 
 Refresh-Recs -Force; Update-Buttons; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-LibraryDot } catch { Add-SilentError $_ }; Refresh-Status
+if (-not $Page) { $Page = 'home'; try { $Page = Get-OpeningPage @(Get-MadeClipFiles).Count } catch { Add-SilentError $_ } }      # Preview when there is a finished clip to preview, else Recordings
 try { Initialize-Feedback } catch { Add-SilentError $_ }; Show-Learning
 try { $script:cli = Get-ClaudeCliStatus } catch { Add-SilentError $_ }
 Show-KeyStatus; try { Show-Seats } catch { Add-SilentError $_ }

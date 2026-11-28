@@ -1255,6 +1255,7 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Picker-Tests.ps1')      # the look picker (11-27, W-0578): the pick and the question saved under one key each, Esc, Don't ask, and nothing asks under -Preview
 . (Join-Path $PSScriptRoot 'Menu-Tests.ps1')      # the folding glass side menu (11-28, round G1): the nine pages one click from it, its fold saved and timed, its colours from the theme, in every look
 . (Join-Path $PSScriptRoot 'ControlRoom-Tests.ps1')      # the Control room look (11-28, round G2): the default look, gold and red used sparingly, square edges, no gradient or glow, its two bundled fonts, every page, and every other look unchanged
+. (Join-Path $PSScriptRoot 'Preview-Tests.ps1')      # the Preview monitor (11-28, round G3): the opening page, the 9:16 monitor, the clip's checks, its song and talk timeline, waveform, playhead and markers, all from the record
 . (Join-Path $PSScriptRoot 'Resolve-Build-Tests.ps1')      # the clip machine, round 2 (11-27, W-0568): a clip's record as a Resolve timeline plan, the FCPXML and the script way from one plan, notes back (a stand-in Resolve, never the real one)
 . (Join-Path $PSScriptRoot 'Resolve-Ui-Tests.ps1')      # round 2 in the Library, under Finished: Open in Resolve builds the timeline, Bring my notes in (a stand-in Resolve)
 if (Test-Path (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1') }      # the organize pass (11-27), Worker L: Home and Post as input, output, details

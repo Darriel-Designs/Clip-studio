@@ -10,8 +10,8 @@ if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Pa
 $mnDir = Join-Path $env:TEMP ('clipstudio-menu-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $mnDir | Out-Null
 $mnOldFile = $script:SettingsFile; $mnOldSkin = $env:CLIPSTUDIO_SKIN; $mnOldLight = $env:CLIPSTUDIO_LIGHT
 $mnHome = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1'))
-$mnTags = 'home', 'review', 'stages', 'records', 'post', 'brand', 'socials', 'resolve', 'settings'
-$mnNames = 'NavHome', 'NavReview', 'NavStages', 'NavRecords', 'NavPost', 'NavBrand', 'NavSocials', 'NavResolve', 'NavSettings'
+$mnTags = 'preview', 'home', 'review', 'stages', 'records', 'post', 'brand', 'socials', 'resolve', 'settings'
+$mnNames = 'NavPreview', 'NavHome', 'NavReview', 'NavStages', 'NavRecords', 'NavPost', 'NavBrand', 'NavSocials', 'NavResolve', 'NavSettings'
 $mnLooks = 'studio', 'violet', 'violetgold', 'violetpeach', 'forest'
 function Use-MenuSettings([string]$json) { $f = Join-Path $mnDir ([Guid]::NewGuid().ToString('N') + '.json'); if ($null -ne $json) { [IO.File]::WriteAllText($f, $json) }; $script:SettingsFile = $f; return $f }
 function Get-HomePicture([string]$skin, [string]$page, [string]$menu) {
@@ -21,10 +21,10 @@ function Get-HomePicture([string]$skin, [string]$page, [string]$menu) {
     return [pscustomobject]@{ Png = $png; Out = $out }
 }
 
-Check 'the menu holds the nine pages in today''s order, each with its own name, its own Tag and its click handler' {
+Check 'the menu holds ten pages, Preview first and then today''s nine in order (Home is shown as Recordings), each with its own name, its own Tag and its click handler' {
     $order = @([regex]::Matches($mnHome, '<RadioButton x:Name="(Nav\w+)" GroupName="nav" Tag="(\w+)"') | ForEach-Object { $_.Groups[1].Value + ':' + $_.Groups[2].Value })
-    Equal ($order -join ',') ((0..8 | ForEach-Object { $mnNames[$_] + ':' + $mnTags[$_] }) -join ',')
-    if ($mnHome -notmatch '\$navNames = ''NavHome'', ''NavReview'', ''NavStages'', ''NavRecords'', ''NavPost'', ''NavBrand'', ''NavSocials'', ''NavResolve'', ''NavSettings''') { throw 'the list of pages changed' }
+    Equal ($order -join ',') ((0..9 | ForEach-Object { $mnNames[$_] + ':' + $mnTags[$_] }) -join ',')
+    if ($mnHome -notmatch '\$navNames = ''NavPreview'', ''NavHome'', ''NavReview'', ''NavStages'', ''NavRecords'', ''NavPost'', ''NavBrand'', ''NavSocials'', ''NavResolve'', ''NavSettings''') { throw 'the list of pages changed' }
     if ($mnHome -notmatch 'foreach \(\$n in \$navNames\) \{ \(N \$n\)\.Add_Click\(\{ param\(\$src, \$e\) \$t = \[string\]\$src\.Tag; if \(\$t -eq ''records''\) \{ \$t = Get-LibraryView \}; Show-Page \$t \}\) \}') { throw 'a click on a menu button no longer opens its page' }
     $pf = ($mnHome -split "`r?`n" | Where-Object { $_ -match '^\$pageFiles = ' } | Select-Object -First 1)
     foreach ($t in $mnTags) { if ($t -ne 'home' -and $pf -notmatch "\b$t = '[^']+\.ps1'") { throw "the $t page has no file to open" } }
@@ -37,10 +37,10 @@ Check 'every page is reachable from the menu: Clip-Home draws each one by the Ta
         if ($t -ne 'home' -and $r.Out -notmatch "page shown: $t;") { throw "the $t page was not shown: $($r.Out)" }
     }
 }
-Check 'the old row of tabs is gone: nothing in the header row, and the menu is the only home of the nine buttons' {
+Check 'the old row of tabs is gone: nothing in the header row, and the menu is the only home of the ten buttons' {
     $h0 = $mnHome.IndexOf('x:Name="HeaderRow"'); $h1 = $mnHome.IndexOf('x:Name="LibSwitch"'); $head = $mnHome.Substring($h0, $h1 - $h0)
     if ($head -match 'GroupName="nav"|CornerRadius="13"') { throw 'a tab is still in the header row' }
-    Equal ([regex]::Matches($mnHome, 'GroupName="nav"').Count) 9
+    Equal ([regex]::Matches($mnHome, 'GroupName="nav"').Count) 10
 }
 Check 'the menu is in every look: its style is in the theme, and every look draws a picture of the page with the menu folded and open' {
     $env:CLIPSTUDIO_LIGHT = '0'

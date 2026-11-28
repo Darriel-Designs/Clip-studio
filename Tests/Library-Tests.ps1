@@ -263,7 +263,7 @@ Check 'Clip-Home.ps1 still parses, the tabs are in the bar (Library is one tab f
     foreach ($p in $pairs) { if (-not (Test-Path (Join-Path $root $p.Groups[2].Value))) { throw "$($p.Groups[1].Value): $($p.Groups[2].Value) does not exist" } }
     Equal ($pairs | Where-Object { $_.Groups[1].Value -eq 'records' } | ForEach-Object { $_.Groups[2].Value }) 'Library-Page.ps1'; Equal ($pairs | Where-Object { $_.Groups[1].Value -eq 'resolve' } | ForEach-Object { $_.Groups[2].Value }) 'Resolve-Tab.ps1'
     $nav = ($text -split "`r?`n" | Where-Object { $_ -match '^\$navNames = ' } | Select-Object -First 1); $names = @([regex]::Matches($nav, "'(Nav\w+)'") | ForEach-Object { $_.Groups[1].Value })
-    Equal ($names -join ',') 'NavHome,NavReview,NavStages,NavRecords,NavPost,NavBrand,NavSocials,NavResolve,NavSettings'
+    Equal ($names -join ',') 'NavPreview,NavHome,NavReview,NavStages,NavRecords,NavPost,NavBrand,NavSocials,NavResolve,NavSettings'
     foreach ($n in $names) { if ($text -notmatch "x:Name=`"$n`"") { throw "$n is not in the tab bar" } }
     if ($text -notmatch 'x:Name="NavRecords" GroupName="nav" Tag="records"' -or $text -notmatch 'x:Name="NavResolve" GroupName="nav" Tag="resolve"') { throw 'a tab has the wrong tag' }
     $order = @([regex]::Matches($text, '<RadioButton x:Name="(Nav\w+)" GroupName="nav"') | ForEach-Object { $_.Groups[1].Value }); Equal ($order -join ',') ($names -join ',') }
