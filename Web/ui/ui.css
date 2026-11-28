@@ -1,0 +1,165 @@
+/* Clip Studio's shared components, the Control room look (Theme.ps1, skin "controlroom"). Every colour is the theme's own value under the same name; sizes are today's
+   WPF pixels. A page never types a colour of its own: it uses these variables and these classes. The two typefaces are the app's own files in Fonts\. */
+
+@font-face { font-family: "Barlow Condensed"; src: url("/static/fonts/BarlowCondensed-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "Barlow Condensed"; src: url("/static/fonts/BarlowCondensed-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; }
+/* Today's buttons use the SemiBold file as its own family, asked for in Bold (WPF thickens it). The same here: one face, asked for at 700. */
+@font-face { font-family: "Barlow Condensed SemiBold"; src: url("/static/fonts/BarlowCondensed-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "JetBrains Mono"; src: url("/static/fonts/JetBrainsMono%5Bwght%5D.ttf") format("truetype"); font-weight: 100 800; font-style: normal; }
+
+:root {
+  /* Theme.ps1 controlroom: the skin's own values */
+  --accent: #FFB000; --accent-hover: #FFC233; --accent-text: #14100A; --focus: #D9DCDF; --sel: #251E0D;
+  --main: #FFB000; --main-hover: #FFC233; --main-text: #14100A; --on: #B9BDC2; --on-text: #0C0C0C; --tally: #FF3B30; --glass: #111315;
+  /* its palette (Pal) */
+  --top: #0C0C0C; --bottom: #0C0C0C; --text: #F2F1EC; --sub: #A7ABB0; --faint: #8B9096;
+  --group: #0C0C0C; --hair: #2A2D31; --track: #14161A; --seg-on: #3A3F44; --sel-page: #1E2125; --sel-edge: #8B9096;
+  --field: #08090A; --field-border: #3A3F44; --rim: #2A2D31; --sec: #14161A; --sec-border: #3A3F44; --stage: #08090A; --switch-off: #3A3F44;
+  --good: #3DD68C; --bad: #FF3B30; --warn: #C4C8CC; --thumb: rgba(255, 255, 255, 0.35);
+  --font: "Barlow Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif;
+  --font-button: "Barlow Condensed SemiBold", "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-mono: "JetBrains Mono", "Menlo", "Consolas", monospace;
+  --menu-fold: 180ms; --mark-slide: 220ms;
+  --ease: cubic-bezier(0.645, 0.045, 0.355, 1);      /* a cubic ease in and out, as WPF's CubicEase EaseInOut: a fast middle, a settle, no overshoot */
+}
+
+/* ---------- section label: the mono small caps over a group (SHAPE, CAPTIONS, THIS CLIP) ---------- */
+/* sentence case, the regular condensed face, grey (the audit, ruling 1: no forced capitals, no mono for words) */
+.ui-label { margin: 0 0 10px 0; font-family: var(--font); font-size: 15px; font-weight: 400; color: var(--sub); letter-spacing: 0; line-height: 19px; }
+
+/* ---------- hairline panel: no card, no shadow; a 1 px hairline round a group ---------- */
+.ui-panel { border: 1px solid var(--hair); background: var(--group); padding: 16px; border-radius: 2px; }
+.ui-rule { height: 1px; background: var(--hair); margin: 8px 0; }
+
+/* ---------- buttons: the ONE gold main button per page; secondary hairline; red only for what destroys or stops ---------- */
+button.ui-main { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 56px; padding: 0 34px; border: 1px solid var(--main); border-radius: 2px;
+  background: var(--main); color: var(--main-text); font-family: var(--font-button); font-weight: 700; font-size: 22px; cursor: pointer; text-transform: uppercase; }
+button.ui-main.centred { justify-content: center; }
+/* no icon or arrow on a main button (the audit, ruling 13) */
+button.ui-main:hover { opacity: 0.72; }
+button.ui-main:active { transform: scale(0.97); }
+button.ui-main:disabled { opacity: 0.38; cursor: default; transform: none; }
+button.ui-pill { height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--sec-border); border-radius: 2px; background: transparent; color: var(--text);
+  font-family: var(--font-button); font-weight: 600; font-size: 13px; text-transform: uppercase; cursor: pointer; padding: 0 12px 1px; }
+button.ui-pill.big { font-size: 15px; font-weight: 700; }
+/* every click target is at least 44 px (the audit, ruling 10): small only makes the words smaller */
+button.ui-pill.small { font-size: 12px; }
+button.ui-pill svg { width: 14px; height: 14px; margin: 1px 6px 0 0; }
+button.ui-pill:hover { opacity: 0.72; }
+button.ui-pill:active { transform: scale(0.97); }
+button.ui-pill:disabled { opacity: 0.38; cursor: default; transform: none; }
+button.ui-pill.ui-stop { color: var(--bad); }
+button.ui-pill.ui-armed { color: var(--bad); border-color: var(--bad); }
+
+/* ---------- toggle: off = an empty track with a grey knob on the left; on = a light track with a dark knob on the right ---------- */
+.ui-toggle { display: flex; align-items: center; min-height: 44px; cursor: pointer; padding: 4px 0; }
+.ui-toggle .words { flex: 1; min-width: 0; margin-right: 16px; }
+.ui-toggle .text { font-size: 15px; line-height: 19px; color: var(--text); }
+.ui-sub { font-family: var(--font); font-size: 14px; line-height: 18px; color: var(--sub); margin-top: 1px; }
+/* the button is 44 x 44 (the click target); the track it draws is 44 x 26, the knob 20 x 20 */
+.ui-switch { position: relative; flex: none; width: 44px; height: 44px; border: 0; background: transparent; padding: 0; cursor: pointer; }
+.ui-switch::before { content: ""; position: absolute; left: 0; top: 9px; width: 44px; height: 26px; box-sizing: border-box; border: 1px solid var(--field-border); background: var(--field); border-radius: 2px; }
+.ui-switch::after { content: ""; position: absolute; left: 3px; top: 12px; width: 20px; height: 20px; background: var(--faint); border-radius: 2px; transition: left 120ms var(--ease); }
+.ui-switch[aria-checked="true"]::before { background: var(--text); border-color: var(--text); }
+.ui-switch[aria-checked="true"]::after { left: 21px; background: var(--on-text); }
+.ui-switch:disabled { opacity: 0.4; cursor: default; }
+.ui-switch:focus-visible { outline-offset: 2px; }
+
+/* ---------- tab strip and segmented choice: words on the page, the chosen one on a grey fill, a hairline under the row ---------- */
+.ui-tabs, .ui-seg { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--hair); padding-bottom: 4px; }
+.ui-tabs button, .ui-seg button { flex: none; min-width: 46px; min-height: 44px; padding: 6px 12px; margin: 0; border: 0; border-radius: 2px; background: transparent; color: var(--sub);
+  font-family: var(--font); font-size: 15px; line-height: 18px; cursor: pointer; }
+.ui-seg.fill button { flex: 1; }
+.ui-tabs button:hover, .ui-seg button:hover { color: var(--text); }
+.ui-tabs button[aria-selected="true"], .ui-seg button[aria-checked="true"] { background: var(--seg-on); color: var(--text); font-weight: 600; }
+.ui-tabs button:disabled, .ui-seg button:disabled { opacity: 0.4; cursor: default; }
+.ui-tabs button:focus-visible, .ui-seg button:focus-visible { outline-offset: -2px; }
+
+/* ---------- text field ---------- */
+.ui-field { display: flex; align-items: center; }
+.ui-field .ui-field-label { flex: none; width: 84px; font-family: var(--font); font-size: 15px; color: var(--sub); }
+.ui-input { flex: 1; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid var(--field-border); border-radius: 2px; background: var(--field); color: var(--text);
+  font-family: var(--font); font-size: 15px; }
+textarea.ui-input { height: auto; min-height: 46px; padding: 8px 10px; resize: vertical; line-height: 19px; }
+.ui-input::placeholder { color: var(--faint); }
+.ui-input:focus { border-color: var(--focus); }
+.ui-input:disabled { opacity: 0.5; }
+
+/* ---------- number stepper: [ - ][ n ][ + ] ---------- */
+.ui-stepper { display: flex; align-items: center; min-height: 48px; }
+.ui-stepper .words { flex: 1; min-width: 0; margin-right: 16px; }
+.ui-stepper .text { font-size: 15px; color: var(--text); }
+.ui-stepper .box { display: flex; align-items: center; }
+.ui-stepper button { width: 44px; height: 44px; border: 1px solid var(--sec-border); border-radius: 2px; background: transparent; color: var(--text); font-family: var(--font-mono); font-size: 14px; cursor: pointer; padding: 0; }
+.ui-stepper button:hover { opacity: 0.72; }
+.ui-stepper button:disabled { opacity: 0.38; cursor: default; }
+.ui-stepper input { width: 56px; height: 44px; margin: 0 8px; text-align: center; border: 1px solid var(--field-border); border-radius: 2px; background: var(--field); color: var(--text); font-family: var(--font-mono); font-size: 14px; }
+.ui-stepper input:focus { border-color: var(--focus); }
+
+/* ---------- list rows: a row, and the chosen row (a darker grey fill with a grey hairline) ---------- */
+.ui-list { display: flex; flex-direction: column; }
+.ui-row { display: block; width: 100%; min-height: 44px; text-align: left; padding: 8px 12px; margin: 0 0 4px 0; border: 1px solid transparent; border-radius: 2px; background: transparent; color: var(--text); cursor: pointer; font-family: var(--font); }
+.ui-row:hover { background: var(--sec); }
+.ui-row[aria-selected="true"] { background: var(--sel-page); border-color: var(--sel-edge); }
+.ui-row:focus-visible { outline-offset: -2px; }
+.ui-row .title { font-size: 15px; line-height: 19px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-row .ui-sub { display: block; }
+
+/* ---------- chips: a record's state on a row (Mixed, In Post): a hairline box, mono, the words as given (no forced capitals); or a square dot and a word (New) ---------- */
+.ui-chip { display: inline-block; font-family: var(--font-mono); font-size: 11px; line-height: 15px; padding: 2px 6px; border: 1px solid var(--sec-border); color: var(--text); white-space: nowrap; margin-right: 6px; }
+.ui-chip.dot { border: 0; padding: 2px 0; color: var(--sub); }
+.ui-chip.dot::before { content: ""; display: inline-block; width: 7px; height: 7px; background: var(--sub); margin-right: 5px; vertical-align: 0; }
+.ui-chip.bad { color: var(--bad); border-color: var(--bad); }
+.ui-chip.good { color: var(--good); border-color: var(--good); }
+
+/* ---------- clip card with its still (Library, Found clips) ---------- */
+.ui-cards { display: flex; flex-wrap: wrap; gap: 8px; }
+.ui-card { display: flex; flex-direction: column; width: 172px; padding: 6px; border: 1.5px solid var(--hair); border-radius: 2px; background: var(--group); color: var(--text); cursor: pointer; text-align: left; font-family: var(--font); }
+.ui-card:hover { background: var(--sec); }
+.ui-card[aria-selected="true"] { background: var(--sel-page); border-color: var(--sel-edge); }
+.ui-card .still { position: relative; width: 100%; aspect-ratio: 9 / 16; background: var(--stage); overflow: hidden; }
+.ui-card .still img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ui-card.wide .still { aspect-ratio: 16 / 9; }
+.ui-card .title { font-size: 14px; line-height: 18px; margin: 8px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-card .chips { margin: 10px 2px 2px; min-height: 19px; }
+
+/* ---------- fold: "> More" ---------- */
+.ui-fold > button { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 4px; border: 0; background: transparent; color: var(--text); font-family: var(--font); font-size: 14px; cursor: pointer; text-align: left; }
+.ui-fold > button svg { width: 10px; height: 10px; margin: 1px 8px 0 0; color: var(--sub); transition: transform 120ms var(--ease); }
+.ui-fold > button[aria-expanded="true"] svg { transform: rotate(90deg); }
+.ui-fold > .body { padding: 4px 0 4px 18px; }
+
+/* ---------- a shortened label: the full sentence is its tooltip (and its accessible description) ---------- */
+.ui-short { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- video player block (the Preview's): the picture at its own shape, a decoded still under it, the still blurred at the sides ---------- */
+.ui-video { position: relative; background: var(--stage); overflow: hidden; }
+.ui-video .blur { position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); object-fit: cover; opacity: 0.5; filter: blur(10px); pointer-events: none; }
+.ui-video .picture { position: absolute; top: 0; background: #000; }
+.ui-video .picture img, .ui-video .picture video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* an empty state is one grey line at the top left of where the content would be (nothing centred) */
+.ui-video .note { position: absolute; left: 16px; right: 16px; top: 64px; font-size: 16px; color: var(--sub); margin: 0; }
+.ui-transport { display: flex; align-items: center; margin-top: 8px; }
+.ui-transport .ui-pill { flex: none; width: 100px; height: 46px; font-size: 15px; font-weight: 700; }
+.ui-transport input[type="range"] { height: 44px; }
+.ui-transport input[type="range"] { flex: 1; margin: 0 16px; accent-color: var(--text); }
+.ui-transport .time { font-family: var(--font-mono); font-size: 12px; color: var(--sub); white-space: nowrap; }      /* numbers stay mono: they line up */
+
+/* ---------- status line and toast ---------- */
+.ui-status { font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); min-height: 19px; }
+.ui-status.bad { color: var(--bad); }
+.ui-status.good { color: var(--good); }
+#ui-toasts { position: absolute; right: 26px; bottom: 26px; z-index: 30; display: flex; flex-direction: column; align-items: flex-end; pointer-events: none; }
+.ui-toast { margin-top: 8px; max-width: 520px; padding: 10px 14px; border: 1px solid var(--sec-border); border-radius: 2px; background: var(--glass); color: var(--text); font-family: var(--font); font-size: 15px;
+  opacity: 0; transform: translateY(6px); transition: opacity 160ms var(--ease), transform 160ms var(--ease); }
+.ui-toast.shown { opacity: 1; transform: none; }
+.ui-toast.bad { border-color: var(--bad); color: var(--bad); }
+
+/* ---------- the confirm step (never a browser dialog): the button asks again, in red, for a few seconds ---------- */
+.ui-confirm { display: flex; align-items: center; flex-wrap: wrap; }
+.ui-confirm .ask { font-family: var(--font); font-size: 14px; color: var(--bad); margin-left: 10px; }
+
+/* ---------- scrolling lists keep today's thin thumb ---------- */
+.ui-scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+.ui-scroll::-webkit-scrollbar { width: 6px; }
+.ui-scroll::-webkit-scrollbar-thumb { background: var(--thumb); }

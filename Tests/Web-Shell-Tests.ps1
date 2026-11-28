@@ -1,6 +1,7 @@
-# The screens as a local web page (the Mac proof, 11-28): Serve-ClipStudio.ps1 and Web\, run for real.
-# A real server is started as a child of this same PowerShell (5.1 or 7) and asked over a plain TCP socket, so a forged Host header or a raw "..", which a
-# browser or a web client would tidy away, reaches the server as written. Its data is the fresh test recordings (read only; nothing is written there).
+# The screens as a local web page (the Mac build: proof 11-28, framework 11-28): Serve-ClipStudio.ps1, Serve-Core.ps1, Routes\ and Web\, run for real.
+# A real server is started as a child of this same PowerShell (5.1 or 7) and asked over a plain TCP socket, so a forged Host header, a raw "..", a missing Origin or a
+# chunked body, which a browser or a web client would tidy away, reaches the server as written. Its data is the fresh test recordings (read only; nothing is written there).
+# Every server these tests start has its own instance name and its own settings.json, seen-clips.json and log in a temp folder: nothing of the app's own is touched.
 # Run by Tests\Run-Tests.ps1, which dot-sources this file (its Check, Skip and $root); also runs on its own:
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Shell-Tests.ps1      (or the same with pwsh)
 # ASCII-only source.
@@ -16,18 +17,25 @@ Write-Output "The screens as a local web page (PowerShell $($PSVersionTable.PSVe
 
 $wsRecs = $(if ($env:CLIPSTUDIO_WEB_TEST_RECS) { $env:CLIPSTUDIO_WEB_TEST_RECS } else { 'D:\Projects\clip-studio-skin-fresh-recs' })
 $wsServer = Join-Path $root 'Serve-ClipStudio.ps1'
+$wsTmp = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-web-tests-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Force $wsTmp)
+$wsNotes = New-Object Collections.ArrayList      # measured numbers, printed at the end
 
-# One HTTP request over a bare socket. Returns Status, Headers (name -> list of values, lower-case names) and Body (bytes).
-function Invoke-WsRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [string]$Method = 'GET', [string]$HostHeader = '') {
-    $c = New-Object Net.Sockets.TcpClient; $c.ReceiveTimeout = 60000; $c.SendTimeout = 10000
+# One HTTP request over a bare socket. Returns Status, Headers (name -> list of values, lower-case names), Body (bytes) and Text.
+#   -SendBody  sent with Content-Length (unless -Chunked: sent as one chunk with Transfer-Encoding: chunked)
+function Invoke-WsRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [string]$Method = 'GET', [string]$HostHeader = '', [string]$SendBody = $null, [switch]$Chunked, [int]$TimeoutMs = 60000) {
+    $c = New-Object Net.Sockets.TcpClient; $c.ReceiveTimeout = $TimeoutMs; $c.SendTimeout = 10000
     $c.Connect([Net.IPAddress]::Loopback, $Port)
     try {
         $s = $c.GetStream()
         $h = $(if ($HostHeader) { $HostHeader } else { "127.0.0.1:$Port" })
         $lines = @("$Method $Path HTTP/1.1", "Host: $h", 'Connection: close')
         foreach ($k in $Headers.Keys) { $lines += "${k}: $($Headers[$k])" }
-        if ($Method -notin 'GET', 'HEAD', 'OPTIONS') { $lines += 'Content-Length: 0' }
+        $bb = $(if ($null -ne $SendBody) { [Text.Encoding]::UTF8.GetBytes($SendBody) } else { New-Object byte[] 0 })
+        if ($Chunked) { $lines += 'Transfer-Encoding: chunked' } elseif ($Method -notin 'GET', 'HEAD', 'OPTIONS' -or $bb.Length) { $lines += "Content-Length: $($bb.Length)" }
         $req = [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n`r`n")); $s.Write($req, 0, $req.Length)
+        if ($Chunked) { $ch = [Text.Encoding]::ASCII.GetBytes(('{0:x}' -f $bb.Length) + "`r`n"); $s.Write($ch, 0, $ch.Length); $s.Write($bb, 0, $bb.Length); $end = [Text.Encoding]::ASCII.GetBytes("`r`n0`r`n`r`n"); $s.Write($end, 0, $end.Length) }
+        elseif ($bb.Length) { $s.Write($bb, 0, $bb.Length) }
         $ms = New-Object IO.MemoryStream; $buf = New-Object byte[] 65536
         while (($n = $s.Read($buf, 0, $buf.Length)) -gt 0) { $ms.Write($buf, 0, $n) }
         $all = $ms.ToArray()
@@ -49,17 +57,25 @@ function Invoke-WsRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [str
     }
     return [pscustomobject]@{ Status = $status; Headers = $hd; Body = $body; Text = [Text.Encoding]::UTF8.GetString($body) }
 }
-# Starts the server under this same PowerShell and reads the address it prints. Returns the process, the port and the token.
-function Start-WsServer([string[]]$More = @()) {
+# Starts the server under this same PowerShell and reads the address it prints. Returns the process, the port, the token and its own temp files.
+function Start-WsServer([string[]]$More = @(), [string]$Instance = '', [switch]$NoWait) {
     $exe = (Get-Process -Id $PID).Path
+    $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12)
+    if (-not $Instance) { $Instance = "test-$tag" }
+    $set = Join-Path $wsTmp "settings-$tag.json"; [IO.File]::WriteAllText($set, '{}')
+    $seen = Join-Path $wsTmp "seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}')      # an empty map: a missing file would count every clip as heard (Get-SeenMap's first run)
+    $log = Join-Path $wsTmp "log-$tag.log"
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-Recordings', $wsRecs) + $More
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-Recordings', $wsRecs, '-Instance', $Instance, '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log) + $More
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $p = [Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()
-    $t = $p.StandardOutput.ReadLineAsync(); if (-not $t.Wait(90000) -or -not $t.Result -or -not $t.Result.StartsWith('URL ')) { try { $p.Kill() } catch { }; throw "the server did not start: $($t.Result) $(if ($errTask.Wait(3000)) { $errTask.Result })" }
-    $u = [Uri]$t.Result.Substring(4); $tok = ($u.Query -replace '^\?t=', '')
-    return [pscustomobject]@{ Process = $p; Port = $u.Port; Token = $tok; Url = $t.Result.Substring(4); HostName = $u.Host }
+    $t = $p.StandardOutput.ReadLineAsync(); if (-not $t.Wait(90000) -or -not $t.Result) { try { $p.Kill() } catch { }; throw "the server did not start: $($t.Result) $(if ($errTask.Wait(3000)) { $errTask.Result })" }
+    $first = $t.Result
+    if ($first.StartsWith('RUNNING ')) { return [pscustomobject]@{ Process = $p; Running = $first.Substring(8); Instance = $Instance } }
+    if (-not $first.StartsWith('URL ')) { try { $p.Kill() } catch { }; throw "the server did not start: $first" }
+    $u = [Uri]$first.Substring(4); $tok = ($u.Query -replace '^\?t=', '')
+    return [pscustomobject]@{ Process = $p; Port = $u.Port; Token = $tok; Url = $first.Substring(4); HostName = $u.Host; Settings = $set; Seen = $seen; Log = $log; Instance = $Instance }
 }
 function Stop-WsServer($s) { if ($s -and $s.Process -and -not $s.Process.HasExited) { try { $s.Process.Kill(); [void]$s.Process.WaitForExit(5000) } catch { } } }
 function Test-WsNear($a, $b, [string]$what) {
@@ -68,18 +84,63 @@ function Test-WsNear($a, $b, [string]$what) {
     if ([Math]::Abs([double]$a - [double]$b) -gt 1e-6) { throw "$what : got $a, wanted $b" }
 }
 function Test-WsSame($a, $b, [string]$what) { if ("$a" -cne "$b") { throw "$what : got '$a', wanted '$b'" } }
+# Loads the page as the browser does the first time: returns the session cookie header and this load's anti-forgery token.
+function Get-WsSession($s) {
+    $r = Invoke-WsRaw $s.Port ('/?t=' + $s.Token)
+    if ($r.Status -ne 200) { throw "the page answered $($r.Status)" }
+    $m = [regex]::Match($r.Text, '<meta name="cs-form" content="([0-9a-f]{64})">'); if (-not $m.Success) { throw 'the page carries no anti-forgery token' }
+    return [pscustomobject]@{ Cookie = "cs_token=$($s.Token)"; Form = $m.Groups[1].Value; Origin = "http://127.0.0.1:$($s.Port)" }
+}
+# A POST as the page sends it: the cookie, the Origin, the form token, JSON. Any of them can be left out or replaced to test one guard.
+function Invoke-WsPost($s, $sess, [string]$Path, [string]$Json = '{}', [hashtable]$Change = @{}, [string[]]$Drop = @(), [switch]$Chunked) {
+    $h = [ordered]@{ Cookie = $sess.Cookie; Origin = $sess.Origin; 'X-Clip-Form' = $sess.Form; 'Content-Type' = 'application/json' }
+    foreach ($k in $Change.Keys) { $h[$k] = $Change[$k] }
+    foreach ($k in $Drop) { $h.Remove($k) }
+    $ht = @{}; foreach ($k in $h.Keys) { $ht[$k] = $h[$k] }
+    return (Invoke-WsRaw $s.Port $Path $ht 'POST' '' $Json -Chunked:$Chunked)
+}
+function Get-WsFiles([string]$Dir, [string[]]$Ext) { return @(Get-ChildItem -LiteralPath $Dir -Recurse -File | Where-Object { $Ext -contains $_.Extension.ToLower() }) }
 
-Check 'the server and the page files are there, the page script never builds HTML from text (no innerHTML, insertAdjacentHTML, outerHTML, document.write)' {
-    foreach ($f in 'Serve-ClipStudio.ps1', 'Web\index.html', 'Web\app.css', 'Web\app.js', 'Web\test\probe.js') { $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" } }
-    foreach ($f in 'app.js', 'test\probe.js') { $p = Join-Path (Join-Path $root 'Web') $f; $x = [IO.File]::ReadAllText($p); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function') { if ($x.Contains($bad)) { throw "$f uses $bad" } } }
+# ---------- the files ----------
+Check 'the server, the framework, the shell, the components and the Preview page are there; no page script builds HTML from text (no innerHTML, insertAdjacentHTML, outerHTML, document.write, eval)' {
+    foreach ($f in 'Serve-ClipStudio.ps1', 'Serve-Core.ps1', 'Routes\shell.ps1', 'Routes\jobs.ps1', 'Routes\preview.ps1', 'Routes\test.ps1', 'Web\index.html', 'Web\app.css', 'Web\app.js', 'Web\ui\ui.css', 'Web\ui\ui.js',
+        'Web\pages\preview\page.js', 'Web\pages\preview\page.css', 'Web\pages\demo\page.js', 'Web\test\probe.js', 'Tests\Web-Test-Job.ps1') { $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" } }
+    foreach ($f in (Get-WsFiles (Join-Path $root 'Web') @('.js'))) { $x = [IO.File]::ReadAllText($f.FullName); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'window.confirm', 'window.alert', 'alert(', 'confirm(') { if ($x.Contains($bad)) { throw "$($f.Name) uses $bad" } } }
 }
-Check 'the page loads nothing from outside: no http(s) address, no CDN, no web font service, in the page, its style or its script' {
-    foreach ($f in 'index.html', 'app.css', 'app.js') { $x = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'Web') $f)); if ($x -match 'https?://(?!www\.w3\.org/2000/svg)') { throw "$f names an outside address: $($Matches[0])" }; if ($x -match '(?i)googleapis|cdnjs|jsdelivr|unpkg') { throw "$f names a CDN" } }
+Check 'the web files and the server files are ASCII only' {
+    $files = @(Get-WsFiles (Join-Path $root 'Web') @('.js', '.css', '.html')) + @(Get-WsFiles (Join-Path $root 'Routes') @('.ps1')) + @(Get-Item (Join-Path $root 'Serve-ClipStudio.ps1'), (Join-Path $root 'Serve-Core.ps1'), (Join-Path $root 'Tests\Web-Test-Job.ps1'))
+    foreach ($f in $files) { $b = [IO.File]::ReadAllBytes($f.FullName); foreach ($x in $b) { if ($x -gt 127) { throw "$($f.Name) has a byte over 127" } } }
 }
-Check 'the server makes no Windows-only call of its own (no WPF, no Windows Forms, no user32, no registry, no Windows process query, no hidden-window switch)' {
-    $x = [IO.File]::ReadAllText($wsServer)
-    foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'ClipXaml', 'Start-Process') { if ($x.Contains($bad)) { throw "Serve-ClipStudio.ps1 uses $bad" } }
-    if ($x -match "'[A-Za-z]:\\") { throw 'a drive path is written into the server' }
+Check 'the page loads nothing from outside: no http(s) address, no CDN, no web font service, in any page, style or script' {
+    foreach ($f in (Get-WsFiles (Join-Path $root 'Web') @('.js', '.css', '.html'))) { $x = [IO.File]::ReadAllText($f.FullName); if ($x -match 'https?://(?!www\.w3\.org/2000/svg)') { throw "$($f.Name) names an outside address: $($Matches[0])" }; if ($x -match '(?i)googleapis|cdnjs|jsdelivr|unpkg') { throw "$($f.Name) names a CDN" } }
+}
+Check 'the server makes no Windows-only call of its own (no WPF, no Windows Forms, no user32, no registry, no Windows process query, no hidden-window switch), in the server, the framework or a route file' {
+    foreach ($f in @((Get-Item $wsServer), (Get-Item (Join-Path $root 'Serve-Core.ps1'))) + @(Get-WsFiles (Join-Path $root 'Routes') @('.ps1'))) {
+        $x = [IO.File]::ReadAllText($f.FullName)
+        foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'ClipXaml', 'Start-Process', 'powershell.exe', 'Threading.Mutex') { if ($x.Contains($bad)) { throw "$($f.Name) uses $bad" } }
+        if ($x -match "'[A-Za-z]:\\") { throw "a drive path is written into $($f.Name)" }
+    }
+}
+Check 'a route file has no generic "run this": no Invoke-Expression, no script block made from text, no Start-Process (a job starts one of the app''s scripts through Start-ClipChild)' {
+    foreach ($f in (Get-WsFiles (Join-Path $root 'Routes') @('.ps1'))) { $x = [IO.File]::ReadAllText($f.FullName); foreach ($bad in 'Invoke-Expression', 'iex ', 'ScriptBlock]::Create', 'Start-Process', 'Add-Type') { if ($x.Contains($bad)) { throw "$($f.Name) uses $bad" } } }
+}
+Check 'Register-ClipRoute refuses a path outside the page''s own /api/<page>/, a POST that is not one named action, a bad page name, and the same path twice (the server does not start)' {
+    $probe = Join-Path $wsTmp 'register-probe.ps1'
+    [IO.File]::WriteAllText($probe, @"
+`$ClipShared = [hashtable]::Synchronized(@{ TestHooks = `$false; Lock = (New-Object Object); LogFile = '$(Join-Path $wsTmp 'reg.log')'; SettingsFile = '$(Join-Path $wsTmp 'reg-settings.json')'; SeenFile = '$(Join-Path $wsTmp 'reg-seen.json')'; Forms = @{}; Jobs = @{} })
+`$env:CLIPSTUDIO_RECORDINGS = '$wsRecs'
+. '$(Join-Path $root 'Serve-Core.ps1')'
+`$h = { param(`$R) 1 }
+`$out = @()
+foreach (`$c in @(@('GET', 'brand', '/api/socials/x'), @('GET', 'brand', '/static/x'), @('POST', 'brand', '/api/brand'), @('POST', 'brand', '/api/brand/a/b/c'), @('POST', 'Brand', '/api/Brand/save'), @('GET', 'preview', '/api/preview'), @('POST', 'brand', '/api/brand/save;rm'))) {
+    try { Register-ClipRoute -Method `$c[0] -Page `$c[1] -Path `$c[2] -Handler `$h; `$out += "TAKEN `$(`$c -join ' ')" } catch { `$out += 'refused' }
+}
+try { Register-ClipRoute -Method POST -Page brand -Path '/api/brand/save' -Handler `$h; `$out += 'first ok' } catch { `$out += "first refused `$(`$_.Exception.Message)" }
+try { Register-ClipRoute -Method POST -Page brand -Path '/api/brand/save' -Handler `$h; `$out += 'TAKEN twice' } catch { `$out += 'refused twice' }
+`$out -join '|'
+"@)
+    $o = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $probe 2>&1 | Select-Object -Last 1
+    if ([string]$o -ne 'refused|refused|refused|refused|refused|refused|refused|first ok|refused twice') { throw "got: $o" }
 }
 
 if (-not (Test-Path -LiteralPath $wsRecs)) { Skip "the web page's live checks (the test recordings folder $wsRecs is not on this machine)" }
@@ -99,11 +160,11 @@ else {
                 if ($ok) { throw "it answered on $ip, not only on 127.0.0.1" }
             }
         }
-        Check 'a second start has a different token' {
+        Check 'a second start (another instance) has a different token' {
             $ws2 = Start-WsServer; try { if ($ws2.Token -eq $ws.Token) { throw 'the same token twice' } } finally { Stop-WsServer $ws2 }
         }
-        Check 'with no token every route is refused (403): the page, the data, the script, a font, a clip, a still' {
-            foreach ($p in '/', '/api/preview', '/static/app.js', '/static/fonts/BarlowCondensed-Regular.ttf', '/media/clip?path=x', '/media/still?path=x') { $r = Invoke-WsRaw $ws.Port $p; if ($r.Status -ne 403) { throw "$p answered $($r.Status)" } }
+        Check 'with no token every route is refused (403): the page, the data, the shell, the jobs, the script, a component, a page module, a font, a clip, a still' {
+            foreach ($p in '/', '/api/preview', '/api/shell', '/api/jobs', '/static/app.js', '/static/ui/ui.js', '/static/pages/preview/page.js', '/static/fonts/BarlowCondensed-Regular.ttf', '/media/clip?path=x', '/media/still?path=x') { $r = Invoke-WsRaw $ws.Port $p; if ($r.Status -ne 403) { throw "$p answered $($r.Status)" } }
         }
         Check 'a wrong token, and the right token in the address of anything but the page, are refused' {
             $r = Invoke-WsRaw $ws.Port '/api/preview' @{ 'X-Clip-Token' = ('0' * 64) }; if ($r.Status -ne 403) { throw "a wrong header token answered $($r.Status)" }
@@ -111,12 +172,13 @@ else {
             $r = Invoke-WsRaw $ws.Port ('/api/preview?t=' + $ws.Token); if ($r.Status -ne 403) { throw "the token in the data address answered $($r.Status)" }
             $r = Invoke-WsRaw $ws.Port '/api/preview' @{ Cookie = 'cs_token=' + ('a' * 64) }; if ($r.Status -ne 403) { throw "a wrong cookie answered $($r.Status)" }
         }
-        Check 'the page asked for with its token answers 200 and sets the token as an HttpOnly, SameSite=Strict cookie, which then opens the data' {
+        Check 'the page asked for with its token answers 200, sets the token as an HttpOnly, SameSite=Strict cookie which then opens the data, and carries a new anti-forgery token on every load' {
             $r = Invoke-WsRaw $ws.Port ('/?t=' + $ws.Token)
             if ($r.Status -ne 200) { throw "page answered $($r.Status)" }
             $ck = ($r.Headers['set-cookie'] -join ' | '); if ($ck -notmatch "cs_token=$($ws.Token)" -or $ck -notmatch 'HttpOnly' -or $ck -notmatch 'SameSite=Strict') { throw "cookie: $ck" }
-            if ($r.Text -notmatch '/static/app\.js') { throw 'the page does not load its script' }
+            if ($r.Text -notmatch '/static/app\.js' -or $r.Text -notmatch '/static/ui/ui\.js') { throw 'the page does not load its scripts' }
             if ($r.Text -match 'probe\.js') { throw 'the test probe is on the page without -TestHooks' }
+            $a = (Get-WsSession $ws).Form; $b = (Get-WsSession $ws).Form; if ($a -eq $b -or $a -eq $ws.Token) { throw 'the anti-forgery token is not new on each load' }
             $r2 = Invoke-WsRaw $ws.Port '/api/preview' @{ Cookie = "cs_token=$($ws.Token)" }; if ($r2.Status -ne 200) { throw "the cookie did not open the data ($($r2.Status))" }
         }
         Check 'a Host header that is not this server is refused, even with the right token (DNS rebinding)' {
@@ -126,35 +188,95 @@ else {
             $r = Invoke-WsRaw $ws.Port '/api/preview' $tokH 'GET' "127.0.0.1:$($ws.Port)"; if ($r.Status -ne 200) { throw "its own Host was refused ($($r.Status))" }
         }
         Check 'no answer carries a CORS header, even to a request from another origin; every answer carries nosniff and a self-only Content-Security-Policy' {
-            foreach ($p in '/', '/api/preview', '/static/app.js', '/nothing-here') {
+            foreach ($p in '/', '/api/preview', '/api/shell', '/static/app.js', '/nothing-here') {
                 $h = @{ 'X-Clip-Token' = $ws.Token; Origin = 'http://evil.example' }
                 $r = Invoke-WsRaw $ws.Port $p $h
                 foreach ($k in $r.Headers.Keys) { if ($k -like 'access-control-*') { throw "$p sent $k" } }
                 if (($r.Headers['x-content-type-options'] -join '') -ne 'nosniff') { throw "$p has no nosniff" }
                 if (($r.Headers['content-security-policy'] -join '') -notmatch "default-src 'self'") { throw "$p has no self-only policy" }
             }
-            $r = Invoke-WsRaw $ws.Port '/api/preview' @{ 'X-Clip-Token' = $ws.Token; Origin = 'http://evil.example'; 'Access-Control-Request-Method' = 'GET' } 'OPTIONS'
+            $r = Invoke-WsRaw $ws.Port '/api/preview' @{ 'X-Clip-Token' = $ws.Token; Origin = 'http://evil.example'; 'Access-Control-Request-Method' = 'POST' } 'OPTIONS'
             if ($r.Status -eq 200 -or @($r.Headers.Keys | Where-Object { $_ -like 'access-control-*' }).Count) { throw "a preflight was answered ($($r.Status))" }
         }
-        Check 'only reading is allowed: POST, PUT and DELETE are refused (405)' {
-            foreach ($m in 'POST', 'PUT', 'DELETE') { $r = Invoke-WsRaw $ws.Port '/api/preview' $tokH $m; if ($r.Status -ne 405) { throw "$m answered $($r.Status)" } }
-            $r = Invoke-WsRaw $ws.Port '/api/probe-report' $tokH 'POST'; if ($r.Status -ne 405) { throw "the probe report was taken without -TestHooks ($($r.Status))" }
+        Check 'PUT, DELETE and OPTIONS are refused (405); the probe report is not taken without -TestHooks' {
+            foreach ($m in 'PUT', 'DELETE', 'OPTIONS') { $r = Invoke-WsRaw $ws.Port '/api/preview' $tokH $m; if ($r.Status -ne 405) { throw "$m answered $($r.Status)" } }
+            $r = Invoke-WsRaw $ws.Port '/api/probe-report' @{ Cookie = "cs_token=$($ws.Token)" } 'POST' '' '{}'; if ($r.Status -eq 200) { throw 'the probe report was taken without -TestHooks' }
         }
-        Check 'a path that leaves its root is refused, raw or encoded, in /static, /static/fonts and /media; files outside the allow-list are not served' {
+        Check 'a path that leaves its root is refused, raw or encoded, in /static, /static/fonts and /media; files outside the allow-list (and the demo page and test files without -TestHooks) are not served' {
             $paths = @('/static/../Serve-ClipStudio.ps1', '/static/%2e%2e/Serve-ClipStudio.ps1', '/static/..%2fCommon.ps1', '/static/fonts/../../Common.ps1', '/static/fonts/..%2f..%2fCommon.ps1',
-                '/static/fonts/OFL.txt', '/static/index.html', '/static/test/probe.js', '/static/%5c..%5cCommon.ps1', '/static/C:/Windows/win.ini', '/static//etc/passwd',
+                '/static/fonts/OFL.txt', '/static/index.html', '/static/test/probe.js', '/static/pages/demo/page.js', '/static/pages/preview/../../../Serve-Core.ps1', '/static/%5c..%5cCommon.ps1', '/static/C:/Windows/win.ini', '/static//etc/passwd',
                 '/media/clip?path=..%2f..%2fWindows%2fwin.ini', '/media/clip?path=..%2fclip-studio-mac-ui%2fCommon.ps1', ('/media/clip?path=' + [Uri]::EscapeDataString((Join-Path $wsRecs '2026-10-17 22-19-16.mkv'))),
                 ('/media/clip?path=' + [Uri]::EscapeDataString('Highlights/2026-10-17 22-19-16/clips.json')), ('/media/clip?path=' + [Uri]::EscapeDataString('Highlights/2026-10-17 22-19-16/2026-10-17 22-19-16 highlight 05 at 0-09-32.mp4')),
-                ('/media/clip?path=' + [Uri]::EscapeDataString('Highlights/2026-10-17 22-19-16/Formatted/../clips.json')), '/media/still?path=..%2f..%2fCommon.ps1', '/Common.ps1', '/settings.json')
+                ('/media/clip?path=' + [Uri]::EscapeDataString('Highlights/2026-10-17 22-19-16/Formatted/../clips.json')), '/media/still?path=..%2f..%2fCommon.ps1', '/Common.ps1', '/settings.json', '/Routes/preview.ps1', '/static/../Routes/test.ps1')
             foreach ($p in $paths) { $r = Invoke-WsRaw $ws.Port $p $tokH; if ($r.Status -eq 200 -or $r.Status -eq 206) { throw "$p was served ($($r.Status))" } }
-            $r = Invoke-WsRaw $ws.Port '/static/app.js' $tokH; if ($r.Status -ne 200) { throw "app.js itself answered $($r.Status)" }
+            foreach ($p in '/static/app.js', '/static/ui/ui.js', '/static/ui/ui.css', '/static/pages/preview/page.js', '/static/pages/preview/page.css') { $r = Invoke-WsRaw $ws.Port $p $tokH; if ($r.Status -ne 200) { throw "$p answered $($r.Status)" } }
             $r = Invoke-WsRaw $ws.Port '/static/fonts/BarlowCondensed-Bold.ttf' $tokH; if ($r.Status -ne 200 -or ($r.Headers['content-type'] -join '') -ne 'font/ttf') { throw "a font answered $($r.Status)" }
+        }
+
+        # ---------- the shell: the pages that exist, the fold and the last page in settings.json ----------
+        Check '/api/shell lists the pages that exist (preview; never the demo without -TestHooks), the counts, the fold and the opening page' {
+            $j = (Invoke-WsRaw $ws.Port '/api/shell' $tokH).Text | ConvertFrom-Json
+            if (@($j.Pages) -notcontains 'preview') { throw "pages: $(@($j.Pages) -join ',')" }
+            if (@($j.Pages) -contains 'demo') { throw 'the demo page is listed without -TestHooks' }
+            Test-WsSame $j.Fold 'folded' 'Fold'; Test-WsSame $j.Opening 'preview' 'Opening'; Test-WsSame $j.LastPage '' 'LastPage'
+        }
+
+        # ---------- writes: every guard ----------
+        $sess = Get-WsSession $ws
+        Check 'a write that passes every guard does what it says and writes one line to the app''s log: the menu''s fold (Save-MenuFold) and the last page, in settings.json, kept as the app keeps them' {
+            [IO.File]::WriteAllText($ws.Settings, '{"skin":"controlroom","highlightCount":8}')
+            $r = Invoke-WsPost $ws $sess '/api/shell/fold' '{"state":"open"}'; if ($r.Status -ne 200) { throw "fold answered $($r.Status): $($r.Text)" }
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"brand"}'; if ($r.Status -ne 200) { throw "page answered $($r.Status): $($r.Text)" }
+            $s = Get-Content $ws.Settings -Raw | ConvertFrom-Json
+            Test-WsSame $s.menu 'open' 'menu'; Test-WsSame $s.webPage 'brand' 'webPage'; Test-WsSame $s.skin 'controlroom' 'skin kept'; Test-WsSame $s.highlightCount 8 'highlightCount kept'
+            $j = (Invoke-WsRaw $ws.Port '/api/shell' $tokH).Text | ConvertFrom-Json; Test-WsSame $j.Fold 'open' 'Fold read back'; Test-WsSame $j.LastPage 'brand' 'LastPage read back'
+            $log = Get-Content $ws.Log -Raw
+            if ($log -notmatch '\[web\] shell\.fold : the menu: folded -> open') { throw "the fold is not in the log: $log" }
+            if ($log -notmatch '\[web\] shell\.page : the last page') { throw 'the page is not in the log' }
+            $r = Invoke-WsPost $ws $sess '/api/shell/fold' '{"state":"sideways"}'; if ($r.Status -ne 400) { throw "a bad fold answered $($r.Status)" }
+        }
+        Check 'a write without the session cookie (the header token alone), or with a wrong one, is refused (403) and does nothing' {
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"post"}' -Drop @('Cookie') -Change @{ 'X-Clip-Token' = $ws.Token }; if ($r.Status -ne 403) { throw "header token only answered $($r.Status)" }
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"post"}' -Change @{ Cookie = 'cs_token=' + ('b' * 64) }; if ($r.Status -ne 403) { throw "a wrong cookie answered $($r.Status)" }
+            Test-WsSame (Get-Content $ws.Settings -Raw | ConvertFrom-Json).webPage 'brand' 'webPage unchanged'
+        }
+        Check 'a write with no Origin, another site''s Origin, this host on another port, or Sec-Fetch-Site cross-site is refused (403)' {
+            $r = Invoke-WsPost $ws $sess '/api/test/echo' '{}' -Drop @('Origin'); if ($r.Status -ne 403) { throw "no Origin answered $($r.Status)" }
+            foreach ($o in 'http://evil.example', "http://127.0.0.1:$($ws.Port + 1)", "https://127.0.0.1:$($ws.Port)", 'null') { $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"post"}' -Change @{ Origin = $o }; if ($r.Status -ne 403) { throw "Origin $o answered $($r.Status)" } }
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"post"}' -Change @{ 'Sec-Fetch-Site' = 'cross-site' }; if ($r.Status -ne 403) { throw "cross-site answered $($r.Status)" }
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"post"}' -Change @{ Origin = "http://localhost:$($ws.Port)" }; if ($r.Status -ne 200) { throw "localhost on this port answered $($r.Status)" }
+        }
+        Check 'a write with no anti-forgery token, a made-up one, or the session token in its place is refused (403); every page load''s token works' {
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"post"}' -Drop @('X-Clip-Form'); if ($r.Status -ne 403) { throw "no form token answered $($r.Status)" }
+            foreach ($f in ('c' * 64), $ws.Token, '') { $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"post"}' -Change @{ 'X-Clip-Form' = $f }; if ($r.Status -ne 403) { throw "form token '$f' answered $($r.Status)" } }
+            $s2 = Get-WsSession $ws; $r = Invoke-WsPost $ws $s2 '/api/shell/page' '{"page":"home"}'; if ($r.Status -ne 200) { throw "a second load's token answered $($r.Status)" }
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"home"}'; if ($r.Status -ne 200) { throw "the first load's token stopped working ($($r.Status))" }
+        }
+        Check 'only an action a route file registered can be posted: a GET route, an unknown action and a path outside /api are refused (404)' {
+            foreach ($p in '/api/preview', '/api/shell/run', '/api/settings/save', '/', '/static/app.js', '/media/clip') { $r = Invoke-WsPost $ws $sess $p '{}'; if ($r.Status -ne 404) { throw "$p answered $($r.Status)" } }
+        }
+        Check 'a write must be JSON (415 otherwise), state its length (411 for a chunked body), be no longer than its action allows (413), and parse (400)' {
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' 'page=post' -Change @{ 'Content-Type' = 'application/x-www-form-urlencoded' }; if ($r.Status -ne 415) { throw "a form body answered $($r.Status)" }
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"post"}' -Change @{ 'Content-Type' = 'text/plain' }; if ($r.Status -ne 415) { throw "text/plain answered $($r.Status)" }
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"post"}' -Chunked; if ($r.Status -ne 411) { throw "a chunked body answered $($r.Status)" }
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' ('{"page":"' + ('x' * 400) + '"}'); if ($r.Status -ne 413) { throw "a body over the action's 256 bytes answered $($r.Status)" }
+            $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":'; if ($r.Status -ne 400) { throw "broken JSON answered $($r.Status)" }
+            Test-WsSame (Get-Content $ws.Settings -Raw | ConvertFrom-Json).webPage 'home' 'webPage unchanged by the refused writes'
+        }
+        Check 'a refused write is written to the app''s log with its reason' {
+            $log = Get-Content $ws.Log -Raw
+            foreach ($w in 'POST /api/shell/page refused \(403\)', 'POST /api/shell/page refused \(415\)', 'POST /api/shell/page refused \(413\)', 'POST /api/shell/page refused \(400\)') { if ($log -notmatch $w) { throw "not in the log: $w" } }
+        }
+        Check 'a write with a foreign Host is refused before anything else (421), even with every other guard right' {
+            $h = @{ Cookie = $sess.Cookie; Origin = $sess.Origin; 'X-Clip-Form' = $sess.Form; 'Content-Type' = 'application/json' }
+            $r = Invoke-WsRaw $ws.Port '/api/shell/page' $h 'POST' "evil.example:$($ws.Port)" '{"page":"post"}'; if ($r.Status -eq 200) { throw 'a foreign Host was let write' }
         }
 
         # ---------- the data: field by field against Preview-Model.ps1 ----------
         $wsWasRecs = $env:CLIPSTUDIO_RECORDINGS; $env:CLIPSTUDIO_RECORDINGS = $wsRecs
         try {
             if (-not (Get-Command Get-PreviewModel -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Clip-Record.ps1'); . (Join-Path $root 'Preview-Model.ps1') }
+            $wsSeenWas = $script:SeenFile; $script:SeenFile = Join-Path $wsTmp 'seen-reference.json'; [IO.File]::WriteAllText($script:SeenFile, '{}')
             $wsRows = @(Get-PreviewClipFiles)
             Check "/api/preview lists the finished clips in Get-PreviewClipFiles' order, with the menu's counts ($($wsRows.Count) clips)" {
                 $j = (Invoke-WsRaw $ws.Port '/api/preview' $tokH).Text | ConvertFrom-Json
@@ -166,7 +288,7 @@ else {
             }
             for ($k = 0; $k -lt $wsRows.Count; $k++) {
                 $row = $wsRows[$k]
-                Check "/api/preview?clip=$k equals Get-PreviewModel field by field: $($row.File.Name)" {
+                Check "/api/preview?clip=$k equals Get-PreviewModel field by field, and its song name is the record's: $($row.File.Name)" {
                     $j = ((Invoke-WsRaw $ws.Port "/api/preview?clip=$k" $tokH).Text | ConvertFrom-Json).Clip
                     $m = Get-PreviewModel $row.File (Get-PreviewFacts $row.File) ([bool]$row.Seen)
                     Test-WsSame $j.Index $k 'Index'
@@ -181,6 +303,9 @@ else {
                     Test-WsSame @($j.Markers).Count @($m.Markers).Count 'Markers count'
                     for ($i = 0; $i -lt @($m.Markers).Count; $i++) { Test-WsNear @($j.Markers)[$i].T @($m.Markers)[$i].T "marker $i T"; Test-WsSame @($j.Markers)[$i].Text @($m.Markers)[$i].Text "marker $i Text" }
                     Test-WsSame $j.LengthText $(if ($null -ne $m.Length) { Format-PreviewLength ([double]$m.Length) } else { '' }) 'LengthText'
+                    $e = Get-ClipEntry (Join-Path (Split-Path $row.File.DirectoryName -Parent) 'clips.json') $m.Base
+                    $want = ''; if ($e -and $e.PSObject.Properties['moment'] -and $e.moment -and $e.moment.PSObject.Properties['song'] -and $e.moment.song.title) { $want = ([string]$e.moment.song.title).Trim() } elseif ($e -and $e.PSObject.Properties['song'] -and $e.song -and $e.song.title) { $want = ([string]$e.song.title).Trim() }
+                    Test-WsSame $j.SongTitle $want 'SongTitle'
                     if ($null -ne $m.Length) {
                         $len = [double]$m.Length; $pk = Get-PreviewPeaks $row.File
                         Test-WsSame @($j.Peaks).Count @($pk).Count 'Peaks count'; for ($i = 0; $i -lt @($pk).Count; $i++) { Test-WsNear @($j.Peaks)[$i] @($pk)[$i] "peak $i" }
@@ -218,10 +343,122 @@ else {
                     $r = Invoke-WsRaw $ws.Port ('/media/still' + $wsQ + '&at=0.5') $tokH
                     if ($r.Status -ne 200 -or $r.Body.Length -lt 1000 -or $r.Body[0] -ne 0xFF -or $r.Body[1] -ne 0xD8) { throw "answered $($r.Status), $($r.Body.Length) bytes" }
                 }
+                Check 'playing a clip marks it heard (POST /api/preview/heard, Set-ClipSeen into the server''s seen-clips.json); a path that is not a finished clip is refused (404)' {
+                    $r = Invoke-WsPost $ws $sess '/api/preview/heard' (ConvertTo-Json -Compress @{ path = $wsRel }); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+                    $map = Get-Content $ws.Seen -Raw | ConvertFrom-Json; if (-not $map.PSObject.Properties[$wsClip.FullName.ToLower()]) { throw 'the clip is not in the seen file' }
+                    $j = (Invoke-WsRaw $ws.Port '/api/preview' $tokH).Text | ConvertFrom-Json; Test-WsSame $j.Unseen ($wsRows.Count - 1) 'Unseen after'
+                    if ((Get-Content $ws.Log -Raw) -notmatch [regex]::Escape("preview.heard : marked heard: $($wsClip.Name)")) { throw 'not in the log' }
+                    foreach ($bad in 'Highlights/2026-10-17 22-19-16/clips.json', '../Common.ps1', '') { $r = Invoke-WsPost $ws $sess '/api/preview/heard' (ConvertTo-Json -Compress @{ path = $bad }); if ($r.Status -ne 404) { throw "'$bad' answered $($r.Status)" } }
+                }
+
+                # ---------- more than one request at a time ----------
+                Check 'a video being read does not hold up a status poll: with a clip''s answer held open (the reader not reading), five polls of /api/shell each answer in under 2 s' {
+                    $c = New-Object Net.Sockets.TcpClient; $c.ReceiveBufferSize = 1024; $c.Connect([Net.IPAddress]::Loopback, $ws.Port)
+                    try {
+                        $st = $c.GetStream(); $q = [Text.Encoding]::ASCII.GetBytes("GET /media/clip$wsQ HTTP/1.1`r`nHost: 127.0.0.1:$($ws.Port)`r`nX-Clip-Token: $($ws.Token)`r`nRange: bytes=0-`r`nConnection: close`r`n`r`n"); $st.Write($q, 0, $q.Length)
+                        $b1 = New-Object byte[] 1024; [void]$st.Read($b1, 0, 1024)      # the answer has begun; the rest is not read
+                        Start-Sleep -Milliseconds 300
+                        $times = @(); foreach ($i in 1..5) { $sw = [Diagnostics.Stopwatch]::StartNew(); $r = Invoke-WsRaw $ws.Port '/api/shell' $tokH -TimeoutMs 20000; $sw.Stop(); if ($r.Status -ne 200) { throw "a poll answered $($r.Status)" }; $times += $sw.ElapsedMilliseconds }
+                        [void]$wsNotes.Add("polls while a clip's answer was held open (PowerShell $($PSVersionTable.PSVersion)): $($times -join ', ') ms")
+                        if (($times | Measure-Object -Maximum).Maximum -ge 2000) { throw "polls took $($times -join ', ') ms" }
+                    } finally { $c.Close() }
+                }
+                Check 'two slow requests run side by side: a 3 s request and polls at the same time; the polls answer in under 1 s, the slow one in about 3 s' {
+                    $wt = Start-WsServer @('-TestHooks')
+                    try {
+                        $slow = [PowerShell]::Create(); [void]$slow.AddScript("param(`$p, `$t) `$c = New-Object Net.Sockets.TcpClient; `$c.Connect([Net.IPAddress]::Loopback, `$p); `$s = `$c.GetStream(); `$q = [Text.Encoding]::ASCII.GetBytes(""GET /api/test/slow?ms=3000 HTTP/1.1``r``nHost: 127.0.0.1:`$p``r``nX-Clip-Token: `$t``r``nConnection: close``r``n``r``n""); `$sw = [Diagnostics.Stopwatch]::StartNew(); `$s.Write(`$q, 0, `$q.Length); `$b = New-Object byte[] 4096; while (`$s.Read(`$b, 0, 4096) -gt 0) { }; `$c.Close(); `$sw.ElapsedMilliseconds").AddArgument($wt.Port).AddArgument($wt.Token)
+                        $h = $slow.BeginInvoke(); Start-Sleep -Milliseconds 400
+                        $times = @(); foreach ($i in 1..4) { $sw = [Diagnostics.Stopwatch]::StartNew(); [void](Invoke-WsRaw $wt.Port '/api/jobs' @{ 'X-Clip-Token' = $wt.Token }); $sw.Stop(); $times += $sw.ElapsedMilliseconds }
+                        $slowMs = $slow.EndInvoke($h)[0]; $slow.Dispose()
+                        [void]$wsNotes.Add("polls during a 3 s request, 6 workers (PowerShell $($PSVersionTable.PSVersion)): $($times -join ', ') ms; the slow request $slowMs ms")
+                        if (($times | Measure-Object -Maximum).Maximum -ge 1000) { throw "polls took $($times -join ', ') ms" }
+                        if ($slowMs -lt 2900) { throw "the slow request took only $slowMs ms" }
+                    } finally { Stop-WsServer $wt }
+                    $w1 = Start-WsServer @('-TestHooks', '-Workers', '1')
+                    try {      # the same with one worker (as the proof served): the poll waits for the slow request, which shows the test above can fail
+                        $slow = [PowerShell]::Create(); [void]$slow.AddScript("param(`$p, `$t) `$c = New-Object Net.Sockets.TcpClient; `$c.Connect([Net.IPAddress]::Loopback, `$p); `$s = `$c.GetStream(); `$q = [Text.Encoding]::ASCII.GetBytes(""GET /api/test/slow?ms=3000 HTTP/1.1``r``nHost: 127.0.0.1:`$p``r``nX-Clip-Token: `$t``r``nConnection: close``r``n``r``n""); `$s.Write(`$q, 0, `$q.Length); `$b = New-Object byte[] 4096; while (`$s.Read(`$b, 0, 4096) -gt 0) { }; `$c.Close()").AddArgument($w1.Port).AddArgument($w1.Token)
+                        $h = $slow.BeginInvoke(); Start-Sleep -Milliseconds 400
+                        $sw = [Diagnostics.Stopwatch]::StartNew(); [void](Invoke-WsRaw $w1.Port '/api/jobs' @{ 'X-Clip-Token' = $w1.Token }); $sw.Stop()
+                        [void]$slow.EndInvoke($h); $slow.Dispose()
+                        [void]$wsNotes.Add("the same poll with -Workers 1: $($sw.ElapsedMilliseconds) ms")
+                        $c = New-Object Net.Sockets.TcpClient; $c.ReceiveBufferSize = 1024; $c.Connect([Net.IPAddress]::Loopback, $w1.Port)      # and a clip held open with one worker (measured, not asserted: http.sys may buffer it)
+                        try {
+                            $st = $c.GetStream(); $q = [Text.Encoding]::ASCII.GetBytes("GET /media/clip$wsQ HTTP/1.1`r`nHost: 127.0.0.1:$($w1.Port)`r`nX-Clip-Token: $($w1.Token)`r`nRange: bytes=0-`r`nConnection: close`r`n`r`n"); $st.Write($q, 0, $q.Length)
+                            $b1 = New-Object byte[] 1024; [void]$st.Read($b1, 0, 1024); Start-Sleep -Milliseconds 300
+                            $sw = [Diagnostics.Stopwatch]::StartNew(); $ok = $true; try { [void](Invoke-WsRaw $w1.Port '/api/jobs' @{ 'X-Clip-Token' = $w1.Token } -TimeoutMs 8000) } catch { $ok = $false }; $sw.Stop()
+                            [void]$wsNotes.Add("with -Workers 1, a poll while a clip's answer is held open: $(if ($ok) { "$($sw.ElapsedMilliseconds) ms" } else { "no answer in $($sw.ElapsedMilliseconds) ms" })")
+                        } finally { $c.Close() }
+                        if ($sw.ElapsedMilliseconds -lt 2000) { throw "with one worker the poll still took only $($sw.ElapsedMilliseconds) ms: the test does not show what it claims" }
+                    } finally { Stop-WsServer $w1 }
+                }
             }
-        } finally { $env:CLIPSTUDIO_RECORDINGS = $wsWasRecs }
+        } finally { $env:CLIPSTUDIO_RECORDINGS = $wsWasRecs; $script:SeenFile = $wsSeenWas }
     } finally { Stop-WsServer $ws }
 
+    # ---------- long jobs: start, status, cancel ----------
+    $wj = $null
+    try {
+        $wj = Start-WsServer @('-TestHooks')
+        $sj = Get-WsSession $wj; $tj = @{ 'X-Clip-Token' = $wj.Token }
+        Check 'a long job is started by a guarded POST, watched by GET /api/jobs/status, and stopped by POST /api/jobs/cancel; its process really ends; it is logged' {
+            $r = Invoke-WsPost $wj $sj '/api/test/sleep' '{"seconds":30,"key":"a"}'; if ($r.Status -ne 200) { throw "start answered $($r.Status): $($r.Text)" }
+            $id = ($r.Text | ConvertFrom-Json).data.JobId; if (-not $id) { throw 'no JobId' }
+            $v = (Invoke-WsRaw $wj.Port "/api/jobs/status?id=$id" $tj).Text | ConvertFrom-Json
+            Test-WsSame $v.State 'running' 'State'; if ($v.Progress -notmatch '^running for') { throw "Progress '$($v.Progress)'" }
+            $r = Invoke-WsPost $wj $sj '/api/test/sleep' '{"seconds":30,"key":"a"}'; if ($r.Status -ne 409) { throw "a second job with the same key answered $($r.Status)" }
+            $jobs = (Invoke-WsRaw $wj.Port '/api/jobs' $tj).Text | ConvertFrom-Json; if (@($jobs).Count -ne 1) { throw "/api/jobs lists $(@($jobs).Count)" }
+            $r = Invoke-WsPost $wj $sj '/api/jobs/cancel' (ConvertTo-Json -Compress @{ id = $id }); if ($r.Status -ne 200) { throw "cancel answered $($r.Status): $($r.Text)" }
+            $v = (Invoke-WsRaw $wj.Port "/api/jobs/status?id=$id" $tj).Text | ConvertFrom-Json; Test-WsSame $v.State 'cancelled' 'State after cancel'
+            if (-not $v.Pid) { throw 'no process id' }; if (Get-Process -Id $v.Pid -ErrorAction SilentlyContinue) { throw "its process $($v.Pid) is still running" }
+            $log = Get-Content $wj.Log -Raw; if ($log -notmatch 'test\.sleep : started job test\.sleep' -or $log -notmatch 'jobs\.cancel : cancelled job test\.sleep') { throw 'start and cancel are not in the log' }
+            $r = Invoke-WsPost $wj $sj '/api/test/sleep' '{"seconds":30,"key":"a"}'; if ($r.Status -ne 200) { throw "after the cancel the same key answered $($r.Status)" }
+            $id2 = ($r.Text | ConvertFrom-Json).data.JobId; [void](Invoke-WsPost $wj $sj '/api/jobs/cancel' (ConvertTo-Json -Compress @{ id = $id2 }))
+        }
+        Check 'a job that ends well is done with its result file read back; one that ends badly is failed with its exit code; an unknown job is 404; a job cannot be started or cancelled without the guards' {
+            $id = ((Invoke-WsPost $wj $sj '/api/test/sleep' '{"seconds":0.3}').Text | ConvertFrom-Json).data.JobId
+            $id3 = ((Invoke-WsPost $wj $sj '/api/test/sleep' '{"seconds":0.3,"exit":3}').Text | ConvertFrom-Json).data.JobId
+            $until = (Get-Date).AddSeconds(30); do { Start-Sleep -Milliseconds 300; $v = (Invoke-WsRaw $wj.Port "/api/jobs/status?id=$id" $tj).Text | ConvertFrom-Json; $v3 = (Invoke-WsRaw $wj.Port "/api/jobs/status?id=$id3" $tj).Text | ConvertFrom-Json } while (($v.State -eq 'running' -or $v3.State -eq 'running') -and (Get-Date) -lt $until)
+            Test-WsSame $v.State 'done' 'State'; Test-WsSame $v.ExitCode 0 'ExitCode'; if (-not $v.Result -or $v.Result.ok -ne $true) { throw 'the result file was not read back' }
+            Test-WsSame $v3.State 'failed' 'State of the failing job'; Test-WsSame $v3.ExitCode 3 'its ExitCode'
+            $r = Invoke-WsRaw $wj.Port '/api/jobs/status?id=nothing' $tj; if ($r.Status -ne 404) { throw "an unknown job answered $($r.Status)" }
+            $r = Invoke-WsPost $wj $sj '/api/test/sleep' '{"seconds":30}' -Drop @('X-Clip-Form'); if ($r.Status -ne 403) { throw "a start without the form token answered $($r.Status)" }
+            $r = Invoke-WsPost $wj $sj '/api/jobs/cancel' (ConvertTo-Json -Compress @{ id = $id }) -Drop @('Origin'); if ($r.Status -ne 403) { throw "a cancel without Origin answered $($r.Status)" }
+        }
+        Check 'with -TestHooks the probe is put on the page only when asked for (?probe=1), and the demo page is listed and served' {
+            $a = Invoke-WsRaw $wj.Port ('/?t=' + $wj.Token); $b = Invoke-WsRaw $wj.Port ('/?t=' + $wj.Token + '&probe=1')
+            if ($a.Text -match 'probe\.js') { throw 'the probe is on the plain page' }
+            if ($b.Text -notmatch '/static/test/probe\.js') { throw 'the probe is not on the asked-for page' }
+            $j = (Invoke-WsRaw $wj.Port '/api/shell' $tj).Text | ConvertFrom-Json; if (@($j.Pages) -notcontains 'demo') { throw 'the demo page is not listed' }
+            if ((Invoke-WsRaw $wj.Port '/static/pages/demo/page.js' $tj).Status -ne 200) { throw 'the demo page is not served' }
+        }
+    } finally { Stop-WsServer $wj }
+
+    # ---------- one running copy; a clean stop ----------
+    Check 'a second start of the same instance prints the first one''s address and ends at once; the first keeps running' {
+        $name = 'test-one-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+        $a = Start-WsServer -Instance $name
+        try {
+            $sw = [Diagnostics.Stopwatch]::StartNew(); $b = Start-WsServer -Instance $name
+            if (-not $b.Running) { Stop-WsServer $b; throw 'a second server started' }
+            Test-WsSame $b.Running $a.Url 'the address it printed'
+            if (-not $b.Process.WaitForExit(15000)) { throw 'the second start did not end' }; $sw.Stop()
+            [void]$wsNotes.Add("a second start of a running instance ended in $($sw.ElapsedMilliseconds) ms (printing RUNNING and the first one's address)")
+            if ($a.Process.HasExited) { throw 'the first one stopped' }
+            if ((Invoke-WsRaw $a.Port '/api/shell' @{ 'X-Clip-Token' = $a.Token }).Status -ne 200) { throw 'the first one no longer answers' }
+        } finally { Stop-WsServer $a }
+    }
+    Check 'POST /api/shell/quit stops the server cleanly: it answers, ends within 15 s, removes its instance files, and the same instance then starts again' {
+        $name = 'test-quit-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+        $a = Start-WsServer -Instance $name
+        try {
+            $info = Join-Path ([IO.Path]::GetTempPath()) "clipstudio-web-$name.json"; if (-not (Test-Path $info)) { throw 'no instance file while running' }
+            $r = Invoke-WsPost $a (Get-WsSession $a) '/api/shell/quit' '{}'; if ($r.Status -ne 200) { throw "quit answered $($r.Status)" }
+            if (-not $a.Process.WaitForExit(15000)) { throw 'still running 15 s after quit' }
+            if (Test-Path $info) { throw 'the instance file is left behind' }
+            if ((Get-Content $a.Log -Raw) -notmatch 'stopped') { throw 'the stop is not in the log' }
+            $b = Start-WsServer -Instance $name; try { if ($b.Running -or -not $b.Port) { throw 'the same instance did not start again' } } finally { Stop-WsServer $b }
+        } finally { Stop-WsServer $a }
+    }
     Check 'with -Once 3 the server answers three requests and stops' {
         $w3 = Start-WsServer @('-Once', '3')
         try {
@@ -229,15 +466,9 @@ else {
             if (-not $w3.Process.WaitForExit(15000)) { throw 'still running 15 s after its third request' }
         } finally { Stop-WsServer $w3 }
     }
-    Check 'with -TestHooks the probe is put on the page only when asked for (?probe=1)' {
-        $w4 = Start-WsServer @('-TestHooks')
-        try {
-            $a = Invoke-WsRaw $w4.Port ('/?t=' + $w4.Token); $b = Invoke-WsRaw $w4.Port ('/?t=' + $w4.Token + '&probe=1')
-            if ($a.Text -match 'probe\.js') { throw 'the probe is on the plain page' }
-            if ($b.Text -notmatch '/static/test/probe\.js') { throw 'the probe is not on the asked-for page' }
-        } finally { Stop-WsServer $w4 }
-    }
 }
+foreach ($n in $wsNotes) { Write-Output "  measured: $n" }
+try { Remove-Item -LiteralPath $wsTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
 
 if ($wsAlone) {
     Write-Output ''

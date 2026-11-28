@@ -1,0 +1,11 @@
+/* TEST ONLY: the component demo page. Three columns divided by hairlines (one level of box: no card round a group). */
+#page-demo { display: flex; width: 1340px; height: 790px; }
+#page-demo .demo-col { flex: 1; padding: 0 20px; border-left: 1px solid var(--hair); overflow-y: auto; }
+#page-demo .demo-col:first-child { padding-left: 0; border-left: 0; }
+#page-demo .ui-label { margin-top: 12px; }
+#page-demo .demo-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+#page-demo .demo-line { font-size: 15px; color: var(--text); margin: 4px 0; max-width: 260px; }
+#page-demo .ui-field { margin-bottom: 8px; }
+#page-demo .ui-cards { max-height: 330px; }
+#page-demo .ui-video .picture { background: #000; }
+#page-demo .ui-card { width: 120px; }

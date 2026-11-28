@@ -1,0 +1,390 @@
+# The web server's framework (the Mac build, 11-28): what every request goes through, and what a page's route file uses. Serve-ClipStudio.ps1 starts the listener and a
+# small pool of worker runspaces; each worker dot-sources THIS file once (and the main thread does too, first), so every function below and every route a Routes\*.ps1 file
+# registers exist in each worker. Nothing here is shared between workers but $ClipShared, a synchronized hashtable the server gives every runspace:
+#   Token, Port, AllowedHosts, AllowedOrigins, TestHooks, Root, Forms (the anti-forgery tokens handed out with the page), Jobs (the long jobs), Lock, LogFile, SettingsFile,
+#   SeenFile, Stop (true asks the server to end), HostExe (the PowerShell the server runs under; jobs run under the same one).
+# A route file (Routes\<page>.ps1) does only this:
+#     Register-ClipRoute -Method GET  -Page brand -Path '/api/brand'      -Handler { param($R) Out-ClipJson (Get-Brand) }
+#     Register-ClipRoute -Method POST -Page brand -Path '/api/brand/save' -Handler { param($R) Save-Brand $R.Body.brand; Out-ClipDone 'saved the brand' }
+#     Register-ClipJob   -Page home  -Name process -Start { param($Body) Start-ClipChild 'After-Stream.ps1' @('-Path', $full, '-Do', 'highlights') }
+# and the engine files it needs it dot-sources at its own top. Every POST is guarded here, once, before any handler runs (see Test-ClipWriteGuard).
+# It runs under Windows PowerShell 5.1 and PowerShell 7 and makes no Windows-only call of its own. ASCII-only source.
+
+if (-not $ClipShared) { throw 'Serve-Core.ps1 is loaded by Serve-ClipStudio.ps1, which sets $ClipShared first' }
+if (-not $env:TEMP) { $env:TEMP = [IO.Path]::GetTempPath() }      # the engine's caches name $env:TEMP, which a Mac does not set
+$script:CoreRoot = $PSScriptRoot
+. (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'Clip-Record.ps1')
+. (Join-Path $PSScriptRoot 'Preview-Model.ps1')
+. (Join-Path $PSScriptRoot 'Theme.ps1')
+. (Join-Path $PSScriptRoot 'Skin-Picker.ps1')
+if ($ClipShared.SettingsFile) { $script:SettingsFile = $ClipShared.SettingsFile }      # tests point the engine at a copy; normal use leaves the app's own settings.json
+if ($ClipShared.SeenFile) { $script:SeenFile = $ClipShared.SeenFile }
+
+$script:WebRoot = Join-Path $PSScriptRoot 'Web'
+$script:FontRoot = Join-Path $PSScriptRoot 'Fonts'
+$script:Win = ([IO.Path]::DirectorySeparatorChar -eq '\')
+$script:PathCmp = $(if ($script:Win) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal })
+$script:ChunkMax = 4MB          # the most one ranged answer carries; an open range is answered in parts so one video never holds a worker long
+$script:BodyMax = 65536         # the largest POST body any action takes unless its route says less
+$script:ClipGets = @{}; $script:ClipPosts = @{}; $script:ClipJobKinds = @{}
+
+# ---------- registering ----------
+# A page's GET and POST handlers. The path is /api/<page> or /api/<page>/<name> (lower case, letters, digits and dashes): a builder's page owns its own corner of the address
+# space, and two route files that ask for the same path stop the server at its start (never one quietly replacing the other). A POST path is an ACTION: the allow-list of
+# everything that can change anything is exactly the set of POST paths the route files register. There is no generic "run this".
+function Register-ClipRoute {
+    param([Parameter(Mandatory)][ValidateSet('GET', 'POST')][string]$Method, [Parameter(Mandatory)][string]$Page, [Parameter(Mandatory)][string]$Path,
+          [Parameter(Mandatory)][scriptblock]$Handler, [int]$MaxBody = 0)
+    if ($Page -cnotmatch '^[a-z][a-z0-9-]{0,30}$') { throw "Register-ClipRoute: '$Page' is not a page name (lower case letters, digits, dashes)" }
+    $pat = '^/api/' + [regex]::Escape($Page) + $(if ($Method -eq 'POST') { '/[a-z0-9][a-z0-9-]{0,40}(/[a-z0-9][a-z0-9-]{0,40})?$' } else { '(/[a-z0-9][a-z0-9-]{0,40}){0,3}$' })
+    if ($Path -cnotmatch $pat) { throw "Register-ClipRoute: $Method $Path is not under /api/$Page/ (a POST names one action: /api/$Page/<action>)" }
+    $table = $(if ($Method -eq 'POST') { $script:ClipPosts } else { $script:ClipGets })
+    if ($table.ContainsKey($Path)) { throw "Register-ClipRoute: $Method $Path is registered twice (by $($table[$Path].Page) and $Page)" }
+    $table[$Path] = @{ Page = $Page; Handler = $Handler; MaxBody = $(if ($MaxBody -gt 0) { [Math]::Min($MaxBody, $script:BodyMax) } else { $script:BodyMax }) }
+}
+# A long job: POST /api/<page>/<name> starts it (guarded like every POST) and answers { JobId }; GET /api/jobs/status?id= watches it; POST /api/jobs/cancel stops it.
+#   -Start    { param($Body) ... }  starts ONE child process and returns it: Start-ClipChild's answer, or @{ Process = <Diagnostics.Process>; ResultFile = <path>; Note = <text> }.
+#             It may also return Out-ClipError (a refusal: 400, 404, 409) and start nothing.
+#   -Key      { param($Body) <text> } two jobs of this kind with the same key never run at once (one recording processed once): the second start is refused, 409.
+#   -Progress { param($Job) <text> } a line for the status poll (read a progress file the job writes). Optional.
+#   -Cancel   { param($Job) }        how to stop it the engine's own way. Optional: without it the process and (under PowerShell 7) its children are ended.
+function Register-ClipJob {
+    param([Parameter(Mandatory)][string]$Page, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Start,
+          [scriptblock]$Key, [scriptblock]$Progress, [scriptblock]$Cancel)
+    $kind = "$Page.$Name"
+    if ($script:ClipJobKinds.ContainsKey($kind)) { throw "Register-ClipJob: $kind is registered twice" }
+    $script:ClipJobKinds[$kind] = @{ Page = $Page; Name = $Name; Start = $Start; Key = $Key; Progress = $Progress; Cancel = $Cancel }
+    $k = $kind
+    Register-ClipRoute -Method POST -Page $Page -Path "/api/$Page/$Name" -Handler ([scriptblock]::Create("param(`$R) Start-ClipJob '$k' `$R.Body"))
+}
+
+# ---------- answers a handler returns ----------
+function Out-ClipJson($Data, [int]$Status = 200) { return @{ ClipReply = 'json'; Status = $Status; Data = $Data } }
+function Out-ClipError([int]$Status, [string]$Text) { return @{ ClipReply = 'text'; Status = $Status; Text = $Text } }
+function Out-ClipFile([string]$Path) { return @{ ClipReply = 'file'; Status = 200; Path = $Path } }
+# A POST that did what it was asked: $Changed says in plain words what changed (it is written to the app's log); $Data goes back to the page.
+function Out-ClipDone([string]$Changed, $Data = $null) { return @{ ClipReply = 'done'; Status = 200; Changed = $Changed; Data = $Data } }
+function Get-ClipQuery($R, [string]$Name) { $q = $R.Request.QueryString; if ($q) { return [string]$q[$Name] }; return $null }
+
+# ---------- the app's own log, and one lock for read-change-write ----------
+# The same file and line shape Clip-Home.ps1's Write-Log uses (ClipHotkeys.log, "date  [home] text"), with [web] as the part's name.
+function Write-ClipLog([string]$Text) {
+    $line = '{0}  [web] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), ($Text -replace '[\r\n]+', ' ')
+    [Threading.Monitor]::Enter($ClipShared.Lock)
+    try { [IO.File]::AppendAllText($ClipShared.LogFile, $line + [Environment]::NewLine, (New-Object Text.UTF8Encoding($false))) } catch { Add-SilentError $_ } finally { [Threading.Monitor]::Exit($ClipShared.Lock) }
+}
+# Runs a script block holding the server's one lock: two workers that read settings.json, change a key and write it back never lose each other's change.
+function Use-ClipLock([scriptblock]$Do) { [Threading.Monitor]::Enter($ClipShared.Lock); try { return (& $Do) } finally { [Threading.Monitor]::Exit($ClipShared.Lock) } }
+# One key of settings.json, the way Skin-Picker.ps1's Save-MenuFold writes 'menu': every other key kept as it is, through Save-ClipSettings.
+function Set-ClipSettingKey([string]$Key, $Value) {
+    Use-ClipLock {
+        $o = [ordered]@{}
+        $j = $null; try { if (Test-Path $script:SettingsFile) { $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json } } catch { Add-SilentError $_ }
+        if ($j) { foreach ($p in $j.PSObject.Properties) { $o[$p.Name] = $p.Value } } else { foreach ($p in (Get-ClipSettings).PSObject.Properties) { $o[$p.Name] = $p.Value } }
+        $o[$Key] = $Value
+        Save-ClipSettings $o
+    }
+}
+
+# ---------- tokens, paths ----------
+function New-ClipToken { $b = New-Object byte[] 32; $r = [Security.Cryptography.RandomNumberGenerator]::Create(); try { $r.GetBytes($b) } finally { $r.Dispose() }; return (($b | ForEach-Object { $_.ToString('x2') }) -join '') }
+function Test-SameText([string]$a, [string]$b) {      # the same length and the same characters, compared in time that does not depend on where they differ
+    if ([string]::IsNullOrEmpty($a) -or [string]::IsNullOrEmpty($b) -or $a.Length -ne $b.Length) { return $false }
+    $d = 0; for ($i = 0; $i -lt $a.Length; $i++) { $d = $d -bor ([int]$a[$i] -bxor [int]$b[$i]) }
+    return ($d -eq 0)
+}
+# A relative path from a request, made safe: no empty, no "..", no drive or stream colon, no backslash, no leading slash, no NUL. Then the full path must still lie under the root.
+function Resolve-InsideRoot([string]$RootDir, [string]$Rel) {
+    if (-not $Rel -or -not $RootDir) { return $null }
+    if ($Rel.IndexOf([char]0) -ge 0 -or $Rel.Contains(':') -or $Rel.Contains('\') -or $Rel.StartsWith('/')) { return $null }
+    foreach ($seg in $Rel.Split('/')) { if ($seg -eq '' -or $seg -eq '.' -or $seg -eq '..') { return $null } }
+    $rootFull = [IO.Path]::GetFullPath($RootDir).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    $p = $rootFull; foreach ($seg in $Rel.Split('/')) { $p = Join-Path $p $seg }
+    $full = [IO.Path]::GetFullPath($p)
+    if (-not $full.StartsWith($rootFull, $script:PathCmp)) { return $null }
+    if (-not [IO.File]::Exists($full)) { return $null }
+    return $full
+}
+# A finished clip named by its path under the recordings folder: only an .mp4 that Get-MadeClipFiles lists (the same files the pages show).
+function Resolve-ClipFile([string]$Rel) {
+    $full = Resolve-InsideRoot (Get-RecordingFolder) $Rel
+    if (-not $full -or [IO.Path]::GetExtension($full).ToLower() -ne '.mp4') { return $null }
+    foreach ($f in @(Get-MadeClipFiles)) { if ([string]::Equals($f.FullName, $full, $script:PathCmp)) { return $f } }
+    return $null
+}
+function Get-RelPath([string]$Full) {
+    $rootFull = [IO.Path]::GetFullPath((Get-RecordingFolder)).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    if (-not $Full.StartsWith($rootFull, $script:PathCmp)) { return $null }
+    return ($Full.Substring($rootFull.Length) -replace '\\', '/')
+}
+function Get-ContentType([string]$Path) {
+    switch ([IO.Path]::GetExtension($Path).ToLower()) {
+        '.html' { 'text/html; charset=utf-8' } '.css' { 'text/css; charset=utf-8' } '.js' { 'text/javascript; charset=utf-8' } '.ttf' { 'font/ttf' }
+        '.mp4' { 'video/mp4' } '.jpg' { 'image/jpeg' } '.png' { 'image/png' } '.json' { 'application/json; charset=utf-8' } default { 'application/octet-stream' }
+    }
+}
+# The pages that exist: a folder under Web\pages with a page.js. The demo page only with -TestHooks.
+function Get-ClipPageNames {
+    $d = Join-Path $script:WebRoot 'pages'
+    return @(Get-ChildItem -LiteralPath $d -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -cmatch '^[a-z][a-z0-9-]{0,30}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'page.js')) -and ($_.Name -ne 'demo' -or $ClipShared.TestHooks) } | ForEach-Object { $_.Name } | Sort-Object)
+}
+
+# ---------- long jobs ----------
+# Quotes one argument the way a Windows command line is split (CommandLineToArgvW), which is also how .NET splits ProcessStartInfo.Arguments on macOS and Linux.
+function ConvertTo-ClipArg([string]$a) {
+    if ($a -eq '') { return '""' }
+    if ($a -notmatch '[\s"]') { return $a }
+    $sb = New-Object Text.StringBuilder; [void]$sb.Append('"'); $bs = 0
+    foreach ($ch in $a.ToCharArray()) {
+        if ($ch -eq [char]'\') { $bs++; continue }
+        if ($ch -eq [char]'"') { [void]$sb.Append([char]'\', 2 * $bs + 1); [void]$sb.Append([char]'"'); $bs = 0; continue }
+        if ($bs) { [void]$sb.Append([char]'\', $bs); $bs = 0 }; [void]$sb.Append($ch)
+    }
+    if ($bs) { [void]$sb.Append([char]'\', 2 * $bs) }
+    [void]$sb.Append('"'); return $sb.ToString()
+}
+# Starts one of the app's own scripts as a child PowerShell with no window, the way Clip-Home.ps1's Run-Hidden does (-NoProfile -ExecutionPolicy Bypass -File <script> <args>),
+# but through ProcessStartInfo (CreateNoWindow) instead of Run-Hidden's hidden window style, which only Windows has, and under the PowerShell the server itself runs under
+# (Run-Hidden names Windows PowerShell by its file name). $Script is a path under the app's folder ('After-Stream.ps1', 'Splitter/ClipSplitter.ps1'); nothing outside it can be started.
+function Start-ClipChild([string]$Script, [string[]]$Arguments = @()) {
+    $full = Resolve-InsideRoot $script:CoreRoot $Script
+    if (-not $full -or [IO.Path]::GetExtension($full).ToLower() -ne '.ps1') { throw "Start-ClipChild: $Script is not one of the app's scripts" }
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $ClipShared.HostExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $script:CoreRoot
+    $psi.Arguments = ((@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $full) + @($Arguments)) | ForEach-Object { ConvertTo-ClipArg ([string]$_) }) -join ' '
+    $p = [Diagnostics.Process]::Start($psi)
+    return @{ Process = $p; ResultFile = $null; Note = $Script }
+}
+# Ends a process and, where .NET can (PowerShell 7: Process.Kill(true)), every process it started. Under Windows PowerShell 5.1 (.NET Framework) only the process itself ends.
+function Stop-ClipProcessTree($p) {
+    if (-not $p -or $p.HasExited) { return }
+    $m = $p.GetType().GetMethod('Kill', [Type[]]@([bool]))
+    if ($m) { $p.Kill($true) } else { $p.Kill() }
+}
+function Start-ClipJob([string]$Kind, $Body) {
+    $k = $script:ClipJobKinds[$Kind]; if (-not $k) { return (Out-ClipError 404 'Not a job.') }
+    $key = ''; if ($k.Key) { $key = [string](& $k.Key $Body) }
+    $started = Use-ClipLock {
+        if ($key) {
+            foreach ($j in @($ClipShared.Jobs.Values)) { if ($j.Kind -eq $Kind -and $j.Key -eq $key) { Update-ClipJobState $j; if ($j.State -eq 'running') { return (Out-ClipError 409 'Already working on this.') } } }
+        }
+        $r = & $k.Start $Body
+        if ($r -is [hashtable] -and $r.ClipReply) { return $r }
+        if (-not ($r -is [hashtable]) -or -not ($r.Process -is [Diagnostics.Process])) { throw "the $Kind job did not start a process" }
+        $id = (New-ClipToken).Substring(0, 20)
+        $rec = [hashtable]::Synchronized(@{ Id = $id; Kind = $Kind; Key = $key; Page = $k.Page; Process = $r.Process; Pid = $r.Process.Id; ResultFile = [string]$r.ResultFile; Note = [string]$r.Note
+            Started = [DateTime]::UtcNow; Ended = $null; State = 'running'; ExitCode = $null; Cancelled = $false })
+        $ClipShared.Jobs[$id] = $rec
+        return $rec
+    }
+    if ($started -is [hashtable] -and $started.ClipReply) { return $started }
+    return (Out-ClipDone "started job $Kind ($($started.Note); key '$key'; process $($started.Pid))" @{ JobId = $started.Id })
+}
+function Update-ClipJobState($j) {
+    if ($j.State -ne 'running') { return }
+    $p = $j.Process
+    if ($p.HasExited) {
+        $code = $null; try { $code = $p.ExitCode } catch { }
+        $j.ExitCode = $code; $j.Ended = [DateTime]::UtcNow
+        $j.State = $(if ($j.Cancelled) { 'cancelled' } elseif ($code -eq 0) { 'done' } else { 'failed' })
+    }
+}
+function Get-ClipJobView($j) {
+    Update-ClipJobState $j
+    $prog = ''; $k = $script:ClipJobKinds[$j.Kind]; if ($k -and $k.Progress) { try { $prog = [string](& $k.Progress $j) } catch { Add-SilentError $_ } }
+    $result = $null
+    if ($j.State -ne 'running' -and $j.ResultFile -and [IO.File]::Exists($j.ResultFile)) {
+        try { if ((Get-Item -LiteralPath $j.ResultFile).Length -le 1MB) { $result = [IO.File]::ReadAllText($j.ResultFile) | ConvertFrom-Json } } catch { Add-SilentError $_ }
+    }
+    $end = $(if ($j.Ended) { $j.Ended } else { [DateTime]::UtcNow })
+    return [ordered]@{ Id = $j.Id; Kind = $j.Kind; Page = $j.Page; State = $j.State; Pid = $j.Pid; ExitCode = $j.ExitCode; Started = $j.Started.ToString('o'); Seconds = [Math]::Round(($end - $j.Started).TotalSeconds, 1)
+        Progress = $prog; Result = $result; Note = $j.Note }
+}
+function Stop-ClipJob($j) {
+    Update-ClipJobState $j; if ($j.State -ne 'running') { return $false }
+    $j.Cancelled = $true
+    $k = $script:ClipJobKinds[$j.Kind]
+    if ($k -and $k.Cancel) { & $k.Cancel $j } else { Stop-ClipProcessTree $j.Process }
+    try { [void]$j.Process.WaitForExit(5000) } catch { }
+    Update-ClipJobState $j
+    return $true
+}
+
+# ---------- answering ----------
+function Set-SafeHeaders($res) {
+    $res.Headers['X-Content-Type-Options'] = 'nosniff'
+    $res.Headers['Referrer-Policy'] = 'no-referrer'
+    $res.Headers['X-Frame-Options'] = 'DENY'
+    $res.Headers['Cache-Control'] = 'no-store'
+    $res.Headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+}
+function Send-Text($res, [int]$Code, [string]$Text, [string]$Type = 'text/plain; charset=utf-8') {
+    $b = [Text.Encoding]::UTF8.GetBytes($Text); $res.StatusCode = $Code; $res.ContentType = $Type; $res.ContentLength64 = $b.Length
+    $res.OutputStream.Write($b, 0, $b.Length)
+}
+function Send-Json($res, [int]$Code, $Data) { Send-Text $res $Code ($(if ($null -eq $Data) { 'null' } else { ConvertTo-Json -InputObject $Data -Depth 10 -Compress })) 'application/json; charset=utf-8' }
+# A file, whole (200) or the asked part (206). One range only; an open or very long range is answered with its first $ChunkMax bytes, which a <video> simply asks past.
+function Send-File($req, $res, [string]$Path) {
+    $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+        $total = $fs.Length; $res.ContentType = Get-ContentType $Path; $res.Headers['Accept-Ranges'] = 'bytes'
+        $range = [string]$req.Headers['Range']; $a = 0L; $b = $total - 1
+        if ($range) {
+            $mm = [regex]::Match($range, '^\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*(,.*)?$')
+            $ok = $mm.Success -and ($mm.Groups[1].Value -ne '' -or $mm.Groups[2].Value -ne '')
+            if ($ok) {
+                if ($mm.Groups[1].Value -eq '') { $sfx = [long]$mm.Groups[2].Value; $a = [Math]::Max(0L, $total - $sfx); $b = $total - 1 }
+                else { $a = [long]$mm.Groups[1].Value; $b = $(if ($mm.Groups[2].Value -ne '') { [Math]::Min([long]$mm.Groups[2].Value, $total - 1) } else { $total - 1 }) }
+                if ($a -ge $total -or $a -gt $b) { $ok = $false }
+            }
+            if (-not $ok) { $res.StatusCode = 416; $res.Headers['Content-Range'] = "bytes */$total"; $res.ContentLength64 = 0; return }
+            if ($b - $a + 1 -gt $script:ChunkMax) { $b = $a + $script:ChunkMax - 1 }
+            $res.StatusCode = 206; $res.Headers['Content-Range'] = "bytes $a-$b/$total"
+        } else { $res.StatusCode = 200 }
+        $len = $b - $a + 1; $res.ContentLength64 = $len
+        if ($req.HttpMethod -eq 'HEAD') { return }
+        [void]$fs.Seek($a, [IO.SeekOrigin]::Begin); $buf = New-Object byte[] 65536; $left = $len
+        while ($left -gt 0) { $n = $fs.Read($buf, 0, [int][Math]::Min([long]$buf.Length, $left)); if ($n -le 0) { break }; $res.OutputStream.Write($buf, 0, $n); $left -= $n }
+    } finally { $fs.Dispose() }
+}
+function Get-CookieToken($req) {
+    $h = [string]$req.Headers['Cookie']; if (-not $h) { return $null }
+    foreach ($part in $h.Split(';')) { $kv = $part.Trim(); if ($kv.StartsWith('cs_token=')) { return $kv.Substring(9) } }
+    return $null
+}
+function Get-QueryValue($req, [string]$Name) { $q = $req.QueryString; if ($q) { return [string]$q[$Name] }; return $null }
+# A new anti-forgery token for one load of the page. The last 64 are kept; an older page must be reloaded to change anything.
+function New-ClipFormToken {
+    $t = New-ClipToken
+    Use-ClipLock {
+        $ClipShared.Forms[$t] = [DateTime]::UtcNow.Ticks
+        if ($ClipShared.Forms.Count -gt 64) { $old = @($ClipShared.Forms.GetEnumerator() | Sort-Object Value | Select-Object -First ($ClipShared.Forms.Count - 64)); foreach ($o in $old) { $ClipShared.Forms.Remove($o.Key) } }
+    }
+    return $t
+}
+function Test-ClipFormToken([string]$t) {
+    if (-not $t) { return $false }
+    foreach ($k in @($ClipShared.Forms.Keys)) { if (Test-SameText $t $k) { return $true } }
+    return $false
+}
+
+# Every guard a request that CHANGES something must pass, in this order; the first that fails answers and nothing runs. Returns $null (passed) or @(status, why).
+#   1 the session cookie (the header token alone, which a script could carry, is not enough to change anything)
+#   2 an Origin header, and it is this server (127.0.0.1 or localhost on this port); Sec-Fetch-Site, when the browser sends it, is same-origin
+#   3 the anti-forgery token of one load of the page, in the X-Clip-Form header
+#   4 the action is on the allow-list (a POST path a route file registered)
+#   5 the body is JSON (Content-Type application/json), its length is stated (no chunked body) and is no more than the action's cap (64 KB at most)
+function Test-ClipWriteGuard($req, [string]$Path) {
+    if (-not (Test-SameText (Get-CookieToken $req) $ClipShared.Token)) { return @(403, 'Changing anything needs the page Clip Studio opened.') }
+    $origin = [string]$req.Headers['Origin']
+    if (-not $origin -or -not ($ClipShared.AllowedOrigins -contains $origin.ToLower())) { return @(403, 'Only Clip Studio''s own page can change anything.') }
+    $site = [string]$req.Headers['Sec-Fetch-Site']; if ($site -and $site -ne 'same-origin') { return @(403, 'Only Clip Studio''s own page can change anything.') }
+    if (-not (Test-ClipFormToken ([string]$req.Headers['X-Clip-Form']))) { return @(403, 'This page is out of date: reload it, then try again.') }
+    $route = $script:ClipPosts[$Path]; if (-not $route) { return @(404, 'Not an action.') }
+    $ct = [string]$req.ContentType; if (-not $ct -or -not $ct.ToLower().StartsWith('application/json')) { return @(415, 'An action takes JSON.') }
+    if ($req.ContentLength64 -lt 0 -or ([string]$req.Headers['Transfer-Encoding']) -match 'chunked') { return @(411, 'An action states its length.') }
+    if ($req.ContentLength64 -gt $route.MaxBody) { return @(413, 'Too long.') }
+    return $null
+}
+function Read-ClipBody($req) {
+    $n = [int]$req.ContentLength64; if ($n -le 0) { return $null }
+    $buf = New-Object byte[] $n; $got = 0
+    while ($got -lt $n) { $r = $req.InputStream.Read($buf, $got, $n - $got); if ($r -le 0) { break }; $got += $r }
+    if ($got -ne $n) { throw 'the body was shorter than its stated length' }
+    $text = [Text.Encoding]::UTF8.GetString($buf)
+    return ($text | ConvertFrom-Json)
+}
+function Send-ClipReply($req, $res, $reply, [string]$What = '') {
+    if ($reply -is [hashtable] -and $reply.ClipReply) {
+        switch ($reply.ClipReply) {
+            'json' { Send-Json $res $reply.Status $reply.Data; return }
+            'text' { if ($What -and $reply.Status -ge 400) { Write-ClipLog "$What refused ($($reply.Status)): $($reply.Text)" }; Send-Text $res $reply.Status $reply.Text; return }
+            'file' { Send-File $req $res $reply.Path; return }
+            'done' { if ($What) { Write-ClipLog "$What : $(if ($reply.Changed) { $reply.Changed } else { 'nothing changed' })" }; Send-Json $res 200 ([ordered]@{ ok = $true; changed = [string]$reply.Changed; data = $reply.Data }); return }
+        }
+    }
+    if ($What) { Write-ClipLog "$What : done" }
+    Send-Json $res 200 $reply
+}
+
+# One request, start to end. Every way out sets a status.
+function Invoke-ClipRequest($ctx) {
+    $req = $ctx.Request; $res = $ctx.Response
+    Set-SafeHeaders $res
+    # 1. the Host must be this server (a page on another name that resolves here, DNS rebinding, is refused)
+    $hostH = [string]$req.Headers['Host']
+    if (-not ($ClipShared.AllowedHosts -contains $hostH.ToLower())) { Send-Text $res 421 'This server answers only on its own address.'; return }
+    $m = $req.HttpMethod
+    if ($m -ne 'GET' -and $m -ne 'HEAD' -and $m -ne 'POST') { Send-Text $res 405 'Not allowed.'; return }
+    $path = [Uri]::UnescapeDataString($req.Url.AbsolutePath)
+    # 2. a change: every guard, then the action
+    if ($m -eq 'POST') {
+        if ($ClipShared.TestHooks -and $path -eq '/api/probe-report') { Invoke-ClipProbeReport $req $res; return }
+        $g = Test-ClipWriteGuard $req $path
+        if ($g) { if ($g[0] -ne 404) { Write-ClipLog "POST $path refused ($($g[0])): $($g[1])" }; Send-Text $res $g[0] $g[1]; return }
+        $route = $script:ClipPosts[$path]
+        $body = $null; try { $body = Read-ClipBody $req } catch { Write-ClipLog "POST $path refused (400): the body is not JSON"; Send-Text $res 400 'The body is not JSON.'; return }
+        $R = [pscustomobject]@{ Path = $path; Request = $req; Body = $body; Page = $route.Page }
+        $reply = & $route.Handler $R
+        Send-ClipReply $req $res $reply ($path.Substring(5).Replace('/', '.'))
+        return
+    }
+    # 3. reading: the token in the header, the cookie, or (for the page itself) the query
+    $tok = [string]$req.Headers['X-Clip-Token']; if (-not $tok) { $tok = Get-CookieToken $req }
+    $viaQuery = $false; if (-not $tok -and $path -eq '/') { $tok = Get-QueryValue $req 't'; $viaQuery = [bool]$tok }
+    if (-not (Test-SameText $tok $ClipShared.Token)) { Send-Text $res 403 'This address needs the link Clip Studio printed when it started.'; return }
+    if ($viaQuery) { $res.Headers.Add('Set-Cookie', "cs_token=$($ClipShared.Token); Path=/; HttpOnly; SameSite=Strict") }
+    if ($path -eq '/') {
+        $html = [IO.File]::ReadAllText((Join-Path $script:WebRoot 'index.html'))
+        $html = $html.Replace('<!--form-->', '<meta name="cs-form" content="' + (New-ClipFormToken) + '">')
+        if ($ClipShared.TestHooks -and (Get-QueryValue $req 'probe') -eq '1') { $html = $html.Replace('<!--probe-->', '<script src="/static/test/probe.js"></script>') }
+        Send-Text $res 200 $html 'text/html; charset=utf-8'; return
+    }
+    if ($path.StartsWith('/static/')) {
+        $rel = $path.Substring(8); $full = $null
+        if ($rel.StartsWith('fonts/')) { $full = Resolve-InsideRoot $script:FontRoot $rel.Substring(6); if ($full -and [IO.Path]::GetExtension($full).ToLower() -ne '.ttf') { $full = $null } }
+        elseif (($rel.StartsWith('test/') -or $rel.StartsWith('pages/demo/')) -and -not $ClipShared.TestHooks) { $full = $null }
+        else { $full = Resolve-InsideRoot $script:WebRoot $rel; if ($full -and [IO.Path]::GetExtension($full).ToLower() -notin '.css', '.js') { $full = $null } }
+        if (-not $full) { Send-Text $res 404 'Not here.'; return }
+        Send-File $req $res $full; return
+    }
+    if ($path -eq '/media/clip' -or $path -eq '/media/still') {
+        $f = Resolve-ClipFile (Get-QueryValue $req 'path')
+        if (-not $f) { Send-Text $res 404 'Not a finished clip.'; return }
+        if ($path -eq '/media/clip') { Send-File $req $res $f.FullName; return }
+        $at = 0.5; $d = 0.0; if ([double]::TryParse([string](Get-QueryValue $req 'at'), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d) -and $d -ge 0) { $at = $d }
+        $facts = Get-PreviewFacts $f; if ($null -ne $facts.Length -and $at -gt [double]$facts.Length - 0.1) { $at = [Math]::Max(0.0, [double]$facts.Length / 2) }
+        $still = Get-PreviewPoster $f $at
+        if (-not $still) { Send-Text $res 404 'No still could be made of this clip.'; return }
+        Send-File $req $res $still; return
+    }
+    $route = $script:ClipGets[$path]
+    if ($route) {
+        $R = [pscustomobject]@{ Path = $path; Request = $req; Body = $null; Page = $route.Page }
+        Send-ClipReply $req $res (& $route.Handler $R); return
+    }
+    Send-Text $res 404 'Not here.'
+}
+# TEST ONLY (-TestHooks): the headless probe posts what it measured. Token by cookie; no form token (the probe is part of the test, not the page).
+function Invoke-ClipProbeReport($req, $res) {
+    if (-not (Test-SameText (Get-CookieToken $req) $ClipShared.Token)) { Send-Text $res 403 'no'; return }
+    $sr = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8); $body = $sr.ReadToEnd(); $sr.Dispose()
+    if ($body.Length -gt 200000) { Send-Text $res 413 'Too long.'; return }
+    [Console]::Out.WriteLine('PROBE ' + ($body -replace '[\r\n]+', ' ')); [Console]::Out.Flush()
+    Send-Text $res 200 'ok'
+}
+# A worker's whole turn with one request: never leaves the connection open.
+function Invoke-ClipServe($ctx) {
+    try { Invoke-ClipRequest $ctx } catch {
+        Add-SilentError $_
+        try { Write-ClipLog "error answering $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath): $($_.Exception.Message)" } catch { }
+        try { $ctx.Response.StatusCode = 500 } catch { }
+    } finally { try { $ctx.Response.Close() } catch { } }
+}
+
+# ---------- the pages' route files ----------
+foreach ($rf in @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'Routes') -Filter '*.ps1' -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
+    if ($rf.BaseName -eq 'test' -and -not $ClipShared.TestHooks) { continue }
+    . $rf.FullName
+}

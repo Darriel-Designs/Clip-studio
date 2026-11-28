@@ -1,0 +1,69 @@
+/* The Preview page (Preview-Monitor.ps1): 1340 x 790, the monitor 880 x 560, a 20 px gap, the inspector 440; the timeline 230 under them. The look's rules are the audit's
+   (data/ops/amber/ai-tells-audit-control-room-2026-11-28.md); the html[data-look="approved"] rules at the foot redraw the look as he approved it, for the before/after only. */
+#page-preview { position: relative; width: 1340px; height: 790px; }
+#monitor { position: absolute; left: 0; top: 0; width: 880px; height: 560px; background: var(--stage); overflow: hidden; }
+/* the sides of the clip are the plain stage colour (ruling 5) */
+#pv-picture { position: absolute; left: 282.5px; top: 0; width: 315px; height: 560px; background: #000; }
+#pv-poster, #media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#pv-top { position: absolute; left: 16px; right: 16px; top: 14px; height: 35px; pointer-events: none; }
+.tally-row { position: absolute; left: 134px; top: 0; height: 35px; display: flex; align-items: center; }
+#pv-tally { background: var(--tally); color: #fff; font-family: var(--font-mono); font-weight: 700; font-size: 12px; line-height: 17px; padding: 3px 9px; }      /* the red tally keeps its capitals: a state light */
+#pv-which { font-family: var(--font); font-size: 16px; color: var(--text); margin-left: 10px; white-space: nowrap; }
+#pv-timecode { position: absolute; right: 0; top: 0; height: 35px; line-height: 35px; font-family: var(--font-mono); font-size: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
+#pv-lower { position: absolute; left: 150px; bottom: 22px; max-width: 640px; background: rgba(0, 0, 0, 0.45); padding: 8px 14px 10px 12px; pointer-events: none; }
+#pv-where { font-family: var(--font); font-size: 16px; color: var(--sub); margin-bottom: 2px; }      /* grey: gold is for three things only (ruling 9) */
+#pv-title { font-weight: 700; font-size: 52px; line-height: 62px; max-height: 109px; overflow: hidden; color: var(--text); overflow-wrap: anywhere; }
+#pv-nohead { font-size: 17px; line-height: 22px; color: var(--sub); }
+#pv-numbers { font-size: 19px; line-height: 25px; margin-top: 2px; color: var(--text); }
+#pv-empty { position: absolute; left: 16px; right: 16px; top: 64px; font-size: 16px; color: var(--sub); margin: 0; }      /* top left, where the content would be: nothing centred */
+.vrule { position: absolute; left: 889.5px; top: 0; width: 1px; height: 560px; background: var(--hair); }
+
+/* the inspector: "This clip", its two figures, the checks; "Checks" over the list is gone (it repeated the heading) and the list takes its room */
+#inspector { position: absolute; left: 900px; top: 2px; width: 440px; }
+#inspector .ui-label { margin: -2px 0 8px 0; }
+.figures { display: flex; height: 92px; }
+.figures > div + div { margin-left: 28px; }
+.fig { font-weight: 700; font-size: 58px; line-height: 64px; height: 64px; color: var(--text); }
+.fig-sub { font-family: var(--font); font-size: 15px; color: var(--sub); margin: 2px 0 0 2px; line-height: 17px; }
+#pv-checks-scroll { height: 273px; }
+.check { display: flex; align-items: center; height: 34px; border-bottom: 1px solid var(--hair); }
+.check .name { flex: 1; min-width: 0; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.check .pass { width: 14px; height: 14px; margin: 0 6px 0 12px; color: var(--good); flex: none; }
+.check .state { font-family: var(--font); font-size: 14px; color: var(--text); margin: 0 6px 0 12px; }
+.nochecks { font-size: 14px; color: var(--sub); margin: 6px 0 0 0; }
+#pv-play { margin-top: 12px; }
+.prevnext { display: flex; margin-top: 8px; }
+.prevnext .ui-pill { flex: 1; }
+.prevnext .ui-pill + .ui-pill { margin-left: 8px; }
+
+/* the timeline: a hairline over a 1340 x 230 canvas; the lane and its marks start 24 in and are 1292 wide */
+#timeline-wrap { position: absolute; left: 0; top: 560px; width: 1340px; height: 230px; border-top: 1px solid var(--hair); }
+#pv-timeline { position: absolute; left: 0; top: 0; width: 1340px; height: 229px; overflow: hidden; cursor: pointer; touch-action: none; }
+#pv-timeline:focus-visible { outline-offset: -2px; }
+.tick { position: absolute; top: 10px; font-family: var(--font-mono); font-size: 11px; line-height: 15px; color: var(--sub); white-space: nowrap; }
+.tick.end { width: 60px; text-align: right; }
+.block { position: absolute; top: 36px; height: 50px; display: flex; align-items: center; overflow: hidden; }
+.block span { margin: 0 6px 0 10px; font-family: var(--font); font-size: 15px; white-space: nowrap; }
+.block.song { background: var(--accent); color: var(--accent-text); }
+.block.you { background: var(--seg-on); color: var(--text); }
+.tl-note { position: absolute; font-family: var(--font); font-size: 15px; color: var(--sub); white-space: nowrap; }
+.bar { position: absolute; width: 3px; }
+.bar.song { background: var(--accent); opacity: 0.62; }
+.bar.you { background: var(--faint); opacity: 0.7; }
+.marker { position: absolute; top: 29px; width: 10px; height: 10px; background: var(--good); transform: rotate(45deg); }
+#playhead { position: absolute; top: 8px; width: 2px; height: 214px; background: var(--tally); pointer-events: none; }
+#playhead-top { position: absolute; top: 4px; width: 12px; height: 9px; background: var(--tally); clip-path: polygon(0 0, 100% 0, 50% 100%); pointer-events: none; }
+
+/* ---------- the look as he approved it (TEST ONLY, ?look=approved): the proof's exact rules ---------- */
+html[data-look="approved"] #pv-blur { position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); object-fit: cover; opacity: 0.5; filter: blur(10px); pointer-events: none; }
+html[data-look="approved"] #pv-which { font-family: var(--font-mono); font-size: 12px; }
+html[data-look="approved"] #pv-where { font-family: var(--font-mono); font-size: 12px; color: var(--accent); text-transform: uppercase; }
+html[data-look="approved"] #pv-empty { left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; }
+html[data-look="approved"] #inspector .ui-label { margin: 0 0 10px 0; font-family: var(--font-mono); font-size: 11px; font-weight: 600; text-transform: uppercase; line-height: 15px; }
+html[data-look="approved"] #inspector .ui-label.head-checks { margin: 16px 0 6px 0; }
+html[data-look="approved"] .fig-sub { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; line-height: 15px; }
+html[data-look="approved"] #pv-checks-scroll { height: 236px; }
+html[data-look="approved"] .check .state { font-family: var(--font-button); font-weight: 600; font-size: 13px; }
+html[data-look="approved"] .prevnext .ui-pill { height: 36px; }
+html[data-look="approved"] .block span { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; }
+html[data-look="approved"] .tl-note { font-family: var(--font-mono); font-size: 12px; text-transform: uppercase; }
