@@ -831,11 +831,11 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
     # made again when the recording changed, or when what was asked for changed (the words, the screen, naming by sound)
     $asked = "words=$([string]$set.understandWords); screen=$([bool]$set.understandScreen); songBySound=$([bool]$set.songBySound)"
     if (-not $Again -and (Test-Path -LiteralPath $file)) {
-        try { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json; if ([int]$old.version -eq $script:UnderstandVersion -and [string]$old.asked -eq $asked -and [string]$old.recording.name -eq $facts.name -and [long]$old.recording.size -eq [long]$facts.size -and [string]$old.recording.modified -eq $facts.modified) {
+        try { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-ClipJson; if ([int]$old.version -eq $script:UnderstandVersion -and [string]$old.asked -eq $asked -and [string]$old.recording.name -eq $facts.name -and [long]$old.recording.size -eq [long]$facts.size -and [string]$old.recording.modified -eq $facts.modified) {
             # a file made before the song's whole length was kept: it is read now, so the player bar can draw its progress line
-            try { if (Add-MissingSongLength $Recording $old $file) { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { Add-SilentError $_ }
+            try { if (Add-MissingSongLength $Recording $old $file) { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-ClipJson } } catch { Add-SilentError $_ }
             # a file made before who speaks was worked out: that is added now (the words are not heard again)
-            try { if (Add-MissingSpeakers $Recording $old $file) { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { Add-SilentError $_ }
+            try { if (Add-MissingSpeakers $Recording $old $file) { $old = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-ClipJson } } catch { Add-SilentError $_ }
             return $old } } catch { Add-SilentError $_ }
     }
     $sw = [Diagnostics.Stopwatch]::StartNew(); $notes = New-Object Collections.ArrayList; $tools = [ordered]@{}
@@ -934,7 +934,7 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
     Write-UnderstandingFile $file $u
     $names = @($songs | ForEach-Object { if ($_.title) { "`"$($_.title)`"$(if ($_.artist) { " by $($_.artist)" })" } else { 'a song it could not name' } }) -join ', '
     Write-UnderstandLog "$($facts.name): understood in $([int]$sw.Elapsed.TotalSeconds)s. $(@($songs).Count) song(s)$(if ($names) { ": $names" }). $(@($talk).Count) stretch(es) of talk. People on camera: $(if ($null -eq $people.count) { 'not looked for' } else { $people.count }). Words: $(if ($nW) { "$nW, each timed" } elseif ($nP) { "$nP timed phrases" } else { 'not heard' }). $(Get-SongBySoundText ($set.songBySound -eq $true))"
-    return (Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json)
+    return (Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-ClipJson)
 }
 
 # ---------- the lyric lines of one stretch, read closely ----------

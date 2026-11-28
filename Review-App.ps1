@@ -25,14 +25,14 @@ try {
     $made = @(Get-ChildItem $hlRoot -Recurse -File -Filter '*.mp4' -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -match '[\\/]Formatted$' })
     $posted = @(Get-PostedClips)
     $metas = @()
-    foreach ($f in @(Get-ChildItem $hlRoot -Recurse -File -Filter 'clips.json' -ErrorAction SilentlyContinue)) { try { $metas += @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
+    foreach ($f in @(Get-ChildItem $hlRoot -Recurse -File -Filter 'clips.json' -ErrorAction SilentlyContinue)) { try { $metas += @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
     $status = @{}; foreach ($m in $metas) { $s = if ($m.status) { [string]$m.status } else { 'untouched' }; $status[$s] = 1 + [int]$status[$s] }
     $lead = @($metas | Where-Object { $_.leadAdded })
     $asks = @(); foreach ($m in $metas) { foreach ($c in @($m.changes | ForEach-Object { $_ })) { if ($c) { $asks += ($c | ConvertTo-Json -Compress -Depth 4) } } }
     $asks = @($asks | Select-Object -Last 40)
     $chats = @()
     foreach ($f in @(Get-ChildItem (Join-Path (Get-ClipTempDir) 'clip-chat') -File -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {
-        try { $h = @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }); $chats += "Clip: $($f.BaseName)`n" + (($h | Select-Object -Last 10 | ForEach-Object { "  $(if ($_.role -eq 'user') { 'Streamer' } else { 'Opus' }): $($_.text)" }) -join "`n") } catch { Add-SilentError $_ }
+        try { $h = @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }); $chats += "Clip: $($f.BaseName)`n" + (($h | Select-Object -Last 10 | ForEach-Object { "  $(if ($_.role -eq 'user') { 'Streamer' } else { 'Opus' }): $($_.text)" }) -join "`n") } catch { Add-SilentError $_ }
     }
     $log = @(Get-Content $LogFile -Tail 400 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'FAILED|failed|skipped|could not|0 clips found|done -|Recycle Bin|start moved|not made|did not' } | Select-Object -Last 70)
     $settings = ''; try { $settings = Get-Content $script:SettingsFile -Raw } catch { Add-SilentError $_ }

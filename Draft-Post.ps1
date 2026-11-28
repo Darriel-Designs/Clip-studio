@@ -15,7 +15,7 @@ $utf8 = New-Object Text.UTF8Encoding($false)
 $draftsFile = Join-Path $PSScriptRoot 'postdrafts.json'
 $prefsFile = Join-Path $PSScriptRoot 'postqueue.json'
 
-function Read-Drafts { if (Test-Path $draftsFile) { try { $o = Get-Content $draftsFile -Raw -Encoding UTF8 | ConvertFrom-Json; if ($o) { return $o } } catch { Add-SilentError $_ } }; return [pscustomobject]@{} }
+function Read-Drafts { if (Test-Path $draftsFile) { try { $o = Get-Content $draftsFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; if ($o) { return $o } } catch { Add-SilentError $_ } }; return [pscustomobject]@{} }
 function Save-Draft([string]$key, $value) {
     # Several drafts can finish close together: take turns writing the shared file.
     $m = New-Object Threading.Mutex($false, 'StreamClipPostDrafts'); [void]$m.WaitOne(30000)
@@ -31,7 +31,7 @@ Save-Draft $key ([pscustomobject]@{ status = 'drafting'; started = (Get-Date -Fo
 $title = ($clip.BaseName -replace '\s*\([^)]*\)\s*$', '').Trim()
 $layout = if ($clip.BaseName -match '\(([^)]*)\)\s*$') { $Matches[1] } else { '' }
 $always = Get-ContentTag
-if (Test-Path $prefsFile) { try { $p = Get-Content $prefsFile -Raw -Encoding UTF8 | ConvertFrom-Json; if ($p.always -ne $null) { $always = [string]$p.always } } catch { Add-SilentError $_ } }
+if (Test-Path $prefsFile) { try { $p = Get-Content $prefsFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; if ($p.always -ne $null) { $always = [string]$p.always } } catch { Add-SilentError $_ } }
 $alwaysTags = @([regex]::Matches($always, '#[\w]+') | ForEach-Object { $_.Value })
 
 function Get-Fallback([string]$why) {
@@ -44,7 +44,7 @@ try {
     $meta = $null
     $root = Get-HighlightsRoot
     foreach ($f in Get-ChildItem $root -Recurse -Filter clips.json -ErrorAction SilentlyContinue) {
-        try { foreach ($e in @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })) { if ($e.title -and ([string]$e.title).Trim() -eq $title) { $meta = $e } } } catch { Add-SilentError $_ }
+        try { foreach ($e in @((Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ })) { if ($e.title -and ([string]$e.title).Trim() -eq $title) { $meta = $e } } } catch { Add-SilentError $_ }
     }
 
     $viaGw = $false; try { $viaGw = ((Get-AnthropicKey) -eq 'gateway') } catch { Add-SilentError $_ }      # another AI, or a pilot with a co-pilot

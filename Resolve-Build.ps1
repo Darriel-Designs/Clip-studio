@@ -213,7 +213,7 @@ function Get-ClipTimelinePlan([string]$MetaFile, [string]$ClipBase, [string]$Lay
     elseif ([string]$pic.layout -notin 'one face', 'two faces stacked') { $layWhy = "layout not mapped yet: the picture layout '$([string]$pic.layout)' is not one this plan knows how to place" }
     else {
         $u = $null; $uf = Join-Path $clipsDir 'understanding.json'
-        if (Test-Path -LiteralPath $uf) { try { $u = Get-Content -LiteralPath $uf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ } }
+        if (Test-Path -LiteralPath $uf) { try { $u = Get-Content -LiteralPath $uf -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { Add-SilentError $_ } }
         if (-not $u) { $layWhy = 'layout not mapped yet: understanding.json (where the people sit) is not beside the clip' }
         else {
             $rw = $plan.SrcW; $rh = $plan.SrcH; if ($u.PSObject.Properties['recording'] -and $u.recording -and $u.recording.width) { $rw = [int]$u.recording.width; $rh = [int]$u.recording.height }
@@ -306,7 +306,7 @@ function Get-ClipTimelinePlan([string]$MetaFile, [string]$ClipBase, [string]$Lay
     $mutes = @()
     $starOn = -not ($en.PSObject.Properties['starSwears'] -and $en.starSwears -eq $false)
     if ($hasSound -and $starOn) {
-        $tf = Join-Path $clipsDir 'understanding.json'; $uu = $null; if (Test-Path -LiteralPath $tf) { try { $uu = Get-Content -LiteralPath $tf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ } }
+        $tf = Join-Path $clipsDir 'understanding.json'; $uu = $null; if (Test-Path -LiteralPath $tf) { try { $uu = Get-Content -LiteralPath $tf -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { Add-SilentError $_ } }
         $words = @(); if ($uu -and $uu.PSObject.Properties['transcript'] -and $uu.transcript -and $uu.transcript.words) { $words = @($uu.transcript.words | ForEach-Object { $_ } | Where-Object { $_ }) }
         $spans = @()
         foreach ($g in @($segs | Where-Object { -not $_.Opening })) {

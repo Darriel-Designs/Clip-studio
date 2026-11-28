@@ -147,7 +147,7 @@ function Get-ZScores([double[]]$v) {
 
 # ---------- Your taste: learn from clips you deleted or posted ----------
 function Read-Ledger {
-    if (Test-Path $ledgerFile) { try { return @((Get-Content $ledgerFile -Raw | ConvertFrom-Json) | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { if (-not $_.PSObject.Properties['label']) { $_ | Add-Member -NotePropertyName label -NotePropertyValue $null }; $_ }) } catch { return @() } }
+    if (Test-Path $ledgerFile) { try { return @((Get-Content $ledgerFile -Raw | ConvertFrom-ClipJson) | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { if (-not $_.PSObject.Properties['label']) { $_ | Add-Member -NotePropertyName label -NotePropertyValue $null }; $_ }) } catch { return @() } }
     return @()
 }
 function Write-Ledger($entries) { New-Item -ItemType Directory -Force $hlRoot | Out-Null; [IO.File]::WriteAllText($ledgerFile, (ConvertTo-Json @($entries) -Depth 4)) }
@@ -479,7 +479,7 @@ else {
     }
     if ($FromCut) {
         if (-not (Test-Path -LiteralPath $storyFile)) { throw 'No run is waiting after Story for this recording, so there is nothing to carry on.' }
-        $story = Get-Content -LiteralPath $storyFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $story = Get-Content -LiteralPath $storyFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson
         $momentBy = [string]$story.momentBy; $momentsOn = [bool]$story.momentsOn; $fromSongs = [bool]$story.fromSongs; $useWords = [bool]$story.useWords; $botAlsoFound = [int]$story.botAlsoFound
         if ($null -ne $story.aiCount) { $aiPicks = @(1..([Math]::Max(1, [int]$story.aiCount))) }      # only how many there were is said, in the notes
         $built = [pscustomobject]@{ Notes = @($story.notes | ForEach-Object { $_ } | Where-Object { $_ }) }
@@ -498,14 +498,14 @@ else {
     } else {
         $kdir = Get-RecordingClipsFolder $rec.FullName; $momFile = Join-Path $kdir 'moments.json'
         if (-not (Test-Path -LiteralPath $momFile)) { throw 'No held-back moments are on record for this recording.' }
-        $mom = Get-Content -LiteralPath $momFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $mom = Get-Content -LiteralPath $momFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson
         $want = 0.0; if (-not [double]::TryParse($KeepHeld, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$want)) { throw "'$KeepHeld' is not a second of the recording." }
         $heldAll = @($mom.heldBack | ForEach-Object { $_ } | Where-Object { $_ }); $pick = $heldAll | Where-Object { [Math]::Abs([double]$_.at - $want) -lt 0.26 } | Select-Object -First 1
         if (-not $pick) { throw "No held-back moment is on record at $KeepHeld seconds of this recording." }
         $momentBy = [string]$mom.decidedBy; $momentsOn = $true; $fromSongs = $true; $built = [pscustomobject]@{ Notes = @($mom.notes | ForEach-Object { $_ } | Where-Object { $_ }) }
         $heldList = @($heldAll | Where-Object { -not [object]::ReferenceEquals($_, $pick) }); $script:madeBefore = @($mom.made | ForEach-Object { $_ } | Where-Object { $_ })
         $kh = ConvertTo-KeptHighlight $pick; $top = 0
-        foreach ($e0 in @($(if (Test-Path -LiteralPath (Join-Path $kdir 'clips.json')) { Get-Content -LiteralPath (Join-Path $kdir 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json }) | ForEach-Object { $_ })) { if ([string]$e0.clip -match ' highlight (\d+) at ') { $top = [Math]::Max($top, [int]$Matches[1]) } }
+        foreach ($e0 in @($(if (Test-Path -LiteralPath (Join-Path $kdir 'clips.json')) { Get-Content -LiteralPath (Join-Path $kdir 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-ClipJson }) | ForEach-Object { $_ })) { if ([string]$e0.clip -match ' highlight (\d+) at ') { $top = [Math]::Max($top, [int]$Matches[1]) } }
         $kh | Add-Member -NotePropertyName Rank -NotePropertyValue ($top + 1) -Force; $highlights = @($kh)
         Write-Log "$($rec.Name): keeping the moment at $([string]$pick.clock) that was held back, as you asked. The rule had said: $([string]$pick.why)"
     }

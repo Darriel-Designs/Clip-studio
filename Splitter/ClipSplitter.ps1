@@ -53,7 +53,7 @@ function Dialog {
 
 function Load-State {
   if (Test-Path $StateFile) {
-    try { $s = Get-Content $StateFile -Raw | ConvertFrom-Json; return @{ handled = @($s.handled) } } catch { }
+    try { $s = Get-Content $StateFile -Raw | ConvertFrom-ClipJson; return @{ handled = @($s.handled) } } catch { }
   }
   return @{ handled = @() }
 }

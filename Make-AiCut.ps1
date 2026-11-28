@@ -32,7 +32,7 @@ try {
     New-Item -ItemType Directory -Force $aiDir | Out-Null
     $clipPath = Join-Path $aiDir $found.Name
 
-    function Read-From([string]$dir) { $f = Join-Path $dir 'clips.json'; if (Test-Path $f) { try { return @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
+    function Read-From([string]$dir) { $f = Join-Path $dir 'clips.json'; if (Test-Path $f) { try { return @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
     $srcMeta = Read-From $srcDir | Where-Object { $_.clip -eq $base } | Select-Object -First 1
     function S([string]$k) { if ($srcMeta -and $srcMeta.PSObject.Properties[$k]) { return $srcMeta.$k }; return $null }
 
@@ -57,7 +57,7 @@ try {
     $soundDir = Join-Path (Join-Path $PSScriptRoot 'tools') 'sounds'
     $soundFiles = @(Get-ChildItem $soundDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(mp3|wav|m4a|ogg)$' -and $_.BaseName -ne 'wasted' } | ForEach-Object Name)
     $plan = $null; $how = ''
-    if ($PlanFile -and (Test-Path $PlanFile)) { $plan = Get-Content $PlanFile -Raw -Encoding UTF8 | ConvertFrom-Json; $how = 'a plan handed in' }
+    if ($PlanFile -and (Test-Path $PlanFile)) { $plan = Get-Content $PlanFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; $how = 'a plan handed in' }
     else {
         $key = Get-AnthropicKey; $cli = $null
         if (-not $key) { try { $st = Get-ClaudeCliStatus; if ($st.LoggedIn) { $cli = $st.Exe } } catch { Add-SilentError $_ } }
@@ -170,7 +170,7 @@ You cannot play the video. You have the transcript with times, the reason the mo
     Write-Log "$base : planned by $how - $(if ($hookShape) { 'hook shape' } else { 'played straight' }), source $start to $end, $($cuts.Count) cut(s), $($shots.Count) shot(s), $($zooms.Count) zoom(s), $($sounds.Count) sound(s), ending $ending$(if ($wishes) { ", $($wishes.Count) wish(es) sent to the builder" }). $note"
 
     $baseSettings = if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $SettingsOverride } else { $script:SettingsFile }
-    $j0 = Get-Content $baseSettings -Raw | ConvertFrom-Json
+    $j0 = Get-Content $baseSettings -Raw | ConvertFrom-ClipJson
     $o = [ordered]@{}; foreach ($p in $j0.PSObject.Properties) { $o[$p.Name] = $p.Value }
     foreach ($k in 'layoutHook', 'layoutGameplay', 'layoutStory', 'layoutFill', 'layoutFit', 'blur', 'crop', 'editKit') { $o[$k] = $false }
     $o.layoutMix = $true; $o.mixVariant = 'mix'; $o.mixLayouts = @('gameplay', 'fill', 'fit'); $o.mixHook = [bool]$hookShape; $o.hook = $true

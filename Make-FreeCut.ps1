@@ -37,7 +37,7 @@ try {
     if (Test-Path $outFile) { try { $fs = [IO.File]::Open($outFile, 'Open', 'ReadWrite', 'None'); $fs.Close() } catch { Finish $false 'The free-hand clip of this moment is open somewhere (the player or CapCut). Close it and try again.' } }
     $cli = $null; try { $st = Get-ClaudeCliStatus; if ($st.LoggedIn) { $cli = $st.Exe } } catch { Add-SilentError $_ }
     if (-not $cli) { Finish $false 'AI free hand needs the Claude login. Sign in on the Settings tab first.' }
-    function Read-From([string]$dir) { $f = Join-Path $dir 'clips.json'; if (Test-Path $f) { try { return @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
+    function Read-From([string]$dir) { $f = Join-Path $dir 'clips.json'; if (Test-Path $f) { try { return @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
     $srcMeta = Read-From $srcDir | Where-Object { $_.clip -eq $base } | Select-Object -First 1
     function S([string]$k) { if ($srcMeta -and $srcMeta.PSObject.Properties[$k]) { return $srcMeta.$k }; return $null }
 

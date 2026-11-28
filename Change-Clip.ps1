@@ -37,7 +37,7 @@ try {
     $src = Join-Path $dir "$base.mp4"; $metaFile = Join-Path $dir 'clips.json'
     if ((Split-Path $dir -Leaf) -eq 'AI cuts' -and $layout -eq 'alt') { Finish $false 'This clip was made free-hand by the AI with its own commands, not from settings, so the editor, chat and markers cannot change it. To get a different one, press "AI free hand" on the Review tab again, or use the AI''s cut, which can be edited.' }
 
-    function Read-All { if (Test-Path $metaFile) { try { return @((Get-Content $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
+    function Read-All { if (Test-Path $metaFile) { try { return @((Get-Content $metaFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
     function Save-Meta([hashtable]$values) {
         Update-ClipMeta $metaFile $base $values
     }
@@ -115,7 +115,7 @@ try {
     }
     if (-not $Remake -and $PlanFile -and (Test-Path $PlanFile)) {
         try {
-            $plan = Get-Content $PlanFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            $plan = Get-Content $PlanFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson
             foreach ($k0 in 'summary', 'cannot') { if (-not $plan.PSObject.Properties[$k0]) { $plan | Add-Member -NotePropertyName $k0 -NotePropertyValue $null } }
             $how = 'the chat editor, directly'
         } catch { $plan = $null; Write-Log "the chat editor's settings could not be read: $($_.Exception.Message)" }
@@ -306,7 +306,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
     # cuts: the plan or the editor carries the whole new list, or nothing
     $cutsNew = $cutsNow; $cutsGiven = $null
     if ($plan.PSObject.Properties['cuts'] -and $null -ne $plan.cuts) { $cutsGiven = @($plan.cuts | ForEach-Object { $_ }) }
-    if ($Remake -and $EditsFile -and (Test-Path $EditsFile)) { try { $ed0 = Get-Content $EditsFile -Raw -Encoding UTF8 | ConvertFrom-Json; if ($ed0.PSObject.Properties['cuts'] -and $null -ne $ed0.cuts) { $cutsGiven = @($ed0.cuts | ForEach-Object { $_ }) } } catch { Add-SilentError $_ } }
+    if ($Remake -and $EditsFile -and (Test-Path $EditsFile)) { try { $ed0 = Get-Content $EditsFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; if ($ed0.PSObject.Properties['cuts'] -and $null -ne $ed0.cuts) { $cutsGiven = @($ed0.cuts | ForEach-Object { $_ }) } } catch { Add-SilentError $_ } }
     if ($null -ne $cutsGiven) { $cutsNew = @($cutsGiven | Where-Object { $_ -and $null -ne $_.from -and [double]$_.to - [double]$_.from -ge 0.2 } | ForEach-Object { [pscustomobject]@{ from = [Math]::Round([Math]::Max(0.0, [double]$_.from) + $gained, 2); to = [Math]::Round([double]$_.to + $gained, 2) } } | Sort-Object from | Select-Object -First 20) }
     elseif ($gained -gt 0 -and $cutsNow) { $cutsNew = @($cutsNow | ForEach-Object { [pscustomobject]@{ from = [Math]::Round([double]$_.from + $gained, 2); to = [Math]::Round([double]$_.to + $gained, 2) } }) }
     if ((ConvertTo-Json @($cutsNew) -Compress) -ne (ConvertTo-Json @($cutsNow) -Compress)) { $changed += 'cuts' }
@@ -342,7 +342,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
     if ($gained -gt 0) { foreach ($k0 in 'captionCues', 'sounds') { if ($null -ne $snapshot[$k0]) { $snapshot[$k0] = & $moveLater $snapshot[$k0] } } }      # so Undo puts them back in the right place in the longer source
     if ($Remake -and $EditsFile -and (Test-Path $EditsFile)) {
         # the editor's caption lines and sounds become the clip's own, after the old ones were kept for Undo
-        $ed = Get-Content $EditsFile -Raw -Encoding UTF8 | ConvertFrom-Json; $set = @{}
+        $ed = Get-Content $EditsFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; $set = @{}
         if ($ed.PSObject.Properties['captionCues'] -and $null -ne $ed.captionCues) { $set.captionCues = $(if ($gained -gt 0) { & $moveLater $ed.captionCues } else { @($ed.captionCues | ForEach-Object { $_ }) }) }
         if ($ed.PSObject.Properties['sounds'] -and $null -ne $ed.sounds) { $set.sounds = $(if ($gained -gt 0) { & $moveLater $ed.sounds } else { @($ed.sounds | ForEach-Object { $_ }) }) }
         if ($set.Count) { Save-Meta $set }

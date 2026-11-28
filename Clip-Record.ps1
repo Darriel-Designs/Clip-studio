@@ -54,7 +54,7 @@ function Invoke-ClipRecordLocked([scriptblock]$Body) {
 }
 function Read-ClipRecordEntries([string]$MetaFile) {
     if (-not $MetaFile -or -not [IO.File]::Exists($MetaFile)) { return @() }
-    try { return @((Get-Content -LiteralPath $MetaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_; return @() }
+    try { return @((Get-Content -LiteralPath $MetaFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_; return @() }
 }
 function Get-ClipEntry([string]$MetaFile, [string]$ClipBase) {
     return (@(Read-ClipRecordEntries $MetaFile) | Where-Object { [string]$_.clip -eq $ClipBase } | Select-Object -First 1)
@@ -110,7 +110,7 @@ function Get-ClipFinishedFiles([string]$ClipsDir, [string]$ClipBase) {
 function Get-ClipPostedFrom([string]$ClipsDir, [string]$ClipBase) {
     try {
         $pf = Join-Path (Join-Path (Split-Path $ClipsDir -Parent) 'Posted') 'posted-from.json'; if (-not [IO.File]::Exists($pf)) { return $null }
-        $m = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-Json; if (-not $m) { return $null }
+        $m = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-ClipJson; if (-not $m) { return $null }
         $here = [IO.Path]::GetFullPath($ClipsDir).TrimEnd('\', '/')
         foreach ($p in $m.PSObject.Properties) {
             $v = $p.Value; if (-not $v -or [string]$v.clip -ne $ClipBase -or -not [string]$v.dir) { continue }
@@ -148,7 +148,7 @@ function New-ClipRecordObject([string]$MetaFile, $Entry, [string]$How, [string]$
     if ($null -eq $facts.Offset) { [void]$nf.Add("The sound offset was not measured: $(if ($whyO.Count) { $whyO -join '; ' } else { 'the file could not be read' }).") }
     if ($src -and -not $recFile) { [void]$nf.Add('The picture rate and sound offset were read from the found clip, because the recording is not on this PC.') }
     $profile = 'gameplay short'; $uf = Join-Path $clipsDir 'understanding.json'
-    if ([IO.File]::Exists($uf)) { try { $u = Get-Content -LiteralPath $uf -Raw -Encoding UTF8 | ConvertFrom-Json; if ($u -and $u.PSObject.Properties['songs']) { $profile = 'song reaction short' } } catch { Add-SilentError $_; [void]$nf.Add('What was understood of the recording could not be read, so the kind of clip (gameplay or song reaction) is not known; it is set to gameplay.') } }
+    if ([IO.File]::Exists($uf)) { try { $u = Get-Content -LiteralPath $uf -Raw -Encoding UTF8 | ConvertFrom-ClipJson; if ($u -and $u.PSObject.Properties['songs']) { $profile = 'song reaction short' } } catch { Add-SilentError $_; [void]$nf.Add('What was understood of the recording could not be read, so the kind of clip (gameplay or song reaction) is not known; it is set to gameplay.') } }
     $st = Get-ClipDerivedStage $Entry $clipsDir $fromDisk; $by = $(if ($fromDisk) { 'read from disk' } else { 'the app' })
     $versions = @(); if ($fromDisk) { $versions = @(Get-ClipFinishedFiles $clipsDir $base | ForEach-Object { [pscustomobject][ordered]@{ name = $_.Name; layout = $_.Layout; made = (Format-ClipRecordTime $_.Made); notes = @() } }) }
     if ($fromDisk) {

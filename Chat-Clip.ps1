@@ -39,7 +39,7 @@ try {
     if (-not $PrepareOnly -and -not $ask) { Finish $false '' '' 'Type a message first.' }
 
     $meta = $null
-    if (Test-Path $metaFile) { try { $meta = @((Get-Content $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $base } | Select-Object -First 1 } catch { Add-SilentError $_ } }
+    if (Test-Path $metaFile) { try { $meta = @((Get-Content $metaFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $base } | Select-Object -First 1 } catch { Add-SilentError $_ } }
     function M([string]$k) { if ($meta -and $meta.PSObject.Properties[$k]) { return $meta.$k }; return $null }
     function Pick($a, $b) { if ($null -ne $a -and [string]$a -ne '') { return $a }; return $b }
     $settingsRaw = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json
@@ -80,7 +80,7 @@ try {
 
     # ---------- the chat so far ----------
     $hist = @()
-    if (Test-Path $histFile) { try { $hist = @((Get-Content $histFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
+    if (Test-Path $histFile) { try { $hist = @((Get-Content $histFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
     $hist = @($hist | Select-Object -Last 24)
 
     $cur = [ordered]@{

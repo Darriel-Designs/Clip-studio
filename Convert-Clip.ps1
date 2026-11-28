@@ -215,7 +215,7 @@ if ($ratio -eq '16:9') {
         try {
             $bp = Get-Brand
             if ([string]$bp.camPlace -ne 'band') {
-                $mc = $null; $tfc = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfc) { $mc = @((Get-Content $tfc -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 }
+                $mc = $null; $tfc = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfc) { $mc = @((Get-Content $tfc -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 }
                 $cc = Get-ClipCam $clip $mc
                 if ($cc) { $cropC = $null; try { $cropC = (Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).camCrop } catch { Add-SilentError $_ }
                     $cut = @{ File = $cc.File; At = [double]$cc.At; Key = $cc.Key; Place = [string]$bp.camPlace; Size = [string]$bp.camSize; Crop = $cropC }; Write-Log "$($clip.Name): using your camera recording for a cut-out ($(if ($cc.Matched) { 'lined up by the sound of your voice' } else { 'lined up by the clock only, so check the lip sync' }))" }
@@ -377,10 +377,10 @@ try {
             # whose words become captions: the setting handed in, else what is noted with the clip, else everyone (the mixed track)
             $capFrom = 'me'; $capAsked = $false      # by default only your own words are captioned: the game shows its own subtitles
             if ($s.PSObject.Properties['captionFrom'] -and [string]$s.captionFrom) { $capFrom = [string]$s.captionFrom; $capAsked = $true }
-            else { try { $tfF = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfF) { $tF = @((Get-Content $tfF -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tF -and $tF.captionFrom) { $capFrom = [string]$tF.captionFrom; $capAsked = $true } } } catch { Add-SilentError $_ } }
+            else { try { $tfF = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfF) { $tF = @((Get-Content $tfF -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tF -and $tF.captionFrom) { $capFrom = [string]$tF.captionFrom; $capAsked = $true } } } catch { Add-SilentError $_ } }
             if ($capAsked -and $capFrom -ne 'both' -and (Get-AudioTrackIndex $clip.FullName $capFrom) -eq 0) { Write-Log "$($clip.Name): captions asked for from '$capFrom' but this clip has one mixed audio track, so everyone is captioned" }
             # Caption lines edited in the clip editor are used as they are; otherwise the clip is listened to afresh.
-            $ownCues = @(); try { $tfO = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfO) { $tO = @((Get-Content $tfO -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tO -and $tO.PSObject.Properties['captionCues'] -and $null -ne $tO.captionCues) { $ownCues = @($tO.captionCues | ForEach-Object { $_ } | Where-Object { $_ -and ([string]$_.text).Trim() -and [double]$_.end -gt [double]$_.start }) ; $hasOwn = $true } } } catch { Add-SilentError $_ }
+            $ownCues = @(); try { $tfO = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfO) { $tO = @((Get-Content $tfO -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tO -and $tO.PSObject.Properties['captionCues'] -and $null -ne $tO.captionCues) { $ownCues = @($tO.captionCues | ForEach-Object { $_ } | Where-Object { $_ -and ([string]$_.text).Trim() -and [double]$_.end -gt [double]$_.start }) ; $hasOwn = $true } } } catch { Add-SilentError $_ }
             if ($hasOwn) {
                 if ($ownCues) {
                     New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
@@ -420,7 +420,7 @@ try {
     try {
         $tfC = Join-Path $clip.DirectoryName 'clips.json'
         if ($cues -and (Test-Path $tfC)) {
-            $tC = @((Get-Content $tfC -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1
+            $tC = @((Get-Content $tfC -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1
             foreach ($fx in @($tC.captionFixes | ForEach-Object { $_ })) {
                 if (-not $fx -or -not [string]$fx.from) { continue }
                 $pat = [regex]::Escape([string]$fx.from); if ([string]$fx.from -match '^\w') { $pat = '\b' + $pat }; if ([string]$fx.from -match '\w$') { $pat = $pat + '\b' }
@@ -432,7 +432,7 @@ try {
     $hookText = $null
     if ($s.hook -and (Get-FullFfmpeg)) {
         $tf = Join-Path $clip.DirectoryName 'clips.json'
-        if (Test-Path $tf) { try { $t = @((Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($t -and $t.title) { $hookText = [string]$t.title } } catch { Add-SilentError $_ } }
+        if (Test-Path $tf) { try { $t = @((Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($t -and $t.title) { $hookText = [string]$t.title } } catch { Add-SilentError $_ } }
         # A headline is only ever one that was WRITTEN: the title kept with the clip (the AI's, or the creator's own),
         # else the text typed for this run. Never the first words heard, never a line of the song, never a sentence
         # cut off with dots. With none, nothing is burned in and the clip is marked as needing a headline.
@@ -739,11 +739,11 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     # Ending effect: asked for through the settings handed in, else whatever is noted with the clip.
     $ending = ''
     if ($s.PSObject.Properties['ending'] -and [string]$s.ending) { $ending = [string]$s.ending }
-    else { try { $tfE = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfE) { $tE = @((Get-Content $tfE -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tE -and $tE.ending) { $ending = [string]$tE.ending } } } catch { Add-SilentError $_ } }
+    else { try { $tfE = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfE) { $tE = @((Get-Content $tfE -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tE -and $tE.ending) { $ending = [string]$tE.ending } } } catch { Add-SilentError $_ } }
     if ($PreviewDir) { $ending = '' }
     # Punch-in zooms asked for on this clip (kept in clips.json). Times are seconds into the source highlight, like the payoff.
     $zooms = @()
-    if (-not $PreviewDir) { try { $tfZ = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfZ) { $tZ = @((Get-Content $tfZ -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; $zooms = @($tZ.zooms | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.at }) } } catch { Add-SilentError $_ } }
+    if (-not $PreviewDir) { try { $tfZ = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfZ) { $tZ = @((Get-Content $tfZ -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; $zooms = @($tZ.zooms | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.at }) } } catch { Add-SilentError $_ } }
     # One zoom as a piece of the picture: Start/End on the finished clip's clock, how far in, and which part of the frame.
     function New-ZoomItem([double]$start, [double]$end, $z, [bool]$camTop) {
         $amt = [Math]::Min(2.5, [Math]::Max(1.05, [double]$z.amount)); if ([double]$z.amount -le 0) { $amt = 1.3 }
@@ -767,7 +767,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     # An exact start and end, in seconds of the found clip, when one was asked for (settings handed in, else kept with the clip).
     # They win over the automatic start (counted back from the payoff and nudged to a sentence) and the automatic end.
     $exactStart = $null; $exactEnd = $null
-    $metaX = $null; if (-not $PreviewDir) { try { $tfX = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfX) { $metaX = @((Get-Content $tfX -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 } } catch { Add-SilentError $_ } }
+    $metaX = $null; if (-not $PreviewDir) { try { $tfX = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfX) { $metaX = @((Get-Content $tfX -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 } } catch { Add-SilentError $_ } }
     # Sets $exactStart / $exactEnd for one layout: the setting handed in for this run, else what is kept for that version of the clip.
     function Set-ExactCut([string]$layoutName) {
         $script:exactStart = $null; $script:exactEnd = $null; $script:startFromMoment = $false
@@ -931,7 +931,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     }
     # Sounds added in the clip editor (kept in clips.json): a file from tools\sounds, a moment in the source clip, and how loud.
     $sounds = @()
-    if (-not $PreviewDir) { try { $tfS = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfS) { $tS = @((Get-Content $tfS -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; $sounds = @($tS.sounds | ForEach-Object { $_ } | Where-Object { $_ -and ($null -ne $_.at -or $null -ne $_.atClip) -and [string]$_.file }) } } catch { Add-SilentError $_ } }
+    if (-not $PreviewDir) { try { $tfS = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfS) { $tS = @((Get-Content $tfS -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; $sounds = @($tS.sounds | ForEach-Object { $_ } | Where-Object { $_ -and ($null -ne $_.at -or $null -ne $_.atClip) -and [string]$_.file }) } } catch { Add-SilentError $_ } }
     # Mixes sounds into a finished clip. $items: At (seconds into the finished clip), File, Volume. The picture is copied untouched.
     function Add-ClipSounds([string]$file, $items) {
         $use = @($items | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path (Join-Path $ToolsDir 'sounds') ([string]$_.File))) }); if (-not $use) { return }
@@ -1083,7 +1083,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $hasAudio = [bool](& (Join-Path (Split-Path (Get-ClipFfmpeg)) (Get-ClipToolName 'ffprobe')) -v error -select_streams a:0 -show_entries stream=index -of csv=p=0 $clip.FullName)
             $isMix = [bool]$job.Mix; $useHook = (-not $isMix) -or [bool]$s.mixHook
             $mixMeta = $null
-            if ($isMix) { try { $tfM = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfM) { $mixMeta = @((Get-Content $tfM -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 } } catch { Add-SilentError $_ } }
+            if ($isMix) { try { $tfM = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfM) { $mixMeta = @((Get-Content $tfM -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 } } catch { Add-SilentError $_ } }
             if ($useHook -and $isMix -and (-not $hookText -or $p -lt 8 -or $clipDur -lt 12 -or $p -gt $clipDur - 2.5)) { $useHook = $false; Write-Log "$($clip.Name): the Hook structure does not fit this clip (no headline, or the payoff is too early or too late), so the mix shows the whole clip" }
             $why = $null
             if (-not $useHook) { $why = $null }
@@ -1152,7 +1152,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $extra = @()
             # Re-hook: only a line written for this clip is shown. The stock 'Wait for it...' on every clip reads as filler, so it is left off.
             $rehook = ([string]$s.rehookText).Trim()
-            try { $tfR = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfR) { $tR = @((Get-Content $tfR -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tR -and ([string]$tR.rehook).Trim()) { $rehook = ([string]$tR.rehook).Trim() } } } catch { Add-SilentError $_ }
+            try { $tfR = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfR) { $tR = @((Get-Content $tfR -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tR -and ([string]$tR.rehook).Trim()) { $rehook = ([string]$tR.rehook).Trim() } } } catch { Add-SilentError $_ }
             if ($rehook -match '^\s*wait for it[\s.!]*$') { $rehook = '' }
             $rs = [Math]::Max($s0 + 2.2, $p - 4.6); $re = $p - 1.2
             if ($rehook -and $useHook -and $re - $rs -ge 1.2) { $extra += [pscustomobject]@{ Start = $rs - $s0 + $T0; End = $re - $s0 + $T0; Text = $rehook; Align = 2; MarginV = $(if ($rxPic) { $rxSlotMargin } elseif ($cut) { [int]($H * 0.62) } else { [int]($H - $th + 28) }); Style = 'ReHook' } }
@@ -1418,7 +1418,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             try {
                 $draftName = $clip.BaseName
                 $tf = Join-Path $clip.DirectoryName 'clips.json'
-                if (Test-Path $tf) { $t = @((Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($t -and ([string]$t.title).Trim()) { $draftName = "$(([string]$t.title).Trim()) - $($clip.BaseName -replace ' highlight \d+ at .*$', '')" } }
+                if (Test-Path $tf) { $t = @((Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($t -and ([string]$t.title).Trim()) { $draftName = "$(([string]$t.title).Trim()) - $($clip.BaseName -replace ' highlight \d+ at .*$', '')" } }
                 if ($verN -gt 0) { $draftName += " v$verN" }
                 $out = & (Join-Path $PSScriptRoot 'New-CapCutDraft.ps1') -KitPath $kitDir -Name $draftName
                 Write-Log ("{0}: {1}" -f $clip.Name, ($out | Select-Object -First 1))

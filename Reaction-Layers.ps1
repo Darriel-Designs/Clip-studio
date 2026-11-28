@@ -64,7 +64,7 @@ function Get-CaptionLineChars([int]$W, [int]$H, [double]$letterPx) { $z = Get-Cl
 function Get-RxKey([string]$s) { return (([string]$s).ToLower() -replace "[`'" + [char]0x2019 + "]", '' -replace '[^a-z0-9]+', ' ').Trim() }
 function Get-ClipMetaEntry([IO.FileInfo]$clip) {
     $f = Join-Path $clip.DirectoryName 'clips.json'; if (-not (Test-Path -LiteralPath $f)) { return $null }
-    try { return (@((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1) } catch { Add-SilentError $_; return $null }
+    try { return (@((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1) } catch { Add-SilentError $_; return $null }
 }
 # The second of the recording a found clip starts at: kept with the clip ("recStart"), else read from its name (... at 0-04-03).
 function Get-ClipRecStart($meta, [string]$clipBase) {
@@ -77,7 +77,7 @@ function Get-ClipRecStart($meta, [string]$clipBase) {
 #   Song     the song this clip is about (from the understanding), or $null       Meta   the clip's notes
 function Get-ReactionContext([IO.FileInfo]$clip, [double]$length) {
     $uf = Join-Path $clip.DirectoryName 'understanding.json'; if (-not (Test-Path -LiteralPath $uf)) { return $null }
-    $u = $null; try { $u = Get-Content -LiteralPath $uf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_; return $null }
+    $u = $null; try { $u = Get-Content -LiteralPath $uf -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { Add-SilentError $_; return $null }
     if (-not $u -or -not $u.PSObject.Properties['songs']) { return $null }
     $meta = Get-ClipMetaEntry $clip; $start = Get-ClipRecStart $meta $clip.BaseName
     if ($null -eq $start -or $length -le 0) { return $null }

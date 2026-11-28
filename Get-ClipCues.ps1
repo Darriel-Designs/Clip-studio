@@ -7,7 +7,7 @@ param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)
 $utf8 = New-Object Text.UTF8Encoding($false)
 try {
     $clip = Get-Item -LiteralPath $Path; $meta = $null; $mf = Join-Path $clip.DirectoryName 'clips.json'
-    if (Test-Path $mf) { try { $meta = @((Get-Content $mf -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 } catch { Add-SilentError $_ } }
+    if (Test-Path $mf) { try { $meta = @((Get-Content $mf -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1 } catch { Add-SilentError $_ } }
     $cues = @(); $edited = $false
     if (-not $Fresh -and $meta -and $meta.PSObject.Properties['captionCues'] -and $null -ne $meta.captionCues) {
         $cues = @($meta.captionCues | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ start = [double]$_.start; end = [double]$_.end; text = [string]$_.text } }); $edited = $true

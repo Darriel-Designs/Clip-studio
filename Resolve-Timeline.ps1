@@ -136,7 +136,7 @@ function New-ResolveTimeline([string]$File, [string]$OutPath = '') {
         $fp = Join-Path $clipsDir ($base + '.mp4'); if (Test-Path -LiteralPath $fp) { $found = Get-Item -LiteralPath $fp }
     } else { $base = $fi.BaseName; $clipsDir = $fi.DirectoryName; $found = $fi }
     $meta = $null; $mf = Join-Path $clipsDir 'clips.json'
-    if (Test-Path -LiteralPath $mf) { try { $meta = @((Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $base } | Select-Object -First 1 } catch { Add-SilentError $_ } }
+    if (Test-Path -LiteralPath $mf) { try { $meta = @((Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $base } | Select-Object -First 1 } catch { Add-SilentError $_ } }
     $recStart = $null
     if ($meta -and $meta.PSObject.Properties['recStart'] -and $null -ne $meta.recStart) { $recStart = [double]$meta.recStart } elseif ($base -match ' at (\d+)-(\d\d)-(\d\d)$') { $recStart = [double]([int]$Matches[1] * 3600 + [int]$Matches[2] * 60 + [int]$Matches[3]) }
     $recBase = ''; if ($base -match '^(?<rec>.+) highlight \d+ at [\d-]+$') { $recBase = $Matches['rec'] }

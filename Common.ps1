@@ -14,7 +14,7 @@ function Get-ClipSettings {
                      cam = [pscustomobject]@{ x = 0; y = 0; w = 0; h = 0 } }
     if (Test-Path $script:SettingsFile) {
         try {
-            $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json
+            $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-ClipJson
             foreach ($k in @($s.Keys)) { if ($null -ne $j.$k) { $s[$k] = $j.$k } }
         } catch {}
     }
@@ -216,7 +216,7 @@ function Update-ClipMeta([string]$MetaFile, [string]$ClipBase, [hashtable]$Value
     $mx = New-Object Threading.Mutex($false, 'ClipStudioClipNotes'); $got = $false
     try {
         try { $got = $mx.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $got = $true }      # the last holder was killed: the lock is ours
-        $all = @(); if ([IO.File]::Exists($MetaFile)) { try { $all = @((Get-Content -LiteralPath $MetaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { $all = @() } }
+        $all = @(); if ([IO.File]::Exists($MetaFile)) { try { $all = @((Get-Content -LiteralPath $MetaFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { $all = @() } }
         $e = $all | Where-Object { $_.clip -eq $ClipBase } | Select-Object -First 1
         if (-not $e) { if ($OnlyIfExists) { return }; $e = [pscustomobject]@{ clip = $ClipBase }; $all += $e }
         if ($Replace) { foreach ($old in @($e.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'clip' })) { $e.PSObject.Properties.Remove($old) } }
@@ -456,7 +456,7 @@ function Save-ClaudeLogins($list) {
         $k = $l.name.ToLowerInvariant(); if ($names.ContainsKey($k)) { throw "Two logins are called $($l.name). Give each its own name." }; $names[$k] = $true
         $clean += [ordered]@{ name = $l.name; folder = $l.folder; on = [bool]$l.on }
     }
-    $o = [ordered]@{}; if (Test-Path -LiteralPath $script:SettingsFile) { $j = Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-Json; if ($j) { foreach ($pr in $j.PSObject.Properties) { $o[$pr.Name] = $pr.Value } } }
+    $o = [ordered]@{}; if (Test-Path -LiteralPath $script:SettingsFile) { $j = Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-ClipJson; if ($j) { foreach ($pr in $j.PSObject.Properties) { $o[$pr.Name] = $pr.Value } } }
     $o['claudeLogins'] = $clean
     Save-ClipSettings $o
 }
@@ -471,7 +471,7 @@ function Find-ClaudeSignInFolders([string]$root = '') {
 # ----- what is remembered about each login -----
 function Read-ClaudeLoginState {
     $h = @{}; $f = Get-ClaudeLoginsStateFile
-    if ([IO.File]::Exists($f)) { try { $o = [IO.File]::ReadAllText($f) | ConvertFrom-Json; if ($o -and $o.logins) { foreach ($p in $o.logins.PSObject.Properties) { $h[$p.Name] = $p.Value } } } catch { Add-SilentError $_ } }
+    if ([IO.File]::Exists($f)) { try { $o = [IO.File]::ReadAllText($f) | ConvertFrom-ClipJson; if ($o -and $o.logins) { foreach ($p in $o.logins.PSObject.Properties) { $h[$p.Name] = $p.Value } } } catch { Add-SilentError $_ } }
     return $h
 }
 function Set-ClaudeLoginState([string]$key, [hashtable]$fields) {
@@ -905,7 +905,7 @@ function Get-Socials {
     foreach ($p in $script:SocialPlatforms) { $o.handles[$p] = '' }
     if (Test-Path $script:SocialsFile) {
         try {
-            $j = Get-Content $script:SocialsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            $j = Get-Content $script:SocialsFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson
             foreach ($k in 'show', 'position', 'lead', 'other') { if ($j.PSObject.Properties[$k]) { $o[$k] = [string]$j.$k } }
             if ($j.PSObject.Properties['seconds']) { $o.seconds = [Math]::Min(15, [Math]::Max(2, [int]$j.seconds)) }
             if ($j.handles) { foreach ($p in $script:SocialPlatforms) { if ($j.handles.PSObject.Properties[$p]) { $o.handles[$p] = [string]$j.handles.$p } } }
@@ -1404,7 +1404,7 @@ function Get-MadeClipFiles {
 }
 function Get-SeenMap {
     $map = @{}
-    if (Test-Path $script:SeenFile) { try { $j = Get-Content $script:SeenFile -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($p in $j.PSObject.Properties) { $map[$p.Name] = [string]$p.Value } } catch { } }
+    if (Test-Path $script:SeenFile) { try { $j = Get-Content $script:SeenFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; foreach ($p in $j.PSObject.Properties) { $map[$p.Name] = [string]$p.Value } } catch { } }
     else {
         # first time: everything made before this feature existed counts as already watched, so only new clips light up
         foreach ($f in (Get-MadeClipFiles)) { $map[$f.FullName.ToLower()] = [string]$f.LastWriteTimeUtc.Ticks }
@@ -1449,7 +1449,7 @@ function Get-FaceCentredCam([string]$clipFile, $cam) {
         $item = Get-Item -LiteralPath $clipFile
         $cacheDir = Join-Path (Join-Path (Get-ClipTempDir) 'clip-review') 'facebox'; New-Item -ItemType Directory -Force $cacheDir | Out-Null
         $cache = Join-Path $cacheDir ("{0}-{1}-{2}_{3}_{4}_{5}.json" -f ($item.BaseName -replace '[^\w\- ]', '_'), $item.LastWriteTimeUtc.Ticks, [int]$cam.x, [int]$cam.y, [int]$cam.w, [int]$cam.h)
-        if (Test-Path $cache) { $j = Get-Content $cache -Raw | ConvertFrom-Json; if ($j.found) { return [pscustomobject]@{ x = [int]$j.x; y = [int]$j.y; w = [int]$j.w; h = [int]$j.h } }; return $null }
+        if (Test-Path $cache) { $j = Get-Content $cache -Raw | ConvertFrom-ClipJson; if ($j.found) { return [pscustomobject]@{ x = [int]$j.x; y = [int]$j.y; w = [int]$j.w; h = [int]$j.h } }; return $null }
         $ff = Get-ClipFfmpeg; $inv = [Globalization.CultureInfo]::InvariantCulture
         $dur = 0.0; try { $dur = [double]::Parse((& (Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $clipFile | Select-Object -First 1), $inv) } catch { }
         if ($dur -le 1) { return $null }

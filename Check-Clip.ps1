@@ -335,9 +335,9 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     if (-not $nm.Success -and $fi.DirectoryName -match '[\\/]Vertical$') { $nm = [regex]::Match($fi.BaseName, '^(?<base>.+) (?<layout>blur|crop)$') }
     if (-not $nm.Success) { return $null }
     $base = $nm.Groups['base'].Value; $layout = $nm.Groups['layout'].Value; $dir = Split-Path $fi.DirectoryName -Parent; $metaFile = Join-Path $dir 'clips.json'
-    $meta = $null; if (Test-Path -LiteralPath $metaFile) { try { $meta = @((Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $base } | Select-Object -First 1 } catch { Add-SilentError $_ } }
+    $meta = $null; if (Test-Path -LiteralPath $metaFile) { try { $meta = @((Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $base } | Select-Object -First 1 } catch { Add-SilentError $_ } }
     $map = $null; $drawn = $null; if ($meta) { $map = $meta."map_$layout"; $drawn = $meta."drawn_$layout" }
-    $u = $null; $uf = Join-Path $dir 'understanding.json'; if (Test-Path -LiteralPath $uf) { try { $u = Get-Content -LiteralPath $uf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ } }
+    $u = $null; $uf = Join-Path $dir 'understanding.json'; if (Test-Path -LiteralPath $uf) { try { $u = Get-Content -LiteralPath $uf -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { Add-SilentError $_ } }
     $isRx = [bool]($u -and $u.PSObject.Properties['songs']); $recStart = $null; if ($isRx) { $recStart = Get-ClipRecStart $meta $base }
     $checks = New-Object Collections.ArrayList; $script:holdLine = $null
     $add = { param([string]$id, [string]$name, [string]$result, [string]$value, [string]$said, [string]$frame = '') [void]$checks.Add([pscustomobject][ordered]@{ id = $id; name = $name; result = $result; value = $value; said = $said; frame = $frame }) }

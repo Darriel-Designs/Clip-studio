@@ -33,7 +33,7 @@ function Get-BrandDefaults {
 # colours it had, so clips keep the look they were given until the creator picks something new.
 function Get-Brand {
     $b = Get-BrandDefaults; $j = $null; $old = $false
-    if (Test-Path $script:BrandFile) { try { $j = Get-Content $script:BrandFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ } }
+    if (Test-Path $script:BrandFile) { try { $j = Get-Content $script:BrandFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { Add-SilentError $_ } }
     if ($j) {
         $old = ($null -eq $j.version)
         if ($old) { $b.template = 'classic'; $b.pair = ''; $b.font = 'Segoe UI Black'; $b.round = 26; $b.caps = $false }
@@ -240,7 +240,7 @@ function Get-BrandSamples([int]$Count = 9) {
     $ff = Get-ClipFfmpeg
     if ($ff -and (Test-Path $root)) {
         foreach ($tf in (Get-ChildItem $root -Recurse -Filter clips.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {
-            $metas = @(); try { $metas = @((Get-Content $tf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ }
+            $metas = @(); try { $metas = @((Get-Content $tf.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ }
             foreach ($m in $metas) {
                 if ($out.Count -ge $Count) { break }
                 if (-not $m.title -or -not $m.clip) { continue }

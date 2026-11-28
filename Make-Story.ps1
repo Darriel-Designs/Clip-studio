@@ -19,7 +19,7 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 try {
     $clip = Get-Item -LiteralPath $Path
     $base = $clip.BaseName; $dir = $clip.DirectoryName; $metaFile = Join-Path $dir 'clips.json'
-    function Read-All { if (Test-Path $metaFile) { try { return @((Get-Content $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
+    function Read-All { if (Test-Path $metaFile) { try { return @((Get-Content $metaFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
     function Save-Meta([hashtable]$values) {
         Update-ClipMeta $metaFile $base $values
     }
@@ -116,7 +116,7 @@ You cannot watch the video. You have the transcript with times, the reason the m
 
     # ---------- 2 and 3. make the clip, and the alternate if there is one ----------
     $baseSettings = if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $SettingsOverride } else { $script:SettingsFile }
-    $j0 = Get-Content $baseSettings -Raw | ConvertFrom-Json
+    $j0 = Get-Content $baseSettings -Raw | ConvertFrom-ClipJson
     $tag = ([string]$j0.ratio) -replace ':', 'x'; if (-not $tag) { $tag = '9x16' }
     foreach ($variant in @('mix') + $(if ($alt) { @('alt') } else { @() })) {
         $o = [ordered]@{}; foreach ($p in $j0.PSObject.Properties) { $o[$p.Name] = $p.Value }
