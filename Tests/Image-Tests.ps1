@@ -37,7 +37,7 @@ Check 'Image.ps1 is loaded by Common.ps1, and the route is System.Drawing under 
     Invoke-ImOld { Equal (Test-ClipDrawingRoute) (-not $imCore) }; Invoke-ImRaw { Equal (Test-ClipDrawingRoute) $false }
     foreach ($cs in $script:ClipPixelsSource, $script:ClipPixelsForward, $script:ClipLineLightForward) { if ($cs -match '(?m)^\s*using System\.Drawing|new Bitmap\(|\.LockBits\(|\.GetPixel\(|Graphics\.FromImage') { throw 'the C# of Image.ps1 uses System.Drawing' } }
     Initialize-ClipPixels; if (-not [ClipStudio.Pixels]::Ffmpeg) { throw 'no ffmpeg was given to the picture code' }
-    foreach ($ty in 'ClipStudio.PictureMath') { if (-not ($ty -as [type])) { throw "$ty is not loaded" } } }
+    foreach ($ty in 'ClipStudio.PictureMath', 'ClipStudio.LineLight') { if (-not ($ty -as [type])) { throw "$ty is not loaded" } } }
 Check 'a picture written and read back through ffmpeg is the same, every byte, alpha included (PNG), and its size is read from its header' {
     Initialize-ClipPixels; $p = New-ImScene 333 217 1; for ($q = 3; $q -lt $p.Bgra.Length; $q += 28) { $p.Bgra[$q] = [byte]((($q - 3) / 4) % 256) }
     $f = Join-Path $imT 'round.png'; $p.Save($f); Equal (([ClipStudio.Pixels]::SizeOf($f)) -join 'x') '333x217'
@@ -104,6 +104,14 @@ Check 'BOTH ROUTES: the seams, the movement, the cover above the title, the cove
     # on a JPEG the two readings may differ by a few levels: how often that changes an answer is counted
     $same = 0; $all = 0; foreach ($f in @($files | Where-Object { $_ -match '\.jpg$' })) { $px = $read[$f]; foreach ($q in $asks) { $all += 2; if ("$([ClipStudio.PictureMath]::ArtBox($f, $q[0], $q[1], $q[2], $q[3]))" -eq "$([ClipStudio.RawPictureMath]::ArtBox($px, $q[0], $q[1], $q[2], $q[3]))") { $same++ }; if ("$([ClipStudio.PictureMath]::ArtBoxBeside($f, $q[0], $q[1], $q[2], $q[3]))" -eq "$([ClipStudio.RawPictureMath]::ArtBoxBeside($px, $q[0], $q[1], $q[2], $q[3]))") { $same++ } } }
     $script:imNotes += "covers on PNG pictures: every answer the same ($found found by the old code); on JPEG pictures: $same of $all answers the same through both readings" }
+Check 'BOTH ROUTES: the brightness of the lyric lines is the same on a PNG, and within 3 on a JPEG' {
+    if (Skip-ImOn7) { return }
+    Initialize-ClipPixels; $boxes = [int[]]@(0, 0, 1920, 1080, 100, 700, 900, 60, 1800, 1000, 400, 400, -5, -5, 30, 30, 192, 756, 960, 44)
+    $worst = 0.0
+    foreach ($sd in 6, 8) { $p = New-ImScene 1920 1080 $sd; $f = Join-Path $imT "l$sd.png"; $p.Save($f); $j = Join-Path $imT "l$sd.jpg"; $p.Save($j)
+        Equal (([ClipStudio.LineLight]::Of($f, $boxes)) -join ',') (([ClipStudio.RawPictureMath]::LineLight([ClipStudio.Pixels]::Read($f), $boxes)) -join ',')
+        $o = [ClipStudio.LineLight]::Of($j, $boxes); $n = [ClipStudio.RawPictureMath]::LineLight([ClipStudio.Pixels]::Read($j), $boxes); for ($i = 0; $i -lt $o.Count; $i++) { $worst = [Math]::Max($worst, [Math]::Abs($o[$i] - $n[$i])) } }
+    $script:imNotes += "lyric line brightness on JPEG: largest difference $worst of 255"; if ($worst -gt 3) { throw "a line's brightness differs by $worst" } }
 Check 'BOTH ROUTES: the song''s rounded cover tile is the same inside; on the curve of its corners the see-through edge is within 100 of 255' {
     if (Skip-ImOn7) { return }
     $worstA = 0; $worstC = 0; $inside = 0

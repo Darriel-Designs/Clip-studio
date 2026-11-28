@@ -198,7 +198,7 @@ function Get-ScreenSamples([string]$file, [double]$seconds, [int]$width, [bool]$
     $shot = Join-Path (Get-ClipTempDir) ("understand-{0}.jpg" -f [Guid]::NewGuid().ToString('N')); $out = New-Object Collections.ArrayList
     # small text is read better from a larger picture: a recording under 2560 wide is doubled first
     $vf = @(); if ($width -gt 0 -and $width -lt 2560) { $vf = @('-vf', 'scale=iw*2:ih*2:flags=lanczos') }
-    Add-Type -AssemblyName System.Drawing
+    if (Test-ClipDrawingRoute) { Add-Type -AssemblyName System.Drawing }
     try {
         for ($t = [Math]::Min(2.0, $seconds / 2); $t -lt $seconds - 0.5; $t += $step) {
             Remove-Item $shot -Force -ErrorAction SilentlyContinue
@@ -206,7 +206,7 @@ function Get-ScreenSamples([string]$file, [double]$seconds, [int]$width, [bool]$
             if (-not (Test-Path $shot)) { continue }
             $lines = @(); $faces = @()
             try { $lines = @(Read-ImageText $shot) } catch { Add-SilentError $_ }
-            if ($wantFaces) { try { $img = [Drawing.Image]::FromFile($shot); $iw = [double]$img.Width; $ih = [double]$img.Height; $img.Dispose(); $faces = @(Find-FacesInImage $shot | ForEach-Object { [pscustomobject]@{ X = $_.X / $iw; Y = $_.Y / $ih; W = $_.Width / $iw; H = $_.Height / $ih } }) } catch { Add-SilentError $_ } }
+            if ($wantFaces) { try { $wh = Get-ClipImageSize $shot; $iw = [double]$wh[0]; $ih = [double]$wh[1]; $faces = @(Find-FacesInImage $shot | ForEach-Object { [pscustomobject]@{ X = $_.X / $iw; Y = $_.Y / $ih; W = $_.Width / $iw; H = $_.Height / $ih } }) } catch { Add-SilentError $_ } }
             [void]$out.Add([pscustomobject]@{ T = [Math]::Round($t, 2); Lines = $lines; Faces = $faces })
         }
     } finally { Remove-Item $shot -Force -ErrorAction SilentlyContinue }
@@ -943,6 +943,7 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
 # a clip cut from it) and returns the lines in the order they were sung, each with the time it was the line being sung.
 # A lyric view shows the line being sung brighter than the lines waiting under it; that is how the line is told. When
 # every line is as bright as the next, which one is being sung cannot be told and no line is returned for that look.
+if (-not ('ClipStudio.LineLight' -as [type]) -and -not (Test-ClipDrawingRoute)) { Initialize-ClipPixels }      # PowerShell 7 and a Mac: the same class, without System.Drawing (Image.ps1)
 if (-not ('ClipStudio.LineLight' -as [type])) {
     Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
@@ -1030,14 +1031,14 @@ function Get-LyricTimeline([string]$file, $box, [double]$from, [double]$length, 
     try {
         $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $from.ToString('0.###', $script:Inv), '-t', $length.ToString('0.###', $script:Inv), '-i', $file, '-an', '-vf', $vf, '-q:v', '2', (Join-Path $dir 'l%05d.jpg')) 'BelowNormal'
         $shots = @(Get-ChildItem -LiteralPath $dir -Filter 'l*.jpg' | Sort-Object Name); if (-not $shots) { return $null }
-        Add-Type -AssemblyName System.Drawing
+        if (Test-ClipDrawingRoute) { Add-Type -AssemblyName System.Drawing }
         $looks = @(); $words = @{}; $i = 0
         foreach ($shot in $shots) {
             $t = $from + $i / $perSecond; $i++
             $lines = @(); try { $lines = @(Read-ImageText $shot.FullName) } catch { Add-SilentError $_ }
             $lines = @($lines | Where-Object { $_.Text -notmatch '^-?\s?\d{1,2}[:.]\d{2}$' -and $_.H -gt 0 })
             if ($lines) {
-                $img = [Drawing.Image]::FromFile($shot.FullName); $iw = $img.Width; $ih = $img.Height; $img.Dispose()
+                $wh = Get-ClipImageSize $shot.FullName; $iw = $wh[0]; $ih = $wh[1]
                 $boxes = New-Object 'Collections.Generic.List[int]'; foreach ($l in $lines) { $boxes.Add([int]($l.X * $iw)); $boxes.Add([int]($l.Y * $ih)); $boxes.Add([int][Math]::Max(1, $l.W * $iw)); $boxes.Add([int][Math]::Max(1, $l.H * $ih)) }
                 $light = [ClipStudio.LineLight]::Of($shot.FullName, $boxes.ToArray())
                 for ($q = 0; $q -lt $lines.Count; $q++) { $lines[$q] | Add-Member -NotePropertyName Light -NotePropertyValue ([double]$light[$q]) -Force }
