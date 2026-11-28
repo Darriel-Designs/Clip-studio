@@ -1,7 +1,7 @@
 # The Brand page as a local web page (the Mac build, 11-28): Routes\brand.ps1 and Web\pages\brand, run for real against the fresh test recordings (read only).
-# The frame (Invoke-WsRaw, Start-WsServer, Get-WsSession, Invoke-WsPost) is copied from Tests\Web-Shell-Tests.ps1, the headless Edge driver from Tests\Web-Post-Tests.ps1.
-# SAFETY: every server here gets $env:CLIP_BRAND_FILE, the engine's own seam (Hook-Cover.ps1:13), pointed at a scratch brand.json in the temp folder, so a save never
-# reaches the app's brand.json; the app's brand.json is hashed before and after and put back if it changed. Nothing here posts, uploads or runs an AI.
+# The frame (Invoke-WsRaw, Start-WsServer, Get-WsSession, Invoke-WsPost) is copied from Tests\Web-Shell-Tests.ps1, the headless Edge driver is Tests\Web-Cdp.ps1.
+# SAFETY: every server here gets -Seam "BrandFile=<scratch brand.json>;UploadDir=<temp folder>" (the server sets the engine's own seam from BrandFile), so a save never
+# reaches the app's brand.json and an upload never reaches the app's uploads folder; the app's brand.json is hashed before and after and put back if it changed. Nothing here posts or runs an AI.
 # Runs on its own:
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Brand-Tests.ps1      (or the same with pwsh)
 # ASCII-only source.
@@ -104,8 +104,11 @@ function Get-WsFiles([string]$Dir, [string[]]$Ext) { return @(Get-ChildItem -Lit
 # ---------- the Brand page (Routes\brand.ps1, Web\pages\brand) ----------
 $brAppFile = Join-Path $root 'brand.json'
 $brAppBytes = $(if (Test-Path -LiteralPath $brAppFile) { [IO.File]::ReadAllBytes($brAppFile) } else { $null })
-$brEnv = @{}; foreach ($k in 'CLIP_BRAND_FILE', 'CLIPSTUDIO_RECORDINGS') { $brEnv[$k] = [Environment]::GetEnvironmentVariable($k) }
+$brEnv = @{}; foreach ($k in 'CLIPSTUDIO_RECORDINGS') { $brEnv[$k] = [Environment]::GetEnvironmentVariable($k) }
 $brFile = Join-Path $wsTmp 'brand.json'
+$brUp = Join-Path $wsTmp 'uploads'; $brLogoDir = Join-Path $brUp 'uploads-logo'      # the UploadDir seam, and the folder the logo upload action then stores into
+$brSeam = "BrandFile=$brFile;UploadDir=$brUp"
+$brPng = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')      # a 1 x 1 png
 # The fixture: a saved brand with a number on record for one headline and one cover drawn, so a save can be seen keeping the file's own record.
 $brFixture = [ordered]@{ version = 2; kit = ''; preset = 'clean'; shape = 'blocks'; block = '#FFFFFF'; text = '#0B0B0D'; highlight = '#FFE600'; highlightText = '#0B0B0D'; font = 'Anton'; size = 'L'; round = 0; tilt = 0; caps = $true; shadow = $true
     emoji = 'sticker'; position = 'upper'; firstFrame = $true; camPlace = 'left'; camSize = 'M'; captionSize = 'M'; name = ''; handle = ''; logo = ''; markOn = $false; sign = $false
@@ -152,67 +155,29 @@ function Get-BrExpectSamples {
 }
 
 # ---------- the page driven in headless Edge over the DevTools protocol (no window; its own temporary profile) ----------
-$brEdge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
-$script:brWs = $null; $script:brId = 0
-function Start-BrEdge([string]$Url) {
-    $prof = Join-Path $wsTmp ('edge-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $prof | Out-Null
-    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $brEdge; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true
-    $psi.Arguments = "--headless=new --disable-gpu --mute-audio --no-first-run --user-data-dir=`"$prof`" --window-size=1448,889 --remote-debugging-port=0 about:blank"
-    $p = [Diagnostics.Process]::Start($psi); [void]$p.StandardError.ReadToEndAsync(); [void]$p.StandardOutput.ReadToEndAsync()      # Edge's own console lines are read and dropped
-    $portFile = Join-Path $prof 'DevToolsActivePort'; $until = (Get-Date).AddSeconds(30)
-    while (-not (Test-Path -LiteralPath $portFile) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }
-    $port = [int](@(Get-Content -LiteralPath $portFile)[0])
-    $t = $null; for ($i = 0; $i -lt 50 -and -not $t; $i++) { try { $t = @(Invoke-RestMethod "http://127.0.0.1:$port/json/list" -TimeoutSec 5 | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' })[0] } catch { Start-Sleep -Milliseconds 200 } }
-    $script:brWs = New-Object Net.WebSockets.ClientWebSocket
-    [void]$script:brWs.ConnectAsync([Uri]$t.webSocketDebuggerUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
-    [void](Invoke-BrCdp 'Page.enable' @{})
-    [void](Invoke-BrCdp 'Page.navigate' @{ url = $Url })
-    return [pscustomobject]@{ Process = $p; Profile = $prof; Port = $port }
-}
-function Invoke-BrCdp([string]$Method, $Params = @{}, [int]$TimeoutMs = 30000) {
-    $script:brId++; $id = $script:brId
-    $b = [Text.Encoding]::UTF8.GetBytes((@{ id = $id; method = $Method; params = $Params } | ConvertTo-Json -Depth 20 -Compress))
-    [void]$script:brWs.SendAsync((New-Object ArraySegment[byte] -ArgumentList @(, $b)), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
-    $buf = New-Object byte[] 262144; $until = (Get-Date).AddMilliseconds($TimeoutMs)
-    while ((Get-Date) -lt $until) {
-        $ms = New-Object IO.MemoryStream
-        do { $r = $script:brWs.ReceiveAsync((New-Object ArraySegment[byte] -ArgumentList @(, $buf)), [Threading.CancellationToken]::None).GetAwaiter().GetResult(); $ms.Write($buf, 0, $r.Count) } while (-not $r.EndOfMessage)
-        $m = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
-        if ($m.id -eq $id) { if ($m.error) { throw "$Method failed: $($m.error.message)" }; return $m.result }
-    }
-    throw "$Method timed out"
-}
-function Invoke-BrJs([string]$Js) { $r = Invoke-BrCdp 'Runtime.evaluate' @{ expression = $Js; returnByValue = $true; awaitPromise = $true } 60000; if ($r.exceptionDetails) { throw "page script failed: $($r.exceptionDetails.exception.description)" }; return $r.result.value }
-# A real key press (the browser's own Tab moves focus; Enter and Space press the focused button)
-function Send-BrKey([string]$Key) {
-    $k = @{ Tab = @('Tab', 'Tab', 9, ''); Enter = @('Enter', 'Enter', 13, "`r"); Space = @(' ', 'Space', 32, ' '); Down = @('ArrowDown', 'ArrowDown', 40, ''); Right = @('ArrowRight', 'ArrowRight', 39, ''); Left = @('ArrowLeft', 'ArrowLeft', 37, '') }[$Key]
-    $down = @{ type = 'keyDown'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2] }; if ($k[3]) { $down.text = $k[3] }      # one keyDown with its text: the browser makes the key press itself (a separate 'char' would press twice)
-    [void](Invoke-BrCdp 'Input.dispatchKeyEvent' $down)
-    [void](Invoke-BrCdp 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2] })
-    Start-Sleep -Milliseconds 120
-}
-function Stop-BrEdge($e) {
-    try { if ($script:brWs) { $script:brWs.Dispose() } } catch { }; $script:brWs = $null
-    try { if (-not $e.Process.HasExited) { $e.Process.Kill() } } catch { }
-    try { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$($e.Profile)*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch { }
-    Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath $e.Profile -Recurse -Force -ErrorAction SilentlyContinue
-}
-function Wait-BrJs([string]$Cond, [int]$Ms = 10000) { return (Invoke-BrJs "new Promise(function (r) { var t0 = Date.now(); (function w() { var ok = false; try { ok = !!($Cond); } catch (e) { } if (ok || Date.now() - t0 > $Ms) { r(ok); } else { setTimeout(w, 80); } })(); })") }
+# The headless Edge driver is Tests\Web-Cdp.ps1 (one for every page's tests); these only forward to it, on this file's one browser ($script:brE).
+. (Join-Path $root 'Tests\Web-Cdp.ps1')
+$brEdge = $script:WebEdgeExe
+$script:brE = $null
+function Invoke-BrCdp([string]$Method, $Params = @{}, [int]$TimeoutMs = 30000) { return (Invoke-WebCdp $script:brE $Method $Params $TimeoutMs) }
+function Invoke-BrJs([string]$Js) { return (Invoke-WebJs $script:brE $Js) }
+function Send-BrKey([string]$Key) { Send-WebKey $script:brE $Key }
+function Wait-BrJs([string]$Cond, [int]$Ms = 10000) { return (Wait-WebJs $script:brE $Cond $Ms) }
 $brIdle = '(function () { var s = ClipStudio.shell.defs.brand._state; return !s.busy && !s.pending.length; })()'
 function Wait-BrIdle { Start-Sleep -Milliseconds 450; if (-not (Wait-BrJs $brIdle)) { throw 'the page did not settle' } }
 $brActive = 'document.activeElement ? ((document.activeElement.id || document.activeElement.getAttribute(''role'') || document.activeElement.tagName) + '':'' + (document.activeElement.getAttribute(''aria-label'') || document.activeElement.textContent || document.activeElement.value || '''').trim().slice(0, 30)) : '''''
 $brFocusRing = '(function () { var e = document.activeElement; var c = getComputedStyle(e); return c.outlineStyle !== ''none'' && parseFloat(c.outlineWidth) >= 1; })()'
 
 try {
-    $env:CLIP_BRAND_FILE = $brFile; $env:CLIPSTUDIO_RECORDINGS = $wsRecs; Set-BrFixture
-    . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Hook-Cover.ps1'); . (Join-Path $root 'Caption-Styles.ps1')      # the engine, to compare against ($script:BrandFile is the scratch file)
+    $env:CLIPSTUDIO_RECORDINGS = $wsRecs; Set-BrFixture
+    . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Hook-Cover.ps1'); . (Join-Path $root 'Caption-Styles.ps1'); $brBfWas = $script:BrandFile; $script:BrandFile = $brFile      # the engine, to compare against (its brand file is the scratch file, as the server's BrandFile seam makes it there)
     $script:StarSwears = $true
     $script:SettingsFile = Join-Path $wsTmp 'settings-reference.json'; [IO.File]::WriteAllText($script:SettingsFile, '{}')
 
-    Check 'the Brand page''s files are there, ASCII and LF; its script builds no HTML from text; its route makes no Windows-only call, runs nothing and reads the brand file only through the engine' {
+    Check 'the Brand page''s files are there, ASCII with one kind of line end (the repository keeps CRLF); its script builds no HTML from text; its route makes no Windows-only call, runs nothing and reads the brand file only through the engine' {
         foreach ($f in 'Routes\brand.ps1', 'Web\pages\brand\page.js', 'Web\pages\brand\page.css', 'Tests\Web-Brand-Tests.ps1') {
             $p = Join-Path $root $f; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }
-            $bytes = [IO.File]::ReadAllBytes($p); foreach ($x in $bytes) { if ($x -gt 127) { throw "$f has a byte over 127" } }; if ([Array]::IndexOf($bytes, [byte]13) -ge 0) { throw "$f has a CR" }
+            $bytes = [IO.File]::ReadAllBytes($p); foreach ($x in $bytes) { if ($x -gt 127) { throw "$f has a byte over 127" } }; $cr = @($bytes | Where-Object { $_ -eq 13 }).Count; $lf = @($bytes | Where-Object { $_ -eq 10 }).Count; if ($cr -ne 0 -and $cr -ne $lf) { throw "$f mixes CRLF and LF line ends" }
         }
         $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\brand\page.js')); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(', 'setAttribute(''style''', 'DOMParser', 'createContextualFragment') { if ($js.Contains($bad)) { throw "page.js uses $bad" } }
         $rt = [IO.File]::ReadAllText((Join-Path $root 'Routes\brand.ps1')); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'WindowStyle', 'System.Windows', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'OpenFileDialog', 'Invoke-EdgeShot', 'New-BrandPreview', 'msedge') { if ($rt.Contains($bad)) { throw "Routes\brand.ps1 uses $bad" } }
@@ -222,7 +187,7 @@ try {
 
     $wb = $null
     try {
-        $wb = Start-WsServer @('-TestHooks') -Instance ('test-brand-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+        $wb = Start-WsServer @('-TestHooks', '-Seam', $brSeam) -Instance ('test-brand-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
         $sb = Get-WsSession $wb
         $d = Get-BrJson $wb '/api/brand'
         $eb = Get-Brand
@@ -309,7 +274,7 @@ try {
             if (((@($l.Preview.Phone.Cover.Nodes | Where-Object { $_.PSObject.Properties['x'] } | ForEach-Object { $_.x })) -join '') -notmatch 'sh\*t') { throw 'the swear is not starred' }
             $r = Invoke-WsRaw $wb.Port (Get-BrLookUrl $base '' '' '' ('x' * 111)) @{ 'X-Clip-Token' = $wb.Token }; Test-WsSame $r.Status 400 'a headline of 111'
         }
-        Check 'a change or a brand the engine would not make is refused (400): an unknown change, a choice not offered, a colour that is not one, a kit, a field the file keeps, a wrong type, a long name, a logo path, not JSON' {
+        Check 'a change or a brand the engine would not make is refused (400): an unknown change, a choice not offered, a colour that is not one, a kit, a field the file keeps, a wrong type, a long name, a logo path outside the logo folder, not JSON' {
             $bad = @(
                 @((Get-BrLookUrl $base 'nope')), @((Get-BrLookUrl $base 'seg' 'shape' 'triangle')), @((Get-BrLookUrl $base 'colour' 'accent' 'red')), @((Get-BrLookUrl $base 'colour' 'shadow' '#FFFFFF')), @((Get-BrLookUrl $base 'kit' 'nope')),
                 @((Get-BrLookUrl $base 'switch' 'shadow' 'yes')), @((Get-BrLookUrl $base 'next' '' '0')), @((Get-BrLookUrl '{"numbers":{}}')), @((Get-BrLookUrl '{"ledgerMine":true}')), @((Get-BrLookUrl '{"round":"0"}')),
@@ -336,28 +301,82 @@ try {
             Set-BrFixture
         }
 
+        function Send-BrUp([byte[]]$Bytes, [string]$Name, [hashtable]$More = @{}) {
+            $h = @{ Cookie = $sb.Cookie; Origin = $sb.Origin; 'X-Clip-Form' = $sb.Form; 'Content-Type' = 'application/octet-stream'; 'X-Clip-Name' = [Uri]::EscapeDataString($Name) }
+            foreach ($k in $More.Keys) { $h[$k] = $More[$k] }
+            $c = New-Object Net.Sockets.TcpClient; $c.Connect([Net.IPAddress]::Loopback, $wb.Port)
+            try {
+                $st = $c.GetStream(); $lines = @('POST /api/brand/logo HTTP/1.1', "Host: 127.0.0.1:$($wb.Port)", 'Connection: close', "Content-Length: $($Bytes.Length)"); foreach ($k in $h.Keys) { $lines += "${k}: $($h[$k])" }
+                $q = [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n`r`n")); $st.Write($q, 0, $q.Length); if ($Bytes.Length) { $st.Write($Bytes, 0, $Bytes.Length) }
+                $sr = New-Object IO.StreamReader($st); $t = $sr.ReadToEnd()
+            } finally { $c.Close() }
+            return [pscustomobject]@{ Status = [int](($t -split ' ')[1]); Text = ($t -split "`r`n`r`n", 2)[1] }
+        }
+        Check 'Choose a logo: a png is stored in the logo upload folder (the UploadDir seam) and its full path comes back; a fake one is refused (415) and leaves no file; nothing is written to brand.json; the look shows it as the mark and it is served' {
+            Set-BrFixture; $h0 = Get-BrHash
+            $r = Send-BrUp $brPng 'My Logo.png'; if ($r.Status -ne 200) { throw "a png answered $($r.Status): $($r.Text)" }
+            $d = ($r.Text | ConvertFrom-Json).data; Test-WsSame $d.Full (Join-Path $brLogoDir 'My Logo.png') 'the stored path'
+            if (-not [IO.File]::Exists($d.Full)) { throw 'the file is not in the logo folder' }
+            $fake = Send-BrUp ([Text.Encoding]::ASCII.GetBytes('<script>alert(1)</script> not a picture at all')) 'fake.png'; Test-WsSame $fake.Status 415 'a fake png'
+            if ([IO.File]::Exists((Join-Path $brLogoDir 'fake.png'))) { throw 'the fake file was kept' }
+            Test-WsSame (Get-BrHash) $h0 'brand.json after the upload'
+            if ((Get-Content $wb.Log -Raw) -notmatch 'brand\.logo : logo chosen: My Logo\.png \(png, \d+ bytes\)') { throw 'the upload is not in the log' }
+            $b2 = $base.PSObject.Copy(); $b2.logo = $d.Full
+            $l = Get-BrJson $wb (Get-BrLookUrl $b2); Test-WsSame $l.Mark.Logo '/api/brand/logo?f=My%20Logo.png' 'the mark'; Test-WsSame $l.Preview.Who.Logo '/api/brand/logo?f=My%20Logo.png' 'the avatar'; Test-WsSame $l.Mark.HasLogoFile $true 'Use letters offered'
+            $l = Get-BrJson $wb (Get-BrLookUrl $base 'logo-set' '' $d.Full); Test-WsSame $l.Brand.logo $d.Full 'logo-set'; Test-WsSame $l.Mark.Logo '/api/brand/logo?f=My%20Logo.png' 'the mark by logo-set'
+            $r = Invoke-WsRaw $wb.Port '/api/brand/logo?f=My%20Logo.png' @{ 'X-Clip-Token' = $wb.Token }; Test-WsSame $r.Status 200 'served'; Test-WsSame ($r.Headers['content-type'] -join '') 'image/png' 'its type'; Test-WsSame $r.Body.Length $brPng.Length 'its bytes'
+            Test-WsSame (Get-BrHash) $h0 'brand.json after the look'
+        }
+        Check 'a logo picture may be .png .jpg .jpeg .webp or .bmp in the logo folder, and only there: a name outside it, a path in it that is not a file, or an extension not offered is 404' {
+            $riff = [Text.Encoding]::ASCII.GetBytes('RIFF') + [byte[]](4, 0, 0, 0) + [Text.Encoding]::ASCII.GetBytes('WEBPVP8 ') + (New-Object byte[] 8)
+            [IO.File]::WriteAllBytes((Join-Path $brLogoDir 'a.webp'), $riff); [IO.File]::WriteAllBytes((Join-Path $brLogoDir 'b.bmp'), (New-Object byte[] 30)); [IO.File]::WriteAllBytes((Join-Path $brLogoDir 'c.jpeg'), [byte[]](0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0)); [IO.File]::WriteAllText((Join-Path $brLogoDir 'd.txt'), 'x')
+            foreach ($x in @(@('a.webp', 'image/webp'), @('b.bmp', 'image/bmp'), @('c.jpeg', 'image/jpeg'))) { $r = Invoke-WsRaw $wb.Port "/api/brand/logo?f=$($x[0])" @{ 'X-Clip-Token' = $wb.Token }; Test-WsSame $r.Status 200 $x[0]; Test-WsSame ($r.Headers['content-type'] -join '') $x[1] "$($x[0]) type" }
+            foreach ($q in 'f=d.txt', 'f=nothing.png', 'f=..%5C..%5Cbrand.json', 'f=..%2Fbrand.json', 'f=%2e%2e', 'f=C%3A%5CWindows%5Cwin.ini') { $r = Invoke-WsRaw $wb.Port "/api/brand/logo?$q" @{ 'X-Clip-Token' = $wb.Token }; if ($r.Status -ne 404) { throw "$q answered $($r.Status)" } }
+            $l = Get-BrJson $wb (Get-BrLookUrl $base 'logo-set' '' (Join-Path $brLogoDir 'a.webp')); Test-WsSame $l.Mark.Logo '/api/brand/logo?f=a.webp' 'a webp is the mark'
+        }
+        Check 'Save brand writes a chosen logo (brand.logo = the stored path); a logo path outside the logo folder, a missing file in it, a relative path or a .txt is refused (400, in the look and in Save) and brand.json is not changed; "" (Use letters) is kept' {
+            Set-BrFixture; $full = Join-Path $brLogoDir 'My Logo.png'; $h0 = Get-BrHash
+            $b2 = $base.PSObject.Copy(); $b2.logo = $full
+            $r = Invoke-WsPost $wb $sb '/api/brand/save' (ConvertTo-Json -Compress -Depth 5 @{ brand = $b2 }); if ($r.Status -ne 200) { throw "save answered $($r.Status): $($r.Text)" }
+            Test-WsSame (Get-Brand).logo $full 'brand.logo in the scratch brand.json'
+            Test-WsSame (($r.Text | ConvertFrom-Json).data.Brand.logo) $full 'the answer'
+            if ((Get-Content $wb.Log -Raw) -notmatch 'brand\.save : brand saved') { throw 'the save is not in the log' }
+            $h1 = Get-BrHash
+            $outside = Join-Path $wsTmp 'outside.png'; [IO.File]::WriteAllBytes($outside, $brPng)
+            $sub = Join-Path $brLogoDir 'sub'; [void](New-Item -ItemType Directory -Force $sub); [IO.File]::WriteAllBytes((Join-Path $sub 'deep.png'), $brPng)
+            foreach ($bad in $outside, (Join-Path $brLogoDir 'missing.png'), (Join-Path $brLogoDir 'd.txt'), (Join-Path $sub 'deep.png'), ($brLogoDir + '\..\..\outside.png'), 'My Logo.png', 'uploads-logo\My Logo.png') {
+                $j = ConvertTo-Json -Compress -Depth 5 @{ brand = @{ logo = $bad } }
+                $r = Invoke-WsPost $wb $sb '/api/brand/save' $j; if ($r.Status -ne 400) { throw "save of '$bad' answered $($r.Status)" }
+                $r = Invoke-WsRaw $wb.Port (Get-BrLookUrl (ConvertTo-Json -Compress @{ logo = $bad })) @{ 'X-Clip-Token' = $wb.Token }; if ($r.Status -ne 400) { throw "look of '$bad' answered $($r.Status)" }
+                $r = Invoke-WsRaw $wb.Port (Get-BrLookUrl $base 'logo-set' '' $bad) @{ 'X-Clip-Token' = $wb.Token }; if ($r.Status -ne 400) { throw "logo-set of '$bad' answered $($r.Status)" }
+            }
+            Test-WsSame (Get-BrHash) $h1 'brand.json after the refusals'
+            $b3 = $base.PSObject.Copy(); $b3.logo = ''; $r = Invoke-WsPost $wb $sb '/api/brand/save' (ConvertTo-Json -Compress -Depth 5 @{ brand = $b3 }); Test-WsSame $r.Status 200 'Use letters'; Test-WsSame (Get-Brand).logo '' 'logo taken off'
+            Set-BrFixture
+        }
+
         # ---------- Save brand ----------
         Check 'SAVE BRAND writes the brand through Save-Brand into the scratch brand.json (the numbers and covers on record kept from the file, the next number only when he set it) and writes its line to the log' {
             $l = Get-BrJson $wb (Get-BrLookUrl $base 'kit' 'courtside')
-            $r = Invoke-WsPost $wb $sb '/api/brand/save-brand' (ConvertTo-Json -Compress -Depth 5 @{ brand = $l.Brand }); if ($r.Status -ne 200) { throw "save answered $($r.Status): $($r.Text)" }
+            $r = Invoke-WsPost $wb $sb '/api/brand/save' (ConvertTo-Json -Compress -Depth 5 @{ brand = $l.Brand }); if ($r.Status -ne 200) { throw "save answered $($r.Status): $($r.Text)" }
             $s = Get-Brand; Test-BrSameBrand $s (Set-BrandKit (Get-Brand) 'courtside') 'saved'
             Test-WsSame $s.template $script:BrandKits.courtside.template 'template'; Test-WsSame $s.numbers['asleep talking'] 2 'the number on record kept'; Test-WsSame @($s.recent).Count 1 'the cover on record kept'; Test-WsSame $s.nextNumber 3 'next number kept'
-            $log = Get-Content $wb.Log -Raw; if ($log -notmatch [regex]::Escape("brand.save-brand : brand saved ($($s.template) cover, $($s.pair) type, accent $($s.accent), on frame one) (brand.json)")) { throw "not in the log: $log" }
-            $l2 = Get-BrJson $wb (Get-BrLookUrl $l.Brand 'next' '' '12'); $r = Invoke-WsPost $wb $sb '/api/brand/save-brand' (ConvertTo-Json -Compress -Depth 5 @{ brand = $l2.Brand }); Test-WsSame $r.Status 200 'save 2'; Test-WsSame (Get-Brand).nextNumber 12 'the next number he set'
+            $log = Get-Content $wb.Log -Raw; if ($log -notmatch [regex]::Escape("brand.save : brand saved ($($s.template) cover, $($s.pair) type, accent $($s.accent), on frame one) (brand.json)")) { throw "not in the log: $log" }
+            $l2 = Get-BrJson $wb (Get-BrLookUrl $l.Brand 'next' '' '12'); $r = Invoke-WsPost $wb $sb '/api/brand/save' (ConvertTo-Json -Compress -Depth 5 @{ brand = $l2.Brand }); Test-WsSame $r.Status 200 'save 2'; Test-WsSame (Get-Brand).nextNumber 12 'the next number he set'
             Test-WsSame ((($r.Text | ConvertFrom-Json).data.Brand).nextNumberSet) $false 'the answer is the saved brand'
             Set-BrFixture
         }
         Check 'SAVE BRAND is a guarded action: refused without the form token or the Origin (403), as a GET (404), too long (413), and with a brand the engine would not keep (400); the file is unchanged each time' {
             $h = Get-BrHash; $ok = ConvertTo-Json -Compress -Depth 5 @{ brand = $base }
-            $r = Invoke-WsPost $wb $sb '/api/brand/save-brand' $ok -Drop @('X-Clip-Form'); Test-WsSame $r.Status 403 'no form token'
-            $r = Invoke-WsPost $wb $sb '/api/brand/save-brand' $ok -Drop @('Origin'); Test-WsSame $r.Status 403 'no Origin'
-            $r = Invoke-WsRaw $wb.Port '/api/brand/save-brand' @{ 'X-Clip-Token' = $wb.Token }; Test-WsSame $r.Status 404 'a GET'
-            $r = Invoke-WsPost $wb $sb '/api/brand/save-brand' ('{"brand":{"name":"' + ('n' * 9000) + '"}}'); Test-WsSame $r.Status 413 'too long'
+            $r = Invoke-WsPost $wb $sb '/api/brand/save' $ok -Drop @('X-Clip-Form'); Test-WsSame $r.Status 403 'no form token'
+            $r = Invoke-WsPost $wb $sb '/api/brand/save' $ok -Drop @('Origin'); Test-WsSame $r.Status 403 'no Origin'
+            $r = Invoke-WsRaw $wb.Port '/api/brand/save' @{ 'X-Clip-Token' = $wb.Token }; Test-WsSame $r.Status 404 'a GET'
+            $r = Invoke-WsPost $wb $sb '/api/brand/save' ('{"brand":{"name":"' + ('n' * 9000) + '"}}'); Test-WsSame $r.Status 413 'too long'
             foreach ($j in '{}', '{"brand":"x"}', '{"brand":{"numbers":{"a":1}}}', '{"brand":{"ledgerMine":true}}', '{"brand":{"accent":"yellow"}}', '{"brand":{"caps":"yes"}}', '{"brand":{"template":"nope"}}', '{"brand":{"logo":"C:\\x.png"}}', '{"brand":{"nextNumber":0}}', '{"brand":{"handle":"a\nb"}}') {
-                $r = Invoke-WsPost $wb $sb '/api/brand/save-brand' $j; if ($r.Status -ne 400) { throw "$j answered $($r.Status)" }
+                $r = Invoke-WsPost $wb $sb '/api/brand/save' $j; if ($r.Status -ne 400) { throw "$j answered $($r.Status)" }
             }
             Test-WsSame (Get-BrHash) $h 'the file'
-            if ((Get-Content $wb.Log -Raw) -notmatch 'brand\.save-brand refused \(400\)') { throw 'a refusal is not in the log' }
+            if ((Get-Content $wb.Log -Raw) -notmatch 'brand.save refused \(400\)') { throw 'a refusal is not in the log' }
         }
     } finally { Stop-WsServer $wb }
 
@@ -366,7 +385,7 @@ try {
         Remove-Item -LiteralPath $brFile -ErrorAction SilentlyContinue
         $wsRecsWas = $wsRecs; $wsRecs = $none; $wn = $null
         try {
-            $wn = Start-WsServer @('-TestHooks'); $wsRecs = $wsRecsWas
+            $wn = Start-WsServer @('-TestHooks', '-Seam', $brSeam); $wsRecs = $wsRecsWas
             [IO.File]::WriteAllText($wn.Settings, '{"contentKind":"reaction"}')
             $x = Get-BrJson $wn '/api/brand'
             Test-WsSame $x.FirstTab 'kits' 'first tab'; Test-WsSame $x.Look.Preview.Mine $false 'mine'; Test-WsSame @($x.Samples).Count 0 'samples'
@@ -384,8 +403,8 @@ try {
         $wq = $null; $edge = $null
         try {
             Set-BrFixture
-            $wq = Start-WsServer @('-TestHooks')
-            $edge = Start-BrEdge ($wq.Url + '&page=brand&menu=folded')
+            $wq = Start-WsServer @('-TestHooks', '-Seam', $brSeam)
+            $edge = Start-WebEdge ($wq.Url + '&page=brand&menu=folded') -TmpDir $wsTmp; $script:brE = $edge
             $n = [Math]::Min(9, $samples.Count)
             if (-not (Wait-BrJs "document.documentElement.getAttribute('data-ready') === '1' && document.querySelectorAll('#br-grid .br-cover').length === $n" 30000)) { throw 'the page did not load its covers' }
             Wait-BrIdle
@@ -425,7 +444,7 @@ try {
                 Invoke-BrJs 'document.getElementById(''br-save'').focus(); 1' | Out-Null; Send-BrKey 'Space'
                 if (-not (Wait-BrJs 'document.getElementById(''br-status'').textContent.indexOf(''Saved.'') === 0')) { throw "status: $(Invoke-BrJs 'document.getElementById(''br-status'').textContent')" }
                 Test-WsSame (Get-Brand).kit 'gallery' 'saved kit'; Test-WsSame (Get-Brand).template 'keyline' 'saved template'
-                if ((Get-Content $wq.Log -Raw) -notmatch 'brand\.save-brand : brand saved \(keyline cover') { throw 'not in the log' }
+                if ((Get-Content $wq.Log -Raw) -notmatch 'brand.save : brand saved \(keyline cover') { throw 'not in the log' }
                 Test-WsSame (Invoke-BrJs 'document.getElementById(''br-status'').title') 'Saved. Every clip made from now on gets this brand. To put it on a clip you already made, make that clip again.' 'the whole sentence in the tooltip'
             }
             Check 'Try a headline: typed words go on the newest tile and the phone, the punch words in the accent; the swear starred' {
@@ -437,16 +456,38 @@ try {
                 Test-WsSame $o.col $want 'the punch colour'
                 Invoke-BrJs '(function () { var i = document.getElementById(''br-sample''); i.value = ''''; i.dispatchEvent(new Event(''input'')); return 1; })()' | Out-Null; Wait-BrIdle
             }
-            Check 'Identity: a typed name signs the page (the monogram on the accent); Choose a logo says plainly it is not available yet; the two switches work by keyboard' {
+            Check 'Identity: a typed name signs the page (the monogram on the accent); Choose a logo is there to press; the two switches work by keyboard' {
                 Invoke-BrJs '(function () { document.querySelector(''#br-tabs [data-value="identity"]'').click(); document.getElementById(''br-name'').focus(); return 1; })()' | Out-Null
                 [void](Invoke-BrCdp 'Input.insertText' @{ text = 'Darriel Live' }); Wait-BrIdle
-                $o = Invoke-BrJs '({ n: document.getElementById(''br-name-shown'').textContent, av: document.getElementById(''br-avatar'').textContent, disc: document.getElementById(''br-disc'').textContent, logo: document.getElementById(''br-logo'').disabled, note: document.getElementById(''br-lognote'').textContent, letters: document.getElementById(''br-letters'').hidden })'
-                Test-WsSame $o.n 'Darriel Live' 'name shown'; Test-WsSame $o.av 'DL' 'avatar'; Test-WsSame $o.disc 'DL' 'the mark'; Test-WsSame $o.logo $true 'Choose a logo off'; Test-WsSame $o.letters $true 'Use letters hidden (no logo)'
-                if ($o.note -notmatch '^Not available yet') { throw "the logo line: $($o.note)" }
+                $o = Invoke-BrJs '({ n: document.getElementById(''br-name-shown'').textContent, av: document.getElementById(''br-avatar'').textContent, disc: document.getElementById(''br-disc'').textContent, logo: document.getElementById(''br-logo'').disabled, file: document.getElementById(''br-logofile'').accept, letters: document.getElementById(''br-letters'').hidden })'
+                Test-WsSame $o.n 'Darriel Live' 'name shown'; Test-WsSame $o.av 'DL' 'avatar'; Test-WsSame $o.disc 'DL' 'the mark'; Test-WsSame $o.logo $false 'Choose a logo on'; Test-WsSame $o.letters $true 'Use letters hidden (no logo)'
+                Test-WsSame $o.file 'image/png,image/jpeg,image/webp,image/bmp' 'the picture kinds the file box takes'
                 Invoke-BrJs 'document.getElementById(''br-markon'').focus(); 1' | Out-Null; Send-BrKey 'Space'; Wait-BrIdle
                 Test-WsSame (Invoke-BrJs 'ClipStudio.shell.defs.brand._state.brand.markOn') $true 'markOn by Space'
                 Invoke-BrJs 'document.getElementById(''br-sign'').focus(); 1' | Out-Null; Send-BrKey 'Enter'; Wait-BrIdle
                 Test-WsSame (Invoke-BrJs 'ClipStudio.shell.defs.brand._state.brand.sign') $true 'sign by Enter'
+            }
+            Check 'Choose a logo in the page: a picture sent through the file box is stored in the logo folder and becomes the mark and the avatar (Not saved yet.); brand.json is untouched until SAVE BRAND writes it; Use letters takes it off' {
+                $b64 = [Convert]::ToBase64String($brPng); $h0 = Get-BrHash; $was = @(Get-ChildItem -LiteralPath $brLogoDir -File).Count
+                Invoke-BrJs "(function () { var s = atob('$b64'), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) { a[i] = s.charCodeAt(i); } var dt = new DataTransfer(); dt.items.add(new File([a], 'page logo.png', { type: 'image/png' })); var f = document.getElementById('br-logofile'); f.files = dt.files; f.dispatchEvent(new Event('change')); return 1; })()" | Out-Null
+                if (-not (Wait-BrJs "ClipStudio.shell.defs.brand._state.brand.logo && document.querySelector('#br-disc img') && document.querySelector('#br-avatar img')" 15000)) { throw 'the logo did not become the mark' }
+                Wait-BrIdle
+                $o = Invoke-BrJs '({ logo: ClipStudio.shell.defs.brand._state.brand.logo, st: document.getElementById(''br-status'').textContent, disc: document.querySelector(''#br-disc img'').getAttribute(''src''), av: document.querySelector(''#br-avatar img'').getAttribute(''src''), ok: document.querySelector(''#br-disc img'').naturalWidth, letters: document.getElementById(''br-letters'').hidden })'
+                Test-WsSame $o.logo (Join-Path $brLogoDir 'page logo.png') 'the logo in the brand being edited'; Test-WsSame $o.st 'Not saved yet.' 'status'; Test-WsSame $o.disc '/api/brand/logo?f=page%20logo.png' 'the mark picture'; Test-WsSame $o.av $o.disc 'the avatar picture'; Test-WsSame $o.ok 1 'the picture loaded'; Test-WsSame $o.letters $false 'Use letters offered'
+                Test-WsSame (Get-BrHash) $h0 'brand.json before Save'
+                Invoke-BrJs 'document.getElementById(''br-save'').focus(); 1' | Out-Null; Send-BrKey 'Space'
+                if (-not (Wait-BrJs 'document.getElementById(''br-status'').textContent.indexOf(''Saved.'') === 0' 15000)) { throw 'not saved' }
+                Test-WsSame (Get-Brand).logo (Join-Path $brLogoDir 'page logo.png') 'brand.logo saved'
+                Invoke-BrJs 'document.getElementById(''br-letters'').click(); 1' | Out-Null; Wait-BrIdle
+                Test-WsSame (Invoke-BrJs 'ClipStudio.shell.defs.brand._state.brand.logo') '' 'Use letters'; Test-WsSame (Get-Brand).logo (Join-Path $brLogoDir 'page logo.png') 'still saved until Save'
+                Invoke-BrJs 'document.getElementById(''br-save'').focus(); 1' | Out-Null; Send-BrKey 'Space'; Start-Sleep -Milliseconds 600
+                Test-WsSame (Get-Brand).logo '' 'logo taken off and saved'
+            }
+            Check 'no tab body needs a scroll in the 1448 x 889 window (every tab), and Undo changes is 15 px like the page''s other main words' {
+                $o = Invoke-BrJs '(function () { var out = [], b = document.getElementById(''br-body''); [''kits'', ''identity'', ''colour'', ''type'', ''cover'', ''more''].forEach(function (t) { document.querySelector(''#br-tabs [data-value="'' + t + ''"]'').click(); out.push(t + '':'' + b.scrollHeight + ''/'' + b.clientHeight); }); return { out: out, vw: innerWidth, vh: innerHeight, undo: getComputedStyle(document.getElementById(''br-undo'')).fontSize }; })()'
+                foreach ($x in @($o.out)) { $p = $x -split '[:/]'; if ([int]$p[1] -gt [int]$p[2]) { throw "the $($p[0]) tab scrolls: $x" } }
+                Test-WsSame $o.undo '15px' 'Undo changes'
+                [void]$wsNotes.Add("Brand tab bodies in a $($o.vw) x $($o.vh) viewport (scrollHeight/clientHeight): $(@($o.out) -join ' ')")
             }
             Check 'Colour: a swatch chosen with the keyboard and a code typed into the field both change the colour (Set-BrandPaletteColour), the field and the sheet follow' {
                 Invoke-BrJs '(function () { document.querySelector(''#br-tabs [data-value="colour"]'').click(); document.querySelector(''#br-sw-accent [data-value="#E8336D"]'').focus(); return 1; })()' | Out-Null
@@ -459,7 +500,7 @@ try {
             }
             Check 'Type and Cover: only the pairs this PC can draw are offered; a pair changes the sheet; Classic shows its own rows (Shape, Sits, Tilt) in place of Series, Number and Picture' {
                 $on = @(Get-BrandPairNames)
-                $o = Invoke-BrJs '(function () { document.querySelector(''#br-tabs [data-value="type"]'').click(); return Array.prototype.map.call(document.querySelectorAll(''#br-pairs .br-pick''), function (b) { return b.dataset.value; }); })()'
+                $o = Invoke-BrJs '(function () { document.querySelector(''#br-tabs [data-value="type"]'').click(); return Array.prototype.map.call(document.querySelectorAll(''#br-pairs .ui-pick''), function (b) { return b.dataset.value; }); })()'
                 Test-WsSame (@($o) -join ',') ($on -join ',') 'pairs offered'
                 Invoke-BrJs 'document.querySelector(''#br-pairs [data-value="swiss"]'').click(); 1' | Out-Null; Wait-BrIdle
                 Test-WsSame (Invoke-BrJs 'document.getElementById(''br-says'').textContent') "Swiss type, $($script:CoverTemplates[(Invoke-BrJs 'ClipStudio.shell.defs.brand._state.brand.template')].label) cover" 'sheet'
@@ -477,9 +518,10 @@ try {
                 $until = (Get-Date).AddSeconds(10); while ((Get-Date) -lt $until -and (Get-Brand).template -ne 'classic') { Start-Sleep -Milliseconds 200 }
                 Test-WsSame (Get-Brand).template 'classic' 'saved on leaving'; Test-WsSame (Get-Brand).ink '#10231C' 'the typed ink too'
             }
-        } finally { if ($edge) { Stop-BrEdge $edge }; Stop-WsServer $wq }
+        } finally { if ($edge) { Stop-WebEdge $edge; $script:brE = $null }; Stop-WsServer $wq }
     }
 } finally {
+    if ($brBfWas) { $script:BrandFile = $brBfWas }
     foreach ($k in $brEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $brEnv[$k]) }
     $now = $(if (Test-Path -LiteralPath $brAppFile) { [IO.File]::ReadAllBytes($brAppFile) } else { $null })
     $same = ($null -eq $now -and $null -eq $brAppBytes) -or ($null -ne $now -and $null -ne $brAppBytes -and [Convert]::ToBase64String($now) -eq [Convert]::ToBase64String($brAppBytes))

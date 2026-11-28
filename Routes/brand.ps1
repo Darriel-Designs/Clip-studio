@@ -7,8 +7,9 @@
 #                                    the clip maker's own code), the page check (Test-BrandCohesion, Test-BrandPalette), the template diagrams, the mark.
 #                                    It changes nothing, so it is a GET (nothing is written and nothing is logged).
 #   GET  /api/brand/frame?i=n        sample n's frame (a 9:16 still of his own clip, cached in the preview cache)
-#   GET  /api/brand/logo             the saved brand's logo picture (.png / .jpg only)
-#   POST /api/brand/save-brand             { brand: {...} }  Save-Brand (brand.json; $env:CLIP_BRAND_FILE redirects it, which the tests use)
+#   GET  /api/brand/logo[?f=<name>]  the saved brand's logo picture, or the picture of that name in the logo upload folder (.png .jpg .jpeg .webp .bmp)
+#   POST /api/brand/logo             the bytes of a picture (Register-ClipUpload, folder uploads/logo); answers { Full }, changes nothing in brand.json
+#   POST /api/brand/save             { brand: {...} }  Save-Brand (brand.json; the server's BrandFile seam redirects it, which the tests use)
 # Nothing here is kept between requests but the sample list in $ClipShared (10 s), so a keystroke does not search the Highlights folder again.
 
 . (Join-Path $script:CoreRoot 'Hook-Cover.ps1')       # Get-Brand, Save-Brand, Get-BrandSamples' rules; it loads Cover-Design.ps1 (the kits, templates, pairs, Get-CoverTile)
@@ -50,6 +51,24 @@ $script:BrBools = @('caps', 'firstFrame', 'markOn', 'sign', 'seriesOn', 'shadow'
 $script:BrTexts = [ordered]@{ name = 40; handle = 30; series = 24 }
 $script:BrFields = @($script:BrHex + @($script:BrSets.Keys) + $script:BrBools + @($script:BrTexts.Keys) + @('template', 'pair', 'kit', 'font', 'preset', 'round', 'tilt', 'nextNumber', 'logo'))
 
+# ---------- the logo: the saved one, none, or a picture in the logo upload folder ----------
+$script:BrLogoExt = @('.png', '.jpg', '.jpeg', '.webp', '.bmp')
+function Get-BrLogoDir { return (Get-ClipUploadDir $script:ClipPosts['/api/brand/logo']) }
+# A file that lies directly in the logo upload folder (the folder Get-ClipUploadDir gives this route), is a picture by its name and exists.
+function Test-BrUploadedLogo([string]$Path) {
+    if (-not $Path -or $Path.IndexOfAny([IO.Path]::GetInvalidPathChars()) -ge 0 -or -not [IO.Path]::IsPathRooted($Path)) { return $false }
+    try { $full = [IO.Path]::GetFullPath($Path) } catch { return $false }
+    $dir = (Get-BrLogoDir).TrimEnd('\', '/'); $parent = ([IO.Path]::GetDirectoryName($full) + '').TrimEnd('\', '/')
+    return ([string]::Equals($parent, $dir, $script:PathCmp) -and ($script:BrLogoExt -contains [IO.Path]::GetExtension($full).ToLower()) -and (Test-Path -LiteralPath $full -PathType Leaf))
+}
+# The address the page draws a brand's logo from, or '' when there is none to draw.
+function Get-BrLogoUrl([string]$Logo) {
+    if (-not $Logo) { return '' }
+    if (Test-BrUploadedLogo $Logo) { return '/api/brand/logo?f=' + [Uri]::EscapeDataString([IO.Path]::GetFileName($Logo)) }
+    if ($Logo -ceq [string](Get-Brand).logo -and (Test-Path -LiteralPath $Logo -PathType Leaf) -and ($script:BrLogoExt -contains [IO.Path]::GetExtension($Logo).ToLower())) { return '/api/brand/logo' }
+    return ''
+}
+
 # ---------- reading a brand from the browser ----------
 function Test-BrNumber($v) { return ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal]) }
 # The saved brand with the fields of $In laid over it, each one checked. Returns @{ Brand; Bad } (Bad: the sentence to refuse it with).
@@ -77,7 +96,7 @@ function ConvertFrom-BrBody($In) {
             'round'    { if (-not (Test-BrNumber $v) -or [double]$v -lt 0 -or [double]$v -gt 50 -or [double]$v -ne [Math]::Floor([double]$v)) { return @{ Bad = 'round is a whole number from 0 to 50.' } }; $b.round = [int]$v }
             'tilt'     { if (-not (Test-BrNumber $v) -or [double]$v -lt -5 -or [double]$v -gt 5) { return @{ Bad = 'tilt is from -5 to 5.' } }; $b.tilt = [double]$v }
             'nextNumber' { if (-not (Test-BrNumber $v) -or [double]$v -lt 1 -or [double]$v -gt 9999 -or [double]$v -ne [Math]::Floor([double]$v)) { return @{ Bad = 'nextNumber is a whole number from 1 to 9999.' } }; $b.nextNumber = [int]$v }
-            'logo'     { if ($v -isnot [string] -or ($v -and $v -cne $savedLogo)) { return @{ Bad = 'The logo can only be kept or taken off here.' } }; $b.logo = $v }
+            'logo'     { if ($v -isnot [string] -or ($v -and $v -cne $savedLogo -and -not (Test-BrUploadedLogo $v))) { return @{ Bad = 'The logo can be kept, taken off, or a picture you chose here.' } }; $b.logo = $v }
         }
     }
     return @{ Brand = $b; Bad = '' }
@@ -115,6 +134,7 @@ function Invoke-BrOp($b, [string]$Op, [string]$Key, [string]$Value) {
         'next' { $n = 0; if (-not [int]::TryParse(([string]$Value).Trim(), [ref]$n) -or $n -lt 1 -or $n -gt 9999) { return @{ Bad = 'The next number is a whole number from 1.' } }; $b.nextNumber = $n; $b.nextNumberSet = $true }
         'switch' { if ('seriesOn', 'markOn', 'sign' -notcontains $Key -or 'yes', 'no' -cnotcontains $Value) { return @{ Bad = 'Not a switch on this page.' } }; $b[$Key] = ($Value -eq 'yes') }
         'logo-clear' { $b.logo = '' }
+        'logo-set' { if (-not (Test-BrUploadedLogo $Value)) { return @{ Bad = 'Not a picture chosen here.' } }; $b.logo = $Value }
         default { return @{ Bad = 'Not a change this page makes.' } }
     }
     return @{ Brand = $b; Bad = '' }
@@ -280,10 +300,10 @@ function Get-BrLook($b, [string]$SampleText, $Samples) {
     }
     # who the page belongs to (Hook-Cover.ps1:284-288)
     $name = ([string]$b.name).Trim(); $handle = ([string]$b.handle).Trim().TrimStart('@'); $mono = Get-BrandMonogram $name $handle
-    $logo = [string]$b.logo; $hasLogo = [bool]($logo -and (Test-Path -LiteralPath $logo) -and ([IO.Path]::GetExtension($logo).ToLower() -in '.png', '.jpg', '.jpeg'))
+    $logo = [string]$b.logo; $logoUrl = Get-BrLogoUrl $logo; $hasLogo = [bool]$logoUrl
     $tplKey = $(if ($script:CoverTemplates.Contains([string]$b.template)) { [string]$b.template } else { 'marquee' })
     $who = [ordered]@{ Name = $(if ($name) { $name } else { 'Your page' }); Handle = $(if ($handle) { '@' + $handle } else { 'add your name and handle under Identity' }); HasHandle = [bool]$handle
-        Mono = $mono; Logo = $(if ($hasLogo) { '/api/brand/logo' } else { '' }); Bg = $acc; Fg = $onAcc; Stack = [string]$pair.stack; Weight = [int]$pair.weight; MonoPx = $(if ($mono.Length -gt 1) { 22 } else { 27 }) }
+        Mono = $mono; Logo = $logoUrl; Bg = $acc; Fg = $onAcc; Stack = [string]$pair.stack; Weight = [int]$pair.weight; MonoPx = $(if ($mono.Length -gt 1) { 22 } else { 27 }) }
     $sheet = [ordered]@{ Accent = $acc; Ink = $inkc; Paper = $pap; Stack = [string]$pair.stack; Weight = [int]$pair.weight; Stretch = [string]$pair.stretch; Caps = [bool]$b.caps; Track = [string]$pair.track
         Sub = [string]$pair.sub; SubCss = [string]$pair.subCss; Says = "$($pair.label) type, $($script:CoverTemplates[$tplKey].label) cover" }
     # the page check (Clip-Brand.ps1:268-280): what needs fixing first; and the palette's own three checks under Colour
@@ -294,7 +314,7 @@ function Get-BrLook($b, [string]$SampleText, $Samples) {
     # the mark (Clip-Brand.ps1:290-303)
     $markNote = if ($hasLogo) { 'Your logo. Keep the file where it is: the covers read it from there.' } elseif ($mono) { 'A monogram made from your name, in your accent. Or use a logo: a square picture works best.' } else { 'Type a name and you get a monogram. Or use a logo: a square picture works best.' }
     $markShort = if ($hasLogo) { 'Your logo. Keep the file where it is.' } elseif ($mono) { 'A monogram from your name, in your accent.' } else { 'Type a name to get a monogram.' }
-    $mark = [ordered]@{ Mono = $mono; Logo = $(if ($hasLogo) { '/api/brand/logo' } else { '' }); HasLogoFile = [bool]$logo; Bg = $(if ($mono) { $acc } else { '' }); Fg = $onAcc; Stack = [string]$pair.stack; Weight = [int]$pair.weight
+    $mark = [ordered]@{ Mono = $mono; Logo = $logoUrl; HasLogoFile = [bool]$logo; Bg = $(if ($mono) { $acc } else { '' }); Fg = $onAcc; Stack = [string]$pair.stack; Weight = [int]$pair.weight
         Note = $markShort; NoteFull = $markNote }
     $thumbs = [ordered]@{}; foreach ($k in $script:CoverTemplates.Keys) { $thumbs[$k] = @(Get-BrThumb $k $acc $inkc $pap) }
     $kit = [string]$b.kit
@@ -376,11 +396,18 @@ Register-ClipRoute -Method GET -Page brand -Path '/api/brand/frame' -Handler {
 }
 Register-ClipRoute -Method GET -Page brand -Path '/api/brand/logo' -Handler {
     param($R)
-    $logo = [string](Get-Brand).logo
-    if (-not $logo -or -not (Test-Path -LiteralPath $logo -PathType Leaf) -or ([IO.Path]::GetExtension($logo).ToLower() -notin '.png', '.jpg', '.jpeg')) { return (Out-ClipError 404 'No logo picture.') }
+    $f = [string](Get-ClipQuery $R 'f'); $logo = ''
+    if ($f) { if ($f -ne [IO.Path]::GetFileName($f)) { return (Out-ClipError 404 'No logo picture.') }; $logo = Join-Path (Get-BrLogoDir) $f; if (-not (Test-BrUploadedLogo $logo)) { return (Out-ClipError 404 'No logo picture.') } }
+    else { $logo = [string](Get-Brand).logo }
+    if (-not $logo -or -not (Test-Path -LiteralPath $logo -PathType Leaf) -or ($script:BrLogoExt -notcontains [IO.Path]::GetExtension($logo).ToLower())) { return (Out-ClipError 404 'No logo picture.') }
     Out-ClipFile $logo
 }
-Register-ClipRoute -Method POST -Page brand -Path '/api/brand/save-brand' -MaxBody 8192 -Handler {
+# Choosing a logo: the picture is kept in the logo folder and its full path goes back to the page, which puts it in the brand being edited. brand.json is not touched until Save.
+Register-ClipUpload -Page brand -Name logo -Types png, jpg, webp, bmp -Folder 'uploads/logo' -MaxBytes 8MB -Handler {
+    param($R, $Stored)
+    Out-ClipDone "logo chosen: $($Stored.Name) ($($Stored.Kind), $($Stored.Bytes) bytes), not saved until Save brand" @{ Full = $Stored.Full; Name = $Stored.Name }
+}
+Register-ClipRoute -Method POST -Page brand -Path '/api/brand/save' -MaxBody 8192 -Handler {
     param($R)
     if (-not $R.Body -or -not $R.Body.PSObject.Properties['brand']) { return (Out-ClipError 400 'No brand was sent.') }
     $got = ConvertFrom-BrBody $R.Body.brand

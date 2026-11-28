@@ -1,5 +1,5 @@
 // The Brand page (Clip-Brand.ps1), as a page module. Every word, colour and number comes from /api/brand (Routes/brand.ps1); every change is made by the engine
-// (GET /api/brand/look sends the brand being edited and ONE change, and gets back the brand the engine made of it and its look); only Save writes (POST /api/brand/save-brand).
+// (GET /api/brand/look sends the brand being edited and ONE change, and gets back the brand the engine made of it and its look); only Save writes (POST /api/brand/save).
 // The page preview is drawn here, in the page, from the covers the engine lays out (Cover-Design.ps1 Get-CoverTile, the clip maker's own code), sent as data and
 // built with createElement: no HTML is parsed, no picture is drawn by another program. ASCII-only source.
 (function () {
@@ -22,7 +22,7 @@
       words.appendChild(ui.shortLabel('Your page, as a stranger sees it', 'Your page, as a stranger sees it. Every cover takes its colour, lettering and layout from here.', 'br-sub'));
       head.appendChild(words);
       var status = ui.statusLine(); status.root.id = 'br-status'; head.appendChild(status.root);
-      var undo = ui.button('Undo changes', { tip: 'Back to the brand as it was last saved.', onClick: function () { reload('Back to the saved brand.'); } }); undo.id = 'br-undo'; head.appendChild(undo);
+      var undo = ui.button('Undo changes', { size: 'big', tip: 'Back to the brand as it was last saved.', onClick: function () { reload('Back to the saved brand.'); } }); undo.id = 'br-undo'; head.appendChild(undo);
       var save = ui.mainButton('Save brand', { tip: 'Every clip made from now on gets this brand.', onClick: function () { saveBrand(false); } }); save.id = 'br-save'; head.appendChild(save);
       root.appendChild(head);
 
@@ -64,24 +64,6 @@
         var r = el('div', 'br-row' + (cls ? ' ' + cls : '')); var l = el('span', 'br-rowlabel', label); r.appendChild(l); r.appendChild(control);
         if (tipText) { ui.tip(r, tipText); }
         return r;
-      }
-      // A row of picks (kits, templates, type pairs, swatches): one chosen, role radio, the arrow keys move the choice. Needed from the framework: a pick grid component.
-      function picks(items, make, onPick, opt) {
-        opt = opt || {};
-        var box = el('div', { cls: 'br-picks' + (opt.cls ? ' ' + opt.cls : ''), attrs: { role: 'radiogroup', 'aria-label': opt.label || '' } });
-        var btns = [];
-        items.forEach(function (it, i) {
-          var b = el('button', { cls: 'br-pick', attrs: { role: 'radio', 'aria-checked': 'false' } }); b.type = 'button'; b.dataset.value = it.value;
-          make(b, it); if (it.tip) { ui.tip(b, it.tip); }
-          b.addEventListener('click', function () { onPick(it.value); });
-          b.addEventListener('keydown', function (e) {
-            var j = -1; if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { j = (i + 1) % btns.length; } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { j = (i - 1 + btns.length) % btns.length; }
-            if (j >= 0) { e.preventDefault(); btns[j].focus(); onPick(btns[j].dataset.value); }
-          });
-          btns.push(b); box.appendChild(b);
-        });
-        function set(v) { var any = false; btns.forEach(function (b) { var on = b.dataset.value === String(v); b.setAttribute('aria-checked', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; any = any || on; }); if (!any && btns.length) { btns[0].tabIndex = 0; } }
-        return { root: box, set: set, buttons: btns };
       }
       // A template diagram (Clip-Brand.ps1 Get-ThumbXaml, sent by the route as shapes in a 60 x 80 box).
       var SVGNS = 'http://www.w3.org/2000/svg', gradN = 0;
@@ -131,7 +113,7 @@
         // Kits
         var pk = panels.kits;
         pk.appendChild(sub('Start from a brand that works, then make it yours.'));
-        C.kits = picks(st.Kits.map(function (k) { return { value: k.Key, tip: k.Tip, kit: k }; }), function (b, it) {
+        C.kits = ui.pickGrid(st.Kits.map(function (k) { return { value: k.Key, tip: k.Tip, kit: k }; }), { label: 'Kits', cls: 'br-kits', onChange: function (v) { want('kit', v, ''); }, make: function (b, it) {
           b.classList.add('br-kit'); b.setAttribute('aria-label', it.kit.Label + ' kit');
           var t = el('span', 'br-kitthumb'); t.appendChild(thumb(it.kit.Thumb)); b.appendChild(t);
           b.appendChild(el('span', 'br-kitname', it.kit.Label));
@@ -140,7 +122,7 @@
           b.addEventListener('mouseleave', function () { S.hoverKit = ''; drawKitSays(); });
           b.addEventListener('focus', function () { S.hoverKit = it.value; drawKitSays(); });
           b.addEventListener('blur', function () { S.hoverKit = ''; drawKitSays(); });
-        }, function (v) { want('kit', v, ''); }, { label: 'Kits', cls: 'br-kits' });
+        } });
         C.kits.root.id = 'br-kits'; pk.appendChild(C.kits.root);
         C.kitSays = el('div', { id: 'br-kitsays', cls: 'br-subline' }); pk.appendChild(C.kitSays);
 
@@ -157,10 +139,11 @@
         var markWords = el('div', 'br-markwords');
         C.markNote = el('div', { id: 'br-marknote', cls: 'br-subline' }); markWords.appendChild(C.markNote);
         var markBtns = el('div', 'br-markbtns');
-        C.logoBtn = ui.button('Choose a logo', { tip: 'Not available yet: choosing a logo needs a file upload, which this page cannot do yet. A logo already saved still shows.' }); C.logoBtn.id = 'br-logo'; C.logoBtn.disabled = true;
+        C.logoFile = el('input', { id: 'br-logofile', attrs: { accept: 'image/png,image/jpeg,image/webp,image/bmp', 'aria-hidden': 'true', tabindex: '-1' } }); C.logoFile.type = 'file'; C.logoFile.hidden = true;
+        C.logoFile.addEventListener('change', function () { var f = C.logoFile.files && C.logoFile.files[0]; C.logoFile.value = ''; if (f) { chooseLogo(f); } });
+        C.logoBtn = ui.button('Choose a logo', { tip: 'Pick a picture from this computer: png, jpg, webp or bmp. A square one works best. It is kept when you save.', onClick: function () { C.logoFile.click(); } }); C.logoBtn.id = 'br-logo';
         C.letters = ui.button('Use letters', { tip: 'Take the logo off and sign with the monogram.', onClick: function () { want('logo-clear', '', ''); } }); C.letters.id = 'br-letters';
-        markBtns.appendChild(C.logoBtn); markBtns.appendChild(C.letters); markWords.appendChild(markBtns);
-        markWords.appendChild(el('div', { id: 'br-lognote', cls: 'br-subline', text: 'Not available yet: choosing a logo (needs a file upload).' }));
+        markBtns.appendChild(C.logoBtn); markBtns.appendChild(C.letters); markBtns.appendChild(C.logoFile); markWords.appendChild(markBtns);
         markBox.appendChild(markWords);
         pi.appendChild(row('Mark', markBox, '', 'br-markrow'));
         C.markOn = ui.toggle({ text: 'Put the mark on every cover', tip: 'Puts your logo or monogram in the same corner of every cover.', onChange: function (on) { want('switch', 'markOn', on ? 'yes' : 'no'); } });
@@ -173,8 +156,7 @@
         pc.appendChild(sub('Three colours, and no more.', 'Three colours, and no more. A page looks like one brand when the same three turn up on every cover.'));
         st.Roles.forEach(function (role) {
           var k = role.Key;
-          var sw = picks(st.Swatches[k].map(function (h) { return { value: h, tip: h }; }), function (b, it) { b.classList.add('br-swatch'); b.setAttribute('aria-label', role.Label + ' ' + it.value); var d = el('span', 'chip'); d.style.backgroundColor = it.value; b.appendChild(d); },
-            function (v) { want('colour', k, v); }, { label: role.Label, cls: 'br-swatches' });
+          var sw = ui.swatchRow(st.Swatches[k], { label: role.Label, cls: 'br-swatches', onChange: function (v) { want('colour', k, v); } });
           sw.root.id = 'br-sw-' + k; C.swatch[k] = sw;
           var hex = textInput('br-hex-' + k, 7, role.Label + ' colour code', 'Any colour as a code, for example #FFD400.', function (v) {
             var t = v.trim(); if (/^[0-9A-Fa-f]{6}$/.test(t)) { t = '#' + t; }
@@ -190,29 +172,29 @@
         // Type
         var pt = panels.type;
         var onPc = st.Pairs.filter(function (p) { return p.OnPc; });
-        C.pairs = picks(onPc.map(function (p) { return { value: p.Key, tip: p.Tip, pair: p }; }), function (b, it) {
+        C.pairs = ui.pickGrid(onPc.map(function (p) { return { value: p.Key, tip: p.Tip, ariaLabel: p.Label + ' type', pair: p }; }), { label: 'Type pairs', cls: 'br-pairs', onChange: function (v) { want('pair', v, ''); }, make: function (b, it) {
           var p = it.pair; b.classList.add('br-pair'); b.setAttribute('aria-label', p.Label + ' type');
           var l = el('span', 'br-pairsample');
           var h = el('span', 'br-pairhead', 'The headline'); h.style.fontFamily = p.Stack; h.style.fontWeight = String(p.Weight); if (p.Stretch) { h.style.fontStretch = p.Stretch; } if (p.Caps) { h.style.textTransform = 'uppercase'; }
           var s = el('span', 'br-pairsub', 'Series label'); s.style.cssText = p.SubCss; s.style.fontFamily = "'" + p.Sub + "','Segoe UI',sans-serif";
           l.appendChild(h); l.appendChild(s); b.appendChild(l);
           var r = el('span', 'br-pairname'); r.appendChild(el('span', 'name', p.Label)); r.appendChild(el('span', 'br-subline', p.Head + ' + ' + p.Sub)); b.appendChild(r);
-        }, function (v) { want('pair', v, ''); }, { label: 'Type pairs', cls: 'br-pairs' });
+        } });
         C.pairs.root.id = 'br-pairs'; pt.appendChild(C.pairs.root);
         if (st.PairNote) { var pn = sub(st.PairNote.Short, st.PairNote.Full); pn.id = 'br-pairnote'; pt.appendChild(pn); }
         pt.appendChild(segRow('size')); pt.appendChild(segRow('caps'));
 
         // Cover
         var pv2 = panels.cover;
-        C.tpls = picks(st.Templates.map(function (t) { return { value: t.Key, tip: t.Says, tpl: t }; }), function (b, it) {
+        C.tpls = ui.pickGrid(st.Templates.map(function (t) { return { value: t.Key, tip: t.Says, tpl: t }; }), { label: 'Cover templates', cls: 'br-tpls', onChange: function (v) { want('template', v, ''); }, make: function (b, it) {
           b.classList.add('br-tpl'); b.setAttribute('aria-label', it.tpl.Label + ' cover');
           var t = el('span', 'br-tplthumb'); b.appendChild(t); b.appendChild(el('span', 'br-tplname', it.tpl.Label));
-        }, function (v) { want('template', v, ''); }, { label: 'Cover templates', cls: 'br-tpls' });
+        } });
         C.tpls.root.id = 'br-tpls'; pv2.appendChild(C.tpls.root);
         C.tplOpts = el('div', { id: 'br-tplopts' });
         var seriesLine = el('div', 'br-seriesline');
-        C.seriesOn = ui.toggle({ text: '', onChange: function (on) { want('switch', 'seriesOn', on ? 'yes' : 'no'); if (on) { setTimeout(function () { C.series.focus(); }, 0); } } });
-        C.seriesOn.button.id = 'br-serieson'; C.seriesOn.button.setAttribute('aria-label', 'Series on every cover');
+        C.seriesOn = ui.toggle({ ariaLabel: 'Series on every cover', onChange: function (on) { want('switch', 'seriesOn', on ? 'yes' : 'no'); if (on) { setTimeout(function () { C.series.focus(); }, 0); } } });
+        C.seriesOn.button.id = 'br-serieson';
         C.series = textInput('br-series', 24, 'Series name', '', function (v) { later('series', function () { want('text', 'series', v); }, 300); });
         seriesLine.appendChild(C.seriesOn.root); seriesLine.appendChild(C.series);
         C.tplOpts.appendChild(row('Series', seriesLine, 'A series name on every cover makes a run of clips read as a set. One headline can go in another series by starting it with [Name].'));
@@ -376,11 +358,19 @@
           if (!S.tab) { showTab(d.FirstTab); }
         }, function (e) { status.set(String(e.message || e), 'bad'); });
       }
+      // A picture chosen for the mark: stored by the server (nothing is written to brand.json), then put into the brand being edited like any other change; Save writes it.
+      function chooseLogo(file) {
+        status.set('Sending the logo...');
+        api.upload('/api/brand/logo', file).then(function (r) {
+          if (!r || !r.data || !r.data.Full) { status.set('The logo did not arrive.', 'bad'); return; }
+          status.set(''); want('logo-set', '', r.data.Full);
+        }, function (e) { status.set(String(e.message || e), 'bad'); });
+      }
       function saveBrand(quiet) {
         if (!S.brand) { return Promise.resolve(null); }
         var sent = S.brand, gen = S.gen;
         save.disabled = true;
-        return api.postJson('/api/brand/save-brand', { brand: sent }).then(function (r) {
+        return api.postJson('/api/brand/save', { brand: sent }).then(function (r) {
           save.disabled = false;
           if (gen === S.gen && S.brand === sent) { S.brand = r.data.Brand; S.dirty = false; }
           if (!quiet) { status.set(SAVED_SHORT, ''); ui.tip(status.root, SAVED_FULL); }

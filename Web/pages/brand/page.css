@@ -68,43 +68,37 @@
 .br-row > .ui-seg, .br-row > input, .br-row > div { flex: 1; min-width: 0; }
 .br-row .ui-seg { border-bottom: 0; padding-bottom: 0; }
 
-/* the picks: a hairline round each (a pick IS a thing: a kit, a cover, a type pair), the chosen one on the selected fill */
-.br-picks { display: flex; flex-wrap: wrap; }
-button.br-pick { position: relative; min-width: 44px; min-height: 44px; border: 1px solid var(--hair); border-radius: 2px; background: transparent; color: var(--text); cursor: pointer; padding: 6px; font-family: var(--font); }
-button.br-pick:hover { background: var(--sec); }
-button.br-pick[aria-checked="true"] { background: var(--sel-page); border-color: var(--sel-edge); }
-button.br-pick:focus-visible { outline-offset: 2px; }
+/* the picks are the framework's pickGrid (ui-pick) and swatchRow; only what is inside a tile is drawn here: kit art, template diagrams, type samples */
+.br-kits, .br-tpls, .br-swatches { display: flex; flex-wrap: wrap; }
 .br-thumb { display: block; width: 100%; height: 100%; border-radius: 2px; }
 
 .br-kits { margin-right: -8px; }
-button.br-kit { width: 190px; height: 160px; margin: 0 8px 8px 0; display: flex; flex-direction: column; align-items: center; }
+button.ui-pick.br-kit { width: 190px; height: 160px; margin: 0 8px 8px 0; display: flex; flex-direction: column; align-items: center; }
 .br-kitthumb { display: block; width: 78px; height: 104px; }
 .br-kitname { font-size: 15px; font-weight: 600; margin: 6px 0 4px; }
 .br-kitdots { display: flex; }
 .br-kitdot { width: 14px; height: 14px; border-radius: 7px; margin: 0 2px; box-shadow: inset 0 0 0 1px var(--sec-border); }
 #br-kitsays { margin-top: 4px; }
 
-.br-tpls { margin: 0 -6px 8px 0; }
-button.br-tpl { width: 82px; height: 118px; margin: 0 6px 0 0; display: flex; flex-direction: column; align-items: center; padding: 6px 4px; }
+.br-tpls { margin: 0 -4px 8px 0; flex-wrap: nowrap; }
+button.ui-pick.br-tpl { width: 80px; height: 118px; margin: 0 4px 0 0; display: flex; flex-direction: column; align-items: center; padding: 6px 4px; }
 .br-tplthumb { display: block; width: 60px; height: 80px; }
 .br-tplname { font-size: 14px; margin-top: 4px; }
 
-.br-pairs { flex-direction: column; }
-button.br-pair { display: flex; align-items: center; width: 100%; min-height: 54px; margin-bottom: 4px; padding: 6px 12px; text-align: left; }
-.br-pairsample { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.br-pairhead { font-size: 20px; line-height: 24px; white-space: nowrap; }
-.br-pairsub { font-size: 11px; line-height: 15px; color: var(--sub); margin-top: 2px; }
-.br-pairname { display: flex; flex-direction: column; align-items: flex-end; }
-.br-pairname .name { font-size: 15px; font-weight: 600; }
+/* two columns of type pairs, each a head sample with its label beside it and the pair's name under: seven pairs stay inside the body without a scroll */
+.br-pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 6px; }
+button.ui-pick.br-pair { display: flex; flex-direction: column; align-items: stretch; min-width: 0; min-height: 56px; padding: 5px 10px; }
+.br-pairsample { display: flex; align-items: baseline; min-width: 0; overflow: hidden; }
+.br-pairhead { font-size: 18px; line-height: 24px; white-space: nowrap; margin-right: 10px; }
+.br-pairsub { font-size: 11px; line-height: 15px; color: var(--sub); white-space: nowrap; }
+.br-pairname { display: flex; align-items: baseline; flex-wrap: wrap; }
+.br-pairname .name { font-size: 15px; font-weight: 600; margin-right: 8px; }
+.br-pairname .br-subline { font-size: 13px; line-height: 17px; }
 #br-pairnote { margin: 2px 0 8px; }
 
 .br-colourrow { min-height: 56px; }
 .br-colourline { display: flex; align-items: center; }
 .br-swatches { flex: 1; }
-button.br-swatch { width: 44px; height: 44px; border: 0; padding: 0; display: flex; align-items: center; justify-content: center; }
-button.br-swatch .chip { width: 24px; height: 24px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--sec-border); }
-button.br-swatch[aria-checked="true"] { background: transparent; border: 0; }
-button.br-swatch[aria-checked="true"] .chip { box-shadow: 0 0 0 2px var(--stage), 0 0 0 4px var(--text); }
 input.br-hex { flex: none; width: 92px; font-family: var(--font-mono); font-size: 13px; }
 
 .br-mark { display: flex; align-items: flex-start; }
@@ -117,11 +111,9 @@ input.br-hex { flex: none; width: 92px; font-family: var(--font-mono); font-size
 #br-marknote { min-height: 19px; margin-top: 2px; }
 .br-markbtns { display: flex; margin-top: 8px; }
 .br-markbtns .ui-pill { margin-right: 8px; }
-#br-lognote { margin-top: 4px; font-size: 14px; }
 
 .br-seriesline, .br-numline { display: flex; align-items: center; }
 .br-seriesline .ui-toggle { flex: none; padding: 0; margin-right: 10px; }
-.br-seriesline .ui-toggle .words { display: none; }
 .br-seriesline input { flex: 1; min-width: 0; }
 .br-numline .ui-seg { flex: 1; border-bottom: 0; padding-bottom: 0; }
 .br-nextlabel { font-size: 14px; color: var(--sub); margin: 0 8px 0 12px; }
