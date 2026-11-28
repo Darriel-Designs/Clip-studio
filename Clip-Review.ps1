@@ -99,11 +99,11 @@ $(Get-ClipThemeXaml $c)
 
         <!-- found clips -->
         <StackPanel Grid.Column="0">
-          <TextBlock x:Name="ListHead" Text="Found clips" Style="{StaticResource Head}"/>
+          <TextBlock x:Name="ListHead" Text="Found clips" Style="{StaticResource Head}" TextWrapping="Wrap"/>
           <Grid Margin="0,0,0,8">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Button x:Name="RecPrev" Style="{StaticResource Pill}" Width="44" Height="44" ToolTip="The stream after this one"><TextBlock Text="&lt;" FontSize="14" Margin="-10,-1,-10,0"/></Button>
-            <TextBlock x:Name="RecLabel" Grid.Column="1" Text="" FontSize="12.5" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="6,0"/>
+            <TextBlock x:Name="RecLabel" Grid.Column="1" Text="" FontSize="12.5" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Margin="6,0"/>
             <Button x:Name="RecNext" Grid.Column="2" Style="{StaticResource Pill}" Width="44" Height="44" ToolTip="The stream before this one"><TextBlock Text="&gt;" FontSize="14" Margin="-10,-1,-10,0"/></Button>
             <Button x:Name="RecAll" Grid.Column="3" Style="{StaticResource Pill}" Height="44" FontSize="12" Margin="6,0,0,0" Content="All" ToolTip="Show the clips from every stream in one list"/>
           </Grid>
@@ -314,7 +314,7 @@ function New-ListItem($clip) {
          (Get-ClipThumbXaml $c 216 122 (Get-ThumbImageXaml 216 122)) +
          "<TextBlock FontSize='13' FontWeight='SemiBold' TextWrapping='Wrap' TextTrimming='CharacterEllipsis' LineHeight='18' LineStackingStrategy='BlockLineHeight' MaxHeight='36' Margin='2,8,2,0'>$(Get-EmojiXaml $title 13)</TextBlock>" +
          "<Grid Margin='2,2,2,0'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
-         "<TextBlock Text='$([Security.SecurityElement]::Escape($clip.Rec.Substring(5, 5) + ' stream, at ' + $clip.At))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>$badge</Grid></StackPanel>"
+         "<TextBlock Text='$([Security.SecurityElement]::Escape($clip.Rec.Substring(5, 5) + ' stream, at ' + $clip.At))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center' TextWrapping='Wrap'/>$badge</Grid></StackPanel>"
     $g = [Windows.Markup.XamlReader]::Parse($x)
     $pic = $null; try { $pic = Load-Image (Get-Thumb $clip) } catch { Add-SilentError $_ }
     $g.Children[0].Child.Children[1].Source = $pic      # no picture leaves the quiet tile showing

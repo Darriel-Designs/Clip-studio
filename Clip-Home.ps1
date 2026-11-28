@@ -5,10 +5,23 @@
 #   - the Claude API key (typed here by you, stored in your Windows user settings, never written to a file by this tool)
 # ASCII-only source; glyphs are character codes.
 param([string]$Preview,
-      [string]$Page = 'home')   # which page to show: home, review or settings
+      [string]$Page = 'home',   # which page to show: home, review or settings
+      [switch]$SkipSkinPick,    # do not open the look picker (a restart that was itself the choice of a look)
+      [string]$PreviewSkinPicker,   # draw the opening look picker to this picture and stop (never opens a window, never takes the one-window lock)
+      [int]$AfterPid = 0)       # wait for this process to end first (a restart: the old window still holds the one-window lock until it is gone)
 
 . (Join-Path $PSScriptRoot 'Common.ps1')
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+
+# The opening look picker, drawn to a picture for checking. It takes no lock and shows nothing.
+if ($PreviewSkinPicker) {
+    . (Join-Path $PSScriptRoot 'Theme.ps1'); . (Join-Path $PSScriptRoot 'Skin-Picker.ps1')
+    $c0 = Get-ClipTheme; $last0 = $(if ($env:CLIPSTUDIO_SKIN -and $script:ClipSkins.ContainsKey($env:CLIPSTUDIO_SKIN.ToLower())) { $env:CLIPSTUDIO_SKIN.ToLower() } else { Get-SkinPick })
+    $w0 = New-SkinPickerWindow $c0 $last0 (-not (Get-SkinAsk)); Save-SkinPicture $w0.Content $PreviewSkinPicker $c0.Field
+    return
+}
+# A restart waits for the old window's process to be gone, so the one-window lock below is free (it never leaves two windows).
+if ($AfterPid -gt 0) { $oldProc = Get-Process -Id $AfterPid -ErrorAction SilentlyContinue; if ($oldProc) { if (-not $oldProc.WaitForExit(30000)) { Add-SilentError ([Management.Automation.ErrorRecord]::new([Exception]::new('the old Clip Studio window did not end in 30 seconds'), 'RestartWait', 'OperationTimeout', $null)) } } }
 
 # One Clip Studio window at a time. A second launch asks the open one to come forward and show the page.
 $navFile = Join-Path $env:TEMP 'clipstudio-nav.txt'
@@ -33,6 +46,10 @@ function Test-KeySaved { return [bool]([Environment]::GetEnvironmentVariable('AN
 
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
+. (Join-Path $PSScriptRoot 'Skin-Picker.ps1')
+# The look picker: only for a live window (never under -Preview or CLIPSTUDIO_SKIN, never when ticked off), and only after the one-window lock above, so a second launch never asks.
+# What he picks is saved in settings.json ("skin") before the theme is read just below, so the first page is drawn in it.
+if (Test-SkinPickerWanted ([bool]$Preview) ([bool]$SkipSkinPick) ([string]$env:CLIPSTUDIO_SKIN) (Get-SkinAsk)) { [void](Invoke-SkinPicker (Get-ClipTheme)) }
 $c = Get-ClipTheme; $light = [bool]$c.Light
 # The calm looks (violet, violetgold, forest) draw depth with lighter surfaces, not with a shadow, a glow or a sheen; studio, ocean and volt are drawn as they were.
 $navStyle = $(if ($c.Calm) { 'SegNav' } else { 'Seg' }); $winShadow = $(if ($c.Calm) { '0' } else { '0.5' })
@@ -328,8 +345,7 @@ function New-RecItem($r) {
     $pic = if (Test-Path $thumb) { "<Image Source='$([Security.SecurityElement]::Escape($thumb))' Stretch='UniformToFill'/>" } else { '' }
     $x = "<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>" +
          "<Border Margin='0,0,12,0'>$(Get-ClipThumbXaml $c 64 36 $pic 6)</Border>" +
-         "<StackPanel Grid.Column='1' VerticalAlignment='Center'><TextBlock Text='$([Security.SecurityElement]::Escape($when))' FontSize='13.5' FontWeight='SemiBold'/><TextBlock Text='$([Security.SecurityElement]::Escape($size))' FontSize='11.5' Opacity='0.65'/></StackPanel>" +
-         "<StackPanel Grid.Column='2' Orientation='Horizontal' VerticalAlignment='Center'>$chips</StackPanel></Grid>"
+         "<StackPanel Grid.Column='1' Grid.ColumnSpan='2' VerticalAlignment='Center'><TextBlock Text='$([Security.SecurityElement]::Escape($when))' FontSize='13.5' FontWeight='SemiBold'/><StackPanel Orientation='Horizontal'><TextBlock Text='$([Security.SecurityElement]::Escape($size))' FontSize='11.5' Opacity='0.65' VerticalAlignment='Center'/><StackPanel Orientation='Horizontal' Margin='10,2,0,0' VerticalAlignment='Center'>$chips</StackPanel></StackPanel></StackPanel></Grid>"
     $li = New-Object Windows.Controls.ListBoxItem; $li.Content = [Windows.Markup.XamlReader]::Parse($x); $li.Tag = $r
     return $li
 }
@@ -877,12 +893,22 @@ $timer.Add_Tick({
         }
     }
 })
+# The theme is read once, when the window is built (every page's colours are written into its XAML), so a new look needs a new window. This opens one in the same place and closes this one:
+# the new process waits (-AfterPid) until this one has ended, so the one-window lock is free and there are never two windows. If it cannot be started, this window stays.
+function Restart-ClipStudio([string]$ToPage) {
+    if (-not $ToPage) { $ToPage = 'home' }
+    try { [void](Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Page $ToPage -SkipSkinPick -AfterPid $PID") }
+    catch { Add-SilentError $_; return }
+    $win.Close()
+}
 # A second launch (tray menu, "Review Clips" after a stream) leaves a note; come forward and show that page.
 $navTimer = New-Object Windows.Threading.DispatcherTimer; $navTimer.Interval = [TimeSpan]::FromMilliseconds(600)
 $navTimer.Add_Tick({
     if (-not (Test-Path $navFile)) { return }
     $want = 'home'; try { $want = ([IO.File]::ReadAllText($navFile)).Trim().ToLower() } catch { Add-SilentError $_ }
     Remove-Item $navFile -Force -ErrorAction SilentlyContinue
+    # Settings > Look > "Use this look (restarts Clip Studio)": the look is already saved; open a fresh window in it, on the same page.
+    if ($want -eq 'restart-look') { Restart-ClipStudio $script:curPage; return }
     # A finished make asks for the Library on Finished: follow it only while he is still on the page that made it (Found clips, or the editor); anywhere else he stays and the Library dot says so.
     if ($want -eq 'library' -and $script:curPage -notin 'review', 'editor') { try { Update-LibraryDot } catch { Add-SilentError $_ }; return }
     if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }
@@ -928,6 +954,55 @@ function Write-AccentCount($root, [string]$file) {
     [IO.File]::WriteAllLines($file, $out)
 }
 
+# For the pictures only (CLIPSTUDIO_SCAN_TEXT = a file to write): every visible piece of text that is cut off (trimmed with "...", wrapped taller than its box), that runs past its own box,
+# that its slot is too small for, and every pair of texts that sit on top of each other. A list for a person to read: some of it is on purpose (a long clip title is trimmed to two lines).
+function Write-TextScan($root, [string]$file) {
+    $vt = [Windows.Media.VisualTreeHelper]; $items = New-Object Collections.ArrayList; $out = New-Object Collections.ArrayList
+    $stack = New-Object Collections.Stack; $stack.Push($root)
+    while ($stack.Count) {
+        $v = $stack.Pop()
+        for ($i = 0; $i -lt $vt::GetChildrenCount($v); $i++) { $stack.Push($vt::GetChild($v, $i)) }
+        if ($v -isnot [Windows.Controls.TextBlock] -or $v.ActualWidth -lt 2 -or $v.ActualHeight -lt 2 -or -not ([string]$v.Text).Trim() -or [string]$v.Text -match '^[\uE000-\uF8FF\s]+$') { continue }
+        $shown = $true; $p = $v; while ($p) { if ($p -is [Windows.UIElement] -and ($p.Visibility -ne 'Visible' -or $p.Opacity -lt 0.3)) { $shown = $false; break }; $p = $vt::GetParent($p) }
+        if (-not $shown) { continue }
+        $tf = New-Object Windows.Media.Typeface($v.FontFamily, $v.FontStyle, $v.FontWeight, $v.FontStretch)
+        $ft = New-Object Windows.Media.FormattedText([string]$v.Text, [Globalization.CultureInfo]::CurrentUICulture, [Windows.FlowDirection]::LeftToRight, $tf, $v.FontSize, [Windows.Media.Brushes]::Black, 1.0)
+        $pt = $v.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)); $kind = ''
+        if ($v.TextWrapping -eq 'NoWrap') {
+            if ($ft.WidthIncludingTrailingWhitespace -gt $v.ActualWidth + 1) { $kind = $(if ([string]$v.TextTrimming -ne 'None') { 'TRIMMED' } else { 'RUNS PAST ITS BOX' }) }
+        } else {
+            $ft.MaxTextWidth = [Math]::Max(1, $v.ActualWidth); if ($v.LineHeight -gt 0 -and -not [double]::IsNaN($v.LineHeight)) { $ft.LineHeight = $v.LineHeight }
+            if ($ft.Height -gt $v.ActualHeight + 4) { $kind = $(if ([string]$v.TextTrimming -ne 'None') { 'TRIMMED (wrapped)' } else { 'WRAPPED TEXT CUT' }) }
+        }
+        # cut by a slot: the text's own box was too small for it (layout clip on itself), or an ancestor clips and the words really lie outside that ancestor's box
+        if (-not $kind) {
+            $q = $v
+            while ($q -and $q -ne $root) {
+                if ($q -is [Windows.FrameworkElement] -and $q -isnot [Windows.Controls.ScrollContentPresenter] -and [Windows.Controls.Primitives.LayoutInformation]::GetLayoutClip($q)) {
+                    if ($q -eq $v) { $kind = 'CUT BY ITS OWN SLOT'; break }
+                    $qp = $q.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0))
+                    if ($pt.X + $v.ActualWidth -gt $qp.X + $q.ActualWidth + 1 -or $pt.X -lt $qp.X - 1 -or $pt.Y + $v.ActualHeight -gt $qp.Y + $q.ActualHeight + 1 -or $pt.Y -lt $qp.Y - 1) { $kind = "CUT BY THE SLOT OF $($q.GetType().Name) $($q.Name)"; break }
+                }
+                $q = $vt::GetParent($q)
+            }
+        }
+        # drawn width: where the text really sits inside its box (a stretched box is wider than its words)
+        $drawn = [Math]::Min($ft.WidthIncludingTrailingWhitespace, $v.ActualWidth); $x0 = $pt.X
+        if ($v.TextWrapping -ne 'NoWrap') { $drawn = [Math]::Min($ft.Width, $v.ActualWidth) }
+        if ($kind -eq 'RUNS PAST ITS BOX' -and $v.TextAlignment -eq 'Left') { $drawn = $ft.WidthIncludingTrailingWhitespace }
+        if ($v.TextAlignment -eq 'Center') { $x0 = $pt.X + ($v.ActualWidth - $drawn) / 2 } elseif ($v.TextAlignment -eq 'Right') { $x0 = $pt.X + $v.ActualWidth - $drawn }
+        $t = ([string]$v.Text -replace '\s+', ' '); if ($t.Length -gt 60) { $t = $t.Substring(0, 60) + '...' }
+        [void]$items.Add([pscustomobject]@{ X = $x0; Y = $pt.Y; W = $drawn; H = $v.ActualHeight; Text = $t; Size = $v.FontSize })
+        if ($kind) { [void]$out.Add("$kind  [$([int]$pt.X),$([int]$pt.Y) $([int]$v.ActualWidth)x$([int]$v.ActualHeight) size $($v.FontSize)]  `"$t`"") }
+    }
+    for ($a = 0; $a -lt $items.Count; $a++) { for ($b = $a + 1; $b -lt $items.Count; $b++) {
+        $p = $items[$a]; $q = $items[$b]
+        $ix = [Math]::Min($p.X + $p.W, $q.X + $q.W) - [Math]::Max($p.X, $q.X); $iy = [Math]::Min($p.Y + $p.H, $q.Y + $q.H) - [Math]::Max($p.Y, $q.Y)
+        if ($ix -gt 3 -and $iy -gt 3) { [void]$out.Add("OVERLAP  `"$($p.Text)`" [$([int]$p.X),$([int]$p.Y)]  with  `"$($q.Text)`" [$([int]$q.X),$([int]$q.Y)]") }
+    } }
+    [IO.File]::WriteAllLines($file, @("look $($c.Skin) page $Page : $($items.Count) texts, $($out.Count) findings") + @($out))
+}
+
 if ($Preview) {
     if ($env:CLIP_PREVIEW_TAB -in $homeTabs) { Show-HomeTab $env:CLIP_PREVIEW_TAB }      # to draw one tab of Details: stream, ai, better or activity
     if ($Page -and $Page.ToLower() -ne 'home') { Show-Page $Page.ToLower(); "page shown: $($script:curPage); loaded: $(($script:mods.Keys) -join ',')" }
@@ -936,6 +1011,7 @@ if ($Preview) {
     $root.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $sz = $root.DesiredSize
     $root.Arrange([Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)); $root.UpdateLayout()
     if ($env:CLIPSTUDIO_COUNT_ACCENT) { try { Write-AccentCount $root $env:CLIPSTUDIO_COUNT_ACCENT } catch { Add-SilentError $_ } }
+    if ($env:CLIPSTUDIO_SCAN_TEXT) { try { Write-TextScan $root $env:CLIPSTUDIO_SCAN_TEXT } catch { Add-SilentError $_ } }
     $dv = New-Object Windows.Media.DrawingVisual; $dc = $dv.RenderOpen(); $rect = [Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)
     # What lies behind the window in the picture: the studio, ocean and volt pictures have always had a blue-to-pink backdrop; the calm looks sit on one flat colour, so a picture shows the look and not the backdrop.
     if ($c.Calm) { $dc.DrawRectangle((New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($c.Field))), $null, $rect) }

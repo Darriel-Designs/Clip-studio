@@ -12,6 +12,7 @@ $hasAi =($s.PSObject.Properties.Name -contains 'aiPicks')
 
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
+. (Join-Path $PSScriptRoot 'Skin-Picker.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
 $saveFg = $(if ($c.Calm) { $c.MainText } else { 'White' })      # the Save button: white lettering as before, or the look's own lettering for its main-action colour
 $capNote = if (Test-CaptionSupport) { 'Adds roughly as long as the clip itself to the conversion time.' } else { 'Caption tools are not installed, so this has no effect yet.' }
@@ -257,6 +258,17 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
               <CheckBox x:Name="Smart" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="$smartTitle"/><TextBlock Text="Slower" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
             </StackPanel>
           </Border>
+
+          <TextBlock Text="Look" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <Border Style="{StaticResource Group}" Padding="6,8">
+            <StackPanel>
+              <ContentControl x:Name="LookCards" Focusable="False"/>
+              <Border Style="{StaticResource Hair}" Margin="0,8,0,6"/>
+              <CheckBox x:Name="LookDontAsk" Style="{StaticResource Switch}" Margin="8,0,8,0" ToolTip="Clip Studio then opens in the look you picked, without asking. The picker stays here."><TextBlock Text="Don't ask me when opening"/></CheckBox>
+              <Button x:Name="LookUse" Style="{StaticResource PillS}" Content="Use this look (restarts Clip Studio)" Margin="8,8,8,4" IsEnabled="False" ToolTip="Opens Clip Studio again, on this page, in the look you picked."/>
+              <TextBlock x:Name="LookNote" Text="" Style="{StaticResource Note}" Margin="8,2,8,4"/>
+            </StackPanel>
+          </Border>
         </StackPanel>
 
         <StackPanel Grid.Column="4">
@@ -269,12 +281,12 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           </Border>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,10,0,0">
             <UniformGrid Columns="3">
-              <RadioButton x:Name="PvHook" Padding="3,6" FontSize="12" GroupName="pv" Tag="hook" Content="Hook cut" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvGameplay" Padding="3,6" FontSize="12" GroupName="pv" Tag="gameplay" Content="Camera on top" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvStory" Padding="3,6" FontSize="12" GroupName="pv" Tag="story" Content="Story cut" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvFill" Padding="3,6" FontSize="12" GroupName="pv" Tag="fill" Content="Full screen" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvFit" Padding="3,6" FontSize="12" GroupName="pv" Tag="fit" Content="Whole picture" Style="{StaticResource Seg}"/>
-              <RadioButton x:Name="PvSource" Padding="3,6" FontSize="12" GroupName="pv" Tag="source" Content="Before it's made" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvHook" Padding="1,6" FontSize="12" GroupName="pv" Tag="hook" Content="Hook cut" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvGameplay" Padding="1,6" FontSize="12" GroupName="pv" Tag="gameplay" Content="Camera on top" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvStory" Padding="1,6" FontSize="12" GroupName="pv" Tag="story" Content="Story cut" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvFill" Padding="1,6" FontSize="12" GroupName="pv" Tag="fill" Content="Full screen" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvFit" Padding="1,6" FontSize="12" GroupName="pv" Tag="fit" Content="Whole picture" Style="{StaticResource Seg}"/>
+              <RadioButton x:Name="PvSource" Padding="1,6" FontSize="12" GroupName="pv" Tag="source" Content="Before it's made" Style="{StaticResource Seg}"/>
             </UniformGrid>
           </Border>
           <TextBlock x:Name="PreviewNote" Text="A still from your newest clip, drawn with the settings on the left, saved or not." Style="{StaticResource Note}"/>
@@ -347,6 +359,17 @@ if ($s.layoutHook) { (N 'PvHook').IsChecked = $true } else { (N 'PvGameplay').Is
 (N 'CamX').Text = [string][int]$s.cam.x; (N 'CamY').Text = [string][int]$s.cam.y; (N 'CamW').Text = [string][int]$s.cam.w; (N 'CamH').Text = [string][int]$s.cam.h
 (N 'Count').Text = [string][Math]::Max(1, [Math]::Min(30, [int]$s.highlightCount))
 (N 'Seconds').Text = [string][Math]::Max(15, [Math]::Min(180, [int]$s.highlightSeconds))
+
+# --- Look: the same cards as the picker that opens with Clip Studio (Skin-Picker.ps1) ---
+# A look is read once, when the window is built (its colours are written into every page), so a new one needs a new window:
+# "Use this look" saves the pick and asks the Clip Studio window to reopen itself on this page (it waits for this one to end, so there are never two).
+$script:LookNow = [string]$c.Skin
+$script:LookSet = New-SkinCards $c $script:LookNow $script:LookNow 96 3 'In use now' 12
+(N 'LookCards').Content = $script:LookSet.Panel
+(N 'LookDontAsk').IsChecked = (-not (Get-SkinAsk))
+function Get-LookSelected { $r = $script:LookSet.Cards | Where-Object { $_.IsChecked } | Select-Object -First 1; if ($r) { return [string]$r.Tag }; return '' }
+function Update-LookButton { $sel = Get-LookSelected; (N 'LookUse').IsEnabled = [bool]($sel -and $sel -ne $script:LookNow) }
+foreach ($card in $script:LookSet.Cards) { $card.Add_Checked({ Update-LookButton }) }
 
 # The values this window would save, on top of whatever else is already in settings.json.
 function Get-NewSettings {
@@ -476,11 +499,26 @@ $win.Add_Closed({
     if ($script:Embedded) { (N 'SaveButton').Content = 'Saved'; (N 'PreviewNote').Text = "Settings saved at $(Get-Date -Format 'h:mm:ss tt'). They apply to the next clips made." } else { $win.Close() }
 })
 (N 'SeatsButton').Add_Click({ try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-nav.txt'), 'seats') } catch { Add-SilentError $_ }; if (-not $script:Embedded) { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Clip-Seats.ps1')`"" } })
+(N 'LookUse').Add_Click({
+    $pick = Get-LookSelected
+    if (-not $pick -or $pick -eq $script:LookNow) { return }
+    if (-not (Save-SkinChoice $pick $null)) { (N 'LookNote').Text = 'That look could not be saved.'; return }
+    if ($script:Embedded) {
+        try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-nav.txt'), 'restart-look'); (N 'LookUse').IsEnabled = $false; (N 'LookNote').Text = 'Opening Clip Studio in the new look...' }
+        catch { Add-SilentError $_; (N 'LookNote').Text = 'The look is saved. Close and open Clip Studio to see it.' }
+    } else { $script:LookNow = $pick; Update-LookButton; (N 'LookNote').Text = 'Saved. Clip Studio uses it the next time it opens.' }
+})
+(N 'LookDontAsk').Add_Click({
+    $off = [bool](N 'LookDontAsk').IsChecked
+    if (Save-SkinChoice '' (-not $off)) { (N 'LookNote').Text = $(if ($off) { 'Clip Studio will open without asking.' } else { 'Clip Studio will ask which look when it opens.' }) }
+    else { (N 'LookNote').Text = 'That could not be saved.' }
+})
 (N 'CancelButton').Add_Click({ $win.Close() })
 (N 'CloseButton').Add_Click({ $win.Close() })
 # Calm (11-27): the longer sentences under the choices are shut until he asks for them. Nothing they sit under moves or changes.
 $script:helpNotes = 'HelpShape', 'HelpWaits', 'HelpNeed', 'HelpTrim', 'HelpRxPic', 'HelpRxTop', 'HelpRxSide', 'HelpLow'
 (N 'ShowHelp').Add_Click({ $v = if ((N 'ShowHelp').IsChecked) { 'Visible' } else { 'Collapsed' }; foreach ($n in $script:helpNotes) { (N $n).Visibility = $v } })
+Update-LookButton
 $win.Add_Loaded({ $win.Activate() | Out-Null; Start-Preview })
 if ($script:Embedded) {
     # Hand the page's contents to the Clip Studio window; this script's own window is never shown.
@@ -490,7 +528,7 @@ if ($script:Embedded) {
     (N 'CancelButton').Visibility = 'Collapsed'
     (N 'Scroll').MaxHeight = [Math]::Max(420, [Windows.SystemParameters]::WorkArea.Height - 250)
     # any change makes the button say Save again
-    $panel.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent, [Windows.RoutedEventHandler] { param($src, $e) if ($e.OriginalSource -ne (N 'SaveButton')) { (N 'SaveButton').Content = 'Save'; if ($e.OriginalSource -is [Windows.Controls.CheckBox] -or ($e.OriginalSource -is [Windows.Controls.RadioButton] -and $e.OriginalSource.GroupName -ne 'pv')) { $script:dirty = $true } } })
+    $panel.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent, [Windows.RoutedEventHandler] { param($src, $e) if ($e.OriginalSource -ne (N 'SaveButton')) { (N 'SaveButton').Content = 'Save'; if (($e.OriginalSource -is [Windows.Controls.CheckBox] -and $e.OriginalSource.Name -ne 'LookDontAsk') -or ($e.OriginalSource -is [Windows.Controls.RadioButton] -and $e.OriginalSource.GroupName -notin 'pv', 'skinpick')) { $script:dirty = $true } } })
     $panel.AddHandler([Windows.Controls.TextBox]::TextChangedEvent, [Windows.Controls.TextChangedEventHandler] { param($src, $e) $script:dirty = $true; (N 'SaveButton').Content = 'Save' })
     $script:dirty = $false
     $script:PageContent = $panel
