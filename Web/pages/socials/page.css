@@ -1,0 +1,35 @@
+/* The My socials page (Clip-Socials.ps1): two columns as today (your handles on the left, the tag on the right), divided by one hairline instead of two boxes (the audit,
+   ruling 2). Today's handles column is 448 + 26 wide at the window's scale and the tag column 430; here 660 and 430 with a 24 px gap each side of the hairline. */
+#page-socials { position: relative; width: 1340px; }
+#page-socials .so-col { position: absolute; top: 2px; }
+#page-socials .so-left { left: 0; width: 660px; }
+#page-socials .so-vrule { position: absolute; left: 684px; top: 0; width: 1px; height: 600px; background: var(--hair); }
+#page-socials .so-right { left: 709px; width: 430px; }
+#page-socials .ui-label { margin: 0 0 10px 0; }
+
+/* your handles: a row per platform, its name left (today's 104 px column) and its box */
+#page-socials .so-handle { margin-bottom: 8px; }
+#page-socials .so-handle .ui-field-label { width: 104px; color: var(--text); }
+#page-socials .ui-rule { margin: 12px 0; }
+#page-socials .so-label { display: block; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); margin: 0 0 6px 0; }
+#page-socials .so-typesub { margin-top: 10px; }
+
+/* the tag: a label, then its choice row */
+#page-socials .so-text { display: block; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--text); margin: 0 0 6px 0; }
+#page-socials .so-secrow { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+#page-socials .so-secrow .so-text { margin: 0; }
+#page-socials .so-secrow .ui-seg { border-bottom: 0; padding-bottom: 0; }
+#page-socials .so-secrow.off { opacity: 0.4; }
+#page-socials h3.ui-label { margin: 18px 0 7px 0; }
+
+/* how it will read: the stage colour, the tag in the video's own heavy face, left-aligned at the top (nothing centred, ruling 18); the empty line in the page's face */
+#page-socials .so-stage { min-height: 74px; padding: 16px 16px; background: var(--stage); }
+#page-socials .so-stage.dim .so-tagline, #page-socials .so-stage.dim .so-empty { opacity: 0.45; }
+#page-socials .so-tagline { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; }      /* 14 px between the lead, each handle and the extra line, as today; a wrapped line starts at the left */
+#page-socials .so-word { font-family: "Arial Black", "Arial", sans-serif; font-weight: 900; font-size: 15px; line-height: 19px; color: var(--text); margin: 3px 0; }
+#page-socials .so-part { display: inline-flex; align-items: center; white-space: nowrap; }
+#page-socials .so-logo { width: 19px; height: 19px; color: var(--text); margin: 3px 5px 3px 0; flex: none; }
+#page-socials .so-empty { margin: 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
+
+#page-socials #so-save { margin-top: 14px; }
+#page-socials #so-status { margin-top: 10px; }
