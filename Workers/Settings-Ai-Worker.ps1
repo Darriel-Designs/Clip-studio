@@ -1,5 +1,5 @@
-# The two checks of the Your AI view (Web\pages\settings), run as jobs by Routes\settings.ps1 through Start-ClipChild. Not a route file: it lies one folder down, so
-# Serve-Core.ps1 never loads it. The engine has no script for these two; today they run inside the window (Clip-Ai.ps1 Test-Seat, and its Check sign-in button).
+# The two checks of the Your AI view (Web\pages\settings), run as jobs by Routes\settings.ps1 through Start-ClipChild. Not a route file: it lives in Workers\ (a page's own child scripts),
+# which Serve-Core.ps1 never loads. The engine has no script for these two; today they run inside the window (Clip-Ai.ps1 Test-Seat, and its Check sign-in button).
 #   -Do test    -SeatFile <json: kind, base, model, keyEnv, name>   asks that AI one short question (Invoke-AiSeat, 90 s), as Test-Seat does
 #   -Do signin  -Folder <the login's folder, '' = the usual>        asks the Claude tool whether that login is signed in (Test-ClaudeLoginSignIn)
 # Writes { Ok, Said } (and LoggedIn for signin) to -ResultFile. -SettingsFile points the engine at the same settings.json the server uses.

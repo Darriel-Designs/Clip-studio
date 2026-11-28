@@ -16,6 +16,8 @@
   --group: #0C0C0C; --hair: #2A2D31; --track: #14161A; --seg-on: #3A3F44; --sel-page: #1E2125; --sel-edge: #8B9096;
   --field: #08090A; --field-border: #3A3F44; --rim: #2A2D31; --sec: #14161A; --sec-border: #3A3F44; --stage: #08090A; --switch-off: #3A3F44;
   --good: #3DD68C; --bad: #FF3B30; --warn: #C4C8CC; --thumb: rgba(255, 255, 255, 0.35);
+  /* words drawn ON a clip (the My socials tag, a cover's words in a preview): the video's own white, not the page's off-white text, because it shows the clip as it will be */
+  --on-video: #FFFFFF;
   --font: "Barlow Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif;
   --font-button: "Barlow Condensed SemiBold", "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-mono: "JetBrains Mono", "Menlo", "Consolas", monospace;
@@ -50,6 +52,11 @@ button.ui-pill:active { transform: scale(0.97); }
 button.ui-pill:disabled { opacity: 0.38; cursor: default; transform: none; }
 button.ui-pill.ui-stop { color: var(--bad); }
 button.ui-pill.ui-armed { color: var(--bad); border-color: var(--bad); }
+/* the plain two-press step (a send, a replace, an override, Quit): armed, it is outlined in the text colour; never red */
+button.ui-pill.ui-plain.ui-armed { color: var(--text); border-color: var(--text); }
+/* the gold main button's two-press step: armed, it is outlined in gold on the page colour with its "press again" words */
+button.ui-main.ui-armed { background: transparent; color: var(--main); }
+.ui-ask { display: block; margin-top: 8px; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
 
 /* ---------- toggle: off = an empty track with a grey knob on the left; on = a light track with a dark knob on the right ---------- */
 .ui-toggle { display: flex; align-items: center; min-height: 44px; cursor: pointer; padding: 4px 0; }
@@ -64,16 +71,84 @@ button.ui-pill.ui-armed { color: var(--bad); border-color: var(--bad); }
 .ui-switch[aria-checked="true"]::after { left: 21px; background: var(--on-text); }
 .ui-switch:disabled { opacity: 0.4; cursor: default; }
 .ui-switch:focus-visible { outline-offset: 2px; }
+.ui-toggle.bare { display: inline-flex; padding: 0; }
 
 /* ---------- tab strip and segmented choice: words on the page, the chosen one on a grey fill, a hairline under the row ---------- */
 .ui-tabs, .ui-seg { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--hair); padding-bottom: 4px; }
 .ui-tabs button, .ui-seg button { flex: none; min-width: 46px; min-height: 44px; padding: 6px 12px; margin: 0; border: 0; border-radius: 2px; background: transparent; color: var(--sub);
   font-family: var(--font); font-size: 15px; line-height: 18px; cursor: pointer; }
-.ui-seg.fill button { flex: 1; }
+.ui-seg.fill button, .ui-tabs.fill button { flex: 1; }
+/* a vertical segmented list: the choices one under another, words at the left */
+.ui-seg.vertical { flex-direction: column; flex-wrap: nowrap; border-bottom: 0; padding-bottom: 0; }
+.ui-seg.vertical button { text-align: left; width: 100%; }
+/* a tab whose part is changed and not saved: a small square after its words */
+.ui-tabs button.changed::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: 2px; background: var(--sub); }
 .ui-tabs button:hover, .ui-seg button:hover { color: var(--text); }
 .ui-tabs button[aria-selected="true"], .ui-seg button[aria-checked="true"] { background: var(--seg-on); color: var(--text); font-weight: 600; }
 .ui-tabs button:disabled, .ui-seg button:disabled { opacity: 0.4; cursor: default; }
 .ui-tabs button:focus-visible, .ui-seg button:focus-visible { outline-offset: -2px; }
+
+/* ---------- pick grid and swatches: tiles to pick one of (Brand's kits, templates, pairs, colours) ---------- */
+.ui-picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.ui-pick { min-width: 44px; min-height: 44px; padding: 6px; border: 1px solid var(--hair); border-radius: 2px; background: transparent; color: var(--text); cursor: pointer; font-family: var(--font); font-size: 15px; text-align: left; }
+.ui-pick:hover { background: var(--sec); }
+.ui-pick[aria-checked="true"] { background: var(--sel-page); border-color: var(--sel-edge); }
+.ui-pick:disabled { opacity: 0.4; cursor: default; }
+.ui-pick:focus-visible { outline-offset: 2px; }
+.ui-swatches { gap: 4px; }
+.ui-swatch { width: 44px; height: 44px; padding: 7px; }
+.ui-swatch .chip { display: block; width: 100%; height: 100%; border: 1px solid var(--hair); }
+.ui-swatch[aria-checked="true"] { border-color: var(--text); background: transparent; }
+
+/* ---------- checkbox and the format tile ---------- */
+.ui-check { display: flex; align-items: center; min-height: 44px; padding: 4px 6px 4px 0; border: 0; background: transparent; color: var(--text); cursor: pointer; text-align: left; font-family: var(--font); }
+.ui-check .box { flex: none; width: 20px; height: 20px; margin-right: 10px; border: 1px solid var(--field-border); background: var(--field); border-radius: 2px; display: flex; align-items: center; justify-content: center; }
+.ui-check .box svg { width: 14px; height: 14px; visibility: hidden; }
+.ui-check[aria-checked="true"] .box { background: var(--text); border-color: var(--text); color: var(--on-text); }
+.ui-check[aria-checked="true"] .box svg { visibility: visible; }
+.ui-check .words { display: flex; flex-direction: column; min-width: 0; }
+.ui-check .text { font-size: 15px; line-height: 19px; }
+.ui-check:disabled { opacity: 0.4; cursor: default; }
+.ui-check:focus-visible { outline-offset: 2px; }
+.ui-tile { flex-direction: column; align-items: flex-start; width: 104px; padding: 0; }
+.ui-tile .pic { position: relative; display: block; width: 104px; aspect-ratio: 9 / 16; background: var(--stage); border: 1px solid var(--hair); overflow: hidden; margin-bottom: 4px; }
+.ui-tile.wide { width: 184px; }
+.ui-tile.wide .pic { width: 184px; aspect-ratio: 16 / 9; }
+.ui-tile .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ui-tile .line { display: flex; align-items: center; min-height: 36px; }
+
+/* ---------- chat rows ---------- */
+.ui-chat { padding: 8px 0; border-bottom: 1px solid var(--hair); }
+.ui-chat .who { font-size: 14px; line-height: 18px; color: var(--sub); }
+.ui-chat .who .when { margin-left: 8px; font-family: var(--font-mono); font-size: 11px; }
+.ui-chat .said { font-size: 15px; line-height: 19px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+.ui-chat.note .said { color: var(--sub); }
+.ui-chat .acts { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- the stage rail (Stages): each stage its number and a plain word for its state ---------- */
+.ui-rail { display: grid; grid-template-columns: repeat(7, 1fr); }
+.ui-step { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: var(--text); text-align: left; cursor: pointer; font-family: var(--font); }
+.ui-step:hover { background: var(--sec); }
+.ui-step[aria-selected="true"] { background: var(--sel-page); border-color: var(--sel-edge); }
+.ui-step:focus-visible { outline-offset: -2px; }
+.ui-step .top { display: flex; align-items: center; }
+.ui-step .node { flex: none; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--sec-border); color: var(--sub); }
+.ui-step .num { font-family: var(--font-mono); font-size: 13px; }
+.ui-step .mark { display: inline-flex; align-items: center; margin-left: 8px; font-size: 14px; line-height: 17px; color: var(--faint); }
+.ui-step .mark svg { width: 13px; height: 13px; margin-right: 4px; }
+.ui-step.is-done .node { background: var(--on); border-color: var(--on); color: var(--on-text); }
+.ui-step.is-done .mark { color: var(--text); }
+.ui-step.is-needs-you .node { border-color: var(--bad); color: var(--bad); }      /* red only where a stage needs him */
+.ui-step.is-needs-you .mark { color: var(--bad); }
+.ui-step.is-ready .mark, .ui-step.is-held .mark, .ui-step.is-to-do-again .mark { color: var(--sub); }
+.ui-step .stitle { margin-top: 10px; font-size: 14px; color: var(--sub); line-height: 17px; }
+.ui-step .seat { font-size: 17px; font-weight: 600; line-height: 21px; }
+.ui-step .chips { margin-top: 5px; min-height: 19px; }
+.ui-step .rhead { margin-top: 6px; font-size: 14px; line-height: 18px; color: var(--text); }
+.ui-step .rsub { font-size: 14px; line-height: 18px; }
+
+/* ---------- an empty state: one grey line at the top left (ruling 18) ---------- */
+.ui-empty { margin: 0; padding: 2px 0 0 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); text-align: left; }
 
 /* ---------- text field ---------- */
 .ui-field { display: flex; align-items: center; }
@@ -113,7 +188,8 @@ textarea.ui-input { height: auto; min-height: 46px; padding: 8px 10px; resize: v
 .ui-chip.good { color: var(--good); border-color: var(--good); }
 
 /* ---------- clip card with its still (Library, Found clips) ---------- */
-.ui-cards { display: flex; flex-wrap: wrap; gap: 8px; }
+.ui-list.ui-cards { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px; }
+.ui-list.ui-cards.column { flex-direction: column; flex-wrap: nowrap; gap: 0; }
 .ui-card { display: flex; flex-direction: column; width: 172px; padding: 6px; border: 1.5px solid var(--hair); border-radius: 2px; background: var(--group); color: var(--text); cursor: pointer; text-align: left; font-family: var(--font); }
 .ui-card:hover { background: var(--sec); }
 .ui-card[aria-selected="true"] { background: var(--sel-page); border-color: var(--sel-edge); }
@@ -121,6 +197,7 @@ textarea.ui-input { height: auto; min-height: 46px; padding: 8px 10px; resize: v
 .ui-card .still img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .ui-card.wide .still { aspect-ratio: 16 / 9; }
 .ui-card .title { font-size: 14px; line-height: 18px; margin: 8px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-card .sub { margin: 2px 2px 0; white-space: normal; }
 .ui-card .chips { margin: 10px 2px 2px; min-height: 19px; }
 
 /* ---------- fold: "> More" ---------- */
@@ -158,6 +235,7 @@ textarea.ui-input { height: auto; min-height: 46px; padding: 8px 10px; resize: v
 /* ---------- the confirm step (never a browser dialog): the button asks again, in red, for a few seconds ---------- */
 .ui-confirm { display: flex; align-items: center; flex-wrap: wrap; }
 .ui-confirm .ask { font-family: var(--font); font-size: 14px; color: var(--bad); margin-left: 10px; }
+.ui-confirm.plain .ask { color: var(--sub); }
 
 /* ---------- scrolling lists keep today's thin thumb ---------- */
 .ui-scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }

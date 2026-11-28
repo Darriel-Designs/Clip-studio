@@ -2,7 +2,8 @@
 # small pool of worker runspaces; each worker dot-sources THIS file once (and the main thread does too, first), so every function below and every route a Routes\*.ps1 file
 # registers exist in each worker. Nothing here is shared between workers but $ClipShared, a synchronized hashtable the server gives every runspace:
 #   Token, Port, AllowedHosts, AllowedOrigins, TestHooks, Root, Forms (the anti-forgery tokens handed out with the page), Jobs (the long jobs), Lock, LogFile, SettingsFile,
-#   SeenFile, Stop (true asks the server to end), HostExe (the PowerShell the server runs under; jobs run under the same one).
+#   SeenFile, Seams (the test seams, -TestHooks only: Get-ClipSeam), Stop (true asks the server to end), HostExe (the PowerShell the server runs under; jobs run under it too).
+#     Register-ClipUpload -Page brand -Name logo -Types png, jpg -Folder 'uploads/logo' -Handler { param($R, $Stored) Out-ClipDone "stored $($Stored.Name)" }
 # A route file (Routes\<page>.ps1) does only this:
 #     Register-ClipRoute -Method GET  -Page brand -Path '/api/brand'      -Handler { param($R) Out-ClipJson (Get-Brand) }
 #     Register-ClipRoute -Method POST -Page brand -Path '/api/brand/save' -Handler { param($R) Save-Brand $R.Body.brand; Out-ClipDone 'saved the brand' }
@@ -27,7 +28,19 @@ $script:Win = ([IO.Path]::DirectorySeparatorChar -eq '\')
 $script:PathCmp = $(if ($script:Win) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal })
 $script:ChunkMax = 4MB          # the most one ranged answer carries; an open range is answered in parts so one video never holds a worker long
 $script:BodyMax = 65536         # the largest POST body any action takes unless its route says less
+$script:UploadMax = 16MB        # the largest file an upload action (Register-ClipUpload) takes unless its route says less
 $script:ClipGets = @{}; $script:ClipPosts = @{}; $script:ClipJobKinds = @{}
+
+# ---------- test seams: one place (Serve-ClipStudio.ps1 -Seam Name=Value, accepted only with -TestHooks) ----------
+# A route never reads an environment variable of its own to be tested: it asks Get-ClipSeam for the file or folder a test points it at, and uses the app's own when the
+# answer is ''. The names (the allow-list is in Serve-ClipStudio.ps1): FeedbackDir, BrandFile, SeatsFile, SocialsFile, PostQueueFile, PostDraftsFile, PostedLogFile,
+# SoundsDir, UploadDir, ChatDir, ResolveStub, and StandIn (Script.ps1=Tests/Stand-In.ps1: Start-ClipChild runs the stand-in in that script's place, with the same arguments).
+# The engine's own seams (CLIP_BRAND_FILE, CLIP_SEATS_FILE, CLIP_SOCIALS_FILE) are set by the server from BrandFile, SeatsFile and SocialsFile, before the engine loads.
+function Get-ClipSeam([string]$Name) {
+    if (-not $ClipShared.TestHooks -or -not $ClipShared.Seams) { return '' }
+    $v = $ClipShared.Seams[$Name]; if ($v) { return [string]$v }; return ''
+}
+function Get-ClipStandIn([string]$Script) { return (Get-ClipSeam ('StandIn:' + ($Script -replace '\\', '/').ToLower())) }
 
 # ---------- registering ----------
 # A page's GET and POST handlers. The path is /api/<page> or /api/<page>/<name> (lower case, letters, digits and dashes): a builder's page owns its own corner of the address
@@ -49,14 +62,73 @@ function Register-ClipRoute {
 #   -Key      { param($Body) <text> } two jobs of this kind with the same key never run at once (one recording processed once): the second start is refused, 409.
 #   -Progress { param($Job) <text> } a line for the status poll (read a progress file the job writes). Optional.
 #   -Cancel   { param($Job) }        how to stop it the engine's own way. Optional: without it the process and (under PowerShell 7) its children are ended.
+#   -OnEnd    { param($Job, $Result) } runs ONCE when the job has ended (done, failed or cancelled), on whichever request first sees it end (a status poll, /api/jobs, or the
+#             shell's /api/shell, which the page polls every 15 s even when the page that started the job is no longer shown). $Result is the result file's JSON or $null.
+#             Return a short line (it is logged). For what the server must do after a job, not the page: the Library's chat note, for example.
 function Register-ClipJob {
     param([Parameter(Mandatory)][string]$Page, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Start,
-          [scriptblock]$Key, [scriptblock]$Progress, [scriptblock]$Cancel)
+          [scriptblock]$Key, [scriptblock]$Progress, [scriptblock]$Cancel, [scriptblock]$OnEnd)
     $kind = "$Page.$Name"
     if ($script:ClipJobKinds.ContainsKey($kind)) { throw "Register-ClipJob: $kind is registered twice" }
-    $script:ClipJobKinds[$kind] = @{ Page = $Page; Name = $Name; Start = $Start; Key = $Key; Progress = $Progress; Cancel = $Cancel }
+    $script:ClipJobKinds[$kind] = @{ Page = $Page; Name = $Name; Start = $Start; Key = $Key; Progress = $Progress; Cancel = $Cancel; OnEnd = $OnEnd }
     $k = $kind
     Register-ClipRoute -Method POST -Page $Page -Path "/api/$Page/$Name" -Handler ([scriptblock]::Create("param(`$R) Start-ClipJob '$k' `$R.Body"))
+}
+# A guarded file upload (a logo, a sound): POST /api/<page>/<name> with the file's bytes as the body (Content-Type application/octet-stream, its length stated) and
+# its name in the X-Clip-Name header (URL-encoded; used only for a readable stored name). Every write guard applies, the same as a JSON action, and then:
+#   -MaxBytes  the cap (at most 16 MB): a longer body is refused (413) before a byte is read
+#   -Types     the allow-list, by what the bytes ARE (Get-ClipFileKind reads the first bytes), never by the name: png jpg gif webp bmp wav mp3 m4a ogg flac
+#   -Folder    where it is stored: a folder under the app's own folder ('uploads/logo', 'tools/sounds'); nothing else can be named. -Seam names the test seam that moves
+#              it (SoundsDir, UploadDir) under -TestHooks only. The file is written to a temporary name in that folder and then renamed, never over an existing file.
+#   -Handler   { param($R, $Stored) ... }  $Stored = @{ Full; Name; Kind; Bytes }: what to do with it (Out-ClipDone '<what changed>' $data). If the handler refuses
+#              (returns Out-ClipError), the stored file is removed again.
+function Register-ClipUpload {
+    param([Parameter(Mandatory)][string]$Page, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string[]]$Types, [Parameter(Mandatory)][string]$Folder,
+          [Parameter(Mandatory)][scriptblock]$Handler, [long]$MaxBytes = 4MB, [string]$Seam = '')
+    foreach ($t in $Types) { if ($t -notin $script:ClipFileKinds.Keys) { throw "Register-ClipUpload: '$t' is not a kind Get-ClipFileKind knows ($(@($script:ClipFileKinds.Keys) -join ', '))" } }
+    if ($Folder -match '(^|[\\/])\.\.([\\/]|$)' -or $Folder -match '^[\\/]' -or $Folder.Contains(':')) { throw "Register-ClipUpload: the folder '$Folder' must be a folder under the app's own folder" }
+    $path = "/api/$Page/$Name"
+    Register-ClipRoute -Method POST -Page $Page -Path $path -Handler $Handler -MaxBody 1
+    $r = $script:ClipPosts[$path]
+    $r.Upload = $true; $r.MaxBody = [Math]::Min([Math]::Max(1, $MaxBytes), $script:UploadMax); $r.Types = @($Types); $r.Folder = $Folder; $r.Seam = $Seam
+}
+# What a file IS, from its first bytes (never its name): 'png' | 'jpg' | 'gif' | 'webp' | 'bmp' | 'wav' | 'mp3' | 'm4a' | 'ogg' | 'flac', or '' (none of these).
+$script:ClipFileKinds = [ordered]@{ png = '.png'; jpg = '.jpg'; gif = '.gif'; webp = '.webp'; bmp = '.bmp'; wav = '.wav'; mp3 = '.mp3'; m4a = '.m4a'; ogg = '.ogg'; flac = '.flac' }
+function Get-ClipFileKind([byte[]]$B) {
+    if (-not $B -or $B.Length -lt 12) { return '' }
+    $a = [Text.Encoding]::ASCII
+    if ($B[0] -eq 0x89 -and $a.GetString($B, 1, 3) -eq 'PNG' -and $B[4] -eq 0x0D -and $B[5] -eq 0x0A) { return 'png' }
+    if ($B[0] -eq 0xFF -and $B[1] -eq 0xD8 -and $B[2] -eq 0xFF) { return 'jpg' }
+    if ($a.GetString($B, 0, 6) -in 'GIF87a', 'GIF89a') { return 'gif' }
+    if ($a.GetString($B, 0, 4) -eq 'RIFF' -and $a.GetString($B, 8, 4) -eq 'WEBP') { return 'webp' }
+    if ($a.GetString($B, 0, 4) -eq 'RIFF' -and $a.GetString($B, 8, 4) -eq 'WAVE') { return 'wav' }
+    if ($B[0] -eq 0x42 -and $B[1] -eq 0x4D -and $B.Length -ge 26 -and [BitConverter]::ToUInt32($B, 2) -eq [uint32]$B.Length) { return 'bmp' }      # BM and the file's own length
+    if ($a.GetString($B, 0, 3) -eq 'ID3' -or ($B[0] -eq 0xFF -and ($B[1] -band 0xE0) -eq 0xE0 -and ($B[1] -band 0x06) -ne 0)) { return 'mp3' }
+    if ($a.GetString($B, 4, 4) -eq 'ftyp' -and $a.GetString($B, 8, 3) -in 'M4A', 'M4B', 'mp4', 'iso', 'isom') { return 'm4a' }
+    if ($a.GetString($B, 0, 4) -eq 'OggS') { return 'ogg' }
+    if ($a.GetString($B, 0, 4) -eq 'fLaC') { return 'flac' }
+    return ''
+}
+# The folder an upload action stores into: the seam's (tests only) or the app's own folder joined with -Folder, made if missing; it must lie under the app's folder.
+function Get-ClipUploadDir($Route) {
+    $seam = $(if ($Route.Seam) { Get-ClipSeam $Route.Seam } else { '' }); if (-not $seam) { $seam = Get-ClipSeam 'UploadDir'; if ($seam) { $seam = Join-Path $seam ($Route.Folder -replace '[\\/]', '-') } }
+    if ($seam) { $dir = [IO.Path]::GetFullPath($seam) }
+    else {
+        $rootFull = [IO.Path]::GetFullPath($script:CoreRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+        $p = $rootFull; foreach ($seg in ($Route.Folder -split '[\\/]')) { if ($seg) { $p = Join-Path $p $seg } }
+        $dir = [IO.Path]::GetFullPath($p); if (-not $dir.StartsWith($rootFull, $script:PathCmp)) { throw "the upload folder $($Route.Folder) is not under the app's folder" }
+    }
+    if (-not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
+    return $dir
+}
+# A stored name from the name the browser sent: its base only, letters, digits, space, dash, underscore, dot and comma (60 at most), and the extension of what the
+# bytes are. A name already there gets " (2)", " (3)" ... : nothing is ever written over.
+function Get-ClipUploadName([string]$Dir, [string]$Sent, [string]$Ext) {
+    $base = [IO.Path]::GetFileNameWithoutExtension(@($Sent.Split([char[]]'\/'))[-1])
+    $base = ($base -replace '[^A-Za-z0-9 ._,-]', '').Trim(' ', '.'); if ($base.Length -gt 60) { $base = $base.Substring(0, 60).Trim(' ', '.') }; if (-not $base) { $base = 'upload' }
+    $n = $base + $Ext; $i = 2
+    while ([IO.File]::Exists((Join-Path $Dir $n))) { $n = "$base ($i)$Ext"; $i++ }
+    return $n
 }
 
 # ---------- answers a handler returns ----------
@@ -121,7 +193,9 @@ function Get-RelPath([string]$Full) {
 function Get-ContentType([string]$Path) {
     switch ([IO.Path]::GetExtension($Path).ToLower()) {
         '.html' { 'text/html; charset=utf-8' } '.css' { 'text/css; charset=utf-8' } '.js' { 'text/javascript; charset=utf-8' } '.ttf' { 'font/ttf' }
-        '.mp4' { 'video/mp4' } '.jpg' { 'image/jpeg' } '.png' { 'image/png' } '.json' { 'application/json; charset=utf-8' } default { 'application/octet-stream' }
+        '.mp4' { 'video/mp4' } '.jpg' { 'image/jpeg' } '.jpeg' { 'image/jpeg' } '.png' { 'image/png' } '.gif' { 'image/gif' } '.webp' { 'image/webp' } '.bmp' { 'image/bmp' }
+        '.wav' { 'audio/wav' } '.mp3' { 'audio/mpeg' } '.m4a' { 'audio/mp4' } '.ogg' { 'audio/ogg' } '.flac' { 'audio/flac' }
+        '.json' { 'application/json; charset=utf-8' } default { 'application/octet-stream' }
     }
 }
 # The pages that exist: a folder under Web\pages with a page.js. The demo page only with -TestHooks.
@@ -147,14 +221,20 @@ function ConvertTo-ClipArg([string]$a) {
 # Starts one of the app's own scripts as a child PowerShell with no window, the way Clip-Home.ps1's Run-Hidden does (-NoProfile -ExecutionPolicy Bypass -File <script> <args>),
 # but through ProcessStartInfo (CreateNoWindow) instead of Run-Hidden's hidden window style, which only Windows has, and under the PowerShell the server itself runs under
 # (Run-Hidden names Windows PowerShell by its file name). $Script is a path under the app's folder ('After-Stream.ps1', 'Splitter/ClipSplitter.ps1'); nothing outside it can be started.
+# Under -TestHooks a stand-in named by the StandIn seam runs in the script's place, with the same arguments, and is told which script it stands in for in the
+# CLIPSTUDIO_STANDIN_FOR environment variable. Every child is given CLIPSTUDIO_SETTINGS_FILE when the server was pointed at its own settings.json (-SettingsFile): the
+# engine's Common.ps1 still fixes $script:SettingsFile to the app's folder, so honouring that variable is the engine's one-line part (the engine work list).
 function Start-ClipChild([string]$Script, [string[]]$Arguments = @()) {
-    $full = Resolve-InsideRoot $script:CoreRoot $Script
-    if (-not $full -or [IO.Path]::GetExtension($full).ToLower() -ne '.ps1') { throw "Start-ClipChild: $Script is not one of the app's scripts" }
+    $run = $Script; $sub = Get-ClipStandIn $Script; if ($sub) { $run = $sub }
+    $full = Resolve-InsideRoot $script:CoreRoot $run
+    if (-not $full -or [IO.Path]::GetExtension($full).ToLower() -ne '.ps1') { throw "Start-ClipChild: $run is not one of the app's scripts" }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $ClipShared.HostExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $script:CoreRoot
     $psi.Arguments = ((@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $full) + @($Arguments)) | ForEach-Object { ConvertTo-ClipArg ([string]$_) }) -join ' '
+    if ($ClipShared.SettingsFile) { $psi.EnvironmentVariables['CLIPSTUDIO_SETTINGS_FILE'] = [string]$ClipShared.SettingsFile }
+    if ($sub) { $psi.EnvironmentVariables['CLIPSTUDIO_STANDIN_FOR'] = $Script }
     $p = [Diagnostics.Process]::Start($psi)
-    return @{ Process = $p; ResultFile = $null; Note = $Script }
+    return @{ Process = $p; ResultFile = $null; Note = $(if ($sub) { "$Script (test stand-in $sub)" } else { $Script }) }
 }
 # Ends a process and, where .NET can (PowerShell 7: Process.Kill(true)), every process it started. Under Windows PowerShell 5.1 (.NET Framework) only the process itself ends.
 function Stop-ClipProcessTree($p) {
@@ -189,6 +269,17 @@ function Update-ClipJobState($j) {
         $j.ExitCode = $code; $j.Ended = [DateTime]::UtcNow
         $j.State = $(if ($j.Cancelled) { 'cancelled' } elseif ($code -eq 0) { 'done' } else { 'failed' })
     }
+    if ($j.State -ne 'running') { Invoke-ClipJobEnd $j }
+}
+# The kind's -OnEnd, once per job: whichever worker first sees the job ended takes it (under the lock), then runs it outside the lock. What it says is logged.
+function Invoke-ClipJobEnd($j) {
+    $k = $script:ClipJobKinds[$j.Kind]; if (-not $k -or -not $k.OnEnd) { return }
+    $mine = Use-ClipLock { if ($j.EndRan) { return $false }; $j.EndRan = $true; return $true }
+    if (-not $mine) { return }
+    $result = $null
+    try { if ($j.ResultFile -and [IO.File]::Exists($j.ResultFile) -and (Get-Item -LiteralPath $j.ResultFile).Length -le 1MB) { $result = [IO.File]::ReadAllText($j.ResultFile) | ConvertFrom-Json } } catch { Add-SilentError $_ }
+    try { $said = [string](& $k.OnEnd $j $result); Write-ClipLog "$($j.Kind) ended ($($j.State)): $(if ($said) { $said } else { 'nothing more to do' })" }
+    catch { Add-SilentError $_; Write-ClipLog "$($j.Kind) ended ($($j.State)): its end step failed: $($_.Exception.Message)" }
 }
 function Get-ClipJobView($j) {
     Update-ClipJobState $j
@@ -282,7 +373,9 @@ function Test-ClipWriteGuard($req, [string]$Path) {
     $site = [string]$req.Headers['Sec-Fetch-Site']; if ($site -and $site -ne 'same-origin') { return @(403, 'Only Clip Studio''s own page can change anything.') }
     if (-not (Test-ClipFormToken ([string]$req.Headers['X-Clip-Form']))) { return @(403, 'This page is out of date: reload it, then try again.') }
     $route = $script:ClipPosts[$Path]; if (-not $route) { return @(404, 'Not an action.') }
-    $ct = [string]$req.ContentType; if (-not $ct -or -not $ct.ToLower().StartsWith('application/json')) { return @(415, 'An action takes JSON.') }
+    $ct = [string]$req.ContentType
+    if ($route.Upload) { if (-not $ct -or -not $ct.ToLower().StartsWith('application/octet-stream')) { return @(415, 'An upload takes the file''s bytes.') } }
+    elseif (-not $ct -or -not $ct.ToLower().StartsWith('application/json')) { return @(415, 'An action takes JSON.') }
     if ($req.ContentLength64 -lt 0 -or ([string]$req.Headers['Transfer-Encoding']) -match 'chunked') { return @(411, 'An action states its length.') }
     if ($req.ContentLength64 -gt $route.MaxBody) { return @(413, 'Too long.') }
     return $null
@@ -294,6 +387,33 @@ function Read-ClipBody($req) {
     if ($got -ne $n) { throw 'the body was shorter than its stated length' }
     $text = [Text.Encoding]::UTF8.GetString($buf)
     return ($text | ConvertFrom-Json)
+}
+# An upload action, after every write guard: the bytes are read (their stated length, at most the action's cap), their kind is read from the bytes against the
+# action's allow-list, the file is stored under its folder by a new name, and the action's handler is told. Anything refused leaves no file behind.
+function Invoke-ClipUpload($req, $res, [string]$Path, $Route) {
+    $what = $Path.Substring(5).Replace('/', '.')
+    $n = [int]$req.ContentLength64
+    if ($n -le 0) { Write-ClipLog "$what refused (400): an empty upload"; Send-Text $res 400 'No file was sent.'; return }
+    $buf = New-Object byte[] $n; $got = 0
+    while ($got -lt $n) { $r = $req.InputStream.Read($buf, $got, $n - $got); if ($r -le 0) { break }; $got += $r }
+    if ($got -ne $n) { Write-ClipLog "$what refused (400): the body was shorter than its length"; Send-Text $res 400 'The file did not arrive whole.'; return }
+    $kind = Get-ClipFileKind $buf
+    if (-not $kind -or $kind -notin $Route.Types) { $t = "Not a $(@($Route.Types) -join ', ') file."; Write-ClipLog "$what refused (415): $t (the bytes are $(if ($kind) { $kind } else { 'none of the known kinds' }))"; Send-Text $res 415 $t; return }
+    $sent = ''; try { $sent = [Uri]::UnescapeDataString([string]$req.Headers['X-Clip-Name']) } catch { $sent = '' }
+    $stored = $null
+    $dir = Get-ClipUploadDir $Route
+    $name = Use-ClipLock {
+        $nm = Get-ClipUploadName $dir $sent $script:ClipFileKinds[$kind]
+        $tmp = Join-Path $dir ('.upload-' + [Guid]::NewGuid().ToString('N') + '.part')
+        [IO.File]::WriteAllBytes($tmp, $buf); [IO.File]::Move($tmp, (Join-Path $dir $nm)); $nm
+    }
+    $full = Join-Path $dir $name
+    $stored = @{ Full = $full; Name = $name; Kind = $kind; Bytes = $n }
+    $reply = $null
+    try { $R = [pscustomobject]@{ Path = $Path; Request = $req; Body = $null; Page = $Route.Page }; $reply = & $Route.Handler $R $stored }
+    catch { try { [IO.File]::Delete($full) } catch { }; throw }
+    if ($reply -is [hashtable] -and $reply.ClipReply -eq 'text' -and $reply.Status -ge 400) { try { [IO.File]::Delete($full) } catch { Add-SilentError $_ } }
+    Send-ClipReply $req $res $reply $what
 }
 function Send-ClipReply($req, $res, $reply, [string]$What = '') {
     if ($reply -is [hashtable] -and $reply.ClipReply) {
@@ -324,6 +444,7 @@ function Invoke-ClipRequest($ctx) {
         $g = Test-ClipWriteGuard $req $path
         if ($g) { if ($g[0] -ne 404) { Write-ClipLog "POST $path refused ($($g[0])): $($g[1])" }; Send-Text $res $g[0] $g[1]; return }
         $route = $script:ClipPosts[$path]
+        if ($route.Upload) { Invoke-ClipUpload $req $res $path $route; return }
         $body = $null; try { $body = Read-ClipBody $req } catch { Write-ClipLog "POST $path refused (400): the body is not JSON"; Send-Text $res 400 'The body is not JSON.'; return }
         $R = [pscustomobject]@{ Path = $path; Request = $req; Body = $body; Page = $route.Page }
         $reply = & $route.Handler $R
@@ -338,7 +459,12 @@ function Invoke-ClipRequest($ctx) {
     if ($path -eq '/') {
         $html = [IO.File]::ReadAllText((Join-Path $script:WebRoot 'index.html'))
         $html = $html.Replace('<!--form-->', '<meta name="cs-form" content="' + (New-ClipFormToken) + '">')
-        if ($ClipShared.TestHooks -and (Get-QueryValue $req 'probe') -eq '1') { $html = $html.Replace('<!--probe-->', '<script src="/static/test/probe.js"></script>') }
+        # TEST ONLY: ?probe=1 puts Web\test\probe.js (the Preview's) on the page; ?probe=<page> puts Web\test\<page>-probe.js, when that file exists
+        $pr = [string](Get-QueryValue $req 'probe')
+        if ($ClipShared.TestHooks -and $pr) {
+            $pf = $(if ($pr -eq '1') { 'probe.js' } elseif ($pr -cmatch '^[a-z][a-z0-9-]{0,30}$') { "$pr-probe.js" } else { '' })
+            if ($pf -and [IO.File]::Exists((Join-Path (Join-Path $script:WebRoot 'test') $pf))) { $html = $html.Replace('<!--probe-->', '<script src="/static/test/' + $pf + '"></script>') }
+        }
         Send-Text $res 200 $html 'text/html; charset=utf-8'; return
     }
     if ($path.StartsWith('/static/')) {

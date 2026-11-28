@@ -17,15 +17,33 @@
 #     -Workers n  how many requests are answered at the same time (1 = one at a time, as the proof did)
 #     -Instance   the name of the one-running-copy check (the tests give each server its own); its address is kept in <temp>\clipstudio-web-<name>.json while it runs
 #     -SettingsFile / -SeenFile / -LogFile   point the engine's settings.json, seen-clips.json and the app's log elsewhere (the tests; normal use leaves them as the app has them)
+#     -Seam Name=Value[;Name=Value...]   TEST ONLY (refused without -TestHooks): the one place a test points a route at its own files (Get-ClipSeam in Serve-Core.ps1).
+#                 Names: FeedbackDir, BrandFile, SeatsFile, SocialsFile, PostQueueFile, PostDraftsFile, PostedLogFile, SoundsDir, UploadDir, ChatDir, ResolveStub, and
+#                 StandIn=<Script.ps1>><Tests/Stand-In.ps1> (any number: the stand-in runs in that script's place). BrandFile, SeatsFile and SocialsFile also set the
+#                 engine's own seams (CLIP_BRAND_FILE, CLIP_SEATS_FILE, CLIP_SOCIALS_FILE) before it loads, so the engine and every child read the same file.
 # ASCII-only source.
 param([int]$Port = 0, [string]$Recordings = '', [switch]$PrintUrl, [int]$Once = 0, [switch]$TestHooks, [int]$Workers = 6, [string]$Instance = 'main',
-      [string]$SettingsFile = '', [string]$SeenFile = '', [string]$LogFile = '')
+      [string]$SettingsFile = '', [string]$SeenFile = '', [string]$LogFile = '', [string[]]$Seam = @())
 
 $ErrorActionPreference = 'Stop'
 if ($Recordings) { $env:CLIPSTUDIO_RECORDINGS = $Recordings }
 if (-not $env:TEMP) { $env:TEMP = [IO.Path]::GetTempPath() }
 if ($Instance -cnotmatch '^[A-Za-z0-9-]{1,48}$') { throw "-Instance '$Instance': letters, digits and dashes only" }
 $Workers = [Math]::Max(1, [Math]::Min(16, $Workers))
+# The test seams: Name=Value, split on ';' (a command line gives one string), each name on the allow-list, and only with -TestHooks.
+$seams = @{}
+$seamNames = 'FeedbackDir', 'BrandFile', 'SeatsFile', 'SocialsFile', 'PostQueueFile', 'PostDraftsFile', 'PostedLogFile', 'SoundsDir', 'UploadDir', 'ChatDir', 'ResolveStub', 'StandIn'
+foreach ($one in @($Seam | ForEach-Object { ([string]$_).Split(';') } | Where-Object { $_.Trim() })) {
+    if (-not $TestHooks) { throw '-Seam is for the tests and needs -TestHooks' }
+    $ix = $one.IndexOf('='); if ($ix -lt 1) { throw "-Seam '$one': Name=Value" }
+    $nm = $one.Substring(0, $ix).Trim(); $val = $one.Substring($ix + 1).Trim()
+    if ($nm -notin $seamNames) { throw "-Seam: '$nm' is not a seam ($($seamNames -join ', '))" }
+    if ($nm -eq 'StandIn') { $gt = $val.IndexOf('>'); if ($gt -lt 1) { throw "-Seam StandIn=<Script.ps1>><Tests/Stand-In.ps1>" }; $seams['StandIn:' + ($val.Substring(0, $gt).Trim() -replace '\\', '/').ToLower()] = $val.Substring($gt + 1).Trim() }
+    else { $seams[$nm] = $val }
+}
+if ($seams['BrandFile']) { $env:CLIP_BRAND_FILE = $seams['BrandFile'] }
+if ($seams['SeatsFile']) { $env:CLIP_SEATS_FILE = $seams['SeatsFile'] }
+if ($seams['SocialsFile']) { $env:CLIP_SOCIALS_FILE = $seams['SocialsFile'] }
 
 # ---------- one running copy per instance ----------
 # A lock file held open (no sharing) for the server's whole life, beside it a small JSON with the address. A second start cannot open the lock: it prints the first one's
@@ -50,7 +68,7 @@ $ClipShared = [hashtable]::Synchronized(@{
     Root = $PSScriptRoot; Boot = (Join-Path $PSScriptRoot 'Serve-Core.ps1'); TestHooks = [bool]$TestHooks
     Forms = [hashtable]::Synchronized(@{}); Jobs = [hashtable]::Synchronized(@{}); Lock = (New-Object Object); Stop = $false
     LogFile = $(if ($LogFile) { $LogFile } else { Join-Path $PSScriptRoot 'ClipHotkeys.log' })
-    SettingsFile = $SettingsFile; SeenFile = $SeenFile; HostExe = (Get-Process -Id $PID).Path; Instance = $Instance
+    SettingsFile = $SettingsFile; SeenFile = $SeenFile; HostExe = (Get-Process -Id $PID).Path; Instance = $Instance; Seams = [hashtable]::Synchronized($seams)
 })
 
 $listener = $null; $pool = $null; $busy = New-Object Collections.ArrayList
@@ -84,7 +102,7 @@ Invoke-ClipServe $ctx
 
     try { [IO.File]::WriteAllText($infoPath, ([ordered]@{ Url = $url; Pid = $PID; Port = $Port; Started = (Get-Date).ToString('s') } | ConvertTo-Json -Compress)) } catch { Add-SilentError $_ }
     if ($PrintUrl) { [Console]::Out.WriteLine("URL $url"); [Console]::Out.Flush() }
-    Write-ClipLog "web server started on 127.0.0.1:$Port ($Workers at a time, PowerShell $($PSVersionTable.PSVersion))"
+    Write-ClipLog "web server started on 127.0.0.1:$Port ($Workers at a time, PowerShell $($PSVersionTable.PSVersion))$(if ($seams.Count) { '; test seams: ' + ((@($seams.Keys) | Sort-Object) -join ', ') })"
 
     $served = 0; $pending = $null
     while (-not $ClipShared.Stop -and $listener.IsListening) {

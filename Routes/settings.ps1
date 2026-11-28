@@ -16,14 +16,14 @@
 #   POST /api/settings/logins-add          { folder }                  a sign-in added to the list ('' is the usual one)
 #   POST /api/settings/ai-test             job   one short question to the AI as set on the page (Invoke-AiSeat, up to 90 s)
 #   POST /api/settings/logins-check        job   "Check sign-in" for one login (Test-ClaudeLoginSignIn)
-# Both jobs run Routes\settings\Settings-Ai-Worker.ps1 (the engine has no script for them: today they run inside the window, Clip-Ai.ps1 Test-Seat and the
+# Both jobs run Workers\Settings-Ai-Worker.ps1 (the engine has no script for them: today they run inside the window, Clip-Ai.ps1 Test-Seat and the
 # Check sign-in button). Keys are NOT saved or removed here: today that writes the Windows user environment, a Windows-only call this file may not make.
 . (Join-Path $script:CoreRoot 'Stages.ps1')      # Get-StageTitle, and Seats.ps1 (Get-CrewSeat and the rest), which Stages.ps1 loads
 
 $script:SxRatios = @('9:16', '16:9', '1:1', '4:5')
 $script:SxStyles = @('classic', 'yellow', 'boxed', 'pop', 'word', 'glow')
 $script:SxPreviewNames = @('hook', 'gameplay', 'story', 'fill', 'fit', 'source', 'captioned')
-$script:SxWorker = 'Routes/settings/Settings-Ai-Worker.ps1'
+$script:SxWorker = 'Workers/Settings-Ai-Worker.ps1'
 # COPIED FROM Clip-Ai.ps1:20 (the services offered for "Another AI")
 $script:SxPresets = [ordered]@{ openai = @{ label = 'OpenAI'; base = 'https://api.openai.com/v1' }; gemini = @{ label = 'Gemini'; base = 'https://generativelanguage.googleapis.com/v1beta/openai' }; local = @{ label = 'On this PC'; base = 'http://localhost:11434/v1' }; custom = @{ label = 'Custom'; base = '' } }
 

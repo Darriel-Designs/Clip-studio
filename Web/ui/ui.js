@@ -51,7 +51,13 @@
     scissors: ['M7 6.5a2.5 2.5 0 1 0 0 .01z', 'M7 17.5a2.5 2.5 0 1 0 0 .01z', 'M9 8l11 9', 'M9 16l11-9'],
     plus: ['M12 5v14', 'M5 12h14'],
     minus: ['M5 12h14'],
-    folder: ['M3.5 6.5h6l2 2h9v10h-17z']
+    folder: ['M3.5 6.5h6l2 2h9v10h-17z'],
+    // the editor's tools (asked of FORGE by the editor's builder): back to the start, undo and redo an edit, delete left and right of the playhead
+    tostart: ['M6.5 5.5v13', 'M17.5 6l-7 6 7 6'],
+    undo: ['M9 6.5L4.5 11 9 15.5', 'M4.5 11h9a5.5 5.5 0 0 1 0 11h-2'],
+    redo: ['M15 6.5l4.5 4.5-4.5 4.5', 'M19.5 11h-9a5.5 5.5 0 0 0 0 11h2'],
+    cutleft: ['M4.5 6.5h15v11h-15z', 'M10 6.5v11'],
+    cutright: ['M4.5 6.5h15v11h-15z', 'M14 6.5v11']
   };
   function icon(name, strokeW) {
     var s = document.createElementNS(SVGNS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('focusable', 'false');
@@ -67,18 +73,35 @@
   function sectionLabel(text, opt) { var h = el((opt && opt.tag) || 'h2', 'ui-label', text); if (opt && opt.tip) { tip(h, opt.tip); } return h; }
   function panel(children, opt) { var p = el('div', 'ui-panel' + (opt && opt.cls ? ' ' + opt.cls : ''), children || []); return p; }
   function rule() { return el('div', 'ui-rule'); }
+  // emptyLine('No clips yet.', 'the whole sentence'): an empty state is one grey line at the top left of where the content would be (the audit, ruling 18). Nothing centred, no icon.
+  function emptyLine(text, full) { var p = el('p', 'ui-empty', text); if (full) { tip(p, full); } return p; }
 
   // ---------- buttons ----------
   // mainButton('Play clip', { hint: 'SPACE', onClick, tip }): ONE per page, gold, the next thing to do. With a hint the words sit left and the hint right (PLAY CLIP ... SPACE).
   // No icon and no arrow on it (the audit, ruling 13): the words say it. Its words show in capitals (button words keep them).
+  // With confirm: { armedText, ask, ms } it takes two presses (anything that posts, sends or cannot be undone): the first press arms it (its words say "... : press
+  // again", outlined, not red: red is only for deleting and stopping), the second runs onClick; it disarms by itself after ms (4 s). b.disarm(), b.armed().
+  // A page that must check something before arming (Post asks Claude's question first) gives confirm.before: function () { return true to arm, false to stop }.
   function mainButton(text, opt) {
     opt = opt || {};
     var b = el('button', 'ui-main' + (opt.hint ? '' : ' centred')); b.type = 'button';
     var words = el('span', { cls: 'words' }); words.appendChild(document.createTextNode(text)); b.appendChild(words);
     if (opt.hint) { b.appendChild(el('span', 'hint', opt.hint)); }
     if (opt.tip) { tip(b, opt.tip); }
-    if (opt.onClick) { b.addEventListener('click', opt.onClick); }
-    b.setText = function (t) { words.lastChild.textContent = t; };
+    var label = text, timer = 0, c = opt.confirm, askEl = null;
+    if (c) { askEl = el('span', { cls: 'ui-ask', attrs: { 'aria-live': 'polite' } }); askEl.hidden = true; b.askLine = askEl; }
+    function disarm() { if (!timer) { return; } clearTimeout(timer); timer = 0; b.classList.remove('ui-armed'); words.lastChild.textContent = label; if (askEl) { askEl.hidden = true; askEl.textContent = ''; } }
+    b.addEventListener('click', function (e) {
+      if (c && !timer) {
+        if (c.before && c.before() === false) { return; }
+        timer = setTimeout(disarm, c.ms || 4000); b.classList.add('ui-armed'); words.lastChild.textContent = c.armedText || (label + ': press again');
+        if (askEl && c.ask) { askEl.textContent = c.ask; askEl.hidden = false; }
+        return;
+      }
+      disarm(); if (opt.onClick) { opt.onClick(e); }
+    });
+    b.setText = function (t) { label = t; if (!timer) { words.lastChild.textContent = t; } };
+    b.disarm = disarm; b.armed = function () { return !!timer; };
     return b;
   }
   // button('Refresh', { icon: 'refresh', size: 'big' | 'small', onClick, tip }): the secondary hairline button
@@ -96,16 +119,20 @@
   function stopButton(text, opt) { opt = opt || {}; var b = button(text, { icon: opt.icon || 'stop', size: opt.size, onClick: opt.onClick, tip: opt.tip, cls: 'ui-stop' }); return b; }
   // The confirm step, the app's own two-press way (Clip-Home's "Delete recording"): the first press arms it (red, asks again) for a few seconds; the second does it.
   // Never a browser dialog. confirmButton('Delete clip', { ask: 'Press again to delete', ms: 4000, onConfirm })
+  // plain: true is the same two presses WITHOUT red (a send, a replace, an override, Quit: "Post it anyway", "Previous version", "Drop my edits"): red stays for
+  // deleting and stopping only. icon: '' for none (a plain one has none unless asked). The wrap also has .root (itself), .setLabel(text) and .setAsk(text).
   function confirmButton(text, opt) {
     opt = opt || {};
-    var wrap = el('span', 'ui-confirm'); var b = button(text, { icon: opt.icon || 'trash', size: opt.size, cls: 'ui-stop', tip: opt.tip }); var ask = el('span', 'ask'); ask.hidden = true;
-    var timer = 0;
-    function disarm() { clearTimeout(timer); timer = 0; b.classList.remove('ui-armed'); b.setText(text); ask.hidden = true; ask.textContent = ''; b.removeAttribute('aria-describedby'); }
+    var plain = !!opt.plain, ic = opt.icon === undefined ? (plain ? '' : 'trash') : opt.icon;
+    var wrap = el('span', 'ui-confirm' + (plain ? ' plain' : '')); var b = button(text, { icon: ic || null, size: opt.size, cls: plain ? 'ui-plain' : 'ui-stop', tip: opt.tip }); var ask = el('span', 'ask'); ask.hidden = true;
+    var timer = 0, label = text;
+    function disarm() { clearTimeout(timer); timer = 0; b.classList.remove('ui-armed'); b.setText(label); ask.hidden = true; ask.textContent = ''; }
     b.addEventListener('click', function () {
-      if (!timer) { b.classList.add('ui-armed'); b.setText(opt.armedText || (text + ': press again')); ask.textContent = opt.ask || 'Press again to do it. It cannot be undone.'; ask.hidden = false; timer = setTimeout(disarm, opt.ms || 4000); return; }
+      if (!timer) { b.classList.add('ui-armed'); b.setText(opt.armedText || (label + ': press again')); ask.textContent = opt.ask === undefined ? 'Press again to do it. It cannot be undone.' : opt.ask; ask.hidden = !ask.textContent; timer = setTimeout(disarm, opt.ms || 4000); return; }
       disarm(); if (opt.onConfirm) { opt.onConfirm(); }
     });
-    wrap.appendChild(b); wrap.appendChild(ask); wrap.button = b; wrap.disarm = disarm;
+    wrap.appendChild(b); wrap.appendChild(ask); wrap.button = b; wrap.disarm = disarm; wrap.root = wrap;
+    wrap.setLabel = function (t) { label = t; if (!timer) { b.setText(t); } }; wrap.setAsk = function (t) { opt.ask = t; };
     return wrap;
   }
 
@@ -113,11 +140,13 @@
   // toggle({ text: 'Burn spoken words into the clips', sub: 'Adds roughly ...', on: true, onChange(on) }) -> .root, .get(), .set(on)
   function toggle(opt) {
     opt = opt || {};
-    var root = el('div', 'ui-toggle'); var words = el('div', 'words');
+    // With no text (the switch sits on a row that has its own label) it is the bare 44 px switch: give it ariaLabel.
+    var bare = !opt.text && !opt.sub;
+    var root = el('div', 'ui-toggle' + (bare ? ' bare' : '')); var words = el('div', 'words');
     var lab = el('div', 'text', opt.text || ''); words.appendChild(lab); if (opt.sub) { words.appendChild(el('div', 'ui-sub', opt.sub)); }
-    var sw = el('button', { cls: 'ui-switch', attrs: { role: 'switch', 'aria-checked': opt.on ? 'true' : 'false', 'aria-label': opt.text || '' } }); sw.type = 'button';
+    var sw = el('button', { cls: 'ui-switch', attrs: { role: 'switch', 'aria-checked': opt.on ? 'true' : 'false', 'aria-label': opt.ariaLabel || opt.text || '' } }); sw.type = 'button';
     if (opt.tip) { tip(root, opt.tip); }
-    root.appendChild(words); root.appendChild(sw);
+    if (!bare) { root.appendChild(words); } root.appendChild(sw);
     function get() { return sw.getAttribute('aria-checked') === 'true'; }
     function set(on) { sw.setAttribute('aria-checked', on ? 'true' : 'false'); }
     function flip() { if (sw.disabled) { return; } set(!get()); if (opt.onChange) { opt.onChange(get()); } }
@@ -130,13 +159,17 @@
   // items: [{ value: 'info', text: 'Info', tip }]. tabs() switches what is shown (role tab); segmented() picks a value (role radio). Arrow keys move the choice.
   function choiceRow(kind, items, opt) {
     opt = opt || {};
-    var root = el('div', { cls: (kind === 'tabs' ? 'ui-tabs' : 'ui-seg') + (opt.fill ? ' fill' : ''), attrs: { role: kind === 'tabs' ? 'tablist' : 'radiogroup' } });
+    var base = kind === 'tabs' ? 'ui-tabs' : kind === 'pick' ? 'ui-picks' : 'ui-seg';
+    var root = el('div', { cls: base + (opt.fill ? ' fill' : '') + (opt.vertical ? ' vertical' : '') + (opt.cls ? ' ' + opt.cls : ''), attrs: { role: kind === 'tabs' ? 'tablist' : 'radiogroup' } });
     if (opt.label) { root.setAttribute('aria-label', opt.label); }
     var btns = []; var value = opt.value;
     var mark = kind === 'tabs' ? 'aria-selected' : 'aria-checked';
     items.forEach(function (it) {
-      var b = el('button', { attrs: { role: kind === 'tabs' ? 'tab' : 'radio' } }, it.text); b.type = 'button'; b.dataset.value = it.value;
+      var b = el('button', { cls: kind === 'pick' ? 'ui-pick' : '', attrs: { role: kind === 'tabs' ? 'tab' : 'radio' } }, opt.make ? null : it.text); b.type = 'button'; b.dataset.value = it.value;
+      if (opt.make) { opt.make(b, it); } else if (kind === 'tabs' && it.changed) { b.classList.add('changed'); }
+      if (it.ariaLabel) { b.setAttribute('aria-label', it.ariaLabel); }
       if (it.tip) { tip(b, it.tip); }
+      if (it.disabled) { b.disabled = true; }
       b.addEventListener('click', function () { choose(it.value, true); });
       b.addEventListener('keydown', function (e) {
         var i = btns.indexOf(b), j = -1;
@@ -148,10 +181,93 @@
     function paint() { btns.forEach(function (b) { var on = b.dataset.value === String(value); b.setAttribute(mark, on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; }); if (!btns.some(function (b) { return b.tabIndex === 0; }) && btns.length) { btns[0].tabIndex = 0; } }
     function choose(v, fromUser) { var changed = String(v) !== String(value); value = v; paint(); if (fromUser && changed && opt.onChange) { opt.onChange(v); } }
     paint();
-    return { root: root, get: function () { return value; }, set: function (v) { choose(v, false); }, buttons: btns };
+    // markChanged(value, on): a tab whose part was changed and not saved yet carries a small square after its words (and "changed, not saved" for a screen reader)
+    function markChanged(v, on) { btns.forEach(function (b) { if (b.dataset.value === String(v)) { b.classList.toggle('changed', !!on); if (on) { b.setAttribute('aria-description', 'changed, not saved'); } else { b.removeAttribute('aria-description'); } } }); }
+    return { root: root, get: function () { return value; }, set: function (v) { choose(v, false); }, buttons: btns, markChanged: markChanged };
   }
+  // tabs(items, { value, fill, onChange }): fill spreads the tabs over the row. segmented(items, { value, fill, vertical, onChange }): vertical lists the choices one under
+  // another (the send-back seats on Stages).
   function tabs(items, opt) { return choiceRow('tabs', items, opt); }
   function segmented(items, opt) { return choiceRow('seg', items, opt); }
+  // pickGrid(items, { value, label, make(button, item), onChange, cls }): a radiogroup of tiles (Brand's kits, templates, type pairs); arrow keys move the choice.
+  // make draws the tile's inside with createElement; without it the tile shows item.text.
+  function pickGrid(items, opt) { return choiceRow('pick', items, opt); }
+  // swatchRow(['#FF5A1F', ...], { value, label, onChange }): colour swatches (a pick grid of colour squares); only #rrggbb is drawn, anything else is left out.
+  function swatchRow(colours, opt) {
+    opt = opt || {};
+    var items = (colours || []).filter(function (c) { return /^#[0-9a-fA-F]{6}$/.test(String(c)); }).map(function (c) { return { value: c, tip: c, ariaLabel: (opt.label ? opt.label + ' ' : '') + c }; });
+    return choiceRow('pick', items, { value: opt.value, label: opt.label, onChange: opt.onChange, cls: 'ui-swatches' + (opt.cls ? ' ' + opt.cls : ''), make: function (b, it) { b.classList.add('ui-swatch'); var d = el('span', 'chip'); d.style.backgroundColor = it.value; b.appendChild(d); } });
+  }
+
+  // ---------- checkbox and the format tile ----------
+  // checkbox({ text, sub, on, onChange(on), tip }) -> .root, .button, .get(), .set(on), .setDisabled(d): a tick in a box with its words; the whole row is the 44 px target.
+  function checkbox(opt) {
+    opt = opt || {};
+    var b = el('button', { cls: 'ui-check', attrs: { role: 'checkbox', 'aria-checked': opt.on ? 'true' : 'false' } }); b.type = 'button';
+    var box = el('span', 'box'); box.appendChild(icon('check', 2)); b.appendChild(box);
+    var w = el('span', 'words'); w.appendChild(el('span', 'text', opt.text || '')); if (opt.sub) { w.appendChild(el('span', 'ui-sub', opt.sub)); } b.appendChild(w);
+    if (opt.tip) { tip(b, opt.tip); }
+    function get() { return b.getAttribute('aria-checked') === 'true'; }
+    function set(on) { b.setAttribute('aria-checked', on ? 'true' : 'false'); }
+    b.addEventListener('click', function () { set(!get()); if (opt.onChange) { opt.onChange(get()); } });
+    return { root: b, button: b, get: get, set: set, setDisabled: function (d) { b.disabled = !!d; } };
+  }
+  // formatTile({ text, sub, still, on, onChange(on), tip, wide }) -> the checkbox's API plus .setStill(url): a format to make (Found clips): its picture, then its tick and name.
+  function formatTile(opt) {
+    opt = opt || {};
+    var c = checkbox({ text: opt.text, sub: opt.sub, on: opt.on, onChange: opt.onChange, tip: opt.tip }); c.root.classList.add('ui-tile'); if (opt.wide) { c.root.classList.add('wide'); }
+    var line = el('span', 'line'); while (c.root.firstChild) { line.appendChild(c.root.firstChild); }
+    var pic = el('span', 'pic'); var im = el('img', { attrs: { alt: '' } }); im.hidden = true; pic.appendChild(im); c.root.appendChild(pic); c.root.appendChild(line);
+    c.setStill = function (url) { if (url) { im.onload = function () { im.hidden = false; }; im.src = url; } else { im.hidden = true; im.removeAttribute('src'); } };
+    if (opt.still) { c.setStill(opt.still); }
+    return c;
+  }
+
+  // ---------- chat rows ----------
+  // chatRow({ who: 'you' | 'ai' | 'note', name: 'You' | 'Claude', text, when, actions: [button, ...] }): one line of a chat with the AI about a clip. Who said it, grey, above;
+  // the words whole (a record he reads is never cut); its buttons under it.
+  function chatRow(opt) {
+    opt = opt || {};
+    var r = el('div', 'ui-chat ' + (opt.who || 'ai'));
+    var head = el('div', 'who', opt.name || (opt.who === 'you' ? 'You' : opt.who === 'note' ? 'Note' : 'Claude')); if (opt.when) { head.appendChild(el('span', 'when', opt.when)); } r.appendChild(head);
+    r.appendChild(el('div', 'said', opt.text || ''));
+    if (opt.actions && opt.actions.length) { var a = el('div', 'acts'); opt.actions.forEach(function (x) { if (x) { a.appendChild(x); } }); r.appendChild(a); }
+    return r;
+  }
+
+  // ---------- the stage rail (Stages) ----------
+  // stageRail({ label, onPick(value) }) -> .root, .setItems(items, value), .focusChosen(). Each stage is a tab: its number AND a plain word for its state, so its state reads
+  // at a glance without the colour (as today's tick / "!" / arrow did): item { value, num, state: 'done' | 'needs you' | 'ready' | 'held' | 'to do again' | 'not used' | ...,
+  // word (the state's word, from the route), title, name, chips: [text], head, sub, tip, ariaLabel }. Red only on a stage that needs him. Left and Right move along it.
+  function stageRail(opt) {
+    opt = opt || {};
+    var root = el('div', { cls: 'ui-rail', attrs: { role: 'tablist', 'aria-label': opt.label || 'Stages' } }); var btns = [];
+    function setItems(items, value) {
+      clear(root); btns = [];
+      (items || []).forEach(function (it, i) {
+        var st = String(it.state || 'not').replace(/\s+/g, '-');
+        var b = el('button', { cls: 'ui-step is-' + st, attrs: { role: 'tab', 'aria-selected': String(it.value) === String(value) ? 'true' : 'false', 'data-stage': it.value } }); b.type = 'button';
+        b.tabIndex = String(it.value) === String(value) ? 0 : -1;
+        var top = el('span', 'top'); var node = el('span', 'node'); node.appendChild(el('span', 'num', String(it.num))); top.appendChild(node);
+        var mark = el('span', 'mark'); if (st === 'done') { mark.appendChild(icon('check', 2)); } mark.appendChild(document.createTextNode(it.word || '')); top.appendChild(mark); b.appendChild(top);
+        if (it.title) { b.appendChild(el('span', 'stitle', it.title)); }
+        if (it.name) { b.appendChild(el('span', 'seat', it.name)); }
+        if (it.chips && it.chips.length) { var cs = el('span', 'chips'); it.chips.forEach(function (c) { if (c) { cs.appendChild(chip(c)); } }); b.appendChild(cs); }
+        if (it.head) { b.appendChild(el('span', 'rhead', it.head)); }
+        if (it.sub) { b.appendChild(el('span', 'ui-sub rsub', it.sub)); }
+        if (it.tip) { tip(b, it.tip); }
+        if (it.ariaLabel) { b.setAttribute('aria-label', it.ariaLabel); }
+        b.addEventListener('click', function () { if (opt.onPick) { opt.onPick(it.value); } });
+        b.addEventListener('keydown', function (e) {
+          var j = -1; if (e.key === 'ArrowRight') { j = Math.min(btns.length - 1, i + 1); } else if (e.key === 'ArrowLeft') { j = Math.max(0, i - 1); }
+          if (j >= 0 && j !== i) { e.preventDefault(); btns[j].focus(); }
+        });
+        btns.push(b); root.appendChild(b);
+      });
+      if (btns.length && !btns.some(function (b) { return b.tabIndex === 0; })) { btns[0].tabIndex = 0; }
+    }
+    return { root: root, setItems: setItems, buttons: function () { return btns; }, focusChosen: function () { var b = btns.filter(function (x) { return x.tabIndex === 0; })[0]; if (b) { b.focus(); } } };
+  }
 
   // ---------- text field ----------
   // textField({ label: 'Headline', value, placeholder, multiline, maxLength, onInput(v), onChange(v) }) -> .root, .input, .get(), .set(v)
@@ -223,16 +339,18 @@
     }
     return { root: root, setItems: setItems, choose: function (i) { choose(i, false); }, chosen: function () { return at; } };
   }
-  // clipCard({ still: '/media/still?path=...', title, chips: [{ text: 'Mixed' }, { text: 'New', kind: 'dot' }], wide }): for list({ make: ClipUI.clipCard })
+  // clipCard({ still: '/media/still?path=...', title, sub, chips: [{ text: 'Mixed' }, { text: 'New', kind: 'dot' }], wide }): for list({ make: ClipUI.clipCard }).
+  // sub is the grey second line ("Clip 1: Sat 17 Oct stream, at 9:47"). cardList lays the cards in a row that wraps; cardList({ column: true }) one under another.
   function clipCard(item) {
     var b = el('button', { cls: 'ui-card' + (item.wide ? ' wide' : '') }); b.type = 'button';
     var st = el('span', 'still'); if (item.still) { var im = el('img', { attrs: { alt: '' } }); im.src = item.still; im.loading = 'lazy'; st.appendChild(im); } b.appendChild(st);
     b.appendChild(el('span', 'title', item.title || ''));
+    if (item.sub) { b.appendChild(el('span', 'ui-sub sub', item.sub)); }
     var cs = el('span', 'chips'); (item.chips || []).forEach(function (c) { cs.appendChild(chip(c.text, c.kind)); }); b.appendChild(cs);
     if (item.tip) { tip(b, item.tip); }
     return b;
   }
-  function cardList(opt) { opt = opt || {}; var l = list({ label: opt.label, onPick: opt.onPick, make: clipCard }); l.root.classList.add('ui-cards'); return l; }
+  function cardList(opt) { opt = opt || {}; var l = list({ label: opt.label, onPick: opt.onPick, make: clipCard }); l.root.classList.add('ui-cards'); if (opt.column) { l.root.classList.add('column'); } return l; }
 
   // ---------- fold ("More") ----------
   // fold('More', function (body) { body.appendChild(...) }, { open: false }) -> .root, .open(bool). The body is built when it first opens.
@@ -249,7 +367,7 @@
   }
 
   // ---------- the video player block (the Preview's monitor, reusable) ----------
-  // videoBlock({ width: 880, height: 560, pictureWidth: 315, onTime(t), onEnded() }) -> { root, picture, video, poster, blur, note, load(rel), play(), pause(), toggle(), seek(t), playing() }
+  // videoBlock({ width: 880, height: 560, pictureWidth: 315, onTime(t), onEnded() }) -> { root, picture, video, poster, blur, note, load(rel, still), loadUrl(src, still), play(), pause(), toggle(), seek(t), playing() }
   // The finished clip comes from /media/clip (HTTP Range, so it seeks) and the still under it, blurred at the sides, from /media/still.
   function videoBlock(opt) {
     opt = opt || {};
@@ -265,19 +383,23 @@
     function tick() { if (!state.playing) { state.raf = 0; return; } if (opt.onTime) { opt.onTime(video.currentTime); } state.raf = requestAnimationFrame(tick); }
     function play() { if (video.duration && video.currentTime >= video.duration - 0.3) { video.currentTime = 0; } var p = video.play(); state.playing = true; if (!state.raf) { state.raf = requestAnimationFrame(tick); } if (opt.onPlay) { opt.onPlay(); } if (p && p.catch) { p.catch(function () { state.playing = false; if (opt.onPause) { opt.onPause(); } }); } }
     function pause() { if (!video.paused) { video.pause(); } state.playing = false; if (opt.onPause) { opt.onPause(); } }
-    function load(rel, still) {
+    // load(rel, still): a finished clip by its path under the recordings folder (/media/clip and /media/still). loadUrl(src, still): any clip a page's own route
+    // serves (a found clip, a Posted copy): the video's address and its still's address, both on this server. load('') / loadUrl('') empties it.
+    function loadUrl(src, s) {
       pause(); poster.hidden = true; if (blur) { blur.hidden = true; } note.hidden = true;
-      if (!rel) { video.removeAttribute('src'); video.load(); return; }
-      var s = still || ('/media/still?path=' + encodeURIComponent(rel) + '&at=0.5');
-      poster.onload = function () { poster.hidden = false; }; poster.src = s;
-      if (blur) { blur.onload = function () { blur.hidden = false; }; blur.src = s; }
-      video.volume = 0.6; video.src = '/media/clip?path=' + encodeURIComponent(rel); video.load();
+      if (!src) { video.removeAttribute('src'); video.load(); poster.removeAttribute('src'); return; }
+      if (s) { poster.onload = function () { poster.hidden = false; }; poster.src = s; if (blur) { blur.onload = function () { blur.hidden = false; }; blur.src = s; } }
+      video.volume = 0.6; video.src = src; video.load();
+    }
+    function load(rel, still) {
+      if (!rel) { loadUrl(''); return; }
+      loadUrl('/media/clip?path=' + encodeURIComponent(rel), still || ('/media/still?path=' + encodeURIComponent(rel) + '&at=0.5'));
     }
     function seek(t) { if (video.currentSrc) { try { video.currentTime = t; } catch (e) { /* not seekable yet */ } } }
     video.addEventListener('ended', function () { pause(); if (opt.onEnded) { opt.onEnded(); } });
     video.addEventListener('seeked', function () { if (!state.playing && opt.onTime) { opt.onTime(video.currentTime); } });
     video.addEventListener('error', function () { if (video.getAttribute('src')) { tip(note, 'This video cannot be played here. Use Show file in the Library instead.'); note.textContent = 'This video cannot play here. Use Show file in the Library.'; if (opt.onError) { opt.onError(); } else { note.hidden = false; } } });
-    return { root: root, picture: picture, video: video, poster: poster, blur: blur, note: note, load: load, play: play, pause: pause, toggle: function () { if (state.playing) { pause(); } else { play(); } }, seek: seek, playing: function () { return state.playing; } };
+    return { root: root, picture: picture, video: video, poster: poster, blur: blur, note: note, load: load, loadUrl: loadUrl, play: play, pause: pause, toggle: function () { if (state.playing) { pause(); } else { play(); } }, seek: seek, playing: function () { return state.playing; } };
   }
   // transport(block): today's Library player row: [PLAY] the seek bar  0:00 / 0:13
   function fmt(t) { if (!(t >= 0)) { t = 0; } var m = Math.floor(t / 60), s = Math.floor(t % 60); return m + ':' + (s < 10 ? '0' : '') + s; }
@@ -307,10 +429,10 @@
 
   window.ClipUI = {
     el: el, clear: clear, icon: icon, tip: tip, shortLabel: shortLabel,
-    sectionLabel: sectionLabel, panel: panel, rule: rule,
+    sectionLabel: sectionLabel, panel: panel, rule: rule, emptyLine: emptyLine,
     mainButton: mainButton, button: button, stopButton: stopButton, confirmButton: confirmButton,
-    toggle: toggle, tabs: tabs, segmented: segmented, textField: textField, stepper: stepper,
-    chip: chip, listRow: listRow, list: list, clipCard: clipCard, cardList: cardList, fold: fold,
+    toggle: toggle, tabs: tabs, segmented: segmented, pickGrid: pickGrid, swatchRow: swatchRow, checkbox: checkbox, formatTile: formatTile, textField: textField, stepper: stepper,
+    chip: chip, listRow: listRow, list: list, clipCard: clipCard, cardList: cardList, fold: fold, chatRow: chatRow, stageRail: stageRail,
     videoBlock: videoBlock, transport: transport, statusLine: statusLine, toast: toast, formatTime: fmt
   };
 })();

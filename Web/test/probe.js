@@ -60,6 +60,8 @@
     // back to Preview (slides again), and the menu stops above the timeline there
     var endP2 = once(mark, 'transitionend', 3000); var t2 = performance.now();
     document.querySelector('.menu-row[data-page="preview"]').click(); var te2 = await endP2; note('markSlideBackMs', te2 ? Math.round(te2.timeStamp - t2) : null);
+    note('menuFoldedAfterPick', !menuEl.classList.contains('open'));      // a pick folds the open menu (it never sits over the page's controls)
+    var foldP2 = once(menuEl, 'transitionend', 3000); document.getElementById('menu-toggle').click(); await foldP2;
     var tlTop = document.getElementById('timeline-wrap').getBoundingClientRect().top; note('menuBottomVsTimelineTop', [menuEl.getBoundingClientRect().bottom, tlTop]);
     // 7. Right goes to the next clip
     key('ArrowRight', 'ArrowRight'); await wait(2500); note('whichAfterRight', document.getElementById('pv-which').textContent);

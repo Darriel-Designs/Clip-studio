@@ -7,7 +7,10 @@
 //     leave: function () { ... },                                             // when another page is shown (pause a video, stop a poll)
 //     menuStop: function () { return <the element the OPEN menu must stop above, or null> }
 //   });
-// The api a page gets: see makeApi below (fetchJson, postJson, startJob, watchJob, navigate, setStatus, toast, ui, el, icon, isCurrent).
+//     close: function () { ... }                                              // the window is closing: save what is unsaved with api.sendOnClose (optional)
+// The api a page gets: see makeApi below (fetchJson, postJson, upload, startJob, watchJob, navigate, sendOnClose, setStatus, toast, ui, el, icon, isCurrent).
+// The navigate parameters every page agrees on (the guide's table): library { clip, view: 'all' | 'finished' | 'last' }, review { rec }, stages { rec, clip },
+// seats { seat }, editor { clip }, ai {}, settings { view }. A page reads only the ones in that table, and ignores what it does not know.
 // Text is only ever set with textContent and elements made with createElement: nothing from a record or a file name is parsed as HTML.
 (function () {
   'use strict';
@@ -21,16 +24,19 @@
     { key: 'home', name: 'Recordings', icon: 'home' },
     { key: 'review', name: 'Found clips', icon: 'search', count: 'Found' },
     { key: 'stages', name: 'Stages', icon: 'stages', tip: 'One recording, stage by stage: what each stage did to its clips, and what is waiting for you.' },
-    { key: 'records', name: 'Library', icon: 'library', count: 'Unseen', dot: 'Unseen', tip: 'Every clip at every stage, and the finished ones to watch.' },
+    { key: 'library', name: 'Library', icon: 'library', count: 'Unseen', dot: 'Unseen', params: { view: 'last' }, tip: 'Every clip at every stage, and the finished ones to watch.' },
     { key: 'post', name: 'Post', icon: 'post', count: 'Posted', dot: 'Posted', tip: 'Clips saved as ready to post, one at a time onto TikTok.' },
-    { key: 'resolve', name: 'Resolve', icon: 'resolve', tip: 'DaVinci Resolve, fitted in here in the page.' },
+    { key: 'resolve', name: 'Resolve', icon: 'resolve', tip: 'Whether DaVinci Resolve is open, and the timelines built for it.' },
     { key: 'brand', name: 'Brand', icon: 'brand', group: 2, tip: 'Your look: the cover and headline style every clip gets.' },
     { key: 'socials', name: 'My socials', icon: 'socials', group: 2, tip: 'Your handles, and the tag shown on your clips.' },
     { key: 'settings', name: 'Settings', icon: 'settings', group: 2 }
   ];
-  var TODAY_ORDER = ['preview', 'home', 'review', 'stages', 'records', 'post', 'brand', 'socials', 'resolve', 'settings'];
+  var TODAY_ORDER = ['preview', 'home', 'review', 'stages', 'library', 'post', 'brand', 'socials', 'resolve', 'settings'];
   // Pages with no menu row of their own, and the row that lights for them (the editor is part of the Library, as today).
-  var ROW_OF = { editor: 'records', library: 'records', seats: 'settings', ai: 'settings' };
+  var ROW_OF = { editor: 'library' };
+  // Today's page keys that are now a view of another page: 'records' (All clips) is the Library on its All clips view (a remembered webPage, an old link).
+  // 'seats' (Who does what) and 'ai' (Your AI) are views of Settings (the audit, ruling 11): navigate('seats', { seat }) opens Settings on that view.
+  var ALIAS = { records: { page: 'library', params: { view: 'all' } }, seats: { page: 'settings', params: { view: 'seats' } }, ai: { page: 'settings', params: { view: 'ai' } } };
   var NAMES = { editor: 'Clip editor', library: 'Library', seats: 'Who does what', ai: 'Your AI', demo: 'Components' };
 
   var shell = { facts: null, exists: {}, defs: {}, mounted: {}, loading: {}, roots: {}, apis: {}, saveWanted: true, look: 'audit' };
@@ -53,19 +59,34 @@
       });
   }
   // A long job: start it (a POST that answers { data: { JobId } }) and watch it until it ends. onUpdate gets the job's view each poll (State, Progress, Result ...).
-  function watchJob(id, onUpdate, everyMs) {
+  // onEnd(view), optional: called once when the job has ended (done, failed, cancelled); the shell also says so to every page with a 'cs-job-end' event on document.
+  function watchJob(id, onUpdate, everyMs, onEnd) {
     var stopped = false, t = 0;
     function poll() {
       if (stopped) { return; }
       fetchJson('/api/jobs/status?id=' + encodeURIComponent(id)).then(function (j) {
-        if (stopped) { return; } onUpdate(j); if (j.State === 'running') { t = setTimeout(poll, everyMs || 1000); } else { refreshShell(); }
+        if (stopped) { return; } if (onUpdate) { onUpdate(j); }
+        if (j.State === 'running') { t = setTimeout(poll, everyMs || 1000); }
+        else { refreshShell(); if (onEnd) { try { onEnd(j); } catch (e) { UI.toast(String(e.message || e), { kind: 'bad' }); } } document.dispatchEvent(new CustomEvent('cs-job-end', { detail: j })); }
       }, function (e) { if (!stopped) { onUpdate({ Id: id, State: 'unknown', Progress: String(e.message || e) }); t = setTimeout(poll, (everyMs || 1000) * 3); } });
     }
     poll();
     return { stop: function () { stopped = true; clearTimeout(t); }, cancel: function () { return postJson('/api/jobs/cancel', { id: id }); } };
   }
-  function startJob(url, body, onUpdate, everyMs) {
-    return postJson(url, body).then(function (a) { refreshShell(); return watchJob(a.data.JobId, onUpdate, everyMs); });
+  function startJob(url, body, onUpdate, everyMs, onEnd) {
+    return postJson(url, body).then(function (a) { refreshShell(); return watchJob(a.data.JobId, onUpdate, everyMs, onEnd); });
+  }
+  // A file the person chose (an <input type=file>'s File): its bytes go in one guarded POST to an upload action (Register-ClipUpload). Answers { ok, changed, data }.
+  function upload(url, file) {
+    return fetch(url, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/octet-stream', 'X-Clip-Form': formToken, 'X-Clip-Name': encodeURIComponent(file && file.name ? file.name : 'upload') }, body: file })
+      .then(function (r) {
+        if (!r.ok) { return r.text().then(function (t) { var e = new Error(t || ('the server answered ' + r.status)); e.status = r.status; throw e; }); }
+        return r.json();
+      });
+  }
+  // The window is closing: one POST that outlives the page (keepalive). For a page's close hook only; its answer cannot be read.
+  function sendOnClose(url, body) {
+    try { fetch(url, { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Clip-Form': formToken }, body: JSON.stringify(body || {}) }); } catch (e) { /* the window is going: nothing more can be done */ }
   }
 
   // ---------- the side menu ----------
@@ -82,7 +103,7 @@
       b.appendChild(el('span', 'name', p.name));
       var cnt = el('span', 'cnt'); b.appendChild(cnt);
       var dot = el('span', 'dot'); dot.hidden = true; b.appendChild(dot);
-      b.addEventListener('click', function () { showPage(p.key); });
+      b.addEventListener('click', function () { showPage(p.key, p.params); });
       box.appendChild(b);
       menu.rows[p.key] = { button: b, cnt: cnt, dot: dot, page: p };
     });
@@ -125,6 +146,9 @@
     $('menu-toggle').setAttribute('aria-expanded', open ? 'true' : 'false');
     setMenuReach();
   }
+  // The open menu never sits over a control he is using: it is a navigator. It folds itself when a page is picked, when he presses on the page or tabs into it,
+  // and on Escape; the web window always opens with it folded (?menu=open opens it, for a picture). Folding this way is not remembered: only the toggle is.
+  function foldIfOpen() { if (menu.open) { setMenuOpen(false, true); } }
   // The open menu stops above whatever the page says (the Preview's timeline: Clip-Home.ps1 Set-MenuReach). Everywhere else it is as tall as the window.
   function setMenuReach() {
     var m = $('side-menu'), def = shell.defs[menu.page], stop = (menu.open && def && def.menuStop && shell.mounted[menu.page]) ? def.menuStop() : null;
@@ -140,7 +164,7 @@
     return {
       key: key, ui: UI, el: el, icon: icon,
       look: shell.look,      // 'audit' (the default every page builds) or 'approved' (test-only, ?look=approved: the look as he approved it, for a before/after picture)
-      fetchJson: fetchJson, postJson: postJson, startJob: startJob, watchJob: watchJob,
+      fetchJson: fetchJson, postJson: postJson, upload: upload, startJob: startJob, watchJob: watchJob, sendOnClose: sendOnClose,
       navigate: function (k, params) { showPage(k, params); },
       setStatus: function (t) { $('status-line').textContent = t || ''; },
       setCounts: setCounts,
@@ -171,6 +195,8 @@
   }
   var showSeq = 0;
   function showPage(key, params) {
+    if (ALIAS[key]) { var al = ALIAS[key]; key = al.page; params = Object.assign({}, al.params, params || {}); }
+    foldIfOpen();
     var before = menu.page, seq = ++showSeq;
     if (before !== key) { leaveCurrent(); }
     menu.page = key;
@@ -219,7 +245,7 @@
     document.documentElement.setAttribute('data-look', shell.look);
     buildMenu();
     shell.facts = f; (f.Pages || []).forEach(function (k) { shell.exists[k] = true; }); setCounts(f);
-    setMenuOpen(q.get('menu') ? q.get('menu') === 'open' : f.Fold === 'open', false);
+    setMenuOpen(q.get('menu') === 'open', false);
     var first = q.get('page') || f.LastPage || f.Opening || 'preview';
     shell.lastSaved = f.LastPage;
     return showPage(first, { clip: q.get('clip') });
@@ -227,5 +253,10 @@
     setMenuReach(); document.documentElement.setAttribute('data-ready', '1'); document.dispatchEvent(new CustomEvent('cs-ready'));
   }, function (err) { var n = $('page-note'); n.textContent = String(err && err.message ? err.message : err); n.hidden = false; });
   window.addEventListener('resize', function () { setMenuReach(); placeMark(false); });
+  $('host').addEventListener('pointerdown', foldIfOpen);
+  $('host').addEventListener('focusin', foldIfOpen);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && menu.open) { foldIfOpen(); $('menu-toggle').focus(); } });
+  // The window is closing: each page shown so far gets its close hook (My socials saves what is unsaved, as today's Close-Page does).
+  window.addEventListener('pagehide', function () { Object.keys(shell.mounted).forEach(function (k) { var d = shell.defs[k]; if (d && d.close) { try { d.close(); } catch (e) { /* closing */ } } }); });
   setInterval(function () { if (!document.hidden) { refreshShell(); } }, 15000);
 })();

@@ -2,6 +2,7 @@
 #   POST /api/test/echo     { text }  an action that changes nothing: it proves the guards let a correct POST through, and is logged like any action
 #   POST /api/test/sleep    { seconds, exit }  a long job (Tests\Web-Test-Job.ps1 as a child PowerShell): start, status, cancel, result file
 #   GET  /api/test/slow?ms= answers after waiting (the concurrency test)
+#   POST /api/test/upload   the bytes of a png, jpg or wav (Register-ClipUpload), stored only in the UploadDir seam
 # ASCII-only source.
 
 Register-ClipRoute -Method POST -Page test -Path '/api/test/echo' -MaxBody 4096 -Handler {
@@ -17,7 +18,19 @@ Register-ClipJob -Page test -Name sleep -Key { param($Body) [string]$Body.key } 
     $r = Start-ClipChild 'Tests/Web-Test-Job.ps1' @('-Seconds', $sec.ToString([Globalization.CultureInfo]::InvariantCulture), '-ExitCode', [string]$code, '-ResultFile', $res)
     $r.ResultFile = $res; $r.Note = "a test job of $sec s"
     return $r
-} -Progress { param($Job) "running for $([Math]::Round(([DateTime]::UtcNow - $Job.Started).TotalSeconds)) s" }
+} -Progress { param($Job) "running for $([Math]::Round(([DateTime]::UtcNow - $Job.Started).TotalSeconds)) s" } -OnEnd {
+    param($Job, $Result)
+    # the end step, once: a file beside the result file saying how it ended (the test reads it)
+    if ($Job.ResultFile) { [IO.File]::WriteAllText($Job.ResultFile + '.ended', ('{0} {1}' -f $Job.State, $(if ($Result) { [string]$Result.summary } else { '' }))) }
+    "wrote $($Job.ResultFile).ended"
+}
+# An upload (Register-ClipUpload): a png, jpg or wav of at most 64 KB, stored in the UploadDir seam only (refused without it, so a test never writes into the app's folder)
+Register-ClipUpload -Page test -Name upload -Types png, jpg, wav -Folder 'uploads/test' -MaxBytes 65536 -Handler {
+    param($R, $Stored)
+    if (-not (Get-ClipSeam 'UploadDir')) { return (Out-ClipError 409 'Test mode: an upload test needs the UploadDir seam.') }
+    if ($Stored.Name -like 'refuse*') { return (Out-ClipError 400 'Refused by the handler.') }
+    Out-ClipDone "stored $($Stored.Name) ($($Stored.Kind), $($Stored.Bytes) bytes)" @{ Name = $Stored.Name; Kind = $Stored.Kind; Bytes = $Stored.Bytes; Full = $Stored.Full }
+}
 Register-ClipRoute -Method GET -Page test -Path '/api/test/slow' -Handler {
     param($R)
     $ms = 0; [void][int]::TryParse((Get-ClipQuery $R 'ms'), [ref]$ms); Start-Sleep -Milliseconds ([Math]::Max(0, [Math]::Min(10000, $ms)))

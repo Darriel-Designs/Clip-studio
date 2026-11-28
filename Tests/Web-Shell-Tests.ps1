@@ -108,14 +108,14 @@ Check 'the server, the framework, the shell, the components and the Preview page
     foreach ($f in (Get-WsFiles (Join-Path $root 'Web') @('.js'))) { $x = [IO.File]::ReadAllText($f.FullName); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'window.confirm', 'window.alert', 'alert(', 'confirm(') { if ($x.Contains($bad)) { throw "$($f.Name) uses $bad" } } }
 }
 Check 'the web files and the server files are ASCII only' {
-    $files = @(Get-WsFiles (Join-Path $root 'Web') @('.js', '.css', '.html')) + @(Get-WsFiles (Join-Path $root 'Routes') @('.ps1')) + @(Get-Item (Join-Path $root 'Serve-ClipStudio.ps1'), (Join-Path $root 'Serve-Core.ps1'), (Join-Path $root 'Tests\Web-Test-Job.ps1'))
+    $files = @(Get-WsFiles (Join-Path $root 'Web') @('.js', '.css', '.html')) + @(Get-WsFiles (Join-Path $root 'Routes') @('.ps1')) + @(Get-WsFiles (Join-Path $root 'Workers') @('.ps1')) + @(Get-Item (Join-Path $root 'Serve-ClipStudio.ps1'), (Join-Path $root 'Serve-Core.ps1'), (Join-Path $root 'Tests\Web-Test-Job.ps1'))
     foreach ($f in $files) { $b = [IO.File]::ReadAllBytes($f.FullName); foreach ($x in $b) { if ($x -gt 127) { throw "$($f.Name) has a byte over 127" } } }
 }
 Check 'the page loads nothing from outside: no http(s) address, no CDN, no web font service, in any page, style or script' {
     foreach ($f in (Get-WsFiles (Join-Path $root 'Web') @('.js', '.css', '.html'))) { $x = [IO.File]::ReadAllText($f.FullName); if ($x -match 'https?://(?!www\.w3\.org/2000/svg)') { throw "$($f.Name) names an outside address: $($Matches[0])" }; if ($x -match '(?i)googleapis|cdnjs|jsdelivr|unpkg') { throw "$($f.Name) names a CDN" } }
 }
 Check 'the server makes no Windows-only call of its own (no WPF, no Windows Forms, no user32, no registry, no Windows process query, no hidden-window switch), in the server, the framework or a route file' {
-    foreach ($f in @((Get-Item $wsServer), (Get-Item (Join-Path $root 'Serve-Core.ps1'))) + @(Get-WsFiles (Join-Path $root 'Routes') @('.ps1'))) {
+    foreach ($f in @((Get-Item $wsServer), (Get-Item (Join-Path $root 'Serve-Core.ps1'))) + @(Get-WsFiles (Join-Path $root 'Routes') @('.ps1')) + @(Get-WsFiles (Join-Path $root 'Workers') @('.ps1'))) {
         $x = [IO.File]::ReadAllText($f.FullName)
         foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'ClipXaml', 'Start-Process', 'powershell.exe', 'Threading.Mutex') { if ($x.Contains($bad)) { throw "$($f.Name) uses $bad" } }
         if ($x -match "'[A-Za-z]:\\") { throw "a drive path is written into $($f.Name)" }
@@ -132,11 +132,11 @@ Check 'Register-ClipRoute refuses a path outside the page''s own /api/<page>/, a
 . '$(Join-Path $root 'Serve-Core.ps1')'
 `$h = { param(`$R) 1 }
 `$out = @()
-foreach (`$c in @(@('GET', 'brand', '/api/socials/x'), @('GET', 'brand', '/static/x'), @('POST', 'brand', '/api/brand'), @('POST', 'brand', '/api/brand/a/b/c'), @('POST', 'Brand', '/api/Brand/save'), @('GET', 'preview', '/api/preview'), @('POST', 'brand', '/api/brand/save;rm'))) {
+foreach (`$c in @(@('GET', 'probe-x', '/api/socials/x'), @('GET', 'probe-x', '/static/x'), @('POST', 'probe-x', '/api/probe-x'), @('POST', 'probe-x', '/api/probe-x/a/b/c'), @('POST', 'Probe-X', '/api/Probe-X/save'), @('GET', 'preview', '/api/preview'), @('POST', 'probe-x', '/api/probe-x/save;rm'))) {
     try { Register-ClipRoute -Method `$c[0] -Page `$c[1] -Path `$c[2] -Handler `$h; `$out += "TAKEN `$(`$c -join ' ')" } catch { `$out += 'refused' }
 }
-try { Register-ClipRoute -Method POST -Page brand -Path '/api/brand/save' -Handler `$h; `$out += 'first ok' } catch { `$out += "first refused `$(`$_.Exception.Message)" }
-try { Register-ClipRoute -Method POST -Page brand -Path '/api/brand/save' -Handler `$h; `$out += 'TAKEN twice' } catch { `$out += 'refused twice' }
+try { Register-ClipRoute -Method POST -Page probe-x -Path '/api/probe-x/save' -Handler `$h; `$out += 'first ok' } catch { `$out += "first refused `$(`$_.Exception.Message)" }
+try { Register-ClipRoute -Method POST -Page probe-x -Path '/api/probe-x/save' -Handler `$h; `$out += 'TAKEN twice' } catch { `$out += 'refused twice' }
 `$out -join '|'
 "@)
     $o = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $probe 2>&1 | Select-Object -Last 1
@@ -253,7 +253,7 @@ else {
             $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"home"}'; if ($r.Status -ne 200) { throw "the first load's token stopped working ($($r.Status))" }
         }
         Check 'only an action a route file registered can be posted: a GET route, an unknown action and a path outside /api are refused (404)' {
-            foreach ($p in '/api/preview', '/api/shell/run', '/api/settings/save', '/', '/static/app.js', '/media/clip') { $r = Invoke-WsPost $ws $sess $p '{}'; if ($r.Status -ne 404) { throw "$p answered $($r.Status)" } }
+            foreach ($p in '/api/preview', '/api/shell/run', '/api/nobody/save', '/', '/static/app.js', '/media/clip') { $r = Invoke-WsPost $ws $sess $p '{}'; if ($r.Status -ne 404) { throw "$p answered $($r.Status)" } }
         }
         Check 'a write must be JSON (415 otherwise), state its length (411 for a chunked body), be no longer than its action allows (413), and parse (400)' {
             $r = Invoke-WsPost $ws $sess '/api/shell/page' 'page=post' -Change @{ 'Content-Type' = 'application/x-www-form-urlencoded' }; if ($r.Status -ne 415) { throw "a form body answered $($r.Status)" }
@@ -398,7 +398,8 @@ else {
     # ---------- long jobs: start, status, cancel ----------
     $wj = $null
     try {
-        $wj = Start-WsServer @('-TestHooks')
+        $wsUp = Join-Path $wsTmp 'uploads'
+        $wj = Start-WsServer @('-TestHooks', '-Seam', "UploadDir=$wsUp")
         $sj = Get-WsSession $wj; $tj = @{ 'X-Clip-Token' = $wj.Token }
         Check 'a long job is started by a guarded POST, watched by GET /api/jobs/status, and stopped by POST /api/jobs/cancel; its process really ends; it is logged' {
             $r = Invoke-WsPost $wj $sj '/api/test/sleep' '{"seconds":30,"key":"a"}'; if ($r.Status -ne 200) { throw "start answered $($r.Status): $($r.Text)" }
@@ -423,6 +424,56 @@ else {
             $r = Invoke-WsRaw $wj.Port '/api/jobs/status?id=nothing' $tj; if ($r.Status -ne 404) { throw "an unknown job answered $($r.Status)" }
             $r = Invoke-WsPost $wj $sj '/api/test/sleep' '{"seconds":30}' -Drop @('X-Clip-Form'); if ($r.Status -ne 403) { throw "a start without the form token answered $($r.Status)" }
             $r = Invoke-WsPost $wj $sj '/api/jobs/cancel' (ConvertTo-Json -Compress @{ id = $id }) -Drop @('Origin'); if ($r.Status -ne 403) { throw "a cancel without Origin answered $($r.Status)" }
+        }
+        Check 'a job''s end step (Register-ClipJob -OnEnd) runs once when the job ends, is logged, and a child is given the server''s own settings file (CLIPSTUDIO_SETTINGS_FILE)' {
+            $before = ([regex]::Matches((Get-Content $wj.Log -Raw), 'test\.sleep ended \(done\): wrote ')).Count
+            $id = ((Invoke-WsPost $wj $sj '/api/test/sleep' '{"seconds":0.3}').Text | ConvertFrom-Json).data.JobId
+            $until = (Get-Date).AddSeconds(30); do { Start-Sleep -Milliseconds 300; $v = (Invoke-WsRaw $wj.Port "/api/jobs/status?id=$id" $tj).Text | ConvertFrom-Json } while ($v.State -eq 'running' -and (Get-Date) -lt $until)
+            Test-WsSame $v.State 'done' 'State'
+            Test-WsSame $v.Result.settings $wj.Settings 'the settings file the child was given'
+            Test-WsSame $v.Result.standinFor '' 'no stand-in without the seam'
+            foreach ($i in 1..3) { [void](Invoke-WsRaw $wj.Port "/api/jobs/status?id=$id" $tj); [void](Invoke-WsRaw $wj.Port '/api/shell' $tj) }
+            $log = Get-Content $wj.Log -Raw
+            $n = ([regex]::Matches($log, 'test\.sleep ended \(done\): wrote ')).Count - $before; if ($n -ne 1) { throw "the end step ran $n times" }
+            $f = @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'clipstudio-web-testjob-*.json.ended' | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
+            if (-not $f.Count -or ([IO.File]::ReadAllText($f[0].FullName)) -notmatch '^done slept 0\.3 s') { throw 'the end step did not write its file' }
+        }
+        Check 'a guarded upload (Register-ClipUpload) stores the bytes under its folder by a clean new name, reads the kind from the bytes (not the name), and refuses a wrong kind (415), a body over its cap (413), JSON (415), an empty body (400) and a missing form token (403), leaving no file' {
+            $png = [byte[]](0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + (New-Object byte[] 64)
+            function Send-WsUp([byte[]]$Bytes, [string]$Name, [hashtable]$More = @{}, [string[]]$Drop = @()) {
+                $h = @{ Cookie = $sj.Cookie; Origin = $sj.Origin; 'X-Clip-Form' = $sj.Form; 'Content-Type' = 'application/octet-stream'; 'X-Clip-Name' = [Uri]::EscapeDataString($Name) }
+                foreach ($k in $More.Keys) { $h[$k] = $More[$k] }; foreach ($k in $Drop) { $h.Remove($k) }
+                $c = New-Object Net.Sockets.TcpClient; $c.Connect([Net.IPAddress]::Loopback, $wj.Port)
+                try {
+                    $st = $c.GetStream(); $lines = @("POST /api/test/upload HTTP/1.1", "Host: 127.0.0.1:$($wj.Port)", 'Connection: close', "Content-Length: $($Bytes.Length)"); foreach ($k in $h.Keys) { $lines += "${k}: $($h[$k])" }
+                    $q = [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n`r`n")); $st.Write($q, 0, $q.Length); if ($Bytes.Length) { $st.Write($Bytes, 0, $Bytes.Length) }
+                    $sr = New-Object IO.StreamReader($st); $t = $sr.ReadToEnd()
+                } finally { $c.Close() }
+                return [pscustomobject]@{ Status = [int](($t -split ' ')[1]); Text = ($t -split "`r`n`r`n", 2)[1] }
+            }
+            $dir = Join-Path $wsUp 'uploads-test'
+            $r = Send-WsUp $png '..\..\evil name?.txt'; if ($r.Status -ne 200) { throw "a png answered $($r.Status): $($r.Text)" }
+            $d = ($r.Text | ConvertFrom-Json).data; Test-WsSame $d.Kind 'png' 'Kind'; Test-WsSame $d.Name 'evil name.png' 'stored name'
+            if (-not [IO.File]::Exists((Join-Path $dir 'evil name.png'))) { throw 'the file is not in the upload folder' }
+            $r = Send-WsUp $png 'evil name.png'; Test-WsSame (($r.Text | ConvertFrom-Json).data.Name) 'evil name (2).png' 'a second file of the same name'
+            $r = Send-WsUp ([Text.Encoding]::ASCII.GetBytes('<script>alert(1)</script> not a picture at all')) 'fake.png'; if ($r.Status -ne 415) { throw "text named .png answered $($r.Status)" }
+            $r = Send-WsUp ([byte[]](0x47, 0x49, 0x46, 0x38, 0x39, 0x61) + (New-Object byte[] 20)) 'a.gif'; if ($r.Status -ne 415) { throw "a gif (not on this action's list) answered $($r.Status)" }
+            $r = Send-WsUp ($png + (New-Object byte[] 70000)) 'big.png'; if ($r.Status -ne 413) { throw "a body over the cap answered $($r.Status)" }
+            $r = Send-WsUp (New-Object byte[] 0) 'empty.png'; if ($r.Status -ne 400) { throw "an empty body answered $($r.Status)" }
+            $r = Send-WsUp $png 'x.png' -More @{ 'Content-Type' = 'application/json' }; if ($r.Status -ne 415) { throw "a JSON content type answered $($r.Status)" }
+            $r = Send-WsUp $png 'x.png' -Drop @('X-Clip-Form'); if ($r.Status -ne 403) { throw "no form token answered $($r.Status)" }
+            $r = Send-WsUp $png 'refuse.png'; if ($r.Status -ne 400) { throw "the handler's refusal answered $($r.Status)" }
+            $names = @(Get-ChildItem -LiteralPath $dir -File | ForEach-Object { $_.Name } | Sort-Object); if (($names -join '|') -ne 'evil name (2).png|evil name.png') { throw "the folder holds: $($names -join '|')" }
+            if ((Get-Content $wj.Log -Raw) -notmatch 'test\.upload : stored evil name\.png \(png, 72 bytes\)') { throw 'the upload is not in the log' }
+        }
+        Check 'the shell''s loader takes ?probe=<page> (Web\test\<page>-probe.js, only when it exists, only with -TestHooks); the server''s content types include webp, bmp and the sound kinds' {
+            $files = @(Get-ChildItem -LiteralPath (Join-Path $root 'Web\test') -Filter '*-probe.js' -File)
+            foreach ($f in $files) { $pg = $f.Name -replace '-probe\.js$', ''; $b = Invoke-WsRaw $wj.Port ('/?t=' + $wj.Token + '&probe=' + $pg); if ($b.Text -notmatch [regex]::Escape("/static/test/$($f.Name)")) { throw "?probe=$pg does not load $($f.Name)" } }
+            $b = Invoke-WsRaw $wj.Port ('/?t=' + $wj.Token + '&probe=nosuchpage'); if ($b.Text -match 'probe\.js') { throw 'a probe that does not exist was put on the page' }
+            $b = Invoke-WsRaw $wj.Port ('/?t=' + $wj.Token + '&probe=..%2fapp'); if ($b.Text -match '<script src="/static/test/') { throw 'a bad probe name was taken' }
+            $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Serve-Core.ps1'), [ref]$null, [ref]$null)
+            $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-ContentType' }, $true); . ([scriptblock]::Create($fn.Extent.Text))
+            foreach ($pair in @(@('a.webp', 'image/webp'), @('a.bmp', 'image/bmp'), @('a.gif', 'image/gif'), @('a.wav', 'audio/wav'), @('a.mp3', 'audio/mpeg'), @('a.m4a', 'audio/mp4'), @('a.png', 'image/png'), @('a.exe', 'application/octet-stream'))) { Test-WsSame (Get-ContentType $pair[0]) $pair[1] $pair[0] }
         }
         Check 'with -TestHooks the probe is put on the page only when asked for (?probe=1), and the demo page is listed and served' {
             $a = Invoke-WsRaw $wj.Port ('/?t=' + $wj.Token); $b = Invoke-WsRaw $wj.Port ('/?t=' + $wj.Token + '&probe=1')
@@ -458,6 +509,17 @@ else {
             if ((Get-Content $a.Log -Raw) -notmatch 'stopped') { throw 'the stop is not in the log' }
             $b = Start-WsServer -Instance $name; try { if ($b.Running -or -not $b.Port) { throw 'the same instance did not start again' } } finally { Stop-WsServer $b }
         } finally { Stop-WsServer $a }
+    }
+    Check 'the test seams are one switch (-Seam Name=Value), refused without -TestHooks and for a name not on the list; a StandIn seam runs the stand-in in the script''s place and tells it which' {
+        $ok = $false; try { $x = Start-WsServer @('-Seam', 'UploadDir=nowhere'); Stop-WsServer $x } catch { $ok = $_.Exception.Message -match 'needs -TestHooks' }; if (-not $ok) { throw 'a seam was taken without -TestHooks' }
+        $ok = $false; try { $x = Start-WsServer @('-TestHooks', '-Seam', 'Evil=1'); Stop-WsServer $x } catch { $ok = $_.Exception.Message -match 'is not a seam' }; if (-not $ok) { throw 'a seam not on the list was taken' }
+        $wsi = Start-WsServer @('-TestHooks', '-Seam', 'StandIn=Tests/Web-Test-Job.ps1>Tests/Web-Test-Job.ps1')
+        try {
+            $si = Get-WsSession $wsi; $id = ((Invoke-WsPost $wsi $si '/api/test/sleep' '{"seconds":0.2}').Text | ConvertFrom-Json).data.JobId
+            $until = (Get-Date).AddSeconds(30); do { Start-Sleep -Milliseconds 300; $v = (Invoke-WsRaw $wsi.Port "/api/jobs/status?id=$id" @{ 'X-Clip-Token' = $wsi.Token }).Text | ConvertFrom-Json } while ($v.State -eq 'running' -and (Get-Date) -lt $until)
+            Test-WsSame $v.Result.standinFor 'Tests/Web-Test-Job.ps1' 'the stand-in was told what it stands in for'
+            if ((Get-Content $wsi.Log -Raw) -notmatch 'test seams: StandIn:tests/web-test-job\.ps1') { throw 'the start line does not name the seams' }
+        } finally { Stop-WsServer $wsi }
     }
     Check 'with -Once 3 the server answers three requests and stops' {
         $w3 = Start-WsServer @('-Once', '3')
