@@ -2,6 +2,7 @@
 
 $script:ClipRoot = $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Platform.ps1')      # what this machine is: the PowerShell running, temp, program names, data folders, hidden children, JSON dates
+. (Join-Path $PSScriptRoot 'Image.ps1')      # pictures without System.Drawing (PowerShell 7 and a Mac); under 5.1 only Test-ClipDrawingRoute is asked
 $script:ToolsDir = Join-Path $PSScriptRoot 'tools'
 $script:SettingsFile = Join-Path $PSScriptRoot 'settings.json'
 $script:WhisperModelRel = 'models/ggml-small.en.bin'
