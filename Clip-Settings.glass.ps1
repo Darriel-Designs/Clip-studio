@@ -101,7 +101,6 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
 
         <StackPanel Grid.Column="0">
-          <CheckBox x:Name="ShowHelp" Style="{StaticResource Switch}" Margin="0,0,0,12" ToolTip="Shows or hides the longer sentence under some of the choices."><TextBlock Text="Show what each choice means"/></CheckBox>
           <TextBlock Text="Shape" Style="{StaticResource Head}"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
@@ -292,6 +291,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
       </ScrollViewer>
 
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
+        <CheckBox x:Name="ShowHelp" Style="{StaticResource Switch}" Margin="0,0,24,0" VerticalAlignment="Center" ToolTip="Shows or hides the longer sentence under some of the choices."><TextBlock Text="Show what each choice means"/></CheckBox>
         <Button x:Name="CancelButton" Style="{StaticResource Pill}" Content="Cancel" Width="120" IsCancel="True"/>
         <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Save" Width="140" Margin="10,0,0,0" IsDefault="True" Foreground="White" BorderBrush="#40FFFFFF">
           <Button.Background>
