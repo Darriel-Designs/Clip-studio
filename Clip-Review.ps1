@@ -329,7 +329,7 @@ function Refresh-ListItem($clip) {
 # ---------- the selected clip ----------
 $script:cur = $null; $script:payoff = 30.0; $script:dur = 45.0; $script:drag = $false; $script:quiet = $false
 $script:job = $null; $script:pv = $null; $script:playing = $false
-function Set-Status([string]$t) { (N 'StatusText').Text = $t }
+function Set-Status([string]$t, [string]$tip = '') { (N 'StatusText').Text = $t; (N 'StatusText').ToolTip = $(if ($tip) { $tip } else { $null }) }
 function Show-Payoff {
     # the Hook cut is built backwards from the payoff: up to 14 s of bridge before it, about 6 s of resolution after
     $p = $script:payoff
@@ -803,11 +803,11 @@ function Update-ListHead {
     $recs = @(Get-Recs); $n = (N 'List').Items.Count
     if ($script:recFilter) {
         $i = [array]::IndexOf($recs, $script:recFilter)
-        (N 'ListHead').Text = "Found clips: $n in this stream (stream $($i + 1) of $($recs.Count))"
+        (N 'ListHead').Text = $(if ($c.Room) { "Found clips [$n] $([char]0xB7) stream $($i + 1) of $($recs.Count)" } else { "Found clips: $n in this stream (stream $($i + 1) of $($recs.Count))" })
         (N 'RecLabel').Text = (Get-RecLabel $script:recFilter)
         (N 'RecPrev').IsEnabled = ($i -gt 0); (N 'RecNext').IsEnabled = ($i -ge 0 -and $i -lt $recs.Count - 1)
     } else {
-        (N 'ListHead').Text = "Found clips: $n from $($recs.Count) stream$(if ($recs.Count -ne 1) { 's' })"
+        (N 'ListHead').Text = $(if ($c.Room) { "Found clips [$n] $([char]0xB7) $($recs.Count) stream$(if ($recs.Count -ne 1) { 's' })" } else { "Found clips: $n from $($recs.Count) stream$(if ($recs.Count -ne 1) { 's' })" })
         (N 'RecLabel').Text = 'All streams'; (N 'RecPrev').IsEnabled = $false; (N 'RecNext').IsEnabled = ($recs.Count -gt 0)
     }
     (N 'RecAll').IsEnabled = [bool]$script:recFilter
@@ -887,7 +887,7 @@ if ($Embedded) {
         if (Test-Path $wf) { try { $want = ([IO.File]::ReadAllText($wf)).Trim() } catch { Add-SilentError $_ }; Remove-Item $wf -Force -ErrorAction SilentlyContinue }
         $timer.Start()
         if ($want -and @(Get-Recs) -notcontains $want) {
-            Show-Stream (Get-StartStream ''); Set-Status "No clips have been found yet for the $(Get-RecLabel $want) recording, so this is the newest stream that has some. To search that recording, select it on Home and press Find clips."
+            Show-Stream (Get-StartStream ''); if ($c.Room) { Set-Status "No clips yet for the $(Get-RecLabel $want) recording: this is the newest stream that has some." "No clips have been found yet for the $(Get-RecLabel $want) recording, so this is the newest stream that has some. To search that recording, select it on Home and press Find clips." } else { Set-Status "No clips have been found yet for the $(Get-RecLabel $want) recording, so this is the newest stream that has some. To search that recording, select it on Home and press Find clips." }
         } elseif ($want -and $want -ne $script:recFilter) { Show-Stream $want }
         elseif ($changed -or $null -eq $script:recFilter) { Show-Stream $(if ($script:recFilter -and @(Get-Recs) -contains $script:recFilter) { $script:recFilter } else { Get-StartStream '' }) }
         elseif ((N 'List').Items.Count -and (N 'List').SelectedIndex -lt 0) { (N 'List').SelectedIndex = 0 }

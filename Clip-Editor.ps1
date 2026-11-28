@@ -604,7 +604,7 @@ function Show-Captions {
         if ($script:sel -and $script:sel.Kind -eq 'cap' -and $script:sel.Index -eq $idx) { $lb.SelectedItem = $li }
     }
     $script:quietList = $false
-    (N 'CapHead').Text = "Caption lines ($shown)$(if ($script:capDirty) { ', edited' })"
+    (N 'CapHead').Text = $(if ($c.Room) { "Caption lines [$shown]$(if ($script:capDirty) { ', edited' })" } else { "Caption lines ($shown)$(if ($script:capDirty) { ', edited' })" })
     if ($script:cueJob) { Set-Note 'CapNote' 'E720' 'Listening to the clip for what is said...' } elseif (-not $shown) { Set-Note 'CapNote' 'E7F0' 'No caption lines in this clip.' } else { Set-Note 'CapNote' }
 }
 (N 'CapList').Add_SelectionChanged({ if ($script:quietList) { return }; $it = (N 'CapList').SelectedItem; if ($it) { Select-Thing @{ Kind = 'cap'; Index = [int]$it.Tag } } })
@@ -879,6 +879,7 @@ if ($Embedded) {
     return
 }
 Open-Clip $File
+if ($c.Room) { try { [void](Set-RoomPage $win.Content $c) } catch { Add-SilentError $_ } }      # Control room: the page-level pass (Theme.ps1), the same as on every page of the window
 if ($Preview) {
     if ($script:cueJob) { [void]$script:cueJob.Proc.WaitForExit(180000); $r = $null; try { $r = Get-Content $script:cueJob.Out -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ }; Remove-Item $script:cueJob.Out -Force -ErrorAction SilentlyContinue; $script:cueJob = $null; Receive-Cues $r }
     if ($env:CLIP_EDITOR_SELFTEST -and $script:clip) {      # works the tools the way a person would, and prints what they did

@@ -59,7 +59,7 @@ $script:ClipSkins = @{
     controlroom = @{ Look = 'room'; Accent = '#FFFFB000'; AccentHover = '#FFFFC233'; AccentText = '#FF14100A'; Focus = '#FFD9DCDF'; SelDark = '#FF251E0D'; SelLight = '#FF251E0D'
         Main = '#FFFFB000'; MainHover = '#FFFFC233'; MainText = '#FF14100A'; On = '#FFB9BDC2'; OnText = '#FF0C0C0C'; Tally = '#FFFF3B30'; Glass = '#FF111315'
         Pal = @{ Top = '#FF0C0C0C'; Bottom = '#FF0C0C0C'; Text = '#FFF2F1EC'; Sub = '#FFA7ABB0'; Faint = '#FF8B9096'
-            Group = '#FF0C0C0C'; Hair = '#FF2A2D31'; Track = '#FF14161A'; SegOn = '#FF3A3F44'
+            Group = '#FF0C0C0C'; Hair = '#FF2A2D31'; Track = '#FF14161A'; SegOn = '#FF3A3F44'; SelPage = '#FF1E2125'; SelEdge = '#FF8B9096'
             Field = '#FF08090A'; FieldBorder = '#FF3A3F44'; Rim1 = '#FF2A2D31'; Rim2 = '#FF2A2D31'; Sheen = '#00FFFFFF'
             Sec = '#FF14161A'; SecBorder = '#FF3A3F44'; SwitchOff = '#FF3A3F44'; Stage = '#FF08090A'
             Good = '#FF3DD68C'; GoodText = '#FF06250F'; Bad = '#FFFF3B30'; Warn = '#FFC4C8CC'; Thumb = '#59FFFFFF' } }
@@ -137,6 +137,9 @@ function Get-ClipTheme([string]$Skin) {
     return $c
 }
 
+# What marks a chosen card, row or step on a page: the look's selected tone and its accent, except Control room, whose pages use a quiet grey fill and a grey edge (gold is for the song, the main action and the menu's page).
+function Get-ClipSelFill([hashtable]$c) { if ($c.Room) { return $c.SelPage }; return $c.Sel }
+function Get-ClipSelEdge([hashtable]$c) { if ($c.Room) { return $c.SelEdge }; return $c.Accent }
 # The shared controls, as XAML to put inside <Window.Resources>. -Without names any a page still defines itself.
 function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
     $icon = 'Segoe Fluent Icons, Segoe MDL2 Assets'
@@ -145,8 +148,9 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
 <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border BorderBrush="$($c.Focus)" BorderThickness="2" CornerRadius="$($c.RFocus)" Margin="-3" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
 <Style x:Key="FocusBox"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border BorderBrush="$($c.Focus)" BorderThickness="2" CornerRadius="$([Math]::Max(5, $c.RItem))" Margin="-2" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
 "@
+    $headMargin = $(if ($c.Room) { '0,0,0,8' } else { '4,0,0,8' })      # Control room: a section label starts on the page's own left edge, the same as everything under it
     $labelFont = $(if ($c.FontLabel) { "<Setter Property=`"FontFamily`" Value=`"$($c.FontLabel)`"/>" } else { '' })
-    $s.Head = "<Style x:Key=`"Head`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"$($c.FsSmall)`"/><Setter Property=`"FontWeight`" Value=`"SemiBold`"/>$labelFont<Setter Property=`"Foreground`" Value=`"$($c.Sub)`"/><Setter Property=`"Margin`" Value=`"4,0,0,8`"/></Style>"
+    $s.Head = "<Style x:Key=`"Head`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"$($c.FsSmall)`"/><Setter Property=`"FontWeight`" Value=`"SemiBold`"/>$labelFont<Setter Property=`"Foreground`" Value=`"$($c.Sub)`"/><Setter Property=`"Margin`" Value=`"$headMargin`"/></Style>"
     $s.Sub = "<Style x:Key=`"Sub`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"$($c.FsSmall)`"/>$labelFont<Setter Property=`"Foreground`" Value=`"$($c.Sub)`"/><Setter Property=`"TextWrapping`" Value=`"Wrap`"/></Style>"
     $s.Note = "<Style x:Key=`"Note`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"$($c.FsSmall)`"/>$labelFont<Setter Property=`"Foreground`" Value=`"$($c.Sub)`"/><Setter Property=`"TextWrapping`" Value=`"Wrap`"/><Setter Property=`"Margin`" Value=`"4,8,4,0`"/><Setter Property=`"LineHeight`" Value=`"17`"/></Style>"
     $s.Title = "<Style x:Key=`"Title`" TargetType=`"TextBlock`"><Setter Property=`"FontSize`" Value=`"$($c.FsTitle)`"/><Setter Property=`"FontFamily`" Value=`"$($c.FontDisplay)`"/><Setter Property=`"FontWeight`" Value=`"$($c.TitleWeight)`"/><Setter Property=`"Foreground`" Value=`"$($c.Text)`"/></Style>"
@@ -154,6 +158,8 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
     $s.Hair = "<Style x:Key=`"Hair`" TargetType=`"Border`"><Setter Property=`"Height`" Value=`"1`"/><Setter Property=`"Background`" Value=`"$($c.Hair)`"/></Style>"
     # Per-look pieces of the buttons. In studio, ocean and volt every one of these is empty, so the XAML is exactly what it was.
     $pillFont = $(if ($c.FontButton) { "<Setter Property=`"FontFamily`" Value=`"$($c.FontButton)`"/>" } elseif ($c.FontLabel) { "<Setter Property=`"FontFamily`" Value=`"$($c.FontLabel)`"/>" } else { '' })
+    $pillBg = $c.Sec; $pillHover = '<Setter TargetName="b" Property="Opacity" Value="0.86"/>'
+    if ($c.Room) { $pillBg = 'Transparent'; $pillHover = '<Setter TargetName="g" Property="Opacity" Value="0.72"/>' }      # Control room: a secondary button is a hairline on the page, not a filled box; the whole button dims under the pointer
     $pillArrow = ''; $pillMainTrigger = ''; $blueMain = ''
     if ($c.Forest) {      # the main action is a plain solid button with an arrow at its end: its Uid says "main", and the template shows the arrow
         $pillArrow = "`r`n        <TextBlock x:Name=`"arr`" Text=`"&#xE72A;`" FontFamily=`"$icon`" FontSize=`"13`" FontWeight=`"Normal`" VerticalAlignment=`"Center`" Margin=`"12,1,0,0`" Visibility=`"Collapsed`"/>"
@@ -164,7 +170,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
     $s.Pill = @"
 <Style x:Key="Pill" TargetType="Button">
   <Setter Property="Height" Value="40"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/>$pillFont<Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
-  <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$($c.Sec)"/><Setter Property="BorderBrush" Value="$($c.SecBorder)"/>
+  <Setter Property="Foreground" Value="$($c.Text)"/><Setter Property="Background" Value="$pillBg"/><Setter Property="BorderBrush" Value="$($c.SecBorder)"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
     <Grid x:Name="g" RenderTransformOrigin="0.5,0.5">
       <Grid.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
@@ -176,7 +182,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
     </Grid>
     <ControlTemplate.Triggers>
       <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="ico" Property="Visibility" Value="Collapsed"/></Trigger>$pillMainTrigger
-      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.86"/></Trigger>
+      <Trigger Property="IsMouseOver" Value="True">$pillHover</Trigger>
       <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.7"/><Setter TargetName="g" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="0.97" ScaleY="0.97"/></Setter.Value></Setter></Trigger>
       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="g" Property="Opacity" Value="0.38"/></Trigger>
     </ControlTemplate.Triggers>
@@ -273,7 +279,9 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
 </Style>
 "@
     # What marks a chosen card, row or colour: the accent, except in Control room, where gold belongs to the song, the main action and the page in the menu.
-    $selEdge = $(if ($c.Room) { $c.Faint } else { $c.Accent })
+    $selEdge = Get-ClipSelEdge $c
+    # What a chosen card, row or step is filled with: Control room, a quiet grey (the chosen segment's tone) because the brown of Sel reads as gold and gold is for the song, the main action and the menu's page; the other looks keep Sel.
+    $selFill = Get-ClipSelFill $c
     # Dot: one colour among a few. A disc of the colour (the control's Background) with a ring that lights when chosen.
     $s.Dot = @"
 <Style x:Key="Dot" TargetType="RadioButton">
@@ -295,11 +303,17 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
     <Border x:Name="b" CornerRadius="$($c.RCard)" Background="$($c.Track)" BorderBrush="$($c.Hair)" BorderThickness="1.5" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sec)"/></Trigger>
-      <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="b" Property="BorderBrush" Value="$selEdge"/></Trigger>
+      <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$selFill"/><Setter TargetName="b" Property="BorderBrush" Value="$selEdge"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
 "@
+    # Control room: on and off are told apart without gold. Off is an empty track with a grey knob at the left; on is a light filled track with a dark knob at the right.
+    $swTrack = "Background=`"$($c.SwitchOff)`""; $swThumb = 'Background="White"'; $swOn = "<Setter TargetName=`"track`" Property=`"Background`" Value=`"$($c.On)`"/>"
+    if ($c.Room) {
+        $swTrack = "Background=`"Transparent`" BorderBrush=`"$($c.SecBorder)`" BorderThickness=`"1`""; $swThumb = "Background=`"$($c.Faint)`""
+        $swOn = "<Setter TargetName=`"track`" Property=`"Background`" Value=`"$($c.Text)`"/><Setter TargetName=`"track`" Property=`"BorderBrush`" Value=`"$($c.Text)`"/><Setter TargetName=`"thumb`" Property=`"Background`" Value=`"$($c.OnText)`"/>"
+    }
     $s.Switch = @"
 <Style x:Key="Switch" TargetType="CheckBox">
   <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusBox}"/><Setter Property="Foreground" Value="$($c.Text)"/>
@@ -308,11 +322,11 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <ContentPresenter VerticalAlignment="Center" Margin="0,4,16,4"/>
       <Grid Grid.Column="1" Width="44" Height="26" VerticalAlignment="Center">
-        <Border x:Name="track" CornerRadius="13" Background="$($c.SwitchOff)"/>
-        <Border x:Name="thumb" Width="20" Height="20" CornerRadius="10" Background="White" HorizontalAlignment="Left" Margin="3,0,3,0"/>
+        <Border x:Name="track" CornerRadius="13" $swTrack/>
+        <Border x:Name="thumb" Width="20" Height="20" CornerRadius="10" $swThumb HorizontalAlignment="Left" Margin="3,0,3,0"/>
       </Grid>
     </Grid>
-    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="$($c.On)"/><Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
+    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True">$swOn<Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
 <Style x:Key="Sw" TargetType="CheckBox">
@@ -320,12 +334,12 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
     <StackPanel Orientation="Horizontal" Background="Transparent">
       <Grid Width="36" Height="22" VerticalAlignment="Center" Margin="0,0,8,0">
-        <Border x:Name="track" CornerRadius="11" Background="$($c.SwitchOff)"/>
-        <Border x:Name="thumb" Width="16" Height="16" CornerRadius="8" Background="White" HorizontalAlignment="Left" Margin="3,0,3,0"/>
+        <Border x:Name="track" CornerRadius="11" $swTrack/>
+        <Border x:Name="thumb" Width="16" Height="16" CornerRadius="8" $swThumb HorizontalAlignment="Left" Margin="3,0,3,0"/>
       </Grid>
       <ContentPresenter VerticalAlignment="Center"/>
     </StackPanel>
-    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="$($c.On)"/><Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
+    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True">$swOn<Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
 "@
@@ -350,7 +364,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
     <Border x:Name="b" CornerRadius="$($c.RItem)" Padding="12,8" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"><ContentPresenter/></Border>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sec)"/></Trigger>
-      <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="b" Property="BorderBrush" Value="$selEdge"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$selFill"/><Setter TargetName="b" Property="BorderBrush" Value="$selEdge"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
@@ -362,7 +376,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
     <Border x:Name="b" CornerRadius="$($c.RCard)" Padding="6" Background="$($c.Group)" BorderThickness="1.5" BorderBrush="$($c.Hair)"><ContentPresenter/></Border>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sec)"/></Trigger>
-      <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="b" Property="BorderBrush" Value="$selEdge"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$selFill"/><Setter TargetName="b" Property="BorderBrush" Value="$selEdge"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
@@ -449,7 +463,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
     </Grid>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Track)"/></Trigger>
-      <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="b" Property="BorderBrush" Value="$selEdge"/></Trigger>
+      <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="$selFill"/><Setter TargetName="b" Property="BorderBrush" Value="$selEdge"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
@@ -462,7 +476,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
     </Grid>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Track)"/></Trigger>
-      <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$($c.Sel)"/><Setter TargetName="bar" Property="Background" Value="$selEdge"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="$selFill"/><Setter TargetName="bar" Property="Background" Value="$selEdge"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
 </Style>
@@ -514,6 +528,84 @@ Add-Member -InputObject $global:ClipXaml -MemberType ScriptMethod -Name Parse -V
 }
 # A radius a page sets in code (a timeline block): the number as it was, except in Control room, where no corner is over 2.
 function Get-ClipRadius([hashtable]$c, [double]$n) { if ($c -and $c.Room) { return [Math]::Min(2.0, $n) }; return $n }
+# CONTROL ROOM ONLY (round G4): what a page's own XAML cannot say once, said after the page is parsed and laid in the window. Every other look returns at the first line, so its pages are untouched.
+#   a tab strip (a row of text choices in a filled strip) stands on the page with a hairline under it, not in a filled box of its own;
+#   a box with a hairline inside another box with a hairline loses its own box and keeps a rule above it: structure by hairlines and spacing, not boxes in boxes.
+# Only a Background, a BorderBrush and a BorderThickness of a Border change (a Transparent brush stays, so a click on the empty part of a row still lands). No control, name or handler is touched.
+# Returns how many borders it changed.
+function Get-RoomLogicalList($root) {
+    $all = New-Object Collections.Generic.List[object]; $stack = New-Object Collections.Stack; $stack.Push($root)
+    while ($stack.Count) { $o = $stack.Pop(); [void]$all.Add($o); if ($o -is [Windows.DependencyObject]) { foreach ($ch in [Windows.LogicalTreeHelper]::GetChildren($o)) { if ($ch -is [Windows.DependencyObject]) { $stack.Push($ch) } } } }
+    return $all
+}
+function Test-RoomBrush($b, [string]$hex) { return (($b -is [Windows.Media.SolidColorBrush]) -and ($b.Color.ToString() -eq $hex)) }
+function Test-RoomHairBox($o, [hashtable]$c) {
+    if ($o -isnot [Windows.Controls.Border] -or -not (Test-RoomBrush $o.BorderBrush ([string]$c.Hair))) { return $false }
+    $t = $o.BorderThickness; return ($t.Left -eq 1 -and $t.Top -eq 1 -and $t.Right -eq 1 -and $t.Bottom -eq 1)
+}
+# A section label: a styled text of the small semibold kind in the page's secondary grey, standing in a panel (not inside a button or a chip).
+function Test-RoomLabel($o, [hashtable]$c) {
+    return ($o -is [Windows.Controls.TextBlock] -and $o.Style -and $o.FontWeight -eq [Windows.FontWeights]::SemiBold -and (Test-RoomBrush $o.Foreground ([string]$c.Sub)) -and $o.FontSize -le 13 -and [string]$o.Text -and ([Windows.LogicalTreeHelper]::GetParent($o) -is [Windows.Controls.Panel]))
+}
+function Test-RoomShown($o, $root) {      # not collapsed or hidden itself, nor in anything collapsed, up to the page's own root
+    $p = $o; while ($p) { if ($p -is [Windows.FrameworkElement] -and $p.Visibility -ne 'Visible') { return $false }; if ($p -eq $root) { break }; $p = [Windows.LogicalTreeHelper]::GetParent($p) }
+    return $true
+}
+function Set-RoomPage($root, [hashtable]$c) {
+    if (-not $root -or -not $c -or -not $c.Room) { return 0 }
+    $n = 0; $all = Get-RoomLogicalList $root; $clear = [Windows.Media.Brushes]::Transparent
+    foreach ($o in $all) {      # every section label is the one small size and starts on the page's left edge
+        if (Test-RoomLabel $o $c) {
+            if ($o.FontSize -ne $c.FsSmall) { $o.FontSize = $c.FsSmall; $n++ }
+            if ($o.Margin.Left -ne 0) { $m = $o.Margin; $o.Margin = [Windows.Thickness]::new(0, $m.Top, $m.Right, $m.Bottom); $n++ }
+        }
+    }
+    $hair = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString([string]$c.Hair))
+    $done = New-Object 'System.Collections.Generic.HashSet[object]'
+    foreach ($o in $all) {
+        if ($o -is [Windows.Controls.RadioButton] -and $o.Content -is [string]) {      # a text choice: the filled strip it stands in becomes a hairline under the row
+            $p = [Windows.LogicalTreeHelper]::GetParent($o); $d = 0
+            while ($p -and $d -lt 3 -and $p -isnot [Windows.Controls.Border]) { $p = [Windows.LogicalTreeHelper]::GetParent($p); $d++ }
+            if ($p -is [Windows.Controls.Border] -and (Test-RoomBrush $p.Background ([string]$c.Track)) -and $done.Add($p)) { $p.Background = $clear; $p.BorderBrush = $hair; $p.BorderThickness = [Windows.Thickness]::new(0, 0, 0, 1); $n++ }
+        }
+    }
+    foreach ($o in $all) {
+        if (Test-RoomHairBox $o $c) {
+            $p = [Windows.LogicalTreeHelper]::GetParent($o)
+            while ($p -and -not (Test-RoomHairBox $p $c)) { $p = [Windows.LogicalTreeHelper]::GetParent($p) }
+            if ($p -and $done.Add($o)) { $o.Background = $clear; $o.BorderThickness = [Windows.Thickness]::new(0, 1, 0, 0); $n++ }
+        }
+    }
+    return $n
+}
+# CONTROL ROOM ONLY: a count at the start of a short line ("6 clips, 2 not watched") is a big figure in the condensed face with its words as the small label beside it, like the figures of the Preview inspector.
+# The text is the same; only its runs change. Any other look, or a line that does not start with a number, is left alone.
+function Set-RoomFigure($tb, [hashtable]$c, [double]$size = 40) {
+    if (-not $tb -or -not $c -or -not $c.Room) { return }
+    $t = [string]$tb.Text
+    if ($t -notmatch '^(\d+)\s+(.+)$') { return }
+    $n = $Matches[1]; $label = $Matches[2]      # the text stays exactly as it was: a figure, one space, the rest (the page's own capitals pass lowercases the label like every other)
+    $tb.Inlines.Clear()
+    $r1 = New-Object Windows.Documents.Run $n; $r1.FontSize = $size; $r1.FontWeight = 'Bold'; $r1.FontFamily = (New-Object Windows.Media.FontFamily $c.FontDisplay); $r1.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($c.Text)
+    $r2 = New-Object Windows.Documents.Run (' ' + $label); $r2.FontSize = $c.FsSmall; $r2.FontWeight = 'SemiBold'; $r2.FontFamily = (New-Object Windows.Media.FontFamily $c.FontMono)
+    [void]$tb.Inlines.Add($r1); [void]$tb.Inlines.Add($r2)
+}
+# What a drawn Control room page claims, one fact per line, for the tests and for a look at the numbers: the gold buttons, the boxes in boxes, the section labels and how they are set.
+function Get-RoomFacts($root, [hashtable]$c) {
+    $out = New-Object Collections.Generic.List[string]; $all = Get-RoomLogicalList $root
+    $gold = @(); $nested = 0; $labels = New-Object 'System.Collections.Generic.HashSet[string]'; $tips = New-Object Collections.Generic.List[string]
+    foreach ($o in $all) {
+        if ($o -is [Windows.Controls.Button] -and (Test-RoomBrush $o.Background ([string]$c.Main)) -and (Test-RoomShown $o $root)) { $gold += $(if ($o.Name) { $o.Name } else { [string]$o.Content }) }
+        if (Test-RoomHairBox $o $c) { $p = [Windows.LogicalTreeHelper]::GetParent($o); while ($p -and -not (Test-RoomHairBox $p $c)) { $p = [Windows.LogicalTreeHelper]::GetParent($p) }; if ($p) { $nested++ } }
+        if ((Test-RoomLabel $o $c) -and (Test-RoomShown $o $root)) {
+            [void]$labels.Add(('{0}|{1}|{2}|{3}' -f $o.FontSize, $o.FontWeight, ($o.FontFamily.Source -replace '^.*#', ''), $o.Margin.Left))
+        }
+    }
+    foreach ($o in $all) { if ($o -is [Windows.Controls.TextBlock] -and $o.ToolTip -is [string] -and ([string]$o.ToolTip).Length -gt ([string]$o.Text).Length) { $tips.Add(([string]$o.ToolTip)) } }      # a short label that carries its whole sentence as the tooltip
+    foreach ($t in $tips) { $out.Add('tip ' + $t) }
+    $out.Add('gold ' + $gold.Count + ' ' + ($gold -join ',')); $out.Add('nested ' + $nested); $out.Add('labelstyles ' + $labels.Count + ' ' + ((@($labels) | Sort-Object) -join ' ; '))
+    return $out
+}
 # The bundled Inter, for the places that show Inter as a CHOICE (Brand's type pairs), whatever look the app wears.
 function Get-ClipInterFamily {
     $fd = Join-Path $PSScriptRoot 'Fonts'; $f = 'Segoe UI Variable Text, Segoe UI'

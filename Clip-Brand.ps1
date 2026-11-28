@@ -19,6 +19,9 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 # (The swatches below are not the app's colours: they are colours a creator can pick for their own brand.)
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+# Control room: a short label where a sentence stood; the whole sentence is the control's tooltip (nothing is dropped)
+$brandSub = $(if ($c.Room) { 'Your page, as a stranger sees it' } else { 'Your page, as a stranger sees it. Every cover takes its colour, lettering and layout from here.' }); $brandSubTip = $(if ($c.Room) { ' ToolTip="Your page, as a stranger sees it. Every cover takes its colour, lettering and layout from here."' } else { '' })
+$punchSub = $(if ($c.Room) { 'CAPITALS or *stars* mark the punch words' } else { 'Words in CAPITALS, or between *stars*, are the punch words and get the accent.' }); $punchSubTip = $(if ($c.Room) { ' ToolTip="Words in CAPITALS, or between *stars*, are the punch words and get the accent."' } else { '' })
 $swatches = @{
     accent = '#FFD400', '#FF5A1F', '#C8201A', '#E8336D', '#8B5CFF', '#2F6BFF', '#B8F04A', '#D9B45B'
     ink    = '#0B0B0F', '#141210', '#0A1A2F', '#1A0B2E', '#10231C', '#2A0F12'
@@ -114,7 +117,7 @@ $(Get-ClipThemeXaml $c)
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <StackPanel>
           <TextBlock Text="Brand" Style="{StaticResource Title}"/>
-          <TextBlock Style="{StaticResource Sub}" Margin="0,2,0,0" Text="Your page, as a stranger sees it. Every cover takes its colour, lettering and layout from here."/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,2,0,0" Text="$brandSub"$brandSubTip/>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
           <TextBlock x:Name="StatusText" Style="{StaticResource Sub}" VerticalAlignment="Center" TextAlignment="Right" MaxWidth="330" Margin="0,0,16,0" Text=""/>
@@ -136,7 +139,7 @@ $(Get-ClipThemeXaml $c)
           <TextBlock Text="Try a headline" VerticalAlignment="Center" Margin="4,0,0,0"/>
           <TextBox x:Name="SampleBox" Grid.Column="1" Style="{StaticResource Txt}" TextWrapping="NoWrap" VerticalContentAlignment="Center" MaxLength="110"/>
         </Grid>
-        <TextBlock Style="{StaticResource Sub}" Margin="120,8,0,0" Text="Words in CAPITALS, or between *stars*, are the punch words and get the accent."/>
+        <TextBlock Style="{StaticResource Sub}" Margin="120,8,0,0" Text="$punchSub"$punchSubTip/>
       </StackPanel>
 
       <StackPanel Grid.Row="1" Grid.Column="2">

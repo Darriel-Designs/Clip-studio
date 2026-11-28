@@ -14,6 +14,9 @@ $hasAi =($s.PSObject.Properties.Name -contains 'aiPicks')
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 . (Join-Path $PSScriptRoot 'Skin-Picker.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$detectSub = $(if ($c.Room) { 'Read from your Streamlabs scene.' } else { "Read from your Streamlabs scene. The Before it's made preview shows it in green." }); $detectSubTip = $(if ($c.Room) { ' ToolTip="Read from your Streamlabs scene. The Before it''s made preview shows it in green."' } else { '' })
+$aiSub = $(if ($c.Room) { 'Needs Claude connected' } else { 'Needs Claude connected on the Home tab' }); $aiSubTip = $(if ($c.Room) { ' ToolTip="Needs Claude connected on the Home tab"' } else { '' })
+$headFs = $(if ($c.Room) { $c.FsSmall } else { 12.5 }); $headMar = $(if ($c.Room) { '0,0,0,8' } else { '6,0,0,8' }); $headMar22 = $(if ($c.Room) { '0,22,0,8' } else { '6,22,0,8' }); $subFs = $(if ($c.Room) { $c.FsSmall } else { 12 })      # Control room: the section labels and the small notes are the one small size of every page, from the left edge
 $saveFg = $(if ($c.Calm) { $c.MainText } else { 'White' })      # the Save button: white lettering as before, or the look's own lettering for its main-action colour
 $capNote = if (Test-CaptionSupport) { 'Adds roughly as long as the clip itself to the conversion time.' } else { 'Caption tools are not installed, so this has no effect yet.' }
 $hasKey = [bool]($env:ANTHROPIC_API_KEY -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User') -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'Machine'))
@@ -29,10 +32,10 @@ $xaml = @"
   <Window.Resources>
 $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
     <Style x:Key="Head" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12.5"/><Setter Property="FontWeight" Value="SemiBold"/>$($c.LabelSetter)<Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="Margin" Value="6,0,0,8"/>
+      <Setter Property="FontSize" Value="$headFs"/><Setter Property="FontWeight" Value="SemiBold"/>$($c.LabelSetter)<Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="Margin" Value="$headMar"/>
     </Style>
     <Style x:Key="Sub" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12"/>$($c.LabelSetter)<Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,2,0,0"/>
+      <Setter Property="FontSize" Value="$subFs"/>$($c.LabelSetter)<Setter Property="Foreground" Value="$($c.Sub)"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,2,0,0"/>
     </Style>
     <Style x:Key="Group" TargetType="Border">
       <Setter Property="CornerRadius" Value="16"/><Setter Property="Background" Value="$($c.Group)"/><Setter Property="Padding" Value="16,4"/>
@@ -114,7 +117,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           </Border>
           <TextBlock x:Name="HelpShape" Visibility="Collapsed" Text="9:16 suits TikTok and Shorts. 16:9 only adds captions." Style="{StaticResource Note}"/>
 
-          <TextBlock Text="Where a run waits for you" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Where a run waits for you" Style="{StaticResource Head}" Margin="$headMar22"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
               <RadioButton x:Name="WaitStory" GroupName="runwaits" Tag="story" Content="After Story" Style="{StaticResource Seg}" ToolTip="The clips are picked and nothing is cut. You look at them on the Stages tab, then press Hand on to the Editor."/>
@@ -125,7 +128,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           <TextBlock x:Name="HelpWaits" Visibility="Collapsed" Text="After Story: you approve the clips before anything is cut. Before Post: the usual. Never: checked clips go straight to the post queue. A clip that fails a check always stops, and nothing is posted without your yes." Style="{StaticResource Note}"/>
           <Button x:Name="SeatsButton" Style="{StaticResource Pill}" Content="Who does what" Height="36" Margin="0,12,0,0" ToolTip="Who works on each step of a clip (the AI, the plain rules, or you), what stays on this PC, what waits for you, each one's plan and its own rules, and the limits of a run."/>
 
-          <TextBlock Text="Layouts to make" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Layouts to make" Style="{StaticResource Head}" Margin="$headMar22"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <CheckBox x:Name="HookCut" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Hook cut"/><TextBlock Text="Payoff flash, build-up, re-hook, payoff, reaction" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
@@ -141,7 +144,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           </Border>
           <TextBlock x:Name="HelpNeed" Visibility="Collapsed" Text="Hook cut and Story cut need clips found automatically." Style="{StaticResource Note}"/>
 
-          <TextBlock Text="Whole picture: how much of the picture to show" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Whole picture: how much of the picture to show" Style="{StaticResource Head}" Margin="$headMar22"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
               <RadioButton x:Name="FOrig" GroupName="fit" Content="Original" Style="{StaticResource Seg}"/>
@@ -151,7 +154,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           </Border>
           <TextBlock x:Name="HelpTrim" Visibility="Collapsed" Text="4:3 and 1:1 trim the sides so the picture is bigger." Style="{StaticResource Note}"/>
 
-          <TextBlock Text="Reactions: the picture" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Reactions: the picture" Style="{StaticResource Head}" Margin="$headMar22"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
               <RadioButton x:Name="RxFaces" GroupName="rxpic" Tag="faces" Content="Faces fill the frame" Style="{StaticResource Seg}"/>
@@ -160,7 +163,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           </Border>
           <TextBlock x:Name="HelpRxPic" Visibility="Collapsed" Text="Faces: close-ups of the people, with the song named in a player bar. Camera on top: your camera over the music app." Style="{StaticResource Note}"/>
 
-          <TextBlock Text="Reactions: who is on top" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Reactions: who is on top" Style="{StaticResource Head}" Margin="$headMar22"/>
           <TextBlock x:Name="HelpRxTop" Visibility="Collapsed" Text="When two close-ups are stacked, who has the top one. The panels are equal and both faces are made the same size. The same choice is on the Designer's desk, on the Stages tab." Style="{StaticResource Note}" Margin="6,0,0,8"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
@@ -170,7 +173,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           </Border>
           <TextBlock x:Name="HelpRxSide" Visibility="Collapsed" Text="When two close-ups are stacked. Left and right as the camera sees you." Style="{StaticResource Note}"/>
 
-          <TextBlock Text="Reactions: where the words go when you lean in" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Reactions: where the words go when you lean in" Style="{StaticResource Head}" Margin="$headMar22"/>
           <Border CornerRadius="12" Background="$($c.Track)" Padding="3">
             <UniformGrid Rows="1">
               <RadioButton x:Name="LowOver" GroupName="lowchin" Tag="above" Content="Over your hair" Style="{StaticResource Seg}"/>
@@ -179,7 +182,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           </Border>
           <TextBlock x:Name="HelpLow" Visibility="Collapsed" Text="One person on camera: when you sit close and there is no room under your chin, the words go in one place for the whole clip. Over your hair: every word at the top of the frame. Under your chin: always under it, as before." Style="{StaticResource Note}"/>
 
-          <TextBlock Text="Facecam area (for the Gameplay layout)" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Facecam area (for the Gameplay layout)" Style="{StaticResource Head}" Margin="$headMar22"/>
           <Border Style="{StaticResource Group}" Padding="16,14">
             <StackPanel>
               <UniformGrid Rows="1">
@@ -191,7 +194,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
               <Button x:Name="Detect" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Detect from Streamlabs" Height="36" Margin="0,14,0,0"/>
             </StackPanel>
           </Border>
-          <TextBlock x:Name="DetectNote" Text="Read from your Streamlabs scene. The Before it's made preview shows it in green." Style="{StaticResource Note}"/>
+          <TextBlock x:Name="DetectNote" Text="$detectSub" Style="{StaticResource Note}"$detectSubTip/>
         </StackPanel>
 
         <StackPanel Grid.Column="2">
@@ -213,7 +216,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Hook headline" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Hook headline" Style="{StaticResource Head}" Margin="$headMar22"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <CheckBox x:Name="Hook" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Show a headline for the first 3 seconds"/><TextBlock Text="The clip's title, or your text below, or what you said" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
@@ -229,7 +232,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Finding clips by itself in full recordings" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Finding clips by itself in full recordings" Style="{StaticResource Head}" Margin="$headMar22"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
               <TextBlock Text="Clips to include, like: police chases, crashes, when I yell" Style="{StaticResource Sub}" Margin="0,10,0,6"/>
@@ -253,13 +256,13 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
                 </StackPanel>
               </Grid>
               <Border Style="{StaticResource Hair}" Visibility="$aiVis"/>
-              <CheckBox x:Name="Ai" Style="{StaticResource Switch}" Visibility="$aiVis"><StackPanel><TextBlock Text="Let Claude pick and trim clips"/><TextBlock Text="Needs Claude connected on the Home tab" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
+              <CheckBox x:Name="Ai" Style="{StaticResource Switch}" Visibility="$aiVis"><StackPanel><TextBlock Text="Let Claude pick and trim clips"/><TextBlock Text="$aiSub" Style="{StaticResource Sub}"$aiSubTip/></StackPanel></CheckBox>
               <Border Style="{StaticResource Hair}"/>
               <CheckBox x:Name="Smart" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="$smartTitle"/><TextBlock Text="Slower" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Look" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Look" Style="{StaticResource Head}" Margin="$headMar22"/>
           <Border Style="{StaticResource Group}" Padding="6,8">
             <StackPanel>
               <ContentControl x:Name="LookCards" Focusable="False"/>
@@ -295,7 +298,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
             <Button x:Name="PvNext" Tag="&#xE893;" Style="{StaticResource Pill}" Content="Another frame" Height="36" Margin="5,0,0,0"/>
           </UniformGrid>
 
-          <TextBlock Text="Editing" Style="{StaticResource Head}" Margin="6,22,0,8"/>
+          <TextBlock Text="Editing" Style="{StaticResource Head}" Margin="$headMar22"/>
           <Border Style="{StaticResource Group}">
             <CheckBox x:Name="Kit" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Also save a CapCut kit"/><TextBlock Text="Separate camera, game and captions" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
           </Border>

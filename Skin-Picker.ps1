@@ -160,7 +160,7 @@ function New-SkinCardXaml([string]$Name, [string]$Label, [string]$Tagline, $host
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="card" Property="Background" Value="$($host_.Track)"/></Trigger>
       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="card" Property="BorderBrush" Value="$($host_.Hair)"/></Trigger>
-      <Trigger Property="IsChecked" Value="True"><Setter TargetName="card" Property="BorderBrush" Value="$($host_.Focus)"/><Setter TargetName="card" Property="Background" Value="$($host_.Sel)"/></Trigger>
+      <Trigger Property="IsChecked" Value="True"><Setter TargetName="card" Property="BorderBrush" Value="$($host_.Focus)"/><Setter TargetName="card" Property="Background" Value="$(Get-ClipSelFill $host_)"/></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate></RadioButton.Template>
 </RadioButton>

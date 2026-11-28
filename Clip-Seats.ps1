@@ -218,7 +218,7 @@ function Show-Cost {
     (N 'CostNote').Text = 'Worked out from the choices on this page, not measured. What a run really sent is on the Stages tab, under This run.' + $(if ($nb.Count) { " Set to the AI and not built yet, so they add nothing: $($nb -join ', ')." } else { '' })
 }
 function Set-RowLook {
-    foreach ($id in $seatIds) { $on = ($id -eq $script:open); (N "RowBack_$id").Background = Get-Brush $(if ($on) { $c.Sel } else { 'Transparent' }); (N "RowBar_$id").Background = Get-Brush $(if ($on) { $c.Accent } else { 'Transparent' }) }
+    foreach ($id in $seatIds) { $on = ($id -eq $script:open); (N "RowBack_$id").Background = Get-Brush $(if ($on) { (Get-ClipSelFill $c) } else { 'Transparent' }); (N "RowBar_$id").Background = Get-Brush $(if ($on) { (Get-ClipSelEdge $c) } else { 'Transparent' }) }
 }
 function Keep-Brief { if ($script:open) { $script:briefs[$script:open] = [string](N 'BriefBox').Text } }
 function Show-Seat([string]$id) {

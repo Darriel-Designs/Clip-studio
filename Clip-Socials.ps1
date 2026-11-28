@@ -11,6 +11,7 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$typeSub = $(if ($c.Room) { 'Type them as you want them shown' } else { 'Type them the way you want them shown. Only the ones you fill in appear on clips.' }); $typeSubTip = $(if ($c.Room) { ' ToolTip="Type them the way you want them shown. Only the ones you fill in appear on clips."' } else { '' })      # Control room: a short label, the whole sentence as the tooltip
 $hints = @{ TikTok = '@yourname'; Instagram = '@yourname'; YouTube = '@yourchannel'; Twitch = 'yourname'; Kick = 'yourname'; X = '@yourname' }
 $rows = ($script:SocialPlatforms | ForEach-Object {
 @"
@@ -48,7 +49,7 @@ $rows
             </Border>
           </StackPanel>
         </Border>
-        <TextBlock Style="{StaticResource Sub}" Margin="4,10,4,0" LineHeight="18" Text="Type them the way you want them shown. Only the ones you fill in appear on clips."/>
+        <TextBlock Style="{StaticResource Sub}" Margin="4,10,4,0" LineHeight="18" Text="$typeSub"$typeSubTip/>
       </StackPanel>
 
       <StackPanel Grid.Column="2">

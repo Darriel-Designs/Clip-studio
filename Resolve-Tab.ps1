@@ -12,6 +12,7 @@ param([switch]$Embedded)
 . (Join-Path $PSScriptRoot 'Resolve-Window.ps1')
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $c = Get-ClipTheme
+$noteLook = $(if ($c.Room) { 'FontSize="' + $c.FsSmall + '" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,2,0,0"' } else { 'FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"' })      # Control room: the one line sits at the page's top left, as a small label
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -21,7 +22,7 @@ $xaml = @"
 $(Get-ClipThemeXaml $c)
   </Window.Resources>
   <Grid x:Name="Root" Width="1164" Height="480">
-    <TextBlock x:Name="NotOpen" Text="DaVinci Resolve is not open." FontSize="15" Foreground="$($c.Sub)" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+    <TextBlock x:Name="NotOpen" Text="DaVinci Resolve is not open." $noteLook Foreground="$($c.Sub)" Visibility="Collapsed"/>
   </Grid>
 </Window>
 "@

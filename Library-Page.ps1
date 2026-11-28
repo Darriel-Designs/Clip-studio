@@ -257,6 +257,7 @@ function Rebuild-List {
     if ($sel -ge 0) { $list.SelectedIndex = $sel }
     $script:quiet = $false
     (N 'ListHead').Text = if ($show.Count -eq $script:rows.Count) { "$($show.Count) clip$(if ($show.Count -ne 1) { 's' })" } else { "$($show.Count) of $($script:rows.Count) clips" }
+    if ($c.Room) { Set-RoomFigure (N 'ListHead') $c }      # Control room: the count is a big figure
     if ($show.Count) { Set-Empty 'EmptyBox' } elseif ($script:rows.Count) { Set-Empty 'EmptyBox' 'E71C' 'Nothing in this view.' } else { Set-Empty 'EmptyBox' 'E8F1' 'Nothing in the library yet.' 'Every clip found in a recording appears here, and stays as it goes on.' }
     if ($sel -ge 0) { $now = $list.Items[$sel].Tag; $changed = ($script:cur -and [string]$now.Finished -ne [string]$script:cur.Finished); $script:cur = $now; if ($changed) { Show-Row $now } else { Set-NumberTexts $now } }
     elseif ($list.Items.Count) { $list.SelectedIndex = 0 }

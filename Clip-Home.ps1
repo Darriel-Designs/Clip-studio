@@ -53,6 +53,7 @@ function Test-KeySaved { return [bool]([Environment]::GetEnvironmentVariable('AN
 # What he picks is saved in settings.json ("skin") before the theme is read just below, so the first page is drawn in it.
 if (Test-SkinPickerWanted ([bool]$Preview) ([bool]$SkipSkinPick) ([string]$env:CLIPSTUDIO_SKIN) (Get-SkinAsk)) { [void](Invoke-SkinPicker (Get-ClipTheme)) }
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$autoSub = $(if ($c.Room) { 'As set in Settings' } else { 'Cut, captioned and formatted as set in Settings' }); $autoSubTip = $(if ($c.Room) { ' ToolTip="Cut, captioned and formatted as set in Settings"' } else { '' })      # Control room: a short label, the whole line as the tooltip
 # The calm looks (violet, violetgold, forest) draw depth with lighter surfaces, not with a shadow, a glow or a sheen; studio, ocean and volt are drawn as they were.
 . (Join-Path $PSScriptRoot 'Side-Menu.ps1')
 . (Join-Path $PSScriptRoot 'Preview-Model.ps1')      # which page the app opens on, and the Preview page's numbers
@@ -64,6 +65,8 @@ $menuFill = $(if ($c.Forest) { '#EB' + ([string]$c.Group).Substring(3) } else { 
 if ($c.Room) { $menuFill = [string]$c.Glass }      # Control room: the glass has its own tone, a little lighter than the page
 $navStyle = 'MenuNav'; $winShadow = $(if ($c.Calm) { '0' } else { '0.5' })
 $wordFx = $(if ($c.Room) { ' FontWeight="Bold"' } else { '' })      # Control room: the wordmark is the condensed face in bold
+$libSwitchLook = 'HorizontalAlignment="Center" CornerRadius="11" Background="' + $c.Track + '" Padding="3"'
+if ($c.Room) { $libSwitchLook = 'HorizontalAlignment="Left" Background="Transparent" BorderBrush="' + $c.Hair + '" BorderThickness="0,0,0,1" Padding="0"' }      # Control room: the page's own left edge, a hairline under the two choices, no box
 $logoFx = $(if ($c.Calm) { '' } else { "<Border.Effect><DropShadowEffect Color=`"$($c.Accent)`" BlurRadius=`"18`" ShadowDepth=`"0`" Opacity=`"0.55`"/></Border.Effect>" })
 
 # FOREST only (empty for every other look): the one soft green glow behind the main thing on screen, and the hairline grid with its small plus marks.
@@ -132,7 +135,7 @@ $(Get-ClipThemeXaml $c)
       </Grid>
 
       <!-- The Library has two views, one tab: this switch is drawn once, above the page, for either. -->
-      <Border x:Name="LibSwitch" Grid.Row="1" HorizontalAlignment="Center" CornerRadius="11" Background="$($c.Track)" Padding="3" Margin="0,0,0,14" Visibility="Collapsed">
+      <Border x:Name="LibSwitch" Grid.Row="1" $libSwitchLook Margin="0,0,0,14" Visibility="Collapsed">
         <StackPanel Orientation="Horizontal">
           <RadioButton x:Name="LibAll" GroupName="libview" Tag="records" Content="All clips" Style="{StaticResource Seg}" MinWidth="110" AutomationProperties.Name="All clips" ToolTip="Every clip at every stage, with how it did once posted."/>
           <RadioButton x:Name="LibFinished" GroupName="libview" Tag="library" Content="Finished" Style="{StaticResource Seg}" MinWidth="110" AutomationProperties.Name="Finished" ToolTip="Watch the finished clips, then save, send to CapCut or delete."/>
@@ -201,7 +204,7 @@ $(Get-ClipThemeXaml $c)
           <Border Style="{StaticResource Group}" MinHeight="436">
             <Grid>
               <StackPanel x:Name="Tab_stream">
-                <CheckBox x:Name="AutoHl" MinHeight="44" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Find clips automatically"/><TextBlock Text="Cut, captioned and formatted as set in Settings" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
+                <CheckBox x:Name="AutoHl" MinHeight="44" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Find clips automatically"/><TextBlock Text="$autoSub" Style="{StaticResource Sub}"$autoSubTip/></StackPanel></CheckBox>
                 <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
                 <TextBlock Text="What you make" ToolTip="Tells Claude what a good clip looks like for your kind of video, and how to write the headline and caption."/>
                 <Border CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,8,0,2">
@@ -380,7 +383,7 @@ function Refresh-Recs([switch]$Force) {
     $list.Items.Clear(); foreach ($r in $recs) { [void]$list.Items.Add((New-RecItem $r)) }
     $i = 0; if ($selName) { for ($k = 0; $k -lt $list.Items.Count; $k++) { if ($list.Items[$k].Tag.File.Name -eq $selName) { $i = $k } } }
     if ($list.Items.Count) { $list.SelectedIndex = $i }
-    (N 'RecHead').Text = "Your recordings ($($recs.Count))"; (N 'RecHead').ToolTip = "Recordings are read from $folder"
+    (N 'RecHead').Text = $(if ($c.Room) { "Your recordings [$($recs.Count)]" } else { "Your recordings ($($recs.Count))" }); (N 'RecHead').ToolTip = "Recordings are read from $folder"
     $hlTotal = ($recs | Measure-Object Highlights -Sum).Sum
     $script:hlTotalN = [int]$hlTotal; try { Update-MenuCounts } catch { Add-SilentError $_ }
     $posted = @(Get-PostedClips).Count
@@ -427,6 +430,7 @@ function Update-Buttons {
     (N 'OutHead').Text = "From $(Get-RecWhen $r.File)"
     (N 'OutCount').Text = if ($r.Highlights) { "$($r.Highlights) clip$(if ($r.Highlights -ne 1) { 's' }) found" } else { 'No clips found yet' }
     if ($c.Forest) { try { Set-BigCount (N 'OutCount') } catch { Add-SilentError $_ } }
+    elseif ($c.Room) { try { Set-BigCount (N 'OutCount') 44 } catch { Add-SilentError $_ } }      # Control room: the count is a big figure in the condensed face, its words a small label beside it
     (N 'OutCount').ToolTip = 'Finding clips again keeps the ones already found: they are set aside, not deleted.'
     (N 'OutSplit').Text = if ($r.Parts) { "Split into $($r.Parts) parts" } elseif ($r.File.Length -gt 1e9) { 'Not split yet' } else { 'Under 1 GB: no need to split' }
     (N 'OutTitles').Text = Get-RecTitlesText $r
@@ -720,7 +724,7 @@ function Load-Page([string]$name) {
     $m = New-Module -Name "ClipStudio_$name" -ArgumentList $path -ScriptBlock { param($p) . $p -Embedded; Export-ModuleMember -Function Enter-Page, Leave-Page, Close-Page }
     $content = & $m { $script:PageContent }
     if (-not $content) { throw "the $name page did not load" }
-    $content.HorizontalAlignment = 'Center'; $content.VerticalAlignment = 'Top'; $content.Visibility = 'Collapsed'
+    $content.HorizontalAlignment = $(if ($c.Room) { 'Left' } else { 'Center' }); $content.VerticalAlignment = 'Top'; $content.Visibility = 'Collapsed'
     [void](N 'Host').Children.Add($content)
     $script:mods[$name] = $m; $script:pages[$name] = $content
 }
@@ -747,16 +751,40 @@ function Show-Page([string]$name) {
     if ($script:mods.ContainsKey($name)) { try { & $script:mods[$name] { Enter-Page } } catch { Write-Log "page $name : $($_.Exception.Message)" } }
     if ($name -eq 'home') { Refresh-Recs -Force; Update-Buttons; try { Show-Seats } catch { Add-SilentError $_ } }
     if ($c.Forest) { try { Set-ForestTabs; Set-ForestCase $win.Content; Update-ForestChrome $name } catch { Write-Log "forest look: $($_.Exception.Message)" } }
-    elseif ($c.Room) { try { Set-ForestCase $win.Content } catch { Write-Log "control room look: $($_.Exception.Message)" } }
+    elseif ($c.Room) { try { Set-ForestCase $win.Content; Set-RoomLook $name; Set-MenuReach } catch { Write-Log "control room look: $($_.Exception.Message)" } }
+}
+# CONTROL ROOM only: the page-level pass (Theme.ps1 Set-RoomPage) on the page just shown, and Home's own page.
+function Set-RoomLook([string]$name) {
+    if (-not $c.Room) { return }
+    $p = $null; if ($script:pages.ContainsKey($name)) { $p = $script:pages[$name] } elseif ($name -eq 'home') { $p = N 'HomePage' }
+    if ($p) { [void](Set-RoomPage $p $c) }
+}
+# CONTROL ROOM only: with the menu open on the Preview page it stops above the timeline, so no part of the timeline (time 0, the first block) lies under it. Everywhere else, and folded, it is as tall as the window.
+function Set-MenuReach {
+    if (-not $c.Room) { return }
+    $m = N 'SideMenu'
+    if ($script:menuOpen -and $script:curPage -eq 'preview' -and $script:pages.ContainsKey('preview')) {
+        try {
+            $rootG = $win.Content
+            if ($win.IsLoaded) { $win.UpdateLayout() } else { $rootG.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $sz = $rootG.DesiredSize; $rootG.Arrange([Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)); $rootG.UpdateLayout() }
+            $tl = [Windows.LogicalTreeHelper]::FindLogicalNode($script:pages['preview'], 'PvTimeline')
+            if ($tl) {
+                $y = $tl.TransformToAncestor($rootG).Transform([Windows.Point]::new(0, 0)).Y - 1      # the hairline above the timeline is its first pixel row
+                $m.VerticalAlignment = 'Top'; $m.Height = [Math]::Max(120, $y - 14 - 1)
+                return
+            }
+        } catch { Add-SilentError $_ }
+    }
+    $m.ClearValue([Windows.FrameworkElement]::HeightProperty); $m.VerticalAlignment = 'Stretch'
 }
 # ---------- FOREST only: nothing here runs for any other look ----------
 # A count is shown as a big number with a small label beside it: "6 clips found" becomes a large 6 and CLIPS FOUND. The control and its name are the same; only its runs change.
-function Set-BigCount($tb) {
+function Set-BigCount($tb, [double]$size = 52) {
     $t = [string]$tb.Text
     if ($t -notmatch '^(\d+)\s+(.+)$') { return }
     $n = $Matches[1]; $label = $Matches[2].ToUpper()
     $tb.Inlines.Clear()
-    $r1 = New-Object Windows.Documents.Run $n; $r1.FontSize = 52; $r1.FontWeight = 'Bold'; $r1.FontFamily = (New-Object Windows.Media.FontFamily $c.FontDisplay)
+    $r1 = New-Object Windows.Documents.Run $n; $r1.FontSize = $size; $r1.FontWeight = 'Bold'; $r1.FontFamily = (New-Object Windows.Media.FontFamily $c.FontDisplay)
     $r2 = New-Object Windows.Documents.Run ('  ' + $label); $r2.FontSize = 11; $r2.FontWeight = 'Normal'; $r2.FontFamily = (New-Object Windows.Media.FontFamily $c.FontMono)
     $r2.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($c.Sub)
     [void]$tb.Inlines.Add($r1); [void]$tb.Inlines.Add($r2)
@@ -839,7 +867,7 @@ function Set-MenuToggleText { (N 'MenuToggle').ToolTip = $(if ($script:menuOpen)
 function Switch-Menu {
     $script:menuOpen = -not $script:menuOpen
     if (-not $Preview) { try { [void](Save-MenuFold $(if ($script:menuOpen) { 'open' } else { 'folded' })) } catch { Add-SilentError $_ } }
-    Set-MenuToggleText
+    Set-MenuToggleText; Set-MenuReach
     [void](Start-MenuFold (N 'SideMenu') (N 'MenuFrost') (N 'Content') $script:menuOpen $null)
 }
 (N 'MenuToggle').Add_Click({ Switch-Menu }); Set-MenuToggleText
@@ -925,7 +953,7 @@ $timer.Add_Tick({
     }
     if ($script:curPage -eq 'home') { try { Step-Thumbs } catch { Add-SilentError $_ }; Refresh-Recs }; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-LibraryDot } catch { Add-SilentError $_ }; Refresh-Status
     if ($c.Forest) { try { Set-ForestTabs; Set-ForestCase $win.Content } catch { Add-SilentError $_ } }
-    elseif ($c.Room) { try { Set-ForestCase $win.Content } catch { Add-SilentError $_ } }
+    elseif ($c.Room) { try { Set-ForestCase $win.Content; Set-RoomLook $script:curPage } catch { Add-SilentError $_ } }
     if ($script:delUntil -and (Get-Date) -gt $script:delUntil) { Reset-Delete; Update-Buttons }
     if ($script:appReview -and $script:appReview.Proc.HasExited) {
         $ar = $script:appReview; $script:appReview = $null; $r = $null
@@ -1059,11 +1087,12 @@ if ($Preview) {
     if ($env:CLIP_PREVIEW_TAB -in $homeTabs) { Show-HomeTab $env:CLIP_PREVIEW_TAB }      # to draw one tab of Details: stream, ai, better or activity
     if ($Page -and $Page.ToLower() -ne 'home') { Show-Page $Page.ToLower(); "page shown: $($script:curPage); loaded: $(($script:mods.Keys) -join ',')" }
     elseif ($c.Forest) { try { Set-ForestTabs; Set-ForestCase $win.Content; Update-ForestChrome 'home' } catch { Write-Log "forest look: $($_.Exception.Message)" } }
-    elseif ($c.Room) { try { Set-ForestCase $win.Content } catch { Write-Log "control room look: $($_.Exception.Message)" } }
+    elseif ($c.Room) { try { Set-ForestCase $win.Content; Set-RoomLook 'home'; Set-MenuReach } catch { Write-Log "control room look: $($_.Exception.Message)" } }
     $root = $win.Content
     $root.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $sz = $root.DesiredSize
     $root.Arrange([Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)); $root.UpdateLayout()
     if ($script:menuOpen) { Update-MenuFrost (N 'MenuFrost') (N 'Content') }
+    if ($env:CLIPSTUDIO_ROOM_FACTS -and $c.Room) { try { $pg = $null; if ($script:pages.ContainsKey($script:curPage)) { $pg = $script:pages[$script:curPage] } else { $pg = N 'HomePage' }; $mh = [Windows.LogicalTreeHelper]::FindLogicalNode($pg, 'PvTimeline'); $mi = (N 'SideMenu'); $extra = @("menu open $($script:menuOpen) height $([int]$mi.ActualHeight) top $([int]$mi.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)).Y)"); if ($mh) { $extra += "timeline top $([int]$mh.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)).Y)" }; $pp = $pg.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)); $extra += "page left $([int]$pp.X) top $([int]$pp.Y)"; $extra += "root height $([int]$root.ActualHeight)"; [IO.File]::WriteAllLines($env:CLIPSTUDIO_ROOM_FACTS, @(@(Get-RoomFacts $pg $c) + $extra)) } catch { Add-SilentError $_ } }
     if ($env:CLIPSTUDIO_COUNT_ACCENT) { try { Write-AccentCount $root $env:CLIPSTUDIO_COUNT_ACCENT } catch { Add-SilentError $_ } }
     if ($env:CLIPSTUDIO_SCAN_TEXT) { try { Write-TextScan $root $env:CLIPSTUDIO_SCAN_TEXT } catch { Add-SilentError $_ } }
     $dv = New-Object Windows.Media.DrawingVisual; $dc = $dv.RenderOpen(); $rect = [Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)

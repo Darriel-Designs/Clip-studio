@@ -270,6 +270,7 @@ function Refresh-List([switch]$Force) {
     $script:quiet = $false
     $fresh = @($show | Where-Object { -not $_.Seen }).Count
     (N 'ListHead').Text = "$($show.Count) clip$(if ($show.Count -ne 1) { 's' })$(if ($fresh) { ", $fresh not watched" })"
+    if ($c.Room) { Set-RoomFigure (N 'ListHead') $c }      # Control room: the count is a big figure
     if ($show.Count) { Set-Empty 'EmptyBox' } elseif ($made.Count) { Set-Empty 'EmptyBox' 'E71C' 'Nothing in this view.' } else { Set-Empty 'EmptyBox' 'E8C6' 'No clips made yet.' 'On Found clips, pick a clip and press Make clip. It will appear here.' }
     if ($sel -lt 0) { if ($list.Items.Count) { $list.SelectedIndex = 0 } else { Show-Clip $null } }
     if ($list.SelectedItem) { $list.ScrollIntoView($list.SelectedItem) }

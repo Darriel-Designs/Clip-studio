@@ -35,6 +35,7 @@ if (-not $Preview -and -not $Embedded) {
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$capH = $(if ($c.Room) { 150 } else { 190 })      # Control room: a shorter caption box, so the foot of the page (Redraft, Copy caption) is not cut off while Claude has a question open
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -88,7 +89,7 @@ $(Get-ClipThemeXaml $c)
           <StackPanel x:Name="Tab_caption">
             <TextBlock Text="Caption" FontWeight="SemiBold" Margin="0,0,0,4" ToolTip="Written by Claude: hook, search-friendly description and hashtags. Edit freely."/>
             <Border CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Border)" BorderThickness="1">
-              <TextBox x:Name="Caption" Background="Transparent" Foreground="$($c.Text)" CaretBrush="$($c.Text)" BorderThickness="0" Margin="8,6" TextWrapping="Wrap" AcceptsReturn="True" Height="190" VerticalScrollBarVisibility="Auto"/>
+              <TextBox x:Name="Caption" Background="Transparent" Foreground="$($c.Text)" CaretBrush="$($c.Text)" BorderThickness="0" Margin="8,6" TextWrapping="Wrap" AcceptsReturn="True" Height="$capH" VerticalScrollBarVisibility="Auto"/>
             </Border>
             <TextBlock x:Name="DraftNote" Foreground="$($c.Sub)" FontSize="12" TextWrapping="Wrap" Margin="2,5,0,0"/>
             <Expander x:Name="FoldDraftWhy" Style="{StaticResource Fold}" Header="Why?" Margin="0,2,0,0" IsExpanded="False" Visibility="Collapsed">

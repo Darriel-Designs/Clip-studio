@@ -46,9 +46,9 @@ function Get-ClipStateLook([hashtable]$c, [string]$state) {
 function Get-ClipStateChipXaml([hashtable]$c, [string]$text, [string]$kind = 'plain', [string]$margin = '0,0,6,0') {
     $bg = $c.Track; $fg = $c.Sub; $bd = $c.SecBorder
     switch ($kind) {
-        'done'      { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.On }
+        'done'      { $bg = (Get-ClipSelFill $c); $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.On }
         'needs you' { $bg = Get-ClipTint $c.Bad; $fg = $c.Bad; $bd = $c.Bad }
-        'the AI'    { $bg = $c.Sel; $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = $c.Sel }
+        'the AI'    { $bg = (Get-ClipSelFill $c); $fg = $(if ($c.Light) { $c.Accent } else { $c.Focus }); $bd = (Get-ClipSelFill $c) }
         'you'       { $bg = $c.Text; $fg = $c.Bottom; $bd = $c.Text }
         'the rules' { $bg = $c.Sec; $fg = $c.Text; $bd = $c.SecBorder }
         'measured'  { $bg = 'Transparent'; $fg = $c.Sub; $bd = $c.SecBorder }
@@ -62,6 +62,7 @@ $StageIcon = @{ understand = 'E7B3'; story = 'E8FD'; cut = 'E8C6'; look = 'E790'
 $WhoWord = @{ 'measured' = 'Measured'; 'the rules' = 'The rules'; 'the AI' = 'The AI chose'; 'you' = 'You' }
 $stageList = @(Get-StageList)
 . (Join-Path $PSScriptRoot 'Seat-Desk.ps1')      # the seats on this page: the rail's chips, the notes passed along, this run, a seat's desk
+$lblFg = $(if ($c.Room) { $c.Sub } else { $c.Faint }); $lblFs = $(if ($c.Room) { $c.FsSmall } else { 12 })      # Control room: a section label is the one small size and the one grey, as on every other page
 $linkColour = $(if ($light) { $c.Accent } else { $c.Focus })
 
 # one step of the rail: the node, the line on to the next step, and three lines of words
@@ -73,7 +74,7 @@ foreach ($s in $stageList) {
               <Grid>$line
                 <StackPanel>
                   <Border x:Name="Node_$($s.id)" Width="40" Height="40" HorizontalAlignment="Left"/>
-                  <TextBlock Text="$($s.title.ToUpper())" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" Margin="0,12,0,0"/>
+                  <TextBlock Text="$($s.title.ToUpper())" FontSize="11" FontWeight="SemiBold" Foreground="$lblFg" Margin="0,12,0,0"/>
                   <TextBlock x:Name="RN_$($s.id)" Text="$(Get-CrewSeatName (Get-CrewSeatOfStage $s.id))" FontSize="16" FontWeight="SemiBold" Margin="0,2,0,0"/>
                   <WrapPanel x:Name="RW_$($s.id)" Margin="0,6,0,0"/>
                   <TextBlock x:Name="RH_$($s.id)" Text="" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,0"/>
@@ -140,9 +141,9 @@ $(Get-ClipThemeXaml $c)
             <Grid Margin="8,0,8,8">
               <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="5*"/></Grid.ColumnDefinitions>
               <Grid Margin="0,0,16,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <TextBlock Text="THE WHOLE RECORDING" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)"/><Border Grid.Column="1" Style="{StaticResource Hair}" Margin="12,1,0,0" VerticalAlignment="Center"/></Grid>
+                <TextBlock Text="THE WHOLE RECORDING" FontSize="11" FontWeight="SemiBold" Foreground="$lblFg"/><Border Grid.Column="1" Style="{StaticResource Hair}" Margin="12,1,0,0" VerticalAlignment="Center"/></Grid>
               <Grid Grid.Column="1" Margin="8,0,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <TextBlock Text="EACH CLIP, ON ITS OWN" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)"/><Border Grid.Column="1" Style="{StaticResource Hair}" Margin="12,1,0,0" VerticalAlignment="Center"/></Grid>
+                <TextBlock Text="EACH CLIP, ON ITS OWN" FontSize="11" FontWeight="SemiBold" Foreground="$lblFg"/><Border Grid.Column="1" Style="{StaticResource Hair}" Margin="12,1,0,0" VerticalAlignment="Center"/></Grid>
             </Grid>
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -159,7 +160,7 @@ $railXaml
             <StackPanel>
               <Grid Margin="16,0,16,10">
                 $($rowCols -replace "'", '"')
-                <TextBlock x:Name="ClipsHead" Grid.ColumnSpan="2" Text="Clips" FontSize="12" FontWeight="SemiBold" Foreground="$($c.Sub)"/>
+                <TextBlock x:Name="ClipsHead" Grid.ColumnSpan="2" Text="Clips" FontSize="$lblFs" FontWeight="SemiBold" Foreground="$($c.Sub)"/>
                 <TextBlock Grid.Column="2" Text="Where it is now" FontSize="12" Foreground="$($c.Sub)"/>
                 <TextBlock Grid.Column="3" Text="Checks" FontSize="12" Foreground="$($c.Sub)"/>
               </Grid>
@@ -187,7 +188,7 @@ $railXaml
           <StackPanel>
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <Border Width="40" Height="40" CornerRadius="12" Background="$($c.Sel)" Margin="0,0,12,0"><TextBlock x:Name="DetailIcon" Text="" FontFamily="$iconFont" FontSize="18" Foreground="$linkColour" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+              <Border Width="40" Height="40" CornerRadius="12" Background="$((Get-ClipSelFill $c))" Margin="0,0,12,0"><TextBlock x:Name="DetailIcon" Text="" FontFamily="$iconFont" FontSize="18" Foreground="$linkColour" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
               <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal"><TextBlock x:Name="DetailTitle" Text="" FontSize="20" FontFamily="$($c.FontDisplay)" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/><Border x:Name="DetailChip" VerticalAlignment="Center"/></StackPanel>
                 <TextBlock x:Name="DetailScope" Text="" Style="{StaticResource Sub}" FontSize="13" Margin="0,2,0,0"/>
@@ -258,7 +259,7 @@ $railXaml
                     <StackPanel x:Name="DeskNote"/>
                     <StackPanel x:Name="KeepPanel">
                       <Border Style="{StaticResource Hair}" Margin="0,14,0,10"/>
-                      <TextBlock x:Name="KeepHead" Text="" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                      <TextBlock x:Name="KeepHead" Text="" FontSize="11" FontWeight="SemiBold" Foreground="$lblFg" TextWrapping="Wrap" Margin="0,0,0,6"/>
                       <TextBox x:Name="KeepBox" Style="{StaticResource Txt}" FontSize="13" AcceptsReturn="True" Height="58" MaxLength="300" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="What the next job must keep" ToolTip="The one thing the next job must not undo. Written down as yours."/>
                       <CheckBox x:Name="KeepRule" Style="{StaticResource Sw}" FontSize="12" Margin="0,8,0,0" Content="Also make it a rule for this job"/>
                       <Button x:Name="KeepSave" Style="{StaticResource Link}" Content="Save your note" Margin="0,8,0,0"/>
@@ -269,9 +270,9 @@ $railXaml
                   <StackPanel>
                     <TextBlock Text="This job" FontSize="13" FontWeight="SemiBold"/>
                     <TextBlock x:Name="DetailDoes" Text="" Style="{StaticResource Sub}" LineHeight="17" Margin="0,4,0,0"/>
-                    <TextBlock Text="IT REFUSES TO PASS ON" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" Margin="0,12,0,0"/>
+                    <TextBlock Text="IT REFUSES TO PASS ON" FontSize="11" FontWeight="SemiBold" Foreground="$lblFg" Margin="0,12,0,0"/>
                     <TextBlock x:Name="DetailRefuses" Text="" FontSize="12" TextWrapping="Wrap" LineHeight="17" Margin="0,4,0,0"/>
-                    <TextBlock Text="NOT HERE YET" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" Margin="0,12,0,0"/>
+                    <TextBlock Text="NOT HERE YET" FontSize="11" FontWeight="SemiBold" Foreground="$lblFg" Margin="0,12,0,0"/>
                     <TextBlock x:Name="DetailNotYet" Text="" FontSize="12" Foreground="$($c.Sub)" TextWrapping="Wrap" LineHeight="17" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Border>
@@ -330,10 +331,10 @@ $railXaml
               <WrapPanel x:Name="VersionChips" Margin="0,12,0,0"/>
               <TextBlock x:Name="VersionNote" Text="" Style="{StaticResource Sub}" Margin="0,4,0,0" LineHeight="17"/>
               <Border Style="{StaticResource Hair}" Margin="0,12,0,12"/>
-              <TextBlock Text="Rounds" FontSize="12" FontWeight="SemiBold" Foreground="$($c.Sub)" Margin="0,0,0,8"/>
+              <TextBlock Text="Rounds" FontSize="$lblFs" FontWeight="SemiBold" Foreground="$($c.Sub)" Margin="0,0,0,8"/>
               <StackPanel x:Name="RoundsBox"/>
               <Border Style="{StaticResource Hair}" Margin="0,12,0,12"/>
-              <TextBlock Text="Who decided what" FontSize="12" FontWeight="SemiBold" Foreground="$($c.Sub)" Margin="0,0,0,8"/>
+              <TextBlock Text="Who decided what" FontSize="$lblFs" FontWeight="SemiBold" Foreground="$($c.Sub)" Margin="0,0,0,8"/>
               <StackPanel x:Name="WhoLegend"/>
             </StackPanel>
           </Border>
@@ -354,12 +355,12 @@ $railXaml
               <StackPanel>
                 <TextBlock Text="Send it back yourself" FontSize="17" FontWeight="SemiBold"/>
                 <TextBlock x:Name="SendHint" Text="" FontSize="12" Foreground="$($c.Sub)" TextWrapping="Wrap" LineHeight="17" Margin="0,4,0,0"/>
-                <TextBlock Text="WHO DOES ITS PART AGAIN" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" Margin="0,12,0,6"/>
+                <TextBlock Text="WHO DOES ITS PART AGAIN" FontSize="11" FontWeight="SemiBold" Foreground="$lblFg" Margin="0,12,0,6"/>
                 <StackPanel>
 $sendPicks
                 </StackPanel>
                 <TextBlock x:Name="SendWhat" Text="" FontSize="12" Foreground="$($c.Sub)" TextWrapping="Wrap" LineHeight="17" Margin="0,2,0,0"/>
-                <TextBlock x:Name="SendNoteHead" Text="YOUR NOTE" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" Margin="0,12,0,6"/>
+                <TextBlock x:Name="SendNoteHead" Text="YOUR NOTE" FontSize="11" FontWeight="SemiBold" Foreground="$lblFg" Margin="0,12,0,6"/>
                 <TextBox x:Name="SendNote" Style="{StaticResource Txt}" FontSize="13" AcceptsReturn="True" Height="72" VerticalScrollBarVisibility="Auto" MaxLength="600" AutomationProperties.Name="Your note" ToolTip="Say what you want, in your own words. It is kept with the clip whatever happens."/>
                 <CheckBox x:Name="SendRule" Style="{StaticResource Sw}" FontSize="13" Margin="0,10,0,0" Content="Make this a rule for the Editor" ToolTip="Your note is also kept as a standing rule for that job, and for no other."/>
                 <TextBlock x:Name="SendRuleNote" Text="" FontSize="12" Foreground="$($c.Sub)" TextWrapping="Wrap" LineHeight="17" Margin="44,2,0,0"/>
@@ -430,7 +431,7 @@ function Get-PairXaml([string]$label, [string]$text, [string]$colour = '', [int]
     return "<Grid Margin='0,3,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='$labelWidth'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
            "<TextBlock Text='$(Esc $label)' FontSize='12' Foreground='$($c.Faint)' Margin='0,1,0,0'/><TextBlock Grid.Column='1' Text='$(Esc $text)' FontSize='13' Foreground='$(if ($colour) { $colour } else { $c.Sub })' TextWrapping='Wrap' LineHeight='18'/></Grid>"
 }
-function Get-SectionHeadXaml([string]$text, [string]$margin = '0,0,0,8') { return "<TextBlock $NS Text='$(Esc $text)' FontSize='11' FontWeight='SemiBold' Foreground='$($c.Faint)' Margin='$margin'/>" }
+function Get-SectionHeadXaml([string]$text, [string]$margin = '0,0,0,8') { if ($c.Room) { $text = $text -replace '\((\d+)\)', '[$1]' }; return "<TextBlock $NS Text='$(Esc $text)' FontSize='11' FontWeight='SemiBold' Foreground='$lblFg' Margin='$margin'/>" }
 function Get-QuietXaml([string]$text, [string]$colour = '') { return "<TextBlock $NS Text='$(Esc $text)' FontSize='13' Foreground='$(if ($colour) { $colour } else { $c.Sub })' TextWrapping='Wrap' LineHeight='19'/>" }
 # What a history line says, without the version's name in front when a chip already names the version.
 function Get-LineWhat($h) {
@@ -715,7 +716,7 @@ function Add-StoryBody($panel, [switch]$HeldOnly) {
                 $rows += Get-PairXaml 'The cut will be' "$(Get-StagePlural @(Get-StageList2 $mo.pieces).Count 'piece'), $(Fmt $w.Length), with $(Get-StagePlural @(Get-StageList2 $mo.cuts).Count 'stretch' 'stretches') taken out"
             } else { $rows += Get-PairXaml 'Why it was picked' $(if ($w.Source -eq 'you') { 'You clipped it live with a hotkey.' } elseif ($w.Source -eq 'opus') { 'The AI picked it.' } else { 'Picked by loudness.' }) }
             $x = "<Grid $NS Margin='0,0,0,16'><Grid.ColumnDefinitions><ColumnDefinition Width='44'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
-                 "<Border Width='28' Height='28' CornerRadius='14' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(if ($w.HeldByYou) { Get-ClipTint $c.Sub } else { $c.Sel })'><TextBlock Text='$($w.Rank)' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($w.HeldByYou) { $c.Sub } else { $linkColour })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+                 "<Border Width='28' Height='28' CornerRadius='14' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(if ($w.HeldByYou) { Get-ClipTint $c.Sub } else { (Get-ClipSelFill $c) })'><TextBlock Text='$($w.Rank)' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($w.HeldByYou) { $c.Sub } else { $linkColour })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
                  "<StackPanel Grid.Column='1'><Grid><StackPanel Orientation='Horizontal'><TextBlock Text='$(Esc (Get-WaitTitle $w))' FontSize='15' FontWeight='SemiBold' VerticalAlignment='Center' MaxWidth='520' TextTrimming='CharacterEllipsis' Margin='0,0,12,0'/>" +
                  "$((Get-ClipStateChipXaml $c $(if ($w.HeldByYou) { 'Held back by you' } else { 'Not cut yet' }) $(if ($w.HeldByYou) { 'held' } else { 'plain' })) -replace " xmlns='[^']+'", '')</StackPanel>" +
                  "<TextBlock Text='$(Esc (Fmt $w.Length))' FontSize='12' Foreground='$($c.Sub)' HorizontalAlignment='Right' VerticalAlignment='Center'/></Grid>$rows</StackPanel></Grid>"
@@ -741,7 +742,7 @@ function Add-StoryBody($panel, [switch]$HeldOnly) {
             $rows += Get-PairXaml 'Why it was picked' $(if ([string]$cl.Meta.why) { [string]$cl.Meta.why } else { 'Not on record.' })
             if ([string]$cl.Meta.hookNote) { $rows += Get-PairXaml 'The hook' ([string]$cl.Meta.hookNote) }
         }
-        $song = if ($cl.Song -and [string]$cl.Song.title) { "<Border CornerRadius='9' Padding='8,1,8,2' Margin='12,0,0,0' VerticalAlignment='Center' Background='$($c.Sel)'><StackPanel Orientation='Horizontal'><TextBlock Text='&#xE8D6;' FontFamily='$iconFont' FontSize='11' Foreground='$linkColour' VerticalAlignment='Center' Margin='0,1,6,0'/><TextBlock Text='$(Esc ([string]$cl.Song.title))' FontSize='11' FontWeight='SemiBold' Foreground='$linkColour'/></StackPanel></Border>" } else { '' }
+        $song = if ($cl.Song -and [string]$cl.Song.title) { "<Border CornerRadius='9' Padding='8,1,8,2' Margin='12,0,0,0' VerticalAlignment='Center' Background='$((Get-ClipSelFill $c))'><StackPanel Orientation='Horizontal'><TextBlock Text='&#xE8D6;' FontFamily='$iconFont' FontSize='11' Foreground='$linkColour' VerticalAlignment='Center' Margin='0,1,6,0'/><TextBlock Text='$(Esc ([string]$cl.Song.title))' FontSize='11' FontWeight='SemiBold' Foreground='$linkColour'/></StackPanel></Border>" } else { '' }
         $held = ([string]$cl.Stages.story.state -eq 'held')
         $x = "<Grid $NS Margin='0,0,0,16'><Grid.ColumnDefinitions><ColumnDefinition Width='44'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
              "<Border Width='28' Height='28' CornerRadius='14' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(if ($held) { Get-ClipTint $c.Sub } else { $c.On })'><TextBlock Text='$n' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($held) { $c.Sub } else { $c.OnText })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
@@ -789,7 +790,7 @@ function Add-UnderstandBody($panel) {
         $rows = (Get-PairXaml 'Plays' "$when of the recording" '' 160) + (Get-PairXaml 'How the name is known' $(if ($named) { [string]$s.titleBy } else { 'No name could be read off the player on screen. A name is never guessed.' }) $(if ($named) { '' } else { $c.Sub }) 160)
         if ([string]$s.titleDoubt) { $rows += Get-PairXaml 'In doubt' ([string]$s.titleDoubt) $c.Sub 160 }
         $x = "<Grid $NS Margin='0,0,0,16'><Grid.ColumnDefinitions><ColumnDefinition Width='44'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" +
-             "<Border Width='32' Height='32' CornerRadius='8' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$($c.Sel)'><TextBlock Text='&#xE8D6;' FontFamily='$iconFont' FontSize='14' Foreground='$linkColour' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+             "<Border Width='32' Height='32' CornerRadius='8' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$((Get-ClipSelFill $c))'><TextBlock Text='&#xE8D6;' FontFamily='$iconFont' FontSize='14' Foreground='$linkColour' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
              "<StackPanel Grid.Column='1'><StackPanel Orientation='Horizontal'><TextBlock Text='$(Esc $(if ($named) { [string]$s.title } else { 'A song the app could not name' }))' FontSize='15' FontWeight='SemiBold' VerticalAlignment='Center' Margin='0,0,8,0'/>" +
              "<TextBlock Text='$(Esc ([string]$s.artist))' FontSize='13' Foreground='$($c.Sub)' VerticalAlignment='Center' Margin='0,0,12,0'/>$(if ([string]$s.titleHow) { (Get-ClipStateChipXaml $c ([string]$s.titleHow) 'measured') -replace " xmlns='[^']+'", '' })</StackPanel>$rows</StackPanel></Grid>"
         [void]$panel.Children.Add((New-Xaml $x))
@@ -912,6 +913,7 @@ function Show-Recording([switch]$Keep) {
     (N 'RecTitle').Text = $whenText
     $mins = 0; if ($d.Understood -and $d.Understood.Seconds -gt 0) { $mins = [int][Math]::Max(1, [Math]::Round($d.Understood.Seconds / 60.0)) }
     (N 'RecSub').Text = ((@($(if ($mins) { "$mins minute recording" }), $d.Kind, 'every clip goes down the same line of jobs, and each job leaves a note for the next') | Where-Object { $_ }) -join "  $([char]0xB7)  ") + '.'
+    if ($c.Room) { (N 'RecSub').ToolTip = (N 'RecSub').Text; (N 'RecSub').Text = ((@($(if ($mins) { "$mins minute recording" }), $d.Kind, 'the same jobs for every clip') | Where-Object { $_ }) -join "  $([char]0xB7)  ") }      # Control room: a short line; the whole sentence is its tooltip
     # one accent button: the next thing to do
     $stopped = @($d.Needs | Where-Object { $_.Kind -eq 'stopped' }) | Select-Object -First 1; $ready = @($d.Needs | Where-Object { $_.Kind -eq 'ready' }) | Select-Object -First 1
     $b = N 'NextButton'
@@ -952,7 +954,7 @@ function Show-Clip($clip) {
         $st = [string]$clip.Stages.($s.id).state; $draw = Get-DrawState $s.id $st; $now = ($s.id -eq $clip.Stage)
         $x = "<StackPanel $NS Orientation='Horizontal' VerticalAlignment='Center' ToolTip='$(Esc ([string]$clip.Stages.($s.id).line))' Background='Transparent'>" +
              $(if ($k) { "<Border Width='20' Height='2' CornerRadius='1' Background='$(if ($draw -eq 'done') { $c.On } else { $c.Hair })' VerticalAlignment='Center' Margin='8,0,8,0'/>" } else { '' }) +
-             "<Border CornerRadius='16' Padding='$(if ($now) { '6,4,12,4' } else { '0' })' Background='$(if ($now) { $c.Sel } else { 'Transparent' })' BorderBrush='$(if ($now) { $c.Accent } else { 'Transparent' })' BorderThickness='1'><StackPanel Orientation='Horizontal'>" +
+             "<Border CornerRadius='16' Padding='$(if ($now) { '6,4,12,4' } else { '0' })' Background='$(if ($now) { (Get-ClipSelFill $c) } else { 'Transparent' })' BorderBrush='$(if ($now) { (Get-ClipSelEdge $c) } else { 'Transparent' })' BorderThickness='1'><StackPanel Orientation='Horizontal'>" +
              "$((Get-ClipRailNodeXaml $c $draw ([string]$s.number) 24) -replace " xmlns='[^']+'", '')<TextBlock Text='$(Get-CrewSeatName (Get-CrewSeatOfStage $s.id))' FontSize='13' FontWeight='$(if ($now) { 'SemiBold' } else { 'Normal' })' Foreground='$(if ($draw -in 'not done yet', 'not used') { $c.Sub } else { $c.Text })' VerticalAlignment='Center' Margin='8,0,0,0'/></StackPanel></Border></StackPanel>"
         [void]$mr.Children.Add((New-Xaml $x)); $k++
     }
