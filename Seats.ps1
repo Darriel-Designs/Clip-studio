@@ -65,7 +65,7 @@ Write every moment as four things:
 4. FIRST 3 SECONDS: what a stranger sees and hears when the clip opens. It opens on the song part. No greeting, no set-up.
 
 How to pick:
-- Read the whole recording before choosing. The best moment is often not in the first minutes, and a quiet line can beat a loud one.
+- Read the whole recording before choosing. The best moment is often not in the first minutes, and a soft line can beat a loud one.
 - One song per clip. Talk with no song under it is not a clip: hold it back, and say which song's clip it should close.
 - A stranger must get it. A moment that leans on talk the viewer never saw is held back.
 - Prefer their exact words (the song's name, the bar they quote, the precise verdict) to general ones ("that was crazy").
@@ -204,7 +204,7 @@ $script:CrewInfo = @{
     editor = @{ name = 'Editor'; job = 'Decides exactly what is in the clip: the song part, what comes out, where it ends.'; may = @('ai', 'rules', 'you'); lock = ''; aiBuilt = $false; briefMax = 2900
         hands = 'The cut, and the second the reaction lands.'
         leaves = 'The words of one clip, with their times. No pictures.'
-        holds = @('The song part is at least 5 seconds, and the clip is about 75 percent song and 25 percent his words.', 'The clip ends where a sentence ends.', 'Words only come out. Nothing is moved.', 'Every cut is moved to a quiet point of the real sound.') }
+        holds = @('The song part is at least 5 seconds, and the clip is about 75 percent song and 25 percent his words.', 'The clip ends where a sentence ends.', 'Words only come out. Nothing is moved.', 'Every cut is moved to a pause in the sound.') }
     designer = @{ name = 'Designer'; job = 'Makes what is written on the clip read well on a phone.'; may = @('ai', 'rules', 'you'); lock = ''; aiBuilt = $false; briefMax = 2500
         hands = 'The dressed clip, and what was put on the picture.'
         leaves = 'The caption lines and 3 frames of the finished clip.'
@@ -216,7 +216,7 @@ $script:CrewInfo = @{
     gate = @{ name = 'Check'; job = 'Checks the finished clip and can refuse it.'; may = @('ai', 'rules', 'you'); lock = ''; aiBuilt = $false; briefMax = 3000
         hands = 'A passed clip to the Poster, or a refused clip to the job whose stage failed.'
         leaves = 'The words on the clip and 6 frames of it.'
-        holds = @('A clip with a failed or unrun measured check is never passed.', 'The check never fixes anything.', 'Never "passed" without "nobody has listened".') }
+        holds = @('A clip with a failed or unrun measured check is never passed.', 'The check never fixes anything.', 'Never "passed" without "measured only".') }
     poster = @{ name = 'Poster'; job = 'Writes the caption. Never posts.'; may = @('ai', 'you'); lock = ''; aiBuilt = $false; briefMax = 1700
         hands = 'A caption for you. Nothing after this job happens without your yes.'
         leaves = 'The clip''s notes, what is said in it and a few stills.'
@@ -354,8 +354,8 @@ function Get-CrewSeatWorker([string]$id, $seat = $null) {
     $o = [pscustomobject]@{ By = 'the rules'; Says = ''; Sends = $false; NotBuilt = $false }
     if (-not @($seat.may).Count) { $o.By = 'measured'; $o.Says = $(if ($id -eq 'ops') { 'The app keeps track of the work, and you. Never an AI.' } else { 'Worked by the app itself, on this PC. Never an AI.' }); return $o }
     if ($seat.who -eq 'you') { $o.By = 'you'; $o.Says = "This job is yours. $(if ($seat.canWait) { 'A run stops here and waits for you.' } elseif ($id -eq 'poster') { 'Nothing is posted without your yes.' } else { '' })".Trim(); return $o }
-    if ($seat.who -eq 'rules') { $o.Says = 'The rules did this job. Nobody judged it.'; return $o }
-    if ($seat.stays) { $o.Says = 'This job stays on this PC, so nothing is sent. The rules did this job. Nobody judged it.'; return $o }
+    if ($seat.who -eq 'rules') { $o.Says = 'The rules did this job.'; return $o }
+    if ($seat.stays) { $o.Says = 'This job stays on this PC, so nothing is sent. The rules did this job.'; return $o }
     if (-not $seat.aiBuilt) {
         $o.NotBuilt = $true
         $o.Says = switch ($id) {
@@ -366,7 +366,7 @@ function Get-CrewSeatWorker([string]$id, $seat = $null) {
         }
         return $o
     }
-    if (-not (Test-CrewAiPicks)) { $o.Says = '"Let the AI pick and trim" is off in Settings, so no AI is asked. The rules did this job. Nobody judged it.'; return $o }
+    if (-not (Test-CrewAiPicks)) { $o.Says = '"Let the AI pick and trim" is off in Settings, so no AI is asked. The rules did this job.'; return $o }
     $o.By = 'the AI'; $o.Sends = $true; $o.Says = 'The AI does this job, through the call the app already makes when it judges the clips. It reads the words and looks at stills. It does not listen.'
     return $o
 }
@@ -446,7 +446,7 @@ function Get-ClipCrewRecord($meta, $u, $rec, $history = $null) {
                 $note.did = [string]$stg.line
                 if ($mo) {
                     $note.why = (@($(if ($mo.songSpan -and [string]$mo.songSpan.why) { "It opens on the song part: $([string]$mo.songSpan.why)." }), $(if ($mo.after -and [string]$mo.after.endsOn) { "It ends on $([string]$mo.after.endsOn)." })) | Where-Object { $_ }) -join ' '
-                    $un = @(); if ([int]$mo.cutsOnSound -gt 0) { $un += "$(Get-StagePlural ([int]$mo.cutsOnSound) 'cut') could not be moved to a quiet point" }
+                    $un = @(); if ([int]$mo.cutsOnSound -gt 0) { $un += "$(Get-StagePlural ([int]$mo.cutsOnSound) 'cut') could not be moved to a pause" }
                     $un += 'not heard: whether a join clicks'
                     $note.unsure = Get-CrewSentence ($un -join '; ')
                 } else { $note.why = [string]$meta.payoffNote }
@@ -459,12 +459,12 @@ function Get-ClipCrewRecord($meta, $u, $rec, $history = $null) {
             'sound' {
                 if ($state -ne 'not done yet') { $note.did = [string]$stg.line }
                 $ln = $lines | Where-Object { [string]$_.key -like 'sound:*' } | Select-Object -Last 1; if ($ln) { $note.why = [string]$ln.why }
-                if ($state -ne 'not done yet') { $note.unsure = 'The song against the talk is not measured apart yet. Nobody has listened.' }
+                if ($state -ne 'not done yet') { $note.unsure = 'The song against the talk is not measured apart yet, and nothing was heard.' }
             }
             'gate' {
                 if ($state -ne 'not done yet') { $note.did = [string]$stg.line }
                 $ln = $lines | Where-Object { [string]$_.key -like 'check:*' } | Select-Object -Last 1; if ($ln) { $note.why = [string]$ln.why }
-                if ($state -ne 'not done yet') { $note.unsure = 'The part that cannot be measured was not looked at. Nobody has listened.' }
+                if ($state -ne 'not done yet') { $note.unsure = 'The part that cannot be measured was not looked at, and nothing was heard.' }
             }
             'poster' { if ($state -eq 'done') { $note.did = [string]$stg.line } }
         }
@@ -510,7 +510,7 @@ function Get-CrewNow($meta, [string]$stage, $stages) {
     if ($wait) { $o.Seat = $wait; $o.Kind = 'wait'; $o.Head = "Waiting for you, at $(Get-CrewThe $wait)'s desk"; $o.Sub = "$(if ((Get-CrewSeat $wait).who -eq 'you') { 'This job is yours.' } else { 'This job is set to wait for you.' }) Hand on when you are done."; return $o }
     if ($meta -and $meta.PSObject.Properties['seatDirty'] -and $meta.seatDirty) { $ds = [string]$meta.seatDirty.seat; $o.Seat = $ds; $o.Kind = 'again'; $o.Head = 'Changed by you, not made again yet'; $o.Sub = "Hand on at the desk to make it again from $(Get-CrewThe $ds) on, with your changes."; return $o }
     if ($stage -eq 'post' -and $state -eq 'done') { $o.Kind = 'saved'; $o.Head = 'Saved to post'; return $o }
-    if ($stage -eq 'post' -and $state -eq 'needs you') { $o.Kind = 'ready'; $o.Head = 'Ready for you, at Post'; $o.Sub = "The check passed it$(if ($r.All.Count) { " on its $(Get-CrewTryWord ($r.All.Count + 1))" }). Nobody has listened."; return $o }
+    if ($stage -eq 'post' -and $state -eq 'needs you') { $o.Kind = 'ready'; $o.Head = 'Ready for you, at Post'; $o.Sub = "The check passed it$(if ($r.All.Count) { " on its $(Get-CrewTryWord ($r.All.Count + 1))" }), measured only."; return $o }
     if ($state -eq 'to do again') {
         $o.Kind = 'again'; $n = $r.All.Count + 1; $o.Head = "With $the, $(Get-CrewTryWord $n)"
         if ($last) { $lw = [string]$last.reason; if (-not $lw) { $lw = [string]$last.note }; $o.Sub = "Sent back by $(if ([string]$last.by -eq 'you') { 'you' } else { 'the check' }): $(Get-StageShort $lw 90)$(if ([string]$last.by -ne 'you') { " Round $([int]$last.round) of $($r.Limit)." })" }
@@ -593,7 +593,7 @@ function Import-CrewSendBack {
 }
 # The fixed table from a measured check to the seat whose stage it belongs to. No AI chooses this.
 $script:CrewCheckSeat = [ordered]@{
-    'song-heard'      = @{ seat = 'editor'; fix = 'Open on the song part, where a sung line begins, so the song is really heard.' }
+    'song-heard'      = @{ seat = 'editor'; fix = 'Open on the song part, where a sung line begins, so the song is heard.' }
     'song-first'      = @{ seat = 'editor'; fix = 'Open on the song part, where a sung line begins, then the talk.' }
     'sentence-end'    = @{ seat = 'editor'; fix = 'End on the sentence before, where a sentence ends.' }
     'black-frozen'    = @{ seat = 'editor'; fix = 'Cut so that no black or frozen stretch is left in.' }

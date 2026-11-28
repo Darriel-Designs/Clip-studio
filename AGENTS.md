@@ -424,7 +424,9 @@ rendered; Resolve is never started, closed or saved by the app.
 - **One plan, two writers.** `Get-ClipTimelinePlan` reads the record and returns the plan: one project per recording, one timeline per
   version ("<title> v<N>", never overwritten), 1080x1920 at the recording's rate, "scale full frame with crop", and its tracks: V1 the
   pieces on the ORIGINAL recording at their true in/out (whole frames, handles kept; the found clip when the recording is gone, and the
-  plan says so); V2/V3 named lanes for the headline and the song card; a top lane "House finish (to come)"; A1 the sound at the record's
+  plan says so); V2/V3 named lanes for the headline and the song card; a top lane for the house finish (R4, `Resolve-Finish.ps1`: "House finish (to come)"
+  until `Finish\house-finish.drx` is there; then the script way applies that grade to the NEW timeline only, on by default, switchable per clip and
+  per node; see `Finish\README.txt`); A1 the sound at the record's
   level with every swear he says as volume points at the word's own times; S1 the captions as Resolve subtitles (an .srt + FCPXML
   captions, swears starred; the clip maker's caption look does not carry over). `Write-ClipTimelineFcpxml` writes it as a file;
   `resolve_import.py --build` builds it in an OPEN Resolve. The script way cannot set keyframes or volume points: it puts the first value

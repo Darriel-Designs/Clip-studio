@@ -44,7 +44,7 @@ foreach ($id in $seatIds) {
                 $cols
                 <Button x:Name="Pick_$id" Tag="$id" Cursor="Hand" Background="Transparent" BorderThickness="0" HorizontalAlignment="Left" VerticalAlignment="Center" FocusVisualStyle="{StaticResource FocusBox}" AutomationProperties.Name="Show the plan of $($i.name)" ToolTip="$([Security.SecurityElement]::Escape($i.job)) Press to see and change its plan.">
                   <Button.Template><ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate></Button.Template>
-                  <StackPanel><TextBlock Text="$($i.name)" FontSize="15" FontWeight="SemiBold" Foreground="$($c.Text)"/><TextBlock Text="$(if ($stage) { (Get-StageTitle $stage).ToUpper() } else { 'KEEPS TRACK' })" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" Margin="0,2,0,0"/></StackPanel>
+                  <StackPanel><TextBlock Text="$($i.name)" FontSize="15" FontWeight="SemiBold" Foreground="$($c.Text)"/><TextBlock Text="$(if ($c.Room -and $stage) { Get-StageTitle $stage } elseif ($c.Room) { 'Keeps track' } elseif ($stage) { (Get-StageTitle $stage).ToUpper() } else { 'KEEPS TRACK' })" FontSize="11" FontWeight="SemiBold" Foreground="$($c.Faint)" Margin="0,2,0,0"/></StackPanel>
                 </Button>
                 <Grid Grid.Column="1">$who</Grid>
                 <CheckBox x:Name="Stay_$id" Grid.Column="2" Tag="$id" Style="{StaticResource Sw}" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="$($i.name) stays on this PC" ToolTip="$stayTip"/>
@@ -215,7 +215,7 @@ function Show-Cost {
     Add-Fact $p 'Paid by' $(if ($calls) { 'your own AI, as set on the AI page' } else { 'nothing to pay' })
     Add-Fact $p 'Still pictures sent' $(if ($calls) { '5 for each clip the rules find' } else { 'none' })
     $nb = @('editor', 'designer', 'gate', 'poster' | Where-Object { (Get-CrewSeatWorker $_ (Get-PageSeat $_)).NotBuilt } | ForEach-Object { Get-CrewSeatName $_ })
-    (N 'CostNote').Text = 'Worked out from the choices on this page, not measured. What a run really sent is on the Stages tab, under This run.' + $(if ($nb.Count) { " Set to the AI and not built yet, so they add nothing: $($nb -join ', ')." } else { '' })
+    (N 'CostNote').Text = 'Worked out from the choices on this page, not measured. What a run sent is on the Stages tab, under This run.' + $(if ($nb.Count) { " Set to the AI and not built yet, so they add nothing: $($nb -join ', ')." } else { '' })
 }
 function Set-RowLook {
     foreach ($id in $seatIds) { $on = ($id -eq $script:open); (N "RowBack_$id").Background = Get-Brush $(if ($on) { (Get-ClipSelFill $c) } else { 'Transparent' }); (N "RowBar_$id").Background = Get-Brush $(if ($on) { (Get-ClipSelEdge $c) } else { 'Transparent' }) }

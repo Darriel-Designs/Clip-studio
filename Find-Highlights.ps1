@@ -553,7 +553,7 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
         $songObj = Get-UnderstoodSongs $und | Where-Object { [int]$_.id -eq [int]$h.SongId } | Select-Object -First 1
         $why = "The recording was understood first. This is the reaction to $(Get-SongLabel $songObj): $([int][Math]::Round([double]$mo.songSeconds)) s of the song, then what is said after it$(if (@($mo.cuts).Count) { ", with $(@($mo.cuts).Count) stretch(es) cut out" }). Decided by $(if ([string]$mo.decidedBy -eq 'the AI') { 'the AI, held to the plain rules' } else { 'the plain rules (the AI was not used)' })."
         if ([string]$mo.standsAloneBy -eq 'the AI') { $why += " Why it stands alone: $([string]$mo.standsAlone)" }
-        $hookNote = if ([string]$mo.headline) { "First three seconds: $([string]$mo.firstThreeSeconds.sees)" } else { 'Not written: the tool knows which song this is about and what is said after it, not what the claim is. Give it a headline in Review.' }
+        $hookNote = if ([string]$mo.headline) { "First three seconds: $([string]$mo.firstThreeSeconds.sees)" } else { 'Not written: the tool knows which song this is about and what is said after it, not what the claim is. Write one on the Edit tab of Found clips.' }
         $payNote = "$(if ([string]$mo.reaction.what -ne $script:MomentNotWritten) { [string]$mo.reaction.what + ' ' })The song part ends and their words follow, $peakAt into the found clip. It ends on $([string]$mo.after.endsOn)."
     } elseif ($h.Source -eq 'bot' -and $h.PSObject.Properties['SongId']) {
         $songObj = Get-UnderstoodSongs $und | Where-Object { [int]$_.id -eq [int]$h.SongId } | Select-Object -First 1

@@ -13,7 +13,9 @@ $hasAi =($s.PSObject.Properties.Name -contains 'aiPicks')
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 . (Join-Path $PSScriptRoot 'Skin-Picker.ps1')
+. (Join-Path $PSScriptRoot 'Clip-Record.ps1'); . (Join-Path $PSScriptRoot 'Resolve-Finish.ps1')      # R4: the house finish in Resolve (the global switch and the pack's status)
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$pageW = $(if ($c.Room) { 1284 } else { 1090 }); $scrollGutter = $(if ($c.Room) { '0,0,18,0' } else { '0' }); $camH = $(if ($c.Room) { 44 } else { 32 })      # Control room: the page uses the width the window gives it (up to the 1340 of the content area less its margins), not a narrow column on the left; every other look keeps its width
 $detectSub = $(if ($c.Room) { 'Read from your Streamlabs scene.' } else { "Read from your Streamlabs scene. The Before it's made preview shows it in green." }); $detectSubTip = $(if ($c.Room) { ' ToolTip="Read from your Streamlabs scene. The Before it''s made preview shows it in green."' } else { '' })
 $aiSub = $(if ($c.Room) { 'Needs Claude connected' } else { 'Needs Claude connected on the Home tab' }); $aiSubTip = $(if ($c.Room) { ' ToolTip="Needs Claude connected on the Home tab"' } else { '' })
 $headFs = $(if ($c.Room) { $c.FsSmall } else { 12.5 }); $headMar = $(if ($c.Room) { '0,0,0,8' } else { '6,0,0,8' }); $headMar22 = $(if ($c.Room) { '0,22,0,8' } else { '6,22,0,8' }); $subFs = $(if ($c.Room) { $c.FsSmall } else { 12 })      # Control room: the section labels and the small notes are the one small size of every page, from the left edge
@@ -75,7 +77,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
       </Border.BorderBrush>
     </Border>
 
-    <StackPanel Margin="28,22,28,24" Width="1090">
+    <StackPanel Margin="28,22,28,24" Width="$pageW">
       <Grid Margin="0,0,0,20">
         <StackPanel Orientation="Horizontal">
           <Grid Width="40" Height="40">
@@ -102,7 +104,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
       </Grid>
 
       <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-      <Grid>
+      <Grid Margin="$scrollGutter">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
 
         <StackPanel Grid.Column="0">
@@ -186,10 +188,10 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           <Border Style="{StaticResource Group}" Padding="16,14">
             <StackPanel>
               <UniformGrid Rows="1">
-                <StackPanel Margin="0,0,6,0"><TextBlock Text="Left" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamX" Style="{StaticResource Num}"/></StackPanel>
-                <StackPanel Margin="3,0,3,0"><TextBlock Text="Top" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamY" Style="{StaticResource Num}"/></StackPanel>
-                <StackPanel Margin="3,0,3,0"><TextBlock Text="Width" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamW" Style="{StaticResource Num}"/></StackPanel>
-                <StackPanel Margin="6,0,0,0"><TextBlock Text="Height" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamH" Style="{StaticResource Num}"/></StackPanel>
+                <StackPanel Margin="0,0,6,0"><TextBlock Text="Left" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamX" Style="{StaticResource Num}" Height="$camH"/></StackPanel>
+                <StackPanel Margin="3,0,3,0"><TextBlock Text="Top" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamY" Style="{StaticResource Num}" Height="$camH"/></StackPanel>
+                <StackPanel Margin="3,0,3,0"><TextBlock Text="Width" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamW" Style="{StaticResource Num}" Height="$camH"/></StackPanel>
+                <StackPanel Margin="6,0,0,0"><TextBlock Text="Height" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamH" Style="{StaticResource Num}" Height="$camH"/></StackPanel>
               </UniformGrid>
               <Button x:Name="Detect" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Detect from Streamlabs" Height="36" Margin="0,14,0,0"/>
             </StackPanel>
@@ -225,9 +227,9 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="8"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <TextBlock Text="Headline" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0"/>
-                <TextBox Grid.Column="2" x:Name="HookText" Style="{StaticResource Txt}" MaxLength="60" ToolTip="Headline for clips that have no title. Leave empty to use what you said at the big moment."/>
+                <TextBox Grid.Column="2" x:Name="HookText" Style="{StaticResource Txt}" VerticalContentAlignment="Center" MaxLength="60" ToolTip="Headline for clips that have no title. Leave empty to use what you said at the big moment."/>
                 <TextBlock Grid.Row="2" Text="Re-hook" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0"/>
-                <TextBox Grid.Row="2" Grid.Column="2" x:Name="RehookText" Style="{StaticResource Txt}" MaxLength="40" ToolTip="The line shown just before the payoff in the Hook cut."/>
+                <TextBox Grid.Row="2" Grid.Column="2" x:Name="RehookText" Style="{StaticResource Txt}" VerticalContentAlignment="Center" MaxLength="40" ToolTip="The line shown just before the payoff in the Hook cut."/>
               </Grid>
             </StackPanel>
           </Border>
@@ -302,6 +304,18 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           <Border Style="{StaticResource Group}">
             <CheckBox x:Name="Kit" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Also save a CapCut kit"/><TextBlock Text="Separate camera, game and captions" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
           </Border>
+$(if ($c.Room) { @'
+
+          <TextBlock Text="House finish in Resolve" Style="{StaticResource Head}" Margin="0,22,0,8"/>
+          <Border CornerRadius="12" Background="$TRACK$" Padding="3">
+            <UniformGrid Columns="1">
+              <RadioButton x:Name="FinishAll" GroupName="resolvefinish" Tag="all" Content="Every clip" Style="{StaticResource Seg}" ToolTip="The house finish (curve, edge fade, grain) goes on every clip's Resolve timeline, unless a clip is turned off in the Library."/>
+              <RadioButton x:Name="FinishClips" GroupName="resolvefinish" Tag="clips" Content="Only clips I turn on" Style="{StaticResource Seg}" ToolTip="Only a clip you turn on in the Library, under All clips, gets the house finish."/>
+              <RadioButton x:Name="FinishOff" GroupName="resolvefinish" Tag="off" Content="Off" Style="{StaticResource Seg}" ToolTip="No clip gets the house finish in Resolve."/>
+            </UniformGrid>
+          </Border>
+          <TextBlock x:Name="FinishPackLine" Text="" Style="{StaticResource Note}" TextWrapping="Wrap" ToolTipService.ShowOnDisabled="True"/>
+'@.Replace('$TRACK$', [string]$c.Track) })
         </StackPanel>
       </Grid>
       </ScrollViewer>
@@ -345,6 +359,14 @@ if ($rawS -and ([string]$rawS.reactionTop).Trim() -match '^r') { (N 'RxTopRight'
 if ($rawS -and ([string]$rawS.lowChinWords).Trim() -eq 'below') { (N 'LowUnder').IsChecked = $true } else { (N 'LowOver').IsChecked = $true }
 # Where a run waits for you ("runWaits": story, post or never; Get-RunWaits in Common.ps1). Before Post unless chosen.
 switch (Get-RunWaits) { 'story' { (N 'WaitStory').IsChecked = $true } 'never' { (N 'WaitNever').IsChecked = $true } default { (N 'WaitPost').IsChecked = $true } }
+# R4 (W-0626): the house finish's global switch, and one plain line on the finish pack (Get-ClipFinishPack): why it is still to come, or that it is ready
+if (N 'FinishAll') {
+    switch (Get-ClipFinishGlobal) { 'clips' { (N 'FinishClips').IsChecked = $true } 'off' { (N 'FinishOff').IsChecked = $true } default { (N 'FinishAll').IsChecked = $true } }
+    try { $fp = Get-ClipFinishPack
+        if ($fp.Ok) { (N 'FinishPackLine').Text = "Ready: $(Split-Path $fp.Drx -Leaf) ($($fp.Sha1.Substring(0, [Math]::Min(10, $fp.Sha1.Length)))), nodes: $((@($fp.Nodes | ForEach-Object { $_.Label })) -join ', ')"; (N 'FinishPackLine').ToolTip = $(if (@($fp.Notes).Count) { 'Note: ' + (@($fp.Notes) -join '; ') } else { $null }) }
+        else { $w0 = [string]$fp.Why; $first = ($w0 -split '(?<=\.)\s', 2)[0]; (N 'FinishPackLine').Text = 'To come: ' + $first.Substring(0, 1).ToUpper() + $first.Substring(1); (N 'FinishPackLine').ToolTip = $w0.Substring(0, 1).ToUpper() + $w0.Substring(1) }
+    } catch { Add-SilentError $_; (N 'FinishPackLine').Text = "The finish pack could not be read: $($_.Exception.Message)" }
+}
 
 (N 'Fill').IsChecked = [bool]$s.layoutFill;         (N 'Fit').IsChecked = [bool]$s.layoutFit
 (N 'Gameplay').IsChecked = [bool]$s.layoutGameplay; (N 'Story').IsChecked = [bool]$s.layoutStory
@@ -389,6 +411,7 @@ function Get-NewSettings {
     $out.reactionPicture = $(if ((N 'RxCamera').IsChecked) { 'camera' } else { 'faces' }); $out.reactionTop = $(if ((N 'RxTopRight').IsChecked) { 'right' } else { 'left' })
     $out.lowChinWords = $(if ((N 'LowUnder').IsChecked) { 'below' } else { 'above' })
     $out.runWaits = $(if ((N 'WaitStory').IsChecked) { 'story' } elseif ((N 'WaitNever').IsChecked) { 'never' } else { 'post' })
+    if (N 'FinishAll') { $out.resolveFinish = $(if ((N 'FinishClips').IsChecked) { 'clips' } elseif ((N 'FinishOff').IsChecked) { 'off' } else { 'all' }) }      # R4: the house finish in Resolve
     $out.cam = [ordered]@{ x = (Get-Int 'CamX' 0 3840); y = (Get-Int 'CamY' 0 2160); w = (Get-Int 'CamW' 0 3840); h = (Get-Int 'CamH' 0 2160) }
     $out.captions = [bool](N 'Captions').IsChecked; $out.smartPicks = [bool](N 'Smart').IsChecked
     if ($hasAi) { $out.aiPicks = [bool](N 'Ai').IsChecked }
@@ -433,7 +456,7 @@ function Show-PreviewImage {
             'hook' { 'How the Hook cut opens: a flash of the payoff with your headline. Then the build-up, the re-hook line, the payoff and your reaction.' }
             'story' { 'Story cut starts like Camera on top and switches to this full-screen view at the big moment.' }
             'source' { 'The untouched frame. The green box is your facecam area.' }
-            default { 'Sample caption and headline; real ones come from what is said.' }
+            default { 'Sample caption and headline. Yours come from what is said.' }
         }
         (N 'PreviewNote').Text = "$what`nFrom $($info.clip) at $([TimeSpan]::FromSeconds([double]$info.at).ToString('m\:ss'))."
         $script:pvAt = [double]$info.at
@@ -520,6 +543,7 @@ $win.Add_Closed({
 (N 'CloseButton').Add_Click({ $win.Close() })
 # Calm (11-27): the longer sentences under the choices are shut until he asks for them. Nothing they sit under moves or changes.
 $script:helpNotes = 'HelpShape', 'HelpWaits', 'HelpNeed', 'HelpTrim', 'HelpRxPic', 'HelpRxTop', 'HelpRxSide', 'HelpLow'
+if ($c.Room) { (N 'HelpRxTop').ToolTip = (N 'HelpRxTop').Text; (N 'HelpRxTop').Text = "Who is on top when two faces are stacked. Same as the Designer's desk." }      # W-0560: short; the whole sentence is its tooltip
 (N 'ShowHelp').Add_Click({ $v = if ((N 'ShowHelp').IsChecked) { 'Visible' } else { 'Collapsed' }; foreach ($n in $script:helpNotes) { (N $n).Visibility = $v } })
 Update-LookButton
 $win.Add_Loaded({ $win.Activate() | Out-Null; Start-Preview })

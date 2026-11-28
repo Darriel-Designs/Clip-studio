@@ -54,14 +54,15 @@ $script:ClipSkins = @{
             Good = '#FF7AC869'; GoodText = '#FF06250F'; Bad = '#FFFE8B7F'; Warn = '#FFE1A536'; Thumb = '#47FFFFFF' } }
     # CONTROL ROOM (his pick W-0593, round G2): near-black, GOLD for the song and the one main action, RED only for a PREVIEW tally (Tally; Bad is the same red and is used
     # only by "needs you" and the destroying buttons), square edges (2 px at most), hairlines instead of cards (Group is the page colour; Hair draws the edge), no gradient,
-    # no glow, no drop shadow. Sampled from clip-studio-check\control-room-glass-menu-2026-11-28.png: page #0C0C0C, panel #08090A, gold #FFB000, red #FF3B30, "you" grey #3A3F44,
+    # no glow, no drop shadow. Depth is lightness (round G5a): page #0C0C0C (L 4.7), a raised surface #141414 (Group, L 7.8; Track and Sec #1A1A1A, L 10.2, are the hover and the wells), the menu's glass #202020 (L 12.5), all neutral;
+    # every border is white at 12 percent (16 percent for a field), one alpha, not a grey per page. Sampled from clip-studio-check\control-room-glass-menu-2026-11-28.png: page #0C0C0C, panel #08090A, gold #FFB000, red #FF3B30, "you" grey #3A3F44,
     # chosen row #251E0D. Glass is the menu's fill. Warn and Focus are light greys on purpose: gold belongs to the song and the main action, so nothing else may look gold.
     controlroom = @{ Look = 'room'; Accent = '#FFFFB000'; AccentHover = '#FFFFC233'; AccentText = '#FF14100A'; Focus = '#FFD9DCDF'; SelDark = '#FF251E0D'; SelLight = '#FF251E0D'
-        Main = '#FFFFB000'; MainHover = '#FFFFC233'; MainText = '#FF14100A'; On = '#FFB9BDC2'; OnText = '#FF0C0C0C'; Tally = '#FFFF3B30'; Glass = '#FF111315'
+        Main = '#FFFFB000'; MainHover = '#FFFFC233'; MainText = '#FF14100A'; On = '#FFB9BDC2'; OnText = '#FF0C0C0C'; Tally = '#FFFF3B30'; Glass = '#FF202020'
         Pal = @{ Top = '#FF0C0C0C'; Bottom = '#FF0C0C0C'; Text = '#FFF2F1EC'; Sub = '#FFA7ABB0'; Faint = '#FF8B9096'
-            Group = '#FF0C0C0C'; Hair = '#FF2A2D31'; Track = '#FF14161A'; SegOn = '#FF3A3F44'; SelPage = '#FF1E2125'; SelEdge = '#FF8B9096'
-            Field = '#FF08090A'; FieldBorder = '#FF3A3F44'; Rim1 = '#FF2A2D31'; Rim2 = '#FF2A2D31'; Sheen = '#00FFFFFF'
-            Sec = '#FF14161A'; SecBorder = '#FF3A3F44'; SwitchOff = '#FF3A3F44'; Stage = '#FF08090A'
+            Group = '#FF141414'; Hair = '#1FFFFFFF'; Track = '#FF1A1A1A'; SegOn = '#FF3A3F44'; SelPage = '#FF1E2125'; SelEdge = '#FF8B9096'
+            Field = '#FF080808'; FieldBorder = '#29FFFFFF'; Rim1 = '#1FFFFFFF'; Rim2 = '#1FFFFFFF'; Sheen = '#00FFFFFF'
+            Sec = '#FF1A1A1A'; SecBorder = '#1EFFFFFF'; SwitchOff = '#FF3A3F44'; Stage = '#FF08090A'      # SecBorder (a chip's or a button's edge) is one step off Hair on purpose: Set-RoomPage knows a box by the Hair brush and flattens a box in a box, and a chip is not a box
             Good = '#FF3DD68C'; GoodText = '#FF06250F'; Bad = '#FFFF3B30'; Warn = '#FFC4C8CC'; Thumb = '#59FFFFFF' } }
 }
 # The look a fresh install wears, and what a missing, empty or unknown skin name falls back to.
@@ -280,6 +281,7 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
 "@
     if ($c.Room) {      # Control room: the page he is on is marked by ONE element that slides (MenuMark in Clip-Home.ps1), so the row itself draws no edge and no fill of its own, only the bolder name
         $s.MenuNav = $s.MenuNav.Replace('<Border x:Name="edge" Width="3" HorizontalAlignment="Left" Margin="0,6" Background="$($c.Accent)" Visibility="Collapsed"/>'.Replace('$($c.Accent)', [string]$c.Accent), '')
+        $s.MenuNav = $s.MenuNav.Replace('<Setter TargetName="b" Property="Background" Value="' + $c.Sec + '"/>', '<Setter TargetName="b" Property="Background" Value="#14FFFFFF"/>')      # the menu is the lightest surface, so its hover is a see-through white step, not the darker Sec
         $s.MenuNav = $s.MenuNav.Replace('<Setter TargetName="b" Property="Background" Value="' + $c.Sel + '"/><Setter TargetName="edge" Property="Visibility" Value="Visible"/>', '<Setter TargetName="b" Property="Background" Value="Transparent"/>')
     }
     # What marks a chosen card, row or colour: the accent, except in Control room, where gold belongs to the song, the main action and the page in the menu.
@@ -496,6 +498,36 @@ function Get-ClipThemeXaml([hashtable]$c, [string[]]$Without) {
   </ControlTemplate></Setter.Value></Setter>
 </Style>
 "@
+    if ($c.Room) {      # CONTROL ROOM, round G5a: every control a person presses has a hit area of at least 44 x 44 px. The visible size is as it was; a transparent border that reaches past the control (a negative margin, so
+                        # the layout does not move) is what makes the area bigger, and a few narrow controls (a tab, an icon button) are given a minimum width of 44.
+        $pad = '<Border Background="Transparent" Margin="{0}"/>'
+        $s.Pill = $s.Pill.Replace('<Setter Property="Height" Value="40"/>', '<Setter Property="Height" Value="40"/><Setter Property="MinWidth" Value="44"/><Setter Property="Padding" Value="0,-4,0,-4"/>')
+        $s.Pill = $s.Pill.Replace('<Setter Property="Height" Value="32"/>', '<Setter Property="Height" Value="32"/><Setter Property="Padding" Value="0,-7,0,-7"/>')
+        $s.Pill = $s.Pill.Replace('<Border x:Name="b" CornerRadius="2" Background="{TemplateBinding Background}"', '<Border Background="Transparent" Margin="{TemplateBinding Padding}"/><Border x:Name="b" CornerRadius="2" Background="{TemplateBinding Background}"')
+        $s.Round = $s.Round.Replace('<Grid><Border x:Name="b" CornerRadius="2"', '<Grid>' + ($pad -f '-8') + '<Border x:Name="b" CornerRadius="2"')
+        $s.Seg = $s.Seg.Replace('<Setter Property="Padding" Value="9,6"/>', '<Setter Property="Padding" Value="9,6"/><Setter Property="MinWidth" Value="44"/><Setter Property="MinHeight" Value="44"/>')
+        $s.Seg = $s.Seg.Replace('<Border x:Name="b" CornerRadius="2" Background="Transparent" Padding="{TemplateBinding Padding}">', '<Grid Background="Transparent"><Border x:Name="b" CornerRadius="2" Background="Transparent" VerticalAlignment="Center" Padding="{TemplateBinding Padding}">')
+        $s.Seg = $s.Seg.Replace('<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>', '<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Grid>')
+        if ($s.Contains('SegNav')) {
+            $s.SegNav = $s.SegNav.Replace('<Setter Property="Padding" Value="9,6"/>', '<Setter Property="Padding" Value="9,6"/><Setter Property="MinWidth" Value="44"/><Setter Property="MinHeight" Value="44"/>')
+            $s.SegNav = $s.SegNav.Replace('<Border x:Name="b" CornerRadius="2" Background="Transparent" Padding="{TemplateBinding Padding}">', '<Border x:Name="b" CornerRadius="2" Background="Transparent" VerticalAlignment="Center" Padding="{TemplateBinding Padding}">')
+            $s.SegNav = [regex]::Replace($s.SegNav, '(<ControlTemplate TargetType="RadioButton">\s*)<Grid>', '$1<Grid Background="Transparent">')
+        }
+        $s.Dot = $s.Dot.Replace('<Grid Background="Transparent"><Ellipse x:Name="ring"', '<Grid Background="Transparent">' + ($pad -f '-1,-10') + '<Ellipse x:Name="ring"')      # a colour dot is 24 px with 2 px to the next: its area reaches 10 px up and down but only 1 px sideways, so no dot's area covers its neighbour (26 x 44, the one control left under 44 wide)
+        # a text field is 44 px tall at least; a field that asks for its text in the middle (VerticalContentAlignment) gets it there, the others keep it at the top
+        $s.Txt = $s.Txt.Replace('<Setter Property="MinHeight" Value="36"/>', '<Setter Property="MinHeight" Value="44"/>').Replace('<ScrollViewer x:Name="PART_ContentHost" Margin="8,6"/>', '<ScrollViewer x:Name="PART_ContentHost" Margin="8,6" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>')
+        # a switch, a tick and a fold header are rows: the row is 44 px tall at least and what is in it stays in the middle (the switch track, the tick, the words keep their own size)
+        $s.Switch = $s.Switch.Replace('<Setter Property="Cursor" Value="Hand"/>', '<Setter Property="Cursor" Value="Hand"/><Setter Property="MinHeight" Value="44"/>')
+        $s.Switch = $s.Switch.Replace('<StackPanel Orientation="Horizontal" Background="Transparent">', '<Grid Background="Transparent"><StackPanel Orientation="Horizontal" VerticalAlignment="Center">')
+        $s.Switch = [regex]::Replace($s.Switch, '</StackPanel>(\s*)<ControlTemplate\.Triggers>', '</StackPanel></Grid>$1<ControlTemplate.Triggers>')
+        $s.Tick = $s.Tick.Replace('<Setter Property="Cursor" Value="Hand"/>', '<Setter Property="Cursor" Value="Hand"/><Setter Property="MinHeight" Value="44"/>')
+        $s.Tick = $s.Tick.Replace('<StackPanel Orientation="Horizontal" Background="Transparent">', '<Grid Background="Transparent"><StackPanel Orientation="Horizontal" VerticalAlignment="Center">')
+        $s.Tick = [regex]::Replace($s.Tick, '</StackPanel>(\s*)<ControlTemplate\.Triggers>', '</StackPanel></Grid>$1<ControlTemplate.Triggers>')
+        $s.Fold = $s.Fold.Replace('FocusVisualStyle="{StaticResource FocusBox}" HorizontalAlignment="Stretch">', 'FocusVisualStyle="{StaticResource FocusBox}" HorizontalAlignment="Stretch" MinHeight="44" Panel.ZIndex="1">')      # the header is drawn over what opens under it, so a button's area at the top of the body cannot reach over the header (review of G5a: Show file under More on Post)
+        $s.Fold = $s.Fold.Replace('<StackPanel Orientation="Horizontal">', '<StackPanel Orientation="Horizontal" VerticalAlignment="Center">')
+        $s.Stage = $s.Stage.Replace('<Setter Property="HorizontalAlignment" Value="Left"/>', '<Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="MinWidth" Value="44"/><Setter Property="MinHeight" Value="44"/>')
+        $s.Stage = $s.Stage.Replace('<Border Background="Transparent" Padding="0,2"><TextBlock x:Name="t"', '<Border Background="Transparent" Padding="0,2"><TextBlock x:Name="t" VerticalAlignment="Center"')
+    }
     $skip = @($Without | Where-Object { $_ })
     $out = (@($s.Keys | Where-Object { $skip -notcontains $_ } | ForEach-Object { $s[$_] }) -join "`r`n")
     if ($c.Room) { $out = ConvertTo-ClipRoomXaml $out }
@@ -547,6 +579,19 @@ function Test-RoomHairBox($o, [hashtable]$c) {
     if ($o -isnot [Windows.Controls.Border] -or -not (Test-RoomBrush $o.BorderBrush ([string]$c.Hair))) { return $false }
     $t = $o.BorderThickness; return ($t.Left -eq 1 -and $t.Top -eq 1 -and $t.Right -eq 1 -and $t.Bottom -eq 1)
 }
+# A field box (the darker well with a field-coloured border) that holds a list or a picture, not a text input: inside a hairline box it is a box in a box too (the editor's list of sounds).
+function Test-RoomFieldBox($o, [hashtable]$c) {
+    if ($o -isnot [Windows.Controls.Border] -or -not (Test-RoomBrush $o.BorderBrush ([string]$c.FieldBorder))) { return $false }
+    $t = $o.BorderThickness; if (-not ($t.Left -eq 1 -and $t.Top -eq 1 -and $t.Right -eq 1 -and $t.Bottom -eq 1)) { return $false }
+    $holds = $false
+    foreach ($d in (Get-RoomLogicalList $o)) {
+        if ($d -is [Windows.Controls.TextBox] -or $d -is [Windows.Controls.ComboBox]) { return $false }      # a box that frames an input keeps its frame: it is what says "type here"
+        if ($d -is [Windows.Controls.ItemsControl] -or $d -is [Windows.Controls.Image]) { $holds = $true }
+    }
+    if (-not $holds) { return $false }      # only a well that holds a list or a picture; anything else in the field colours (a chip, a badge) is not this
+    $p = [Windows.LogicalTreeHelper]::GetParent($o); while ($p -and -not (Test-RoomHairBox $p $c)) { $p = [Windows.LogicalTreeHelper]::GetParent($p) }
+    return [bool]$p
+}
 # A section label: a styled text of the small semibold kind in the page's secondary grey, standing in a panel (not inside a button or a chip).
 function Test-RoomLabel($o, [hashtable]$c) {
     return ($o -is [Windows.Controls.TextBlock] -and $o.Style -and $o.FontWeight -eq [Windows.FontWeights]::SemiBold -and (Test-RoomBrush $o.Foreground ([string]$c.Sub)) -and $o.FontSize -le 13 -and [string]$o.Text -and ([Windows.LogicalTreeHelper]::GetParent($o) -is [Windows.Controls.Panel]))
@@ -564,6 +609,7 @@ function Set-RoomPage($root, [hashtable]$c) {
             if ($o.Margin.Left -ne 0) { $m = $o.Margin; $o.Margin = [Windows.Thickness]::new(0, $m.Top, $m.Right, $m.Bottom); $n++ }
         }
     }
+    foreach ($o in $all) { if ($o -is [Windows.Controls.Slider] -and $null -eq $o.Background) { $o.Background = $clear; $n++ } }      # a slider with no background is pressed only on its thin track; with one, anywhere in its own height
     $hair = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString([string]$c.Hair))
     $done = New-Object 'System.Collections.Generic.HashSet[object]'
     foreach ($o in $all) {
@@ -580,6 +626,7 @@ function Set-RoomPage($root, [hashtable]$c) {
             if ($p -and $done.Add($o)) { $o.Background = $clear; $o.BorderThickness = [Windows.Thickness]::new(0, 1, 0, 0); $n++ }
         }
     }
+    foreach ($o in $all) { if (Test-RoomFieldBox $o $c) { if ($done.Add($o)) { $o.Background = $clear; $o.BorderThickness = [Windows.Thickness]::new(0); $n++ } } }      # the well loses its frame and its fill and stands in the box it is in (a rule above it would sit just under the box's own top edge, a stray second line)
     return $n
 }
 # CONTROL ROOM ONLY: a count at the start of a short line ("6 clips, 2 not watched") is a big figure in the condensed face with its words as the small label beside it, like the figures of the Preview inspector.
@@ -601,6 +648,7 @@ function Get-RoomFacts($root, [hashtable]$c) {
     foreach ($o in $all) {
         if ($o -is [Windows.Controls.Button] -and (Test-RoomBrush $o.Background ([string]$c.Main)) -and (Test-RoomShown $o $root)) { $gold += $(if ($o.Name) { $o.Name } else { [string]$o.Content }) }
         if (Test-RoomHairBox $o $c) { $p = [Windows.LogicalTreeHelper]::GetParent($o); while ($p -and -not (Test-RoomHairBox $p $c)) { $p = [Windows.LogicalTreeHelper]::GetParent($p) }; if ($p) { $nested++ } }
+        elseif (Test-RoomFieldBox $o $c) { $nested++ }
         if ((Test-RoomLabel $o $c) -and (Test-RoomShown $o $root)) {
             [void]$labels.Add(('{0}|{1}|{2}|{3}' -f $o.FontSize, $o.FontWeight, ($o.FontFamily.Source -replace '^.*#', ''), $o.Margin.Left))
         }
@@ -608,6 +656,76 @@ function Get-RoomFacts($root, [hashtable]$c) {
     foreach ($o in $all) { if ($o -is [Windows.Controls.TextBlock] -and $o.ToolTip -is [string] -and ([string]$o.ToolTip).Length -gt ([string]$o.Text).Length) { $tips.Add(([string]$o.ToolTip)) } }      # a short label that carries its whole sentence as the tooltip
     foreach ($t in $tips) { $out.Add('tip ' + $t) }
     $out.Add('gold ' + $gold.Count + ' ' + ($gold -join ',')); $out.Add('nested ' + $nested); $out.Add('labelstyles ' + $labels.Count + ' ' + ((@($labels) | Sort-Object) -join ' ; '))
+    $seen = @{}; foreach ($o in $all) { if ($o -is [Windows.Controls.TextBlock] -and (Test-RoomShown $o $root)) { $t = ([string]$o.Text).Trim(); if ($t.Length -ge 30) { $seen[$t] = 1 + [int]$seen[$t] } } }
+    foreach ($t in $seen.Keys) { if ($seen[$t] -gt 1) { $out.Add('dup ' + $seen[$t] + ' ' + $t) } }      # a sentence shown more than once on the page
+    foreach ($l in (Get-RoomHitFacts $root $c)) { $out.Add($l) }
+    return $out
+}
+# The click areas (round G5a). Every shown control a person presses (a button, a tab, a tick, a switch, a list row, a drop-down) is tried with the real hit test: from the middle of the control, how far
+# does a click still land on it, up and down and left and right (to 22 px, which is half of 44)? A control whose hit area is under 44 x 44 px is one line, 'small W x H Type name'; the
+# count is 'hits N small M'. Only what is on the page and shown is counted (the controls inside a collapsed fold or a hidden panel are not).
+# Then (review of G5a): 'cut N', the shown controls that cannot be pressed at their middle because something cuts them off (a box too short for what is in it) or covers them; 'steal N', the controls
+# a neighbour's click area reaches over (a click just inside an edge lands on the neighbour); 'fields N under M', the text fields whose drawn box is under 44 px tall.
+function Test-RoomPressable($v) { return (($v -is [Windows.Controls.Primitives.ButtonBase] -and $v -isnot [Windows.Controls.Primitives.RepeatButton]) -or $v -is [Windows.Controls.ComboBox] -or $v -is [Windows.Controls.ListBoxItem] -or $v -is [Windows.Controls.Slider] -or $v -is [Windows.Controls.TextBox]) }
+function Get-RoomHitLabel($o) {
+    if ($o.Name) { return $o.Name }; if ($o -is [Windows.Controls.ContentControl] -and $o.Content -is [string] -and $o.Content) { return [string]$o.Content }
+    if ($o.Tag) { return 'tag ' + [string]$o.Tag }; $a = [Windows.Automation.AutomationProperties]::GetName($o); if ($a) { return $a }; return ''
+}
+function Get-RoomHitFacts($root, [hashtable]$c, [double]$min = 44) {
+    $out = New-Object Collections.Generic.List[string]; $top = $root; while ($true) { $p = [Windows.Media.VisualTreeHelper]::GetParent($top); if (-not $p) { break }; $top = $p }
+    $stack = New-Object Collections.Stack; $stack.Push($root); $n = 0; $small = 0; $half = $min / 2 - 0.5; $cut = New-Object Collections.Generic.List[string]; $steal = New-Object Collections.Generic.List[string]
+    while ($stack.Count) {
+        $o = $stack.Pop(); if ($o -isnot [Windows.Media.Visual]) { continue }
+        if ($o -is [Windows.FrameworkElement] -and ($o.Visibility -ne 'Visible' -or $o.Opacity -eq 0)) { continue }
+        for ($i = [Windows.Media.VisualTreeHelper]::GetChildrenCount($o) - 1; $i -ge 0; $i--) { $stack.Push([Windows.Media.VisualTreeHelper]::GetChild($o, $i)) }
+        if (-not ($o -is [Windows.Controls.Primitives.ButtonBase] -or $o -is [Windows.Controls.ComboBox] -or $o -is [Windows.Controls.ListBoxItem] -or $o -is [Windows.Controls.Slider])) { continue }
+        if ($o -is [Windows.Controls.Primitives.RepeatButton]) { continue }      # a part of a slider or a scroll bar; the slider itself is the control. Text fields are not counted: a click lands in the text and puts the caret there, and a transparent border outside the text does not.
+        if ($o.ActualWidth -lt 1 -or $o.ActualHeight -lt 1) { continue }
+        $mid = $o.TranslatePoint([Windows.Point]::new($o.ActualWidth / 2, $o.ActualHeight / 2), $top)
+        $reach = {
+            param($dx, $dy)
+            $pt = [Windows.Point]::new($mid.X + $dx, $mid.Y + $dy); $h = [Windows.Media.VisualTreeHelper]::HitTest($top, $pt)
+            if (-not $h) { return $false }; $v = $h.VisualHit; while ($v -and $v -ne $o) { $v = [Windows.Media.VisualTreeHelper]::GetParent($v) }; return [bool]$v
+        }
+        if (-not (& $reach 0 0)) {      # covered, or clipped out of sight: not a control a person can press as drawn. Said as 'cut', unless it is disabled or scrolled out of a list or a scrolling panel (it is reached by scrolling)
+            $inScroll = $false; $v = [Windows.Media.VisualTreeHelper]::GetParent($o); while ($v -and $v -ne $root) { if ($v -is [Windows.Controls.ScrollViewer]) { $inScroll = $true; break }; $v = [Windows.Media.VisualTreeHelper]::GetParent($v) }
+            if ($o.IsEnabled -and $o.IsHitTestVisible -and -not $inScroll) { $cut.Add(('cut {0} {1}' -f $o.GetType().Name, (Get-RoomHitLabel $o))) }
+            continue
+        }
+        $n++
+        # a neighbour's click area must not reach over this control: a click a little inside each edge and corner still lands on it (or on a control inside it)
+        $iw = [Math]::Min(2, $o.ActualWidth / 4); $ih = [Math]::Min(2, $o.ActualHeight / 4); $xm = $o.ActualWidth / 2; $ym = $o.ActualHeight / 2; $xr = $o.ActualWidth - $iw; $yb = $o.ActualHeight - $ih
+        foreach ($q in @(@($iw, $ih), @($xm, $ih), @($xr, $ih), @($iw, $ym), @($xr, $ym), @($iw, $yb), @($xm, $yb), @($xr, $yb))) {
+            $hq = [Windows.Media.VisualTreeHelper]::HitTest($top, $o.TranslatePoint([Windows.Point]::new($q[0], $q[1]), $top)); if (-not $hq) { continue }
+            $v = $hq.VisualHit; $f = $null; while ($v) { if ($v -eq $o) { break }; if (Test-RoomPressable $v) { $f = $v; break }; $v = [Windows.Media.VisualTreeHelper]::GetParent($v) }
+            if (-not $f) { continue }
+            $up = $f; $isAnc = $false; while ($up) { if ($up -eq $o) { $isAnc = $true; break }; $up = [Windows.Media.VisualTreeHelper]::GetParent($up) }      # a control inside this one (a button in a list row)
+            if (-not $isAnc) { $up = [Windows.Media.VisualTreeHelper]::GetParent($o); while ($up) { if ($up -eq $f) { $isAnc = $true; break }; $up = [Windows.Media.VisualTreeHelper]::GetParent($up) } }      # or the one this one is in
+            if (-not $isAnc) { $steal.Add(('steal {0} {1} by {2} {3}' -f $o.GetType().Name, (Get-RoomHitLabel $o), $f.GetType().Name, (Get-RoomHitLabel $f))); break }
+        }
+        $w = $o.ActualWidth; $h = $o.ActualHeight
+        # how far it reaches each way, in whole pixels, to at most half of min each side
+        $ok = $true; $wr = [Math]::Min($w, $min); $hr = [Math]::Min($h, $min)
+        foreach ($d in @(@(0, -$half), @(0, $half), @(-$half, 0), @($half, 0))) { if (-not (& $reach $d[0] $d[1])) { $ok = $false } }
+        if ($ok) { continue }
+        # measure the real extent (1 px steps) so the line says by how much
+        $ext = @(0, 0, 0, 0); $k = 0
+        foreach ($d in @(@(0, -1), @(0, 1), @(-1, 0), @(1, 0))) { $s = 0; while ($s -lt $half + 1 -and (& $reach ($d[0] * ($s + 1)) ($d[1] * ($s + 1)))) { $s++ }; $ext[$k] = $s; $k++ }
+        $hw = [Math]::Min($ext[2] + $ext[3] + 1, 999); $hh = [Math]::Min($ext[0] + $ext[1] + 1, 999)
+        $small++
+        $out.Add(('small {0} x {1} {2} {3}' -f $hw, $hh, $o.GetType().Name, (Get-RoomHitLabel $o)))
+    }
+    $out.Insert(0, ('hits {0} small {1}' -f $n, $small))
+    $out.Add('cut ' + $cut.Count); foreach ($l in $cut) { $out.Add($l) }
+    $out.Add('steal ' + $steal.Count); foreach ($l in $steal) { $out.Add($l) }
+    # the text fields, by the height of the box drawn round them (the field's own, or the page's border that holds only the field): 'field H name' for every one under 44 px
+    $fields = 0; $low = New-Object Collections.Generic.List[string]
+    foreach ($o in (Get-RoomLogicalList $root)) {
+        if ($o -isnot [Windows.Controls.TextBox] -or -not (Test-RoomShown $o $root) -or $o.ActualHeight -lt 1) { continue }
+        $fields++; $fr = $o; $p = [Windows.LogicalTreeHelper]::GetParent($o); if ($p -is [Windows.Controls.Border] -and $p.Child -eq $o) { $fr = $p }
+        if ($fr.ActualHeight -lt $min - 0.5) { $low.Add(('field {0} {1}' -f [Math]::Round($fr.ActualHeight), $(if ($o.Name) { $o.Name } else { '(no name)' }))) }
+    }
+    $out.Add(('fields {0} under {1}' -f $fields, $low.Count)); foreach ($l in $low) { $out.Add($l) }
     return $out
 }
 # The bundled Inter, for the places that show Inter as a CHOICE (Brand's type pairs), whatever look the app wears.

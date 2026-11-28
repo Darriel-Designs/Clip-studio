@@ -11,6 +11,7 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$pageW = $(if ($c.Room) { 1100 } else { 900 }); $fieldH = $(if ($c.Room) { 44 } else { 34 })      # Control room: the page uses the width the window gives it (up to the 1340 of the content area less its margins), not a narrow column on the left; every other look keeps its width
 $typeSub = $(if ($c.Room) { 'Type them as you want them shown' } else { 'Type them the way you want them shown. Only the ones you fill in appear on clips.' }); $typeSubTip = $(if ($c.Room) { ' ToolTip="Type them the way you want them shown. Only the ones you fill in appear on clips."' } else { '' })      # Control room: a short label, the whole sentence as the tooltip
 $hints = @{ TikTok = '@yourname'; Instagram = '@yourname'; YouTube = '@yourchannel'; Twitch = 'yourname'; Kick = 'yourname'; X = '@yourname' }
 $rows = ($script:SocialPlatforms | ForEach-Object {
@@ -18,7 +19,7 @@ $rows = ($script:SocialPlatforms | ForEach-Object {
               <Grid Margin="0,0,0,8">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <TextBlock Text="$_" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                <Border Grid.Column="1" CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="34">
+                <Border Grid.Column="1" CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="$fieldH">
                   <TextBox x:Name="H_$_" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" MaxLength="40" ToolTip="For example $($hints[$_]). Leave empty to leave it out."/>
                 </Border>
               </Grid>
@@ -34,7 +35,7 @@ $(Get-ClipThemeXaml $c)
   </Window.Resources>
   <Grid x:Name="Root" Margin="30">
     <Border CornerRadius="30"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Top)" Offset="0"/><GradientStop Color="$($c.Bottom)" Offset="1"/></LinearGradientBrush></Border.Background></Border>
-    <Grid x:Name="Page" Width="900" Margin="26,20,26,22" HorizontalAlignment="Center" VerticalAlignment="Top">
+    <Grid x:Name="Page" Width="$pageW" Margin="26,20,26,22" HorizontalAlignment="Center" VerticalAlignment="Top">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="22"/><ColumnDefinition Width="430"/></Grid.ColumnDefinitions>
 
       <StackPanel Grid.Column="0">
@@ -44,7 +45,7 @@ $(Get-ClipThemeXaml $c)
 $rows
             <Border Height="1" Background="$($c.Hair)" Margin="0,4,0,12"/>
             <TextBlock Text="Anything else (a Discord link, a schedule, a tagline)" Style="{StaticResource Sub}" Margin="0,0,0,6"/>
-            <Border CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="34">
+            <Border CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="$fieldH">
               <TextBox x:Name="OtherBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" MaxLength="60"/>
             </Border>
           </StackPanel>
@@ -86,7 +87,7 @@ $rows
             </Border>
             <Border Height="1" Background="$($c.Hair)" Margin="0,12"/>
             <TextBlock Text="Words in front (for example Follow, or More on)"/>
-            <Border CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="34" Margin="0,8,0,0">
+            <Border CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="$fieldH" Margin="0,8,0,0">
               <TextBox x:Name="LeadBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" MaxLength="24"/>
             </Border>
           </StackPanel>

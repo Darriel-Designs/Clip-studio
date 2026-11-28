@@ -388,7 +388,7 @@ function Refresh-Recs([switch]$Force) {
     (N 'RecHead').Text = $(if ($c.Room) { "Your recordings [$($recs.Count)]" } else { "Your recordings ($($recs.Count))" }); (N 'RecHead').ToolTip = "Recordings are read from $folder"
     $hlTotal = ($recs | Measure-Object Highlights -Sum).Sum
     $script:hlTotalN = [int]$hlTotal; try { Update-MenuCounts } catch { Add-SilentError $_ }
-    $posted = @(Get-PostedClips).Count
+    $posted = @(Get-ReadyToPostClips).Count
     (N 'ClipSummary').Text = "All recordings: $([int]$hlTotal) found, $posted ready to post."
 }
 # The clips of a recording as a short list for the middle of Home: their titles, at most six. Read only.
@@ -400,13 +400,13 @@ function Get-RecTitlesText($r) {
     foreach ($row in $rows) {
         if (-not $row -or -not $row.clip -or -not (Test-Path -LiteralPath (Join-Path $dir ([string]$row.clip + '.mp4')))) { continue }
         $k++; $rank = $k; if ([string]$row.clip -match 'highlight 0?(\d+) at') { $rank = [int]$Matches[1] }
-        $found += [pscustomobject]@{ Rank = $rank; Title = ([string]$row.title).Trim() }
+        $found += [pscustomobject]@{ Rank = $rank; Title = ([string]$row.title).Trim(); Shown = $(if ($c.Room) { Get-ClipShownName $row '' -WithTime } else { '' }) }
     }
     $out = @()
     foreach ($f2 in @($found | Sort-Object Rank | Select-Object -First 6)) {
-        $title = $f2.Title; if (-not $title) { $title = 'No title yet' }
+        $title = $f2.Title; if ($c.Room -and $f2.Shown) { $title = $f2.Shown }; if (-not $title) { $title = 'No title yet' }
         if ($title.Length -gt 46) { $title = $title.Substring(0, 45).TrimEnd() + [string][char]0x2026 }
-        $out += "$($f2.Rank)   $title"
+        $out += $(if ($c.Room) { $title } else { "$($f2.Rank)   $title" })
     }
     if ($found.Count -gt 6) { $out += "and $($found.Count - 6) more" }
     return ($out -join "`n")
@@ -532,7 +532,7 @@ function Refresh-Status {
     if ($watch -gt 0) { $tip += " $watch finished clip$(if ($watch -ne 1) { 's' }) not watched yet." }
     if ($ready -gt 0) { $tip += " $ready clip$(if ($ready -ne 1) { 's' }) waiting in the Post tab." }
     (N 'StatusLine').Text = $word; (N 'StatusLine').ToolTip = $tip
-    try { (N 'StatusDot').Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (@($jobs).Count) { $c.Accent } elseif ($tray) { $c.Sub } else { $c.Faint })) } catch { Add-SilentError $_ }
+    try { (N 'StatusDot').Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (@($jobs).Count) { $(if ($c.Room) { $c.Text } else { $c.Accent }) } elseif ($tray) { $c.Sub } else { $c.Faint })) } catch { Add-SilentError $_ }
     try {
         $busy = [bool](@($jobs).Count)
         if ($busy -ne $script:busyShown) {
@@ -714,7 +714,7 @@ function Set-LibraryView([string]$view) {
 }
 function Update-PostDot {
     $n = 0
-    try { $n = @(Get-PostedClips).Count } catch { Add-SilentError $_ }
+    try { $n = @(Get-ReadyToPostClips).Count } catch { Add-SilentError $_ }
     $script:postN = $n
     (N 'PostDot').Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }
     (N 'NavPost').ToolTip = if ($n -gt 0) { "$n clip$(if ($n -ne 1) { 's' }) waiting to post." } else { 'Nothing waiting to post. Clips you mark Ready to post show up here.' }
@@ -792,7 +792,7 @@ function Set-MenuReach {
 function Set-BigCount($tb, [double]$size = 52) {
     $t = [string]$tb.Text
     if ($t -notmatch '^(\d+)\s+(.+)$') { return }
-    $n = $Matches[1]; $label = $Matches[2].ToUpper()
+    $n = $Matches[1]; $label = $(if ($c.Room) { $Matches[2] } else { $Matches[2].ToUpper() })      # Control room: the label in sentence case (W1; the AI-tells audit, ruling 1)
     $tb.Inlines.Clear()
     $r1 = New-Object Windows.Documents.Run $n; $r1.FontSize = $size; $r1.FontWeight = 'Bold'; $r1.FontFamily = (New-Object Windows.Media.FontFamily $c.FontDisplay)
     $r2 = New-Object Windows.Documents.Run ('  ' + $label); $r2.FontSize = 11; $r2.FontWeight = 'Normal'; $r2.FontFamily = (New-Object Windows.Media.FontFamily $c.FontMono)
@@ -818,6 +818,10 @@ function Set-ForestTabs {
 $script:forestTabWords = @{}; $script:forestSeen = New-Object 'System.Collections.Generic.HashSet[object]'
 # Small text (12 px and under) is set in capitals, as the labels and helper text of this look are, and so is the text of a button. A text written later by a page is
 # set in capitals too (a change of its text is watched). Page titles and the big counts are made bolder. Clip pictures, covers and the Brand and Editor pages are left as they are.
+# CONTROL ROOM (W1, 11-28; the AI-tells audit, ruling 1, W-0617/W-0618): small text is NOT set in capitals and keeps its own face, so labels and record notes
+# read in sentence case. Kept, as the audit names them: button words in capitals, and a small text that is only a number, a time or a size in the mono face
+# (figures line up). The red PREVIEW tally is written in capitals in its own page. Forest is unchanged.
+function Test-RoomFigureText([string]$t) { return [bool]($t -and $t.Trim() -match '^[\[\(]?[\d][\d\s:.,/%x+-]*[\]\)]?(\s?(s|ms|GB|MB|KB|MB/s|fps|dB|LUFS|%))?$') }
 function Set-ForestCase($root) {
     if (-not ($c.Forest -or $c.Room) -or -not $root) { return }
     $round = $win.TryFindResource('Round'); $link = $win.TryFindResource('Link')
@@ -830,7 +834,8 @@ function Set-ForestCase($root) {
         $o = $stack.Pop()
         if ($o -is [Windows.Controls.TextBlock]) {
             if ($script:forestSeen.Add($o) -and $o.Inlines.Count -le 1 -and $o.Name -ne 'OutCount' -and [string]$o.Text) {
-                if ($o.FontSize -le 12.5) { $o.Text = ([string]$o.Text).ToUpper(); $dpT.AddValueChanged($o, $upper); if ($c.Room -and $o.FontFamily.Source -notmatch 'Segoe Fluent|MDL2|JetBrains|Consolas|Cascadia') { $o.FontFamily = (New-Object Windows.Media.FontFamily $c.FontMono) } }
+                if ($o.FontSize -le 12.5 -and $c.Room) { if ((Test-RoomFigureText ([string]$o.Text)) -and $o.FontFamily.Source -notmatch 'Segoe Fluent|MDL2|JetBrains|Consolas|Cascadia') { $o.FontFamily = (New-Object Windows.Media.FontFamily $c.FontMono) } }
+                elseif ($o.FontSize -le 12.5) { $o.Text = ([string]$o.Text).ToUpper(); $dpT.AddValueChanged($o, $upper) }
                 elseif ($o.FontSize -ge 22 -and $o.FontSize -le 32 -and $o.FontFamily.Source -notmatch 'Segoe Fluent|MDL2') { $o.FontWeight = 'Bold' }
             }
         } elseif ($o -is [Windows.Controls.Button] -and $o.Content -is [string] -and $o.Style -ne $round -and $o.Style -ne $link) {
@@ -1084,6 +1089,7 @@ function Write-TextScan($root, [string]$file) {
         if ($v.TextAlignment -eq 'Center') { $x0 = $pt.X + ($v.ActualWidth - $drawn) / 2 } elseif ($v.TextAlignment -eq 'Right') { $x0 = $pt.X + $v.ActualWidth - $drawn }
         $t = ([string]$v.Text -replace '\s+', ' '); if ($t.Length -gt 60) { $t = $t.Substring(0, 60) + '...' }
         [void]$items.Add([pscustomobject]@{ X = $x0; Y = $pt.Y; W = $drawn; H = $v.ActualHeight; Text = $t; Size = $v.FontSize })
+        if ($env:CLIPSTUDIO_SCAN_ALL) { [void]$out.Add("shown  size $($v.FontSize) face $($v.FontFamily.Source -replace '^.*#', '' -replace ',.*$', '')  `"$([string]$v.Text -replace '\s+', ' ')`"") }      # W1: every text shown, whole (the tests read what a page says)
         if ($kind) { [void]$out.Add("$kind  [$([int]$pt.X),$([int]$pt.Y) $([int]$v.ActualWidth)x$([int]$v.ActualHeight) size $($v.FontSize)]  `"$t`"") }
     }
     for ($a = 0; $a -lt $items.Count; $a++) { for ($b = $a + 1; $b -lt $items.Count; $b++) {
@@ -1107,7 +1113,7 @@ if ($Preview) {
     # Diagnostic, Control room only: CLIPSTUDIO_MARK_MIDDLE=<page tag> draws the slide from that page's row to the page now shown (-Page) frozen HALF WAY: the slide's clock sought to 50 percent. CLIPSTUDIO_MARK_FACTS=<file> writes where the mark and every row are.
     if ($env:CLIPSTUDIO_MARK_MIDDLE -and $c.Room) { try { $mkM = N 'MenuMark'; $ttM = $mkM.RenderTransform; $rowFrom = $null; $rowTo = $null; foreach ($n in $navNames) { if ([string](N $n).Tag -eq $env:CLIPSTUDIO_MARK_MIDDLE.ToLower()) { $rowFrom = N $n }; if ((N $n).IsChecked) { $rowTo = N $n } }; $fromM = (Get-MenuMarkTarget $rowFrom $mkM.Parent).Y; $tM = Get-MenuMarkTarget $rowTo $mkM.Parent; $animM = New-MenuSlideAnimation $fromM $tM.Y; $clkM = $animM.CreateClock(); $ttM.BeginAnimation([Windows.Media.TranslateTransform]::YProperty, $null); $ttM.ApplyAnimationClock([Windows.Media.TranslateTransform]::YProperty, $clkM); $clkM.Controller.Begin(); $clkM.Controller.Pause(); $clkM.Controller.Seek([TimeSpan]::FromMilliseconds($script:MenuSlideMs / 2), [Windows.Media.Animation.TimeSeekOrigin]::BeginTime); for ($k = 0; $k -lt 5 -and [Math]::Abs($ttM.Y - ($fromM + $tM.Y) / 2) -gt 1; $k++) { $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render); Start-Sleep -Milliseconds 40 }; $how = 'clock'; if ([Math]::Abs($ttM.Y - ($fromM + $tM.Y) / 2) -gt 1) { $how = 'easing evaluated at 0.5 (a window that is never shown has no ticking clock)'; $ttM.ApplyAnimationClock([Windows.Media.TranslateTransform]::YProperty, $null); $ttM.Y = $fromM + ($tM.Y - $fromM) * $animM.EasingFunction.Ease(0.5) }; "mark half way ($how): from $fromM to $($tM.Y) now $($ttM.Y)" } catch { Add-SilentError $_; "mark half way FAILED: $($_.Exception.Message)" } }
     if ($env:CLIPSTUDIO_MARK_FACTS -and $c.Room) { try { $mkF = N 'MenuMark'; $lines = @("mark visible $($mkF.Visibility) y $($mkF.RenderTransform.Y) height $($mkF.ActualHeight) width $($mkF.ActualWidth) tag $($mkF.Tag)"); foreach ($n in $navNames) { $tF = Get-MenuMarkTarget (N $n) $mkF.Parent; $lines += "row $n y $($tF.Y) height $($tF.H) checked $((N $n).IsChecked)" }; [IO.File]::WriteAllLines($env:CLIPSTUDIO_MARK_FACTS, $lines) } catch { Add-SilentError $_ } }
-    if ($env:CLIPSTUDIO_ROOM_FACTS -and $c.Room) { try { $pg = $null; if ($script:pages.ContainsKey($script:curPage)) { $pg = $script:pages[$script:curPage] } else { $pg = N 'HomePage' }; $mh = [Windows.LogicalTreeHelper]::FindLogicalNode($pg, 'PvTimeline'); $mi = (N 'SideMenu'); $extra = @("menu open $($script:menuOpen) height $([int]$mi.ActualHeight) top $([int]$mi.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)).Y)"); if ($mh) { $extra += "timeline top $([int]$mh.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)).Y)" }; $pp = $pg.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)); $extra += "page left $([int]$pp.X) top $([int]$pp.Y)"; $extra += "root height $([int]$root.ActualHeight)"; [IO.File]::WriteAllLines($env:CLIPSTUDIO_ROOM_FACTS, @(@(Get-RoomFacts $pg $c) + $extra)) } catch { Add-SilentError $_ } }
+    if ($env:CLIPSTUDIO_ROOM_FACTS -and $c.Room) { try { $pg = $null; if ($script:pages.ContainsKey($script:curPage)) { $pg = $script:pages[$script:curPage] } else { $pg = N 'HomePage' }; $mh = [Windows.LogicalTreeHelper]::FindLogicalNode($pg, 'PvTimeline'); $mi = (N 'SideMenu'); $extra = @("menu open $($script:menuOpen) height $([int]$mi.ActualHeight) top $([int]$mi.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)).Y)"); if ($mh) { $extra += "timeline top $([int]$mh.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)).Y)" }; $pp = $pg.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0)); $extra += "page left $([int]$pp.X) top $([int]$pp.Y)"; $extra += "page width $([int]$pg.ActualWidth)"; $extra += "root height $([int]$root.ActualHeight)"; [IO.File]::WriteAllLines($env:CLIPSTUDIO_ROOM_FACTS, @(@(Get-RoomFacts $pg $c) + $extra)) } catch { Add-SilentError $_ } }
     if ($env:CLIPSTUDIO_COUNT_ACCENT) { try { Write-AccentCount $root $env:CLIPSTUDIO_COUNT_ACCENT } catch { Add-SilentError $_ } }
     if ($env:CLIPSTUDIO_SCAN_TEXT) { try { Write-TextScan $root $env:CLIPSTUDIO_SCAN_TEXT } catch { Add-SilentError $_ } }
     $dv = New-Object Windows.Media.DrawingVisual; $dc = $dv.RenderOpen(); $rect = [Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)

@@ -94,7 +94,7 @@ Check 'the seat record of a clip: who sat in every seat, and the note each left,
     Equal $s.labeller.by 'measured'; Equal $s.story.by 'the rules'; Equal $s.editor.by 'the rules'; Equal $s.designer.by 'the rules'; Equal $s.sound.by 'measured'; Equal $s.gate.by 'measured'; Equal $s.poster.by ''
     if ($s.labeller.note.did -notmatch '^1 song found, 1 named') { throw $s.labeller.note.did }; if ($s.labeller.note.unsure -notmatch 'who is speaking') { throw $s.labeller.note.unsure }
     Equal $s.story.note.did $rec.stages.story.line; Equal $s.editor.note.did $rec.stages.cut.line; if ($s.editor.note.why -notmatch 'opens on the song part') { throw $s.editor.note.why }
-    if ($s.gate.note.did -notmatch '^Passed all 2 checks') { throw $s.gate.note.did }; if ($s.gate.note.unsure -notmatch 'Nobody has listened') { throw $s.gate.note.unsure }
+    if ($s.gate.note.did -notmatch '^Passed all 2 checks') { throw $s.gate.note.did }; if ($s.gate.note.unsure -notmatch 'nothing was heard') { throw $s.gate.note.unsure }
     foreach ($id in 'labeller', 'story', 'editor', 'designer', 'sound', 'gate', 'poster') { Equal $s.$id.brief 'app'; Equal $s.$id.try 1 }
     $txt = (Format-CrewRecord $s) -join "`n"; if ($txt -notmatch 'Story writer\s+\[the rules\]' -or $txt -notmatch 'Poster\s+\[nobody yet\]') { throw $txt } }
 Check 'a note is never invented: a seat the rules worked leaves "keep" empty and says the rules did its job' {
@@ -116,7 +116,7 @@ Check 'your own seats file is kept by an update and is not in the shared project
 
 Write-Output 'Seats, step 2: who has it now, the notes passed along, this run:'
 Check 'who has a clip now is said as a seat: ready at Post, stopped by the Gate, waiting at a desk of yours' {
-    $d = New-SeDir 'now1'; $r = Get-RecordingStages $d; Equal $r.Clips[0].Now.Head 'Ready for you, at Post'; Equal $r.Clips[0].Now.Kind 'ready'; if ($r.Clips[0].Now.Sub -notmatch 'The check passed it. Nobody has listened') { throw $r.Clips[0].Now.Sub }
+    $d = New-SeDir 'now1'; $r = Get-RecordingStages $d; Equal $r.Clips[0].Now.Head 'Ready for you, at Post'; Equal $r.Clips[0].Now.Kind 'ready'; if ($r.Clips[0].Now.Sub -notmatch 'The check passed it, measured only') { throw $r.Clips[0].Now.Sub }
     Set-SeFail $d @('song-first'); $r = Get-RecordingStages $d; Equal $r.Clips[0].Now.Head 'Stopped by the check'; Equal $r.Clips[0].Now.Kind 'bad'; Equal $r.Clips[0].Now.Seat 'gate'
     Set-CrewClipWait (Join-Path $d 'clips.json') $seClip 'editor'; $r = Get-RecordingStages $d; Equal $r.Clips[0].Now.Head 'Waiting for you, at the Editor''s desk'; Equal $r.Clips[0].Now.Kind 'wait'; Equal $r.CrewWait.Seat 'editor' }
 Check 'the notes passed along are read from the clips'' own seat records, a send-back note first' {

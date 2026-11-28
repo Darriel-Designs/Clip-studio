@@ -44,7 +44,7 @@ Check 'a found clip that has not been made yet: Understand, Story and Cut are do
     foreach ($id in $script:StageOrder) { if (-not [string]$r.stages.$id.line) { throw "$id says nothing" }; if ($script:StageStates -notcontains [string]$r.stages.$id.state) { throw "$id has the state '$($r.stages.$id.state)'" } } }
 Check 'a made clip that passed every check waits for you at Post, and is never past it on its own' {
     $r = Get-ClipStageRecord (Add-StVersion (New-StClip 'R highlight 01 at 0-03-58' 'A written headline') 'gameplay' 'passed' 'A written headline') $stU
-    Equal $r.stages.look.state 'done'; Equal $r.stages.sound.state 'done'; Equal $r.stages.check.state 'done'; Equal $r.stages.post.state 'needs you'; Equal $r.stage 'post'; if ($r.stages.check.line -notmatch 'Nobody has listened') { throw 'the check line does not say nobody listened' } }
+    Equal $r.stages.look.state 'done'; Equal $r.stages.sound.state 'done'; Equal $r.stages.check.state 'done'; Equal $r.stages.post.state 'needs you'; Equal $r.stage 'post'; if ($r.stages.check.line -notmatch 'measured only') { throw 'the check line does not say it was measured only' } }
 Check 'a clip that failed a check needs you at Check and is held at Post, with the reason' {
     $r = Get-ClipStageRecord (Add-StVersion (New-StClip 'R highlight 01 at 0-03-58' 'A written headline') 'gameplay' 'needs a look' 'A written headline') $stU
     Equal $r.stages.check.state 'needs you'; Equal $r.stages.post.state 'held'; Equal $r.stage 'check'; if ($r.stages.check.line -notmatch 'No face was found') { throw $r.stages.check.line }

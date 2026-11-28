@@ -1,0 +1,11 @@
+{
+  "drx": "house-finish.drx",
+  "lut": "house-film-curve.cube",
+  "scope": "timeline",
+  "gradeMode": 0,
+  "nodes": [
+    { "label": "House curve", "setting": "curve", "what": "the house film curve (house-film-curve.cube on the node)", "default": true, "lutFor": true },
+    { "label": "House edge fade", "setting": "edge", "what": "the soft darkening at the edges (a Power Window, inverted and soft, or Resolve's Vignette)", "default": true },
+    { "label": "House grain", "setting": "grain", "what": "Resolve's Film Grain, last", "default": true, "cache": "enabled" }
+  ]
+}

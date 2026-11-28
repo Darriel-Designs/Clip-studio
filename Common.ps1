@@ -1014,6 +1014,54 @@ function Get-PostedClips {
     if (-not (Test-Path -LiteralPath $p)) { return @() }
     return @(Get-ChildItem -LiteralPath $p -File -Filter '*.mp4' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)
 }
+# THE one meaning of "ready to post", for every page and every count: a clip he SAVED with Ready to post (the Library, under Finished, or a run
+# set to wait never), waiting in Highlights\Posted until it goes up. A clip that passed Check and has not been saved is "ready to watch", never
+# "ready to post". With -Dir, only the saved clips that came from that recording's clips folder (posted-from.json, kept by Post-Rule.ps1).
+function Get-ReadyToPostClips([string]$Dir = '') {
+    $all = @(Get-PostedClips)
+    if (-not $Dir -or -not $all.Count) { return $all }
+    $map = $null; try { $mf = Join-Path (Get-PostedFolder) 'posted-from.json'; if (Test-Path -LiteralPath $mf) { $map = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json } } catch { Add-SilentError $_ }
+    if (-not $map) { return @() }
+    $want = [IO.Path]::GetFullPath($Dir).TrimEnd([char]92)
+    return @($all | Where-Object { $p = $map.PSObject.Properties[$_.Name]; $p -and $p.Value -and [string]$p.Value.dir -and ([IO.Path]::GetFullPath([string]$p.Value.dir).TrimEnd([char]92) -ieq $want) })
+}
+# What a clip is called where its name is shown and it has no headline (W-0591: no filler text; the AI-tells audit, ruling 7): its written headline,
+# else the song's name from its record, else its place in the recording ("At 9:47 in the recording"). Never "No headline yet". -WithTime adds the
+# place to a song's name ("Let Me Love U Better, at 9:47"), so that clips of one song can be told apart in a list. '' when the record says nothing.
+function Get-ClipRecPlace($Entry, [string]$ClipBase = '') {
+    if (-not $ClipBase -and $Entry -and $Entry.PSObject.Properties['clip']) { $ClipBase = [string]$Entry.clip }
+    $s = -1
+    if ($ClipBase -match ' at (\d+)-(\d\d)-(\d\d)$') { $s = [int]$Matches[1] * 3600 + [int]$Matches[2] * 60 + [int]$Matches[3] }
+    elseif ($Entry -and $Entry.PSObject.Properties['recStart'] -and "$($Entry.recStart)" -match '^\d+(\.\d+)?$') { $s = [int][Math]::Floor([double]$Entry.recStart) }
+    if ($s -lt 0) { return '' }
+    if ($s -ge 3600) { return ('{0}:{1:00}:{2:00}' -f [int][Math]::Floor($s / 3600), [int][Math]::Floor(($s % 3600) / 60), ($s % 60)) }
+    return ('{0}:{1:00}' -f [int][Math]::Floor($s / 60), ($s % 60))
+}
+function Get-ClipShownName($Entry, [string]$ClipBase = '', [switch]$WithTime) {
+    $t = ''; if ($Entry -and $Entry.PSObject.Properties['title']) { $t = ([string]$Entry.title).Trim() }
+    if ($Entry -and $Entry.PSObject.Properties['needsHeadline'] -and $Entry.needsHeadline -eq $true) { $t = '' }
+    if ($t -and $t -ne 'not written') { return $t }
+    $song = ''
+    foreach ($o in @($(if ($Entry -and $Entry.PSObject.Properties['moment'] -and $Entry.moment -and $Entry.moment.PSObject.Properties['song']) { $Entry.moment.song }), $(if ($Entry -and $Entry.PSObject.Properties['song']) { $Entry.song }))) {
+        if ($song -or -not $o) { continue }
+        if ($o -is [string]) { $song = $o.Trim() } elseif ($o.PSObject.Properties['title']) { $song = ([string]$o.title).Trim() }
+    }
+    $at = Get-ClipRecPlace $Entry $ClipBase
+    if ($song) { if ($WithTime -and $at) { return "$song, at $at" }; return $song }
+    if ($at) { return "At $at in the recording" }
+    return ''
+}
+# Control room: a long record note or stage line said short (the AI-tells audit's L1, L5, L6, L10, L11; W-0560, short sentences). The page shows the
+# short text and keeps the whole sentence as the tooltip of the same line. $null when the text is not one of them (then it is shown as it is).
+function Get-RoomShortLine([string]$Text) {
+    if (-not $Text) { return $null }
+    if ($Text -match '^No headline on .+?: one is only ever written, never made up\. Type one in Found clips, then make the clip again\.$') { return 'No headline. Type one in Found clips, then make the clip again.' }
+    if ($Text -match '^Not written: the tool knows which song this is about and what is said after it, not what the claim is\. (Give it a headline in Review|Write one on the Edit tab of Found clips)\.$') { return 'No headline: the finder knows the song and what is said after it, not the point. Write one on the Edit tab.' }
+    if ($Text -match '^(?<pre>.*?)The song part ends and their words follow, (?<at>\d+:\d\d) into the found clip\. It ends on a sentence end \(a full stop heard after .* at (?<t>\d+:\d\d(?::\d\d)?)\)\.$') { return "$($Matches['pre'])Song ends at $($Matches['at']), then their words. Ends on a full stop at $($Matches['t'])." }
+    if ($Text -match '^Nobody has listened: the checks measure, they cannot hear a bad join\.') { return 'Measured only: a check cannot hear a bad join.' }
+    if ($Text -match '^The run put it in the post queue: runs are set to wait never, and it passed its check\.') { return 'Put in the post queue by the run (it passed its check).' }
+    return $null
+}
 # The found clips of every recording. Finished versions, saved copies and clips set aside by an earlier search are not found clips.
 function Get-FoundClipFiles {
     return @(Get-ChildItem (Get-HighlightsRoot) -Recurse -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue |

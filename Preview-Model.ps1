@@ -221,7 +221,7 @@ function Get-PreviewModel([IO.FileInfo]$File, $Facts, [bool]$Seen = $false) {
     $len = $null; if ($Facts) { $len = $Facts.Length }
     $o = [ordered]@{ File = $File; Base = $base; Layout = $layout; Seen = $Seen; Missing = $missing
         Length = $len; Fps = $(if ($Facts) { $Facts.Fps } else { $null }); Width = $(if ($Facts) { $Facts.W } else { $null }); Height = $(if ($Facts) { $Facts.H } else { $null })
-        HasRecord = [bool]($entry -and (Get-ClipHasRecord $entry)); Title = ''; RecClock = ''; Opening = ''; SongPct = $null
+        HasRecord = [bool]($entry -and (Get-ClipHasRecord $entry)); Title = ''; Shown = ''; RecClock = ''; Opening = ''; SongPct = $null
         Checks = @(); ChecksPassed = 0; ChecksTotal = 0; Blocks = @(); Markers = @() }
     if ($null -eq $len) { [void]$missing.Add("the clip's length could not be measured$(if ($Facts -and $Facts.Why) { ' (' + $Facts.Why + ')' })") }
     if ($null -eq $o.Fps) { [void]$missing.Add("the clip's picture rate could not be measured, so the timecode shows no frame number") }
@@ -229,6 +229,7 @@ function Get-PreviewModel([IO.FileInfo]$File, $Facts, [bool]$Seen = $false) {
     # title: the entry's written headline (never one made up here)
     $t = ([string]$entry.title).Trim(); if ($entry.PSObject.Properties['needsHeadline'] -and $entry.needsHeadline -eq $true) { $t = '' }
     $o.Title = $t; if (-not $t) { [void]$missing.Add('no headline is written for this clip') }
+    $o.Shown = $(if ($t) { $t } else { Get-ClipShownName $entry $base })      # the song's name from the record, else its place in the recording; never a filler
     # where it sits in the recording: the entry's recStart, or the time in its name
     $rs = Get-PreviewRecStart $entry $base; if ($null -ne $rs) { $o.RecClock = Format-PreviewRecClock $rs }
     # the moment: how it opens, and its song share

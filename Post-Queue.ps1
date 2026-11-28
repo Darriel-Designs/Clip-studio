@@ -123,7 +123,7 @@ $(Get-ClipThemeXaml $c)
           <StackPanel x:Name="Tab_settings" Visibility="Collapsed">
             <CheckBox x:Name="AutoPost" Style="{StaticResource Sw}" MinHeight="44" Content="Post for me" Foreground="$($c.Sub)" ToolTip="Off: Post copies the caption, opens TikTok and shows you the file to drag in. On: Clip Studio drives its own signed-in TikTok window and posts for you. TikTok does not allow posting this way, so it could put your account at risk. Your choice."/>
             <CheckBox x:Name="AutoOpen" Style="{StaticResource Sw}" MinHeight="44" Content="Open when a clip is ready to post" Foreground="$($c.Sub)" ToolTip="When a new clip is marked ready to post, this window opens on its own (after your stream if you're live)."/>
-            <CheckBox x:Name="SoundOn" Style="{StaticResource Sw}" MinHeight="44" Content="Quiet trending sound" Foreground="$($c.Sub)" ToolTip="Used when Post for me is on. Posting adds a sound from TikTok's For You suggestions (a GTA one when there is one), turned down to 1% (-40 dB) so it isn't heard."/>
+            <CheckBox x:Name="SoundOn" Style="{StaticResource Sw}" MinHeight="44" Content="Trending sound, turned down" Foreground="$($c.Sub)" ToolTip="Used when Post for me is on. Posting adds a sound from TikTok's For You suggestions (a GTA one when there is one), turned down to 1% (-40 dB) so it isn't heard."/>
             <Button x:Name="WindowButton" Height="44" Margin="0,8,0,0" HorizontalAlignment="Left" Style="{StaticResource Btn}" Content="TikTok window" ToolTip="Used when Post for me is on. Opens Clip Studio's own TikTok window, where posting happens. Sign in there once."/>
           </StackPanel>
         </Grid>

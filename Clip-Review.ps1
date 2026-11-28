@@ -49,6 +49,7 @@ $clips = @(Get-FoundClipFiles | ForEach-Object {
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$pageW = $(if ($c.Room) { 1288 } else { 1150 })      # Control room: the page uses the width the window gives it (up to the 1340 of the content area less its margins), not a narrow column on the left; every other look keeps its width
 
 $formatCards = ($Layouts.Keys | ForEach-Object {
 @"
@@ -77,7 +78,7 @@ $(Get-ClipThemeXaml $c)
       <Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($c.Rim1)" Offset="0"/><GradientStop Color="$($c.Rim2)" Offset="0.4"/><GradientStop Color="$($c.Rim2)" Offset="0.75"/><GradientStop Color="$($c.Rim1)" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
     </Border>
 
-    <StackPanel Margin="26,20,26,22" Width="1150">
+    <StackPanel Margin="26,20,26,22" Width="$pageW">
       <Grid Margin="0,0,0,16">
         <StackPanel Orientation="Horizontal">
           <Grid Width="40" Height="40">
@@ -370,10 +371,20 @@ function Select-Clip($clip) {
     $script:payoff = if ($meta -and $null -ne $meta.payoff) { [double]$meta.payoff } else { 30.0 }
     $chosen = if ($meta -and $meta.formats) { @($meta.formats) } else { @($Layouts.Keys | Where-Object { [bool]$s.($LayoutKey[$_]) }) }
     foreach ($l in $Layouts.Keys) { (N "Fmt_$l").IsChecked = ($chosen -contains $l) }
-    (N 'InfoText').Text = "From the $($clip.Rec) stream, at $($clip.At).`nRanked $($clip.Rank) by the tool."
+    (N 'InfoText').Text = "From the $($clip.Rec) stream, at $($clip.At).`nRanked $($clip.Rank) by the tool."; (N 'InfoText').ToolTip = $null
+    if ($c.Room) { $recD = $null; try { $recD = [DateTime]::ParseExact(([string]$clip.Rec).Substring(0, 19), 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture) } catch { $recD = $null }
+        $atT = [string]$clip.At; if ($atT -match '^0:(\d\d:\d\d)$') { $atT = $Matches[1].TrimStart('0'); if ($atT.StartsWith(':')) { $atT = '0' + $atT } }
+        if ($recD) { (N 'InfoText').ToolTip = (N 'InfoText').Text; (N 'InfoText').Text = "$($recD.ToString('ddd d MMM', [Globalization.CultureInfo]::InvariantCulture)) stream, at $atT. Ranked $($clip.Rank)." } }
     (N 'WhyText').Text = if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'No note was kept for this clip. It was found before the tool started recording its reasons.' }
-    (N 'HookNote').Text = $(if ($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim()) { 'NEEDS A HEADLINE: none was written for this clip, so none is put on it. Type one on the Edit tab. ' } else { '' }) + $(if ($meta -and $meta.hookNote) { [string]$meta.hookNote } else { 'Not recorded.' })
+    (N 'HookNote').Text = $(if ($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim()) { 'NEEDS A HEADLINE: none was written for this clip, so none is put on it. Type one on the Edit tab. ' } else { '' }) + $(if ($meta -and $meta.hookNote) { [string]$meta.hookNote } else { 'No note on record.' })
     (N 'PayoffNote').Text = if ($meta -and $meta.payoffNote) { [string]$meta.payoffNote } else { "Assumed to be $(Fmt $script:payoff) into the clip. Mark it yourself with Payoff is here." }
+    (N 'HookNote').ToolTip = $null; (N 'PayoffNote').ToolTip = $null
+    if ($c.Room) {      # short lines, each whole sentence kept as the tooltip of the same line (W-0560; the AI-tells audit L4, L5, L6)
+        $hk = @(); if ($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim()) { $hk += 'Needs a headline. Type one on the Edit tab.' }
+        if ($meta -and $meta.hookNote) { $s5 = Get-RoomShortLine ([string]$meta.hookNote); $hk += $(if ($s5) { $s5 } else { [string]$meta.hookNote }) } else { $hk += 'No note on record.' }
+        $full = (N 'HookNote').Text.Trim(); $short = $hk -join ' '; if ($short -ne $full) { (N 'HookNote').ToolTip = $full; (N 'HookNote').Text = $short }
+        if ($meta -and $meta.payoffNote) { $s6 = Get-RoomShortLine ([string]$meta.payoffNote); if ($s6) { (N 'PayoffNote').ToolTip = [string]$meta.payoffNote; (N 'PayoffNote').Text = $s6 } }
+    }
     # The fold stays shut unless the clip still NEEDS A HEADLINE: that is something he has to see and do.
     (N 'FoldWhyMore').IsExpanded = [bool]($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim())
     (N 'WatchHead').Text = "Watch: $RawName"
@@ -803,11 +814,11 @@ function Update-ListHead {
     $recs = @(Get-Recs); $n = (N 'List').Items.Count
     if ($script:recFilter) {
         $i = [array]::IndexOf($recs, $script:recFilter)
-        (N 'ListHead').Text = $(if ($c.Room) { "Found clips [$n] $([char]0xB7) stream $($i + 1) of $($recs.Count)" } else { "Found clips: $n in this stream (stream $($i + 1) of $($recs.Count))" })
+        (N 'ListHead').Text = $(if ($c.Room) { "Found clips [$n], stream $($i + 1) of $($recs.Count)" } else { "Found clips: $n in this stream (stream $($i + 1) of $($recs.Count))" })
         (N 'RecLabel').Text = (Get-RecLabel $script:recFilter)
         (N 'RecPrev').IsEnabled = ($i -gt 0); (N 'RecNext').IsEnabled = ($i -ge 0 -and $i -lt $recs.Count - 1)
     } else {
-        (N 'ListHead').Text = $(if ($c.Room) { "Found clips [$n] $([char]0xB7) $($recs.Count) stream$(if ($recs.Count -ne 1) { 's' })" } else { "Found clips: $n from $($recs.Count) stream$(if ($recs.Count -ne 1) { 's' })" })
+        (N 'ListHead').Text = $(if ($c.Room) { "Found clips [$n], $($recs.Count) stream$(if ($recs.Count -ne 1) { 's' })" } else { "Found clips: $n from $($recs.Count) stream$(if ($recs.Count -ne 1) { 's' })" })
         (N 'RecLabel').Text = 'All streams'; (N 'RecPrev').IsEnabled = $false; (N 'RecNext').IsEnabled = ($recs.Count -gt 0)
     }
     (N 'RecAll').IsEnabled = [bool]$script:recFilter

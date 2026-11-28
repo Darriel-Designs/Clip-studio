@@ -1272,6 +1272,9 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Web-Settings-Tests.ps1')      # Settings as a web page (11-28): the four views, Who does what, Your AI, the preview job
 . (Join-Path $PSScriptRoot 'Resolve-Build-Tests.ps1')      # the clip machine, round 2 (11-27, W-0568): a clip's record as a Resolve timeline plan, the FCPXML and the script way from one plan, notes back (a stand-in Resolve, never the real one)
 . (Join-Path $PSScriptRoot 'Resolve-Ui-Tests.ps1')      # round 2 in the Library, under Finished: Open in Resolve builds the timeline, Bring my notes in (a stand-in Resolve)
+. (Join-Path $PSScriptRoot 'Resolve-Finish-Tests.ps1')      # R4: the house finish applied inside Resolve (Resolve-Finish.ps1, helpers/resolve_finish.py): the plan with and without a finish file, the apply against a stand-in graph, the record
+. (Join-Path $PSScriptRoot 'ControlRoom-Polish-Tests.ps1')      # Control room polish (11-28, round G5a): depth by lightness, borders at 12 percent alpha, a hit area of 44 x 44 px on everything pressed, no box in a box in the editor, the wide pages use the width
+. (Join-Path $PSScriptRoot 'W1-Tests.ps1')      # round W1 (11-28): one meaning of ready to post, the whole time on All clips, a theme hash that ignores line ends, the menu slide read off its own clock, the house finish's switches (R4), and the AI-tells audit's text items in Control room
 if (Test-Path (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1') }      # the organize pass (11-27), Worker L: Home and Post as input, output, details
 
 if (Test-Path (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1') }      # machine round 3 (11-27), Worker T: the artist on top, the voice meeting the song, music under talk (off), swears

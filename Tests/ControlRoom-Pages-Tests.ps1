@@ -78,9 +78,9 @@ Check 'no box with a hairline sits inside another box with a hairline on the pag
     foreach ($p in 'home', 'review', 'stages', 'records', 'library', 'post', 'brand', 'socials', 'settings') { $f = Get-CpFactsOnce $p; if ($f.Nested -ne 0) { throw "the $p page has $($f.Nested) boxes in boxes" } }
 }
 Check 'the pass itself: a box in a box keeps a rule above it, a tab strip loses its box and keeps a hairline, and every other look is returned untouched' {
-    $x = '<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="#FF0C0C0C" BorderBrush="#FF2A2D31" BorderThickness="1"><StackPanel>' +
-         '<Border x:Name="inner" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="#FF0C0C0C" BorderBrush="#FF2A2D31" BorderThickness="1"><TextBlock Text="inside"/></Border>' +
-         '<Border x:Name="strip" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="#FF14161A"><StackPanel Orientation="Horizontal"><RadioButton Content="One"/><RadioButton Content="Two"/></StackPanel></Border>' +
+    $x = '<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="#FF0C0C0C" BorderBrush="#1FFFFFFF" BorderThickness="1"><StackPanel>' +
+         '<Border x:Name="inner" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="#FF0C0C0C" BorderBrush="#1FFFFFFF" BorderThickness="1"><TextBlock Text="inside"/></Border>' +
+         '<Border x:Name="strip" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="#FF1A1A1A"><StackPanel Orientation="Horizontal"><RadioButton Content="One"/><RadioButton Content="Two"/></StackPanel></Border>' +
          '</StackPanel></Border>'
     $env:CLIPSTUDIO_LIGHT = '0'
     try {
@@ -125,7 +125,7 @@ Check 'a secondary button is a hairline on the page (no fill), the main button s
         $c = Get-ClipTheme 'controlroom'; $x = Get-ClipThemeXaml $c
         $pill = $x.Substring($x.IndexOf('x:Key="Pill"')); $pill = $pill.Substring(0, $pill.IndexOf('</Style>'))
         if ($pill -notmatch 'Property="Background" Value="Transparent"') { throw 'the secondary button still has a fill' }
-        if ($pill -notmatch 'Property="BorderBrush" Value="#FF3A3F44"') { throw 'the secondary button has no hairline' }
+        if ($pill -notmatch 'Property="BorderBrush" Value="#1EFFFFFF"') { throw 'the secondary button has no hairline' }
         $blue = $x.Substring($x.IndexOf('x:Key="Blue"')); $blue = $blue.Substring(0, $blue.IndexOf('</Style>'))
         if ($blue -notmatch 'Property="Background" Value="#FFFFB000"') { throw 'the main button is not gold' }
         $red = $x.Substring($x.IndexOf('x:Key="Red"')); $red = $red.Substring(0, $red.IndexOf('</Style>'))

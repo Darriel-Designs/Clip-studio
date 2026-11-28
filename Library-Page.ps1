@@ -12,6 +12,7 @@ param([switch]$Embedded)
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 . (Join-Path $PSScriptRoot 'Hook-Cover.ps1')      # the emoji in a headline
 . (Join-Path $PSScriptRoot 'Clip-Record.ps1')
+. (Join-Path $PSScriptRoot 'Resolve-Finish.ps1')      # R4: the house finish in Resolve, per clip (Set-ClipFinishOption, Get-ClipFinishPlan)
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $c = Get-ClipTheme; $brushes = New-Object Windows.Media.BrushConverter
@@ -27,6 +28,9 @@ function Get-NumBoxXaml([string]$name, [string]$tip, [int]$col, [int]$row) {
     return "<StackPanel Grid.Column=`"$col`" Grid.Row=`"$row`" Margin=`"0,0,0,10`"><TextBlock Text=`"$name`" Style=`"{StaticResource Sub}`" Margin=`"2,0,0,3`"/><Border CornerRadius=`"8`" Background=`"$($c.Track)`" BorderBrush=`"$($c.SecBorder)`" BorderThickness=`"1`" Padding=`"6,0`" Height=`"44`"><TextBox x:Name=`"$name`" Background=`"Transparent`" BorderThickness=`"0`" Foreground=`"$($c.Text)`" CaretBrush=`"$($c.Text)`" FontSize=`"13`" VerticalContentAlignment=`"Center`" MaxLength=`"12`" IsEnabled=`"False`" ToolTip=`"$tip`"/></Border></StackPanel>"
 }
 
+# The Last change column: as wide as its longest time can be ("28 Nov, 12:59 pm"), measured in the face the rows are drawn in (W1, 11-28: it was 100 and
+# Control room cut "9:36 am" to "9:36 A"). 100 in the older looks, which always had room for it.
+$script:WhenColW = $(if ($c.Room) { 128 } else { 100 })
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Library" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
@@ -66,7 +70,7 @@ $(Get-ClipThemeXaml $c)
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="250"/><ColumnDefinition Width="18"/><ColumnDefinition Width="270"/></Grid.ColumnDefinitions>
       <StackPanel Grid.Column="0">
         <Grid Margin="13,0,17,5">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="100"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="$script:WhenColW"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
           <TextBlock Text="Clip" Style="{StaticResource Head}" Margin="4,0,0,0"/>
           <TextBlock Grid.Column="1" Text="Stage" Style="{StaticResource Head}" Margin="0"/>
           <TextBlock Grid.Column="2" Text="Last change" Style="{StaticResource Head}" Margin="0"/>
@@ -75,7 +79,7 @@ $(Get-ClipThemeXaml $c)
           <TextBlock Grid.Column="5" Text="Shares" Style="{StaticResource Head}" Margin="0"/>
           <TextBlock Grid.Column="6" Text="Views" Style="{StaticResource Head}" Margin="0"/>
         </Grid>
-        <Border CornerRadius="16" Background="$($c.Group)" Padding="8,8,2,8" Height="560">
+        <Border CornerRadius="16" Background="$($c.Group)" Padding="8,8,2,8" $(if ($c.Room) { 'MaxHeight="560" VerticalAlignment="Top"' } else { 'Height="560"' })>
           <Grid>
             <ListBox x:Name="List" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="False" ItemContainerStyle="{StaticResource Item}"/>
             <Border x:Name="EmptyBox" Margin="0,0,6,0" Visibility="Collapsed"/>
@@ -114,6 +118,17 @@ $(Get-ClipThemeXaml $c)
               $(Get-NumBoxXaml 'Views' 'How many views it has.' 2 1)
             </Grid>
             <Button x:Name="SaveNumbers" Style="{StaticResource Pill}" Height="44" Content="Save numbers" IsEnabled="False" ToolTip="Keeps the numbers you typed for this clip."/>
+$(if ($c.Room) { @'
+            <TextBlock Text="House finish in Resolve" Style="{StaticResource Head}" Margin="0,16,0,2"/>
+            <CheckBox x:Name="FinishOn" Style="{StaticResource Sw}" MinHeight="44" Content="House finish" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="This clip gets the house finish (curve, edge fade, grain) on its Resolve timeline."/>
+            <WrapPanel Margin="44,0,0,0">
+              <CheckBox x:Name="FinishCurve" Style="{StaticResource Tick}" MinHeight="44" Content="Curve" Margin="0,0,16,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="The house film curve (house-film-curve.cube)."/>
+              <CheckBox x:Name="FinishEdge" Style="{StaticResource Tick}" MinHeight="44" Content="Edge fade" Margin="0,0,16,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="The soft darkening at the edges."/>
+              <CheckBox x:Name="FinishGrain" Style="{StaticResource Tick}" MinHeight="44" Content="Grain" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="Resolve's Film Grain, last."/>
+            </WrapPanel>
+            <Button x:Name="FinishDefault" Style="{StaticResource Link}" MinHeight="44" Content="Use the default" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="Takes this clip's own setting away, so the choice in Settings decides."/>
+            <TextBlock x:Name="FinishWhy" Text="" Style="{StaticResource Sub}" TextWrapping="Wrap" LineHeight="17"/>
+'@ })
           </StackPanel>
         </Border>
       </StackPanel>
@@ -176,14 +191,22 @@ function Get-ShownRows {
     $without = @($x | Where-Object { $null -eq (Get-WhenValue $_.LastChange) } | Sort-Object { [string]$_.Recording }, { [string]$_.Clip })
     return @($with) + @($without)
 }
+# Control room: what a row with no headline is called: the song from the clip's entry in its recording's clips.json, else its place in the recording.
+$script:libShown = @{}
+function Get-LibShownName($r) {
+    $k = "$([string]$r.Recording)|$([string]$r.Clip)"; if ($script:libShown.ContainsKey($k)) { return $script:libShown[$k] }
+    $e = $null; try { $mf = [string]$r.MetaFile; if ($mf -and (Test-Path -LiteralPath $mf)) { $e = @((Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ } | Where-Object { $_ -and [string]$_.clip -eq [string]$r.Clip }) | Select-Object -First 1 } } catch { Add-SilentError $_ }
+    $n = Get-ClipShownName $e ([string]$r.Clip) -WithTime; $script:libShown[$k] = $n; return $n
+}
 # The numbers as they read: whole numbers 0 or more as typed, nothing for a blank.
 function Get-NumText($v) { if ($null -ne $v -and "$v" -ne '') { return [string]$v } else { return '' } }
 function New-RowItem($r) {
-    $noHead = (-not $r.Title -or [string]$r.Title -eq 'not written'); $title = if ($noHead) { 'No headline yet' } else { [string]$r.Title }      # a clip with no headline says so in plain words, in the grey of other secondary text
+    $noHead = (-not $r.Title -or [string]$r.Title -eq 'not written'); $title = if ($noHead) { 'No headline yet' } else { [string]$r.Title }
+    if ($noHead -and $c.Room) { $sn = Get-LibShownName $r; if ($sn) { $title = $sn } }      # Control room: the song and its place in the recording, never a filler (the AI-tells audit, ruling 7)      # a clip with no headline says so in plain words, in the grey of other secondary text
     $ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'"
     $chip = Get-ClipStateChipXaml $c (Get-StageWord ([string]$r.Stage)) $(if ($StageKind.ContainsKey([string]$r.Stage)) { $StageKind[[string]$r.Stage] } else { 'plain' }) '0,0,0,0'
     $num = { param($col, $v) "<TextBlock Grid.Column='$col' Text='$(Esc (Get-NumText $v))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center'/>" }
-    $x = "<Grid $ns Height='46'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='80'/><ColumnDefinition Width='100'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/></Grid.ColumnDefinitions>" +
+    $x = "<Grid $ns Height='46'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='80'/><ColumnDefinition Width='$script:WhenColW'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/></Grid.ColumnDefinitions>" +
          "<StackPanel VerticalAlignment='Center' Margin='0,0,10,0'>$(if ($noHead) { "<TextBlock FontSize='13' Foreground='$($c.Sub)' Text='$(Esc $title)'/>" } else { "<TextBlock FontSize='13' FontWeight='SemiBold' TextTrimming='CharacterEllipsis' ToolTip='$(Esc $title)'>$(Get-EmojiXaml $title 13)</TextBlock>" })" +
          "<TextBlock Text='$(Esc ([string]$r.Recording))' FontSize='11' Foreground='$($c.Sub)' TextTrimming='CharacterEllipsis' Margin='0,1,0,0'/></StackPanel>" +
          "<Grid Grid.Column='1' VerticalAlignment='Center' HorizontalAlignment='Left'>$chip</Grid>" +
@@ -279,6 +302,49 @@ function Set-LibraryFilter([string]$Stage = 'all', [string]$Recording = 'all') {
 }
 foreach ($n in 'SAll', 'SFound', 'SDesigned', 'SBuilt', 'SNotes', 'SApproved', 'SRendered', 'SPosted') { (N $n).Add_Click({ param($src, $e) $script:stage = [string]$src.Tag; Rebuild-List }) }
 
+# ---------- the house finish in Resolve, per clip (R4, W-0626) ----------
+# Its starting state is the clip's own choice (Get-ClipFinishChoice: its own setting, else the Settings switch). Each change is written at once with every
+# node's value (Set-ClipFinishOption); Use the default takes the clip's own setting away. Greyed, with the reason said under it and as the tooltip, while the
+# finish pack is not complete (Get-ClipFinishPlan says 'to come') or the Settings switch is Off. Nothing here talks to Resolve.
+$script:finFill = $false; $script:finNodes = @(@('curve', 'FinishCurve'), @('edge', 'FinishEdge'), @('grain', 'FinishGrain'))
+function Show-Finish($r) {
+    if (-not (N 'FinishOn')) { return }
+    $all = @('FinishOn', 'FinishCurve', 'FinishEdge', 'FinishGrain', 'FinishDefault')
+    $script:finFill = $true
+    try {
+        if (-not $r -or -not [string]$r.MetaFile) { foreach ($n in $all) { (N $n).IsEnabled = $false }; (N 'FinishWhy').Text = ''; return }
+        $e = Get-ClipEntry ([string]$r.MetaFile) ([string]$r.Clip); $pack = Get-ClipFinishPack; $ch = Get-ClipFinishChoice $e $pack; $plan = Get-ClipFinishPlan $e ''
+        $opt = $null; if ($e -and (Get-ClipHasRecord $e) -and $e.record.PSObject.Properties['options'] -and $e.record.options -and $e.record.options.PSObject.Properties['finish']) { $opt = $e.record.options.finish }
+        (N 'FinishOn').IsChecked = [bool]$ch.On
+        foreach ($p in $script:finNodes) {
+            $v = $true
+            if ($pack.Ok -and $ch.Nodes.Contains($p[0])) { $v = [bool]$ch.Nodes[$p[0]] } elseif ($opt -and $opt.PSObject.Properties['nodes'] -and $opt.nodes -and $opt.nodes.PSObject.Properties[$p[0]]) { $v = [bool]$opt.nodes.($p[0]) }
+            (N $p[1]).IsChecked = $v
+        }
+        $why = ''; $tip = ''
+        if ($ch.Global -eq 'off') { $why = 'Off for every clip: House finish in Resolve is Off in Settings.'; $tip = $why }
+        elseif ([string]$plan.State -eq 'to come') { $w0 = [string]$plan.Why; $first = ($w0 -split '(?<=\.)\s', 2)[0]; $why = 'To come: ' + $first.Substring(0, 1).ToUpper() + $first.Substring(1); $tip = $w0.Substring(0, 1).ToUpper() + $w0.Substring(1) }
+        $ok = (-not $why)
+        (N 'FinishOn').IsEnabled = $ok; foreach ($p in $script:finNodes) { (N $p[1]).IsEnabled = ($ok -and [bool]$ch.On) }; (N 'FinishDefault').IsEnabled = ($ok -and [bool]$opt)
+        foreach ($n in $all) { (N $n).ToolTip = $(if ($tip) { $tip } else { (N $n).Tag }) }
+        (N 'FinishWhy').Text = $(if ($why) { $why } elseif ($opt) { "This clip's own setting. In Settings: $(switch ($ch.Global) { 'clips' { 'only clips you turn on' } default { 'every clip' } })." } else { "The default from Settings: $(switch ($ch.Global) { 'clips' { 'only clips you turn on' } default { 'every clip' } })." })
+    } catch { Add-SilentError $_; (N 'FinishWhy').Text = "The house finish could not be read for this clip: $($_.Exception.Message)" }
+    finally { $script:finFill = $false }
+}
+function Save-Finish([switch]$Default) {
+    if ($script:finFill -or -not $script:cur -or -not (N 'FinishOn')) { return }
+    try {
+        if ($Default) { [void](Set-ClipFinishOption ([string]$script:cur.MetaFile) ([string]$script:cur.Clip) $false -Default); Show-Said 'This clip follows the choice in Settings again.' }
+        else { $nd = @{}; foreach ($p in $script:finNodes) { $nd[$p[0]] = [bool](N $p[1]).IsChecked }; [void](Set-ClipFinishOption ([string]$script:cur.MetaFile) ([string]$script:cur.Clip) ([bool](N 'FinishOn').IsChecked) -Nodes $nd); Show-Said "House finish $(if ((N 'FinishOn').IsChecked) { 'on' } else { 'off' }) for this clip." }
+    } catch { Add-SilentError $_; Show-Said "The house finish could not be saved: $($_.Exception.Message)" 'bad' }
+    Show-Finish $script:cur
+}
+if (N 'FinishOn') {
+    foreach ($n in 'FinishOn', 'FinishCurve', 'FinishEdge', 'FinishGrain', 'FinishDefault') { (N $n).Tag = (N $n).ToolTip }      # each control's own tooltip, put back when it is not greyed
+    foreach ($n in 'FinishOn', 'FinishCurve', 'FinishEdge', 'FinishGrain') { (N $n).Add_Click({ Save-Finish }) }
+    (N 'FinishDefault').Add_Click({ Save-Finish -Default })
+}
+
 # ---------- the clip that is picked ----------
 function Show-Row($r) {
     $script:cur = $r
@@ -286,10 +352,11 @@ function Show-Row($r) {
     try { $media.Stop(); $media.Close() } catch { Add-SilentError $_ }
     $media.Source = $null; $script:playing = $false; Set-PlayLook $false; $seek.Value = 0; (N 'TimeText').Text = '0:00 / 0:00'
     Set-NumberTexts $r
-    if (-not $r) { (N 'TitleText').Text = ''; (N 'KindText').Text = ''; (N 'WatchHead').Text = 'Watch'; Set-Empty 'MediaEmpty' 'E714' 'Nothing to watch yet.' 'Pick a clip in the list.'; return }
-    Set-EmojiText (N 'TitleText') $(if ($r.Title -and [string]$r.Title -ne 'not written') { [string]$r.Title } else { 'No headline yet' }) 14
+    if (-not $r) { Show-Finish $null; (N 'TitleText').Text = ''; (N 'KindText').Text = ''; (N 'WatchHead').Text = 'Watch'; Set-Empty 'MediaEmpty' 'E714' 'Nothing to watch yet.' 'Pick a clip in the list.'; return }
+    Set-EmojiText (N 'TitleText') $(if ($r.Title -and [string]$r.Title -ne 'not written') { [string]$r.Title } elseif ($c.Room -and (Get-LibShownName $r)) { Get-LibShownName $r } else { 'No headline yet' }) 14
     $hasHead = ($r.Title -and [string]$r.Title -ne 'not written'); (N 'TitleText').Foreground = $brushes.ConvertFromString($(if ($hasHead) { $c.Text } else { $c.Sub })); (N 'TitleText').FontWeight = $(if ($hasHead) { 'SemiBold' } else { 'Normal' })
     (N 'KindText').Text = "$(Get-StageWord ([string]$r.Stage)).`nRecording: $($r.Recording)."
+    Show-Finish $r
     (N 'WatchHead').Text = 'Watch'
     if ($r.Finished -and (Test-Path -LiteralPath ([string]$r.Finished))) {
         Set-Empty 'MediaEmpty'; (N 'PlayButton').IsEnabled = $true

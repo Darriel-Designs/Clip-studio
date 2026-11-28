@@ -19,6 +19,7 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 # (The swatches below are not the app's colours: they are colours a creator can pick for their own brand.)
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$brandPanelH = $(if ($c.Room) { 544 } else { 440 }); $nextH = $(if ($c.Room) { 44 } else { 32 })      # Control room: the rows are 44 px tall, so the box that holds every tab is taller (sized to the tallest tab, the Classic cover's options; a fixed height so the page does not jump when he changes tab)
 # Control room: a short label where a sentence stood; the whole sentence is the control's tooltip (nothing is dropped)
 $brandSub = $(if ($c.Room) { 'Your page, as a stranger sees it' } else { 'Your page, as a stranger sees it. Every cover takes its colour, lettering and layout from here.' }); $brandSubTip = $(if ($c.Room) { ' ToolTip="Your page, as a stranger sees it. Every cover takes its colour, lettering and layout from here."' } else { '' })
 $punchSub = $(if ($c.Room) { 'CAPITALS or *stars* mark the punch words' } else { 'Words in CAPITALS, or between *stars*, are the punch words and get the accent.' }); $punchSubTip = $(if ($c.Room) { ' ToolTip="Words in CAPITALS, or between *stars*, are the punch words and get the accent."' } else { '' })
@@ -144,7 +145,7 @@ $(Get-ClipThemeXaml $c)
 
       <StackPanel Grid.Row="1" Grid.Column="2">
         <Border CornerRadius="11" Background="$($c.Track)" Padding="3" Margin="0,0,0,8"><UniformGrid Rows="1">$tabRadios</UniformGrid></Border>
-        <Border Style="{StaticResource Group}" Padding="16,16,16,8" Height="440">
+        <Border Style="{StaticResource Group}" Padding="16,16,16,8" Height="$brandPanelH">
           <Grid>
             <StackPanel x:Name="Tab_kits">
               <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,12" Text="Start from a brand that works, then make it yours."/>
@@ -201,7 +202,7 @@ $(Get-SegRow 'Letters' 'caps' @('no=As typed', 'yes=ALL CAPS'))
                   <TextBlock Text="Number" VerticalAlignment="Center"/>
                   <Border Grid.Column="1" CornerRadius="11" Background="$($c.Track)" Padding="3"><UniformGrid Rows="1"><RadioButton x:Name="numbering_1" GroupName="numbering" Tag="off" Content="Off" Style="{StaticResource Seg}"/><RadioButton x:Name="numbering_2" GroupName="numbering" Tag="auto" Content="Count up" Style="{StaticResource Seg}"/></UniformGrid></Border>
                   <TextBlock Grid.Column="2" Text="next" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,8,0"/>
-                  <TextBox x:Name="NextBox" Grid.Column="3" Style="{StaticResource Num}"/>
+                  <TextBox x:Name="NextBox" Grid.Column="3" Style="{StaticResource Num}" Height="$nextH"/>
                 </Grid>
 $(Get-SegRow 'Picture' 'treat' @('auto=Default', 'none=Clean', 'scrim=Shade', 'tint=Tint') 'What the cover does to the picture behind the words. Default is what the template was designed with. Clean leaves it alone. Shade darkens it in your ink. Tint washes it in your accent.')
               </StackPanel>
