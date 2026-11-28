@@ -6,7 +6,7 @@
 # A route file (Routes\<page>.ps1) does only this:
 #     Register-ClipRoute -Method GET  -Page brand -Path '/api/brand'      -Handler { param($R) Out-ClipJson (Get-Brand) }
 #     Register-ClipRoute -Method POST -Page brand -Path '/api/brand/save' -Handler { param($R) Save-Brand $R.Body.brand; Out-ClipDone 'saved the brand' }
-#     Register-ClipJob   -Page home  -Name process -Start { param($Body) Start-ClipChild 'After-Stream.ps1' @('-Path', $full, '-Do', 'highlights') }
+#     Register-ClipJob   -Page home  -Name process -Start { param($Body) Start-ClipChild 'After-Stream.ps1' @('-Path', $full, '-Do', $what) }
 # and the engine files it needs it dot-sources at its own top. Every POST is guarded here, once, before any handler runs (see Test-ClipWriteGuard).
 # It runs under Windows PowerShell 5.1 and PowerShell 7 and makes no Windows-only call of its own. ASCII-only source.
 
