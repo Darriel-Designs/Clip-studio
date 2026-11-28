@@ -8,7 +8,7 @@ $videos = Get-RecordingFolder
 $root = Get-HighlightsRoot
 if (-not (Test-Path $root)) { 'No highlights yet.'; return }
 
-function Rel([string]$path) { (($path.Substring($root.Length + 1) -split '\\') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/' }
+function Rel([string]$path) { (($path.Substring($root.Length + 1) -split '[\\/]') | ForEach-Object { ConvertTo-ClipUrlPart $_ }) -join '/' }
 function Html([string]$s) { [Net.WebUtility]::HtmlEncode($s) }
 
 $sections = foreach ($dir in (Get-ChildItem $root -Directory | Where-Object { $_.Name -ne 'Posted' } | Sort-Object Name -Descending)) {

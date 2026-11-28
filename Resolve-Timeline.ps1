@@ -49,10 +49,11 @@ function Format-TimelineTime([long]$frames, [int]$num, [int]$den) {
 }
 # file:///D:/Videos/a%20file.mkv : the drive's colon and the slashes kept, everything else that needs it escaped.
 function ConvertTo-FileUrl([string]$path) {
-    $parts = @(([string]$path -replace '\\', '/') -split '/' | ForEach-Object { if ($_ -match '^[A-Za-z]:$') { $_ } else { [Uri]::EscapeDataString($_) } })
+    $p = [string]$path -replace '\\', '/'; if (-not (Test-ClipIsWindows)) { $p = $p.TrimStart('/') }      # a Mac path starts at /, which file:/// already carries
+    $parts = @($p -split '/' | ForEach-Object { if ($_ -match '^[A-Za-z]:$') { $_ } else { ConvertTo-ClipUrlPart $_ } })      # ( ) kept on both hosts (PowerShell 7 alone would escape them)
     return 'file:///' + ($parts -join '/')
 }
-function ConvertFrom-FileUrl([string]$url) { return ([Uri]::UnescapeDataString(([string]$url -replace '^file:///', '')) -replace '/', '\') }
+function ConvertFrom-FileUrl([string]$url) { $p = [Uri]::UnescapeDataString(([string]$url -replace '^file:///', '')); if (Test-ClipIsWindows) { return ($p -replace '/', '\') }; return ('/' + $p) }
 
 # What a video file is, read from the file itself (never assumed): RateNum, RateDen, Width, Height, Seconds, Sound
 # (how many sound tracks), Channels, SampleRate. $null when it could not be read.

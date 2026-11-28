@@ -65,4 +65,8 @@ Check 'one part of an address is escaped the same under 5.1 and 7: ( ) ! '' * ar
     $all = -join (32..126 | ForEach-Object { [char]$_ })
     Equal (ConvertTo-ClipUrlPart $all) "%20!%22%23%24%25%26'()*%2B%2C-.%2F0123456789%3A%3B%3C%3D%3E%3F%40ABCDEFGHIJKLMNOPQRSTUVWXYZ%5B%5C%5D%5E_%60abcdefghijklmnopqrstuvwxyz%7B%7C%7D~"
     Equal ([Uri]::UnescapeDataString((ConvertTo-ClipUrlPart $all))) $all; Equal (ConvertTo-ClipUrlPart '100%28') '100%2528' }
+Check 'a recording''s path becomes the same timeline address under 5.1 and 7 (take 1 keeps its brackets), and a Mac path (/Users/...) becomes file:///Users/... and comes back' {
+    if (-not (Get-Command ConvertTo-FileUrl -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Resolve-Timeline.ps1') }
+    $p = 'D:\My Videos\2026-01-02 03-04-05 (take 1).mkv'; $u = ConvertTo-FileUrl $p; Equal $u 'file:///D:/My%20Videos/2026-01-02%2003-04-05%20(take%201).mkv'; Equal (ConvertFrom-FileUrl $u) $p
+    & { function Test-ClipIsWindows { $false }; $m = '/Users/me/Movies/2026-01-02 03-04-05 (take 1).mov'; $mu = ConvertTo-FileUrl $m; Equal $mu 'file:///Users/me/Movies/2026-01-02%2003-04-05%20(take%201).mov'; Equal (ConvertFrom-FileUrl $mu) $m } }
 Remove-Item $plT -Recurse -Force -ErrorAction SilentlyContinue
