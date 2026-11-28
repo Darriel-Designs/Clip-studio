@@ -3,8 +3,8 @@
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Home-Tests.ps1
 #     D:\Tools\pwsh7\7.7.0\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Home-Tests.ps1
 # Nothing of the app's own is touched: every server has its own settings.json, seen-clips.json and log in a temp folder, the Feedback folder is a temp copy
-# (CLIPSTUDIO_WEB_FEEDBACK_DIR, read only with -TestHooks), the recordings that are written to are tiny made-up files in a temp folder, the fresh test recordings are only read,
-# no job runs the app's own script (CLIPSTUDIO_WEB_HOME_STANDIN = Tests\Web-Home-Job.ps1, read only with -TestHooks), the Claude tool is a path that does not exist, and the API
+# (the server's -Seam FeedbackDir, read only with -TestHooks), the recordings that are written to are tiny made-up files in a temp folder, the fresh test recordings are only read,
+# no job runs the app's own script (one -Seam StandIn per script the page starts, all pointing at Tests\Web-Home-Job.ps1), the Claude tool is a path that does not exist, and the API
 # key actions are only ever sent bad keys (Remove is only sent without its guards). ASCII-only source.
 $wsAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
 if ($wsAlone) {
@@ -114,10 +114,15 @@ foreach ($n in 'Get-Recordings', 'Get-RecWhen', 'Get-RecTitlesText', 'ConvertTo-
 $fbDir = Join-Path $wsTmp 'Feedback'; [void](New-Item -ItemType Directory -Force $fbDir)
 [IO.File]::WriteAllText((Join-Path $fbDir 'house-rules.txt'), "# rules`r`nNo clip under 15 seconds`r`nAlways keep the chorus`r`n", (New-Object Text.UTF8Encoding($false)))
 [IO.File]::WriteAllText((Join-Path $fbDir 'app-ideas.txt'), "# ideas`r`n2026-11-01 10:00  [app]  A bigger play button`r`n", (New-Object Text.UTF8Encoding($false)))
-$envWas = @{}; foreach ($k in 'CLIPSTUDIO_WEB_FEEDBACK_DIR', 'CLIPSTUDIO_WEB_HOME_STANDIN', 'CLIPSTUDIO_WEB_HOME_STANDIN_CTRL', 'CLIP_CLAUDE_EXE') { $envWas[$k] = [Environment]::GetEnvironmentVariable($k, 'Process') }
-$env:CLIPSTUDIO_WEB_FEEDBACK_DIR = $fbDir
-$env:CLIPSTUDIO_WEB_HOME_STANDIN = 'Tests/Web-Home-Job.ps1'
+. (Join-Path $root 'Tests\Web-Cdp.ps1')
+$envWas = @{}; foreach ($k in 'CLIPSTUDIO_WEB_HOME_STANDIN_CTRL', 'CLIPSTUDIO_WEB_HOME_STANDIN_LOG', 'CLIP_CLAUDE_EXE') { $envWas[$k] = [Environment]::GetEnvironmentVariable($k, 'Process') }
+# the seams: the Feedback copy, and one stand-in per script the page starts (the route starts the app's real script every time; the server runs the stand-in in its place)
+$homeSeam = 'FeedbackDir=' + $fbDir + ';' + ((@('After-Stream.ps1', 'Cam-Setup.ps1', 'Review-App.ps1', 'Check-Setup.ps1', 'Send-Feedback.ps1', 'Update-App.ps1', 'New-Gallery.ps1') | ForEach-Object { "StandIn=$_>Tests/Web-Home-Job.ps1" }) -join ';')
+$homeMore = @('-TestHooks', '-Seam', $homeSeam)
+# the stand-in's own (test-side) controls: how long it waits and how it ends; and a log of every call it got (After-Stream.ps1 and New-Gallery.ps1 have no result file)
 $ctrlFile = Join-Path $wsTmp 'standin.json'; $env:CLIPSTUDIO_WEB_HOME_STANDIN_CTRL = $ctrlFile
+$standLog = Join-Path $wsTmp 'standin.log'; $env:CLIPSTUDIO_WEB_HOME_STANDIN_LOG = $standLog
+function Get-StandInCall([string]$Script) { $l = @(); if (Test-Path -LiteralPath $standLog) { $l = @(Get-Content -LiteralPath $standLog | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.script -eq $Script }) }; if (-not $l.Count) { throw "the stand-in was never started for $Script" }; return $l[-1] }
 function Set-StandIn([double]$Seconds = 0, [int]$Exit = 0) { [IO.File]::WriteAllText($ctrlFile, (ConvertTo-Json -Compress @{ seconds = $Seconds; exit = $Exit })) }
 Set-StandIn
 $env:CLIP_CLAUDE_EXE = Join-Path $wsTmp 'no-claude-here.exe'
@@ -151,7 +156,7 @@ try {
     # ---------- reading: the data, field by field, against the engine (the fresh recordings, read only) ----------
     $wa = $null
     try {
-        $wa = Start-WsServer @('-TestHooks') -SettingsJson $settingsA
+        $wa = Start-WsServer $homeMore -SettingsJson $settingsA
         $script:SettingsFile = $wa.Settings; $script:FeedbackDir = $fbDir; $script:RulesFile = Join-Path $fbDir 'house-rules.txt'; $script:IdeasFile = Join-Path $fbDir 'app-ideas.txt'
         $sa = Get-WsSession $wa
         $d = Get-WsJson $wa '/api/home'
@@ -293,8 +298,8 @@ try {
             if (-not $w) { Skip 'no recording over 1 GB in the fresh recordings'; return }
             $r = Invoke-WsPost $wa $sa '/api/home/process' (ConvertTo-Json -Compress @{ name = $w.File.Name; what = 'process' }); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
             $v = Wait-WsJob $wa (($r.Text | ConvertFrom-Json).data.JobId)
-            Test-WsSame $v.State 'done' 'State'; Test-WsSame $v.Result.script 'After-Stream.ps1' 'script'
-            Test-WsSame (@($v.Result.args) -join '|') "-Path|$($w.File.FullName)|-Do|highlights,split" 'arguments'
+            Test-WsSame $v.State 'done' 'State'; $call = Get-StandInCall 'After-Stream.ps1'
+            Test-WsSame (@($call.args) -join '|') "-Path|$($w.File.FullName)|-Do|highlights,split" 'arguments'
             if (-not (Test-Path -LiteralPath $w.File.FullName)) { throw 'the recording is gone' }
         }
     } finally { Stop-WsServer $wa }
@@ -302,7 +307,7 @@ try {
     # ---------- the long jobs and the delete, on the scratch recordings ----------
     $wb = $null
     try {
-        $wb = Start-WsServer @('-TestHooks') -Recs $scr -SettingsJson '{"camDevice":"Cam Link 4K"}'
+        $wb = Start-WsServer $homeMore -Recs $scr -SettingsJson '{"camDevice":"Cam Link 4K"}'
         $sb = Get-WsSession $wb
         Check 'the scratch recordings are listed newest first, a file that is not a recording is not; the made-up clips are read from their own clips.json (headline, or the song, in rank order; a row with no file left out)' {
             $d = Get-WsJson $wb '/api/home'
@@ -332,7 +337,7 @@ try {
         }
         Check 'a job that ends well is done with its result read back (After-Stream.ps1 -Path <the recording> -Do highlights for Process stream under 1 GB); one that fails is failed with its exit code' {
             $r = Invoke-WsPost $wb $sb '/api/home/process' (ConvertTo-Json -Compress @{ name = '2026-11-02 21-30-15.mkv'; what = 'process' }); $v = Wait-WsJob $wb (($r.Text | ConvertFrom-Json).data.JobId)
-            Test-WsSame $v.State 'done' 'State'; Test-WsSame (@($v.Result.args) -join '|') "-Path|$tinyB|-Do|highlights" 'arguments'
+            Test-WsSame $v.State 'done' 'State'; Test-WsSame (@((Get-StandInCall 'After-Stream.ps1').args) -join '|') "-Path|$tinyB|-Do|highlights" 'arguments'
             Set-StandIn 0 3
             try { $r = Invoke-WsPost $wb $sb '/api/home/process' (ConvertTo-Json -Compress @{ name = '2026-11-02 21-30-15.mkv'; what = 'find' }); $v = Wait-WsJob $wb (($r.Text | ConvertFrom-Json).data.JobId) } finally { Set-StandIn }
             Test-WsSame $v.State 'failed' 'State of the failing job'; Test-WsSame $v.ExitCode 3 'ExitCode'
@@ -350,9 +355,13 @@ try {
             foreach ($c in $cases) {
                 $r = Invoke-WsPost $wb $sb "/api/home/$($c[0])" $c[1]; if ($r.Status -ne 200) { throw "$($c[0]) answered $($r.Status): $($r.Text)" }
                 $v = Wait-WsJob $wb (($r.Text | ConvertFrom-Json).data.JobId)
-                Test-WsSame $v.State 'done' "$($c[0]) State"; Test-WsSame $v.Result.script $c[2] "$($c[0]) script"
-                if ((@($v.Result.args) -join '|') -notmatch $c[3]) { throw "$($c[0]) arguments: $(@($v.Result.args) -join '|')" }
-                if ($c[0] -eq 'feedback') { Test-WsSame $v.Result.text 'The list is too small' 'the feedback text, trimmed' }
+                Test-WsSame $v.State 'done' "$($c[0]) State"; $call = Get-StandInCall $c[2]
+                if ((@($call.args) -join '|') -notmatch $c[3]) { throw "$($c[0]) arguments: $(@($call.args) -join '|')" }
+                if ($c[3] -match 'ResultFile') {      # the stand-in found the result file from the real script's own -ResultFile, and the job read it back
+                    $ri = [Array]::IndexOf(@($call.args), '-ResultFile'); if ($ri -lt 0 -or $ri + 1 -ge @($call.args).Count -or -not (Test-Path -LiteralPath @($call.args)[$ri + 1])) { throw "$($c[0]): no result file named by -ResultFile" }
+                    Test-WsSame $v.Result.script $c[2] "$($c[0]) result"
+                }
+                if ($c[0] -eq 'feedback') { Test-WsSame $call.text 'The list is too small' 'the feedback text, trimmed'; Test-WsSame $v.Result.text 'The list is too small' 'the feedback text in the result' }
             }
             $r = Invoke-WsPost $wb $sb '/api/home/feedback' '{"text":"   "}'; if ($r.Status -ne 400 -or $r.Text -ne 'Type what is wrong or missing in the box first.') { throw "empty feedback: $($r.Status) $($r.Text)" }
             $r = Invoke-WsPost $wb $sb '/api/home/feedback' (ConvertTo-Json -Compress @{ text = 'x' * 601 }); if ($r.Status -ne 400) { throw "601 letters: $($r.Status)" }
@@ -366,54 +375,32 @@ try {
             $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"not a recording.mp4"}'; if ($r.Status -ne 404) { throw "not a recording: $($r.Status)" }
         }
 
-        # ---------- the page in a headless browser (Edge with its own temporary profile, no window), driven through its debugging port ----------
-        $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
-        if (-not $edge) { Skip 'Microsoft Edge is not installed: the headless probe of the page was not run' }
+        $hoE = $null
+        if (-not $script:WebEdgeExe) { Skip 'Microsoft Edge is not installed: the headless probe of the page was not run' }
         else {
-            $prof = Join-Path $wsTmp ('edge-' + [Guid]::NewGuid().ToString('N'))
-            $epsi = New-Object Diagnostics.ProcessStartInfo; $epsi.FileName = $edge; $epsi.UseShellExecute = $false; $epsi.CreateNoWindow = $true
-            $epsi.Arguments = "--headless=new --disable-gpu --mute-audio --no-first-run --user-data-dir=`"$prof`" --window-size=1448,889 --remote-debugging-port=0 about:blank"
-            $ep = [Diagnostics.Process]::Start($epsi); $ws = $null
             try {
-                $portFile = Join-Path $prof 'DevToolsActivePort'; $until = (Get-Date).AddSeconds(30)
-                while (-not (Test-Path -LiteralPath $portFile) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }
-                $dport = [int]((Get-Content -LiteralPath $portFile -TotalCount 1))
-                $wc = New-Object Net.WebClient; $targets = $wc.DownloadString("http://127.0.0.1:$dport/json/list") | ConvertFrom-Json
-                $wsUrl = (@($targets) | Where-Object { $_.type -eq 'page' } | Select-Object -First 1).webSocketDebuggerUrl
-                $ws = New-Object Net.WebSockets.ClientWebSocket; $ws.ConnectAsync([Uri]$wsUrl, [Threading.CancellationToken]::None).Wait(15000) | Out-Null
-                $script:cdpId = 0
-                function Invoke-Cdp([string]$Method, $Params = @{}) {
-                    $script:cdpId++; $id = $script:cdpId
-                    $msg = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -Depth 8 @{ id = $id; method = $Method; params = $Params }))
-                    $ws.SendAsync((New-Object ArraySegment[byte] (, $msg)), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).Wait(15000) | Out-Null
-                    $buf = New-Object byte[] 1048576
-                    while ($true) {
-                        $ms = New-Object IO.MemoryStream
-                        do { $t = $ws.ReceiveAsync((New-Object ArraySegment[byte] (, $buf)), [Threading.CancellationToken]::None); if (-not $t.Wait(60000)) { throw "no answer to $Method" }; $ms.Write($buf, 0, $t.Result.Count) } while (-not $t.Result.EndOfMessage)
-                        $o = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
-                        if ($o.id -eq $id) { if ($o.error) { throw "$Method : $($o.error.message)" }; return $o.result }
-                    }
-                }
-                function Invoke-Js([string]$Js) { $r = Invoke-Cdp 'Runtime.evaluate' @{ expression = $Js; awaitPromise = $true; returnByValue = $true }; if ($r.exceptionDetails) { throw "script: $($r.exceptionDetails.exception.description)" }; return $r.result.value }
-                function Send-Key([string]$Key) {
-                    $k = @{ Tab = @('Tab', 'Tab', 9, ''); Enter = @('Enter', 'Enter', 13, "`r"); Space = @(' ', 'Space', 32, ' '); Right = @('ArrowRight', 'ArrowRight', 39, ''); Down = @('ArrowDown', 'ArrowDown', 40, '') }[$Key]
-                    $down = @{ type = 'keyDown'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2] }; if ($k[3]) { $down.text = $k[3] }
-                    [void](Invoke-Cdp 'Input.dispatchKeyEvent' $down); [void](Invoke-Cdp 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2] })
-                }
-                [void](Invoke-Cdp 'Page.navigate' @{ url = ($wb.Url + '&page=home&menu=folded') })
-                $until = (Get-Date).AddSeconds(30); do { Start-Sleep -Milliseconds 300; $ready = $null; try { $ready = Invoke-Js "document.documentElement.getAttribute('data-ready') === '1' && !!document.querySelector('#rc-recs .rc-rec') && document.getElementById('rc-fig').textContent !== ''" } catch { $ready = $null } } while (-not $ready -and (Get-Date) -lt $until)
+                $hoE = Start-WebEdge ($wb.Url + '&page=home&menu=folded') -TmpDir $wsTmp
+                $until = (Get-Date).AddSeconds(30); do { Start-Sleep -Milliseconds 300; $ready = $null; try { $ready = Invoke-WebJs $hoE "document.documentElement.getAttribute('data-ready') === '1' && !!document.querySelector('#rc-recs .rc-rec') && document.getElementById('rc-fig').textContent !== ''" } catch { $ready = $null } } while (-not $ready -and (Get-Date) -lt $until)
                 Check 'the probe: the page loads in a headless browser with its two recordings, the newest chosen, its count, its found clips and its one gold button' {
-                    $o = Invoke-Js "(function(){ var q=function(s){return document.querySelector(s);}; return { rows: document.querySelectorAll('#rc-recs .rc-rec').length, chosen: q('#rc-recs [aria-selected=true]').dataset.name, fig: q('#rc-fig').textContent, words: q('#rc-fig-words').textContent, found: Array.prototype.map.call(document.querySelectorAll('#rc-found .rc-clip'), function(e){return e.textContent;}).join('|'), main: q('#rc-main').textContent, gold: Array.prototype.filter.call(document.querySelectorAll('#page-home *'), function(e){ var c=getComputedStyle(e).backgroundColor; return e.offsetParent && c==='rgb(255, 176, 0)'; }).length, head: q('#rc-rec-head').textContent, summary: q('#rc-summary').textContent }; })()"
+                    $o = Invoke-WebJs $hoE "(function(){ var q=function(s){return document.querySelector(s);}; return { rows: document.querySelectorAll('#rc-recs .rc-rec').length, chosen: q('#rc-recs [aria-selected=true]').dataset.name, fig: q('#rc-fig').textContent, words: q('#rc-fig-words').textContent, found: Array.prototype.map.call(document.querySelectorAll('#rc-found .rc-clip'), function(e){return e.textContent;}).join('|'), main: q('#rc-main').textContent, gold: Array.prototype.filter.call(document.querySelectorAll('#page-home *'), function(e){ var c=getComputedStyle(e).backgroundColor; return e.offsetParent && c==='rgb(255, 176, 0)'; }).length, head: q('#rc-rec-head').textContent, summary: q('#rc-summary').textContent }; })()"
                     Test-WsSame $o.rows 2 'rows'; Test-WsSame $o.chosen '2026-11-02 21-30-15.mkv' 'the newest is chosen'; Test-WsSame "$($o.fig) $($o.words)" '2 clips found' 'the count'
                     Test-WsSame $o.found '0:41Paper Planes|1:02:03The wall jump' 'the found clips'; Test-WsSame $o.main 'See found clips' 'the gold button'; Test-WsSame $o.gold 1 'gold things on the page'
                     Test-WsSame $o.head 'Your recordings [2]' 'the heading'; Test-WsSame $o.summary 'All recordings: 2 found, 0 ready to post.' 'the summary'
                 }
+                Check 'the probe: the gold button sits high in the middle column (top within 370 px of the window, today 330; it was 441), found-clip rows are 24 px information rows, and no empty status line takes room' {
+                    $o = Invoke-WebJs $hoE "(function(){ var q=function(s){return document.querySelector(s);}; var r=Array.prototype.map.call(document.querySelectorAll('#rc-found .rc-clip'), function(e){return Math.round(e.getBoundingClientRect().height);}); var vis=function(s){ var e=q(s); return !!e && e.offsetParent !== null; }; return { top: Math.round(q('#rc-main').getBoundingClientRect().top), rows: r, note: !!q('#rc-found-note'), recNote: vis('#rc-rec-note'), camLine: vis('#rc-cam-line'), afterLine: vis('#rc-after-line') }; })()"
+                    [void]$wsNotes.Add("gold button top: $($o.top) px (today in WPF about 330, the first web build 441)")
+                    if ([int]$o.top -gt 370) { throw "the gold button top is $($o.top) px, over 370" }
+                    foreach ($h in @($o.rows)) { if ([int]$h -gt 24) { throw "a found-clip row is $h px tall" } }
+                    if ($o.note) { throw 'the extra note line under the found clips is back' }
+                    if ($o.recNote -or $o.camLine -or $o.afterLine) { throw "an empty status line shows: rec $($o.recNote), cam $($o.camLine), after $($o.afterLine)" }
+                }
                 Check 'the probe: choosing the older recording (a click) shows what came out of it, and its gold button becomes Process stream' {
-                    $o = Invoke-Js "(function(){ document.querySelectorAll('#rc-recs .rc-rec')[1].click(); return new Promise(function(res){ setTimeout(function(){ res({ main: document.getElementById('rc-main').textContent, words: document.getElementById('rc-fig-words').textContent, head: document.getElementById('rc-out-head').textContent }); }, 1500); }); })()"
+                    $o = Invoke-WebJs $hoE "(function(){ document.querySelectorAll('#rc-recs .rc-rec')[1].click(); return new Promise(function(res){ setTimeout(function(){ res({ main: document.getElementById('rc-main').textContent, words: document.getElementById('rc-fig-words').textContent, head: document.getElementById('rc-out-head').textContent }); }, 1500); }); })()"
                     Test-WsSame $o.main 'Process stream' 'the gold button'; Test-WsSame $o.words 'No clips found yet' 'the count'; Test-WsSame $o.head 'From Sun 1 Nov, 10:00 AM' 'the heading'
                 }
                 Check 'the probe: every control on the page, on every tab and under More, is at least 44 px tall (ruling 10); the list of them is the inventory' {
-                    $o = Invoke-Js "(async function(){ var H=window.ClipStudioHome, out=[], seen=new Set(); var more=document.querySelector('#rc-more > button'); if(more.getAttribute('aria-expanded')!=='true'){more.click();} H.state.keyOpen=true;
+                    $o = Invoke-WebJs $hoE "(async function(){ var H=window.ClipStudioHome, out=[], seen=new Set(); var more=document.querySelector('#rc-more > button'); if(more.getAttribute('aria-expanded')!=='true'){more.click();} H.state.keyOpen=true;
                         var sel='#page-home button, #page-home input, #page-home textarea, #page-home [role=switch], #page-home [role=tab], #page-home [role=radio]';
                         for (var t of ['stream','ai','better','activity']) { H.showTab(t); await new Promise(function(r){setTimeout(r,400);}); document.querySelectorAll(sel).forEach(function(e){ if(seen.has(e)||!e.offsetParent){return;} seen.add(e); var b=e.getBoundingClientRect(); out.push({ tab:t, tag:e.tagName.toLowerCase(), role:e.getAttribute('role')||'', id:e.id, text:(e.getAttribute('aria-label')||e.textContent||'').trim().replace(/\s+/g,' ').slice(0,60), h:Math.round(b.height), w:Math.round(b.width) }); }); }
                         H.showTab('stream'); return out; })()"
@@ -423,11 +410,11 @@ try {
                     [void]$wsNotes.Add("controls listed by the probe: $(@($o).Count)")
                 }
                 Check 'the probe: the keyboard reaches the page in reading order (the recordings, the gold button, More, the tabs, the After stream controls), with a visible focus ring' {
-                    [void](Invoke-Js "document.activeElement && document.activeElement.blur(); window.scrollTo(0,0); document.body.focus(); true")
+                    [void](Invoke-WebJs $hoE "document.activeElement && document.activeElement.blur(); window.scrollTo(0,0); document.body.focus(); true")
                     $seq = @()
                     for ($i = 0; $i -lt 40; $i++) {
-                        Send-Key 'Tab'
-                        $seq += Invoke-Js "(function(){ var e=document.activeElement; if(!e||e===document.body){return {id:'',text:'',ring:false,page:false};} var cs=getComputedStyle(e); return { id:e.id||'', text:(e.getAttribute('aria-label')||e.textContent||'').trim().slice(0,30), ring:(cs.outlineStyle!=='none'&&parseFloat(cs.outlineWidth)>0)||cs.boxShadow!=='none'||e.matches('.ui-input:focus'), page:!!e.closest('#page-home') }; })()"
+                        Send-WebKey $hoE 'Tab'
+                        $seq += Invoke-WebJs $hoE "(function(){ var e=document.activeElement; if(!e||e===document.body){return {id:'',text:'',ring:false,page:false};} var cs=getComputedStyle(e); return { id:e.id||'', text:(e.getAttribute('aria-label')||e.textContent||'').trim().slice(0,30), ring:(cs.outlineStyle!=='none'&&parseFloat(cs.outlineWidth)>0)||cs.boxShadow!=='none'||e.matches('.ui-input:focus'), page:!!e.closest('#page-home') }; })()"
                     }
                     $page = @($seq | Where-Object { $_.page })
                     $order = @(); foreach ($p in $page) { $k = $(if ($p.text -match '^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) ') { 'rec' } elseif ($p.id -eq 'rc-main') { 'main' } elseif ($p.text -eq 'More') { 'more' } elseif ($p.text -in 'After stream', 'Your AI', 'Getting better', 'Activity') { 'tabs' } elseif ($p.text -eq 'Find clips automatically') { 'auto' } else { '' }); if ($k -and $order[-1] -ne $k) { $order += $k } }
@@ -437,36 +424,50 @@ try {
                     [void]$wsNotes.Add("Tab order on the page: $(@($page | ForEach-Object { if ($_.id) { $_.id } else { $_.text } }) -join ' > ')")
                 }
                 Check 'the probe: Enter opens the Your AI tab, Space flips the Find clips automatically switch (saved in settings.json), an arrow key picks the next What you make (saved), Enter on More folds it' {
-                    [void](Invoke-Js "(function(){ var b=document.querySelector('#rc-tabs [data-value=ai]'); b.focus(); return true; })()"); Send-Key 'Enter'
-                    $o = Invoke-Js "!document.getElementById('rc-pane-ai').hidden && document.getElementById('rc-pane-stream').hidden"; if (-not $o) { throw 'Enter on Your AI did not open it' }
-                    [void](Invoke-Js "(function(){ window.ClipStudioHome.showTab('stream'); document.querySelector('#rc-auto .ui-switch').focus(); return true; })()")
-                    $was = Invoke-Js "document.querySelector('#rc-auto .ui-switch').getAttribute('aria-checked')"; Send-Key 'Space'; Start-Sleep -Milliseconds 1200
-                    $now = Invoke-Js "document.querySelector('#rc-auto .ui-switch').getAttribute('aria-checked')"; if ($now -eq $was) { throw 'Space did not flip the switch' }
+                    [void](Invoke-WebJs $hoE "(function(){ var b=document.querySelector('#rc-tabs [data-value=ai]'); b.focus(); return true; })()"); Send-WebKey $hoE 'Enter'
+                    $o = Invoke-WebJs $hoE "!document.getElementById('rc-pane-ai').hidden && document.getElementById('rc-pane-stream').hidden"; if (-not $o) { throw 'Enter on Your AI did not open it' }
+                    [void](Invoke-WebJs $hoE "(function(){ window.ClipStudioHome.showTab('stream'); document.querySelector('#rc-auto .ui-switch').focus(); return true; })()")
+                    $was = Invoke-WebJs $hoE "document.querySelector('#rc-auto .ui-switch').getAttribute('aria-checked')"; Send-WebKey $hoE 'Space'; Start-Sleep -Milliseconds 1200
+                    $now = Invoke-WebJs $hoE "document.querySelector('#rc-auto .ui-switch').getAttribute('aria-checked')"; if ($now -eq $was) { throw 'Space did not flip the switch' }
                     Test-WsSame (Get-Settings $wb).autoHighlights ($now -eq 'true') 'autoHighlights saved'
-                    [void](Invoke-Js "(function(){ window.__keys=[]; document.addEventListener('keydown', function(e){ window.__keys.push(e.key+':'+e.defaultPrevented); }, true); document.querySelector('#rc-kind [aria-checked=true]').focus(); return true; })()"); Send-Key 'Right'; Start-Sleep -Milliseconds 1200; $dk = Invoke-Js "window.__keys.join(',')" 
-                    $k = Invoke-Js "document.querySelector('#rc-kind [aria-checked=true]').dataset.value"; $dbg = Invoke-Js "(document.activeElement.id||'') + '/' + document.activeElement.textContent + '/' + document.activeElement.getAttribute('aria-checked')"; Test-WsSame $k 'reaction' "the next kind after Gameplay (focus $dbg keys $dk)"; Test-WsSame (Get-Settings $wb).contentKind 'reaction' 'contentKind saved'
-                    [void](Invoke-Js "(function(){ document.querySelector('#rc-more > button').focus(); return true; })()"); $was = Invoke-Js "document.querySelector('#rc-more > button').getAttribute('aria-expanded')"; Send-Key 'Enter'
-                    $now = Invoke-Js "document.querySelector('#rc-more > button').getAttribute('aria-expanded')"; if ($now -eq $was) { throw 'Enter did not fold or open More' }
+                    [void](Invoke-WebJs $hoE "(function(){ window.__keys=[]; document.addEventListener('keydown', function(e){ window.__keys.push(e.key+':'+e.defaultPrevented); }, true); document.querySelector('#rc-kind [aria-checked=true]').focus(); return true; })()"); foreach ($ty in 'keyDown', 'keyUp') { [void](Invoke-WebCdp $hoE 'Input.dispatchKeyEvent' @{ type = $ty; key = 'ArrowRight'; code = 'ArrowRight'; windowsVirtualKeyCode = 39; nativeVirtualKeyCode = 39 }) }; Start-Sleep -Milliseconds 1200; $dk = Invoke-WebJs $hoE "window.__keys.join(',')" 
+                    $k = Invoke-WebJs $hoE "document.querySelector('#rc-kind [aria-checked=true]').dataset.value"; $dbg = Invoke-WebJs $hoE "(document.activeElement.id||'') + '/' + document.activeElement.textContent + '/' + document.activeElement.getAttribute('aria-checked')"; Test-WsSame $k 'reaction' "the next kind after Gameplay (focus $dbg keys $dk)"; Test-WsSame (Get-Settings $wb).contentKind 'reaction' 'contentKind saved'
+                    [void](Invoke-WebJs $hoE "(function(){ document.querySelector('#rc-more > button').focus(); return true; })()"); $was = Invoke-WebJs $hoE "document.querySelector('#rc-more > button').getAttribute('aria-expanded')"; Send-WebKey $hoE 'Enter'
+                    $now = Invoke-WebJs $hoE "document.querySelector('#rc-more > button').getAttribute('aria-expanded')"; if ($now -eq $was) { throw 'Enter did not fold or open More' }
                 }
                 Check 'the probe: My rules opens the in-page editor with the file''s text, and its Save writes the file; Find clips (under More) starts the job and its Stop ends it' {
-                    $t = Invoke-Js "(function(){ window.ClipStudioHome.showTab('better'); document.getElementById('rc-rules').click(); return new Promise(function(res){ setTimeout(function(){ res(document.getElementById('rc-doc-text').value); }, 1200); }); })()"
+                    $t = Invoke-WebJs $hoE "(function(){ window.ClipStudioHome.showTab('better'); document.getElementById('rc-rules').click(); return new Promise(function(res){ setTimeout(function(){ res(document.getElementById('rc-doc-text').value); }, 1200); }); })()"
                     Test-WsSame $t ([IO.File]::ReadAllText((Join-Path $fbDir 'house-rules.txt'))) 'the editor''s text'
-                    [void](Invoke-Js "(function(){ var x=document.getElementById('rc-doc-text'); x.value = x.value + 'Typed in the page\n'; document.getElementById('rc-doc-save').click(); return new Promise(function(res){ setTimeout(function(){ res(true); }, 1200); }); })()")
+                    [void](Invoke-WebJs $hoE "(function(){ var x=document.getElementById('rc-doc-text'); x.value = x.value + 'Typed in the page\n'; document.getElementById('rc-doc-save').click(); return new Promise(function(res){ setTimeout(function(){ res(true); }, 1200); }); })()")
                     if ([IO.File]::ReadAllText((Join-Path $fbDir 'house-rules.txt')) -notmatch 'Typed in the page') { throw 'Save did not write the file' }
                     Set-StandIn 30
                     try {
-                        $o = Invoke-Js "(function(){ document.querySelectorAll('#rc-recs .rc-rec')[0].click(); return new Promise(function(res){ setTimeout(function(){ var m=document.querySelector('#rc-more > button'); if(m.getAttribute('aria-expanded')!=='true'){m.click();} document.getElementById('rc-find').click(); setTimeout(function(){ res({ stop: !document.getElementById('rc-stop').hidden, line: document.getElementById('rc-rec-note').textContent }); }, 2500); }, 1200); }); })()"
+                        $o = Invoke-WebJs $hoE "(function(){ document.querySelectorAll('#rc-recs .rc-rec')[0].click(); return new Promise(function(res){ setTimeout(function(){ var m=document.querySelector('#rc-more > button'); if(m.getAttribute('aria-expanded')!=='true'){m.click();} document.getElementById('rc-find').click(); setTimeout(function(){ res({ stop: !document.getElementById('rc-stop').hidden, line: document.getElementById('rc-rec-note').textContent }); }, 2500); }, 1200); }); })()"
                         if (-not $o.stop) { throw "no Stop while it runs (line: $($o.line))" }
                         $j = Get-WsJson $wb '/api/jobs'; $run = @($j | Where-Object { $_.State -eq 'running' -and $_.Kind -eq 'home.process' }); if ($run.Count -ne 1) { throw "running jobs: $($run.Count)" }
-                        $o = Invoke-Js "(function(){ document.getElementById('rc-stop').click(); return new Promise(function(res){ setTimeout(function(){ res({ stop: !document.getElementById('rc-stop').hidden, line: document.getElementById('rc-rec-note').textContent }); }, 3000); }); })()"
+                        $o = Invoke-WebJs $hoE "(function(){ document.getElementById('rc-stop').click(); return new Promise(function(res){ setTimeout(function(){ res({ stop: !document.getElementById('rc-stop').hidden, line: document.getElementById('rc-rec-note').textContent }); }, 3000); }); })()"
                         $v = Get-WsJson $wb "/api/jobs/status?id=$($run[0].Id)"; Test-WsSame $v.State 'cancelled' 'the job after Stop'; Test-WsSame $o.line 'Stopped.' 'the line'
                     } finally { Set-StandIn }
                 }
-            } finally {
-                if ($ws) { try { $ws.Dispose() } catch { } }
-                try { if (-not $ep.HasExited) { $ep.Kill() } } catch { }
-                Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath $prof -Recurse -Force -ErrorAction SilentlyContinue
-            }
+                Check 'the probe: See found clips opens review with { rec: the base name }, Finished opens library { view: ''finished'' }, Settings opens settings, Choose the pilot and co-pilot opens settings { view: ''ai'' }' {
+                    $o = Invoke-WebJs $hoE "(function(){ window.__nav = []; ['review','library','settings'].forEach(function(k){ ClipStudio.registerPage(k, { mount: function(){}, enter: function(p){ window.__nav.push(k + ' ' + JSON.stringify(p || {})); }, leave: function(){} }); }); return true; })()"
+                    # each press is made from the Recordings page, so the menu row brings it back first
+                    $steps = @(
+                        @{ press = "document.querySelectorAll('#rc-recs .rc-rec')[0].click(); document.getElementById('rc-main').click();"; want = 'review {"rec":"2026-11-02 21-30-15"}' },
+                        @{ press = "document.getElementById('rc-more').querySelector('button').getAttribute('aria-expanded')==='true' || document.getElementById('rc-more').querySelector('button').click(); document.getElementById('rc-made').click();"; want = 'library {"view":"finished"}' },
+                        @{ press = "document.getElementById('rc-settings').click();"; want = 'settings {}' },
+                        @{ press = "window.ClipStudioHome.showTab('ai'); document.getElementById('rc-seatsbtn').click();"; want = 'settings {"view":"ai"}' })
+                    foreach ($st in $steps) {
+                        [void](Invoke-WebJs $hoE "(function(){ var b=Array.prototype.filter.call(document.querySelectorAll('#side-menu button'), function(x){ return /Recordings/.test(x.getAttribute('aria-label') || x.textContent); })[0]; if (b) { b.click(); } return true; })()")
+                        Start-Sleep -Milliseconds 700
+                        [void](Invoke-WebJs $hoE "window.__nav = []; true")
+                        [void](Invoke-WebJs $hoE "(function(){ $($st.press); return true; })()")
+                        Start-Sleep -Milliseconds 700
+                        $got = (@(Invoke-WebJs $hoE "window.__nav") -join '|')
+                        Test-WsSame $got $st.want 'the page it opened'
+                    }
+                }
+            } finally { Stop-WebEdge $hoE }
         }
     } finally { Stop-WsServer $wb }
 } finally {

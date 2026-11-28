@@ -80,7 +80,7 @@ function Send-WebKey($e, [string]$Key, [switch]$Shift, [switch]$Ctrl, [int]$Mod 
     if (-not $k) { if ($Key.Length -eq 1) { $u = $Key.ToUpper(); $k = @($Key, $(if ($u -match '[A-Z]') { 'Key' + $u } else { 'Digit' + $u }), [int][char]$u, $Key) } else { throw "Send-WebKey: no key '$Key'" } }
     $m = $Mod; if ($Shift) { $m = $m -bor 8 }; if ($Ctrl) { $m = $m -bor 2 }
     $txt = $(if ($m -band 2) { '' } else { $k[3] })      # with Ctrl a letter types nothing: it is a shortcut
-    $down = @{ type = $(if ($txt) { 'keyDown' } else { 'rawKeyDown' }); key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2]; modifiers = $m }; if ($txt) { $down.text = $txt }
+    $down = @{ type = 'keyDown'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2]; modifiers = $m }; if ($txt) { $down.text = $txt }
     [void](Invoke-WebCdp $e 'Input.dispatchKeyEvent' $down)
     [void](Invoke-WebCdp $e 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2]; modifiers = $m })
     if ($AfterMs -gt 0) { Start-Sleep -Milliseconds $AfterMs }

@@ -16,7 +16,7 @@
       // ---------- column 1: the recordings ----------
       var c1 = el('div', { cls: 'rc-col rc-c1', id: 'rc-recs-col' });
       var recHead = ui.sectionLabel('Your recordings'); recHead.id = 'rc-rec-head'; c1.appendChild(recHead);
-      var recEmpty = el('p', { cls: 'rc-empty', id: 'rc-rec-empty', text: 'No recordings yet. They appear when Streamlabs finishes one.' }); recEmpty.hidden = true; c1.appendChild(recEmpty);
+      var recEmpty = ui.emptyLine('No recordings yet.', 'No recordings yet. They appear when Streamlabs finishes one.'); recEmpty.id = 'rc-rec-empty'; recEmpty.hidden = true; c1.appendChild(recEmpty);
       var recScroll = el('div', { cls: 'rc-recs ui-scroll' });
       var recList = ui.list({ label: 'Your recordings', make: makeRecRow, onPick: function (it) { pick(it.Name); } });
       recList.root.id = 'rc-recs'; recScroll.appendChild(recList.root); c1.appendChild(recScroll);
@@ -44,8 +44,7 @@
       var splitLine = el('div', { cls: 'ui-sub rc-split', id: 'rc-split' }); c2.appendChild(splitLine);
       c2.appendChild(el('div', 'rc-hair'));
       var found = el('div', { cls: 'rc-found', id: 'rc-found', attrs: { role: 'list', 'aria-label': 'The clips found' } }); c2.appendChild(found);
-      var foundNote = el('div', { cls: 'ui-sub rc-found-note', id: 'rc-found-note' }); c2.appendChild(foundNote);
-      var mainSlot = el('div', 'rc-main-slot');
+            var mainSlot = el('div', 'rc-main-slot');
       var mainBtn = ui.mainButton('See found clips', { onClick: function () { if (mainBtn.dataset.act === 'review') { seeFound(); } else { startRec('process'); } } }); mainBtn.id = 'rc-main';
       mainSlot.appendChild(mainBtn); c2.appendChild(mainSlot);
       var recLineRow = el('div', 'rc-recline');
@@ -63,7 +62,7 @@
       b.other = ui.button('Process stream', { onClick: function () { if (b.other.dataset.act === 'review') { seeFound(); } else { startRec('process'); } } }); b.other.id = 'rc-other';
       b.find = ui.button('Find clips', { tip: 'Search the chosen recording for clips, and nothing else. Clips already found or made for it are kept: they are set aside, not deleted.', onClick: function () { startRec('find'); } }); b.find.id = 'rc-find';
       b.split = ui.button('Split into parts', { tip: 'Cut the chosen recording into parts under 1 GB, with no quality change.', onClick: function () { startRec('split'); } }); b.split.id = 'rc-splitbtn';
-      b.made = ui.button('Finished', { tip: 'Open the Library on the finished clips: watch them, then save, send to CapCut or delete.', onClick: function () { api.navigate('library'); } }); b.made.id = 'rc-made';
+      b.made = ui.button('Finished', { tip: 'Open the Library on the finished clips: watch them, then save, send to CapCut or delete.', onClick: function () { api.navigate('library', { view: 'finished' }); } }); b.made.id = 'rc-made';
       b.settings = ui.button('Settings', { onClick: function () { api.navigate('settings'); } }); b.settings.id = 'rc-settings';
       b.gallery = ui.button('Gallery', { tip: 'Builds one page where every clip can be played, and opens it in your browser.', onClick: function () { runJob('gallery', {}, galleryLine, function (j) { galleryLine.set(j.State === 'done' ? 'The gallery is open in your browser.' : 'The gallery could not be built.', j.State === 'done' ? '' : 'bad'); }); } }); b.gallery.id = 'rc-gallery';
       var delWrap = ui.confirmButton('Delete recording', { tip: 'Move the chosen recording to the Recycle Bin. Clips and parts already made from it are kept.', ask: 'Press again to delete it.', armedText: 'Press again to delete', onConfirm: deleteRec });
@@ -254,7 +253,7 @@
         seatText.textContent = d.Seats;
         if (Date.now() > st.learnHoldUntil) { learn.set(d.Learning.Text); }
         ui.clear(actList);
-        if (!d.Activity.length) { actList.appendChild(el('div', 'ui-sub', 'Nothing in the log yet.')); }
+        if (!d.Activity.length) { actList.appendChild(ui.emptyLine('Nothing in the log yet.')); }
         d.Activity.forEach(function (l) { var m = /^(\d{1,2}:\d{2} [ap]m)\s+(.*)$/.exec(l); var r = el('div', { cls: 'rc-act', attrs: { role: 'listitem' } }); if (m) { r.appendChild(el('span', 'rc-act-t', m[1])); r.appendChild(el('span', 'rc-act-s', m[2])); } else { r.textContent = l; } ui.tip(r, l); actList.appendChild(r); });
         (d.Jobs || []).forEach(attachJob);
       }
@@ -267,7 +266,7 @@
         api.fetchJson('/api/home/rec?name=' + encodeURIComponent(name)).then(function (det) { if (st.chosen === name) { drawDetail(det); } }, function (e) { if (st.chosen === name) { recNote.set(sayErr(e), 'bad'); } });
       }
       function drawDetail(det) {
-        st.detail = det; ui.clear(found); foundNote.textContent = '';
+        st.detail = det; ui.clear(found);
         var has = !!det;
         [b.other, b.find, b.split, delWrap.button].forEach(function (x) { x.disabled = !has; });
         mainBtn.disabled = !has;
@@ -284,10 +283,7 @@
           r.appendChild(t); found.appendChild(r);
         });
         if (det.More) { found.appendChild(el('div', { cls: 'rc-clip rc-more-n', text: 'and ' + det.More + ' more', attrs: { role: 'listitem' } })); }
-        var untitled = det.Clips.filter(function (c) { return !c.Title; }).length;
-        if (det.Unreadable) { foundNote.textContent = 'The list of its clips could not be read.'; }
-        else if (det.Clips.length && untitled === det.Clips.length) { foundNote.textContent = 'No headlines written yet.'; }
-        else if (untitled) { foundNote.textContent = untitled + ' without a headline yet.'; }
+        if (det.Unreadable) { found.appendChild(ui.emptyLine('Its clips could not be read.', 'The list of its clips could not be read.')); }
         // One main action: See found clips once it has clips, Process stream before that; the other one waits under More (Clip-Home.ps1 Set-MainAction).
         var hasClips = det.Highlights > 0;
         mainBtn.setText(hasClips ? 'See found clips' : 'Process stream'); mainBtn.dataset.act = hasClips ? 'review' : 'process';

@@ -23,12 +23,12 @@
 #   POST /api/home/feedback        { text }  Send-Feedback.ps1 -TextFile -ResultFile
 #   POST /api/home/update          { apply }  Update-App.ps1 [-Apply] -ResultFile
 #   POST /api/home/gallery         {}  New-Gallery.ps1 -Open
-# TEST SEAMS (only with -TestHooks): CLIPSTUDIO_WEB_HOME_STANDIN names a script under the app folder that every job above runs INSTEAD of the app's own script, with the same
-# arguments plus -StandInScript <the app's script> -StandInOut <its result file> (Tests\Web-Home-Job.ps1 writes them back and touches nothing); CLIPSTUDIO_WEB_FEEDBACK_DIR
-# points the engine's Feedback folder (rules, ideas, the review, the setup check) at a test copy. Neither is read without -TestHooks.
+# TEST SEAMS (the server's -Seam, only with -TestHooks): StandIn=<the app's script>><a stand-in> runs the stand-in in that script's place with the same arguments (the route just
+# starts the app's own script); FeedbackDir points the engine's Feedback folder (rules, ideas, the review, the setup check) at a test copy.
 
 $script:HomeRecPattern = '^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.(mp4|mkv|mov)$'
-if ($ClipShared.TestHooks -and $env:CLIPSTUDIO_WEB_FEEDBACK_DIR) { $script:FeedbackDir = [string]$env:CLIPSTUDIO_WEB_FEEDBACK_DIR; $script:RulesFile = Join-Path $script:FeedbackDir 'house-rules.txt'; $script:IdeasFile = Join-Path $script:FeedbackDir 'app-ideas.txt' }
+$fbSeam = Get-ClipSeam 'FeedbackDir'
+if ($fbSeam) { $script:FeedbackDir = [string]$fbSeam; $script:RulesFile = Join-Path $script:FeedbackDir 'house-rules.txt'; $script:IdeasFile = Join-Path $script:FeedbackDir 'app-ideas.txt' }
 
 # ---------- the recordings ----------
 # COPIED FROM Clip-Home.ps1:339-345 (Get-Recordings): the recordings, newest first, with how many clips were found in each and how many parts it was split into.
@@ -244,13 +244,9 @@ function Get-HomeDocFile([string]$Which) {
 }
 
 # ---------- the jobs' scripts ----------
-# The app's own script, or (tests only, -TestHooks) the stand-in that writes back what it was given and touches nothing.
+# The app's own script (under -TestHooks the server's StandIn seam may run a stand-in in its place with the same arguments: Start-ClipChild does that, not this route).
 function Start-HomeChild([string]$Script, [string[]]$Arguments, [string]$ResultFile) {
-    $sub = $(if ($ClipShared.TestHooks) { [string]$env:CLIPSTUDIO_WEB_HOME_STANDIN } else { '' })
-    if ($sub) {
-        if (-not $ResultFile) { $ResultFile = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-web-home-standin-' + [Guid]::NewGuid().ToString('N') + '.json') }
-        $r = Start-ClipChild $sub (@($Arguments) + @('-StandInScript', $Script, '-StandInOut', $ResultFile))
-    } else { $r = Start-ClipChild $Script $Arguments }
+    $r = Start-ClipChild $Script $Arguments
     $r.ResultFile = $ResultFile
     return $r
 }

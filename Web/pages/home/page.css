@@ -28,14 +28,14 @@
 #page-home .rc-fig-words { font-family: var(--font); font-size: 17px; color: var(--sub); }
 #page-home .rc-fig:empty + .rc-fig-words { font-size: 26px; color: var(--text); }
 #page-home .rc-split { margin-top: 2px; }
-#page-home .rc-found { min-height: 192px; }
-#page-home .rc-clip { display: flex; align-items: center; height: 32px; border-bottom: 1px solid var(--hair); font-size: 15px; }
+#page-home .rc-found { min-height: 120px; }
+#page-home .rc-clip { display: flex; align-items: center; height: 24px; border-bottom: 1px solid var(--hair); font-size: 15px; }
 #page-home .rc-at { flex: none; width: 64px; font-family: var(--font-mono); font-size: 12px; color: var(--sub); }
 #page-home .rc-ct { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 #page-home .rc-ct.none, #page-home .rc-more-n { color: var(--sub); }
-#page-home .rc-found-note { min-height: 18px; margin-top: 6px; }
-#page-home .rc-main-slot { margin-top: 14px; }
-#page-home .rc-recline { display: flex; align-items: center; min-height: 44px; margin-top: 4px; }
+#page-home .ui-status:empty { display: none; }
+#page-home .rc-main-slot { margin-top: 12px; }
+#page-home .rc-recline { display: flex; align-items: center; margin-top: 4px; }
 #page-home .rc-recline .ui-status { flex: 1; min-width: 0; }
 #page-home .rc-btnrow { display: flex; flex-wrap: wrap; margin-bottom: 8px; }
 #page-home .rc-btnrow > * { flex: 1; }

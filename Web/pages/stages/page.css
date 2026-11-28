@@ -19,7 +19,7 @@
 #page-stages .st-head-r { display: flex; align-items: center; gap: 8px; flex: none; }
 #page-stages .st-picker { display: flex; align-items: center; gap: 8px; margin-right: 8px; }
 #page-stages .st-count { font-size: 15px; color: var(--sub); white-space: nowrap; }
-#page-stages button.ui-main.st-main { width: auto; height: 44px; padding: 0 24px; font-size: 18px; }
+#page-stages button.ui-main.st-main { width: auto; padding: 0 34px; }      /* the gold button is the same on every page: 56 px, 22 px words (integration 11-28) */
 #page-stages .st-crumbbtn { border: 0; padding: 0 2px; text-transform: none; font-family: var(--font); font-weight: 400; font-size: 15px; color: var(--sub); }
 #page-stages #st-status { margin: -6px 0 8px 0; }
 

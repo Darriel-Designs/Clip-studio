@@ -13,7 +13,7 @@
 #page-editor #ed-acts > * { margin-left: 8px; }
 #page-editor #ed-acts .ui-confirm { position: relative; flex-wrap: nowrap; }
 #page-editor #ed-acts .ask { position: absolute; top: 50px; right: 0; white-space: nowrap; margin: 0; z-index: 5; background: var(--top); padding: 2px 4px; }
-#page-editor #ed-make { width: 270px; height: 56px; font-size: 20px; padding: 0 20px; }
+#page-editor #ed-make { width: auto; padding: 0 24px; }      /* 56 px and 22 px words like every page's gold button (integration 11-28) */
 
 /* ---------- the three columns ---------- */
 #page-editor #ed-cols { position: relative; display: flex; height: 436px; margin-top: 12px; }
