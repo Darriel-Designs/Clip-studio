@@ -1,0 +1,142 @@
+/* Clip Studio, the Control room look (Theme.ps1, skin "controlroom"), as CSS. Every colour is the theme's own value under the same name; sizes are today's WPF pixels
+   (Clip-Home.ps1, Side-Menu.ps1, Preview-Monitor.ps1). The two typefaces are the app's own files in Fonts\, served from /static/fonts: nothing is fetched from anywhere else. */
+
+@font-face { font-family: "Barlow Condensed"; src: url("/static/fonts/BarlowCondensed-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "Barlow Condensed"; src: url("/static/fonts/BarlowCondensed-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; }
+/* Today's buttons use the SemiBold file as its own family, asked for in Bold (WPF thickens it). The same here: one face, asked for at 700. */
+@font-face { font-family: "Barlow Condensed SemiBold"; src: url("/static/fonts/BarlowCondensed-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "JetBrains Mono"; src: url("/static/fonts/JetBrainsMono%5Bwght%5D.ttf") format("truetype"); font-weight: 100 800; font-style: normal; }
+
+:root {
+  /* Theme.ps1 controlroom: the skin's own values */
+  --accent: #FFB000; --accent-hover: #FFC233; --accent-text: #14100A; --focus: #D9DCDF; --sel: #251E0D;
+  --main: #FFB000; --main-hover: #FFC233; --main-text: #14100A; --on: #B9BDC2; --on-text: #0C0C0C; --tally: #FF3B30; --glass: #111315;
+  /* its palette (Pal) */
+  --top: #0C0C0C; --bottom: #0C0C0C; --text: #F2F1EC; --sub: #A7ABB0; --faint: #8B9096;
+  --group: #0C0C0C; --hair: #2A2D31; --track: #14161A; --seg-on: #3A3F44; --sel-page: #1E2125; --sel-edge: #8B9096;
+  --field: #08090A; --field-border: #3A3F44; --rim: #2A2D31; --sec: #14161A; --sec-border: #3A3F44; --stage: #08090A;
+  --good: #3DD68C; --bad: #FF3B30; --warn: #C4C8CC;
+  --font: "Barlow Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif;
+  --font-button: "Barlow Condensed SemiBold", "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-mono: "JetBrains Mono", "Menlo", "Consolas", monospace;
+  --menu-fold: 180ms; --mark-slide: 220ms;
+  --ease: cubic-bezier(0.645, 0.045, 0.355, 1);      /* a cubic ease in and out, as WPF's CubicEase EaseInOut: a fast middle, a settle, no overshoot */
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bottom); color: var(--text); }
+body { font-family: var(--font); font-size: 14px; overflow: hidden; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+/* ---------- the window: today's root grid (the window less its 30 px shadow margin) ---------- */
+#win { position: relative; width: 100vw; height: 100vh; min-width: 1448px; min-height: 860px; background: var(--top); border: 1px solid var(--rim); border-radius: 2px; overflow: hidden; }
+/* the page column: 1340 wide, 82 from the left and 26 from the right, centred in what is left (Clip-Home.ps1 Content) */
+#content { position: absolute; top: 20px; bottom: 22px; width: 1340px; left: calc(82px + (100% - 1448px) / 2); }
+
+/* ---------- the header ---------- */
+#header { position: relative; height: 40px; margin-bottom: 16px; display: flex; align-items: center; }
+.logo { position: relative; width: 40px; height: 40px; background: var(--on); border-radius: 2px; flex: none; align-self: flex-start; }
+.logo-frame { position: absolute; left: 7px; top: 12.5px; width: 26px; height: 15px; border: 1.6px solid var(--on-text); border-radius: 3px; opacity: 0.5; }
+.logo-phone { position: absolute; left: 13.5px; top: 8.5px; width: 13px; height: 23px; background: var(--on-text); border-radius: 3.5px; }
+.logo-play { position: absolute; left: 18.25px; top: 16.5px; width: 0; height: 0; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; border-left: 5.5px solid var(--on); }
+.brand { margin-left: 14px; display: flex; flex-direction: column; justify-content: center; }
+.wordmark { font-weight: 700; font-size: 17px; line-height: 20px; letter-spacing: 0; }
+.status { display: flex; align-items: center; margin-top: 1px; height: 16px; }
+.status-dot { width: 7px; height: 7px; background: var(--faint); margin: 1px 7px 0 0; flex: none; }
+#status-line { font-family: var(--font-mono); font-size: 11.5px; color: var(--sub); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 175px; }
+
+/* ---------- the host and its pages ---------- */
+#host { position: relative; height: calc(100% - 56px); }
+#page-note { margin: 0; padding-top: 2px; font-family: var(--font-mono); font-size: 11px; color: var(--sub); text-transform: uppercase; }
+
+/* ---------- the Preview page (Preview-Monitor.ps1): 1340 x 790, the monitor 880 x 560, a 20 px gap, the inspector 440; the timeline 230 under them ---------- */
+#page-preview { position: relative; width: 1340px; height: 790px; }
+#monitor { position: absolute; left: 0; top: 0; width: 880px; height: 560px; background: var(--stage); overflow: hidden; }
+#pv-blur { position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); object-fit: cover; opacity: 0.5; filter: blur(10px); pointer-events: none; }
+#pv-picture { position: absolute; left: 282.5px; top: 0; width: 315px; height: 560px; background: #000; }
+#pv-poster, #media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#pv-top { position: absolute; left: 16px; right: 16px; top: 14px; height: 35px; pointer-events: none; }
+.tally-row { position: absolute; left: 134px; top: 0; height: 35px; display: flex; align-items: center; }
+#pv-tally { background: var(--tally); color: #fff; font-family: var(--font-mono); font-weight: 700; font-size: 12px; line-height: 17px; padding: 3px 9px; }
+#pv-which { font-family: var(--font-mono); font-size: 12px; color: var(--text); margin-left: 10px; white-space: nowrap; }
+#pv-timecode { position: absolute; right: 0; top: 0; height: 35px; line-height: 35px; font-family: var(--font-mono); font-size: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
+#pv-lower { position: absolute; left: 150px; bottom: 22px; max-width: 640px; background: rgba(0, 0, 0, 0.45); padding: 8px 14px 10px 12px; pointer-events: none; }
+#pv-where { font-family: var(--font-mono); font-size: 12px; color: var(--accent); margin-bottom: 2px; text-transform: uppercase; }
+#pv-title { font-weight: 700; font-size: 52px; line-height: 62px; max-height: 109px; overflow: hidden; color: var(--text); overflow-wrap: anywhere; }
+#pv-numbers { font-size: 19px; line-height: 25px; margin-top: 2px; color: var(--text); }
+#pv-empty { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; font-size: 16px; color: var(--sub); margin: 0; }
+.vrule { position: absolute; left: 889.5px; top: 0; width: 1px; height: 560px; background: var(--hair); }
+
+/* the inspector */
+#inspector { position: absolute; left: 900px; top: 2px; width: 440px; }
+.head { margin: 0 0 10px 0; font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--sub); text-transform: uppercase; letter-spacing: 0; line-height: 15px; }
+.head-checks { margin: 16px 0 6px 0; }
+.figures { display: flex; height: 92px; }
+.figures > div + div { margin-left: 28px; }
+.fig { font-weight: 700; font-size: 58px; line-height: 64px; height: 64px; color: var(--text); }
+.sub { font-family: var(--font-mono); font-size: 11px; color: var(--sub); margin: 2px 0 0 2px; text-transform: uppercase; line-height: 15px; }
+#pv-checks-scroll { height: 236px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.35) transparent; }
+#pv-checks-scroll::-webkit-scrollbar { width: 6px; }
+#pv-checks-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.35); }
+.check { display: flex; align-items: center; height: 34px; border-bottom: 1px solid var(--hair); }
+.check .name { flex: 1; min-width: 0; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.check .pass { width: 14px; height: 14px; margin: 0 6px 0 12px; color: var(--good); flex: none; }
+.check .state { font-family: var(--font-button); font-weight: 600; font-size: 13px; color: var(--text); margin: 0 6px 0 12px; }
+.nochecks { font-size: 14px; color: var(--sub); margin: 6px 0 0 0; }
+button.main { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 56px; margin-top: 12px; padding: 0 34px; border: 1px solid var(--main); border-radius: 2px;
+  background: var(--main); color: var(--main-text); font-family: var(--font-button); font-weight: 700; font-size: 22px; cursor: pointer; }
+button.main:hover { opacity: 0.72; }
+button.main:active { transform: scale(0.97); }
+button.main:disabled { opacity: 0.38; cursor: default; }
+.prevnext { display: flex; margin-top: 8px; }
+.prevnext .pill + .pill { margin-left: 8px; }
+button.pill { flex: 1; height: 36px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--sec-border); border-radius: 2px; background: transparent; color: var(--text);
+  font-family: var(--font-button); font-weight: 600; font-size: 13px; text-transform: uppercase; cursor: pointer; padding: 0 12px 1px; }
+button.pill svg { width: 14px; height: 14px; margin: 1px 6px 0 0; }
+button.pill:hover { opacity: 0.72; }
+button.pill:disabled { opacity: 0.38; cursor: default; }
+
+/* the timeline: a hairline over a 1340 x 230 canvas; the lane and its marks start 24 in and are 1292 wide */
+#timeline-wrap { position: absolute; left: 0; top: 560px; width: 1340px; height: 230px; border-top: 1px solid var(--hair); }
+#pv-timeline { position: absolute; left: 0; top: 0; width: 1340px; height: 229px; overflow: hidden; cursor: pointer; touch-action: none; }
+#pv-timeline:focus-visible { outline-offset: -2px; }
+.tick { position: absolute; top: 10px; font-family: var(--font-mono); font-size: 11px; line-height: 15px; color: var(--sub); white-space: nowrap; }
+.tick.end { width: 60px; text-align: right; }
+.block { position: absolute; top: 36px; height: 50px; display: flex; align-items: center; overflow: hidden; }
+.block span { margin: 0 6px 0 10px; font-family: var(--font-mono); font-size: 11px; white-space: nowrap; text-transform: uppercase; }
+.block.song { background: var(--accent); color: var(--accent-text); }
+.block.you { background: var(--seg-on); color: var(--text); }
+.tl-note { position: absolute; font-family: var(--font-mono); font-size: 12px; color: var(--sub); text-transform: uppercase; white-space: nowrap; }
+.bar { position: absolute; width: 3px; }
+.bar.song { background: var(--accent); opacity: 0.62; }
+.bar.you { background: var(--faint); opacity: 0.7; }
+.marker { position: absolute; top: 29px; width: 10px; height: 10px; background: var(--good); transform: rotate(45deg); }
+#playhead { position: absolute; top: 8px; width: 2px; height: 214px; background: var(--tally); pointer-events: none; }
+#playhead-top { position: absolute; top: 4px; width: 12px; height: 9px; background: var(--tally); clip-path: polygon(0 0, 100% 0, 50% 100%); pointer-events: none; }
+
+/* ---------- the folding glass side menu (Side-Menu.ps1): 56 folded, 200 open, OVER the page; the fold 180 ms; the one gold mark slides 220 ms ---------- */
+#side-menu { position: absolute; left: 14px; top: 14px; bottom: 14px; width: 56px; border: 1px solid var(--field-border); overflow: hidden; z-index: 10;
+  background: var(--glass); padding-top: 6px; transition: width var(--menu-fold) var(--ease); }
+#side-menu.open { width: 200px; }
+/* the frost: what lies under the open menu, blurred, behind a 92 percent glass fill (so no word behind it can be read through the names). Without backdrop-filter, the glass is solid. */
+@supports ((backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px))) {
+  #side-menu.open { background: rgba(17, 19, 21, 0.92); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+}
+.menu-row { position: relative; display: flex; align-items: center; width: 198px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--sub); cursor: pointer; text-align: left;
+  font-family: var(--font-mono); font-size: 13px; white-space: nowrap; }
+.menu-row:hover { background: var(--sec); color: var(--text); }
+.menu-row:focus-visible { outline-offset: -2px; }
+.menu-row .ico { width: 54px; flex: none; display: flex; justify-content: center; align-items: center; }
+.menu-row .ico svg { width: 18px; height: 18px; }
+.menu-row .name { flex: none; }
+.menu-row .cnt { margin-left: 6px; }
+.menu-row .dot { position: absolute; left: 39px; top: 18px; width: 6px; height: 6px; background: var(--sub); }
+.menu-row[aria-current="page"] { color: var(--text); font-weight: 600; }
+#menu-rows .menu-row:hover[aria-current="page"] { background: transparent; }
+.menu-hair { height: 1px; margin: 5px 10px; background: var(--hair); }
+#menu-mark { position: absolute; left: 0; right: 0; top: 0; height: 44px; background: var(--sel); pointer-events: none; visibility: hidden; transform: translateY(0); }
+#menu-mark.moving { transition: transform var(--mark-slide) var(--ease); }
+.mark-edge { position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--accent); }

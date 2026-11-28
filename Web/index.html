@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Clip Studio</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<!-- Clip Studio, the Control room look, as a local page (the Mac proof, 11-28). The structure is fixed here; every word and number in it is written by app.js from /api/preview. -->
+<div id="win">
+  <div id="content">
+    <header id="header">
+      <div class="logo" aria-hidden="true"><span class="logo-frame"></span><span class="logo-phone"></span><span class="logo-play"></span></div>
+      <div class="brand">
+        <div class="wordmark">CLIP STUDIO</div>
+        <div class="status"><span class="status-dot"></span><span id="status-line"></span></div>
+      </div>
+    </header>
+
+    <main id="host">
+      <p id="page-note" hidden></p>
+
+      <section id="page-preview" aria-label="Preview">
+        <div id="monitor">
+          <img id="pv-blur" alt="" hidden>
+          <div id="pv-picture">
+            <img id="pv-poster" alt="" hidden>
+            <video id="media" preload="metadata" playsinline></video>
+          </div>
+          <div id="pv-top">
+            <div class="tally-row"><span id="pv-tally">PREVIEW</span><span id="pv-which"></span></div>
+            <div id="pv-timecode">00:00:00:00</div>
+          </div>
+          <div id="pv-lower">
+            <div id="pv-where"></div>
+            <div id="pv-title"></div>
+            <div id="pv-numbers"></div>
+          </div>
+          <p id="pv-empty" hidden></p>
+        </div>
+        <div class="vrule" aria-hidden="true"></div>
+
+        <aside id="inspector">
+          <h2 class="head">THIS CLIP</h2>
+          <div class="figures">
+            <div id="pv-checks-fig-box"><div id="pv-checks-fig" class="fig"></div><div class="sub">CHECKS PASS</div></div>
+            <div><div id="pv-len-fig" class="fig"></div><div class="sub">LENGTH</div></div>
+          </div>
+          <h2 class="head head-checks">CHECKS</h2>
+          <div id="pv-checks-scroll"><div id="pv-checks"></div></div>
+          <button id="pv-play" class="main" type="button" title="Play or pause this clip (Space)."><span id="pv-play-text">PLAY CLIP</span><span>SPACE</span></button>
+          <div class="prevnext">
+            <button id="pv-prev" class="pill" type="button" title="The clip before this one (Left key)."></button>
+            <button id="pv-next" class="pill" type="button" title="The next clip (Right key)."></button>
+          </div>
+        </aside>
+
+        <div id="timeline-wrap">
+          <div id="pv-timeline" role="slider" tabindex="0" aria-label="Timeline: click or drag to move the playhead" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <nav id="side-menu" aria-label="Pages">
+    <div id="menu-mark" aria-hidden="true"><span class="mark-edge"></span></div>
+    <button id="menu-toggle" class="menu-row" type="button" title="Open the menu" aria-expanded="false"><span class="ico" data-icon="menu"></span><span class="name">Menu</span></button>
+    <div class="menu-hair" aria-hidden="true"></div>
+    <div id="menu-rows"></div>
+  </nav>
+</div>
+<!--probe-->
+<script src="/static/app.js"></script>
+</body>
+</html>
