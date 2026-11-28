@@ -27,7 +27,10 @@ $rvNotes = New-Object Collections.ArrayList
 $rvInv = [Globalization.CultureInfo]::InvariantCulture
 # Convert-Clip.ps1 (the format stills and Make clip) does not load under PowerShell 7: Reaction-Picture.ps1:38 compiles C# against System.Drawing, which .NET moved out
 # (error CS1069). That is the engine's to fix; under 7 these jobs are checked to start, end failed with the script's exit code, and be said plainly.
+# (one 11-28: with branch mac's Image.ps1 merged, Convert-Clip.ps1 loads under PowerShell 7 too, so the flag is MEASURED: the picture code is loaded in a child
+# of this PowerShell, as Convert-Clip.ps1 loads it; a host where it still does not compile keeps the honest failed-job checks.)
 $rvConvertRuns = ($PSVersionTable.PSVersion.Major -lt 6)
+if (-not $rvConvertRuns) { $rvLoad = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'Stop'; . '$(Join-Path $root 'Common.ps1')'; . '$(Join-Path $root 'Reaction-Picture.ps1')'; 'picture code loaded'" 2>&1); $rvConvertRuns = ((@($rvLoad) -join ' ') -match 'picture code loaded') }
 
 # ---------- the frame of Tests\Web-Shell-Tests.ps1: a raw HTTP request, a server, a session, a guarded POST ----------
 function Invoke-WsRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [string]$Method = 'GET', [string]$HostHeader = '', [string]$SendBody = $null, [int]$TimeoutMs = 120000) {

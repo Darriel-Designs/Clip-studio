@@ -1414,7 +1414,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
           'All three start at the same moment, so line them up at the start of the timeline and they stay in sync.') | Set-Content -Path (Join-Path $kitDir 'How to use.txt') -Encoding utf8
         Write-Log ("{0}: edit kit ({1})" -f $clip.Name, ($made -join ', '))
         # And a ready-made CapCut project from the kit, when CapCut is installed.
-        if (Test-Path (Join-Path $env:LOCALAPPDATA 'CapCut\User Data\Projects\com.lveditor.draft')) {
+        if ((Test-ClipIsWindows) -and (Test-Path (Join-Path $env:LOCALAPPDATA 'CapCut\User Data\Projects\com.lveditor.draft'))) {      # CapCut's draft folder is a Windows one (engine list item 19): off Windows Join-Path of no LOCALAPPDATA would end the make here
             try {
                 $draftName = $clip.BaseName
                 $tf = Join-Path $clip.DirectoryName 'clips.json'

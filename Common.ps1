@@ -291,6 +291,7 @@ function Get-ClipFfmpeg {
     if (Test-Path $bundled) { return $bundled }
     $cmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
+    if (-not (Test-ClipIsWindows)) { foreach ($d in '/opt/homebrew/bin', '/usr/local/bin') { $p = Join-Path $d 'ffmpeg'; if (Test-Path -LiteralPath $p) { return $p } } }      # a Mac: Homebrew's folders, for a pwsh started without them on its PATH (ffprobe is looked for beside it)
     return $null
 }
 function Get-BundledFfmpeg {
