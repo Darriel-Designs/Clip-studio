@@ -167,10 +167,10 @@ try {
         $pg = New-PvPage 'controlroom'; [void]$pvPages.Add($pg); $cc = Get-ClipTheme 'controlroom'
         & $pg.Mod { Enter-Page }
         Check 'the page builds in Control room and the numbers on screen equal the record: title, length, song share, opening, place in the recording, checks n/m and the state of each check' {
-            Equal (Find-Pv $pg 'PvTitle').Text 'LET ME LOVE U BETTER'; Equal (Find-Pv $pg 'PvWhere').Text '9:47 IN THE RECORDING'
-            Equal (Find-Pv $pg 'PvNumbers').Text "Opens on the hook line $pvDot 63% song $pvDot 12 seconds"
+            Equal (Find-Pv $pg 'PvTitle').Text 'LET ME LOVE U BETTER'; Equal (Find-Pv $pg 'PvWhere').Text '9:47 in the recording'
+            Equal (Find-Pv $pg 'PvNumbers').Text 'Opens on the hook line, 63% song, 12 seconds'
             Equal (Find-Pv $pg 'PvLenFig').Text '0:12'; Equal (Find-Pv $pg 'PvChecksFig').Text '4/6'
-            Equal (Find-Pv $pg 'PvWhich').Text "CLIP 1 OF 2 $pvDot NOT YET HEARD"
+            Equal (Find-Pv $pg 'PvWhich').Text 'Clip 1 of 2, not heard yet'
             $rows = @(Get-PvAll (Find-Pv $pg 'PvChecks') | Where-Object { $_ -is [Windows.Controls.Grid] -and $_.Tag -eq 'check' }); Equal $rows.Count 6
             $names = @($rows | ForEach-Object { @(Get-PvAll $_ | Where-Object { $_ -is [Windows.Controls.TextBlock] -and $_.Tag -eq 'name' })[0].Text })
             Equal ($names -join '/') (@($model.Checks | ForEach-Object { $_.Name }) -join '/')
@@ -186,7 +186,7 @@ try {
                 Equal ([Windows.Controls.Canvas]::GetLeft($blocks[$i]) - 24) $x0; Equal $blocks[$i].Width ($x1 - $x0); Equal $blocks[$i].Tag $exp[$i].Kind
             }
             Equal (Get-PvRgb $blocks[0].Background) (Get-PvRgb $cc.Accent); Equal (Get-PvRgb $blocks[1].Background) (Get-PvRgb $cc.SegOn)
-            Equal $blocks[0].Child.Text "SONG $pvDot HOOK"; Equal $blocks[1].Child.Text 'YOU'
+            Equal $blocks[0].Child.Text 'Song: hook'; Equal $blocks[1].Child.Text 'You'
             $ruler = @($kids | Where-Object { $_ -is [Windows.Controls.TextBlock] -and $_.Tag -eq 'tick' }); Equal $ruler[0].Text '00:00'; Equal $ruler[-1].Text '00:12'
         }
         Check 'the waveform is gold under song and grey under talk, and his Resolve markers sit at their times with the note in a tooltip (the one beyond the clip is left out)' {
@@ -218,7 +218,7 @@ try {
         Check 'the tally is the theme''s Tally key (red), followed by CLIP n OF m and whether it has been heard' {
             Equal (Get-PvRgb (Find-Pv $pg 'PvTally').Background) (Get-PvRgb $cc.Tally); Equal $cc.Tally '#FFFF3B30'
             Equal (@(Get-PvAll (Find-Pv $pg 'PvTally') | Where-Object { $_ -is [Windows.Controls.TextBlock] })[0].Text) 'PREVIEW'
-            & $pg.Mod { $script:cur.Seen = $true; Set-PvWhich }; Equal (Find-Pv $pg 'PvWhich').Text "CLIP 1 OF 2 $pvDot HEARD"
+            & $pg.Mod { $script:cur.Seen = $true; Set-PvWhich }; Equal (Find-Pv $pg 'PvWhich').Text 'Clip 1 of 2, heard'
             & $pg.Mod { $script:cur.Seen = $false; Set-PvWhich }
             $kids = Get-PvKids $pg; $ph = @($kids | Where-Object { $_.Tag -eq 'playhead' }); Equal $ph.Count 1; Equal (Get-PvRgb $ph[0].Fill) (Get-PvRgb $cc.Tally)
         }
@@ -237,15 +237,15 @@ try {
         Check 'play toggles the one main button between PLAY CLIP and PAUSE CLIP, and next and previous move through the clips (Left and Right keys do the same)' {
             & $pg.Mod { Switch-PvPlay }; Equal (Find-Pv $pg 'PvPlayText').Text 'PAUSE CLIP'; & $pg.Mod { Switch-PvPlay }; Equal (Find-Pv $pg 'PvPlayText').Text 'PLAY CLIP'
             $prev = Find-Pv $pg 'PvPrev'; $next = Find-Pv $pg 'PvNext'; Equal $prev.IsEnabled $false; Equal $next.IsEnabled $true
-            $next.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent)); Equal (Find-Pv $pg 'PvWhich').Text "CLIP 2 OF 2 $pvDot NOT YET HEARD"
+            $next.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent)); Equal (Find-Pv $pg 'PvWhich').Text 'Clip 2 of 2, not heard yet'
             Equal $next.IsEnabled $false; Equal $prev.IsEnabled $true
-            $prev.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent)); Equal (Find-Pv $pg 'PvWhich').Text "CLIP 1 OF 2 $pvDot NOT YET HEARD"
+            $prev.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent)); Equal (Find-Pv $pg 'PvWhich').Text 'Clip 1 of 2, not heard yet'
             $src = [IO.File]::ReadAllText((Join-Path $root 'Preview-Monitor.ps1'))
             foreach ($k in "'Space' \{ \`$e\.Handled = \`$true; Switch-PvPlay \}", "'Left' \{ \`$e\.Handled = \`$true;", "'Right' \{ \`$e\.Handled = \`$true;") { if ($src -notmatch $k) { throw "the key handler is missing: $k" } }
         }
         Check 'the thin record draws without error and shows nothing invented: no checks figure, no song share, no blocks, no markers, the plain truth where they would be' {
             & $pg.Mod { Show-PvClip 1 }
-            Equal (Find-Pv $pg 'PvNumbers').Text '12 seconds'; Equal (Find-Pv $pg 'PvTitle').Text 'NO HEADLINE YET'; Equal ([string](Find-Pv $pg 'PvWhere').Visibility) 'Collapsed'
+            Equal (Find-Pv $pg 'PvNumbers').Text '12 seconds'; Equal (Find-Pv $pg 'PvTitle').Text ''; Equal (Find-Pv $pg 'PvWhere').Text 'No headline yet'; Equal ([string](Find-Pv $pg 'PvWhere').Visibility) 'Visible'
             Equal ([string](Find-Pv $pg 'PvChecksFigBox').Visibility) 'Collapsed'; Equal (Find-Pv $pg 'PvLenFig').Text '0:12'
             $nc = @(Get-PvAll (Find-Pv $pg 'PvChecks') | Where-Object { $_ -is [Windows.Controls.TextBlock] }); Equal $nc.Count 1; Equal $nc[0].Text 'No checks on record for this clip.'
             $kids = Get-PvKids $pg

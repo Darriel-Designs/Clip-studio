@@ -191,10 +191,18 @@ function Get-ShownRows {
     $without = @($x | Where-Object { $null -eq (Get-WhenValue $_.LastChange) } | Sort-Object { [string]$_.Recording }, { [string]$_.Clip })
     return @($with) + @($without)
 }
+# Control room: what a row with no headline is called: the song from the clip's entry in its recording's clips.json, else its place in the recording.
+$script:libShown = @{}
+function Get-LibShownName($r) {
+    $k = "$([string]$r.Recording)|$([string]$r.Clip)"; if ($script:libShown.ContainsKey($k)) { return $script:libShown[$k] }
+    $e = $null; try { $mf = [string]$r.MetaFile; if ($mf -and (Test-Path -LiteralPath $mf)) { $e = @((Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ } | Where-Object { $_ -and [string]$_.clip -eq [string]$r.Clip }) | Select-Object -First 1 } } catch { Add-SilentError $_ }
+    $n = Get-ClipShownName $e ([string]$r.Clip) -WithTime; $script:libShown[$k] = $n; return $n
+}
 # The numbers as they read: whole numbers 0 or more as typed, nothing for a blank.
 function Get-NumText($v) { if ($null -ne $v -and "$v" -ne '') { return [string]$v } else { return '' } }
 function New-RowItem($r) {
-    $noHead = (-not $r.Title -or [string]$r.Title -eq 'not written'); $title = if ($noHead) { 'No headline yet' } else { [string]$r.Title }      # a clip with no headline says so in plain words, in the grey of other secondary text
+    $noHead = (-not $r.Title -or [string]$r.Title -eq 'not written'); $title = if ($noHead) { 'No headline yet' } else { [string]$r.Title }
+    if ($noHead -and $c.Room) { $sn = Get-LibShownName $r; if ($sn) { $title = $sn } }      # Control room: the song and its place in the recording, never a filler (the AI-tells audit, ruling 7)      # a clip with no headline says so in plain words, in the grey of other secondary text
     $ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'"
     $chip = Get-ClipStateChipXaml $c (Get-StageWord ([string]$r.Stage)) $(if ($StageKind.ContainsKey([string]$r.Stage)) { $StageKind[[string]$r.Stage] } else { 'plain' }) '0,0,0,0'
     $num = { param($col, $v) "<TextBlock Grid.Column='$col' Text='$(Esc (Get-NumText $v))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center'/>" }
@@ -345,7 +353,7 @@ function Show-Row($r) {
     $media.Source = $null; $script:playing = $false; Set-PlayLook $false; $seek.Value = 0; (N 'TimeText').Text = '0:00 / 0:00'
     Set-NumberTexts $r
     if (-not $r) { Show-Finish $null; (N 'TitleText').Text = ''; (N 'KindText').Text = ''; (N 'WatchHead').Text = 'Watch'; Set-Empty 'MediaEmpty' 'E714' 'Nothing to watch yet.' 'Pick a clip in the list.'; return }
-    Set-EmojiText (N 'TitleText') $(if ($r.Title -and [string]$r.Title -ne 'not written') { [string]$r.Title } else { 'No headline yet' }) 14
+    Set-EmojiText (N 'TitleText') $(if ($r.Title -and [string]$r.Title -ne 'not written') { [string]$r.Title } elseif ($c.Room -and (Get-LibShownName $r)) { Get-LibShownName $r } else { 'No headline yet' }) 14
     $hasHead = ($r.Title -and [string]$r.Title -ne 'not written'); (N 'TitleText').Foreground = $brushes.ConvertFromString($(if ($hasHead) { $c.Text } else { $c.Sub })); (N 'TitleText').FontWeight = $(if ($hasHead) { 'SemiBold' } else { 'Normal' })
     (N 'KindText').Text = "$(Get-StageWord ([string]$r.Stage)).`nRecording: $($r.Recording)."
     Show-Finish $r

@@ -18,6 +18,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $c = Get-ClipTheme; $brushes = New-Object Windows.Media.BrushConverter
 $dot = [string][char]0xB7
+$sep = $(if ($c.Room) { ',' } else { " $dot" })      # Control room: a comma between the parts of a line, not a middle dot (the AI-tells audit, ruling 6)
 $script:drawing = [bool]$env:CLIPSTUDIO_PREVIEW_DRAW      # a picture is being drawn (Clip-Home.ps1 -Preview): no video is opened, a decoded frame stands in for it
 
 # The colours are the theme's. Control room: gold for the song (and, alone, the main button), the tally's red, a grey for his talk. The older looks use their own accent in the same places.
@@ -62,7 +63,7 @@ $(Get-ClipThemeXaml $c)
       </Grid>
       <Border x:Name="PvLower" Background="#73000000" Padding="12,8,14,10" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="$lowerLeft,0,0,22" MaxWidth="640" IsHitTestVisible="False">
         <StackPanel>
-          <TextBlock x:Name="PvWhere" Text="" FontFamily="$monoFont" FontSize="12" Foreground="$songBg" Margin="0,0,0,2"/>
+          <TextBlock x:Name="PvWhere" Text="" FontFamily="$monoFont" FontSize="12" Foreground="$(if ($c.Room) { $c.Sub } else { $songBg })" Margin="0,0,0,2"/>
           <TextBlock x:Name="PvTitle" Text="" FontFamily="$dispFont" FontSize="$titleSize" FontWeight="Bold" Foreground="$($c.Text)" TextWrapping="Wrap" MaxHeight="$([int]($titleSize * 2.1))" TextTrimming="CharacterEllipsis"/>
           <TextBlock x:Name="PvNumbers" Text="" FontSize="19" Foreground="$($c.Text)" TextWrapping="Wrap" Margin="0,2,0,0"/>
         </StackPanel>
@@ -73,19 +74,19 @@ $(Get-ClipThemeXaml $c)
 
     <!-- THE INSPECTOR -->
     <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,2,0,0">
-      <TextBlock Text="THIS CLIP" Style="{StaticResource Head}" Margin="0,0,0,10"/>
+      <TextBlock Text="$(if ($c.Room) { 'This clip' } else { 'THIS CLIP' })" Style="{StaticResource Head}" Margin="0,0,0,10"/>
       <Grid Height="92">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <StackPanel x:Name="PvChecksFigBox" Grid.Column="0">
           <TextBlock x:Name="PvChecksFig" Text="" FontFamily="$dispFont" FontSize="58" FontWeight="Bold" Foreground="$($c.Text)" Height="64"/>
-          <TextBlock Text="CHECKS PASS" Style="{StaticResource Sub}" Margin="2,2,0,0"/>
+          <TextBlock Text="$(if ($c.Room) { 'Checks pass' } else { 'CHECKS PASS' })" Style="{StaticResource Sub}" Margin="2,2,0,0"/>
         </StackPanel>
         <StackPanel Grid.Column="2">
           <TextBlock x:Name="PvLenFig" Text="" FontFamily="$dispFont" FontSize="58" FontWeight="Bold" Foreground="$($c.Text)" Height="64"/>
-          <TextBlock Text="LENGTH" Style="{StaticResource Sub}" Margin="2,2,0,0"/>
+          <TextBlock Text="$(if ($c.Room) { 'Length' } else { 'LENGTH' })" Style="{StaticResource Sub}" Margin="2,2,0,0"/>
         </StackPanel>
       </Grid>
-      <TextBlock Text="CHECKS" Style="{StaticResource Head}" Margin="0,16,0,6"/>
+      <TextBlock Text="$(if ($c.Room) { 'Checks' } else { 'CHECKS' })" Style="{StaticResource Head}" Margin="0,16,0,6"/>
       <ScrollViewer x:Name="PvChecksScroll" Height="236" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel x:Name="PvChecks"/>
       </ScrollViewer>
@@ -153,7 +154,8 @@ function Build-PvTimeline($m) {
     foreach ($r in @(Get-PreviewBlockRects $m.Blocks $len $TlW)) {
         $b = New-Object Windows.Controls.Border; $b.Width = $r.Width; $b.Height = $laneH; $b.ClipToBounds = $true; $b.Tag = $r.Kind
         $song = ($r.Kind -eq 'song'); $b.Background = $brushes.ConvertFromString($(if ($song) { $songBg } else { $youBg }))
-        $lb = New-PvText $r.Label 11 $(if ($song) { $songFg } else { $youFg }) $monoFont; $lb.Margin = New-Object Windows.Thickness 10, 0, 6, 0; $lb.VerticalAlignment = 'Center'; $b.Child = $lb
+        $lbT = [string]$r.Label; if ($c.Room) { $lbT = $(if ($lbT -match '^SONG \S (.+)$') { 'Song: ' + $Matches[1].ToLower() } elseif ($lbT -ceq 'SONG') { 'Song' } elseif ($lbT -ceq 'YOU') { 'You' } else { $lbT }) }
+        $lb = New-PvText $lbT 11 $(if ($song) { $songFg } else { $youFg }) $monoFont; $lb.Margin = New-Object Windows.Thickness 10, 0, 6, 0; $lb.VerticalAlignment = 'Center'; $b.Child = $lb
         [Windows.Controls.Canvas]::SetLeft($b, $TlX0 + $r.X); [Windows.Controls.Canvas]::SetTop($b, $laneTop); [void]$cv.Children.Add($b)
     }
     if (-not @($m.Blocks).Count) { $t = New-PvText 'No song and talk blocks on record for this clip.' 12 ([string]$c.Sub); $t.Tag = 'noblocks'; [Windows.Controls.Canvas]::SetLeft($t, $TlX0); [Windows.Controls.Canvas]::SetTop($t, $laneTop + 16); [void]$cv.Children.Add($t) }
@@ -205,7 +207,7 @@ function Set-PvPlayLook { (N 'PvPlayText').Text = $(if ($script:playing) { 'PAUS
 function Set-PvWhich {
     $n = @($script:rows).Count
     if (-not $script:cur -or $script:idx -lt 0) { (N 'PvWhich').Text = ''; return }
-    (N 'PvWhich').Text = ("CLIP $($script:idx + 1) OF $n $dot " + $(if ($script:cur.Seen) { 'HEARD' } else { 'NOT YET HEARD' }))
+    (N 'PvWhich').Text = $(if ($c.Room) { "Clip $($script:idx + 1) of $n$sep " + $(if ($script:cur.Seen) { 'heard' } else { 'not heard yet' }) } else { "CLIP $($script:idx + 1) OF $n $dot " + $(if ($script:cur.Seen) { 'HEARD' } else { 'NOT YET HEARD' }) })
 }
 
 # ---------- showing one clip ----------
@@ -219,11 +221,19 @@ function Show-PvClip([int]$i) {
     (N 'PvEmpty').Visibility = 'Collapsed'; (N 'PvPicture').Visibility = 'Visible'; (N 'PvLower').Visibility = 'Visible'
     Set-PvWhich
     # the lower third: where it sits in the recording, its headline, its real numbers
+    if ($c.Room) {
+        $whereT = @($(if ($m.RecClock) { "$($m.RecClock) in the recording" }), $(if (-not $m.Title) { 'no headline yet' }) | Where-Object { $_ }) -join "$sep "
+        if ($whereT) { $whereT = $whereT.Substring(0, 1).ToUpper() + $whereT.Substring(1) }
+        (N 'PvWhere').Text = $whereT; (N 'PvWhere').Visibility = $(if ($whereT) { 'Visible' } else { 'Collapsed' })
+        $shown = $(if ($m.Title) { $m.Title } elseif ($m.Shown) { $m.Shown } else { '' })
+        (N 'PvTitle').Text = $shown.ToUpper(); (N 'PvTitle').ToolTip = $(if ($m.Title) { $m.Title } elseif ($shown) { "$shown (no headline is written for this clip)" } else { $null })
+    } else {
     (N 'PvWhere').Text = $(if ($m.RecClock) { "$($m.RecClock) IN THE RECORDING" } else { '' }); (N 'PvWhere').Visibility = $(if ($m.RecClock) { 'Visible' } else { 'Collapsed' })
     (N 'PvTitle').Text = $(if ($m.Title) { $m.Title.ToUpper() } else { 'NO HEADLINE YET' }); (N 'PvTitle').ToolTip = $(if ($m.Title) { $m.Title } else { $null })
+    }
     $parts = @(); if ($m.Opening) { $parts += $m.Opening }; if ($null -ne $m.SongPct) { $parts += "$($m.SongPct)% song" }
     if ($null -ne $m.Length) { $secs = [int][Math]::Round([double]$m.Length); $parts += "$secs second$(if ($secs -ne 1) { 's' })" }
-    (N 'PvNumbers').Text = ($parts -join " $dot "); (N 'PvNumbers').Visibility = $(if ($parts.Count) { 'Visible' } else { 'Collapsed' })
+    (N 'PvNumbers').Text = ($parts -join "$sep "); (N 'PvNumbers').Visibility = $(if ($parts.Count) { 'Visible' } else { 'Collapsed' })
     # the inspector
     (N 'PvChecksFig').Text = $(if ($m.ChecksTotal -gt 0) { "$($m.ChecksPassed)/$($m.ChecksTotal)" } else { '' }); (N 'PvChecksFigBox').Visibility = $(if ($m.ChecksTotal -gt 0) { 'Visible' } else { 'Collapsed' })
     (N 'PvLenFig').Text = $(if ($null -ne $m.Length) { Format-PreviewLength ([double]$m.Length) } else { '' })

@@ -59,7 +59,7 @@ $script:StageInfo = @{
         refuses = 'Any failed check, and any check it could not run. The clip is marked Needs a look.'
         notYet = 'Nobody has listened: the checks measure, they cannot hear a bad join. The check''s own read (does a stranger get it, is the opening the strongest thing) is not built: only the measured checks decide.' }
     post = @{ title = 'Post'; scope = 'clip'
-        does = 'Queues the clip to post. You post, not the app.'
+        does = 'Queues the clip to post; you post it from the Post page.'
         refuses = 'A clip whose check failed or was never run, and a clip you held back. Nothing is posted without your yes.'
         notYet = 'The Poster is not a job with a call of its own yet: captions are drafted on the Post page, as before. You can overrule the rule for one clip ("post it anyway"); that is written in its history as yours. TikTok only: Reels and Shorts are not here yet.' }
 }
@@ -209,7 +209,7 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
         if ($mo.PSObject.Properties['cutBy'] -and [string]$mo.cutBy) { $who = Get-StageWho ([string]$mo.cutBy) -Choice }      # you worked the cut list at the Editor's desk: the cut is yours, the pick stays the Story writer's
         $len = [int][Math]::Round([double]$mo.length)
         $line = "$(Get-StagePlural $pieces.Count 'piece'), $len s. $(if ($cuts.Count) { "$(Get-StagePlural $cuts.Count 'stretch' 'stretches') taken out." } else { 'Nothing taken out.' })"
-        if ([int]$mo.cutsOnSound -gt 0) { $line += " $(Get-StagePlural ([int]$mo.cutsOnSound) 'cut') could not be moved to a quiet point." }
+        if ([int]$mo.cutsOnSound -gt 0) { $line += " $(Get-StagePlural ([int]$mo.cutsOnSound) 'cut') could not be moved to a pause." }
         $st.cut = New-StageState 'done' $line $who
         $pieceText = (@($pieces | ForEach-Object { "$(Get-StageClock ([double]$_.start)) to $(Get-StageClock ([double]$_.end)) ($([string]$_.what))" })) -join ', '
         $why = (@($(if ($mo.songSpan -and [string]$mo.songSpan.why) { "It opens on the song part: $([string]$mo.songSpan.why)." } else { '' }), $(if ($mo.after -and [string]$mo.after.endsOn) { "It ends on $([string]$mo.after.endsOn)." } else { '' })) | Where-Object { $_ }) -join ' '
@@ -219,7 +219,7 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
             $k++
             $w2 = "Took out $(Get-StageNum ([double]$cx.seconds)) s at $(Get-StageClock ([double]$cx.start))."
             $y2 = "Because $([string]$cx.why)."; if ([string]$cx.words) { $y2 += " Said there: `"$(Get-StageShort ([string]$cx.words) 90)`"." }
-            if ($cx.PSObject.Properties['quiet'] -and -not [bool]$cx.quiet) { $y2 += ' The cut lands on sound, not on a quiet point.' }
+            if ($cx.PSObject.Properties['quiet'] -and -not [bool]$cx.quiet) { $y2 += ' The cut lands on sound, not on a pause.' }
             $lines += New-StageLine 'cut' (Get-StageWho ([string]$cx.by) -Choice) $w2 $y2 $foundAt "cut:out:$k"
         }
         $k = 0; foreach ($nt in (Get-StageList2 $mo.notes)) { $k++; $lines += New-StageLine 'cut' 'the rules' ([string]$nt) '' $foundAt "cut:note:$k" }
@@ -289,13 +289,13 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
                 $all = @(Get-StageList2 $ck.checks); $chkN = [Math]::Max($chkN, $all.Count)
                 if ([string]$ck.result -eq 'passed') {
                     $chkPass += $name
-                    $lines += New-StageLine 'check' 'measured' "${name}: passed all $($all.Count) checks." 'Nobody has listened: levels, lengths, frames and word times were measured, not heard.' $ckAt "check:$lay" $lay 'passed'
+                    $lines += New-StageLine 'check' 'measured' "${name}: passed all $($all.Count) checks." 'Levels, lengths, frames and word times were measured, not heard.' $ckAt "check:$lay" $lay 'passed'
                 } else {
                     $why = @(Get-StageList2 $ck.reasons | ForEach-Object { [string]$_ } | Where-Object { $_ })
                     $failed = @($all | Where-Object { [string]$_.result -eq 'fail' }).Count; $notRun = @($all | Where-Object { [string]$_.result -notin 'pass', 'fail' }).Count
                     $chkBad += [pscustomobject]@{ Name = $name; Why = $why; Failed = $failed; NotRun = $notRun }
                     $w2 = "${name}: stopped at Check. " + $(if ($all.Count) { "$failed of $($all.Count) failed$(if ($notRun) { ", $notRun could not be checked" })." } else { 'The check itself could not be run.' })
-                    $lines += New-StageLine 'check' 'measured' $w2 ((@($why | Select-Object -First 4) -join ' | ') + $(if ($why.Count) { ' ' } else { '' }) + 'Nobody has listened.') $ckAt "check:$lay" $lay 'stopped'
+                    $lines += New-StageLine 'check' 'measured' $w2 (@($why | Select-Object -First 4) -join ' | ') $ckAt "check:$lay" $lay 'stopped'
                 }
             } else { $chkNone += $name }
         }
@@ -307,7 +307,7 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
         if ($chkBad.Count) {
             $first = $chkBad[0]; $r1 = ''; if ($first.Why.Count) { $r1 = Get-StageShort ([string]$first.Why[0]) 150 }
             $st.check = New-StageState 'needs you' ("Needs a look ($($first.Name)): " + $(if ($r1) { $r1 } else { 'the check could not be run' }) + $(if (($first.Why.Count + $chkBad.Count) -gt 2) { ' And more: open the clip.' } else { '' })) 'measured'
-        } elseif ($chkPass.Count -and -not $chkNone.Count) { $st.check = New-StageState 'done' "Passed all $chkN checks$(if ($chkPass.Count -gt 1) { " on $($chkPass.Count) versions" }). Nobody has listened." 'measured' }
+        } elseif ($chkPass.Count -and -not $chkNone.Count) { $st.check = New-StageState 'done' "Passed all $chkN checks$(if ($chkPass.Count -gt 1) { " on $($chkPass.Count) versions" }), measured only." 'measured' }
         elseif ($chkPass.Count) { $st.check = New-StageState 'not done yet' "$($chkPass -join ', ') passed. Not checked: $($chkNone -join ', ') (made before there was a check)." 'measured' }
         else { $st.check = New-StageState 'not done yet' 'Not checked: made before there was a check. Make the clip again to have it checked.' }
     }
@@ -342,7 +342,7 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
     elseif ($st.story.state -eq 'held' -and -not $yours.Count) { $st.post = New-StageState 'held' 'Held: you held this clip back at Story.' 'you' }
     elseif ($status -eq 'saved') {
         $st.post = New-StageState 'done' $(if ($yours.Count) { 'You saved it as ready to post, and passed it past the rule yourself. It is on the Post page.' } else { 'You saved it as ready to post. It is on the Post page.' }) 'you'
-        if ([string]$meta.savedBy -eq 'the run') { $st.post = New-StageState 'done' 'The run put it in the post queue: runs are set to wait never, and it passed its check. You post, not the app.' 'the rules'; $lines += New-StageLine 'post' 'the rules' 'Put in the post queue by the run.' 'Runs are set to wait never (Settings), and it passed its check. Nothing is posted without your yes on the Post page.' '' 'post' }
+        if ([string]$meta.savedBy -eq 'the run') { $st.post = New-StageState 'done' 'The run put it in the post queue: runs are set to wait never, and it passed its check.' 'the rules'; $lines += New-StageLine 'post' 'the rules' 'Put in the post queue by the run.' 'Runs are set to wait never (Settings), and it passed its check. Nothing is posted without your yes on the Post page.' '' 'post' }
         else { $lines += New-StageLine 'post' 'you' 'Saved as ready to post.' 'You pressed Ready to post. The app posts nothing without your yes.' '' 'post' }
     }
     elseif ($yours.Count) { $st.post = New-StageState 'needs you' "You passed it for posting yourself ($((@($yours | ForEach-Object { Get-StageLayoutLabel $_ })) -join ', ')), though the rule had refused it. Save it as ready to post in the Library, under Finished." 'you' }
@@ -452,7 +452,7 @@ function Get-ClipPostGate($meta, [string]$Layout) {
     if ($waitAt) { $o.Kind = 'waiting'; $o.Why = "It is waiting for you at $(Get-CrewThe $waitAt)'s desk, on the Stages tab. Hand it on there first."; $o.Line = "Waiting for you at $(Get-CrewThe $waitAt)'s desk"; return $o }
     if ($held) { $o.Kind = 'held'; $o.Why = 'You held this clip back at Story.'; $o.Line = 'Held back by you at Story' }
     elseif (-not $ck) { $o.Kind = 'not checked'; $o.Why = 'This clip has not been checked: it was made before there was a check, or the check was never run on it. Make it again to have it checked.'; $o.Line = 'Not checked' }
-    elseif ([string]$ck.result -eq 'passed') { $o.Ok = $true; $o.Kind = 'passed'; $o.Line = "Passed $($o.Passed) of $($o.Total) checks"; $o.Why = "It passed all $($o.Total) checks. Nobody has listened."; return $o }
+    elseif ([string]$ck.result -eq 'passed') { $o.Ok = $true; $o.Kind = 'passed'; $o.Line = "Passed $($o.Passed) of $($o.Total) checks"; $o.Why = "It passed all $($o.Total) checks, measured only (not heard)."; return $o }
     else {
         $why = @(Get-StageList2 $ck.reasons | ForEach-Object { [string]$_ } | Where-Object { $_ })
         $failed = @($all | Where-Object { [string]$_.result -eq 'fail' }).Count
@@ -625,7 +625,7 @@ function Get-RecordingStages([string]$Dir) {
     # Cut
     $lens = @($clips | ForEach-Object { [int][Math]::Round($_.Length) } | Where-Object { $_ -gt 0 } | Sort-Object)
     $lenText = if (-not $lens.Count) { 'length not on record' } elseif ($lens[0] -eq $lens[-1]) { "$($lens[0]) seconds long" } else { "$($lens[0]) to $($lens[-1]) seconds long" }
-    $rail.cut = & $mk $(if ($n) { 'done' } else { 'not done yet' }) "$n of $n cut" $lenText 'Each clip keeps its pieces and every stretch taken out, with the reason. Cuts are moved to a quiet point of the real sound.'
+    $rail.cut = & $mk $(if ($n) { 'done' } else { 'not done yet' }) "$n of $n cut" $lenText 'Each clip keeps its pieces and every stretch taken out, with the reason. Cuts are moved to a pause in the sound.'
     if ($story) { $rail.cut = & $mk 'not done yet' 'Not cut yet' 'waiting for Story' 'Nothing is cut while the run waits after Story. Hand on to the Editor carries on from here.' }
     # Look, Sound, Check, Post
     foreach ($id in 'look', 'sound', 'check', 'post') {
@@ -634,8 +634,8 @@ function Get-RecordingStages([string]$Dir) {
         switch ($id) {
             'look' { $rail.look = & $mk $state $(if ($need) { "$need with no headline" } else { "$done of $n done" }) $(if ($need) { "$done of $n done" } elseif ($done -lt $n) { "$($n - $done) not made yet" } else { 'in your Brand' }) 'What was put on each version is noted as it is made: the caption lines, the headline, the player bar. Check then reads them back off the frames.' }
             'sound' { $rail.sound = & $mk $state "$done of $n levelled" $(if ($need) { "$need not at the level" } elseif ($done -lt $n) { "$($n - $done) not made yet" } else { 'to -14, measured' }) 'Measured with the broadcast loudness meter, before and after, on the finished file.' }
-            'check' { $rail.check = & $mk $state $(if ($need) { "$need stopped here" } else { "$done passed" }) $(if ($need -and $done) { "$done passed every check" } elseif ($done -lt $n -and -not $need) { "$($n - $done) not checked yet" } else { 'nobody has listened' }) 'A fixed list measured on the finished file. A check that could not run counts as not passed.' }
-            'post' { $saved = @(Get-ReadyToPostClips $Dir).Count; $rail.post = & $mk $(if ($need) { 'needs you' } else { $state }) $(if ($need) { "$need ready to watch" } elseif ($saved) { "$saved ready to post" } else { 'none ready' }) $(if ($hold) { "$hold held" } elseif ($need -and $saved) { "$saved ready to post" } else { 'posted from the Post page' }) 'A clip waits here once it has passed Check, and Look has nothing left for you. Saving it as ready to post is your yes.' }
+            'check' { $rail.check = & $mk $state $(if ($need) { "$need stopped here" } else { "$done passed" }) $(if ($need -and $done) { "$done passed every check" } elseif ($done -lt $n -and -not $need) { "$($n - $done) not checked yet" } else { 'measured only' }) 'A fixed list measured on the finished file. A check that could not run counts as not passed.' }
+            'post' { $saved = @(Get-ReadyToPostClips $Dir).Count; $rail.post = & $mk $(if ($need) { 'needs you' } else { $state }) $(if ($need) { "$need ready to watch" } elseif ($saved) { "$saved ready to post" } else { 'none ready' }) $(if ($hold) { "$hold held" } elseif ($need -and $saved) { "$saved ready to post" } else { 'posted by you' }) 'A clip waits here once it has passed Check, and Look has nothing left for you. Saving it as ready to post is your yes.' }
         }
     }
     if ($story) { $needs += [pscustomobject]@{ Stage = 'story'; Clip = ''; Kind = 'story'; Head = 'Story is waiting for you.'; Text = "$(Get-StagePlural $waiting.Count 'clip was' 'clips were') picked and nothing is cut yet. Look at them under Story: hold one back, or keep one the rules held back. Then press Hand on to the Editor.$(if ($n) { ' The clips listed here are from an earlier search; they are set aside, not deleted, when the new ones are cut.' })" } }

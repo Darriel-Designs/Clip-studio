@@ -400,13 +400,13 @@ function Get-RecTitlesText($r) {
     foreach ($row in $rows) {
         if (-not $row -or -not $row.clip -or -not (Test-Path -LiteralPath (Join-Path $dir ([string]$row.clip + '.mp4')))) { continue }
         $k++; $rank = $k; if ([string]$row.clip -match 'highlight 0?(\d+) at') { $rank = [int]$Matches[1] }
-        $found += [pscustomobject]@{ Rank = $rank; Title = ([string]$row.title).Trim() }
+        $found += [pscustomobject]@{ Rank = $rank; Title = ([string]$row.title).Trim(); Shown = $(if ($c.Room) { Get-ClipShownName $row '' -WithTime } else { '' }) }
     }
     $out = @()
     foreach ($f2 in @($found | Sort-Object Rank | Select-Object -First 6)) {
-        $title = $f2.Title; if (-not $title) { $title = 'No title yet' }
+        $title = $f2.Title; if ($c.Room -and $f2.Shown) { $title = $f2.Shown }; if (-not $title) { $title = 'No title yet' }
         if ($title.Length -gt 46) { $title = $title.Substring(0, 45).TrimEnd() + [string][char]0x2026 }
-        $out += "$($f2.Rank)   $title"
+        $out += $(if ($c.Room) { $title } else { "$($f2.Rank)   $title" })
     }
     if ($found.Count -gt 6) { $out += "and $($found.Count - 6) more" }
     return ($out -join "`n")
@@ -532,7 +532,7 @@ function Refresh-Status {
     if ($watch -gt 0) { $tip += " $watch finished clip$(if ($watch -ne 1) { 's' }) not watched yet." }
     if ($ready -gt 0) { $tip += " $ready clip$(if ($ready -ne 1) { 's' }) waiting in the Post tab." }
     (N 'StatusLine').Text = $word; (N 'StatusLine').ToolTip = $tip
-    try { (N 'StatusDot').Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (@($jobs).Count) { $c.Accent } elseif ($tray) { $c.Sub } else { $c.Faint })) } catch { Add-SilentError $_ }
+    try { (N 'StatusDot').Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (@($jobs).Count) { $(if ($c.Room) { $c.Text } else { $c.Accent }) } elseif ($tray) { $c.Sub } else { $c.Faint })) } catch { Add-SilentError $_ }
     try {
         $busy = [bool](@($jobs).Count)
         if ($busy -ne $script:busyShown) {
@@ -792,7 +792,7 @@ function Set-MenuReach {
 function Set-BigCount($tb, [double]$size = 52) {
     $t = [string]$tb.Text
     if ($t -notmatch '^(\d+)\s+(.+)$') { return }
-    $n = $Matches[1]; $label = $Matches[2].ToUpper()
+    $n = $Matches[1]; $label = $(if ($c.Room) { $Matches[2] } else { $Matches[2].ToUpper() })      # Control room: the label in sentence case (W1; the AI-tells audit, ruling 1)
     $tb.Inlines.Clear()
     $r1 = New-Object Windows.Documents.Run $n; $r1.FontSize = $size; $r1.FontWeight = 'Bold'; $r1.FontFamily = (New-Object Windows.Media.FontFamily $c.FontDisplay)
     $r2 = New-Object Windows.Documents.Run ('  ' + $label); $r2.FontSize = 11; $r2.FontWeight = 'Normal'; $r2.FontFamily = (New-Object Windows.Media.FontFamily $c.FontMono)
@@ -818,6 +818,10 @@ function Set-ForestTabs {
 $script:forestTabWords = @{}; $script:forestSeen = New-Object 'System.Collections.Generic.HashSet[object]'
 # Small text (12 px and under) is set in capitals, as the labels and helper text of this look are, and so is the text of a button. A text written later by a page is
 # set in capitals too (a change of its text is watched). Page titles and the big counts are made bolder. Clip pictures, covers and the Brand and Editor pages are left as they are.
+# CONTROL ROOM (W1, 11-28; the AI-tells audit, ruling 1, W-0617/W-0618): small text is NOT set in capitals and keeps its own face, so labels and record notes
+# read in sentence case. Kept, as the audit names them: button words in capitals, and a small text that is only a number, a time or a size in the mono face
+# (figures line up). The red PREVIEW tally is written in capitals in its own page. Forest is unchanged.
+function Test-RoomFigureText([string]$t) { return [bool]($t -and $t.Trim() -match '^[\[\(]?[\d][\d\s:.,/%x+-]*[\]\)]?(\s?(s|ms|GB|MB|KB|MB/s|fps|dB|LUFS|%))?$') }
 function Set-ForestCase($root) {
     if (-not ($c.Forest -or $c.Room) -or -not $root) { return }
     $round = $win.TryFindResource('Round'); $link = $win.TryFindResource('Link')
@@ -830,7 +834,8 @@ function Set-ForestCase($root) {
         $o = $stack.Pop()
         if ($o -is [Windows.Controls.TextBlock]) {
             if ($script:forestSeen.Add($o) -and $o.Inlines.Count -le 1 -and $o.Name -ne 'OutCount' -and [string]$o.Text) {
-                if ($o.FontSize -le 12.5) { $o.Text = ([string]$o.Text).ToUpper(); $dpT.AddValueChanged($o, $upper); if ($c.Room -and $o.FontFamily.Source -notmatch 'Segoe Fluent|MDL2|JetBrains|Consolas|Cascadia') { $o.FontFamily = (New-Object Windows.Media.FontFamily $c.FontMono) } }
+                if ($o.FontSize -le 12.5 -and $c.Room) { if ((Test-RoomFigureText ([string]$o.Text)) -and $o.FontFamily.Source -notmatch 'Segoe Fluent|MDL2|JetBrains|Consolas|Cascadia') { $o.FontFamily = (New-Object Windows.Media.FontFamily $c.FontMono) } }
+                elseif ($o.FontSize -le 12.5) { $o.Text = ([string]$o.Text).ToUpper(); $dpT.AddValueChanged($o, $upper) }
                 elseif ($o.FontSize -ge 22 -and $o.FontSize -le 32 -and $o.FontFamily.Source -notmatch 'Segoe Fluent|MDL2') { $o.FontWeight = 'Bold' }
             }
         } elseif ($o -is [Windows.Controls.Button] -and $o.Content -is [string] -and $o.Style -ne $round -and $o.Style -ne $link) {

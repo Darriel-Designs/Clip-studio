@@ -456,7 +456,7 @@ function Show-PreviewImage {
             'hook' { 'How the Hook cut opens: a flash of the payoff with your headline. Then the build-up, the re-hook line, the payoff and your reaction.' }
             'story' { 'Story cut starts like Camera on top and switches to this full-screen view at the big moment.' }
             'source' { 'The untouched frame. The green box is your facecam area.' }
-            default { 'Sample caption and headline; real ones come from what is said.' }
+            default { 'Sample caption and headline. Yours come from what is said.' }
         }
         (N 'PreviewNote').Text = "$what`nFrom $($info.clip) at $([TimeSpan]::FromSeconds([double]$info.at).ToString('m\:ss'))."
         $script:pvAt = [double]$info.at
@@ -543,6 +543,7 @@ $win.Add_Closed({
 (N 'CloseButton').Add_Click({ $win.Close() })
 # Calm (11-27): the longer sentences under the choices are shut until he asks for them. Nothing they sit under moves or changes.
 $script:helpNotes = 'HelpShape', 'HelpWaits', 'HelpNeed', 'HelpTrim', 'HelpRxPic', 'HelpRxTop', 'HelpRxSide', 'HelpLow'
+if ($c.Room) { (N 'HelpRxTop').ToolTip = (N 'HelpRxTop').Text; (N 'HelpRxTop').Text = "Who is on top when two faces are stacked. Same as the Designer's desk." }      # W-0560: short; the whole sentence is its tooltip
 (N 'ShowHelp').Add_Click({ $v = if ((N 'ShowHelp').IsChecked) { 'Visible' } else { 'Collapsed' }; foreach ($n in $script:helpNotes) { (N $n).Visibility = $v } })
 Update-LookButton
 $win.Add_Loaded({ $win.Activate() | Out-Null; Start-Preview })

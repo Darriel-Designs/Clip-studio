@@ -526,7 +526,7 @@ function Show-Props {
         [void](Add-PropText $(if ($null -ne $f) { "Plays at $(Fmt $f) in the clip. Drag it along the Sounds track to move it, or nudge it." } else { 'This sound sits outside the part the clip shows, so it will not be heard.' }))
         $row = New-Object Windows.Controls.Border; $row.CornerRadius = New-Object Windows.CornerRadius (Get-ClipRadius $c 11); $row.Background = Brush $c.Track; $row.Padding = New-Object Windows.Thickness 3; $row.HorizontalAlignment = 'Left'; $row.Margin = New-Object Windows.Thickness 0, 0, 0, 8
         $sp = New-Object Windows.Controls.StackPanel; $sp.Orientation = 'Horizontal'; $picked = $false
-        foreach ($opt in @(@('Quiet', 0.4), @('Normal', 0.8), @('Loud', 1.3))) { $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.Content = $opt[0]; $rb.Tag = [double]$opt[1]; $rb.GroupName = 'selvol'
+        foreach ($opt in @(@('Low', 0.4), @('Normal', 0.8), @('Loud', 1.3))) { $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.Content = $opt[0]; $rb.Tag = [double]$opt[1]; $rb.GroupName = 'selvol'
             if (-not $picked -and [Math]::Abs([double]$sd.volume - [double]$opt[1]) -lt 0.21) { $rb.IsChecked = $true; $picked = $true }
             $rb.Add_Click({ param($src, $e) $o = $script:sounds[$script:sel.Index]; $script:sounds[$script:sel.Index] = [pscustomobject]@{ at = $o.at; atClip = $o.atClip; file = $o.file; volume = [double]$src.Tag }; $script:soundDirty = $true })
             [void]$sp.Children.Add($rb) }
@@ -567,7 +567,7 @@ function Show-Props {
     } else {
         (N 'PropHead').Text = 'This clip'
         [void](Add-PropText "$($LayoutName[$script:clip.Layout]), $(Fmt $script:dur) long now." 13.5 1.0)
-        if (Get-Dirty) { [void](Add-PropText "With your edits it will be about $(Fmt (Get-NewLength)) long. Press `"Make the clip again`" to make it real.") } else { [void](Add-PropText 'No edits yet.') }
+        if (Get-Dirty) { [void](Add-PropText "With your edits it will be about $(Fmt (Get-NewLength)) long. Press `"Make the clip again`" to keep them.") } else { [void](Add-PropText 'No edits yet.') }
         $bits = @()
         if ($script:startS -lt $script:s0 - 0.01) { $bits += "starts $([Math]::Round($script:s0 - $script:startS, 1)) s earlier" } elseif ($script:startS -gt $script:s0 + 0.01) { $bits += "starts $([Math]::Round($script:startS - $script:s0, 1)) s later" }
         if ($script:endS -gt $script:e0 + 0.01) { $bits += "ends $([Math]::Round($script:endS - $script:e0, 1)) s later" } elseif ($script:endS -lt $script:e0 - 0.01) { $bits += "ends $([Math]::Round($script:e0 - $script:endS, 1)) s sooner" }

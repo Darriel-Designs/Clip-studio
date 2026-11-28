@@ -75,7 +75,7 @@ foreach ($s in $stageList) {
               <Grid>$line
                 <StackPanel>
                   <Border x:Name="Node_$($s.id)" Width="40" Height="40" HorizontalAlignment="Left"/>
-                  <TextBlock Text="$($s.title.ToUpper())" FontSize="11" FontWeight="SemiBold" Foreground="$lblFg" Margin="0,12,0,0"/>
+                  <TextBlock Text="$(if ($c.Room) { $s.title } else { $s.title.ToUpper() })" FontSize="11" FontWeight="SemiBold" Foreground="$lblFg" Margin="0,12,0,0"/>
                   <TextBlock x:Name="RN_$($s.id)" Text="$(Get-CrewSeatName (Get-CrewSeatOfStage $s.id))" FontSize="16" FontWeight="SemiBold" Margin="0,2,0,0"/>
                   <WrapPanel x:Name="RW_$($s.id)" Margin="0,6,0,0"/>
                   <TextBlock x:Name="RH_$($s.id)" Text="" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,0"/>
@@ -410,11 +410,12 @@ function Get-ThumbXaml($file, [int]$w, [int]$h, [int]$r = 6) {
     $img = if ($t) { "<Image Source='$(Esc $t)' Width='$w' Height='$h' Stretch='UniformToFill' RenderOptions.BitmapScalingMode='HighQuality'><Image.Clip><RectangleGeometry Rect='0,0,$w,$h' RadiusX='$r' RadiusY='$r'/></Image.Clip></Image>" } else { '' }
     return (Get-ClipThumbXaml $c $w $h $img $r)
 }
-function Get-ClipName($clip) { if ($clip.Title) { return $clip.Title }; return "Clip $($clip.Rank) (no headline yet)" }
+function Get-ClipName($clip) { if ($clip.Title) { return $clip.Title }; if ($c.Room) { $sn = Get-ClipShownName $clip.Meta ([string]$clip.Clip) -WithTime; if ($sn) { return $sn } }; return "Clip $($clip.Rank) (no headline yet)" }
+$script:sep = $(if ($c.Room) { ', ' } else { "  $([char]0xB7)  " })      # Control room: a comma between the parts of a line, not a middle dot (the AI-tells audit, ruling 6)
 function Get-ClipSubLine($clip) {
     $bits = @(); if ($clip.Length -gt 0) { $bits += (Fmt $clip.Length) }
     if ($clip.Song -and [string]$clip.Song.title) { $bits += [string]$clip.Song.title; if ([string]$clip.Song.artist) { $bits += [string]$clip.Song.artist } } elseif ($clip.At) { $bits += "at $($clip.At) of the recording" }
-    return ($bits -join "  $([char]0xB7)  ")
+    return ($bits -join $script:sep)
 }
 # Where a clip is now, in a few words and a colour: the first stage that is not done.
 function Get-ClipWhere($clip) {
@@ -612,7 +613,7 @@ function Show-Needs {
         if (-not $first) { [void]$p.Children.Add((New-Xaml "<Border $NS Height='1' Background='$($c.Hair)' Margin='0,12,0,0'/>")) }; $first = $false
         $key = "$($n.Kind)|$($n.Clip)|$($n.Stage)"
         $cl = $null; if ([string]$n.Clip) { $cl = $d.Clips | Where-Object { $_.Clip -eq [string]$n.Clip } | Select-Object -First 1 }
-        $who = $(if ($n.Kind -eq 'stopped' -and $cl) { "  $([char]0xB7)  $(Get-StageShort (Get-ClipName $cl) 26)" } else { '' })
+        $who = $(if ($n.Kind -eq 'stopped' -and $cl) { "$(if ($c.Room) { ': ' } else { "  $([char]0xB7)  " })$(Get-StageShort (Get-ClipName $cl) 26)" } else { '' })
         $g = New-Xaml ("<StackPanel $NS Margin='0,12,0,0'>" +
             "<Border Background='Transparent' Cursor='Hand' ToolTip='Press the line to see the whole reason.'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='44'/><ColumnDefinition Width='*'/><ColumnDefinition Width='20'/></Grid.ColumnDefinitions>" +
             "<Border Width='32' Height='32' CornerRadius='8' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(Get-ClipTint $col)'><TextBlock Text='&#x$gl;' FontFamily='$iconFont' FontSize='14' Foreground='$col' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
@@ -661,7 +662,7 @@ function Add-ClipBlock($panel, $clip, [string]$id, [bool]$first) {
     $lineCol = $(if ($draw -in 'needs you', 'held') { $look.Colour } else { $c.Sub })
     $head = New-Xaml ("<Border $NS BorderBrush='$($c.Hair)' BorderThickness='0,1,0,0' Padding='4,10' Background='Transparent' Cursor='Hand' ToolTip='$(Esc (Get-ClipName $clip)). Press to open or close it.'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='30'/><ColumnDefinition Width='*'/><ColumnDefinition Width='26'/></Grid.ColumnDefinitions>" +
          "<Border VerticalAlignment='Center'>$((Get-ClipStageDotXaml $c $draw 20) -replace " xmlns='[^']+'", '')</Border>" +
-         "<TextBlock Grid.Column='1' VerticalAlignment='Center' TextTrimming='CharacterEllipsis' Margin='0,0,12,0'><Run FontSize='14' FontWeight='SemiBold' Text='$(Esc (Get-ClipName $clip))'/><Run FontSize='12' Foreground='$lineCol' Text='  $([char]0xB7)  $(Esc ([string]$stg.line))'/></TextBlock>" +
+         "<TextBlock Grid.Column='1' VerticalAlignment='Center' TextTrimming='CharacterEllipsis' Margin='0,0,12,0'$(if ($c.Room -and (Get-RoomShortLine ([string]$stg.line))) { " ToolTip='$(Esc ([string]$stg.line))'" })><Run FontSize='14' FontWeight='SemiBold' Text='$(Esc (Get-ClipName $clip))'/><Run FontSize='12' Foreground='$lineCol' Text='$(if ($c.Room) { ': ' } else { "  $([char]0xB7)  " })$(Esc $(if ($c.Room -and (Get-RoomShortLine ([string]$stg.line))) { Get-RoomShortLine ([string]$stg.line) } else { [string]$stg.line }))'/></TextBlock>" +
          "<TextBlock Grid.Column='2' Text='&#xE76C;' FontFamily='$iconFont' FontSize='10' Foreground='$($c.Faint)' VerticalAlignment='Center' HorizontalAlignment='Right'/></Grid></Border>"); $head.Tag = [string]$clip.Clip
     $body = New-Xaml "<Border $NS Margin='30,0,4,12' Visibility='Collapsed'><StackPanel><TextBlock Text='$(Esc ([string]$stg.line))' FontSize='12' Foreground='$lineCol' TextWrapping='Wrap' LineHeight='17' Margin='0,2,0,0'/>$rows</StackPanel></Border>"
     $head.Add_MouseLeftButtonUp({ param($src, $e) Set-BlockOpen $(if ($script:blockOpenKey -eq [string]$src.Tag) { '' } else { [string]$src.Tag }) })
@@ -914,7 +915,7 @@ function Show-Recording([switch]$Keep) {
     (N 'RecTitle').Text = $whenText
     $mins = 0; if ($d.Understood -and $d.Understood.Seconds -gt 0) { $mins = [int][Math]::Max(1, [Math]::Round($d.Understood.Seconds / 60.0)) }
     (N 'RecSub').Text = ((@($(if ($mins) { "$mins minute recording" }), $d.Kind, 'every clip goes down the same line of jobs, and each job leaves a note for the next') | Where-Object { $_ }) -join "  $([char]0xB7)  ") + '.'
-    if ($c.Room) { (N 'RecSub').ToolTip = (N 'RecSub').Text; (N 'RecSub').Text = ((@($(if ($mins) { "$mins minute recording" }), $d.Kind, 'the same jobs for every clip') | Where-Object { $_ }) -join "  $([char]0xB7)  ") }      # Control room: a short line; the whole sentence is its tooltip
+    if ($c.Room) { (N 'RecSub').ToolTip = ((@($(if ($mins) { "$mins-minute recording" }), $d.Kind, 'every clip goes down the same line of jobs, and each job leaves a note for the next') | Where-Object { $_ }) -join ', ') + '.'; (N 'RecSub').Text = ((@($(if ($mins) { "$mins-minute recording" }), $d.Kind) | Where-Object { $_ }) -join ', ') }      # Control room: a short line; the whole sentence is its tooltip
     # one accent button: the next thing to do
     $stopped = @($d.Needs | Where-Object { $_.Kind -eq 'stopped' }) | Select-Object -First 1; $ready = @($d.Needs | Where-Object { $_.Kind -eq 'ready' }) | Select-Object -First 1
     $b = N 'NextButton'
@@ -961,7 +962,7 @@ function Show-Clip($clip) {
     }
     $w = Get-ClipWhere $clip; if ($clip.Now) { $w = @{ Head = [string]$clip.Now.Head; Colour = (Get-NowColour ([string]$clip.Now.Kind)); Sub = [string]$clip.Now.Sub } }
     Show-Rounds $clip
-    (N 'ClipWhere').Text = "$(if ($clip.Length -gt 0) { (Fmt $clip.Length) + "  $([char]0xB7)  " })$($w.Head)"; (N 'ClipWhere').Foreground = Get-Brush $w.Colour
+    (N 'ClipWhere').Text = "$(if ($clip.Length -gt 0) { (Fmt $clip.Length) + $script:sep })$($w.Head)"; (N 'ClipWhere').Foreground = Get-Brush $w.Colour
     # the picture, its versions, who decided
     $file = $clip.Files | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     (N 'ClipThumb').Child = New-Xaml ((Get-ThumbXaml $file 220 391 10) -replace '^<Border ', "<Border $NS ")
@@ -1021,7 +1022,7 @@ function Get-SendSeatHelp([string]$seat) {
 }
 function Show-SendSeat([string]$seat) {
     $the = Get-CrewThe $seat
-    (N 'SendWhat').Text = Get-SendSeatHelp $seat; (N 'SendNoteHead').Text = "YOUR NOTE TO $($the.ToUpper())"
+    (N 'SendWhat').Text = Get-SendSeatHelp $seat; (N 'SendNoteHead').Text = $(if ($c.Room) { "Your note to $the" } else { "YOUR NOTE TO $($the.ToUpper())" })
     (N 'SendRule').Content = "Make this a rule for $the"; (N 'SendRuleNote').Text = "Every clip's $(Get-CrewSeatName $seat) gets it from now on. You can delete it on $the's desk."
     (N 'SendButton').Content = "Send back to $the"
 }

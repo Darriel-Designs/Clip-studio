@@ -44,12 +44,12 @@ function Show-SeatRail {
 function Show-NotesPassed {
     $p = N 'NotesList'; if (-not $p) { return }; $p.Children.Clear()
     $notes = @(Get-CrewNotesPassed $script:data.Clips 4)
-    if (-not $notes.Count) { [void]$p.Children.Add((New-Xaml (Get-QuietXaml 'Nobody has left a note for the next job yet. A note is only ever what a job really recorded: nothing is written to fill the space.'))); return }
+    if (-not $notes.Count) { [void]$p.Children.Add((New-Xaml (Get-QuietXaml 'Nobody has left a note for the next job yet. A note is only ever what a job recorded: nothing is written to fill the space.'))); return }
     $first = $true
     foreach ($n in $notes) {
         $col = $c.Text
         $x = "<StackPanel $NS Margin='0,$(if ($first) { 4 } else { 12 }),0,0'>" + $(if (-not $first) { "<Border Height='1' Background='$($c.Hair)' Margin='0,0,0,12'/>" } else { '' }) +
-             "<TextBlock FontSize='12' TextTrimming='CharacterEllipsis'><Run FontWeight='SemiBold' Foreground='$col' Text='$(Esc "$($n.From) to $($n.To)")'/><Run Foreground='$($c.Faint)' Text='  $([char]0xB7)  '/><Run Foreground='$($c.Sub)' Text='$(Esc (Get-StageShort $n.Clip 34))'/></TextBlock>" +
+             "<TextBlock FontSize='12' TextTrimming='CharacterEllipsis'><Run FontWeight='SemiBold' Foreground='$col' Text='$(Esc "$($n.From) to $($n.To)")'/><Run Foreground='$($c.Faint)' Text='$(if ($c.Room) { ', ' } else { "  $([char]0xB7)  " })'/><Run Foreground='$($c.Sub)' Text='$(Esc (Get-StageShort $n.Clip 34))'/></TextBlock>" +
              "<TextBlock Text='$(Esc (Get-StageShort $n.Text 210))' FontSize='13' TextWrapping='Wrap' LineHeight='19' Margin='0,4,0,0'/></StackPanel>"
         [void]$p.Children.Add((New-Xaml $x)); $first = $false
     }
@@ -124,7 +124,7 @@ function Add-StoryDesk($panel) {
             $card = New-Xaml ("<Border $NS CornerRadius='12' Padding='12,10,12,10' Margin='0,0,0,8' Background='$($c.Group)' BorderBrush='$(if ($w.HeldByYou) { $c.Sub } else { $c.Hair })' BorderThickness='1'><StackPanel>" +
                 "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width='36'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions><Border Width='26' Height='26' CornerRadius='13' HorizontalAlignment='Left' VerticalAlignment='Center' Background='$(if ($w.HeldByYou) { Get-ClipTint $c.Sub } else { $c.On })'><TextBlock Text='$($w.Rank)' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($w.HeldByYou) { $c.Sub } else { $c.OnText })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
                 "<TextBox Grid.Column='1' Style='{DynamicResource Txt}' FontSize='14' FontWeight='SemiBold' MaxLength='60' Text='$(Esc $w.Title)' AutomationProperties.Name='Headline of clip $($w.Rank)' ToolTip='The headline. Three to six words, never a line of the song. Leave it empty and none is put on.'/></Grid>" +
-                "<TextBlock Text='$(Esc ("$(Fmt $w.Length)  $([char]0xB7)  $(if ($w.HeldByYou) { 'held back by you: it will not be cut' } else { 'picked, not cut yet' })"))' FontSize='12' Foreground='$($c.Sub)' Margin='36,6,0,0'/>$rows<WrapPanel Margin='36,10,0,0'/></StackPanel></Border>")
+                "<TextBlock Text='$(Esc ("$(Fmt $w.Length)$(if ($c.Room) { ', ' } else { "  $([char]0xB7)  " })$(if ($w.HeldByYou) { 'held back by you: it will not be cut' } else { 'picked, not cut yet' })"))' FontSize='12' Foreground='$($c.Sub)' Margin='36,6,0,0'/>$rows<WrapPanel Margin='36,10,0,0'/></StackPanel></Border>")
             $sp = $card.Child; $box = $sp.Children[0].Children[1]; $acts = $sp.Children[$sp.Children.Count - 1]; $rank = [int]$w.Rank
             [void]$acts.Children.Add((New-LinkButton 'Save the headline' 'Written down as yours. The clip is cut with it.' @{ Rank = $rank; Box = $box } { param($src, $e) $t = $src.DataContext; $dir = $script:data.Dir; Invoke-Desk { Set-StoryWaitingTitle $dir ([int]$t.Rank) ([string]$t.Box.Text) } "moment $($t.Rank): headline by you." }))
             [void]$acts.Children.Add((New-LinkButton 'Up' 'Moves it up the order. The clips are cut in your order.' $rank { param($src, $e) $r = [int]$src.DataContext; $dir = $script:data.Dir; Invoke-Desk { [pscustomobject]@{ Ok = [bool](Move-StoryWaiting $dir $r -1); Said = "Moved number $r up. The clips are cut in your order." } } "moment ${r}: moved up by you." }))
@@ -156,7 +156,7 @@ function Add-StoryDesk($panel) {
             "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width='36'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><Border Width='26' Height='26' CornerRadius='13' HorizontalAlignment='Left' VerticalAlignment='Center' Background='$(if ($held) { Get-ClipTint $c.Sub } else { $c.On })'><TextBlock Text='$n' FontSize='12' FontWeight='SemiBold' Foreground='$(if ($held) { $c.Sub } else { $c.OnText })' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
             "<TextBox Grid.Column='1' Style='{DynamicResource Txt}' FontSize='14' FontWeight='SemiBold' MaxLength='60' Text='$(Esc $cl.Title)' AutomationProperties.Name='Headline of clip $n' ToolTip='The headline. Three to six words, never a line of the song. What you write here is held to the same test as any other.'/>" +
             "<Border Grid.Column='2' VerticalAlignment='Center' Margin='10,0,0,0'>$(if ($headBy) { Get-Bare (Get-SeatWhoChip $headBy '0,0,0,0') } else { Get-Bare (Get-ClipStateChipXaml $c 'No headline' 'held' '0,0,0,0') })</Border></Grid>" +
-            "<TextBlock Text='$(Esc ((Get-ClipSubLine $cl) + $(if ($held) { "  $([char]0xB7)  held back by you" } else { '' })))' FontSize='12' Foreground='$($c.Sub)' Margin='36,6,0,0' TextTrimming='CharacterEllipsis'/>$rows<WrapPanel Margin='36,10,0,0'/></StackPanel></Border>")
+            "<TextBlock Text='$(Esc ((Get-ClipSubLine $cl) + $(if ($held) { "$(if ($c.Room) { ', ' } else { "  $([char]0xB7)  " })held back by you" } else { '' })))' FontSize='12' Foreground='$($c.Sub)' Margin='36,6,0,0' TextTrimming='CharacterEllipsis'/>$rows<WrapPanel Margin='36,10,0,0'/></StackPanel></Border>")
         $sp = $card.Child; $box = $sp.Children[0].Children[1]; $acts = $sp.Children[$sp.Children.Count - 1]; $base = [string]$cl.Clip
         [void]$acts.Children.Add((New-LinkButton 'Save the headline' 'Written in the history as yours, with the job''s own line kept beside it. It is put on the clip when the clip is made again.' @{ Clip = $base; Box = $box } { param($src, $e) $t = $src.DataContext; $mf = Join-Path $script:data.Dir 'clips.json'; $script:deskClip = [string]$t.Clip; Invoke-Desk { Set-CrewHeadline $mf ([string]$t.Clip) ([string]$t.Box.Text) } "$($t.Clip): headline by you." }))
         [void]$acts.Children.Add((New-LinkButton 'Up' 'Moves it up the order: the order the clips are listed in, and which are the top ones that get worked on.' $base { param($src, $e) $b = [string]$src.DataContext; $dir = $script:data.Dir; Invoke-Desk { $ok = [bool](Move-CrewRank $dir $b -1); [pscustomobject]@{ Ok = $ok; Said = $(if ($ok) { 'Moved up. The order is yours now.' } else { 'It is already first.' }) } } "${b}: moved up by you." }))
@@ -217,7 +217,7 @@ function Add-EditorDesk($panel) {
         Invoke-Desk { Edit-CrewCut $mf2 ([string]$t.Clip) 'takeOut' 0 $a $b2 } "$($t.Clip): a stretch taken out by you." } 'PillS'
     $b.Margin = New-Object Windows.Thickness 0; [void]$row.Children[4].Children.Add($b); [void]$panel.Children.Add($row)
     if ($cl.Meta.PSObject.Properties['seatDirty'] -and $cl.Meta.seatDirty) { [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='Changed by you, not made again yet. Press Hand on, at the top of the page, to make the clip with your cut. The version there is now is set aside first, never deleted.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,12,0,0'/>")) }
-    [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='Nobody has listened: the times are word times, and a cut you place is where you put it, not on a quiet point.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,12,0,0'/>"))
+    [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='$(if ($c.Room) { 'Times are word times. Your cuts stay where you put them.' } else { 'The times are word times, and a cut you place is where you put it, not on a pause in the sound.' })' ToolTip='The times are word times, and a cut you place is where you put it, not on a pause in the sound.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,12,0,0'/>"))
 }
 # The Designer's desk: the picture of the desk's clip. Who is on top is yours to choose here (the same choice as in
 # Settings), the two faces' measured sizes and the panel split are shown as they were kept when the clip was made, and
@@ -226,7 +226,7 @@ function Add-DesignerDesk($panel) {
     $d = $script:data; Add-DeskSaid $panel
     if (-not $d.Clips.Count) { [void]$panel.Children.Add((New-Xaml (Get-QuietXaml 'No clip has reached this stage.'))); return }
     $cl = Get-DeskClip; $pic = Get-CrewPicture $cl.Meta; $top = Get-CrewTop
-    [void]$panel.Children.Add((New-Xaml (Get-SectionHeadXaml 'WHO IS ON TOP' '0,0,0,8')))
+    [void]$panel.Children.Add((New-Xaml (Get-SectionHeadXaml $(if ($c.Room) { 'Who is on top' } else { 'WHO IS ON TOP' }) '0,0,0,8')))
     $seg = New-Xaml "<Border $NS CornerRadius='12' Background='$($c.Track)' Padding='3'><StackPanel/></Border>"
     foreach ($pair in @(@('left', 'The person on the left of the camera'), @('right', 'The person on the right of the camera'))) {
         $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.GroupName = 'desktop'; $rb.Content = $pair[1]; $rb.DataContext = [string]$pair[0]; $rb.IsChecked = ($top -eq $pair[0]); $rb.Height = 30
@@ -235,9 +235,9 @@ function Add-DesignerDesk($panel) {
         [void]$seg.Child.Children.Add($rb)
     }
     [void]$panel.Children.Add($seg)
-    [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='When two close-ups are stacked. It is your choice, and the same one as in Settings. The panels are equal while nobody speaks, and each close-up has its own zoom so that both faces come out the same size.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,8,0,0'/>"))
-    [void]$panel.Children.Add((New-Xaml (Get-SectionHeadXaml "THE TWO FACES IN `"$((Get-StageShort (Get-ClipName $cl) 40).ToUpper())`"" '0,16,0,4')))
-    if (-not $pic.Stacked) { [void]$panel.Children.Add((New-Xaml (Get-QuietXaml 'This clip was not made as two close-ups stacked, so there are no two faces to compare.'))) }
+    [void]$panel.Children.Add((New-Xaml "<TextBlock $NS Text='$(if ($c.Room) { 'Who is on top when two faces are stacked. Same as in Settings.' } else { 'When two close-ups are stacked. It is your choice, and the same one as in Settings. The panels are equal while nobody speaks, and each close-up has its own zoom so that both faces come out the same size.' })' ToolTip='When two close-ups are stacked. It is your choice, and the same one as in Settings. The panels are equal while nobody speaks, and each close-up has its own zoom so that both faces come out the same size.' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,8,0,0'/>"))
+    [void]$panel.Children.Add((New-Xaml (Get-SectionHeadXaml $(if ($c.Room) { "The two faces in `"$(Get-StageShort (Get-ClipName $cl) 40)`"" } else { "THE TWO FACES IN `"$((Get-StageShort (Get-ClipName $cl) 40).ToUpper())`"" }) '0,16,0,4')))
+    if (-not $pic.Stacked) { $qx = New-Xaml (Get-QuietXaml $(if ($c.Room) { 'Not a stacked clip: no two faces to compare.' } else { 'This clip was not made as two close-ups stacked, so there are no two faces to compare.' })); if ($c.Room) { $qx.ToolTip = 'This clip was not made as two close-ups stacked, so there are no two faces to compare.' }; [void]$panel.Children.Add($qx) }
     else {
         $rows = Get-PairXaml 'Made with on top' $(if ($pic.Top) { "The person on the $($pic.Top) of the camera." } else { 'Not on record: it was made before this was kept. The person on the left, unless Settings said otherwise then.' }) $c.Text 132
         if ($pic.Faces) {
@@ -266,7 +266,7 @@ function Show-DeskPick([string]$stage) {
     if ($stage -in 'understand', 'story', 'check' -or $d.Clips.Count -lt 2) { (N 'DeskPickBox').Visibility = 'Collapsed'; return }
     (N 'DeskPickBox').Visibility = 'Visible'; $open = Get-DeskClip; $n = 0
     foreach ($cl in $d.Clips) {
-        $n++; $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.GroupName = 'deskclip'; $rb.Content = "$n. $(Get-StageShort (Get-ClipName $cl) 26)"; $rb.DataContext = [string]$cl.Clip; $rb.IsChecked = ($open -and $cl.Clip -eq $open.Clip)
+        $n++; $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.GroupName = 'deskclip'; $rb.Content = $(if ($c.Room) { Get-StageShort (Get-ClipName $cl) 26 } else { "$n. $(Get-StageShort (Get-ClipName $cl) 26)" }); $rb.DataContext = [string]$cl.Clip; $rb.IsChecked = ($open -and $cl.Clip -eq $open.Clip)
         $rb.Add_Click({ param($src, $e) $script:deskClip = [string]$src.DataContext; $script:deskSaid = ''; Show-Stage $script:stage }); [void]$p.Children.Add($rb)
     }
 }
@@ -312,7 +312,7 @@ function Show-DeskNote([string]$seat) {
     if (-not $any) { [void]$p.Children.Add((New-Xaml (Get-QuietXaml 'Nothing yet: this job has not worked on this clip.'))) }
     $kb = N 'KeepBox'; $own = ''; if ($cl -and $cl.Meta.PSObject.Properties['seatNotes'] -and $cl.Meta.seatNotes -and $cl.Meta.seatNotes.PSObject.Properties[$seat]) { $own = [string]$cl.Meta.seatNotes.$seat.keep }
     $kb.Text = $own; (N 'KeepPanel').Visibility = $(if ($cl -and $next) { 'Visible' } else { 'Collapsed' })
-    (N 'KeepHead').Text = $(if ($next) { "WHAT $((Get-CrewThe $next).ToUpper()) MUST KEEP, IN YOUR WORDS" } else { '' })
+    (N 'KeepHead').Text = $(if ($next -and $c.Room) { "What $(Get-CrewThe $next) must keep, in your words" } elseif ($next) { "WHAT $((Get-CrewThe $next).ToUpper()) MUST KEEP, IN YOUR WORDS" } else { '' })
     $kt = New-Object Windows.Controls.TextBlock; $kt.Text = "Also make it a rule for $(Get-CrewThe $seat)"; $kt.TextWrapping = 'Wrap'; $kt.MaxWidth = 190; $kt.FontSize = 12
     (N 'KeepRule').Content = $kt; (N 'KeepRule').IsChecked = $false
 }
@@ -350,7 +350,7 @@ function Add-DeskRule {
 function Show-Desk([string]$stage) {
     $seat = Get-CrewSeatOfStage $stage; $script:deskSeat = $seat; $s = Get-CrewSeat $seat; $w = Get-CrewSeatWorker $seat $s; $d = $script:data
     (N 'DetailTitle').Text = $s.name
-    (N 'DetailScope').Text = "Job $($s.number) of 7  $([char]0xB7)  $((Get-StageTitle $stage))  $([char]0xB7)  $($s.job)"
+    (N 'DetailScope').Text = $(if ($c.Room) { "Job $($s.number) of 7: $((Get-StageTitle $stage))" } else { "Job $($s.number) of 7  $([char]0xB7)  $((Get-StageTitle $stage))  $([char]0xB7)  $($s.job)" }); if ($c.Room) { (N 'DetailScope').ToolTip = [string]$s.job }
     $script:quiet = $true
     foreach ($k in 'ai', 'rules', 'you') { $rb = N "DeskWho_$k"; $rb.Visibility = $(if ($s.may -contains $k) { 'Visible' } else { 'Collapsed' }); $rb.IsChecked = ($s.who -eq $k) }
     $script:quiet = $false
@@ -360,7 +360,7 @@ function Show-Desk([string]$stage) {
     if ($wait -and $wait.Seat -eq $seat) { $says = "Waiting for you at this desk$(if ($seat -eq 'story') { ': nothing is cut until you hand on' } elseif ($seat -in 'editor', 'designer') { ': the clips are cut and nothing is made until you hand on' } else { ': nothing goes on to Post until you hand on' }). " + $says }
     (N 'DeskSays').Text = $says; (N 'DeskSays').Foreground = Get-Brush $(if ($w.NotBuilt) { $c.Sub } else { $c.Text })
     Show-DeskBrief $seat; Show-DeskGiven $seat; Show-DeskPick $stage; Show-DeskNote $seat
-    $nw = N 'DeskWroteNote'; $nw.Text = switch ($stage) { 'story' { "$($d.Clips.Count + $d.Waiting.Count) kept  $([char]0xB7)  $($d.Held.Count) held back" } 'understand' { $(if ($d.Understood) { "$($d.Understood.SongCount) song(s)" } else { '' }) } default { "$(Get-StagePlural $d.Clips.Count 'clip')" } }
+    $nw = N 'DeskWroteNote'; $nw.Text = switch ($stage) { 'story' { "$($d.Clips.Count + $d.Waiting.Count) kept$(if ($c.Room) { ', ' } else { "  $([char]0xB7)  " })$($d.Held.Count) held back" } 'understand' { $(if ($d.Understood) { "$($d.Understood.SongCount) song(s)" } else { '' }) } default { "$(Get-StagePlural $d.Clips.Count 'clip')" } }
 }
 function Set-DeskWho([string]$who) {
     if ($script:quiet -or -not $script:deskSeat) { return }

@@ -183,4 +183,38 @@ Check 'B: no new gold: the controls use the theme''s switch, tick, segment and l
         try { $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview (Join-Path $w1Base "gold-$pg.png") -Page $pg -PreviewMenu folded -SkipSkinPick 2>&1 | Out-String } finally { $ErrorActionPreference = $eap; Reset-W1Env }
         $g = @([IO.File]::ReadAllLines($facts) | Where-Object { $_ -match '^gold (\d+)' }); if (-not $g.Count) { throw "$pg wrote no gold count" }; if ([int]($g[0] -replace '^gold (\d+).*$', '$1') -gt 3) { throw "$pg : $($g[0])" } } }
 
+# ---------------- C: the AI-tells audit's text items, Control room ----------------
+Check 'C1: in Control room small text is not set in capitals (button words and figures in mono are kept); Forest still sets it in capitals' {
+    $f = New-W1Recordings 'c1'
+    $r = Get-W1Shown 'home' 'controlroom' $f.Root
+    $small = @($r.Shown | Where-Object { $_.Size -le 12.5 -and $_.Text -match '[a-z]' }); if ($small.Count -lt 5) { throw "only $($small.Count) small texts in lower case: $(($r.Shown | Where-Object { $_.Size -le 12.5 } | ForEach-Object { $_.Text }) -join ' | ')" }
+    foreach ($t in 'Your recordings [1]', 'Details') { if (-not @($r.Shown | Where-Object { $_.Text -ceq $t }).Count) { throw "'$t' is not shown in sentence case" } }
+    $fig = @($r.Shown | Where-Object { $_.Text -match '^\d+(\.\d+)? (GB|MB)$' }); if (-not $fig.Count -or $fig[0].Face -notmatch 'Mono') { throw 'the size is not a mono figure' }
+    $fo = Get-W1Shown 'home' 'forest' $f.Root
+    $low = @($fo.Shown | Where-Object { $_.Size -le 12.5 -and $_.Text -cmatch '[a-z]' -and $_.Text -notmatch '^\d' }); $caps = @($fo.Shown | Where-Object { $_.Size -le 12.5 -and $_.Text -cmatch '[A-Z]{3}' -and $_.Text -cnotmatch '[a-z]' })
+    if ($caps.Count -lt 3) { throw "Forest lost its capitals: $(($fo.Shown | Where-Object { $_.Size -le 12.5 } | ForEach-Object { $_.Text }) -join ' | ')" } }
+Check 'C2/C3/C4: drawn in Control room, Home and Stages show no middle dot, no filler headline, no "quiet" or "real", and none of the three slogans; a clip with no headline is called by its song and its place' {
+    $f = New-W1Recordings 'c2'
+    foreach ($pg in 'home', 'stages') {
+        $r = Get-W1Shown $pg 'controlroom' $f.Root; $txt = @($r.Shown | ForEach-Object { $_.Text })
+        $dot = @($txt | Where-Object { $_.Contains([string][char]0xB7) }); if ($dot.Count) { throw "$pg shows a middle dot: $($dot -join ' | ')" }
+        $fill = @($txt | Where-Object { $_ -match '(?i)no title yet|no headline yet\)|^no headline yet$' }); if ($fill.Count) { throw "$pg shows a filler: $($fill -join ' | ')" }
+        $words = @($txt | Where-Object { $_ -match '(?i)\bquiet\b|\breal(ly)?\b|nobody has listened|nobody judged it|you post, not the app' }); if ($words.Count) { throw "$pg says: $($words -join ' | ')" }
+        if (-not @($txt | Where-Object { $_ -match 'Let Me Love U Better, at 9:47' }).Count) { throw "$pg does not name the clip by its song and place: $($txt -join ' | ')" }
+    } }
+Check 'C4/C5: the slogans are gone from the stage lines in every look, and the long lines are said short in Control room with the whole sentence kept' {
+    $r = Get-ClipStageRecord (Add-StVersion (New-StClip 'R highlight 01 at 0-03-58' 'A written headline') 'gameplay' 'passed' 'A written headline') $stU
+    foreach ($id in $script:StageOrder) { if ([string]$r.stages.$id.line -match '(?i)nobody has listened|nobody judged|you post, not the app') { throw "$id : $($r.stages.$id.line)" } }
+    if ($r.stages.check.line -notmatch 'measured only') { throw $r.stages.check.line }
+    Equal (Get-RoomShortLine 'No headline on Mixed: one is only ever written, never made up. Type one in Found clips, then make the clip again.') 'No headline. Type one in Found clips, then make the clip again.'
+    Equal (Get-RoomShortLine 'The song part ends and their words follow, 0:41 into the found clip. It ends on a sentence end (a full stop heard after "this." at 10:41).') 'Song ends at 0:41, then their words. Ends on a full stop at 10:41.'
+    Equal (Get-RoomShortLine 'Not written: the tool knows which song this is about and what is said after it, not what the claim is. Give it a headline in Review.') 'No headline: the finder knows the song and what is said after it, not the point. Write one on the Edit tab.'
+    Equal (Get-RoomShortLine 'Some other line.') ''
+    Equal (Get-ClipShownName ([pscustomobject]@{ clip = 'x highlight 01 at 0-09-47'; title = ''; needsHeadline = $true; song = [pscustomobject]@{ title = 'Let Me Love U Better' } }) '' -WithTime) 'Let Me Love U Better, at 9:47'
+    Equal (Get-ClipShownName ([pscustomobject]@{ clip = 'x highlight 01 at 1-02-03'; title = '' })) 'At 1:02:03 in the recording'
+    Equal (Get-ClipShownName ([pscustomobject]@{ clip = 'x highlight 01 at 0-09-47'; title = 'Written' }) '' -WithTime) 'Written' }
+Check 'C6: in Control room the "in the recording" line is grey and the status square is not gold while a job runs; the older looks keep their colours' {
+    $p = [IO.File]::ReadAllText((Join-Path $root 'Preview-Monitor.ps1')); if ($p -notmatch [regex]::Escape('x:Name="PvWhere" Text="" FontFamily="$monoFont" FontSize="12" Foreground="$(if ($c.Room) { $c.Sub } else { $songBg })"')) { throw 'the where line is still gold' }
+    $h = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1')); if ($h -notmatch [regex]::Escape("(N 'StatusDot').Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString(`$(if (@(`$jobs).Count) { `$(if (`$c.Room) { `$c.Text } else { `$c.Accent }) }")) { throw 'the status square still turns gold' } }
+
 Remove-Item $w1Base -Recurse -Force -ErrorAction SilentlyContinue
