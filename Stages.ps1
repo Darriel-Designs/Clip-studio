@@ -516,7 +516,9 @@ $script:CheckShort = @{
     'song-card' = 'The song card is wrong'; 'sentence-end' = 'Ends mid-sentence'; 'faces-even' = 'The two faces differ in size'; 'framing' = 'Faces framed too low or too large' }
 function Get-CheckShortName($k) {
     $id = [string]$k.id
-    if ($id -eq 'song-heard' -and [string]$k.said -match 'bigger') { return 'Song is the bigger part' }
+    if ($id -eq 'song-heard' -and [string]$k.said -match 'bigger') { return 'Song is the bigger part' }      # a result written before the 75/25 band
+    if ($id -eq 'song-heard' -and [string]$k.said -match '^Too much song') { return 'Too much song, too few of your words' }
+    if ($id -eq 'song-heard' -and [string]$k.said -match '^Too little song') { return 'Too little song, too much talk' }
     if ($script:CheckShort.ContainsKey($id)) { return [string]$script:CheckShort[$id] }
     $n = [string]$k.name; if ($n) { return (Get-StageShort $n 40) }
     return 'Needs a look'
@@ -615,7 +617,7 @@ function Get-RecordingStages([string]$Dir) {
     # Story
     $heldYou = & $count 'story' 'held'
     $sub = if ($held.Count -or $heldYou) { "$($held.Count + $heldYou) held back" } else { 'none held back' }
-    $how = if ($decided -cmatch 'AI') { 'The AI judged the clips the rules found, and its answer was put through the same rules.' } elseif ($uf) { 'By the plain rules, from what was understood: no song, no clip; a cold viewer must get it; the song is never the bigger part.' } else { 'By loudness and what was said. The Story rules need a recording that was understood first.' }
+    $how = if ($decided -cmatch 'AI') { 'The AI judged the clips the rules found, and its answer was put through the same rules.' } elseif ($uf) { 'By the plain rules, from what was understood: no song, no clip; a cold viewer must get it; the song is about 75 percent of it and your best words 25.' } else { 'By loudness and what was said. The Story rules need a recording that was understood first.' }
     $rail.story = & $mk $(if ($n -or $held.Count) { 'done' } else { 'not done yet' }) "$(Get-StagePlural ($n - $heldYou) 'clip') kept" $sub $how
     if ($story) { $wKeep = @($waiting | Where-Object { -not $_.HeldByYou }).Count + @($held | Where-Object { $_.PSObject.Properties['keep'] -and $_.keep }).Count
         $rail.story = & $mk 'needs you' "$(Get-StagePlural $wKeep 'clip') waiting for your yes" "nothing is cut yet; $($held.Count + @($waiting | Where-Object { $_.HeldByYou }).Count - @($held | Where-Object { $_.PSObject.Properties['keep'] -and $_.keep }).Count) held back" ($how + ' The run stopped here, as Settings asks: nothing is cut until you say so.') }

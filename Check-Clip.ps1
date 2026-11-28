@@ -10,9 +10,12 @@
 # word clipped by a cut or a joke that does not land, and they do not judge whether the moment is a good one.
 #
 # The checks:
-#   song-heard        (Reactions) the song is in the clip, by the recording's own clock AND by its sound, and is not the bigger part
-#   song-first        (Reactions) the song is heard inside the first 3 seconds, before anybody talks about it: by the
-#                     recording's clock, by its sound, and with none of the creator's own words in the opening
+#   song-heard        (Reactions) the song is in the clip, by the recording's own clock AND by its sound, and is about 75 percent
+#                     of it (W-0468): the check passes 60 to 85 percent song, with half a second of give either way, and fails
+#                     a clip that is under or over that band (it used to fail any clip where the song was the bigger part)
+#   song-first        (Reactions) the song is heard inside the first 3 seconds, before anybody talks about it (W-0467): by the
+#                     recording's clock, by its sound, with none of the creator's own words in the opening, and with nothing
+#                     before the moment's first piece (W-0481). It says how the clip opens: on the hook line, a sung line, or the start
 #   reaction-shown    (Reactions) a face is found in frames taken while the song plays
 #   first-frame       the first frame is not black, and (Reactions) has a face found on it
 #   black-frozen      no black stretch and no frozen stretch
@@ -32,6 +35,8 @@
 #   framing           (Reactions, a picture that follows the faces) the eyes sit 25 to 42 percent down their panel, the
 #                     lower chin is at least 320 px above the bottom (of a 1920 frame), and nothing is blown up past 1.25
 #                     times unless the cut to one person, full frame, was asked for
+# Not a check, reported beside them (the result's holdLine): what is on the screen at 0, 1.5 and 3 s (W-0470, the hold line):
+#   the words read back off the frame, the faces found, and whether the song card is up. Information only: it is never a pass or a fail.
 # Run by itself:  powershell -NoProfile -ExecutionPolicy Bypass -File Check-Clip.ps1 -CheckThis "<finished clip>.mp4"
 # Dot-source after Common.ps1 and Reaction-Layers.ps1. ASCII-only source.
 param([string]$CheckThis)
@@ -310,6 +315,16 @@ function Get-WordsOnFaceVerdict($f, $b, [double]$at) {
     if ($share -ge 0.03) { return "$($b.What) covers $([int](100 * $share)) percent of a face at $($at.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)) s" }
     return $null
 }
+# Which of the "faces" the face finder gave on one frame are faces (round 3): the finder takes a hand holding a phone, or a dark forearm at a corner, for a face.
+# The face that is his is the largest on the frame (the one the picture follows). A "face" under HALF the height of the largest is not one, and on a clip
+# of ONE person nothing but the largest is. Two people on camera keep both when they are about the same size.
+function Get-CheckRealFaces($faces, [int]$people) {
+    $fs = @($faces | Where-Object { $_ }); if ($fs.Count -lt 2) { return $fs }
+    $big = ($fs | ForEach-Object { [double]$_.H } | Measure-Object -Maximum).Maximum
+    $keep = @($fs | Where-Object { [double]$_.H -ge 0.5 * $big })
+    if ($people -eq 1 -and $keep.Count -gt 1) { $keep = @($keep | Sort-Object { [double]$_.H } -Descending | Select-Object -First 1) }
+    return @($keep)
+}
 # Checks one finished clip and writes the result with it. Returns the result (see the top of this file), or $null when
 # the file is not a finished clip of the app's. -NoSave: do not write anything (the result is only returned).
 function Test-FinishedClip([string]$File, [switch]$NoSave) {
@@ -324,10 +339,10 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     $map = $null; $drawn = $null; if ($meta) { $map = $meta."map_$layout"; $drawn = $meta."drawn_$layout" }
     $u = $null; $uf = Join-Path $dir 'understanding.json'; if (Test-Path -LiteralPath $uf) { try { $u = Get-Content -LiteralPath $uf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ } }
     $isRx = [bool]($u -and $u.PSObject.Properties['songs']); $recStart = $null; if ($isRx) { $recStart = Get-ClipRecStart $meta $base }
-    $checks = New-Object Collections.ArrayList
+    $checks = New-Object Collections.ArrayList; $script:holdLine = $null
     $add = { param([string]$id, [string]$name, [string]$result, [string]$value, [string]$said, [string]$frame = '') [void]$checks.Add([pscustomobject][ordered]@{ id = $id; name = $name; result = $result; value = $value; said = $said; frame = $frame }) }
     $ff = Get-ClipFfmpeg; $probe = $null; if ($ff) { $probe = Join-Path (Split-Path $ff) 'ffprobe.exe' }
-    $names = [ordered]@{ 'song-heard' = 'The song is heard in the clip'; 'song-first' = 'The song is heard inside the first 3 seconds'; 'reaction-shown' = 'The reaction shows while the song plays'; 'first-frame' = 'The first frame is not black and has a face'; 'black-frozen' = 'No black or frozen stretch'
+    $names = [ordered]@{ 'song-heard' = 'The song is heard, and is about 75 percent of the clip'; 'song-first' = 'The song is heard inside the first 3 seconds'; 'reaction-shown' = 'The reaction shows while the song plays'; 'first-frame' = 'The first frame is not black and has a face'; 'black-frozen' = 'No black or frozen stretch'
         'loudness' = 'Loudness'; 'picture-sound' = 'Picture and sound the same length'; 'safe-areas' = 'Words inside the safe areas'; 'words-over-face' = 'No words over a face'; 'face-edge' = 'No face cut by the edge'
         'captions-yours' = 'Captions only where your words are'; 'headline' = 'The headline'; 'song-card' = 'The song card shows the song''s title'; 'sentence-end' = 'The clip ends where a sentence ends' }
     if (-not $ff -or -not (Test-Path $probe)) {
@@ -366,19 +381,42 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     if ($rxOk) {
         $songs = @($u.songs | ForEach-Object { $_ } | Where-Object { $_ })
         if ($meta -and $meta.PSObject.Properties['song'] -and $meta.song) { $song = $songs | Where-Object { [int]$_.id -eq [int]$meta.song.id } | Select-Object -First 1 }
+        # ONE song span (round 3, second pass): where the clip's record has a moment, ITS song span is the song (the finder built the cut on it, and it ends where his
+        # first word starts); the check re-reading his words on its own (with the lyric lines and the microphone) judged "there's no way, bro." to be the song's own
+        # and counted 13.6 s of 13.6 s as song against the record's 10.3 s. Only a Hook tease (the stretches before T0, song with nobody talking) is counted by the clock.
+        $spanRec = $null; if ($meta -and $meta.PSObject.Properties['moment'] -and $meta.moment -and $meta.moment.PSObject.Properties['songSpan'] -and $meta.moment.songSpan -and $null -ne $meta.moment.songSpan.start -and $null -ne $meta.moment.songSpan.end) { $spanRec = $meta.moment.songSpan }
+        $t0S = 0.0; if ($map -and $map.PSObject.Properties['T0'] -and $null -ne $map.T0) { $t0S = [double]$map.T0 }
+        # (without a record the song is) the time the recording's clock says it plays AND none of his words are in it. The finder's song
+        # part ends where his first word starts, so it counts the same time; a clock alone counted his words over the song as song (clip 07: 74 percent
+        # in the record, 100 in the check). A word is never longer than 1.2 s here either.
+        $wordsIn = @(); $lwS = @(); if ($meta -and $meta.PSObject.Properties['lyrics'] -and $meta.lyrics) { $lwS = @($meta.lyrics.words) }
+        try { $wordsIn = @(Get-CreatorWords $u ($recStart + [double]$shown[0].A - 2) ($recStart + [double]$shown[-1].B + 2) $lwS $true | ForEach-Object { [pscustomobject]@{ S = [double]$_.s - $recStart; E = [Math]::Min([double]$_.e, [double]$_.s + 1.2) - $recStart } } | Sort-Object S) } catch { Add-SilentError $_ }
         foreach ($s in $(if ($song) { @($song) } else { $songs })) { foreach ($p in @($s.parts | ForEach-Object { $_ })) { foreach ($sh in $shown) {
             $a = [Math]::Max([double]$sh.A, [double]$p.start - $recStart); $b = [Math]::Min([double]$sh.B, [double]$p.end - $recStart)
-            if ($b - $a -gt 0.05) { $songFin += [pscustomobject]@{ A = $sh.At + ($a - $sh.A); B = $sh.At + ($b - $sh.A) }; $songSec += $b - $a }
+            if ($b - $a -le 0.05) { continue }
+            if ($spanRec -and [double]$sh.At -ge $t0S - 0.001) {
+                $a = [Math]::Max($a, [double]$spanRec.start - $recStart); $b = [Math]::Min($b, [double]$spanRec.end - $recStart)
+                if ($b - $a -gt 0.05) { $songFin += [pscustomobject]@{ A = $sh.At + ($a - $sh.A); B = $sh.At + ($b - $sh.A) }; $songSec += $b - $a }
+                continue
+            }
+            $cur = $a
+            foreach ($wd in @($wordsIn | Where-Object { $_.E -gt $a -and $_.S -lt $b })) {
+                if ($wd.S - $cur -gt 0.05) { $songFin += [pscustomobject]@{ A = $sh.At + ($cur - $sh.A); B = $sh.At + ($wd.S - $sh.A) }; $songSec += $wd.S - $cur }
+                $cur = [Math]::Max($cur, $wd.E)
+            }
+            if ($b - $cur -gt 0.05) { $songFin += [pscustomobject]@{ A = $sh.At + ($cur - $sh.A); B = $sh.At + ($b - $sh.A) }; $songSec += $b - $cur }
         } } }
     }
     $whyNoRx = if (-not $isRx) { '' } elseif ($null -eq $recStart) { 'where this clip sits in the recording was not kept with it' } elseif (-not $shown.Count) { 'how this clip lines up with the found clip was not kept with it' } else { '' }
 
-    # 1. the song is heard in the clip
+    # 1. the song is heard in the clip, and is about 75 percent of it (W-0468). The band is the moment rules' own (Reaction-Moments.ps1).
+    $bandLow = 0.60; $bandHigh = 0.85; if ($script:MomentRules -and $script:MomentRules.PSObject.Properties['ShareLow']) { $bandLow = [double]$script:MomentRules.ShareLow; $bandHigh = [double]$script:MomentRules.ShareHigh }
     if ($isRx) {
         try {
             if (-not $rxOk) { & $add 'song-heard' $names['song-heard'] 'not checked' '' $whyNoRx }
             elseif ($songSec -lt 3.0) { & $add 'song-heard' $names['song-heard'] 'fail' ("{0:N1} s of the song in a clip of {1:N1} s" -f $songSec, $len) 'The song is not in this clip (or under three seconds of it is). A reaction clip must play what is being reacted to.' }
-            elseif ($songSec -gt 0.5 * $len + 0.5) { & $add 'song-heard' $names['song-heard'] 'fail' ("{0:N1} s of the song in a clip of {1:N1} s" -f $songSec, $len) 'The song is the bigger part of this clip. The talk should be most of it.' }
+            elseif ($songSec -lt $bandLow * $len - 0.5) { & $add 'song-heard' $names['song-heard'] 'fail' ("{0:N1} s of the song in a clip of {1:N1} s ({2:P0})" -f $songSec, $len, ($songSec / [Math]::Max(0.1, $len))) "Too little song and too much talk: the aim is 75 percent song and 25 percent your best words, and this check passes $([int](100 * $bandLow)) to $([int](100 * $bandHigh)) percent song." }
+            elseif ($songSec -gt $bandHigh * $len + 0.5) { & $add 'song-heard' $names['song-heard'] 'fail' ("{0:N1} s of the song in a clip of {1:N1} s ({2:P0})" -f $songSec, $len, ($songSec / [Math]::Max(0.1, $len))) "Too much song and too few of your words: the aim is 75 percent song and 25 percent your best words, and this check passes $([int](100 * $bandLow)) to $([int](100 * $bandHigh)) percent song." }
             else {
                 # by its sound, on the finished file: music never drops for seconds on end the way talk does (the same test the understanding uses)
                 $longest = $songFin | Sort-Object { $_.B - $_.A } -Descending | Select-Object -First 1
@@ -391,7 +429,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
                         $lv = [ClipStudio.SongFinder]::Levels($raw, 8000); $tot = 0; $hit = 0
                         for ($t = [int][Math]::Ceiling($longest.A) + 2; $t -le [int][Math]::Floor($longest.B) - 3 -and $t -lt $lv[0].Length; $t++) { $tot++; if ($lv[0][$t] -gt -45.0 -and ($lv[2][$t] - $lv[0][$t]) -lt 20.0) { $hit++ } }
                         $val = "{0:N1} s of the song in a clip of {1:N1} s ({2:P0}); music heard by sound in {3} of {4} seconds looked at" -f $songSec, $len, ($songSec / [Math]::Max(0.1, $len)), $hit, $tot
-                        if ($tot -ge 1 -and $hit -ge 0.5 * $tot) { & $add 'song-heard' $names['song-heard'] 'pass' $val 'The song plays in the clip, by the recording''s clock and by its sound, and is not the bigger part.' }
+                        if ($tot -ge 1 -and $hit -ge 0.5 * $tot) { & $add 'song-heard' $names['song-heard'] 'pass' $val 'The song plays in the clip, by the recording''s clock and by its sound, and is within the 75 percent song, 25 percent your words band.' }
                         else { & $add 'song-heard' $names['song-heard'] 'fail' $val 'The recording''s clock says the song plays here, but it could not be heard as music in the finished clip.' }
                     }
                 }
@@ -414,7 +452,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
                     foreach ($sh in $shown) {
                         if ([double]$sh.At -ge 3.0) { break }
                         $ra = $recStart + [double]$sh.A; $rb = $recStart + [Math]::Min([double]$sh.B, [double]$sh.A + (3.0 - [double]$sh.At))
-                        $mine3 = @(Get-CreatorWords $u $ra $rb $lw3 $true | Where-Object { [double]$_.e -gt $ra + 0.05 -and [double]$_.s -lt $rb - 0.05 })
+                        $mine3 = @(Get-CreatorWords $u $ra $rb $lw3 $true | ForEach-Object { [pscustomobject]@{ s = [double]$_.s; e = [Math]::Min([double]$_.e, [double]$_.s + 1.2); w = [string]$_.w } } | Where-Object { [double]$_.e -gt $ra + 0.05 -and [double]$_.s -lt $rb - 0.05 })      # a word is never longer than 1.2 s (the finder's own rule): the ear runs a word on through the music
                         if ($mine3) { $firstSaid = [double]$sh.At + [Math]::Max(0.0, [double]$mine3[0].s - $ra); $firstText = ((@($mine3 | Select-Object -First 6 | ForEach-Object { [string]$_.w })) -join ' '); break }
                     }
                 }
@@ -423,8 +461,18 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
                 $raw3 = Join-Path $work 'first.raw'
                 $r3 = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-t', '6', '-i', $File, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', $raw3) 'Normal'
                 if ($r3.ExitCode -eq 0 -and (Test-Path $raw3) -and (Get-Item $raw3).Length -ge 48000) { $lv3 = [ClipStudio.SongFinder]::Levels($raw3, 8000); $hit3 = 0; for ($t = 0; $t -lt 3 -and $t -lt $lv3[0].Length; $t++) { if ($lv3[0][$t] -gt -45.0 -and ($lv3[2][$t] - $lv3[0][$t]) -lt 20.0) { $hit3++ } } }
-                $val = "the song plays for $($in3.ToString('0.0', $inv)) s of the first 3 s by the recording's clock; " + $(if ($null -ne $hit3) { "music heard by sound in $hit3 of the first 3 seconds; " } else { 'its sound could not be read; ' }) + $(if (-not $heardW) { 'the words were not heard' } elseif ($null -ne $firstSaid) { "your first words (`"$firstText`") come $($firstSaid.ToString('0.0', $inv)) s in" } else { 'none of your own words in the first 3 s' })
-                if ($in3 -lt 1.5) { & $add 'song-first' $names['song-first'] 'fail' $val 'The song is not heard in the first 3 seconds (under a second and a half of it is there). A reaction clip opens on what is reacted to.' }
+                $opensSaid = ''; $leadIn = $null
+                if ($meta -and $meta.PSObject.Properties['moment'] -and $meta.moment -and $meta.moment.songSpan) {
+                    $sp = $meta.moment.songSpan; $op = ''; if ($sp.PSObject.Properties['opens']) { $op = [string]$sp.opens }
+                    $opensSaid = $(switch ($op) { 'hook line' { "the cut opens on the song's hook line `"$([string]$sp.line)`"; " } 'sung line' { 'the cut opens on the song where a sung line begins; ' } 'song start' { 'the cut opens at the start of the stretch where the song plays; ' } 'mid line' { 'the cut opens on the song mid-line (no sung line was heard beginning near that point); ' } default { '' } })
+                    $pcs = @($meta.moment.pieces | ForEach-Object { $_ } | Where-Object { $_ })
+                    # W-0481: nothing before the moment. Where the clip's first second comes from, against where the moment's first piece starts (an opening taken from later, a tease, is the opening and not a lead-in)
+                    if ($pcs.Count -and $map -and [double]$map.T0 -le 0.001) { $at0 = ConvertTo-FoundTime $map 0.0; if ($null -ne $at0) { $leadIn = [double]$pcs[0].start - ($recStart + [double]$at0) } }
+                }
+                $val = $opensSaid + $(if ($null -ne $leadIn -and $leadIn -gt 0.35) { "something comes $($leadIn.ToString('0.0', $inv)) s before the moment's first piece; " } else { '' }) + "the song plays for $($in3.ToString('0.0', $inv)) s of the first 3 s by the recording's clock; " + $(if ($null -ne $hit3) { "music heard by sound in $hit3 of the first 3 seconds; " } else { 'its sound could not be read; ' }) + $(if (-not $heardW) { 'the words were not heard' } elseif ($null -ne $firstSaid) { "your first words (`"$firstText`") come $($firstSaid.ToString('0.0', $inv)) s in" } else { 'none of your own words in the first 3 s' })
+                if ($null -ne $firstSaid -and $firstSaid -lt 1.5) { & $add 'song-first' $names['song-first'] 'fail' $val "The clip opens on your words (`"$firstText`") before the song has been heard on its own. A reaction clip shows what is reacted to first; the verdict comes after the song part." }
+                elseif ($in3 -lt 1.5) { & $add 'song-first' $names['song-first'] 'fail' $val 'The song is not heard in the first 3 seconds (under a second and a half of it is there). A reaction clip opens on what is reacted to.' }
+                elseif ($null -ne $leadIn -and $leadIn -gt 0.35) { & $add 'song-first' $names['song-first'] 'fail' $val "Something comes before the moment: the clip opens $($leadIn.ToString('0.0', $inv)) s ahead of the moment's first piece. A short clip has nothing before the moment." }
                 elseif (-not $heardW) { & $add 'song-first' $names['song-first'] 'not checked' $val 'The song plays from the start by the recording''s clock, but the words of this recording were not heard, so it could not be told whether the clip opens on talk.' }
                 elseif ($null -ne $firstSaid -and $firstSaid -lt 1.5) { & $add 'song-first' $names['song-first'] 'fail' $val "The clip opens on your words (`"$firstText`") before the song has been heard on its own. A reaction clip shows what is reacted to first; the verdict comes after the song part." }
                 elseif ($null -eq $hit3) { & $add 'song-first' $names['song-first'] 'not checked' $val 'The song plays from the start by the recording''s clock, but the sound of the first seconds could not be read to confirm it.' }
@@ -519,7 +567,10 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     $capLooks = @(); $pickC = @($capAt | Where-Object { $_.A -ge $headTo + 0.1 -and ($_.B - $_.A) -ge 0.3 })
     if ($pickC.Count -gt 5) { $pickC = @(0, [int]($pickC.Count / 4), [int]($pickC.Count / 2), [int](3 * $pickC.Count / 4), ($pickC.Count - 1) | Select-Object -Unique | ForEach-Object { $pickC[$_] }) }
     foreach ($c in $pickC) { $capLooks += (& $look (($c.A + $c.B) / 2)) }
-    $headLook = $null; if ($head) { $headLook = & $look ([Math]::Min($headTo / 2, 1.5)) }
+    # where the song card on top hands to the headline (round 3), the headline is read after it lands, not under the card
+    $headFrom = 0.0; foreach ($hn in @($(if ($meta -and $meta.PSObject.Properties["artCover_$layout"]) { $meta."artCover_$layout" }), $(if ($meta -and $meta.PSObject.Properties['artCover_hook']) { $meta.artCover_hook }))) { if ($hn -and $hn.PSObject.Properties['shown'] -and $hn.shown -and $hn.PSObject.Properties['headlineLandsAt'] -and $null -ne $hn.headlineLandsAt) { $headFrom = [double]$hn.headlineLandsAt; break } }
+    $headAt = [Math]::Min($headTo / 2, 1.5); if ($headFrom -gt 0 -and $headTo -gt $headFrom) { $headAt = [Math]::Min([Math]::Max($headAt, $headFrom + 0.4), $headTo - 0.1) }
+    $headLook = $null; if ($head) { $headLook = & $look $headAt }
     # the card, when it steps aside for the captions, is looked for in the middle of the longest stretches it is shown
     $cardLooks = @(); if ($bar -and $isRx) { foreach ($cs in @(Get-BarShownSpans $bar $len | Where-Object { $_.B - $_.A -ge 0.8 } | Sort-Object { $_.B - $_.A } -Descending | Select-Object -First 3)) { $cardLooks += (& $look (($cs.A + $cs.B) / 2)) } }
     $allLooks = @(@($first) + @($songLooks) + @($capLooks) + @($headLook) + @($cardLooks) | Where-Object { $_ -and $_.Ok } | Sort-Object T -Unique)
@@ -529,6 +580,14 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     $lyricTokens = @($lyricTokens | Where-Object { $_ } | Select-Object -Unique)
     # every line of words read on a frame is one of: a caption, the headline, the player bar's own text, or something in the footage
     $marked = @()
+    # the song card on top (round 3): the rectangle the clip maker kept (drawn.artCover, else the first-frame note artCover_<layout>, whichever version was made) while it shows
+    $card = $null
+    foreach ($src in @($(if ($drawn -and $drawn.PSObject.Properties['artCover']) { $drawn.artCover } else { $null }), $(if ($meta -and $meta.PSObject.Properties["artCover_$layout"]) { $meta."artCover_$layout" } else { $null }), $(if ($meta -and $meta.PSObject.Properties['artCover_hook']) { $meta.artCover_hook } else { $null }))) {
+        if (-not $src -or ($src.PSObject.Properties['shown'] -and -not $src.shown) -or $null -eq $src.x) { continue }
+        $cw = $null; if ($src.PSObject.Properties['w'] -and $null -ne $src.w) { $cw = [double]$src.w } elseif ($src.PSObject.Properties['widthPx']) { $cw = [double]$src.widthPx }
+        $ch = $null; if ($src.PSObject.Properties['h'] -and $null -ne $src.h) { $ch = [double]$src.h } elseif ($src.PSObject.Properties['heightPx']) { $ch = [double]$src.heightPx }
+        if ($cw -and $ch) { $card = [pscustomobject]@{ x = [double]$src.x; y = [double]$src.y; w = $cw; h = $ch; from = [double]$src.from; to = [double]$src.to }; break }
+    }
     foreach ($lk in $allLooks) {
         $capNow = @($capAt | Where-Object { $lk.T -ge $_.A - 0.05 -and $lk.T -le $_.B + 0.05 } | ForEach-Object { Get-CheckTokens $_.Text })
         $headNow = @(); if ($head -and $lk.T -lt $headTo) { $headNow = @(Get-CheckTokens ([string]$head.text)) }
@@ -538,6 +597,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
             # (a caption or the headline is told by its words first: in the faces picture they share the band the bar's lyric rows open into)
             if ($headNow -and (Get-TokenHits $tk $headNow) -ge 0.5 * $tk.Count) { $kind = 'headline' }
             elseif ($capNow -and (Get-TokenHits $tk $capNow) -ge 0.5 * $tk.Count) { $kind = 'caption' }
+            elseif ($card -and [double]$lk.T -ge $card.from - 0.05 -and [double]$lk.T -le $card.to + 0.3 -and $cx -ge $card.x - 10 -and $cx -le $card.x + $card.w + 10 -and $cy -ge $card.y - 10 -and $cy -le $card.y + $card.h + 10) { $kind = 'card' }
             elseif ($bar -and $cx -ge [double]$bar.x - 10 -and $cx -le [double]$bar.x + [double]$bar.w + 10 -and $cy -ge [double]$bar.y - 10 -and $cy -le [double]$bar.y + [double]$bar.h + 10) { $kind = 'bar' }
             elseif ($ln.H -ge 0.6 * $letter -and $tk.Count -ge 1 -and (($tk -join '').Length -ge 4)) { $kind = $(if ($lyricTokens -and (Get-TokenHits $tk $lyricTokens) -ge 0.5 * $tk.Count) { 'footage' } else { 'big words' }) }      # as big as a caption, and not one the clip maker put there at this moment (a line of the song in the footage is the music app's own lyric view)
             $marked += [pscustomobject]@{ Look = $lk; Kind = $kind; Line = $ln; Tokens = $tk }
@@ -575,9 +635,11 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
         elseif (-not $overlay -and -not $bar) { & $add 'words-over-face' $names['words-over-face'] 'not checked' '' 'none of the words on this clip could be read back off the frames looked at' }
         else {
             $hits = @(); $tested = 0
+            $cv = $null; if ($card) { $cv = $card } elseif ($drawn -and $drawn.PSObject.Properties['artCover'] -and $drawn.artCover) { $cv = $drawn.artCover }      # the artist's cover on top (round 3): held to the same rule as the player bar
             foreach ($lk in $faceLooks) {
                 $boxes = @($overlay | Where-Object { $_.Look -eq $lk } | ForEach-Object { [pscustomobject]@{ X = $_.Line.X; Y = $_.Line.Y; W = $_.Line.W; H = $_.Line.H; What = "the $($_.Kind) `"$($_.Line.Text)`""; Kind = [string]$_.Kind } })
                 if ($bar -and (Test-BarShownAt $bar $lk.T)) { $boxes += [pscustomobject]@{ X = [double]$bar.x; Y = [double]$bar.y; W = [double]$bar.w; H = [double]$bar.h; What = 'the player bar'; Kind = 'bar' } }
+                if ($cv -and [double]$lk.T -ge [double]$cv.from -and [double]$lk.T -lt [double]$cv.to) { $boxes += [pscustomobject]@{ X = [double]$cv.x; Y = [double]$cv.y; W = [double]$cv.w; H = [double]$cv.h; What = 'the cover'; Kind = 'bar' } }
                 foreach ($f in @($lk.Faces)) { foreach ($b in $boxes) { $tested++
                     $why = Get-WordsOnFaceVerdict $f $b ([double]$lk.T); if ($why) { $hits += [pscustomobject]@{ Look = $lk; Why = $why } } } }
             }
@@ -593,12 +655,12 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
             if (-not $faceLooks) { & $add 'face-edge' $names['face-edge'] 'not checked' '' 'the face finder built into Windows could not be used on the frames' }
             else {
                 $cut = @(); $seam = $(if ($drawn -and $drawn.faces -and [int]$drawn.people -eq 2) { $(if ($meta -and $meta.PSObject.Properties['picture'] -and $meta.picture -and $meta.picture.PSObject.Properties['faces'] -and $meta.picture.faces -and [int]$meta.picture.faces.seam -gt 0) { [double]$meta.picture.faces.seam } else { 960.0 * $H / 1920.0 }) } else { -1 })
-                foreach ($lk in $faceLooks) { foreach ($f in @($lk.Faces)) {
+                foreach ($lk in $faceLooks) { foreach ($f in @(Get-CheckRealFaces $lk.Faces $people)) {      # (a hand with a phone at a corner is not a face: see Get-CheckRealFaces)
                     $edgeWhy = @(); if ($f.X -le 0.02 * $W) { $edgeWhy += 'the left edge' }; if ($f.X + $f.W -ge 0.98 * $W) { $edgeWhy += 'the right edge' }; if ($f.Y -le 0.01 * $H) { $edgeWhy += 'the top edge' }; if ($f.Y + $f.H -ge 0.99 * $H) { $edgeWhy += 'the bottom edge' }
                     if ($seam -gt 0 -and $f.Y + $f.H / 2 -gt $seam -and $f.Y -le $seam + 0.008 * $H) { $edgeWhy += 'the top of the lower close-up' }
                     if ($seam -gt 0 -and $f.Y + $f.H / 2 -lt $seam -and $f.Y + $f.H -ge $seam - 0.008 * $H) { $edgeWhy += 'the bottom of the upper close-up' }
                     if ($edgeWhy) { $cut += [pscustomobject]@{ Look = $lk; Why = "a face touches $($edgeWhy -join ' and ') at $($lk.T.ToString('0.0', $inv)) s" } } } }
-                $short = @($faceLooks | Where-Object { @($_.Faces).Count -lt $people }); $counts = (@($faceLooks | ForEach-Object { @($_.Faces).Count })) -join ', '
+                $short = @($faceLooks | Where-Object { @(Get-CheckRealFaces $_.Faces $people).Count -lt $people }); $counts = (@($faceLooks | ForEach-Object { @($_.Faces).Count })) -join ', '
                 $val = "faces found per frame: $counts ($people expected)"
                 if ($cut) { & $add 'face-edge' $names['face-edge'] 'fail' $val ((@($cut | Select-Object -First 3 | ForEach-Object { $_.Why })) -join '; ') (& $save $cut[0].Look 'face-edge') }
                 elseif ($people -ge 1 -and $short.Count -gt 0.5 * $faceLooks.Count) { & $add 'face-edge' $names['face-edge'] 'fail' $val "Fewer than $people face(s) could be found in $($short.Count) of $($faceLooks.Count) frames: somebody may be cut off, turned away or covered." (& $save $short[0] 'face-edge') }
@@ -703,7 +765,15 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
                             $tailSaid = "; the last tenth of a second is $([int][Math]::Round($refE - $tailE)) dB under the talk before it"; $tailLoud = (($refE - $tailE) -lt 6.0) }
                     }
                 } catch { Add-SilentError $_ }
-                if (-not $before) { & $add 'sentence-end' $names['sentence-end'] 'not checked' '' 'None of your own words were heard in the last twelve seconds of the clip, so there is no sentence to end on.' }
+                $recEnd = $null; if ($meta -and $meta.PSObject.Properties['moment'] -and $meta.moment -and $meta.moment.PSObject.Properties['after'] -and $meta.moment.after -and [bool]$meta.moment.after.endsOnSentence -and [string]$meta.moment.after.words) { $recEnd = $meta.moment }
+                if (-not $before -and $recEnd) {
+                    # this check's own reading (the lyric lines, the microphone's level) took the words said over the song for the song's; the record says what the finder heard
+                    # as his and where it ends. The clip must end where the record's last piece does, and the record's end must be a sentence end.
+                    $pe = [double]@($recEnd.pieces | ForEach-Object { $_ })[-1].end; $gap = $endRec - $pe
+                    if ([Math]::Abs($gap) -le 0.35) { & $add 'sentence-end' $names['sentence-end'] 'pass' "by the record: the clip ends $([Math]::Round([Math]::Abs($gap), 2)) s from where the cut ends, on $([string]$recEnd.after.endsOn)" 'The clip ends where the cut ends, and the cut ends on a sentence end as the word times say (this check''s own reading of the words took the words over the song for the song''s, so the record is what says it).' }
+                    else { & $add 'sentence-end' $names['sentence-end'] 'fail' "by the record: the clip ends $([Math]::Round($gap, 2)) s from where the cut ends" 'The clip does not end where the cut ends, so it may stop inside a sentence.' }
+                }
+                elseif (-not $before) { & $add 'sentence-end' $names['sentence-end'] 'not checked' '' 'None of your own words were heard in the last twelve seconds of the clip, so there is no sentence to end on.' }
                 else {
                     $last = $before[-1]; $le = [Math]::Min([double]$last.e, [double]$last.s + 1.2); $stops = [bool]@($near | Where-Object { ([string]$_.w) -match '[.!?]["'')\]]?$' }).Count
                     $val = "the last word is `"$([string]$last.w)`", ending $([Math]::Round($endRec - $le, 2)) s before the clip does$tailSaid"
@@ -718,6 +788,24 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
         } catch { & $add 'sentence-end' $names['sentence-end'] 'not checked' '' "it could not be measured ($($_.Exception.Message))" }
     }
 
+    # 13. NOT a check: the hold line (W-0470). What is on the screen at 0, 1.5 and 3 s, as it was read back off those frames: the words, the
+    # faces, and whether the song card is up. The aim is about 58 percent still watching at 3 s and 50 percent at 5 s; this only reports what
+    # the first three seconds hold, so the person who looks can see it. It is never a pass or a fail, and it cannot make a clip "need a look".
+    try {
+        $holdAt = @(); $cardTitleKey = ''
+        if ($isRx -and $meta -and $meta.PSObject.Properties['song'] -and $meta.song) { $sg = @($u.songs | ForEach-Object { $_ } | Where-Object { $_ -and [int]$_.id -eq [int]$meta.song.id }) | Select-Object -First 1; if ($sg -and [string]$sg.title) { $cardTitleKey = ConvertTo-PlainKey ([string]$sg.title) } }
+        foreach ($ht in 0.0, 1.5, 3.0) {
+            if ($ht -gt $len - 0.1) { continue }
+            $hk = & $look $ht; $hw = @(); $hf = $null; $hc = $null
+            if ($hk.Ok -and $hk.Read) { $hw = @($hk.Lines | ForEach-Object { [string]$_.Text } | Where-Object { $_ -and $_.Trim().Length -ge 2 }) }
+            if ($hk.Ok -and $hk.Found) { $hf = @($hk.Faces).Count }
+            if ($cardTitleKey -and $hk.Ok -and $hk.Read) { $hc = [bool]@($hw | Where-Object { (ConvertTo-PlainKey $_) -match [regex]::Escape($cardTitleKey) }).Count }
+            $holdAt += [pscustomobject][ordered]@{ at = $ht; words = @($hw | Select-Object -First 6); read = [bool]($hk.Ok -and $hk.Read); faces = $hf; card = $hc }
+        }
+        $holdSaid = (@($holdAt | ForEach-Object { "at $($_.at.ToString('0.0', $inv)) s: " + $(if (-not $_.read) { 'the words could not be read back' } elseif ($_.words.Count) { 'words ' + ((@($_.words | ForEach-Object { '"' + $_ + '"' })) -join ', ') } else { 'no words' }) + '; ' + $(if ($null -eq $_.faces) { 'faces not counted' } else { "$($_.faces) face(s)" }) + $(if ($null -ne $_.card) { $(if ($_.card) { '; the song card is up' } else { '; no song card' }) }) }) -join ' | ')
+        $script:holdLine = [pscustomobject][ordered]@{ info = 'Reported for him to look at. Never a pass or a fail.'; aim = 'about 58 percent still watching at 3 s and 50 percent at 5 s (W-0470): a target for the first seconds, measured later on posts'; at = @($holdAt); said = $holdSaid }
+    } catch { Add-SilentError $_; $script:holdLine = [pscustomobject][ordered]@{ info = 'Reported for him to look at. Never a pass or a fail.'; at = @(); said = "the first seconds could not be read ($($_.Exception.Message))" } }
+
     # the frames that failed go beside the clip; frames from an earlier check of this clip are cleared first
     if (-not $NoSave) {
         Get-ChildItem -LiteralPath $fi.DirectoryName -File -Filter '*.jpg' -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith("$($fi.BaseName) check ") } | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -731,6 +819,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
     $said = if ($ok) { "passed all $($checks.Count) checks. Nobody has listened." } else { "NEEDS A LOOK: $($fails.Count) failed, $($unknown.Count) not checked, of $($checks.Count). " + ($reasons -join ' | ') + ' Nobody has listened.' }
     $res = [pscustomobject][ordered]@{ version = $script:CheckVersion; checked = (Get-Date -Format 's'); clip = $fi.Name; result = $(if ($ok) { 'passed' } else { 'needs a look' }); said = $said; reasons = @($reasons)
         listened = $false; nobodyListened = $script:CheckNobody; notRun = @($(if (-not $isRx) { 'The checks that need the recording to have been understood (the song heard, the reaction shown, a face on the first frame and at the edges, captions on your own words, a sentence end) are for Reactions clips and were not run on this one.' })); checks = @($checks) }
+    if ($script:holdLine) { $res | Add-Member -NotePropertyName holdLine -NotePropertyValue $script:holdLine -Force }
     if (-not $NoSave -and $meta) { try { Update-ClipMeta $metaFile $base @{ "check_$layout" = $res } -OnlyIfExists } catch { Add-SilentError $_ } }
     return $res
 }

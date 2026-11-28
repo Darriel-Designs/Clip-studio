@@ -48,7 +48,7 @@ Check 'there are eight seats, with plain role names, and every stage has exactly
     foreach ($st in (Get-StageList)) { Equal @($s | Where-Object { $_.stage -eq $st.id }).Count 1 }; Equal ($s | Where-Object { $_.id -eq 'ops' }).stage ''
     Equal (Get-CrewSeatOfStage 'cut') 'editor'; Equal (Get-CrewStageOfSeat 'gate') 'check'; Equal (Get-CrewNextSeat 'story') 'editor'; Equal (Get-CrewNextSeat 'poster') ''; Equal (Get-CrewNextSeat 'ops') '' }
 Check 'every seat has a brief: plain ASCII, under its size, and as long as the design counted it' {
-    $want = @{ labeller = 158; story = 495; editor = 414; designer = 337; sound = 207; gate = 419; poster = 226; ops = 150 }
+    $want = @{ labeller = 158; story = 495; editor = 438; designer = 337; sound = 207; gate = 419; poster = 226; ops = 150 }
     foreach ($s in (Get-CrewSeats)) { if (-not $s.brief) { throw "$($s.id) has no brief" }; if ($s.brief -match '[^\x09\x0A\x0D\x20-\x7E]') { throw "$($s.id): not ASCII" }; if ($s.brief.Length -gt $s.briefMax) { throw "$($s.id): $($s.brief.Length) letters, over $($s.briefMax)" }
         Equal $s.briefWords $want[$s.id]; Equal $s.briefIs 'app'; if (-not $s.holds.Count) { throw "$($s.id) holds nothing" } } }
 Check 'the owner''s own words are in the briefs that judge, exactly as he wrote them' { foreach ($id in 'story', 'gate') { if ((Get-CrewSeat $id).brief -notmatch 'thats not a good clip cause it doesnt even show what were reacting to thats not an intelligently made clip and poor judgement') { throw "$id" } } }
@@ -223,8 +223,9 @@ Check 'a change at the Editor''s desk is held to the same rules, and a refusal s
     $d = New-SeDir 'cut3'; $mf = Join-Path $d 'clips.json'; $before = ((Get-SeMeta $d).moment | ConvertTo-Json -Depth 9)
     $r = Edit-CrewCut $mf $seClip 'takeOut' 0 239 265.5; Equal $r.Ok 'False'; if ($r.Said -notmatch 'Refused by the rules: the song part must be at least 5 seconds') { throw $r.Said }
     $r = Edit-CrewCut $mf $seClip 'takeOut' 0 285.5 301; Equal $r.Ok 'False'; if ($r.Said -notmatch 'a piece under 1 second is not shown') { throw $r.Said }
-    $r = Edit-CrewCut $mf $seClip 'takeOut' 0 267 284; Equal $r.Ok 'False'; if ($r.Said -notmatch 'the song is never the bigger part') { throw $r.Said }
     Equal ((Get-SeMeta $d).moment | ConvertTo-Json -Depth 9) $before; if ((Get-SeMeta $d).PSObject.Properties['seatDirty']) { throw 'marked as changed' } }
+Check 'a hand edit is no longer refused because the song would be the bigger part (that rule is gone: the clip is about 75 percent song, and Check judges the share)' {
+    $d = New-SeDir 'cut3b'; $mf = Join-Path $d 'clips.json'; $r = Edit-CrewCut $mf $seClip 'takeOut' 0 267 284; if ([string]$r.Said -match 'bigger part') { throw "refused for the old rule: $($r.Said)" }; Equal $r.Ok 'True' }
 Check 'the start and the end are moved at the Editor''s desk, inside the footage the found clip holds' {
     $d = New-SeDir 'cut4'; $mf = Join-Path $d 'clips.json'; $r = Edit-CrewCut $mf $seClip 'endEarlier' 0 0 0 2; Equal $r.Ok 'True'; Equal (Get-SeMeta $d).moment.pieces[-1].end 299
     $r = Edit-CrewCut $mf $seClip 'startEarlier' 0 0 0 1; Equal $r.Ok 'True'; Equal (Get-SeMeta $d).moment.pieces[0].start 237

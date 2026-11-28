@@ -85,8 +85,8 @@ You are the EDITOR for one short vertical clip of a reaction video. The Story wr
 
 Your one job: decide exactly what is in the clip. Where the song part starts and stops, which stretches of talk come out, and where the clip ends. You do not pick a different moment, write the headline or design anything.
 
-- Frame one is already the moment. The clip opens on the song part, where a sung line begins. No lead-in.
-- The song part is only as long as it takes to cause the reaction. It is never the bigger part of the clip and never the whole song.
+- Frame one is already the moment. The clip opens on the song: its hook line when it can be placed, else where a sung line begins. Never on talk, and no lead-in.
+- The clip is about 75 percent song and 25 percent his best words (the song part is about three times what is said after it). No length is set and none is capped: the moment decides how long it runs.
 - By ten seconds in, something must still be promised and not yet paid.
 - Take out dead talk: filler, a false start, a line that adds nothing, a line that only makes sense with talk the viewer never saw. For every kept line ask what it makes the viewer want next. A line that sells nothing is a cut.
 - Words only ever come out. Nothing is moved or put in another order. What is left must still read as something a person would say.
@@ -204,7 +204,7 @@ $script:CrewInfo = @{
     editor = @{ name = 'Editor'; job = 'Decides exactly what is in the clip: the song part, what comes out, where it ends.'; may = @('ai', 'rules', 'you'); lock = ''; aiBuilt = $false; briefMax = 2900
         hands = 'The cut, and the second the reaction lands.'
         leaves = 'The words of one clip, with their times. No pictures.'
-        holds = @('The song part is at least 5 seconds and never the bigger part.', 'The clip ends where a sentence ends.', 'Words only come out. Nothing is moved.', 'Every cut is moved to a quiet point of the real sound.') }
+        holds = @('The song part is at least 5 seconds, and the clip is about 75 percent song and 25 percent his words.', 'The clip ends where a sentence ends.', 'Words only come out. Nothing is moved.', 'Every cut is moved to a quiet point of the real sound.') }
     designer = @{ name = 'Designer'; job = 'Makes what is written on the clip read well on a phone.'; may = @('ai', 'rules', 'you'); lock = ''; aiBuilt = $false; briefMax = 2500
         hands = 'The dressed clip, and what was put on the picture.'
         leaves = 'The caption lines and 3 frames of the finished clip.'
@@ -946,7 +946,7 @@ function Get-CrewCutProblem($m) {
     if (-not $ps.Count) { return 'nothing would be left of the clip' }
     foreach ($p in $ps) { if (([double]$p.end - [double]$p.start) -lt [double]$r.MinPiece - 0.01) { return "a piece under $([double]$r.MinPiece) second is not shown (the piece at $(Format-MomentClock ([double]$p.start)) would be $(([double]$p.end - [double]$p.start).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)) s)" } }
     if ($m.songSpan -and [double]$m.songSeconds -lt [double]$r.SongMin - 0.05) { return "the song part must be at least $([int]$r.SongMin) seconds, or nobody can tell what is being reacted to (it would be $(([double]$m.songSeconds).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)) s)" }
-    if ([double]$m.length -gt 0 -and [double]$m.songSeconds -gt 0.5 * [double]$m.length + 0.05) { return "the song is never the bigger part of a clip (it would be $([int][Math]::Round(100 * [double]$m.songSeconds / [double]$m.length)) percent)" }
+    # (the song used to be refused when it was the bigger part: the clip is now about 75 percent song, and Check judges the share, so a hand edit is not refused for it)
     return ''
 }
 # You work the cut list at the Editor's desk. $Action:

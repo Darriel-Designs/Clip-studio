@@ -721,11 +721,16 @@ function Get-KeyPoints([double[]]$v, [double]$step, [double]$tol) {
 # pad'), and took 96 terms, 3442; clips 01 and 02 passed that once the side guard added its small moves. Then the points are taken
 # further apart (4, 6, 8, 12, 16 px) until it fits. A path that fits at 3 px is written exactly as before.
 $script:PanExprMax = 3300      # as ffmpeg reads it: each TT counted as up to 10 characters, the clock Get-PanChain puts in for it, such as (t+12.345)
+# Round 3 (the 9:47 moment could not be made: ffmpeg "Failed to configure input pad on Parsed_crop_3"). Measured cause: the loop below ended at 16 px
+# and RETURNED the last expression whether it fitted or not; a path that moves a lot (281 looks, the face outside the frame's side for 51 of them) is
+# still over the cap at 16 px, ffmpeg refuses an expression that long, and the make fails. Now the points go on being taken further apart (24 to 128
+# px), and as a last resort the points are thinned (every second one dropped, the first and last always kept) until it fits: it ALWAYS fits.
 function Get-PanKeyExpression([double[]]$v, [double]$step) {
-    $e = ''; foreach ($tol in 3.0, 4.0, 6.0, 8.0, 12.0, 16.0) { $e = Get-KeyExpression @(Get-KeyPoints $v $step $tol); if ($e.Length + 8 * ([regex]::Matches($e, 'TT')).Count -le $script:PanExprMax) { return $e } }
+    $fits = { param([string]$e) ($e.Length + 8 * ([regex]::Matches($e, 'TT')).Count) -le $script:PanExprMax }
+    $e = ''; foreach ($tol in 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0, 128.0) { $pts = @(Get-KeyPoints $v $step $tol); $e = Get-KeyExpression $pts; if (& $fits $e) { return $e } }
+    while ($pts.Count -gt 2) { $thin = @(); for ($i = 0; $i -lt $pts.Count; $i++) { if ($i -eq 0 -or $i -eq $pts.Count - 1 -or ($i % 2) -eq 0) { $thin += , $pts[$i] } }; $pts = $thin; $e = Get-KeyExpression $pts; if (& $fits $e) { return $e } }
     return $e
-}
-function Get-KeyExpression($points) {
+}function Get-KeyExpression($points) {
     $f = { param([double]$v) $v.ToString('0.###', $script:PicInv) }; $ps = @($points)
     if (-not $ps.Count) { return '0' }
     $e = (& $f $ps[0][1])
@@ -1134,4 +1139,146 @@ function New-SongArtTile([string]$clipFile, $artBox, [int]$sw, [int]$sh, [double
         return $png
     } catch { Add-SilentError $_; return $null }
     finally { Remove-Item $raw -Force -ErrorAction SilentlyContinue }
+}
+
+# ---------- the artist on top, from the first frame (round 3: W-0472 and W-0473) ----------
+# His words: "both", the artist on top and him underneath, the artist being "the album cover or a good picture of the artist from that drop".
+# The cover is only ever the one the app already cut from the player on screen (Get-SongArtBox, kept with the clip as `art`): nothing is
+# fetched and nothing is guessed. Drawn as a large rounded picture at the top of the frame from frame 0, with him under it, in the room
+# above his face. HOW LONG it holds: 3.0 s, the length of the hold line he set (W-0470: about 58 percent still watching at 3 s). It is the
+# FIRST-FRAME rule and not the clip: the song card (with the same cover on its tile) names the song for the rest, and the last 0.25 s is a
+# fade, so the face is back by 3 s. Not drawn, and the clip says why in plain words (record and log) while the first frame stays as it was:
+# no cover was found; (two faces and the OVER look were left out in the first build and are drawn now, see the handover below); (an OVER
+# clip); the room above his face is under 240 px at 1920 (a cover that small shows no artist).
+$script:ArtCoverHold = 3.0
+$script:ArtCoverTop = 260.0        # px at 1920: a little under the platform's own bar (250)
+$script:ArtCoverMax = 560.0
+$script:ArtCoverMin = 240.0
+$script:ArtCoverGap = 24.0         # px between the cover's foot and the top of his face box
+$script:ArtCoverFade = 0.25
+# Round 3, his second ruling (W-0472/0473 "both"): a clip whose headline stands where the cover does (the words over his head, or two faces) hands over: the cover is on
+# top from frame 0, the headline comes in at 1.75 s and the cover fades out over 0.25 s as it lands (gone at 2.0 s), so the hook still reads inside 3 s (W-0470).
+# Two faces: a SQUARE cover as tall as the gap between the two faces allows (at most 300 px at 1920, at least 140), centred on the seam where the gap holds it,
+# never nearer a face than 24 px; its rectangle is kept with the clip (drawn_<layout>.artCover) for the words-over-face check.
+$script:ArtCoverHoldHand = 2.0
+$script:ArtCoverHandoff = 1.75
+$script:ArtCoverBand = 300.0
+$script:ArtCoverBandMin = 140.0
+# ---------- the song card on top, from the first frame (round 3, SABLE's ruling after W-0472/0473) ----------
+# The picture cut from the player on screen is NEVER drawn as a cover: it is a small blurred crop and looks broken (02 and 06: blown up and
+# hiding the title). Until a real cover image exists the first frame shows the SONG CARD itself, large, at the top, with him underneath: the title
+# in capitals with capitals of at least 60 px at 1920 (the largest that the room allows, up to 96), the artist under it at 40 px or more. It is only
+# ever the title and artist the understanding established; with none, no card is drawn (a name is never guessed). Timing as before: on from frame 0;
+# where a headline stands in the same place (OVER, two faces) the headline lands at 1.75 s while the card fades out over 0.25 s (gone at 2.0 s), and
+# the ordinary song card, which waits for the headline, takes over; one person UNDER holds 3.0 s. Not drawn when the room is too small for capitals
+# of 60 px with the artist under them (about 180 px of height at 1920), and the clip says so with the numbers. A real cover image would be drawn
+# through Add-RealCoverToGraph (none today: Get-RealCoverImage finds none unless a clip names a file in tools\covers).
+$script:CardCapsMin = 60.0         # px at 1920
+$script:CardCapsMax = 96.0
+$script:CardArtistMin = 40.0       # px of the artist's lettering at 1920
+$script:CardPad = 16.0
+function Get-TextCapsRatio([string]$font) {
+    Add-Type -AssemblyName System.Drawing
+    $gp = New-Object Drawing.Drawing2D.GraphicsPath; try { $ff = New-Object Drawing.FontFamily $font } catch { $ff = New-Object Drawing.FontFamily 'Arial' }
+    $gp.AddString('H', $ff, 1, 100.0, (New-Object Drawing.PointF 0, 0), [Drawing.StringFormat]::GenericTypographic); $b = $gp.GetBounds(); $gp.Dispose(); $ff.Dispose(); return [double]($b.Height / 100.0)
+}
+# The largest card that fits: Lines (the title, in capitals, broken on words, at most three), TitlePx (the font size), CapsPx (the height of its capitals), ArtistPx, W, H. $null when none fits.
+function Get-FirstFrameCardFit([string]$title, [string]$artist, [string]$font, [double]$maxW, [double]$maxH, [double]$k) {
+    Add-Type -AssemblyName System.Drawing
+    $title = ([string]$title).Trim().ToUpper(); $artist = ([string]$artist).Trim(); if (-not $title) { return $null }
+    try { $fam = New-Object Drawing.FontFamily $font } catch { $fam = New-Object Drawing.FontFamily 'Arial' }
+    $bmp = New-Object Drawing.Bitmap 4, 4; $g = [Drawing.Graphics]::FromImage($bmp); $sf = [Drawing.StringFormat]::GenericTypographic; $sf.FormatFlags = $sf.FormatFlags -bor [Drawing.StringFormatFlags]::MeasureTrailingSpaces
+    try {
+        $ratio = Get-TextCapsRatio $font; $pad = $script:CardPad * $k; $inner = $maxW - 2 * $pad
+        $measure = { param([string]$s, [double]$px) $f = New-Object Drawing.Font $fam, ([single]$px), ([Drawing.FontStyle]::Bold), ([Drawing.GraphicsUnit]::Pixel); try { return [double]$g.MeasureString($s, $f, 100000, $sf).Width } finally { $f.Dispose() } }
+        $aPx = $script:CardArtistMin * $k; $aw = 0.0; if ($artist) { $aw = & $measure $artist $aPx; if ($aw -gt $inner) { return $null } }
+        for ($caps = $script:CardCapsMax * $k; $caps -ge $script:CardCapsMin * $k - 0.01; $caps -= 4 * $k) {
+            $px = $caps / $ratio; $lines = @(); $cur = ''
+            foreach ($wd in ($title -split '\s+' | Where-Object { $_ })) { $try = $(if ($cur) { "$cur $wd" } else { $wd }); if ((& $measure $try $px) -le $inner -or -not $cur) { $cur = $try } else { $lines += $cur; $cur = $wd } }
+            if ($cur) { $lines += $cur }
+            if ($lines.Count -gt 3) { continue }
+            $widest = 0.0; foreach ($l in $lines) { $widest = [Math]::Max($widest, (& $measure $l $px)) }; if ($widest -gt $inner) { continue }
+            $lineH = $px * 1.12; $ap = $aPx; if ($artist) { $ap = [Math]::Max($aPx, 0.5 * $px); while ($ap -gt $aPx -and (& $measure $artist $ap) -gt $inner) { $ap -= 2 } }
+            $h = 2 * $pad + $lines.Count * $lineH + $(if ($artist) { 0.18 * $px + 1.2 * $ap } else { 0.0 })
+            if ($h -le $maxH) { return [pscustomobject]@{ Lines = @($lines); TitlePx = [Math]::Round($px, 1); CapsPx = [Math]::Round($caps, 1); ArtistPx = [Math]::Round($ap, 1); LineH = [Math]::Round($lineH, 1); W = [int](2 * [Math]::Ceiling(([Math]::Max($widest, $(if ($artist) { & $measure $artist $ap } else { 0.0 })) + 2 * $pad) / 2)); H = [int][Math]::Ceiling($h); Font = $font; Artist = $artist } }
+        }
+        return $null
+    } finally { $g.Dispose(); $bmp.Dispose(); $fam.Dispose() }
+}
+function New-FirstFrameCardPng([string]$path, $fit, $look, [double]$k) {
+    Add-Type -AssemblyName System.Drawing
+    $bmp = New-Object Drawing.Bitmap ([int]$fit.W), ([int]$fit.H), ([Drawing.Imaging.PixelFormat]::Format32bppArgb); $g = [Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'; $g.Clear([Drawing.Color]::Transparent)
+        $hex = { param([string]$h, [int]$a) $c = [Drawing.ColorTranslator]::FromHtml($h); [Drawing.Color]::FromArgb($a, $c.R, $c.G, $c.B) }
+        $r = [int](22 * $k); $d = 2 * $r; $w = [int]$fit.W; $hh = [int]$fit.H; $p = New-Object Drawing.Drawing2D.GraphicsPath
+        $p.AddArc(0, 0, $d, $d, 180, 90); $p.AddArc($w - $d - 1, 0, $d, $d, 270, 90); $p.AddArc($w - $d - 1, $hh - $d - 1, $d, $d, 0, 90); $p.AddArc(0, $hh - $d - 1, $d, $d, 90, 90); $p.CloseFigure()
+        $br = New-Object Drawing.SolidBrush (& $hex ([string]$look.Ink) 245); $g.FillPath($br, $p); $br.Dispose(); $p.Dispose()
+        try { $fam = New-Object Drawing.FontFamily ([string]$fit.Font) } catch { $fam = New-Object Drawing.FontFamily 'Arial' }
+        $sf = [Drawing.StringFormat]::GenericTypographic; $sf.Alignment = 'Center'
+        $ft = New-Object Drawing.Font $fam, ([single]$fit.TitlePx), ([Drawing.FontStyle]::Bold), ([Drawing.GraphicsUnit]::Pixel); $bt = New-Object Drawing.SolidBrush (& $hex ([string]$look.Paper) 255)
+        $y = [double]($script:CardPad * $k); foreach ($l in @($fit.Lines)) { $g.DrawString([string]$l, $ft, $bt, (New-Object Drawing.RectangleF 0, ($y - 0.28 * [double]$fit.TitlePx), $w, (1.7 * [double]$fit.TitlePx)), $sf); $y += [double]$fit.LineH }      # the rectangle is taller than the line, or GDI+ draws nothing; the lettering is moved up by the font's own top room
+        if ([string]$fit.Artist) { $fa = New-Object Drawing.Font $fam, ([single]$fit.ArtistPx), ([Drawing.FontStyle]::Bold), ([Drawing.GraphicsUnit]::Pixel); $ba = New-Object Drawing.SolidBrush (& $hex ([string]$look.Accent) 255); $g.DrawString([string]$fit.Artist, $fa, $ba, (New-Object Drawing.RectangleF 0, ($y + 0.18 * [double]$fit.TitlePx - 0.28 * [double]$fit.ArtistPx), $w, (1.7 * [double]$fit.ArtistPx)), $sf); $fa.Dispose(); $ba.Dispose() }
+        $ft.Dispose(); $bt.Dispose(); $fam.Dispose(); $bmp.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $g.Dispose(); $bmp.Dispose() }
+    return $path
+}
+$script:ArtCoverHold = 3.0
+$script:ArtCoverHair = 0.25      # of the face box's height, above the box
+$script:BarChinSlack = -40.0     # the small card steps aside when the chin is more than this many px (at 1920) from its top: the finder's face box ends lower than the chin as seen (06: 12 percent covered)
+function Get-ArtCoverPlan($layout, [int]$W, [int]$H, [double]$from, [bool]$wordsOnTop = $false, [bool]$canHand = $true, [string]$title = '', [string]$artist = '', [string]$font = 'Arial Black') {
+    $o = [pscustomobject]@{ Ok = $false; Why = ''; Mode = 'under'; HeadTop = $null; X = 0; Y = 0; Width = 0; Height = 0; From = $from; To = ($from + $script:ArtCoverHold); Handoff = $null; Room = 0; FaceTop = $null; Fit = $null }
+    if (-not ([string]$title).Trim()) { $o.Why = 'the song''s name was not established, so there is no song card to show on top (a name is never guessed) and the first frame is as it was'; return $o }
+    if ($H -le $W * 1.5) { $o.Why = 'the song card on top is made for tall clips (9:16), so the first frame is as it was'; return $o }
+    if (-not $layout -or -not $layout.OwnBand) { $o.Why = 'the faces picture is not used for this clip, so there is no place worked out for the song card and the first frame is as it was'; return $o }
+    $k = $H / 1920.0; $two = ([int]$layout.People -eq 2); $z = Get-ClipSafeZone $W $H; $maxW = [double]($W - [Math]::Max(70, $z.Left) - [Math]::Max(70, $z.Right))
+    if ($two -or $wordsOnTop) {
+        $o.Mode = $(if ($two) { 'two' } else { 'over' }); $o.To = $from + $script:ArtCoverHoldHand; $o.Handoff = [double]$script:ArtCoverHandoff
+        if (-not $canHand) { $o.Why = 'the headline of this version is not a cover layer that can come in after the song card, so the first frame is as it was'; return $o }
+    }
+    if ($two) {
+        if (-not $layout.PSObject.Properties['Slot'] -or -not $layout.Slot -or -not $layout.PSObject.Properties['Panels'] -or @($layout.Panels).Count -lt 2) { $o.Why = 'the gap between the two faces was not worked out, so the first frame is as it was'; return $o }
+        $top = [Math]::Max([double]$layout.Slot.Top, [double]$layout.Panels[0].Face.Y + [double]$layout.Panels[0].Face.H + $script:ArtCoverGap * $k)
+        $bot = [Math]::Min([double]$layout.Slot.Bottom, [double]$layout.Panels[1].Face.Y - $script:ArtCoverGap * $k)
+        $room = $bot - $top; $o.Room = [int][Math]::Floor($room); $o.FaceTop = [Math]::Round([double]$layout.Panels[1].Face.Y, 0)
+    } else {
+        $top = $script:ArtCoverTop * $k
+        $pan = $null; if ($layout.PSObject.Properties['Pan']) { $pan = $layout.Pan }
+        if (-not $pan -or -not $pan.PSObject.Properties['FaceTop'] -or -not $pan.FaceTop -or [double]$pan.Step -le 0) { $o.Why = 'where his face sits was not worked out for this clip, so the first frame is as it was'; return $o }
+        $hold = $(if ($wordsOnTop) { $script:ArtCoverHoldHand } else { $script:ArtCoverHold }); $ft = @($pan.FaceTop); $step = [double]$pan.Step
+        $i0 = [Math]::Max(0, [int][Math]::Floor($from / $step)); $i1 = [Math]::Min($ft.Count - 1, [int][Math]::Ceiling(($from + $hold) / $step))
+        if ($i1 -lt $i0) { $o.Why = 'where his face sits was not worked out for the first seconds, so the first frame is as it was'; return $o }
+        # his HEAD, not the face box: the finder's box starts at the forehead and the hair stands above it (05: the card's foot was 26 px over the box and covered the hair). Hair is
+        # allowed 0.25 of the face box's height above the box (the box's height from the eye line: it is the box top plus 0.30 of its height); an estimate, never measured on the hair itself.
+        $eye = $null; if ($pan.PSObject.Properties['EyeLine'] -and $pan.EyeLine) { $eye = @($pan.EyeLine) }
+        $min = [double]::MaxValue; $boxTop = [double]::MaxValue; for ($i = $i0; $i -le $i1; $i++) { $hair = 0.0; if ($eye -and $i -lt $eye.Count) { $hair = [Math]::Max(0.0, [double]$script:ArtCoverHair * ([double]$eye[$i] - [double]$ft[$i]) / 0.30) }; $min = [Math]::Min($min, [double]$ft[$i] - $hair); $boxTop = [Math]::Min($boxTop, [double]$ft[$i]) }
+        $o.FaceTop = [Math]::Round($boxTop, 0); $o.HeadTop = [Math]::Round($min, 0); $bot = $min - $script:ArtCoverGap * $k; $room = $bot - $top; $o.Room = [int][Math]::Floor($room)
+    }
+    $fit = Get-FirstFrameCardFit $title $artist $font $maxW ([Math]::Max(0.0, $room)) $k
+    if (-not $fit) { $o.Why = ("there is {0:N0} px of room{1} and the song card needs about {2:N0} px for capitals of {3:N0} px with the artist under them, so the first frame is as it was" -f [Math]::Max(0, $room), $(if ($two) { ' between the two faces' } else { " under the $([int]$top) px edge, above his head (the face box starts at $([int]$o.FaceTop) px, his head about $([int]$o.HeadTop) px)" }), ((2 * $script:CardPad + 1.30 * $script:CardCapsMin / (Get-TextCapsRatio $font) + 1.2 * $script:CardArtistMin) * $k), ($script:CardCapsMin * $k)); return $o }
+    $o.Fit = $fit; $o.Width = [int]$fit.W; $o.Height = [int]$fit.H; $o.X = [int](2 * [Math]::Floor(($W - $fit.W) / 4))
+    if ($two) {
+        $y = [Math]::Max($top, [Math]::Min([double]$layout.Seam - $fit.H / 2.0, $bot - $fit.H))
+        if ($y -gt [double]$layout.Seam -or $y + $fit.H -lt [double]$layout.Seam) { $o.Why = 'the gap between the two faces does not reach the seam, so the first frame is as it was'; return $o }
+        $o.Y = [int][Math]::Round($y)
+    } else { $o.Y = [int][Math]::Round($top) }
+    $o.Ok = $true; return $o
+}
+# A real cover image (none today). Get-RealCoverImage finds one only when the clip's own notes name a file that is in tools\covers; the app fetches nothing.
+# Add-RealCoverToGraph would lay it where the card goes (its height square, at the card's left); with no image it hands the graph back untouched.
+function Get-RealCoverImage($meta) {
+    if (-not $meta -or -not $meta.PSObject.Properties['coverImage'] -or -not [string]$meta.coverImage) { return $null }
+    $f = Join-Path (Join-Path $script:ToolsDir 'covers') ([IO.Path]::GetFileName([string]$meta.coverImage)); if (Test-Path -LiteralPath $f) { return $f }; return $null
+}
+function Add-RealCoverToGraph([string]$Graph, [string]$ImageFile, $Plan, [double]$From, [double]$To) {
+    if (-not $ImageFile -or -not (Test-Path -LiteralPath $ImageFile) -or -not $Plan -or -not $Plan.Ok) { return $Graph }
+    $rel = 'work/' + [Guid]::NewGuid().ToString('N') + '.png'; New-Item -ItemType Directory -Force (Join-Path $script:ToolsDir 'work') | Out-Null; Copy-Item -LiteralPath $ImageFile (Join-Path $script:ToolsDir $rel) -Force
+    return (Add-ArtCoverToGraph $Graph $rel ([int]$Plan.X) ([int]$Plan.Y) $From $To)
+}
+# The cover over the finished picture (the graph's single [v]) from $From for the hold, fading out over the last 0.25 s. Returns the graph as it was when it cannot be done.
+function Add-ArtCoverToGraph([string]$Graph, [string]$RelPath, [int]$X, [int]$Y, [double]$From, [double]$To) {
+    if (([regex]::Matches($Graph, '\[v\]')).Count -ne 1 -or -not $RelPath) { return $Graph }
+    $f = { param([double]$x) $x.ToString('0.###', $script:PicInv) }; $dur = [Math]::Max(0.6, $To - $From)
+    $src = "movie=$($RelPath):loop=0,setpts=N/30/TB,fps=30,format=rgba,trim=duration=$(& $f $dur),fade=t=out:st=$(& $f ($dur - $script:ArtCoverFade)):d=$(& $f $script:ArtCoverFade):alpha=1,setpts=PTS+$(& $f $From)/TB[arc]"
+    return $Graph.Replace('[v]', '[arv]') + ";$src;[arv][arc]overlay=x=$($X):y=$($Y):eof_action=pass[v]"
 }

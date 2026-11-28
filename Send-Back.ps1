@@ -184,9 +184,12 @@ function Edit-MomentForNote($moment, $u, $actions, [double]$recStart, [double]$c
     }
     if (-not $changed) { return [pscustomobject]@{ Moment = $null; Did = @($did); NotDone = @($not) } }
     $m = Update-MomentTotals $m
-    # the song is never the bigger part of a clip: when a change leaves it so, say it now, and by how much to open later
-    if ([double]$m.songSeconds -gt 0.5 * [double]$m.length -and [double]$m.length -gt 0) { $did += "The song is now $([int][Math]::Round(100 * [double]$m.songSeconds / [double]$m.length)) percent of the clip, and Check stops a clip where the song is the bigger part. To put that right, send it back to Cut with `"start later by $([int][Math]::Ceiling(2 * [double]$m.songSeconds - [double]$m.length + 1)) seconds`"." }
-    elseif ([double]$m.songSeconds + 2.5 -gt 0.5 * ([double]$m.length + 2.5)) { $did += "The song is now close to half of the clip. A Hook cut opens with a little more of the song, so Check may stop it for that; if it does, send it back to Cut with `"start later by $([int][Math]::Ceiling(2 * [double]$m.songSeconds - [double]$m.length + 4)) seconds`"." }
+    # the song is about 75 percent of a clip (W-0468): when a change leaves its share outside what Check passes, say it now
+    if ([double]$m.length -gt 0) {
+        $shNow = [double]$m.songSeconds / [double]$m.length; $rl = $script:MomentRules
+        if ($shNow -gt [double]$rl.ShareHigh) { $did += "The song is now $([int][Math]::Round(100 * $shNow)) percent of the clip, and Check passes $([int](100 * $rl.ShareLow)) to $([int](100 * $rl.ShareHigh)) percent song (the aim is 75 percent song, 25 percent your best words). To put that right, send it back to Cut with `"start later by $([int][Math]::Ceiling(([double]$m.songSeconds - [double]$rl.SongShareAim * [double]$m.length) / (1.0 - [double]$rl.SongShareAim))) seconds`"." }
+        elseif ($shNow -lt [double]$rl.ShareLow) { $did += "The song is now $([int][Math]::Round(100 * $shNow)) percent of the clip, and Check passes $([int](100 * $rl.ShareLow)) to $([int](100 * $rl.ShareHigh)) percent song (the aim is 75 percent song, 25 percent your best words), so there is too much talk. Shorten what is said, or start earlier in the song." }
+    }
     $m.notes = @($m.notes) + @("Sent back to Cut with $whose. " + ($did -join ' '))
     return [pscustomobject]@{ Moment = $m; Did = @($did); NotDone = @($not) }
 }

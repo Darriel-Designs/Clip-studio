@@ -395,6 +395,7 @@ try {
                 # only the creator's own words, as the recording was understood. None of their own: no captions at all,
                 # never "everything that was said" (on a reaction that is the song).
                 $listen = { $relL = New-ClipCaptions $clip.FullName $capFrom; if ($relL) { $pL = Join-Path $ToolsDir $relL; try { Read-Srt $pL } finally { Remove-Item $pL -Force -ErrorAction SilentlyContinue } } }
+                if ($rx.U.PSObject.Properties['transcript'] -and $rx.U.transcript -and [string]$rx.U.transcript.track -eq 'mic' -and -not $rx.PSObject.Properties['MicDb']) { try { Add-Member -InputObject $rx -NotePropertyName MicDb -NotePropertyValue @(Get-MicLevels $clip.FullName) } catch { Add-SilentError $_ } }
                 $rc = Get-ReactionCaptions $rx $rxLyrics $rxLineChars $listen $rxOverSong
                 $rxCues = @($rc.Cues)
                 # a line whose speaker the understanding knows is shown in that person's colour (from the brand); the rest keep the usual look
@@ -479,8 +480,8 @@ try {
     }
     # The song's real cover for the player bar, cut from the player the understanding found on screen. Where it is, is
     # kept with the clip. None found: the bar keeps its drawn note.
-    $rxArtRel = ''
-    if ($rx -and $rx.Song -and $rx.Song.player -and [string]$rx.Song.title) {
+    $rxArtRel = ''; $artBox = $null; $artSaid = ''      # the cover is looked for whenever a player was found on screen (the artist on top needs it too), title or none
+    if ($rx -and $rx.Song -and $rx.Song.player) {
         try {
             $artBox = $null; $artKnown = ($rx.Meta -and $rx.Meta.PSObject.Properties['art'] -and $rx.Meta.art)
             if ($rx.Song.PSObject.Properties['art'] -and $rx.Song.art) { $artBox = $rx.Song.art } elseif ($artKnown) { if (-not $rx.Meta.art.none) { $artBox = $rx.Meta.art } }
@@ -506,6 +507,7 @@ try {
         $over = [bool]($wp -and [string]$wp.Kind -eq 'over')      # OVER: every word, the headline and the card live in the slot at the top of the frame
         if ($over) { $place = @{ Y = [int][Math]::Round($script:OverSlotTop * $H / 1920.0); LyricsAbove = $false } }      # the card's top is the slot's top
         $hideTo = 0.0; if ($lay -and $lay.OwnBand -and $coverTime -and ($over -or ([int]$lay.Slot.Bottom -gt [int]$lay.BarY -and [int]$lay.Slot.Top -lt [int]$lay.BarY + [int](160 * $H / 1920.0)))) { $hideTo = [double]$coverTime[1] }      # the headline's band is where the bar is (or in an OVER clip, the card's own place): the bar waits until the headline is gone
+        if ($script:artHideEnd -gt $hideTo) { $hideTo = [double]$script:artHideEnd }      # one song card on screen at a time: the small card waits while the big one on top is up
         $barLyrics = $rxLyrics; $goneCard = @()
         if ($one) {
             $barLyrics = [pscustomobject]@{ lines = @(); words = @(); note = 'one person fills the frame, so the card has no lyric rows: they open upward over the chin and mouth' }
@@ -522,7 +524,7 @@ try {
                 if ($lay.PSObject.Properties['Pan'] -and $lay.Pan) {
                     $endAll = 0.0; foreach ($sgP in @($segments)) { $endAll = [Math]::Max($endAll, [double]$sgP.Out + [double]$sgP.Len) }
                     for ($tt = 0.0; $tt -lt $endAll; $tt += 0.2) {
-                        foreach ($sgP in @($segments)) { if ($tt -ge [double]$sgP.Out - 0.001 -and $tt -lt [double]$sgP.Out + [double]$sgP.Len) { $src = [double]$sgP.Src + $tt - [double]$sgP.Out; if ((Get-PanChinMax $lay.Pan ($src - 0.1) ($src + 0.1)) -gt [double]$lay.BarY + 25.0 * $H / 1920.0) { $chinSpans += , @($tt, [Math]::Min($endAll, $tt + 0.2)) }; break } }
+                        foreach ($sgP in @($segments)) { if ($tt -ge [double]$sgP.Out - 0.001 -and $tt -lt [double]$sgP.Out + [double]$sgP.Len) { $src = [double]$sgP.Src + $tt - [double]$sgP.Out; if ((Get-PanChinMax $lay.Pan ($src - 0.1) ($src + 0.1)) -gt [double]$lay.BarY + $script:BarChinSlack * $H / 1920.0) { $chinSpans += , @($tt, [Math]::Min($endAll, $tt + 0.2)) }; break } }
                     }
                 }
                 $goneCard = @(Get-CardStepAside $cs $chinSpans $false)
@@ -668,7 +670,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $slimUnder = 0.0
         if ($hasHead -and $rx -and $rx.Song) {
             try {
-                $chinSp = @(); for ($j = 0; $j -lt @($base.Chin).Count; $j++) { $tS = $j * $step; if ((Get-PanChinMax $base ($tS - 0.1) ($tS + 0.1)) -gt [double]$lay.BarY + 25.0 * $k) { $chinSp += , @(($tS - $headFrom), ($tS + $step - $headFrom)) } }
+                $chinSp = @(); for ($j = 0; $j -lt @($base.Chin).Count; $j++) { $tS = $j * $step; if ((Get-PanChinMax $base ($tS - 0.1) ($tS + 0.1)) -gt [double]$lay.BarY + $script:BarChinSlack * $k) { $chinSp += , @(($tS - $headFrom), ($tS + $step - $headFrom)) } }
                 $capRel = @($clCard | ForEach-Object { , @(([double]$_.Start - $headFrom), ([double]$_.End - $headFrom)) })
                 if (Test-SlimRides $capRel $chinSp $false ($headTo - $headFrom) ($endT - $headFrom)) { $slimUnder = Get-SlimRoom (Get-SlimFontSize $k) $k }      # the drawing's own rule (Reaction-Layers.ps1)
             } catch { Add-SilentError $_ }
@@ -840,8 +842,85 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $ps = @(@(foreach ($sp in @($spans | Where-Object { $_ })) { Convert-SpanAfterCuts $sp $cuts $fps }) | Where-Object { $_ }); $mf = Get-SwearMuteFilter $ps; if (-not $mf) { return }
         $tmpOut = [IO.Path]::Combine((Split-Path $file), ('~mute ' + [Guid]::NewGuid().ToString('N') + '.mp4'))
         $r = Invoke-ClipFfmpeg $full @('-hide_banner', '-loglevel', 'error', '-y', '-i', $file, '-map', '0:v:0', '-c:v', 'copy', '-map', '0:a:0', '-af', $mf, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', $tmpOut) 'Idle' $ToolsDir
-        if ($r.ExitCode -eq 0 -and (Test-Path $tmpOut) -and (Get-Item $tmpOut).Length -gt 0) { Move-Item -LiteralPath $tmpOut -Destination $file -Force; Write-Log "$(Split-Path $file -Leaf): $($ps.Count) swear(s) of his starred in the captions and muted in the sound ($((@($ps | ForEach-Object { '{0:N2}-{1:N2} s' -f $_[0], $_[1] })) -join ', '), on the finished clip's clock, 20 ms fades, no tone, after the levelling)" }
+        if ($r.ExitCode -eq 0 -and (Test-Path $tmpOut) -and (Get-Item $tmpOut).Length -gt 0) { Move-Item -LiteralPath $tmpOut -Destination $file -Force; try { Write-Log "$(Split-Path $file -Leaf): after the mute, $((Set-ClipPeakGuard $file).Said)" } catch { Add-SilentError $_ }; Write-Log "$(Split-Path $file -Leaf): $($ps.Count) swear(s) of his starred in the captions and muted in the sound ($((@($ps | ForEach-Object { '{0:N2}-{1:N2} s' -f $_[0], $_[1] })) -join ', '), on the finished clip's clock, 20 ms fades, no tone, after the levelling)" }
         else { Remove-Item $tmpOut -Force -ErrorAction SilentlyContinue; Write-Log "FAILED muting the swears in $(Split-Path $file -Leaf): exit $($r.ExitCode): $($r.Error). The clip keeps its sound as it was." }
+    }
+    # The sound of a Reactions clip (round 3, Get-ClipMixGraph in Common.ps1): his voice comes up to meet the song and the song is never turned
+    # down under him; the music under his talk only when this clip's record says so (off otherwise). $in: the sound to take (0:a:0 or a label),
+    # $trimM: what each input is cut to first, $shiftM: how much earlier the clip's seconds fall on that graph's clock. Returns the plan (its Graph
+    # is the audio part, ending in [$outL]), or $null when the sound is left as it was. What was done is said once and kept with the clip.
+    $script:mixSaid = @{}
+    function Get-RxMixFor($cuesM, [string]$in, [string]$trimM, [string]$outL, [double]$shiftM, [string]$layoutM) {
+        if (-not $rx -or -not $rx.Song -or $PreviewDir) { return $null }
+        try {
+            $spansS = @(Get-SongSpansInClip $rx.Song $rx.Start $rx.Length)
+            # his own words, straight from what was understood (the same ones the captions are made from), so the mix does not depend on the captions being on; the caption lines are used only when none can be read
+            $cueM = @(); try { $lyM = @(); if ($rxLyrics) { $lyM = @($rxLyrics.words) }; $cueM = @(Get-CreatorWords $rx.U $rx.Start ($rx.Start + $rx.Length) $lyM $rxOverSong $(if ($rx.PSObject.Properties['MicDb']) { @($rx.MicDb) } else { @() }) | ForEach-Object { [pscustomobject]@{ Start = [double]$_.s - [double]$rx.Start; End = [double]$_.e - [double]$rx.Start } }) } catch { Add-SilentError $_ }
+            if (-not $cueM) { $cueM = @($cuesM) }
+            $overM = @(Get-TalkSpansBySong $cueM $spansS 'over'); $onlyM = @(Get-TalkSpansBySong $cueM $spansS 'only')
+            $mic = ''; if ($rx.U.PSObject.Properties['transcript'] -and $rx.U.transcript -and [string]$rx.U.transcript.track -eq 'mic' -and (Get-AudioTrackCount $clip.FullName) -ge 2) { $mic = '0:a:1' }
+            $bed = ''; $bedRange = $null; $bedFile = ''
+            $opt = Get-ClipMusicUnderTalk (Get-ClipMetaEntry $clip)
+            if ($opt) { $bed = $opt.Mode; if ($bed -eq 'song') { $sp1 = @($spansS | Where-Object { $_.Playing } | Select-Object -First 1); if ($sp1) { $bedRange = @([double]$sp1.A, [double]$sp1.B) } } else { $bedFile = 'sounds/' + $opt.File } }
+            $m = Get-ClipMixGraph $in $mic $trimM $outL $overM $onlyM $shiftM -1.0 $bed $bedRange $bedFile
+            if (-not $script:mixSaid.ContainsKey($layoutM)) {
+                $script:mixSaid[$layoutM] = 1; Write-Log "$($clip.Name): sound of the $layoutM version: $($m.Said)"
+                $rd = { param($sp) @($sp | ForEach-Object { [pscustomobject]@{ from = [Math]::Round([double]$_[0], 2); to = [Math]::Round([double]$_[1], 2) } }) }
+                Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "sound_$layoutM" = ([pscustomobject]@{ mode = $m.Mode; liftDb = $m.LiftDb; talkOverSong = (& $rd $overM); talkWithNoSong = (& $rd $onlyM); microphoneTrack = [bool]$mic; musicUnderTalk = $(if ($opt) { $opt.Mode } else { 'off' }); limiterDbfs = -1.0; said = $m.Said }) } -OnlyIfExists
+            }
+            if ($m.Graph) { return $m }; return $null
+        } catch { Add-SilentError $_; Write-Log "$($clip.Name): the sound of the $layoutM version could not be worked out ($($_.Exception.Message)), so it is as it was"; return $null }
+    }
+    # The audio of a Hook cut's body (what follows the tease): the old chain, or the mix's. $teaseB: it follows a tease (a label, and a short fade in).
+    function Get-HookBodyAudio([bool]$teaseB, $cuesM, [double]$s0M, [double]$eM) {
+        $f3 = { param([double]$x) $x.ToString('0.000', $inv) }
+        $trimM = "atrim=start=$(& $f3 $s0M):end=$(& $f3 $eM),asetpts=PTS-STARTPTS"; if ($teaseB) { $trimM += ',afade=t=in:st=0:d=0.12' }
+        $mixH = $null; if ($hasAudio) { $mixH = Get-RxMixFor $cuesM $(if ($teaseB) { 'ab' } else { '0:a:0' }) $trimM $(if ($teaseB) { 'ba' } else { 'a' }) $s0M 'hook' }
+        if ($mixH) { return $mixH.Graph }
+        if ($teaseB) { return "[ab]$trimM[ba]" }; return "[0:a]$trimM[a]"
+    }
+    # The artist on top from frame 0 (round 3, Reaction-Picture.ps1 Get-ArtCoverPlan): the plan, the picture cut for it, and what was decided said once
+    # in the log and kept with the clip (artCover_<layout>). $faceFrom: where in the found clip the picture's first second comes from (where his face is looked for);
+    # $outFrom: where on the graph's clock the cover starts. Returns the cover to draw, or $null (the first frame stays as it was, and the clip says why).
+    $script:artCoverRec = @{}
+    function Get-ArtCoverFor([double]$faceFrom, [double]$outFrom, [string]$layoutM, [bool]$canHand = $true) {
+        if (-not $rx -or -not $rx.Song -or $PreviewDir) { return $null }
+        $res = $null
+        try {
+            $overW = [bool]($script:wordPlan -and [string]$script:wordPlan.Kind -eq 'over'); $layA = $null; if ($rxPic) { $layA = $rxPic.Layout }
+            $look = Get-SongBarLook $(if ($rxBrand) { $rxBrand } else { Get-Brand })
+            $pl = Get-ArtCoverPlan $layA $W $H $faceFrom $overW $canHand ([string]$rx.Song.title) ([string]$rx.Song.artist) ([string]$look.Head); $script:artCoverRec.Remove($layoutM)
+            $real = Get-RealCoverImage $rx.Meta
+            $note = [pscustomobject]@{ shown = $false; kind = 'none'; why = $pl.Why }
+            if ($pl.Ok) {
+                $png = Join-Path (Join-Path $ToolsDir 'work') ('card-' + [Guid]::NewGuid().ToString('N') + '.png'); New-Item -ItemType Directory -Force (Split-Path $png) | Out-Null
+                [void](New-FirstFrameCardPng $png $pl.Fit $look ($H / 1920.0))
+                $len = [double]($pl.To - $pl.From); $hf = $null; if ($null -ne $pl.Handoff) { $hf = $outFrom + [double]$pl.Handoff }
+                $res = [pscustomobject]@{ Plan = $pl; Rel = 'work/' + (Split-Path $png -Leaf); From = $outFrom; To = ($outFrom + $len); HeadFrom = $hf; Real = $real }; $script:assFilesMore += $res.Rel
+                $script:artCoverRec[$layoutM] = [pscustomobject]@{ x = [int]$pl.X; y = [int]$pl.Y; w = [int]$pl.Width; h = [int]$pl.Height; from = 0.0; to = [Math]::Round($len, 2); mode = [string]$pl.Mode; kind = 'song card' }
+                $note = [pscustomobject]@{ shown = $true; kind = 'song card'; mode = $pl.Mode; from = 0.0; to = [Math]::Round($len, 2); headlineLandsAt = $(if ($null -ne $pl.Handoff) { [double]$pl.Handoff } else { $null }); widthPx = $pl.Width; heightPx = $pl.Height; x = $pl.X; y = $pl.Y; roomPx = $pl.Room; faceTopPx = $pl.FaceTop; titleCapsPx = $pl.Fit.CapsPx; artistPx = $pl.Fit.ArtistPx; titleLines = @($pl.Fit.Lines).Count
+                    why = $(if ($real) { 'a real cover image is on top' } else { 'song card on top: no real cover image yet (the picture cut from the player on screen is never used as a cover: it looks broken)' }) + $(if ($pl.Mode -eq 'under') { "; it is on from the first frame for $($script:ArtCoverHold) seconds with a 0.25 s fade, with him underneath" } else { "; it is on from the first frame, the headline comes in at $($pl.Handoff) s while the card fades out over 0.25 s, gone at $($pl.To - $pl.From) s ($(if ($pl.Mode -eq 'two') { 'across the seam between the two faces' } else { 'in the slot over his head' })), and the ordinary song card takes over" }) }
+            }
+            Write-Log "$($clip.Name): the first frame (the $layoutM version): $($note.why)$(if ($note.shown) { " (the title's capitals are $($pl.Fit.CapsPx) px tall, the artist's lettering $($pl.Fit.ArtistPx) px, the card $($pl.Width) x $($pl.Height) px at $($pl.X), $($pl.Y))" })"
+            Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "artCover_$layoutM" = $note } -OnlyIfExists
+        } catch { Add-SilentError $_; Write-Log "$($clip.Name): the song card on top could not be worked out ($($_.Exception.Message)), so the first frame is as it was"; $res = $null }
+        return $res
+    }    # Where the big song card on top ends (graph clock), or 0 when none will be drawn: the small song card waits until then (worked out before the layer is, from the same plan).
+    function Get-ArtCardEnd([double]$faceFrom, [double]$outFrom) {
+        $script:artHideEnd = 0.0; if (-not $rx -or -not $rx.Song -or $PreviewDir) { return 0.0 }
+        try {
+            $overW = [bool]($script:wordPlan -and [string]$script:wordPlan.Kind -eq 'over'); $layA = $null; if ($rxPic) { $layA = $rxPic.Layout }
+            $look = Get-SongBarLook $(if ($rxBrand) { $rxBrand } else { Get-Brand })
+            $pl = Get-ArtCoverPlan $layA $W $H $faceFrom $overW $true ([string]$rx.Song.title) ([string]$rx.Song.artist) ([string]$look.Head)
+            if ($pl.Ok) { return [double]($outFrom + ($pl.To - $pl.From)) }
+        } catch { Add-SilentError $_ }
+        return 0.0
+    }
+    function Add-ArtCover([string]$graph, $artC) {
+        if (-not $artC) { return $graph }
+        $g2 = $(if ($artC.Real) { Add-RealCoverToGraph $graph $artC.Real $artC.Plan $artC.From $artC.To } else { Add-ArtCoverToGraph $graph $artC.Rel $artC.Plan.X $artC.Plan.Y $artC.From $artC.To })
+        if ($g2 -eq $graph) { Write-Log "$($clip.Name): the cover could not be put on this picture (its graph has no single finished picture to lay it on), so the first frame is as it was" }
+        return $g2
     }
     function Get-TimeAfterCuts([double]$t, $ranges) { $gone = 0.0; foreach ($rg in @($ranges)) { if ($t -ge $rg[1]) { $gone += $rg[1] - $rg[0] } elseif ($t -gt $rg[0]) { return $null } }; return $t - $gone }
     # $openFrom: where in the found clip the opening seconds (T0) come from, when the version opens on a tease.
@@ -970,7 +1049,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 captionsFrom = $(if ($hasOwn) { 'lines typed in the editor' } elseif ($rx) { 'your own words, from what was understood of the recording' } elseif ($srtRel) { 'everything heard in the clip' } else { 'none' })
                 headline = $(if ($hookText -and $headSeconds -gt 0) { [pscustomobject]@{ text = [string]$hookText; seconds = [Math]::Round($headSeconds, 2); capPx = $(if ($layer -and $layer.PSObject.Properties['HeadCapPx']) { $layer.HeadCapPx } else { $null }); place = $(if ($layer -and $layer.PSObject.Properties['HeadPlace']) { [string]$layer.HeadPlace } else { 'under' }); songLine = $(if ($layer -and $layer.PSObject.Properties['Slim'] -and $layer.Slim) { [string]$layer.Slim.Text } else { '' }) } } else { $null })
                 bar = $(if ($layer -and $layer.Bar) { [pscustomobject]@{ x = [int]$layer.Bar.Box.X; y = [int]$layer.Bar.Box.Y; w = [int]$layer.Bar.Box.W; h = [int]$layer.Bar.Box.H; title = [string]$rx.Song.title; artist = [string]$rx.Song.artist; clock = 'version'; from = [Math]::Round([double]$layer.Bar.HideUntil, 2); gone = @($layer.Bar.CardGone | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ a = [Math]::Round([double]$_[0], 2); b = [Math]::Round([double]$_[1], 2) } }) } } else { $null })
-                ending = [string]$ending; faces = [bool]($job.Faces -and $rxPic); people = $(if ($rxPic) { [int]$rxPic.Layout.People } else { 0 }) }
+                artCover = $(if ($script:artCoverRec.ContainsKey($layoutName)) { $script:artCoverRec[$layoutName] } else { $null }); ending = [string]$ending; faces = [bool]($job.Faces -and $rxPic); people = $(if ($rxPic) { [int]$rxPic.Layout.People } else { 0 }) }
             Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "drawn_$layoutName" = $drawn }
             if ($job.Faces -and $rxPic) { try { Save-PictureMotion $layoutName } catch { Add-SilentError $_ } }
             $res = Test-FinishedClip $file
@@ -1081,6 +1160,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($rxPic) { $hookAlign = 2; $hookMargin = $rxSlotMargin; if ($hookText) { $shifted = @(Get-CuesClearOfCover $shifted 0 $hookSeconds) } }      # the headline goes between the faces, and the words wait for it
             New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
             $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
+            $script:artHideEnd = Get-ArtCardEnd $(if ($tease) { $co0 } else { $s0 }) 0.0
             $rxL = Get-RxLayer (@($(if ($tease) { @{ Out = 0.0; Src = $co0; Len = $T0 } })) + @(@{ Out = $T0; Src = $s0; Len = ($e - $s0) })) 2 ([int]$job.Margin) ([bool]$rxPic) $shifted $(if ($hookText) { , @(0.0, [double]$hookSeconds) }); $rxA = $rxL.Args
             $coverJ = Get-CoverFor $rxL.Slot; Add-Member -InputObject $rxL -NotePropertyName HeadCapPx -NotePropertyValue $(if ($coverJ -and $coverJ -is [hashtable] -and $coverJ.ContainsKey('CapPx')) { [int]$coverJ.CapPx } else { $null }) -Force
             New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$rxL.MarginV) -Hook $(if ($coverJ) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra @rxA
@@ -1124,11 +1204,11 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                 $filter += ",fade=t=in:st=0:d=0.25:color=white[body];[open][body]concat=n=2:v=1:a=0,subtitles=f=$assRel[v]"
                 if ($hasAudio) {
                     $filter += ";[0:a]asplit[ao][ab];[ao]atrim=start=$(& $f $co0):end=$(& $f $co1),asetpts=PTS-STARTPTS,afade=t=out:st=$(& $f ($T0 - 0.15)):d=0.15[oa];" +
-                               "[ab]atrim=start=$(& $f $s0):end=$(& $f $e),asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.12[ba];[oa][ba]concat=n=2:v=0:a=1[a]"
+                               ((Get-HookBodyAudio $true $cues $s0 $e) + ";[oa][ba]concat=n=2:v=0:a=1[a]")
                 }
             } else {
                 $filter += ",subtitles=f=$assRel[v]"
-                if ($hasAudio) { $filter += ";[0:a]atrim=start=$(& $f $s0):end=$(& $f $e),asetpts=PTS-STARTPTS[a]" }
+                if ($hasAudio) { $filter += ";" + (Get-HookBodyAudio $false $cues $s0 $e) }
             }
             # a swear he says is starred in the captions and silent in the sound for that word only (his word of 11-25, W-0471;
             # Caption-Styles.ps1). The spans are taken here, on this graph's clock; the sound is muted LAST, on the finished file after its
@@ -1154,8 +1234,10 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($hasAudio) { $maps += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k') }
             if ($rxL.Bar) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel[v]") }      # the picture behind the player bar is softened, so the bar reads as glass
             if ($rxL.Bar -and $rxL.Bar.ArtRel) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", ",subtitles=f=$assRel$(Get-SongBarArt $rxL.Bar)[v]") }      # the song's real cover on the bar's tile
-            $fNoCover = $filter; if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H 0 $hookSeconds $hookAlign $(if ($hookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { $hookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }; $filter = Add-SlimAfterCover $fNoCover $filter $rxL $assRel
+            $artC = Get-ArtCoverFor $(if ($tease) { $co0 } else { $s0 }) 0.0 'hook' ((-not $hookText -or [bool]$coverJ)); $hOff = 0.0; if ($artC -and $artC.HeadFrom -and $coverJ) { $hOff = [double]$artC.HeadFrom }
+            $fNoCover = $filter; if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H $hOff $(if ($hOff -gt 0) { [Math]::Max($hookSeconds, $hOff + 1.45) } else { $hookSeconds }) $hookAlign $(if ($hookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { $hookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }; $filter = Add-SlimAfterCover $fNoCover $filter $rxL $assRel
         $filter = Add-Brighten $filter
+            $filter = Add-ArtCover $filter $artC
             # rendered to a side file: the finished clip is only replaced once the new one is known to be good (Complete-ClipRender in Common.ps1)
             $outTmp = Get-RenderTempPath $out
             $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs + @('-filter_complex', $filter) + $maps + $videoEnc + @('-movflags', '+faststart', $outTmp)
@@ -1195,7 +1277,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                     Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ structure = ("Hook 0:00-0:{0:00}, bridge to 0:{1:00}, payoff at 0:{1:00}, ends 0:{2:00}" -f [int]$hookSeconds, [int]$payAt, [int]$total) }
                 } catch { Add-SilentError $_ }
             } else {
-                Write-Log ("FAILED {0} for {1}: exit {2}: {3}. The clip made before, if there was one, was left as it was." -f $job.Name, $clip.Name, $r.ExitCode, ([string]$r.Error).Trim())
+                Write-Log ("FAILED {0} for {1}: exit {2}: {3}. The longest expression in the picture graph is {4} characters (ffmpeg refuses a crop path over about 3400). The clip made before, if there was one, was left as it was." -f $job.Name, $clip.Name, $r.ExitCode, ([string]$r.Error).Trim(), (@([regex]::Matches([string]$filter, "'([^']{100,})'") | ForEach-Object { $_.Groups[1].Value.Length } | Measure-Object -Maximum).Maximum))
             }
             continue
         }
@@ -1246,6 +1328,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $camArgs2 = @('-ss', ([Math]::Max(0.0, $cut.At)).ToString('0.###', $invC), '-t', ($lenAll + 1).ToString('0.###', $invC), '-i', $cut.File)
         }
         $capAlign = $(if ($job.Align -eq 6) { 8 } else { 2 })
+        $script:artHideEnd = Get-ArtCardEnd $cutA $cutA
         $rxL = Get-RxLayer @(@{ Out = 0.0; Src = 0.0; Len = $(if ($lenAll -gt 0) { $lenAll } else { 3600.0 }) }) $capAlign ([int]$job.Margin) ([bool]$job.Faces) $cuesJ $(if ($hookText) { , @([double]$cutA, [double]($cutA + $coverSpan)) }); $rxA = $rxL.Args
         $coverJ = Get-CoverFor $rxL.Slot; Add-Member -InputObject $rxL -NotePropertyName HeadCapPx -NotePropertyValue $(if ($coverJ -and $coverJ -is [hashtable] -and $coverJ.ContainsKey('CapPx')) { [int]$coverJ.CapPx } else { $null }) -Force
         if ($srtRel -or $hookText -or $extra2 -or $rxL.Bar) {
@@ -1256,13 +1339,16 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $filter += "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel$(Get-SongBarArt $rxL.Bar)"
         }
         $filter += '[v]'
-        $fNoCover = $filter; if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H $cutA ($cutA + $coverSpan) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($job.Faces -and $rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }; $filter = Add-SlimAfterCover $fNoCover $filter $rxL $assRel
+        $artC = Get-ArtCoverFor $cutA $cutA ([string]$job.Name) ((-not $hookText) -or [bool]$coverJ); $hOff = 0.0; if ($artC -and $artC.HeadFrom -and $coverJ) { $hOff = [double]$artC.HeadFrom - $cutA }
+        $fNoCover = $filter; if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H ($cutA + $hOff) ($cutA + $coverSpan) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($job.Faces -and $rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }; $filter = Add-SlimAfterCover $fNoCover $filter $rxL $assRel
         $filter = Add-Brighten $filter
+        $filter = Add-ArtCover $filter $artC
+        $mixN = $null; if ($rx -and $rx.Song -and (Get-AudioTrackCount $clip.FullName) -ge 1) { $mixN = Get-RxMixFor $cues '0:a:0' '' 'amx' 0.0 ([string]$job.Name) }; $encodeJ = @($encode); if ($mixN) { $filter += ';' + $mixN.Graph; for ($ei = 0; $ei -lt $encodeJ.Count - 1; $ei++) { if ($encodeJ[$ei] -eq '-c:a') { $encodeJ[$ei + 1] = 'aac' } }; $encodeJ += @('-b:a', '192k') }      # the sound was mixed in the graph, so it is written, not copied
         $outTmp = Get-RenderTempPath $out      # a side file, swapped in only when the render worked
         # a swear he says is silent in the sound for that word (Caption-Styles.ps1): the spans on the recording's clock, moved to the clip's
         # (it starts at $cutA) and muted last, after the final levelling (Add-SwearMute)
         $muteJ = @(); try { $muteJ = @(Get-SwearSpans $cuesJ | ForEach-Object { , @(([double]$_[0] - $(if ($trimmed) { $cutA } else { 0.0 })), ([double]$_[1] - $(if ($trimmed) { $cutA } else { 0.0 }))) }) } catch { Add-SilentError $_; $muteJ = @() }
-        $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs2 + @('-filter_complex', $filter, '-map', '[v]', '-map', '0:a:0?') + $encode + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($outTmp)
+        $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs2 + @('-filter_complex', $filter, '-map', '[v]', '-map', $(if ($mixN) { '[amx]' } else { '0:a:0?' })) + $encodeJ + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($outTmp)
         $sw2 = [Diagnostics.Stopwatch]::StartNew()
         $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
         # the render above copies the sound as it is; here it is brought to -14 LUFS, on the side file, before the swap (Set-ClipLoudness in Common.ps1)
@@ -1282,7 +1368,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             Invoke-FinishedCheck $out ([string]$job.Name) @($cuesJ) $(if ($hookText) { [double]$coverSpan } else { 0.0 }) $rxL
             Save-RecordBuild $out ([string]$job.Name)
         } else {
-            Write-Log ("FAILED {0} for {1}: exit {2}: {3}. The clip made before, if there was one, was left as it was." -f $job.Name, $clip.Name, $r.ExitCode, ([string]$r.Error).Trim())
+            Write-Log ("FAILED {0} for {1}: exit {2}: {3}. The longest expression in the picture graph is {4} characters (ffmpeg refuses a crop path over about 3400). The clip made before, if there was one, was left as it was." -f $job.Name, $clip.Name, $r.ExitCode, ([string]$r.Error).Trim(), (@([regex]::Matches([string]$filter, "'([^']{100,})'") | ForEach-Object { $_.Groups[1].Value.Length } | Measure-Object -Maximum).Maximum))
         }
     }
     # CapCut edit kit: the same clip as separate pieces, so each can be moved, resized and restyled in an editor.

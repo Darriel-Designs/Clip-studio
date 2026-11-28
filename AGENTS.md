@@ -168,23 +168,36 @@ The rules hold with the AI off and on (the AI's answer is put through them, `Con
   follows, it is kept as the close of that song's clip (`Add-MomentClose`), never made into a clip of its own.
 - **A cold viewer must get it.** A line that points at talk the viewer never saw ("like you said") is cut
   (`Find-MomentBackRefs`); when nothing else is said, the moment is held back.
-- **Dead talk goes.** A pause of 0.9 s or more with nothing said is cut, unless the sound says something is heard in it
-  (a laugh is part of the reaction). Every cut is moved to a quiet point of the real sound (`Set-MomentCutPoints`), and
-  cuts that still land on sound are counted and said.
-- **Length fits the moment.** No set length. The song part is never the bigger part and never the whole song, the clip
-  opens on the song part where a sung line begins, and it ends where a sentence ends as the word times say.
+- **Dead talk goes, a pause that makes a point stays** (W-0477). A pause of 0.9 s or more with nothing said is cut, unless
+  the sound says something is heard in it (a laugh is part of the reaction), or unless, within 1.0 s of where it ends
+  (`PointWithin`), comes a laugh the ear wrote down ("haha", "lol"), a reaction word ("wow", "oh", "damn": `MomentReactionWords`)
+  or the sentence the clip ends on (the payoff line): `Get-MomentPointPause`. A kept pause is written on the moment
+  (`keptPauses`: its times and why) and in its notes, the finder's notes and the log. Every cut is moved to a quiet point of the
+  real sound (`Set-MomentCutPoints`), and cuts that still land on sound are counted and said.
+- **Length follows the moment, about 75 percent song and 25 percent his words** (W-0467, W-0468, W-0469, W-0481). There
+  is no length target and no cap: the song part is about three times the talk kept (`SongShareAim` 0.75), however long that is,
+  and the clip opens on the song, never on talk, with nothing before the first piece. It opens on the song's hook line
+  (`Find-MomentHookLine`: a lyric line the screen showed in two places of the song, more than 20 s apart, found where it is sung in the
+  words heard under the song) when that sits where the 75/25 aim puts the opening (1.7 to 4.5 times the talk before the song stops),
+  else where a sung line begins, else at the start of the stretch where the song plays; `songSpan.opens` says which. The talk is kept
+  to a third of the song there is (`Set-MomentTalkCap`, never under `TalkFloor` 5 s; it was `AfterMax` 20 s), the first thing said and the
+  sentence the clip ends on staying whole. `SongMax` (30 s), `SongMaxAsked` (45 s), `AfterMax` (20 s), "never the bigger part" and
+  "never the whole song" are gone. `TalkMax` (45 s) and `CloseMax` (15 s) are search limits, not lengths. The ONE set length left is
+  the Settings number, used only when the words of the recording were not heard (nothing else says where a thought ends); it keeps
+  the 75/25 aim. The clip ends where a sentence ends as the word times say.
 - **Loudness is a hint, not the nominator.** A song stopping with talk after it is nominated whether loud or quiet. Words
   said over a song nominate a moment only when the microphone has its own sound track (on a mixed track they cannot be
   told from the song's at that stage, and the log says so).
 - **With no AI, the plain rules tighten the talk themselves** (`Find-MomentLooseTalk`, `Set-MomentTalkCap`; never applied
   to what the AI chose). "um" goes; a filler at a sentence start goes where a cut falls anyway; a stutter and a start
   that is given up ("I was I didn't expect") go; a thought that trails off loses its last words. Then what is said
-  after the song is kept to about 20 s (`AfterMax`): the first thing said and the sentence the clip ends on stay, and
+  after the song is kept to a third of the song there is, never under 5 s (it was about 20 s, `AfterMax`): the first thing said and the sentence the clip ends on stay, and
   thoughts between are kept from the end backwards while they fit. A thought is never cut inside. A cut that only takes
   out loose talk is made only when it lands on quiet; otherwise the words stay and the clip says so.
 - **No version opens on talk about a song not yet heard.** The Hook cut of a Reactions clip teases with a stretch where
   the song plays and nobody talks (`Find-SongOnlyStretch`), or has no tease. The check `song-first` fails a clip whose
-  first 3 seconds do not have the song, or have the creator's words before it.
+  first 3 seconds do not have the song, or have the creator's words before it, or that opens before the moment's first piece; it
+  says how the cut opens (hook line, sung line, start of the song).
 - What the plain rules cannot know (what the reaction is, a headline) is written as `not written`, never made up. With
   the words not heard at all, the clip is made the old way (the last of the song, then a set length) and says so.
 
@@ -217,6 +230,26 @@ maker put on the picture is noted first (`drawn_<layout>`), so the check knows w
   on a dark canvas with a margin round it (the reader drops words read tight to the crop's edge).
   A word cut off or covered is in neither reading, so it still fails.
 - The song check does not trust the recording's clock alone: the stretch must also sound like music in the finished file.
+- **The song is about 75 percent of the clip** (W-0468). `song-heard` passes a song share of 60 to 85 percent (half a second of give either
+  way) and fails a clip outside it, saying "Too little song and too much talk" or "Too much song and too few of your words" (it used to fail
+  any clip where the song was the bigger part). The band is the moment rules' own (`ShareLow`, `ShareHigh`). `song-first` also says how the cut
+  opens (the hook line, a sung line, the start) and fails a clip that opens ahead of the moment's first piece (W-0481).
+- **Round 3, after the re-make on a real recording.** (1) A moment opens AFTER any word of his in its opening (`Find-MomentClearStart`: none ends within
+  0.25 s before the start, none starts within 1.5 s after it; a word is never longer than 1.2 s, as the ear runs a word on through the music, e.g.
+  "crazy." for 22 s); where his words run over the whole song part no moment is made. `song-first` reads his words the same way. (2) A moment whose
+  song share is outside 60 to 85 percent is NOT made: it is held back with the reason (`Get-MomentShareProblem`, before and again after the cuts are put
+  on quiet points; moments.json heldBack and the log). (3) ONE song span: the check counts the song as the time the clock says it plays AND none of his
+  words are in it, which is the finder's own number. (4) The clip ends on a sentence end: a last thing said with no full stop is left off when full
+  stops were heard, and the quiet point at the end is looked for only up to the next word's start.
+- **Round 3, second pass.** (1) The song card's rectangle (`drawn.artCover`, else the first-frame note `artCover_<layout>` or `artCover_hook`) is the CARD while it
+  shows: text inside it is not a caption or "big words". (2) With a moment in the clip's record the check counts the song as the record's `songSpan` (the check's own
+  re-reading of his words, with the lyric lines, took "there's no way, bro." for the song's and counted 100 percent against the record's 76); only a Hook tease is
+  counted by the clock; `sentence-end` falls back to the record's end when its own reading finds none of his words. (3) The finder does not make a moment on a song
+  it cannot hear: `Test-MomentSongHeard` (the check's own music test, on the recording's first sound track over the song part) holds it back with the reason
+  (one real recording's desktop audio never reached its stream: the clock said the song played, the sound was at -46 dB).
+- **The hold line is reported, not judged** (W-0470). Beside the checks, never among them, the result carries `holdLine`: what is on the
+  screen at 0, 1.5 and 3 s (the words read back off the frame, the faces found, whether the song card is up). It cannot fail a clip or make
+  one "need a look". The aim it reports against: about 58 percent still watching at 3 s and 50 percent at 5 s, measured later on posts.
 - Words over a face (`Get-WordsOnFaceVerdict`): a caption fails only when it reaches a face's eye line (the face box's
   top plus 0.30 of its height) or lower, so it may stand over hair and forehead; a headline or the player bar fails when
   it covers 3 percent of a face. The headline fails when its recorded capitals are under 80 px.

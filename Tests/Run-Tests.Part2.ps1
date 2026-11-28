@@ -53,18 +53,18 @@ Check 'a filler where a sentence starts is only cut where a cut falls anyway, an
     $ws = New-SaidWords 100.3 @('That was great.|1.2', 'So it has a big chorus.'); [void]@(Find-MomentLooseTalk $ws); Equal (Get-KeptText $ws) 'That was great. it has a big chorus.'
     $ws = New-SaidWords 100.3 @('Okay so good.|1.2', 'Yeah for sure.'); [void]@(Find-MomentLooseTalk $ws); Equal (Get-KeptText $ws) 'Okay so good. Yeah for sure.' }
 $longT = @(New-SaidWords 100.4 @('I did not expect that kind of song this early|1.2', 'I guess he found this tone on the second album when he was touring a lot more|1.3', 'this whole verse sounds like the one from the old record that I love|1.4', 'it has very careful writing and it is sung so well the whole way through|1.2', 'and it means a lot to me so that one is very good.|3.0', 'What is next then.')) | ForEach-Object { [pscustomobject]@{ s = $_.s; e = $_.e; w = $_.w; song = 0 } }
-Check 'the cap: talk that runs past 20 s keeps the first thing said and the sentence it ends on; thoughts between are kept from the end backwards while they fit' {
-    $u = New-MomentU $longT; $m = @((Get-ReactionMoments $u $null 200 45).Moments)[0]; $w = [string]$m.after.words
+Check 'the cap (now a third of the song there is, 10 s for a 30 s song part, it was 20 s): talk that runs past it keeps the first thing said and the sentence it ends on; thoughts between are kept from the end backwards while they fit' {
+    $u = New-MomentU $longT; $u.songs[0].parts[0].start = 70.0; $m = @((Get-ReactionMoments $u $null 200 45).Moments)[0]; $w = [string]$m.after.words
     if ($w -notmatch '^I did not expect that kind of song this early') { throw "it opens on: $w" }; if ($w -notmatch 'so that one is very good\.$') { throw "it ends on: $w" }; if (-not $m.after.endsOnSentence) { throw 'it no longer ends on a sentence end' }
-    if ($w -match 'second album') { throw 'the earliest thought of the middle was kept' }; if ($w -notmatch 'careful writing') { throw 'the thought that leads into the last sentence was left out' }
-    $c = @($m.cuts | Where-Object { $_.why -match 'left out to keep what is said after the song to about 20 s' }); Equal $c.Count 1; if ($c[0].words -notmatch 'second album') { throw "the cut does not say what went: $($c[0].words)" }; Equal $c[0].by 'measured'
+    if ($w -match 'second album') { throw 'the earliest thought of the middle was kept' }
+    $c = @($m.cuts | Where-Object { $_.why -match 'left out to keep what is said after the song to about 10 s \(a quarter of the clip\)' }); Equal $c.Count 1; if ($c[0].words -notmatch 'second album') { throw "the cut does not say what went: $($c[0].words)" }; Equal $c[0].by 'measured'
     if (-not @($m.notes | Where-Object { $_ -match 'thought\(s\) from the middle' -and $_ -match 'Nobody judged which words matter most' }).Count) { throw 'no note says so' }
-    $talk = [double]$m.length - [double]$m.songSeconds; if ($talk -gt 21.5) { throw "the talk kept is $talk s" }; if ([double]$m.length -gt 45) { throw "the clip is $($m.length) s" }; if ([double]$m.songSeconds -gt $talk + 0.3) { throw 'the song is the bigger part' } }
+    $talk = [double]$m.length - [double]$m.songSeconds; if ($talk -gt 15) { throw "the talk kept is $talk s" }; if ([double]$m.songShare -lt 0.6 -or [double]$m.songShare -gt 0.85) { throw "the song is $($m.songSeconds) s of $($m.length) s" } }
 Check 'the cap never cuts inside a thought: one long unbroken thought is kept whole, and the clip says the words ran long' {
     $one = @(New-SaidWords 100.4 @(((1..70 | ForEach-Object { 'word' }) -join ' ') + ' end.')) | ForEach-Object { [pscustomobject]@{ s = $_.s; e = $_.e; w = $_.w; song = 0 } }
     $m = @((Get-ReactionMoments (New-MomentU $one) $null 200 45).Moments)[0]; Equal @($m.cuts).Count 0; Equal @(([string]$m.after.words) -split ' ').Count 71; if (-not @($m.notes | Where-Object { $_ -match 'one unbroken thought' }).Count) { throw 'no note' } }
 Check 'the AI''s choice of words is not tightened by these rules (they are for the plain rules only)' {
-    $t = [IO.File]::ReadAllText((Join-Path $root 'Reaction-Moments.ps1')); if ($t -notmatch 'if \(-not \$ask\) \{\s+\[void\]@\(Find-MomentLooseTalk \$ws\)\s+\$capSaid = Set-MomentTalkCap \$ws') { throw 'the tightening is no longer only for the plain rules' } }
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Reaction-Moments.ps1')); if ($t -notmatch 'if \(-not \$ask\) \{\s+\[void\]@\(Find-MomentLooseTalk \$ws\)[\s\S]*?\$capSaid = Set-MomentTalkCap \$ws \$capTalk') { throw 'the tightening is no longer only for the plain rules' } }
 $looseU = { New-MomentU (@(New-SaidWords 100.4 @('That was a really great song honestly.|0.3', 'I was|0.3', 'I did not see that coming at all.|3.0', 'What is next.')) | ForEach-Object { [pscustomobject]@{ s = $_.s; e = $_.e; w = $_.w; song = 0 } }) }
 Check 'loose talk is cut only on quiet: where the talk does not stop, the words stay in and the clip says why' {
     $m = @((Get-ReactionMoments (& $looseU) $null 200 45).Moments)[0]; $c = @($m.cuts | Where-Object { $_.kind -eq 'loose' }); Equal $c.Count 1; Equal $c[0].words 'I was'
@@ -135,7 +135,7 @@ else {
         Set-CheckNotes $script:rxClip (New-CheckMeta) (New-CheckU); $c = Get-CheckOf (Test-FinishedClip $script:rxClip -NoSave) 'song-first'; Equal $c.result 'pass'; if ($c.value -notmatch '^the song plays for 3\.0 s of the first 3 s by the recording''s clock; music heard by sound in [23] of the first 3 seconds; none of your own words') { throw $c.value } }
     Check 'a version that opens on a tease of talk fails: the verdict comes after the song' {
         $m = New-CheckMeta; $m.map_fill = [pscustomobject]@{ s0 = 0.0; e = 23.8; T0 = 2.2; cuts = @(); open = 22.0 }; Set-CheckNotes $script:rxClip $m (New-CheckU)
-        $c = Get-CheckOf (Test-FinishedClip $script:rxClip -NoSave) 'song-first'; Equal $c.result 'fail'; if ($c.said -notmatch 'not heard in the first 3 seconds') { throw $c.said } }
+        $c = Get-CheckOf (Test-FinishedClip $script:rxClip -NoSave) 'song-first'; Equal $c.result 'fail'; if ($c.said -notmatch 'not heard in the first 3 seconds|opens on your words') { throw $c.said } }
     Check 'a clip that opens on the creator''s own words over the song fails, and names the words' {
         $u = New-CheckU 100.0 112.0 (@(New-MomentWords 100.3 'that was so good honestly') + @($rxWords)); $u.transcript.track = 'mic'; Set-CheckNotes $script:rxClip (New-CheckMeta) $u
         $c = Get-CheckOf (Test-FinishedClip $script:rxClip -NoSave) 'song-first'; Equal $c.result 'fail'; if ($c.said -notmatch 'opens on your words \("that was so good honestly"\) before the song has been heard on its own') { throw $c.said } }

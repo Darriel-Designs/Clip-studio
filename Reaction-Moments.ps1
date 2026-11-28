@@ -15,9 +15,14 @@
 #   - A cold viewer must get it: a line that points at talk the viewer never saw ("like you said") is cut, and when
 #     nothing is left the moment is held back.
 #   - Dead talk goes: a pause of 0.9 s or more with nothing said, and stretches that are neither the song nor the
-#     creator's words. So a clip is a list of pieces, in the order they happened. Nothing is ever moved.
-#   - Length fits the moment. The song part is never the bigger part of the clip and never the whole song. The clip
-#     opens on the song part (no lead-in) and ends where a sentence ends, as the word times say. There is no set length.
+#     creator's words. A pause that MAKES A POINT stays whole (W-0477): one that is followed, within 1.0 s of its end, by a
+#     laugh, a reaction word ("wow", "haha") or the sentence the clip ends on (the payoff line). So a clip is a list of
+#     pieces, in the order they happened. Nothing is ever moved.
+#   - Length follows the moment (W-0469). No length target and no cap. The clip is about 75 percent song and 25 percent
+#     the creator's best words (W-0468): the song part is about three times the talk kept. It opens on the song (W-0467):
+#     on the song's hook line (the lyric line the screen showed most often, found where it is sung) when that line sits
+#     where the 75/25 aim puts the opening, else where a sung line begins, else at the song's start. Never on talk, and
+#     with nothing before the first piece (W-0481). It ends where a sentence ends, as the word times say.
 #   - Loudness is one hint. Moments are nominated from where a song stops and talk follows, and from words.
 # Dot-source after Common.ps1, Understand-Recording.ps1 and Reaction-Layers.ps1. ASCII-only source.
 
@@ -32,16 +37,23 @@ $script:MomentRules = [pscustomobject]@{
     JoinAir = 0.08        # a cut inside a sentence needs at least this much air between the words either side
     MinPiece = 1.0        # a piece shorter than this is not shown
     WordMax = 1.2         # the ear runs a sentence's last word on through the silence after it: no word is longer than this
-    SongMin = 5.0         # under this much of the song nobody can tell what is being reacted to
-    SongMax = 30.0        # the most of the song one clip holds when the rules choose
-    SongMaxAsked = 45.0   # ... and when the AI or the creator chooses
-    TalkMax = 45.0        # with nobody to say where the thought ends, talk is looked through this far for a sentence end
+    SongMin = 5.0         # under this much of the song nobody can tell what is being reacted to (a floor, not a length)
+    SongShareAim = 0.75   # W-0468: about 75 percent of the clip is the song ...
+    TalkShareAim = 0.25   # ... and 25 percent his best words
+    ShareLow = 0.60       # the check passes a song share from here ...
+    ShareHigh = 0.85      # ... to here (the aim plus or minus ten points, a little more above: a full listen is what he asked for)
+    TalkFloor = 5.0       # the talk is never trimmed below this for the sake of 75/25 (the first thing said and the last sentence still stay whole)
+    OpenBreath = 0.25     # W-0467: the song opens at least this long after the end of any word of his (his breath)
+    OpenClear = 1.5       # ... and none of his words may start inside this much of the opening (the song-first check's own limit)
+    HookLow = 1.7         # the opening line may sit where the song is this many times the talk (a share of 63 percent) ...
+    HookHigh = 4.5        # ... to this many (82 percent); the aim is 3 times
+    PointWithin = 1.0     # a pause followed this soon by a laugh, a reaction word or the payoff line is kept (W-0477)
+    TalkMax = 45.0        # NOT a clip length: how far talk is looked through for a sentence end when none is heard (an ear that hears no full stop would take minutes of talk for one thought)
     MinWords = 6          # a clip does not end before this much has been said
     AttachWithin = 60.0   # talk this soon after a song stopped is taken to be about it
-    CloseMax = 15.0       # the most a close that is attached to a clip may run
+    CloseMax = 15.0       # NOT a clip length: a stray sentence longer than this is not taken to be the close of a clip
     Fade = 0.04           # the sound fades this long either side of a cut
     QuietBelow = 12.0     # a cut point is quiet when it is this far (dB) under the level of the talk around it
-    AfterMax = 20.0       # with nobody to say which words matter, what is said after the song is kept to about this much (so a clip runs 25 to 45 s)
 }
 # Words the plain rules know by sight (all as Get-MomentKey writes them: small letters, no marks).
 $script:MomentFillers = @('um', 'uh', 'erm', 'er', 'uhm', 'umm', 'uhh', 'hmm', 'mm')                                                  # never said for a reason
@@ -50,6 +62,8 @@ $script:MomentHanging = @('the', 'a', 'an', 'at', 'to', 'of', 'and', 'but', 'so'
 $script:MomentStutters = @('i', 'you', 'he', 'she', 'we', 'they', 'it', 'the', 'a', 'an', 'and', 'but', 'to', 'of', 'in', 'on', 'my', 'this', 'its', 'im', 'like')      # said twice running, the first is a stutter
 $script:MomentTrailing = @('the', 'a', 'an', 'at', 'to', 'of', 'and', 'but', 'because', 'or', 'with', 'my', 'very')      # a thought that stops on one of these before a long pause was left unfinished
 $script:MomentPronouns = @('i', 'you', 'he', 'she', 'we', 'they', 'it')
+$script:MomentReactionWords = @('wow', 'whoa', 'woah', 'oh', 'omg', 'wtf', 'damn', 'dang', 'holy', 'bro', 'dude', 'jeez', 'geez', 'ooh', 'ahh', 'aah', 'whew', 'phew')      # a word said as a reaction, as Get-MomentKey writes it: a pause before one is the reaction
+$script:MomentLaughRx = '^(?:(?:ha){1,}h?|(?:he){2,}h?|hah+|lol|lmao|lmfao|bahaha+)$'      # a laugh the ear wrote down as a word
 $script:MomentHelpers = @('was', 'were', 'am', 'is', 'are', 'did', 'do', 'does', 'didnt', 'dont', 'doesnt', 'have', 'had', 'has', 'would', 'could', 'should', 'will', 'can', 'just', 'really', 'kind', 'of', 'also', 'still')      # "I was I didn't": a start given up
 $script:MomentBackRefs = '\b(?:like|as) (?:you|he|she|they|we|i) (?:just |already |always |keep |kept )?(?:said|say|saying|mentioned|were saying|was saying|told (?:me|us|you)|talked about|were talking about|was talking about|discussed)\b|\b(?:i|we|you|he|she|they) already (?:said|mentioned|talked about)\b|\b(?:i|we|ive|weve|i have|we have) said (?:it|this|that) (?:before|earlier|already)\b|\bi (?:told|was telling) you\b|\b(?:like|as) (?:said|mentioned|discussed)\b|\bas (?:mentioned|we mentioned|i mentioned)\b|\b(?:you|he|she|they|we|i) (?:said|mentioned) (?:that )?(?:earlier|before)\b|\bgoing back to what\b|\bback to what (?:you|he|she|they) (?:said|were saying|was saying)\b|\bto your point\b|\bremember (?:when|what) (?:you|he|she|we|i) said\b'
 
@@ -199,11 +213,12 @@ function Find-MomentLooseTalk($ws) {
 
 # The cap on what is said after the song, for the plain rules only. The words still in ($ws, those with no "out")
 # are taken as thoughts (parted by a full stop, or by 0.9 s or more in which nothing is kept). When they run past
-# AfterMax, the first thought (the first thing said) and the last (the sentence the clip ends on) stay, and thoughts
+# $cap seconds (W-0468: a third of the song part that is there, never under TalkFloor, so the clip comes out about 75 percent
+# song), the first thought (the first thing said) and the last (the sentence the clip ends on) stay, and thoughts
 # between them are kept from the end backwards for as long as they fit: what leads into the last sentence belongs to
 # it. Never cuts inside a thought, so one long unbroken thought is kept whole (the words earn it). Marks the words it
 # leaves out and returns a note in plain words ('' when nothing had to go).
-function Set-MomentTalkCap($ws) {
+function Set-MomentTalkCap($ws, [double]$cap) {
     $ws = @($ws); $rules = $script:MomentRules; $rxStop = '[.!?]["'')\]]?$'
     $live = @(); for ($i = 0; $i -lt $ws.Count; $i++) { if (-not $ws[$i].out) { $live += $i } }
     if ($live.Count -lt 2) { return '' }
@@ -216,17 +231,17 @@ function Set-MomentTalkCap($ws) {
     [void]$th.Add(@($cur.ToArray()))
     $len = { param($t) ([double]$ws[$t[-1]].e + $rules.PadOut) - ([double]$ws[$t[0]].s - $rules.PadIn) }
     $total = 0.0; foreach ($t in $th) { $total += (& $len $t) }
-    if ($total -le $rules.AfterMax) { return '' }
-    if ($th.Count -lt 3) { return "What is said after the song runs $([int][Math]::Round($total)) s, more than the $([int]$rules.AfterMax) s the plain rules aim for, but it is $(if ($th.Count -eq 1) { 'one unbroken thought' } else { 'two thoughts, the first thing said and the sentence it ends on' }), so nothing was left out of it." }
+    if ($total -le $cap) { return '' }
+    if ($th.Count -lt 3) { return "What is said after the song runs $([int][Math]::Round($total)) s, more than the $([int][Math]::Round($cap)) s that keeps the clip about 75 percent song, but it is $(if ($th.Count -eq 1) { 'one unbroken thought' } else { 'two thoughts, the first thing said and the sentence it ends on' }), so nothing was left out of it." }
     $sum = (& $len $th[0]) + (& $len $th[$th.Count - 1]); $dropped = 0; $gone = 0.0
     for ($q = $th.Count - 2; $q -ge 1; $q--) {
         $l = & $len $th[$q]
-        if ($sum + $l -le $rules.AfterMax) { $sum += $l; continue }
-        foreach ($i in $th[$q]) { $ws[$i].out = "left out to keep what is said after the song to about $([int]$rules.AfterMax) s: it is neither the first thing said nor what leads into the sentence the clip ends on"; $ws[$i].by = 'measured' }
+        if ($sum + $l -le $cap) { $sum += $l; continue }
+        foreach ($i in $th[$q]) { $ws[$i].out = "left out to keep what is said after the song to about $([int][Math]::Round($cap)) s (a quarter of the clip): it is neither the first thing said nor what leads into the sentence the clip ends on"; $ws[$i].by = 'measured' }
         $dropped++; $gone += $l
     }
     if (-not $dropped) { return '' }
-    return "What is said after the song ran $([int][Math]::Round($total)) s. The plain rules keep it to about $([int]$rules.AfterMax) s, so $dropped thought(s) from the middle ($([int][Math]::Round($gone)) s) were left out. The first thing said and the sentence the clip ends on were kept. Nobody judged which words matter most."
+    return "What is said after the song ran $([int][Math]::Round($total)) s. The plain rules keep it to about $([int][Math]::Round($cap)) s so the clip stays about 75 percent song and 25 percent your words, so $dropped thought(s) from the middle ($([int][Math]::Round($gone)) s) were left out. The first thing said and the sentence the clip ends on were kept. Nobody judged which words matter most."
 }
 
 # Where sung lines begin in a stretch of a song: the words heard under it, parted by a breath.
@@ -244,6 +259,94 @@ function Get-MomentHeardUnderSong($u, [int]$songId, [double]$from, [double]$to) 
 function Get-MomentSongTotal($song) {
     if ($song.PSObject.Properties['length'] -and $null -ne $song.length -and [double]$song.length -gt 5) { return [double]$song.length }
     $t = 0.0; foreach ($p in @($song.parts | ForEach-Object { $_ })) { $t += [Math]::Max(0.0, [double]$p.end - [double]$p.start) }; return $t
+}
+
+# Does the pause just before word $i make a point (W-0477)? A pause is dead air, unless within PointWithin (1.0 s) of its end
+# comes a laugh the ear wrote down ("haha"), a reaction word ("wow", "oh", "damn") or the payoff: the sentence the clip ends
+# on, which starts at $payoffAt. Returns the reason in plain words, or '' when it is dead air.
+function Get-MomentPointPause($ws, [int]$i, [double]$payoffAt) {
+    $rules = $script:MomentRules; $at = [double]$ws[$i].s; $inv = [Globalization.CultureInfo]::InvariantCulture
+    for ($j = $i; $j -lt @($ws).Count -and [double]$ws[$j].s -le $at + $rules.PointWithin; $j++) {
+        if ($ws[$j].out) { continue }
+        $k = Get-MomentKey ([string]$ws[$j].w); if (-not $k) { continue }
+        if ($k -match $script:MomentLaughRx) { return "a laugh (`"$([string]$ws[$j].w)`") follows within $($rules.PointWithin.ToString('0.0', $inv)) s" }
+        if ($script:MomentReactionWords -contains $k) { return "a reaction word (`"$([string]$ws[$j].w)`") follows within $($rules.PointWithin.ToString('0.0', $inv)) s" }
+    }
+    if ($payoffAt -ge $at - 0.05 -and $payoffAt -le $at + $rules.PointWithin) { return 'the last sentence of the clip (the payoff line) follows it' }
+    return ''
+}
+
+# The hook line of a song, and where it is sung (W-0467: "the most meaningful line"). Meaning is a judgement the plain
+# rules cannot make, so this is the one thing they CAN measure: a lyric line the screen showed in two places of the song, more
+# than 20 s apart (the chorus, the hook), read off the lyric view and kept in $song.lyricsSeen. Where it is sung is found in
+# the words heard under the song (a line is taken to be sung where 3 words or 60 percent of its words are heard in a row, the
+# first of them a word of the line). Returns the sung start nearest $ideal inside $from to $to: Start, Text, Looks (how many
+# places on screen), or $null when no such line is found there.
+function Find-MomentHookLine($u, $song, [double]$from, [double]$to, [double]$ideal) {
+    if (-not $u -or -not $song -or -not $u.PSObject.Properties['transcript'] -or -not $u.transcript) { return $null }
+    $seen = @{}; $text = @{}
+    foreach ($sn in @($song.lyricsSeen | ForEach-Object { $_ } | Where-Object { $_ })) { foreach ($l in @($sn.lines | ForEach-Object { $_ })) {
+        $k = Get-MomentKey ([string]$l); if (@($k -split ' ' | Where-Object { $_.Length -ge 3 }).Count -lt 3) { continue }
+        if (-not $seen.ContainsKey($k)) { $seen[$k] = @(); $text[$k] = [string]$l }; $seen[$k] += [double]$sn.at } }
+    $heard = @($u.transcript.words | ForEach-Object { $_ } | Where-Object { $_ -and [int]$_.song -eq [int]$song.id } | Sort-Object { [double]$_.s })
+    $best = $null
+    foreach ($k in $seen.Keys) {
+        $at = @($seen[$k] | Sort-Object); $places = 1; for ($q = 1; $q -lt $at.Count; $q++) { if ($at[$q] - $at[$q - 1] -gt 20.0) { $places++ } }
+        if ($places -lt 2) { continue }
+        $lw = @($k -split ' ' | Where-Object { $_.Length -ge 3 }); $need = [Math]::Max(3, [int][Math]::Ceiling(0.6 * $lw.Count))
+        for ($i = 0; $i -lt $heard.Count; $i++) {
+            $s = [double]$heard[$i].s; if ($s -lt $from -or $s -gt $to) { continue }
+            if ($lw -notcontains (Get-MomentKey ([string]$heard[$i].w))) { continue }
+            $hit = 0; for ($j = $i; $j -lt [Math]::Min($heard.Count, $i + $lw.Count + 2); $j++) { if ($lw -contains (Get-MomentKey ([string]$heard[$j].w))) { $hit++ } }
+            if ($hit -lt $need) { continue }
+            if ($null -eq $best -or [Math]::Abs($s - $ideal) -lt [Math]::Abs([double]$best.Start - $ideal)) { $best = [pscustomobject]@{ Start = $s; Text = [string]$text[$k]; Looks = $places } }
+        }
+    }
+    return $best
+}
+
+# What the moment says about how it opens, how much of it is song, and the pauses it kept: plain words for the finder's notes and log.
+function Get-MomentKeptPauses($m) { if (-not $m -or -not $m.PSObject.Properties['keptPauses'] -or -not $m.keptPauses) { return @() }; return @($m.keptPauses | ForEach-Object { $_ } | Where-Object { $_ }) }
+function Get-MomentOpensText($m) {
+    $o = ''; if ($m.songSpan -and $m.songSpan.PSObject.Properties['opens']) { $o = [string]$m.songSpan.opens }
+    switch ($o) {
+        'hook line' { return "opens on the song's hook line `"$([string]$m.songSpan.line)`" ($(Format-MomentClock ([double]$m.songSpan.start)))." }
+        'sung line' { return "opens on the song, where a sung line begins ($(Format-MomentClock ([double]$m.songSpan.start)))." }
+        'song start' { return "opens on the song, at the start of the stretch where it plays ($(Format-MomentClock ([double]$m.songSpan.start)))." }
+        'mid line' { return "opens on the song, but mid-line: no sung line was heard beginning near that point ($(Format-MomentClock ([double]$m.songSpan.start)))." }
+        default { return "opens on the song ($(Format-MomentClock ([double]$m.songSpan.start))), chosen by $([string]$m.songSpan.by)$(if (-not $m.wordsKnown) { '; the words were not heard, so no sung line or hook line was looked for' })." }
+    }
+}
+function Get-MomentShareText($m) {
+    $r = $script:MomentRules; $sh = [double]$m.songShare
+    return "$([int][Math]::Round(100 * $sh)) percent of it is the song and $([int][Math]::Round(100 * (1 - $sh))) percent is your words (the aim is $([int](100 * $r.SongShareAim)) and $([int](100 * $r.TalkShareAim)); Check passes $([int](100 * $r.ShareLow)) to $([int](100 * $r.ShareHigh)) percent song)$(if ($sh -lt $r.ShareLow -or $sh -gt $r.ShareHigh) { ': OUTSIDE that band' })."
+}
+
+# W-0467: where a song part may open so that it opens on the SONG. The first start at or after $from where no word of his sits in
+# the opening: none ends within OpenBreath (0.25 s) before it, none starts within OpenClear (1.5 s) after it. His words are read the
+# way the clip is built from them (Get-MomentTalkWords: a word is never longer than WordMax, so a word the ear ran on through 20 s
+# of music is not taken to be talking for 20 s). A start inside a word, or in the breath after one, is moved to after it. $null when
+# there is no such start before $limit (his words run over the whole part).
+function Find-MomentClearStart($u, [double]$from, [double]$limit) {
+    $r = $script:MomentRules; $t = $from
+    $ws = @(Get-MomentTalkWords $u ($from - 4.0) ($limit + $r.OpenClear + 1.0))
+    for ($n = 0; $n -lt 300; $n++) {
+        $hit = @($ws | Where-Object { [double]$_.e -gt $t - $r.OpenBreath -and [double]$_.s -lt $t + $r.OpenClear })
+        if (-not $hit.Count) { break }
+        $t = (($hit | ForEach-Object { [double]$_.e } | Measure-Object -Maximum).Maximum) + $r.OpenBreath
+        if ($t -gt $limit) { return $null }
+    }
+    if ($t -gt $limit) { return $null }
+    return [Math]::Round($t, 2)
+}
+# W-0468 and SABLE's ruling: a moment whose song share is outside what Check passes (60 to 85 percent) is NOT made. '' when it is inside,
+# else the reason in plain words (it is written in moments.json's heldBack and the log).
+function Get-MomentShareProblem($m) {
+    if (-not $m -or -not $m.wordsKnown -or [double]$m.length -le 0) { return '' }
+    $r = $script:MomentRules; $sh = [double]$m.songShare; $pc = [int][Math]::Round(100 * $sh)
+    if ($sh -ge $r.ShareLow -and $sh -le $r.ShareHigh) { return '' }
+    $talk = [Math]::Round([double]$m.length - [double]$m.songSeconds, 1)
+    return "only the song's own time counts as song: it would be $pc percent of the clip ($([Math]::Round([double]$m.songSeconds, 1)) s of song, $talk s of talk), and Check passes $([int](100 * $r.ShareLow)) to $([int](100 * $r.ShareHigh)) percent song (the aim is 75 and 25). The song could not be made longer, and the talk could not be cut shorter without cutting inside a thought, so it is held back and not made as a clip that cannot pass"
 }
 
 # Fills in everything about a moment that follows from its pieces: lengths, the share that is song, the envelope.
@@ -273,9 +376,10 @@ function New-ReactionMoment {
     $new = { param($a, $b, $what, $why) [pscustomobject][ordered]@{ start = [Math]::Round([double]$a, 2); end = [Math]::Round([double]$b, 2); seconds = 0.0; what = [string]$what; why = [string]$why } }
     $heard = Test-UnderstoodWords $u
     if (-not $heard) {
-        # The words of this recording were not heard, so no sentence is known. What can honestly be done: open on the
-        # last of the song and run on into what follows, for the length set in Settings. The moment says so.
-        $lead = [int][Math]::Round($seconds * 0.4); $a = [Math]::Max($ps, $landAt - $lead); $a = [Math]::Floor($a); $b = [Math]::Min([double]$talkTo, $a + $seconds); if ($b - $a -lt 3) { $res.Held = 'there is too little after the song stops to make a clip'; return $res }
+        # The words of this recording were not heard, so no sentence and no pause is known. What can honestly be done: open on the
+        # last of the song and run on into what follows, for the length set in Settings: THE ONE PLACE A SET LENGTH IS LEFT (W-0469),
+        # because with no word times there is nothing else to say where a thought ends. It keeps the 75/25 aim. The moment says so.
+        $lead = [int][Math]::Round($seconds * $rules.SongShareAim); $a = [Math]::Max($ps, $landAt - $lead); $a = [Math]::Floor($a); $b = [Math]::Min([double]$talkTo, $a + $seconds); if ($b - $a -lt 3) { $res.Held = 'there is too little after the song stops to make a clip'; return $res }
         $m = [pscustomobject][ordered]@{ version = $script:MomentVersion; kind = $kind; nominatedBy = $nominatedBy; decidedBy = 'measured'; song = $songNote
             songSpan = [pscustomobject][ordered]@{ start = [Math]::Round($a, 2); end = [Math]::Round($landAt, 2); seconds = 0.0; by = 'measured'; why = 'the last of the song before it stops' }
             reaction = [pscustomobject][ordered]@{ start = [Math]::Round($a, 2); end = [Math]::Round($landAt, 2); what = $script:MomentNotWritten; heardOverIt = ''; by = 'measured' }
@@ -285,7 +389,7 @@ function New-ReactionMoment {
             headline = ''; headlineBy = $script:MomentNotWritten
             pieces = @((& $new $a $b 'the song, then what follows it' 'one stretch: without the words nothing can be told apart to cut')); cuts = @(); attached = @()
             length = 0.0; songSeconds = 0.0; songShare = 0.0; cutsOnSound = $null; wordsKnown = $false
-            notes = @('The words of this recording were not heard when it was understood, so this clip was made the plain way: the last of the song, then what follows, for the length set in Settings. Dead talk was not cut and the end is not a sentence end.')
+            notes = @('The words of this recording were not heard when it was understood, so this clip was made the plain way: the last of the song (about three quarters of the length set in Settings), then what follows. This is the one place a set length is still used: with no word times nothing else says where a thought ends. Dead talk was not cut, no pause could be kept or cut, and the end is not a sentence end.')
             envelope = [pscustomobject]@{ start = [int]$a; length = [int][Math]::Ceiling($b - $a) } }
         $res.Moment = Update-MomentTotals $m; return $res
     }
@@ -320,6 +424,13 @@ function New-ReactionMoment {
             if ($best -ge 0) { $cutW = @($wsL[0..$best]); $keep = @([pscustomobject]@{ s = [double]$cutW[0].s; e = [double]$cutW[-1].e; words = $cutW; ended = 'breath'; text = ((@($cutW | ForEach-Object { [string]$_.w })) -join ' ') }) }
         }
     }
+    # the end lands on a sentence end (W-0467 ruling, round 3): when full stops were heard, a last sentence that has none (the talk just stops, or a pause
+    # after "they would I") is not kept: the clip ends on the sentence before it, and says so. With only that one sentence there is no end to land on.
+    if (-not $ask) {
+        $anyStop = [bool]@($all | Where-Object { ([string]$_.w) -match '[.!?]["'')\]]?$' }).Count
+        while ($anyStop -and $keep.Count -gt 1 -and [string]$keep[-1].ended -in 'end', 'pause') { [void]$notes.Add("The last thing said (`"$([string]$keep[-1].text)`") does not end in a sentence end, so the clip ends on the sentence before it."); $keep = @($keep | Select-Object -First ($keep.Count - 1)) }
+        if ($anyStop -and $keep.Count -eq 1 -and [string]$keep[0].ended -in 'end', 'pause') { $res.Held = "what is said after $label has no sentence end that was heard (it stops on `"$(([string]$keep[0].words[-1].w))`"), and a clip must end where a sentence ends"; return $res }
+    }
     $last = $keep[-1]
     switch ([string]$last.ended) {
         'stop' { $endSaid = "a sentence end (a full stop heard after `"$(([string]$last.words[-1].w))`" at $(Format-MomentClock $last.e))" }
@@ -341,10 +452,16 @@ function New-ReactionMoment {
     foreach ($c in @($(if ($ask) { $ask.Cuts }) | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.start -and [double]$_.end -gt [double]$_.start })) {
         foreach ($w in $ws) { $mid = ($w.s + $w.e) / 2; if ($mid -ge [double]$c.start -and $mid -le [double]$c.end -and -not $w.out) { $w.out = $(if ([string]$c.why) { [string]$c.why } else { 'it adds nothing' }); $w.by = $who } }
     }
+    # W-0467: the earliest the song can open ON THE SONG: after any word of his that sits in the opening (or in its breath)
+    $openFloor = Find-MomentClearStart $u $ps ([Math]::Min($pe, $landAt) - 3.0)
+    if ($null -eq $openFloor) { $res.Held = "his own words run over $label from the start of that part to its end, so no clip can open on the song alone (a clip never opens on talk)"; return $res }
+    if ($openFloor -gt $ps + 0.01) { [void]$notes.Add("His own words sit at the start of that part of $label, so the song cannot open before $(Format-MomentClock $openFloor) (after the last of them and his breath).") }
     # with no AI to say which words matter, the plain rules tighten the talk themselves: loose talk goes, and what is left is kept short
     if (-not $ask) {
         [void]@(Find-MomentLooseTalk $ws)
-        $capSaid = Set-MomentTalkCap $ws; if ($capSaid) { [void]$notes.Add($capSaid) }
+        # 75/25 (W-0468): the talk is kept to a third of the song there is to open on (never under TalkFloor), so the song can be three times it
+        $capTalk = [Math]::Max($rules.TalkFloor, ([Math]::Min($pe, $landAt) - $openFloor) * $rules.TalkShareAim / $rules.SongShareAim)
+        $capSaid = Set-MomentTalkCap $ws $capTalk; if ($capSaid) { [void]$notes.Add($capSaid) }
     }
     $kept = @($ws | Where-Object { -not $_.out })
     # when the end of the last sentence was itself cut out, the clip no longer ends where a sentence ends
@@ -355,14 +472,16 @@ function New-ReactionMoment {
     }
 
     # runs of kept words, parted where words came out or nobody spoke for 0.9 s
-    $runs = @(); $cur = $null; $gapWhy = @{}
+    # a pause of PauseCut or more is dead air and parts two runs, unless it makes a point (W-0477): then the words stay one run, the pause stays whole, and the moment says so
+    $runs = @(); $cur = $null; $gapWhy = @{}; $keptPauses = @(); $payoffAt = [double]$keep[-1].s
     for ($i = 0; $i -lt $ws.Count; $i++) {
         $w = $ws[$i]; if ($w.out) { continue }
         $prev = $null; for ($k = $i - 1; $k -ge 0; $k--) { if (-not $ws[$k].out) { $prev = $ws[$k]; break } }
         $outBetween = @(); for ($k = $i - 1; $k -ge 0 -and $ws[$k].out; $k--) { $outBetween = @($ws[$k]) + $outBetween }
         $pause = 0.0; if ($prev) { $pause = $w.s - $prev.e }
-        if (-not $cur -or $outBetween -or $pause -ge $rules.PauseCut) {
-            $cur = [pscustomobject]@{ words = (New-Object Collections.ArrayList); gapOut = $outBetween; pause = $pause; prevAny = $(if ($i -gt 0) { $ws[$i - 1] } else { $null }); nextAny = $null }
+        $pointed = ''; if ($cur -and -not $outBetween -and $pause -ge $rules.PauseCut) { $pointed = Get-MomentPointPause $ws $i $payoffAt; if ($pointed) { $keptPauses += [pscustomobject][ordered]@{ start = [Math]::Round([double]$prev.e, 2); end = [Math]::Round([double]$w.s, 2); seconds = [Math]::Round($pause, 2); why = "a pause of $([Math]::Round($pause, 1)) s at $(Format-MomentClock ([double]$prev.e)) was KEPT whole, not cut as dead air: $pointed" } } }
+        if (-not $cur -or $outBetween -or ($pause -ge $rules.PauseCut -and -not $pointed)) {
+            $cur = [pscustomobject]@{ words = (New-Object Collections.ArrayList); gapOut = $outBetween; pause = $pause; prevAny = $(if ($i -gt 0) { $ws[$i - 1] } else { $null }); nextAny = $null; first = $i }
             $runs += $cur
         }
         [void]$cur.words.Add($w); $cur.nextAny = $(if ($i + 1 -lt $ws.Count) { $ws[$i + 1] } else { $null })
@@ -371,27 +490,39 @@ function New-ReactionMoment {
     $afterAll = $all | Where-Object { [double]$_.s -gt $kept[-1].e - 0.01 } | Select-Object -First 1
 
     # ---- 1. the part of the song that causes it ----
-    $songEnd = [Math]::Min($pe, $landAt); $songStart = $null; $songWhy = ''; $songBy = 'measured'; $moved = $false
+    $songEnd = [Math]::Min($pe, $landAt); $songStart = $null; $songWhy = ''; $songBy = 'measured'
     $talk = 0.0; foreach ($r in $runs) { $talk += ($r.words[-1].e + $rules.PadOut) - ($r.words[0].s - $rules.PadIn) }
     if ($ask -and $null -ne $ask.SongStart -and $null -ne $ask.SongEnd) {
         $a = [Math]::Max($ps, [double]$ask.SongStart); $b = [Math]::Min([Math]::Min($pe, $landAt), [double]$ask.SongEnd)
         if ($b - $a -lt 1.0) { $res.Held = "the song part asked for ($(Format-MomentClock ([double]$ask.SongStart)) to $(Format-MomentClock ([double]$ask.SongEnd))) is not a stretch where $label plays, and a clip that does not play what is reacted to is not made"; return $res }
         $songStart = $a; $songEnd = $b; $songBy = $who; $songWhy = "the part of the song chosen by $who"
-        if ($songEnd - $songStart -gt $rules.SongMaxAsked) { $songStart = $songEnd - $rules.SongMaxAsked; [void]$notes.Add("The song part asked for was longer than $([int]$rules.SongMaxAsked) s, so its start was cut off.") }
     } else {
-        $want = [Math]::Min($rules.SongMax, $talk); $songStart = [Math]::Max($ps, $songEnd - $want)
-        $songWhy = 'the last of the song before it stops: as long as the talk it earns, at most ' + [int]$rules.SongMax + ' s'
+        # W-0468: about 75 percent song, 25 percent his words, so the song is three times the talk kept; W-0469: no cap on it, only what plays
+        $want = $talk * $rules.SongShareAim / $rules.TalkShareAim; $songStart = [Math]::Max($openFloor, $songEnd - $want)
+        $songWhy = "the song as it plays up to where it stops: about three times the $([Math]::Round($talk, 1)) s of talk kept, so the clip is about 75 percent song and 25 percent your words"
+        if ($songEnd - $openFloor -lt $want - 0.05) { $songWhy += "; the song only plays for $([Math]::Round($songEnd - $openFloor, 1)) s there in the clear, so that is all of it" }
     }
-    # never the bigger part, never the whole song
-    if (($songEnd - $songStart) -gt $talk + 0.05) { $songStart = $songEnd - $talk; $moved = $true; $songWhy += '; shortened so the song is not the bigger part of the clip'; if ($songBy -ne 'measured') { [void]$notes.Add('The song part asked for was longer than the talk kept, so its start was cut off: the song is never the bigger part.') } }
-    $total = Get-MomentSongTotal $song
-    if ($total -gt 12 -and ($songEnd - $songStart) -ge 0.9 * $total) { $songStart = $songEnd - 0.5 * $total; $moved = $true; $songWhy += '; shortened so it is never the whole song' }
-    if ($songBy -eq 'measured' -or $moved) {
-        # open on a sung line: the first line that starts at or after that point, when one is near
-        $ls = @(Get-MomentLineStarts $u ([int]$song.id) $songStart ($songStart + 6.0) | Where-Object { $songEnd - $_ -ge [Math]::Max(3.0, 0.6 * ($songEnd - $songStart)) })
-        if ($ls) { $songStart = [Math]::Max($ps, [double]$ls[0] - $rules.PadIn); $songWhy += '; opened where a sung line begins' } else { $songWhy += '; no sung line was heard beginning near its start, so it opens mid-line' }
+    $opens = ''; $opensLine = ''
+    if ($songBy -eq 'measured') {
+        # W-0467: open on the song, never on talk. On its hook line when that sits where the 75/25 aim puts the opening, else where a sung line begins, else at the part's start
+        $hook = $null
+        if ($talk -gt 0 -and $songEnd - $openFloor -gt $rules.HookLow * $talk) { $hook = Find-MomentHookLine $u $song ([Math]::Max($openFloor, $songEnd - $rules.HookHigh * $talk)) ($songEnd - $rules.HookLow * $talk) ($songEnd - $want) }
+        if ($hook -and ($songEnd - [double]$hook.Start) -ge 3.0) { $songStart = [Math]::Max($openFloor, [double]$hook.Start - $rules.PadIn); $opens = 'hook line'; $opensLine = [string]$hook.Text; $songWhy += "; opened on its hook line `"$([string]$hook.Text)`" (shown on the screen in $([int]$hook.Looks) places of the song), where it is sung" }
+        else {
+            $ls = @(Get-MomentLineStarts $u ([int]$song.id) $songStart ($songStart + 6.0) | Where-Object { $songEnd - $_ -ge [Math]::Max(3.0, 0.6 * ($songEnd - $songStart)) })
+            if ($ls) { $songStart = [Math]::Max($openFloor, [double]$ls[0] - $rules.PadIn); $opens = 'sung line'; $songWhy += '; opened where a sung line begins' }
+            elseif ($songStart -le $openFloor + 0.01) { $opens = 'song start'; $songWhy += '; opened at the start of the song as it plays there' }
+            else { $opens = 'mid line'; $songWhy += '; no sung line was heard beginning near its start, so it opens mid-line' }
+        }
     }
-    if ($songEnd - $songStart -lt 3.0) { $res.Held = "too little is said after $label stops ($([Math]::Round($talk, 1)) s of talk) for the song to be heard without becoming the bigger part of the clip"; return $res }
+    # whatever chose the opening (the rules, the AI, the creator): it opens after his words, never inside one or its breath
+    $cs = Find-MomentClearStart $u $songStart ($songEnd - 3.0)
+    if ($null -eq $cs) { $res.Held = "his own words run over $label from where the song part would open to where it stops, so no clip can open on the song alone"; return $res }
+    if ($cs -gt $songStart + 0.01) { $songWhy += "; moved from $(Format-MomentClock $songStart) to $(Format-MomentClock $cs): a word of his sat there, and the song opens after it and its breath"; $songStart = $cs; $opens = 'after his words' }
+    if ($talk -lt 3.0) { $res.Held = "too little is said after $label stops ($([Math]::Round($talk, 1)) s of talk) to make a clip of a reaction"; return $res }
+    $estShare = ($songEnd - $songStart) / [Math]::Max(0.1, ($songEnd - $songStart) + $talk)
+    if ($songEnd - $songStart -ge 3.0 -and ($estShare -lt $rules.ShareLow -or $estShare -gt $rules.ShareHigh)) { $res.Held = "the song plays for $([Math]::Round($songEnd - $songStart, 1)) s in the clear and what is said after it runs $([Math]::Round($talk, 1)) s: $([int][Math]::Round(100 * $estShare)) percent song, and Check passes $([int](100 * $rules.ShareLow)) to $([int](100 * $rules.ShareHigh)) percent song (the aim is 75 and 25). The song could not be made longer and the talk could not be cut shorter without cutting inside a thought, so it is held back and not made as a clip that cannot pass"; return $res }
+    if ($songEnd - $songStart -lt 3.0) { $res.Held = "too little of $label plays before it stops ($([Math]::Round($songEnd - $songStart, 1)) s) to show what is being reacted to"; return $res }
     if ($songEnd - $songStart -lt $rules.SongMin) { [void]$notes.Add("Only $([Math]::Round($songEnd - $songStart, 1)) s of the song fits, because the talk after it is short. That may be too little to tell what is being reacted to.") }
 
     # ---- the pieces, and what was cut with the reason for each ----
@@ -402,6 +533,10 @@ function New-ReactionMoment {
         $r = $runs[$q]; $a = $r.words[0].s - $rules.PadIn; $prevWord = $(if ($q -eq 0) { $null } else { $runs[$q - 1].words[-1] })
         $prevEnd = $(if ($q -eq 0) { $songEnd } elseif ($r.gapOut) { [Math]::Max($prevWord.e, [Math]::Min($prevWord.e + $rules.PadOut, [double]$r.gapOut[0].s + 0.05)) } else { $prevWord.e + $rules.PadOut })
         $said = ((@($r.gapOut | ForEach-Object { $_.w })) -join ' ')
+        if ($q -eq 0 -and -not $r.gapOut -and ($r.words[0].s - $songEnd) -ge $rules.PauseCut) {
+            $pp = Get-MomentPointPause $ws ([int]$r.first) $payoffAt
+            if ($pp) { $keptPauses = @($keptPauses) + @([pscustomobject][ordered]@{ start = [Math]::Round($songEnd, 2); end = [Math]::Round([double]$r.words[0].s, 2); seconds = [Math]::Round([double]$r.words[0].s - $songEnd, 2); why = "the pause of $([Math]::Round([double]$r.words[0].s - $songEnd, 1)) s after the song stops at $(Format-MomentClock $songEnd) was KEPT whole, not cut as dead air: $pp" }); $what = 'the song, then your words'; continue }
+        }
         if ($q -eq 0 -and -not $r.gapOut -and ($r.words[0].s - $songEnd) -lt $rules.PauseCut) { $what = 'the song, then your words'; continue }      # the talk follows straight on
         $room = $(if ($r.gapOut) { 0.15 } else { $rules.CutGap })
         if ($a - $prevEnd -lt $room) { if ($q -eq 0) { $what = 'the song, then your words' }; foreach ($gw in @($r.gapOut)) { $gw.out = ''; $gw.by = '' }; continue }      # no room for a cut: the pieces touch, and those words stay in
@@ -434,14 +569,14 @@ function New-ReactionMoment {
     $hears = "the song ($label) from the first frame" + $(if ($first3) { ": `"$first3`" (as the ear heard it over the music; it may be misheard)" } else { '' })
     $cutBack = @($cuts | Where-Object { $_.why -match 'never saw' }).Count
     $m = [pscustomobject][ordered]@{ version = $script:MomentVersion; kind = $kind; nominatedBy = $nominatedBy; decidedBy = $who; song = $songNote
-        songSpan = [pscustomobject][ordered]@{ start = [Math]::Round($songStart, 2); end = [Math]::Round($songEnd, 2); seconds = 0.0; by = $songBy; why = $songWhy }
+        songSpan = [pscustomobject][ordered]@{ start = [Math]::Round($songStart, 2); end = [Math]::Round($songEnd, 2); seconds = 0.0; by = $songBy; why = $songWhy; opens = $opens; line = $opensLine }
         reaction = [pscustomobject][ordered]@{ start = [Math]::Round($songStart, 2); end = [Math]::Round($songEnd, 2); what = $script:MomentNotWritten; heardOverIt = $overSong; by = 'measured' }
         after = [pscustomobject][ordered]@{ start = [Math]::Round([double]$kept[0].s, 2); end = [Math]::Round($endAt, 2); words = ((@($kept | ForEach-Object { $_.w })) -join ' '); endsOn = $endSaid; endsOnSentence = [bool]$endOk; by = $(if ($ask -and ($null -ne $ask.AfterEnd -or $null -ne $ask.AfterStart)) { $who } else { 'measured' }) }
         standsAlone = "The song it reacts to plays in it, and no line left in it points at talk the viewer never saw$(if ($cutBack) { " ($cutBack such line(s) cut)" })."; standsAloneBy = 'measured'
         firstThreeSeconds = [pscustomobject][ordered]@{ sees = $sees; hears = $hears; by = 'measured' }
         headline = ''; headlineBy = $script:MomentNotWritten
         pieces = @($pieces); cuts = @($cuts | Sort-Object { [double]$_.start }); attached = @()
-        length = 0.0; songSeconds = 0.0; songShare = 0.0; cutsOnSound = $null; wordsKnown = $true; notes = @($notes); envelope = $null }
+        length = 0.0; songSeconds = 0.0; songShare = 0.0; cutsOnSound = $null; wordsKnown = $true; keptPauses = @($keptPauses); notes = @(@($notes) + @($keptPauses | ForEach-Object { [string]$_.why })); envelope = $null }
     $m | Add-Member -NotePropertyName edges -NotePropertyValue @($edges)
     $m | Add-Member -NotePropertyName talkWords -NotePropertyValue @($kept)
     $m | Add-Member -NotePropertyName nextWordAt -NotePropertyValue $(if ($afterAll) { [double]$afterAll.s } else { $null })
@@ -588,11 +723,11 @@ function Set-MomentCutPoints($m, [double[]]$lv, [double]$envStart, [double]$hop 
             if ($a -and $b) { $a.end = $b.end; if ($a.what -eq 'the song' -and $b.what -match 'words') { $a.what = 'the song, then your words' }; $pieces = @($pieces | Where-Object { $_ -ne $b }) } }
         $cuts = $keepCuts
     }
-    # the very end: the quietest point after the last word. The ear marks words a little early, so the next word's own
-    # start is not taken as a wall: the dip between the two words is looked for up to 0.3 s past it.
+    # the very end: the quietest point after the last word. The next word's own start IS the wall (round 3: a clip
+    # that was allowed 0.3 s past it ended on the first word of the next sentence, "The" with "the" 0.16 s later).
     $lw = @($m.talkWords)[-1]; $lastP = $pieces[-1]
     if ($lw -and -not $m.PSObject.Properties['close'] -and [double]$lastP.end -ge [double]$lw.e) {
-        $hiE = [double]$lw.e + 0.6; if ($m.PSObject.Properties['nextWordAt'] -and $null -ne $m.nextWordAt) { $hiE = [Math]::Min($hiE, [Math]::Max([double]$lw.e + 0.1, [double]$m.nextWordAt + 0.3)) }
+        $hiE = [double]$lw.e + 0.6; if ($m.PSObject.Properties['nextWordAt'] -and $null -ne $m.nextWordAt) { $hiE = [Math]::Min($hiE, [Math]::Max([double]$lw.e + 0.1, [double]$m.nextWordAt - 0.05)) }
         $q = & $quietest ([double]$lw.e + 0.02) $hiE; $endQuiet = ($q.Db -le $ref - $rules.QuietBelow); $tE = [double]$q.T
         # a little air after the word, for as long as it stays quiet (up to 0.15 s), so the clip does not stop on the word's last breath
         if ($endQuiet) { $kE = & $ix $tE; $limE = & $ix ([Math]::Min($hiE, $tE + 0.15)); while ($kE + 1 -le $limE -and $lv[$kE + 1] -le $ref - $rules.QuietBelow) { $kE++ }; $tE = $envStart + $kE * $hop }

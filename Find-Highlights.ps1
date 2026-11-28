@@ -28,7 +28,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Path,
     [int]$Count = 0,            # how many highlights to keep (0 = use Settings, default 8)
-    [int]$Seconds = 0,          # length of each clip (0 = use Settings, default 45)
+    [int]$Seconds = 0,          # the window of a clip found by loudness (0 = use Settings, default 45). A Reactions moment has NO set length (W-0469): it follows the moment. This number reaches it only when the words of the recording were not heard
     [int]$LeadIn = 30,          # seconds of build-up before the loudest moment
     [int]$MinGap = 120,         # minimum seconds between two highlights
     [switch]$AnalyzeOnly,
@@ -229,6 +229,26 @@ function Get-MomentSound([double]$from, [double]$len) {
     } catch { Add-SilentError $_; return $null } finally { if (Test-Path $rawM) { Remove-Item $rawM -Force } }
 }
 
+# Round 3: is the song really HEARD in the recording's own sound over the stretch a moment opens on? The recording's clock (the player on screen) can say a
+# song plays when it never reached the recording (one real recording: "my desktop audio isn't going to my stream labs"). The same test the check runs on the
+# finished clip (music never drops: the quietest tenth of the five seconds round a second is above -45 dB and within 20 dB of its loudest tenth), on the
+# song part, from its second to its third-from-last second. $true: heard; $false: not heard (the reason is in $script:SongHeardSaid); $null: too short or unreadable to tell.
+$script:SongHeardSaid = ''
+function Test-MomentSongHeard($mo) {
+    $a = [double]$mo.songSpan.start; $len = [double]$mo.songSpan.end - $a; if ($len -lt 6.0) { return $null }
+    $rawS = Join-Path $env:TEMP ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N')); $invS = [Globalization.CultureInfo]::InvariantCulture
+    try {
+        $rS = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $a.ToString('0.###', $invS), '-t', $len.ToString('0.###', $invS), '-i', $rec.FullName, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', $rawS)
+        if ($rS.ExitCode -ne 0 -or -not (Test-Path $rawS) -or (Get-Item $rawS).Length -lt 16000) { return $null }
+        $lvS = [ClipStudio.SongFinder]::Levels($rawS, 8000); $tot = 0; $hit = 0
+        for ($t = 2; $t -le [int][Math]::Floor($len) - 3 -and $t -lt $lvS[0].Length; $t++) { $tot++; if ($lvS[0][$t] -gt -45.0 -and ($lvS[2][$t] - $lvS[0][$t]) -lt 20.0) { $hit++ } }
+        if ($tot -lt 1) { return $null }
+        if ($hit -ge 0.5 * $tot) { return $true }
+        $script:SongHeardSaid = "the recording's clock says the song plays from $(Format-MomentClock $a) to $(Format-MomentClock ($a + $len)), but it cannot be heard as music in the recording's own sound there ($hit of the $tot seconds looked at): the song never reached the recording's sound track, so a clip built on it would have no song to hear"
+        return $false
+    } catch { Add-SilentError $_; return $null } finally { if (Test-Path $rawS) { Remove-Item $rawS -Force } }
+}
+
 $taste = Update-Taste
 $useWords = [bool]$settings.smartPicks -and (Test-CaptionSupport)
 
@@ -311,6 +331,12 @@ if ($momentsOn) {
         try { $a0 = [Math]::Max(0.0, [double]@($mo.pieces)[0].start - 1.0); $lvM = Get-MomentSound $a0 ([double]@($mo.pieces)[-1].end - $a0 + 2.0); if ($lvM) { [void](Set-MomentCutPoints $mo $lvM $a0) } else { $mo.notes = @($mo.notes) + @('The sound could not be read to put the cuts on quiet points, so they are where the word times say.') } }
         catch { Write-Log "$($rec.Name): the cuts of one moment could not be put on quiet points ($($_.Exception.Message))" }
     }
+    # a moment whose song cannot be heard in the recording's own sound is not made either (the clock alone is not taken on trust, here as in Check)
+    $heardOk = @(); foreach ($mo in $momentList) { if (-not $mo.wordsKnown) { $heardOk += $mo; continue }; $sh = Test-MomentSongHeard $mo; if ($sh -eq $false) { $heldList += (New-HeldMoment ([double]@($mo.pieces)[0].start) ([string]$mo.kind) ([string]$mo.nominatedBy) $script:SongHeardSaid ([int]$mo.song.id)) } else { $heardOk += $mo } }
+    $momentList = @($heardOk)
+    # a moment whose song share is outside what Check passes (60 to 85 percent) is not made: held back, with the reason (moments.json, the log)
+    $inBand = @(); foreach ($mo in $momentList) { $sp = Get-MomentShareProblem $mo; if ($sp) { $hx = New-HeldMoment ([double]@($mo.pieces)[0].start) ([string]$mo.kind) ([string]$mo.nominatedBy) $sp ([int]$mo.song.id); $heldList += $hx } else { $inBand += $mo } }
+    $momentList = @($inBand)
     # ranked by what is in them, not by how loud they are: the AI's score, else how much is said after the song
     $ranked = @($momentList | Sort-Object @{ e = { if ($_.PSObject.Properties['score']) { 2000 + 10 * [int]$_.score } else { 1000 + [Math]::Min(200, @(([string]$_.after.words) -split '\s+' | Where-Object { $_ }).Count) } }; Descending = $true }, @{ e = { [double]$_.songSpan.start } })
     for ($k = $Count; $k -lt $ranked.Count; $k++) { $hx = New-HeldMoment ([double]$ranked[$k].songSpan.start) ([string]$ranked[$k].kind) ([string]$ranked[$k].nominatedBy) "It is a whole moment, but Settings asks for $Count clip(s) from a recording and $Count ranked above it. Raise the number in Settings to get it." ([int]$ranked[$k].song.id); $hx | Add-Member -NotePropertyName moment -NotePropertyValue (ConvertTo-MomentNote $ranked[$k]); $heldList += $hx }
@@ -319,6 +345,7 @@ if ($momentsOn) {
         [pscustomobject]@{ PeakSec = $pk; StartSec = $st; Length = $ln; Loud = [Math]::Round($score[$pk], 1); Reactions = 0; Talk = 0.0; Text = ''; Source = $(if ([string]$mo.decidedBy -eq 'the AI') { 'opus' } else { 'bot' })
                            Final = $(if ($mo.PSObject.Properties['score']) { 2000.0 + 10 * [int]$mo.score } else { 1000.0 + [Math]::Min(200, @(([string]$mo.after.words) -split '\s+' | Where-Object { $_ }).Count) }); Context = $true; SongId = [int]$mo.song.id; ReactionKind = [string]$mo.kind; Moment = $mo; Title = [string]$mo.headline }
     })
+    foreach ($cm in @($cands | Where-Object { $_.PSObject.Properties['Moment'] -and $_.Moment })) { Write-Log "$($rec.Name): moment at $(Format-MomentClock ([double]@($cm.Moment.pieces)[0].start)): $(Get-MomentOpensText $cm.Moment) $(Get-MomentShareText $cm.Moment)$(if (@(Get-MomentKeptPauses $cm.Moment).Count) { ' ' + ((@(Get-MomentKeptPauses $cm.Moment | ForEach-Object { [string]$_.why })) -join ' ') })" }
     Write-Log "$($rec.Name): $($cands.Count) moment(s) to make into clips ($(@($cands | ForEach-Object { @($_.Moment.pieces).Count } | Measure-Object -Sum).Sum) piece(s) in all), $($heldList.Count) candidate(s) held back. Decided by $momentBy."
     foreach ($hx in $heldList) { Write-Log "$($rec.Name): HELD BACK at $($hx.clock): $($hx.why)" }
     foreach ($nx in @($built.Notes)) { Write-Log "$($rec.Name): $nx" }
@@ -554,6 +581,9 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
     if ($mo) {
         $lines += '      Pieces: ' + ((@($mo.pieces | ForEach-Object { "$(Format-MomentClock ([double]$_.start)) to $(Format-MomentClock ([double]$_.end)) ($($_.what))" })) -join ', ') + ". $([Math]::Round([double]$mo.length, 1)) s in all, $([int](100 * [double]$mo.songShare)) percent of it the song."
         foreach ($cx in @($mo.cuts)) { $lines += "      Cut:    $(Format-MomentClock ([double]$cx.start)) to $(Format-MomentClock ([double]$cx.end)): $($cx.why)" }
+        $lines += "      Opens:  $(Get-MomentOpensText $mo)"
+        $lines += "      Share:  $(Get-MomentShareText $mo)"
+        foreach ($kp in @(Get-MomentKeptPauses $mo)) { $lines += "      Kept:   $([string]$kp.why)" }
         $lines += "      Ends:   on $([string]$mo.after.endsOn)"
     }
     $entry = [pscustomobject]@{ clip = [IO.Path]::GetFileNameWithoutExtension($name); title = $title; reason = $(if ($h.PSObject.Properties['Reason']) { [string]$h.Reason } else { '' }); score = $h.Final

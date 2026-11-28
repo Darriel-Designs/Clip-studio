@@ -151,7 +151,33 @@ $script:RxSmallWords = @('a', 'an', 'and', 'the', 'to', 'of', 'in', 'on', 'at', 
 #     words and not one word, right or nearly right, of the lyric lines read off the screen for this clip
 #     ("guessed"; "captionOverSong": "off" in settings.json turns it off). With no lyric lines read: nothing.
 # $lyricWords: the words seen in the lyric view (Get-ClipLyrics), or @() when none were read.
-function Get-CreatorWords($u, [double]$from, [double]$to, $lyricWords = @(), [bool]$overSong = $true) {
+# Round 3 fix (02: "no, He's like that" captioned as his words at 0 s while the song played). Measured cause: on a recording whose microphone
+# has its own track ('mic') the words were all taken as his, the song flag and the lyric guard were never looked at (the guard ran only on a
+# mixed track). Now, on a mic track, a breath said while a song plays (words parted by under 0.5 s) is NOT his when (a) it has a telling
+# word of the lyric lines read off the screen (right or nearly right), or (b) $micDb is given (Get-MicLevels: the microphone's own level in
+# found-clip seconds) and the microphone is 15 dB or more under his own speaking level there (the 75th percentile of the microphone where he
+# speaks with no song): the microphone is hearing the song, and the speech finder is hearing words in it. Without either, the breath stays his.
+$script:MicSongUnder = 15.0
+# A word the ear ran on through the music (clip 04: "crazy." 22 s long, 665.41 to 687.41) is held to 1.2 s from its start, the same clamp the finder
+# and the song-first check use (Find-MomentClearStart), so the captions, the finder and the check agree on where a word is.
+$script:WordMaxSeconds = 1.2
+function Set-WordClamp($w) { if (([double]$w.e - [double]$w.s) -gt $script:WordMaxSeconds) { $w.e = [double]$w.s + $script:WordMaxSeconds }; return $w }
+function Get-MicLevels([string]$clipFile) {
+    $ff = Get-ClipFfmpeg; if (-not $ff -or -not (Test-Path -LiteralPath $clipFile)) { return @() }
+    $probe = Join-Path (Split-Path $ff) 'ffprobe.exe'; $n = @(& $probe -v error -select_streams a -show_entries stream=index -of csv=p=0 $clipFile).Count; if ($n -lt 2) { return @() }
+    $tmp = Join-Path $env:TEMP ('miclv-' + [Guid]::NewGuid().ToString('N') + '.txt')
+    try {
+        $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clipFile, '-map', '0:a:1', '-vn', '-af', "asetnsamples=n=12000:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=$(($tmp -replace '\', '/') -replace ':', '\:')", '-f', 'null', '-') 'Idle'
+        if ($r.ExitCode -ne 0 -or -not (Test-Path $tmp)) { return @() }
+        $out = @(); $t0 = $null
+        foreach ($l in [IO.File]::ReadAllLines($tmp)) {
+            if ($l -match 'pts_time:([0-9.]+)') { $t0 = [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) }
+            elseif ($l -match 'RMS_level=(\S+)' -and $null -ne $t0) { $v = -120.0; if ($Matches[1] -ne '-inf') { [void][double]::TryParse($Matches[1], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v) }; $out += [pscustomobject]@{ T = $t0; Db = $v } }
+        }
+        return @($out)
+    } catch { Add-SilentError $_; return @() } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+}
+function Get-CreatorWords($u, [double]$from, [double]$to, $lyricWords = @(), [bool]$overSong = $true, $micDb = @()) {
     if (-not $u -or -not $u.PSObject.Properties['transcript'] -or -not $u.transcript) { return @() }
     $tr = $u.transcript; $mic = ([string]$tr.track -eq 'mic'); $out = New-Object Collections.ArrayList
     # a little more than the clip on both sides, so a line that the clip cuts into is judged whole
@@ -163,10 +189,16 @@ function Get-CreatorWords($u, [double]$from, [double]$to, $lyricWords = @(), [bo
             $tot = ($toks | ForEach-Object { $_.Length + 1 } | Measure-Object -Sum).Sum; $t = [double]$p.start; $span = [double]$p.end - [double]$p.start
             foreach ($x in $toks) { $t2 = $t + $span * ($x.Length + 1) / $tot; if ($t2 -gt $from -and $t -lt $to) { [void]$out.Add([pscustomobject]@{ s = $t; e = $t2; w = $x; how = 'estimated'; p = [int]$p.speaker; ph = [string]$p.speakerHow; pc = [double]$p.speakerSure }) }; $t = $t2 }
         }
-        return @($out)
+        return @($out | ForEach-Object { Set-WordClamp $_ })
     }
     $bag = @{}; foreach ($w in @($lyricWords)) { if ($w) { $bag[[string]$w] = 1 } }
     $canTell = $overSong -and -not $mic -and $bag.Count -ge 8
+    $micDbL = @($micDb | Where-Object { $_ }); $micRef = $null
+    if ($mic -and $micDbL.Count) {
+        $vals = @(); foreach ($w in $ws) { if (-not [int]$w.song -and [double]$w.e -gt $from -and [double]$w.s -lt $to) { foreach ($m in $micDbL) { if ($m.T -lt [double]$w.e - $from -and $m.T + 0.25 -gt [double]$w.s - $from) { $vals += [double]$m.Db } } } }
+        if ($vals.Count -ge 8) { $sv = @($vals | Sort-Object); $micRef = [double]$sv[[int][Math]::Floor(0.75 * ($sv.Count - 1))] }
+    }
+    $micLow = { param([double]$s, [double]$e) if ($null -eq $micRef) { return $false }; $mx = -120.0; foreach ($m in $micDbL) { if ($m.T -lt $e - $from -and $m.T + 0.25 -gt $s - $from -and [double]$m.Db -gt $mx) { $mx = [double]$m.Db } }; return ($mx -lt $micRef - $script:MicSongUnder) }
     # Under the song the words are taken a breath at a time (parted by a pause of half a second or more). A breath is
     # the creator's only when it has at least three telling words and NOT ONE word of the song in it, heard right or
     # nearly right: a sung line the ear got half wrong still has the song's words either side of the wrong ones.
@@ -182,17 +214,19 @@ function Get-CreatorWords($u, [double]$from, [double]$to, $lyricWords = @(), [bo
         if ($breath.Count) {
             $telling = 0; $song = $false
             foreach ($r in $breath) { $k = Get-RxKey ([string]$r.w); if ((-not $k) -or $k.Length -lt 2 -or $script:RxSmallWords -contains $k) { continue }; if (& $isSongWord $k) { $song = $true; break }; $telling++ }
-            if (-not $song -and $telling -ge 3) { foreach ($r in $breath) { [void]$out.Add([pscustomobject]@{ s = [double]$r.s; e = [double]$r.e; w = [string]$r.w; how = 'guessed'; p = [int]$r.p; ph = [string]$r.ph; pc = [double]$r.pc }) } }
+            if ($mic) { if (-not $song -and -not (& $micLow ([double]$breath[0].s) ([double]$breath[$breath.Count - 1].e))) { foreach ($r in $breath) { [void]$out.Add([pscustomobject]@{ s = [double]$r.s; e = [double]$r.e; w = [string]$r.w; how = 'measured'; p = [int]$r.p; ph = [string]$r.ph; pc = [double]$r.pc }) } } }
+            elseif (-not $song -and $telling -ge 3) { foreach ($r in $breath) { [void]$out.Add([pscustomobject]@{ s = [double]$r.s; e = [double]$r.e; w = [string]$r.w; how = 'guessed'; p = [int]$r.p; ph = [string]$r.ph; pc = [double]$r.pc }) } }
             $breath.Clear()
         } }
     $prevE = -100.0
     foreach ($w in $ws) {
+        if ($mic -and [int]$w.song -and $overSong -and ($bag.Count -or $null -ne $micRef)) { if ($breath.Count -and ([double]$w.s - $prevE) -ge 0.5) { & $close }; [void]$breath.Add($w); $prevE = [double]$w.e; continue }
         if ($mic -or -not [int]$w.song) { & $close; [void]$out.Add([pscustomobject]@{ s = [double]$w.s; e = [double]$w.e; w = [string]$w.w; how = 'measured'; p = [int]$w.p; ph = [string]$w.ph; pc = [double]$w.pc }); $prevE = [double]$w.e; continue }
         if ($canTell) { if ($breath.Count -and ([double]$w.s - $prevE) -ge 0.5) { & $close }; [void]$breath.Add($w) }
         $prevE = [double]$w.e
     }
     & $close
-    return @($out | Where-Object { $_.e -gt $from -and $_.s -lt $to })
+    return @($out | Where-Object { $_.e -gt $from -and $_.s -lt $to } | ForEach-Object { Set-WordClamp $_ })
 }
 function Get-EditDistance([string]$a, [string]$b) {
     $n = $a.Length; $m = $b.Length; if (-not $n) { return $m }; if (-not $m) { return $n }
@@ -278,7 +312,7 @@ function ConvertTo-SrtText($cues) {
 function Get-ReactionCaptions($rx, $lyrics, [int]$lineChars, [scriptblock]$listen = $null, [bool]$overSong = $true) {
     $tr = $rx.U.transcript; $heard = $tr -and (@($tr.words | ForEach-Object { $_ } | Where-Object { $_ }).Count -or @($tr.phrases | ForEach-Object { $_ } | Where-Object { $_ }).Count)
     if ($heard) {
-        $ws = @(Get-CreatorWords $rx.U $rx.Start ($rx.Start + $rx.Length) @($lyrics.words) $overSong)
+        $ws = @(Get-CreatorWords $rx.U $rx.Start ($rx.Start + $rx.Length) @($lyrics.words) $overSong $(if ($rx.PSObject.Properties['MicDb']) { @($rx.MicDb) } else { @() }))
         $cues = @(ConvertTo-CaptionCues $ws $rx.Start $rx.Length $lineChars)
         $g = @($ws | Where-Object { $_.how -eq 'guessed' }).Count
         if (-not $cues) { return [pscustomobject]@{ Cues = @(); Said = 'none: none of your own words were heard in this clip, and the song''s words are never shown as captions' } }
@@ -732,4 +766,31 @@ function Get-SlimSongText([string]$title, [string]$artist) {
     $t = $title.Trim().ToUpper(); $a = $artist.Trim()
     if (-not $t) { return '' }; if (-not $a) { return $t }
     return $t + ' ' + [char]0x00B7 + ' ' + $a
+}
+
+# ---------- music under his talk: an option of ONE clip, OFF unless turned on (round 3: W-0482 and W-0535) ----------
+# Kept in the clip's record, `record.options.musicUnderTalk` = { mode: 'song' | 'library', file, when, by }. Absent means off: the default, and
+# what every clip is until he turns it on and hears it. 'song': the reacted song itself under his talk with no song, with a heavy high pass
+# (Get-ClipMixGraph in Common.ps1). 'library': a plain file name from the app's own sounds folder (tools\sounds); nothing is fetched, and the app
+# knows no other library folder of his, so a path outside the sounds folder is refused. The Settings page is not changed in this round.
+function Get-ClipMusicUnderTalk($entry) {
+    if (-not $entry -or -not $entry.PSObject.Properties['record'] -or -not $entry.record) { return $null }
+    $r = $entry.record; if (-not $r.PSObject.Properties['options'] -or -not $r.options) { return $null }
+    if (-not $r.options.PSObject.Properties['musicUnderTalk'] -or -not $r.options.musicUnderTalk) { return $null }
+    $m = $r.options.musicUnderTalk; $mode = [string]$m.mode; if ($mode -ne 'song' -and $mode -ne 'library') { return $null }
+    return [pscustomobject]@{ Mode = $mode; File = [string]$m.file }
+}
+function Set-ClipMusicUnderTalk([string]$MetaFile, [string]$ClipBase, [string]$Mode, [string]$File = '', [string]$By = 'you') {
+    if ($Mode -notin 'off', 'song', 'library') { throw "Music under talk is 'song', 'library' or 'off', not ""$Mode""." }
+    if ($Mode -eq 'library') {
+        if (-not $File -or $File -ne [IO.Path]::GetFileName($File)) { throw 'Name one sound from the app''s sounds folder (a file name, not a path).' }
+        if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $script:ToolsDir 'sounds') $File))) { throw "There is no sound called ""$File"" in the app's sounds folder." }
+    }
+    if (-not (Get-Command Edit-ClipRecord -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Clip-Record.ps1') }
+    $change = { param($rc, $en)
+        if (-not $rc.PSObject.Properties['options'] -or -not $rc.options) { $rc | Add-Member -NotePropertyName options -NotePropertyValue ([pscustomobject]@{}) -Force }
+        if ($Mode -eq 'off') { $rc.options.PSObject.Properties.Remove('musicUnderTalk') }
+        else { $rc.options | Add-Member -NotePropertyName musicUnderTalk -NotePropertyValue ([pscustomobject]@{ mode = $Mode; file = $(if ($Mode -eq 'library') { $File } else { $null }); when = (Get-ClipRecordNow); by = $By }) -Force }
+    }
+    [void](Edit-ClipRecord $MetaFile $ClipBase $change)
 }

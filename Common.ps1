@@ -1208,6 +1208,147 @@ function Set-ClipLoudness([string]$File) {
     return $res
 }
 
+# Round 3 (08 ended at -0.4 dBTP: -1.6 on the levelled file, before the swear mute). Measured cause: the mute is the last step and writes the sound
+# again as AAC, and saving a sound as AAC lifts its loudest instants (the same 0.2 to 1.1 dB, up to 1.2 here, that the levelling's own goes meet:
+# $script:LoudPeakWork is 0.5 under the limit for that reason); the mute (and any step after the final levelling) did not measure again. This puts the
+# peak back: the file is measured, and when its loudest instant is over $script:LoudPeak a limiter is put on the sound, its ceiling taken down by
+# what was over plus 0.3 dB, up to four goes, each measured. Only the loudest instants are held; the rest of the sound is not touched, so -14 LUFS
+# stays (a limiter holding a few instants moves it by hundredths). Returns Changed, Said, After.
+function Set-ClipPeakGuard([string]$File) {
+    $res = [pscustomobject]@{ Changed = $false; Said = ''; After = $null }
+    $inv = [Globalization.CultureInfo]::InvariantCulture; $n1 = { param([double]$x) $x.ToString('0.0', $inv) }
+    try {
+        $ff = Get-ClipFfmpeg; if (-not $ff -or -not (Test-Path -LiteralPath $File)) { $res.Said = 'the peak was not looked at: there was no clip or no ffmpeg'; return $res }
+        $m = Get-ClipLoudness $File; if (-not $m -or $null -eq $m.TP) { $res.Said = 'the peak could not be measured, so it was left as it was'; return $res }
+        $res.After = $m
+        if ([double]$m.TP -le $script:LoudPeak) { $res.Said = "the loudest instant is $(& $n1 $m.TP) dBTP, at or under $(& $n1 $script:LoudPeak): nothing to hold"; return $res }
+        $first = [double]$m.TP; $ceil = $script:LoudPeakWork
+        for ($go = 0; $go -lt 4 -and [double]$m.TP -gt $script:LoudPeak; $go++) {
+            $ceil = $ceil - (([double]$m.TP - $script:LoudPeak) + 0.3)
+            $side = Get-RenderTempPath $File
+            $af = "alimiter=limit=$(([Math]::Pow(10.0, $ceil / 20.0)).ToString('0.####', $inv)):attack=5:release=50:level=false:latency=true,aresample=48000"
+            $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-nostats', '-loglevel', 'error', '-y', '-i', $File, '-map', '0:v:0?', '-c:v', 'copy', '-map', '0:a:0', '-af', $af, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', $side)
+            if ($r.ExitCode -ne 0 -or -not (Complete-ClipRender $side $File $r.ExitCode)) { $res.Said = "the loudest instant is $(& $n1 $first) dBTP, over $(& $n1 $script:LoudPeak), and it could not be held ($(([string]$r.Error).Trim()))"; return $res }
+            $res.Changed = $true; $m = Get-ClipLoudness $File; if (-not $m) { $res.Said = 'the peak could not be measured again'; return $res }
+        }
+        $res.After = $m
+        $res.Said = "the loudest instant was $(& $n1 $first) dBTP after the last step, over $(& $n1 $script:LoudPeak): a limiter now holds it, measured $(& $n1 $m.TP) dBTP and $(& $n1 $m.I) LUFS"
+        if ([double]$m.TP -gt $script:LoudPeak) { $res.Said += ". STILL over the limit after four goes" }
+    } catch { Add-SilentError $_; $res.Said = "the peak could not be held ($($_.Exception.Message))" }
+    return $res
+}
+
+# ---------- the mix of a Reactions clip: the song stays loud and his voice comes up to meet it (round 3) ----------
+# His words (11-25): W-0474 "song stays loud unless its peaking ... the listener [should] have a full listening experience of the
+# music": the song keeps its level, his voice comes up to meet it, and the song is never ducked under him. W-0482: music under talk is an
+# OPTION per clip (off unless turned on: W-0535), the reacted song with a heavy high pass, or a bed from his library.
+# What is done, with the numbers:
+#   - WHERE: his talk over the song (Get-TalkSpansBySong): the stretches of his own caption words that fall while the song plays, joined
+#     when under 0.5 s apart, each 0.12 s wider each side, none under 0.4 s. Words are the creator's own only (Get-CreatorWords).
+#   - 'track' (the recording kept the microphone on its own sound track, which the found clip keeps as its second sound): the microphone
+#     is added to the mix in those stretches at 0.585 of its level, which is +4.0 dB on his voice and nothing on the song. It comes in
+#     and goes out over 0.06 s. This takes the microphone track to be at the level his voice has in the mix: that is NOT measured.
+#   - 'presence' (one mixed sound track: his voice and the song cannot be parted, so the voice cannot be lifted alone): the stretches get a
+#     wide +3.0 dB lift at 2500 Hz (where speech is understood). The song's own middle lifts with it: say so, never call it a separation.
+#   - a limiter at -1.0 dBFS holds the peaks of what was lifted; the -14 LUFS and -1.5 dBTP of Set-ClipLoudness are made after, unchanged.
+$script:VoiceLiftDb = 4.0          # dB his voice is brought up over the song when the microphone has its own track
+$script:VoiceLiftMax = 8.0
+$script:PresenceLiftDb = 3.0       # dB, on a mixed track
+$script:PresenceHz = 2500
+$script:MixRamp = 0.06             # seconds a lift takes to come in and to go out
+$script:MixGuardLimit = 0.891      # -1.0 dBFS: the peak guard on what was lifted
+$script:SpanPad = 0.12; $script:SpanJoin = 0.5; $script:SpanMin = 0.4
+$script:BedHighpassHz = 1200       # the reacted song as a bed: two high passes in a row (a heavy one) at this frequency
+$script:BedDb = -14.0              # the song bed under talk, against the clip's own sound
+$script:LibraryBedDb = -20.0       # a bed from his own folder of sounds
+$script:BedMaxSeconds = 20.0
+# Joins and tidies stretches: [a, b] pairs, any order. Each is widened by $pad, those closer than $join are one, those under $min go.
+function Join-MixSpans($spans, [double]$pad = -1.0, [double]$join = -1.0, [double]$min = -1.0) {
+    if ($pad -lt 0) { $pad = $script:SpanPad }; if ($join -lt 0) { $join = $script:SpanJoin }; if ($min -lt 0) { $min = $script:SpanMin }
+    $in = @(@($spans | Where-Object { $_ }) | ForEach-Object { , @([Math]::Max(0.0, [double]$_[0] - $pad), ([double]$_[1] + $pad)) } | Sort-Object { $_[0] }); $out = @()
+    foreach ($s in $in) { if ($out.Count -and $s[0] - $out[-1][1] -lt $join) { if ($s[1] -gt $out[-1][1]) { $out[-1][1] = $s[1] } } else { $out += , @($s[0], $s[1]) } }
+    return @($out | Where-Object { ($_[1] - $_[0]) -ge $min })
+}
+# The stretches of his own words (caption cues of the clip, in found-clip seconds; each has Start, End and, when it has them, Words with S and E)
+# that fall while the song plays ('over') or while it does not ('only'). $songSpans: Get-SongSpansInClip's A, B, Playing.
+function Get-TalkSpansBySong($cues, $songSpans, [string]$kind) {
+    $words = @(); foreach ($c in @($cues | Where-Object { $_ })) {
+        $ws = @(); if ($c.PSObject.Properties['Words'] -and $c.Words) { $ws = @($c.Words | ForEach-Object { $_ } | Where-Object { $_ }) }
+        if ($ws.Count) { foreach ($w in $ws) { $words += , @([double]$w.S, [double]$w.E) } } else { $words += , @([double]$c.Start, [double]$c.End) }
+    }
+    $play = @($songSpans | Where-Object { $_ -and $_.Playing } | ForEach-Object { , @([double]$_.A, [double]$_.B) }); $pieces = @()
+    foreach ($w in $words) {
+        if ($kind -eq 'over') { foreach ($p in $play) { $a = [Math]::Max($w[0], $p[0]); $b = [Math]::Min($w[1], $p[1]); if ($b -gt $a) { $pieces += , @($a, $b) } } }
+        else {
+            $left = @(, @($w[0], $w[1]))
+            foreach ($p in $play) { $next = @(); foreach ($l in $left) { if ($p[1] -le $l[0] -or $p[0] -ge $l[1]) { $next += , $l; continue }; if ($p[0] -gt $l[0]) { $next += , @($l[0], $p[0]) }; if ($p[1] -lt $l[1]) { $next += , @($p[1], $l[1]) } }; $left = $next }
+            foreach ($l in $left) { if ($l[1] -gt $l[0]) { $pieces += , @($l[0], $l[1]) } }
+        }
+    }
+    return @(Join-MixSpans $pieces)
+}
+# A gain envelope as an ffmpeg expression: 0 outside the stretches, 1 inside, ramping over $ramp seconds at each end. The stretches are moved earlier by $shift.
+function Get-MixEnvelope($spans, [double]$shift = 0.0, [double]$ramp = -1.0) {
+    if ($ramp -le 0) { $ramp = $script:MixRamp }; $inv = [Globalization.CultureInfo]::InvariantCulture; $t = @()
+    foreach ($s in @($spans | Where-Object { $_ })) { $a = [Math]::Max(0.0, [double]$s[0] - $shift); $b = [double]$s[1] - $shift; if ($b - $a -lt 0.05) { continue }; $t += "max(0,min((t-$($a.ToString('0.###', $inv)))/$($ramp.ToString('0.###', $inv)),($($b.ToString('0.###', $inv))-t)/$($ramp.ToString('0.###', $inv))))" }
+    if (-not $t) { return '0' }; return "min(1,$($t -join '+'))"
+}
+# The audio part of a Reactions clip's graph. $In: the clip's mixed sound (a stream such as 0:a:0, or a label); $MicIn: the microphone's own
+# track (0:a:1) or ''; $Trim: what is done to each input first (atrim and asetpts, no trailing comma); $Shift: how much earlier the
+# stretches fall on the graph's clock than in the found clip (the start of the part shown, when $Trim cuts it out; else 0).
+# $OverSpans / $OnlySpans: his talk over the song / his talk with no song (found-clip seconds). $Bed: '' (the default: OFF), 'song' (with
+# $BedRange: the stretch of the found clip where the song plays) or 'library' (with $BedFile, a path relative to the tools folder, which is
+# the working directory of the render). Returns Graph ('' when nothing is to be changed), Mode ('none', 'track' or 'presence'), LiftDb, Bed, Said.
+function Get-ClipMixGraph([string]$In = '0:a:0', [string]$MicIn = '', [string]$Trim = '', [string]$Out = 'a', $OverSpans = @(), $OnlySpans = @(), [double]$Shift = 0.0, [double]$LiftDb = -1.0, [string]$Bed = '', $BedRange = $null, [string]$BedFile = '') {
+    $inv = [Globalization.CultureInfo]::InvariantCulture; $n = { param([double]$x) $x.ToString('0.###', $inv) }
+    $over = @($OverSpans | Where-Object { $_ }); $only = @($OnlySpans | Where-Object { $_ })
+    $res = [pscustomobject]@{ Graph = ''; Mode = 'none'; LiftDb = 0.0; Bed = 'off'; Said = ''; Over = $over; Only = $only }
+    $said = @()
+    if ($LiftDb -lt 0) { $LiftDb = $script:VoiceLiftDb }; $LiftDb = [Math]::Min($script:VoiceLiftMax, $LiftDb)
+    $useBed = $false
+    if ($Bed -eq 'song') { if ($BedRange -and ([double]$BedRange[1] - [double]$BedRange[0]) -ge 1.0 -and $only.Count) { $useBed = $true } else { $said += 'the song bed under talk was asked for, but ' + $(if (-not $only.Count) { 'there is no stretch of his talk with no song to put it under' } else { 'no stretch of the song of a second or more was found in the clip to take it from' }) + ', so there is none' } }
+    elseif ($Bed -eq 'library') { if ($BedFile -and $only.Count) { $useBed = $true } else { $said += 'the bed from his sounds was asked for, but ' + $(if (-not $only.Count) { 'there is no stretch of his talk with no song to put it under' } else { 'no sound was named' }) + ', so there is none' } }
+    elseif ($Bed) { $said += "the bed under talk named '$Bed' is not one the app knows ('song' or 'library'), so there is none" }
+    $lift = ($over.Count -gt 0)
+    if (-not $lift -and -not $useBed) { $res.Said = $(if ($said) { $said -join '. ' } else { 'no talk over the song was found, so the sound is as it was (the song is never turned down under him)' }); return $res }
+    $pre = ''; if ($Trim) { $pre = "$Trim," }; $fmt = 'aresample=48000,aformat=channel_layouts=stereo'
+    $g = ''; $src = "[$In]"
+    if ($useBed -and $Bed -eq 'song') { $g += "[$In]asplit=2[mi][bi];"; $src = '[mi]' }
+    $g += "$src$pre$fmt[mx];"; $cur = 'mx'
+    if ($lift) {
+        $tot = 0.0; foreach ($s in $over) { $tot += [double]$s[1] - [double]$s[0] }
+        if ($MicIn) {
+            $gainLin = [Math]::Pow(10.0, $LiftDb / 20.0) - 1.0
+            $g += "[$MicIn]$pre$fmt,volume='$(& $n $gainLin)*$(Get-MixEnvelope $over $Shift)':eval=frame[mv];[mx][mv]amix=inputs=2:duration=first:normalize=0[m1];"
+            $res.Mode = 'track'; $res.LiftDb = [Math]::Round($LiftDb, 1)
+            $said += "his voice is lifted $(& $n $LiftDb) dB over $($over.Count) stretch(es) of talk over the song ($(& $n ([Math]::Round($tot, 1))) s in all): the microphone's own sound track is added at $(& $n ([Math]::Round($gainLin, 3))) of its level for those stretches (in and out over $(& $n $script:MixRamp) s), and the song is not touched. That takes the microphone track to be as loud as his voice is in the mix, which was not measured"
+        } else {
+            $en = (@($over | ForEach-Object { "between(t,$(& $n ([Math]::Max(0.0, [double]$_[0] - $Shift))),$(& $n ([double]$_[1] - $Shift)))" }) -join '+')
+            $g += "[mx]equalizer=f=$($script:PresenceHz):t=q:w=0.7:g=$(& $n $script:PresenceLiftDb):enable='$en'[m1];"
+            $res.Mode = 'presence'; $res.LiftDb = [Math]::Round($script:PresenceLiftDb, 1)
+            $said += "this recording has ONE mixed sound track, so his voice cannot be lifted alone: over $($over.Count) stretch(es) of talk over the song ($(& $n ([Math]::Round($tot, 1))) s in all) a wide $(& $n $script:PresenceLiftDb) dB lift at $($script:PresenceHz) Hz, where speech is understood, is put on the mix. The song's own middle range comes up with it, and the song is not turned down"
+        }
+        $cur = 'm1'
+    }
+    if ($useBed) {
+        $env = Get-MixEnvelope $only $Shift
+        if ($Bed -eq 'song') {
+            $a = [double]$BedRange[0]; $b = [Math]::Min([double]$BedRange[1], $a + $script:BedMaxSeconds); $size = [int][Math]::Round(($b - $a) * 48000)
+            $lin = [Math]::Pow(10.0, $script:BedDb / 20.0)
+            $g += "[bi]atrim=start=$(& $n $a):end=$(& $n $b),asetpts=PTS-STARTPTS,$fmt,highpass=f=$($script:BedHighpassHz),highpass=f=$($script:BedHighpassHz),aloop=loop=-1:size=$($size):start=0,volume='$(& $n ([Math]::Round($lin, 4)))*$env':eval=frame[bd];"
+            $said += "the reacted song is under his talk with no song ($($only.Count) stretch(es)): the stretch of it from $(& $n $a) s to $(& $n $b) s of the found clip, two high passes at $($script:BedHighpassHz) Hz, $(& $n $script:BedDb) dB, looped, in and out over $(& $n $script:MixRamp) s"
+        } else {
+            $lin = [Math]::Pow(10.0, $script:LibraryBedDb / 20.0)
+            $g += "amovie=$($BedFile):loop=0,$fmt,volume='$(& $n ([Math]::Round($lin, 4)))*$env':eval=frame[bd];"
+            $said += "a bed from his sounds ($BedFile) is under his talk with no song ($($only.Count) stretch(es)), $(& $n $script:LibraryBedDb) dB, in and out over $(& $n $script:MixRamp) s"
+        }
+        $g += "[$cur][bd]amix=inputs=2:duration=first:normalize=0[m2];"; $cur = 'm2'; $res.Bed = $Bed
+    }
+    $g += "[$cur]alimiter=limit=$($script:MixGuardLimit.ToString('0.###', $inv)):attack=5:release=50:level=false:latency=true[$Out]"
+    $res.Graph = $g; $res.Said = ($said -join '. ') + ". A limiter at -1.0 dBFS holds the peaks of what was lifted; the levelling to -14 LUFS and -1.5 dBTP comes after, as before"
+    return $res
+}
+
 # ---------- a clip made by one of the other makers is finished the same way ----------
 # The clip maker (Convert-Clip.ps1) levels every clip and checks it before it is shown as made. The other makers
 # (the vertical versions, the AI's free hand) hand their render to this, so their clips get the same:
