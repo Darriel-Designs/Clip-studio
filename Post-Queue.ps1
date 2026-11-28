@@ -38,74 +38,97 @@ $c = Get-ClipTheme; $light = [bool]$c.Light
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Post queue" Width="1140" Height="680" WindowStartupLocation="CenterScreen" Background="$($c.Bg)" FontFamily="$($c.Font)" FontSize="13" Foreground="$($c.Text)">
+        Title="Post queue" Width="1260" Height="780" WindowStartupLocation="CenterScreen" Background="$($c.Bg)" FontFamily="$($c.Font)" FontSize="13" Foreground="$($c.Text)">
   <Window.Resources>
 $(Get-ClipThemeXaml $c)
   </Window.Resources>
   <Grid x:Name="Root">
-  <Grid x:Name="Page" Margin="18" Width="1090" Height="600">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="330"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <StackPanel Grid.ColumnSpan="3" Margin="0,0,0,14">
+  <Grid x:Name="Page" Margin="18" Width="1200" Height="680">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="290"/><ColumnDefinition Width="18"/><ColumnDefinition Width="320"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <StackPanel Grid.ColumnSpan="5" Margin="0,0,0,14">
       <TextBlock Text="Post queue" FontSize="22" FontWeight="SemiBold"/>
       <TextBlock x:Name="Summary" Foreground="$($c.Sub)" Margin="0,2,0,0"/>
     </StackPanel>
+    <!-- IN: the queue -->
     <Border Grid.Row="1" CornerRadius="12" Background="$($c.Panel)" BorderBrush="$($c.Border)" BorderThickness="1">
       <ListBox x:Name="List" ItemContainerStyle="{StaticResource Item}" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" Margin="6" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
     </Border>
+    <!-- OUT: the clip, and the one main action -->
     <Grid Grid.Row="1" Grid.Column="2">
-      <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Border CornerRadius="12" Background="Black" ClipToBounds="True">
         <Grid>
           <MediaElement x:Name="Media" LoadedBehavior="Manual" UnloadedBehavior="Stop" Stretch="Uniform"/>
           <TextBlock x:Name="MediaNote" Foreground="#A6FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="20"/>
         </Grid>
       </Border>
-      <StackPanel Grid.Row="1" Margin="0,12,0,0">
-        <TextBlock Text="Caption (written by Claude: hook, search-friendly description, hashtags; edit freely)" FontWeight="SemiBold" Margin="0,0,0,4"/>
-        <Border CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Border)" BorderThickness="1">
-          <TextBox x:Name="Caption" Background="Transparent" Foreground="$($c.Text)" CaretBrush="$($c.Text)" BorderThickness="0" Margin="8,6" TextWrapping="Wrap" AcceptsReturn="True" Height="96" VerticalScrollBarVisibility="Auto"/>
-        </Border>
-        <TextBlock x:Name="GateNote" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34" Margin="2,5,0,0"/>
-        <TextBlock x:Name="DraftNote" Foreground="$($c.Sub)" FontSize="12" TextWrapping="Wrap" Margin="2,5,0,0"/>
-        <Border x:Name="AskPanel" CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Accent)" BorderThickness="1" Margin="0,8,0,0" Padding="10,8" Visibility="Collapsed">
-          <StackPanel>
-            <TextBlock Text="Claude needs a bit more context for a better caption:" FontWeight="SemiBold" FontSize="12"/>
-            <TextBlock x:Name="AskText" TextWrapping="Wrap" FontSize="12" Margin="0,3,0,6"/>
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <Border CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Border)" BorderThickness="1">
-                <TextBox x:Name="AnswerBox" Background="Transparent" Foreground="$($c.Text)" CaretBrush="$($c.Text)" BorderThickness="0" Margin="8,5" ToolTip="Answer in a few words. Leave out anything you don't know."/>
-              </Border>
-              <Button x:Name="AnswerButton" Tag="&#xE724;" Grid.Column="1" Style="{StaticResource Btn}" Content="Answer and redraft" Margin="8,0,0,0"/>
-            </Grid>
-          </StackPanel>
-        </Border>
-        <Grid Margin="0,8,0,0">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <TextBlock Text="Always include these hashtags:" Foreground="$($c.Sub)" VerticalAlignment="Center" Margin="0,0,8,0"/>
-          <Border Grid.Column="1" CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Border)" BorderThickness="1">
-            <TextBox x:Name="Tags" Background="Transparent" Foreground="$($c.Text)" CaretBrush="$($c.Text)" BorderThickness="0" Margin="8,5"/>
-          </Border>
-        </Grid>
-      </StackPanel>
+      <TextBlock x:Name="GateNote" Grid.Row="1" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34" Margin="2,8,0,0"/>
+      <Button x:Name="PostButton" Grid.Row="2" Tag="&#xE898;" Margin="0,8,0,0" Height="48" Style="{StaticResource Blue}" Content="Post to TikTok" ToolTip="Uses the drafted caption (waits for it if Claude is still writing), copies it, opens TikTok's upload page and shows the file to drag in."/>
+      <Expander x:Name="FoldPostMore" Grid.Row="3" Style="{StaticResource Fold}" Header="More" Margin="0,4,0,0" IsExpanded="False">
+        <StackPanel>
+          <UniformGrid Rows="1">
+            <Button x:Name="ShowButton" Tag="&#xE838;" Height="44" Margin="0,0,4,0" Style="{StaticResource Btn}" Content="Show file"/>
+            <Button x:Name="DoneButton" Tag="&#xE73E;" Height="44" Margin="4,0,0,0" Style="{StaticResource Btn}" Content="Mark posted" ToolTip="Takes it off this list and files it with the clips you have already posted. Press it after you post by hand."/>
+          </UniformGrid>
+          <Button x:Name="AnywayButton" Tag="&#xE7BA;" Height="44" Margin="0,8,0,0" Style="{StaticResource Btn}" Content="Post it anyway" Visibility="Collapsed" ToolTip="Your call: overrules the rule for this one clip. It is written in the clip's history as yours. Nothing is posted until you press Post."/>
+        </StackPanel>
+      </Expander>
     </Grid>
-    <!-- The status line has its own full-width row: inside the button row it got squeezed into a one-letter column and pushed everything else off the page. -->
-    <TextBlock x:Name="Status" Grid.Row="2" Grid.ColumnSpan="3" Foreground="$($c.Text)" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="36" Margin="2,10,0,0"/>
-    <DockPanel Grid.Row="3" Grid.ColumnSpan="3" Margin="0,10,0,0" LastChildFill="False">
-      <Button x:Name="PostButton" Tag="&#xE898;" Margin="0,0,8,0" Style="{StaticResource Blue}" Content="Post to TikTok" DockPanel.Dock="Left" ToolTip="Uses the drafted caption (waits for it if Claude is still writing), copies it, opens TikTok's upload page and shows the file to drag in."/>
-      <Button x:Name="AnywayButton" Tag="&#xE7BA;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Post it anyway" DockPanel.Dock="Left" Visibility="Collapsed" ToolTip="Your call: overrules the rule for this one clip. It is written in the clip's history as yours. Nothing is posted until you press Post."/>
-      <Button x:Name="RedraftButton" Tag="&#xE72C;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Redraft" DockPanel.Dock="Left" ToolTip="Ask Claude for a fresh caption and hashtags."/>
-      <Button x:Name="CopyButton" Tag="&#xE8C8;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Copy caption" DockPanel.Dock="Left"/>
-      <Button x:Name="ShowButton" Tag="&#xE838;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Show file" DockPanel.Dock="Left"/>
-      <Button x:Name="DoneButton" Tag="&#xE73E;" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="Mark posted" DockPanel.Dock="Left" ToolTip="Takes it off this list and files it with the clips you have already posted."/>
-      <Button x:Name="WindowButton" Margin="0,0,8,0" Style="{StaticResource Btn}" Content="TikTok window" DockPanel.Dock="Left" ToolTip="Opens Clip Studio's own TikTok window, where posting happens. Sign in there once."/>
-    </DockPanel>
-    <DockPanel Grid.Row="4" Grid.ColumnSpan="3" Margin="0,8,0,0" LastChildFill="False">
-      <CheckBox x:Name="SoundOn" Style="{StaticResource Sw}" Content="Quiet trending sound" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Left" Margin="0,0,20,0" ToolTip="Posting adds a sound from TikTok's For You suggestions (a GTA one when there is one), turned down to 1% (-40 dB) so it isn't heard."/>
-      <CheckBox x:Name="AutoPost" Style="{StaticResource Sw}" Content="Post for me" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Left" Margin="0,0,20,0" ToolTip="Off: Post copies the caption, opens TikTok and shows you the file to drag in. On: Clip Studio drives its own signed-in TikTok window and posts for you. TikTok does not allow posting this way, so it could put your account at risk. Your choice."/>
-      <CheckBox x:Name="AutoOpen" Style="{StaticResource Sw}" Content="Open when a clip is ready to post" Foreground="$($c.Sub)" VerticalAlignment="Center" DockPanel.Dock="Left" Margin="0,0,20,0" ToolTip="When a new clip is marked ready to post, this window opens on its own (after your stream if you're live)."/>
-    </DockPanel>
+    <!-- DETAILS: an inspector with two tabs -->
+    <StackPanel Grid.Row="1" Grid.Column="4">
+      <Border CornerRadius="11" Background="$($c.Track)" Padding="3" Margin="0,0,0,8">
+        <UniformGrid Rows="1">
+          <RadioButton x:Name="TabBtn_caption" GroupName="posttab" Tag="caption" Content="Caption" Style="{StaticResource Seg}" MinHeight="44" IsChecked="True"/>
+          <RadioButton x:Name="TabBtn_settings" GroupName="posttab" Tag="settings" Content="Settings" Style="{StaticResource Seg}" MinHeight="44"/>
+        </UniformGrid>
+      </Border>
+      <Border Style="{StaticResource Group}" Padding="16,14">
+        <Grid>
+          <StackPanel x:Name="Tab_caption">
+            <TextBlock Text="Caption" FontWeight="SemiBold" Margin="0,0,0,4" ToolTip="Written by Claude: hook, search-friendly description and hashtags. Edit freely."/>
+            <Border CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Border)" BorderThickness="1">
+              <TextBox x:Name="Caption" Background="Transparent" Foreground="$($c.Text)" CaretBrush="$($c.Text)" BorderThickness="0" Margin="8,6" TextWrapping="Wrap" AcceptsReturn="True" Height="190" VerticalScrollBarVisibility="Auto"/>
+            </Border>
+            <TextBlock x:Name="DraftNote" Foreground="$($c.Sub)" FontSize="12" TextWrapping="Wrap" Margin="2,5,0,0"/>
+            <Expander x:Name="FoldDraftWhy" Style="{StaticResource Fold}" Header="Why?" Margin="0,2,0,0" IsExpanded="False" Visibility="Collapsed">
+              <TextBlock x:Name="DraftWhy" Style="{StaticResource Sub}" Margin="4,0,0,0"/>
+            </Expander>
+            <Border x:Name="AskPanel" CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Accent)" BorderThickness="1" Margin="0,8,0,0" Padding="10,8" Visibility="Collapsed">
+              <StackPanel>
+                <TextBlock Text="Claude has a question:" FontWeight="SemiBold" FontSize="12"/>
+                <TextBlock x:Name="AskText" TextWrapping="Wrap" FontSize="12" Margin="0,3,0,6"/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Border CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Border)" BorderThickness="1" MinHeight="44">
+                    <TextBox x:Name="AnswerBox" Background="Transparent" Foreground="$($c.Text)" CaretBrush="$($c.Text)" BorderThickness="0" Margin="8,5" VerticalContentAlignment="Center" ToolTip="Answer in a few words. Leave out anything you don't know."/>
+                  </Border>
+                  <Button x:Name="AnswerButton" Tag="&#xE724;" Grid.Column="1" Height="44" Style="{StaticResource Btn}" Content="Answer and redraft" Margin="8,0,0,0"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+            <Grid Margin="0,10,0,0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <TextBlock Text="Always add these hashtags:" Foreground="$($c.Sub)" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <Border Grid.Column="1" CornerRadius="9" Background="$($c.Panel)" BorderBrush="$($c.Border)" BorderThickness="1" MinHeight="44">
+                <TextBox x:Name="Tags" Background="Transparent" Foreground="$($c.Text)" CaretBrush="$($c.Text)" BorderThickness="0" Margin="8,5" VerticalContentAlignment="Center"/>
+              </Border>
+            </Grid>
+            <UniformGrid Rows="1" Margin="0,12,0,0">
+              <Button x:Name="RedraftButton" Tag="&#xE72C;" Height="44" Margin="0,0,4,0" Style="{StaticResource Btn}" Content="Redraft" ToolTip="Ask Claude for a fresh caption and hashtags."/>
+              <Button x:Name="CopyButton" Tag="&#xE8C8;" Height="44" Margin="4,0,0,0" Style="{StaticResource Btn}" Content="Copy caption"/>
+            </UniformGrid>
+          </StackPanel>
+          <StackPanel x:Name="Tab_settings" Visibility="Collapsed">
+            <CheckBox x:Name="AutoPost" Style="{StaticResource Sw}" MinHeight="44" Content="Post for me" Foreground="$($c.Sub)" ToolTip="Off: Post copies the caption, opens TikTok and shows you the file to drag in. On: Clip Studio drives its own signed-in TikTok window and posts for you. TikTok does not allow posting this way, so it could put your account at risk. Your choice."/>
+            <CheckBox x:Name="AutoOpen" Style="{StaticResource Sw}" MinHeight="44" Content="Open when a clip is ready to post" Foreground="$($c.Sub)" ToolTip="When a new clip is marked ready to post, this window opens on its own (after your stream if you're live)."/>
+            <CheckBox x:Name="SoundOn" Style="{StaticResource Sw}" MinHeight="44" Content="Quiet trending sound" Foreground="$($c.Sub)" ToolTip="Used when Post for me is on. Posting adds a sound from TikTok's For You suggestions (a GTA one when there is one), turned down to 1% (-40 dB) so it isn't heard."/>
+            <Button x:Name="WindowButton" Height="44" Margin="0,8,0,0" HorizontalAlignment="Left" Style="{StaticResource Btn}" Content="TikTok window" ToolTip="Used when Post for me is on. Opens Clip Studio's own TikTok window, where posting happens. Sign in there once."/>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </StackPanel>
+    <TextBlock x:Name="Status" Grid.Row="2" Grid.ColumnSpan="5" Foreground="$($c.Text)" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="36" Margin="2,10,0,0"/>
   </Grid>
   </Grid>
 </Window>
@@ -113,6 +136,9 @@ $(Get-ClipThemeXaml $c)
 
 $win = [Windows.Markup.XamlReader]::Parse($xaml)
 function N([string]$n) { return $win.FindName($n) }
+# The inspector on the right: two tabs, one open at a time.
+function Show-PostTab([string]$name) { foreach ($k in 'caption', 'settings') { (N "Tab_$k").Visibility = if ($k -eq $name) { 'Visible' } else { 'Collapsed' }; (N "TabBtn_$k").IsChecked = ($k -eq $name) } }
+foreach ($k in 'caption', 'settings') { (N "TabBtn_$k").Add_Checked({ param($src, $e) Show-PostTab ([string]$src.Tag) }) }
 $media = N 'Media'
 
 function Get-Title([string]$base) { return ($base -replace '\s*\([^)]*\)\s*$', '').Trim() }
@@ -152,14 +178,16 @@ function Show-Draft {
     if (-not $script:cur) { return $false }
     $d = Get-Draft $script:cur.Name
     $qs = @(if ($d -and $d.questions -and -not $d.answers) { $d.questions })
+    (N 'FoldDraftWhy').Visibility = 'Collapsed'
     (N 'AskPanel').Visibility = if ($qs.Count -and $d.status -ne 'drafting' -and -not $script:drafting.ContainsKey($script:cur.Path)) { 'Visible' } else { 'Collapsed' }
     if ($qs.Count) { (N 'AskText').Text = (($qs | ForEach-Object { "- $_" }) -join "`n") }
     if ($d -and $d.caption -and $d.status -ne 'drafting') {
         if (-not $script:captionDirty) { Set-Caption ([string]$d.caption) }
-        (N 'DraftNote').Text = if ($d.status -eq 'ready') { "Searches it should rank for: $(@($d.keywords) -join ', ').  Best cover: the frame at $(Format-Sec $d.cover).  $([string]$d.note)" } else { [string]$d.note }
+        $why = if ($d.status -eq 'ready') { "Searches it should rank for: $(@($d.keywords) -join ', ').  Best cover: the frame at $(Format-Sec $d.cover).  $([string]$d.note)" } else { [string]$d.note }
+        (N 'DraftNote').Text = 'Caption ready.'; (N 'DraftWhy').Text = $why.Trim(); (N 'FoldDraftWhy').Visibility = if ($why.Trim()) { 'Visible' } else { 'Collapsed' }
         return $true
     }
-    if ($script:drafting.ContainsKey($script:cur.Path) -or ($d -and $d.status -eq 'drafting')) { (N 'DraftNote').Text = 'Claude is writing the caption and hashtags (about a minute)...' }
+    if ($script:drafting.ContainsKey($script:cur.Path) -or ($d -and $d.status -eq 'drafting')) { (N 'DraftNote').Text = 'Claude is writing the caption (about a minute)...' }
     return $false
 }
 # Hands-off posting: the autopilot uploads the clip in Clip Studio's TikTok window, writes the caption with
@@ -172,15 +200,16 @@ function Test-PostGate {
     $g = $null; try { $g = Get-PostedGate $script:cur.Path } catch { Add-SilentError $_ }
     if ($g -and $g.Ok) { (N 'AnywayButton').Visibility = 'Collapsed'; (N 'RedraftButton').Visibility = 'Visible'; return $true }
     $why = if ($g) { [string]$g.Why } else { 'Its check could not be read.' }
-    (N 'AnywayButton').Visibility = 'Visible'; (N 'RedraftButton').Visibility = 'Collapsed'
-    Set-Status "Not posted. $why To overrule that, press Post it anyway: it is written in the clip's history as your call."
+    (N 'AnywayButton').Visibility = 'Visible'; (N 'RedraftButton').Visibility = 'Collapsed'; (N 'FoldPostMore').IsExpanded = $true
+    Set-Status "Not posted. $(if ($g) { [string]$g.Line } else { 'Not checked' }). Post it anyway is under More." "$why Post it anyway overrules that for this one clip; it is written in the clip's history as your call."
     return $false
 }
 function Show-Gate {
     if (-not $script:cur) { (N 'AnywayButton').Visibility = 'Collapsed'; (N 'RedraftButton').Visibility = 'Visible'; (N 'RedraftButton').IsEnabled = $false; (N 'GateNote').Text = ''; return }
     $g = $script:cur.Gate; $ok = [bool]($g -and $g.Ok)
     (N 'AnywayButton').Visibility = $(if ($ok) { 'Collapsed' } else { 'Visible' })
-    (N 'GateNote').Text = $(if (-not $g) { '' } elseif (-not $ok) { [string]$g.Why } elseif ($g.Anyway) { [string]$g.Line + '. Nobody has listened.' } else { [string]$g.Line + '. Nobody has listened.' })
+    (N 'GateNote').Text = $(if (-not $g) { '' } elseif (-not $ok) { [string]$g.Line } else { [string]$g.Line + '. Nobody has listened.' }); (N 'GateNote').ToolTip = $(if ($g) { [string]$g.Why } else { $null })
+    if (-not $ok) { (N 'FoldPostMore').IsExpanded = $true }
     (N 'RedraftButton').Visibility = $(if ($ok) { 'Visible' } else { 'Collapsed' })      # no caption is drafted for a clip the rule refuses, and the button makes room
     (N 'GateNote').Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($(Get-CalmStatusColour $c (-not $ok)))
 }
@@ -198,13 +227,13 @@ function Do-Post {
     $script:posting = @{ Proc = $proc; Result = $res; CapFile = $capFile; Clip = $script:cur; Started = Get-Date }
     (N 'PostButton').IsEnabled = $false
     Write-Log "posting to TikTok: $($script:cur.Name)"
-    Set-Status "Posting to TikTok: uploading the clip and writing the caption in Clip Studio's TikTok window. This takes about a minute."
+    Set-Status 'Posting to TikTok. About a minute.' "Uploading the clip and writing the caption in Clip Studio's TikTok window."
 }
 function Do-ManualPost([string]$why) {
     [Windows.Clipboard]::SetText((Get-CaptionText))
     Start-Process $UploadUrl
     Start-Process explorer.exe "/select,`"$($script:cur.Path)`""
-    Set-Status "$why Caption copied: drag the highlighted file into TikTok, paste the caption (Ctrl+V), post it, then click Mark posted."
+    Set-Status "$why Caption copied. Drag the file in, paste, post." 'Drag the highlighted file into TikTok, paste the caption (Ctrl+V), post it, then click Mark posted (under More).'
 }
 function Check-Posting {
     if (-not $script:posting -or -not $script:posting.Proc.HasExited) { return }
@@ -214,18 +243,18 @@ function Check-Posting {
     if ($r -and $r.ok) {
         $media.Stop(); $media.Source = $null; $script:cur = $null
         Load-List
-        Set-Status "Posted to TikTok: $($p.Clip.Title). It is filed with your posted clips. Next one is up."
+        Set-Status "Posted: $($p.Clip.Title). Next one is up."
     } else {
-        $why = if ($r -and $r.message) { "Couldn't post it automatically ($([string]$r.message))." } else { "Couldn't post it automatically." }
-        if ([string]$r.message -match 'not signed in') { Set-Status "TikTok is signed out in Clip Studio's TikTok window, so nothing was posted. Sign in there (it's open on the login page), then click Post again." }
-        else { Set-Status "$why The clip may still be waiting in Clip Studio's TikTok window: you can finish it there, or click Post again." }
+        $why = "Could not post it automatically."; $whyTip = if ($r -and $r.message) { [string]$r.message } else { '' }
+        if ([string]$r.message -match 'not signed in') { Set-Status 'Signed out of TikTok. Sign in in its window, then Post again.' "TikTok is signed out in Clip Studio's TikTok window, so nothing was posted. It is open on the login page." }
+        else { Set-Status "$why Try Post again." "$whyTip The clip may still be waiting in Clip Studio's TikTok window: you can finish it there." }
     }
 }
 function Save-Prefs {
     $prefs.always = (N 'Tags').Text.Trim(); $prefs.autoOpen = [bool](N 'AutoOpen').IsChecked; $prefs.sound = [bool](N 'SoundOn').IsChecked; $prefs.autoPost = [bool](N 'AutoPost').IsChecked
     try { [IO.File]::WriteAllText($prefsFile, ($prefs | ConvertTo-Json), (New-Object Text.UTF8Encoding($false))) } catch { Add-SilentError $_ }
 }
-function Set-Status([string]$t) { (N 'Status').Text = $t }
+function Set-Status([string]$t, [string]$tip = '') { (N 'Status').Text = $t; (N 'Status').ToolTip = $(if ($tip) { $tip } else { $null }) }
 
 function Load-List([string]$keep) {
     $script:queue = Get-Queue
@@ -245,11 +274,12 @@ function Load-List([string]$keep) {
     $posted = @(Get-ChildItem $doneDir -File -Filter *.mp4 -ErrorAction SilentlyContinue).Count
     $titles = @($script:queue | ForEach-Object Title | Sort-Object -Unique).Count
     $refused = @($script:queue | Where-Object { -not $_.Gate.Ok }).Count
-    (N 'Summary').Text = if ($script:queue.Count) { "$($script:queue.Count) videos waiting ($titles different clips), oldest first. $(if ($refused) { "$refused of them cannot be posted: not checked, or failed the check. " })$posted already posted to TikTok." } else { "Nothing waiting. In the Library, under Finished, press Ready to post and the clip shows up here. $posted already posted to TikTok." }
+    (N 'Summary').Text = if ($script:queue.Count) { "$($script:queue.Count) waiting$(if ($refused) { ", $refused cannot be posted" }). $posted posted so far." } else { "Nothing waiting. $posted posted so far." }
+    (N 'Summary').ToolTip = if ($script:queue.Count) { "$($script:queue.Count) videos waiting ($titles different clips), oldest first. A clip that was not checked, or failed its check, cannot be posted." } else { $null }
     foreach ($b in 'PostButton', 'CopyButton', 'ShowButton', 'DoneButton', 'RedraftButton') { (N $b).IsEnabled = [bool]$script:queue.Count }
     $keepIndex = -1; for ($i = 0; $i -lt $script:queue.Count; $i++) { if ($script:queue[$i].Path -eq $keep) { $keepIndex = $i } }
     if ($keepIndex -ge 0) { $list.SelectedIndex = $keepIndex }
-    elseif ($list.Items.Count) { $list.SelectedIndex = 0 } else { $media.Source = $null; (N 'Caption').Text = ''; (N 'MediaNote').Text = ''; $script:cur = $null; Show-Gate }
+    elseif ($list.Items.Count) { $list.SelectedIndex = 0 } else { $media.Source = $null; (N 'Caption').Text = ''; (N 'MediaNote').Text = 'Press Ready to post in the Library, under Finished.'; $script:cur = $null; Show-Gate }
 }
 
 (N 'Tags').Text = $prefs.always
@@ -268,7 +298,7 @@ function Load-List([string]$keep) {
     try { $media.Source = New-Object Uri($script:cur.Path); $media.Play() } catch { (N 'MediaNote').Text = "This video can't be played here." }
     Set-Status ''; Show-Gate
 })
-$media.Add_MediaFailed({ (N 'MediaNote').Text = "This video can't be played here. Use Show file to open it." })
+$media.Add_MediaFailed({ (N 'MediaNote').Text = "Can't play this here. Use Show file." })
 $media.Add_MediaEnded({ $media.Position = [TimeSpan]::Zero; $media.Play() })
 
 (N 'CopyButton').Add_Click({ [Windows.Clipboard]::SetText((Get-CaptionText)); Save-Prefs; Set-Status 'Caption copied.' })
@@ -278,23 +308,24 @@ $media.Add_MediaEnded({ $media.Position = [TimeSpan]::Zero; $media.Play() })
     $g = $null; try { $g = Set-PostedAnyway $script:cur.Path } catch { Add-SilentError $_; Set-Status "Your yes could not be recorded: $($_.Exception.Message)"; return }
     Write-Log "post it anyway, by you: $($script:cur.Name) ($([string]$script:cur.Gate.Why))"
     Load-List $script:cur.Path
-    Set-Status $(if ($g -and $g.Ok) { 'Recorded as your call. Nothing has been posted yet: press Post to TikTok when you are ready.' } else { 'Your yes could not be recorded, so the clip is still refused.' })
+    Set-Status $(if ($g -and $g.Ok) { 'Recorded as your call. Nothing is posted yet.' } else { 'Your yes could not be recorded, so the clip is still refused.' })
 })
 (N 'PostButton').Add_Click({
     if (-not $script:cur) { return }
     if (-not (Test-PostGate)) { return }
+    Set-Status 'Working on it...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     $d = Get-Draft $script:cur.Name
     if (-not $script:captionDirty -and -not ($d -and $d.caption -and $d.status -ne 'drafting')) {
         # Not drafted yet: start it if needed, and post the moment it is ready.
         if (-not $script:drafting.ContainsKey($script:cur.Path) -and -not ($d -and $d.status -eq 'drafting')) { Start-Draft $script:cur }
         $script:postWhenReady = $script:cur.Path; [void](Show-Draft)
-        Set-Status 'Claude is drafting the caption. Posting starts by itself as soon as it is ready.'
+        Set-Status 'Writing the caption. Posting starts when it is ready.'
         return
     }
     # Claude asked something: give one chance to answer before posting as is.
     if ($d -and $d.questions -and -not $d.answers -and $script:askedFor -ne $script:cur.Path) {
         $script:askedFor = $script:cur.Path
-        Set-Status 'Claude has a question about this clip (above). Answer it for a better caption, or click Post again to post as is.'
+        Set-Status 'Claude has a question. Answer it, or press Post again.'
         return
     }
     Do-Post
@@ -304,7 +335,7 @@ $media.Add_MediaEnded({ $media.Position = [TimeSpan]::Zero; $media.Play() })
     $a = (N 'AnswerBox').Text.Trim(); if (-not $a) { Set-Status 'Type an answer first.'; return }
     $script:captionDirty = $false; Start-Draft $script:cur -Force -Answers $a
     (N 'AnswerBox').Text = ''; (N 'AskPanel').Visibility = 'Collapsed'
-    (N 'DraftNote').Text = 'Thanks. Claude is redrafting with your answer (about a minute)...'; Set-Status ''
+    (N 'DraftNote').Text = 'Thanks. Redrafting (about a minute)...'; Set-Status ''
 })
 (N 'WindowButton').Add_Click({
     $ap = Join-Path $PSScriptRoot 'TikTok-Autopilot.ps1'
@@ -314,7 +345,7 @@ $media.Add_MediaEnded({ $media.Position = [TimeSpan]::Zero; $media.Play() })
 (N 'RedraftButton').Add_Click({
     if (-not $script:cur) { return }
     $script:captionDirty = $false; Start-Draft $script:cur -Force
-    (N 'DraftNote').Text = 'Claude is writing a fresh caption and hashtags (about a minute)...'; Set-Status ''
+    (N 'DraftNote').Text = 'Writing a fresh caption (about a minute)...'; Set-Status ''
 })
 (N 'DoneButton').Add_Click({
     if (-not $script:cur) { return }
@@ -329,18 +360,18 @@ $media.Add_MediaEnded({ $media.Position = [TimeSpan]::Zero; $media.Play() })
         [IO.File]::AppendAllText($historyFile, "$line`r`n", (New-Object Text.UTF8Encoding($false)))
         Write-Log "marked posted to TikTok: $([IO.Path]::GetFileName($dest))"
         Load-List
-        Set-Status 'Filed with your posted clips. Next one is up.'
+        Set-Status 'Marked posted. Next one is up.'
     } catch { Set-Status "Couldn't move the file: $($_.Exception.Message)" }
 })
 $win.Add_Closing({ Save-Prefs; try { $media.Stop(); $media.Close() } catch { Add-SilentError $_ } })
 (N 'AutoOpen').IsChecked = [bool]$prefs.autoOpen
 (N 'SoundOn').IsChecked = [bool]$prefs.sound
 (N 'AutoPost').IsChecked = [bool]$prefs.autoPost
-function Show-AutoParts { $on = [bool](N 'AutoPost').IsChecked; (N 'SoundOn').Visibility = if ($on) { 'Visible' } else { 'Collapsed' }; (N 'WindowButton').Visibility = if ($on) { 'Visible' } else { 'Collapsed' } }
+function Show-AutoParts { $on = [bool](N 'AutoPost').IsChecked; (N 'SoundOn').IsEnabled = $on; (N 'WindowButton').IsEnabled = $on }
 Show-AutoParts
-(N 'AutoPost').Add_Click({ Save-Prefs; Show-AutoParts; Set-Status $(if ((N 'AutoPost').IsChecked) { 'Post for me is on. Clip Studio will post through its own TikTok window. TikTok does not allow this, so it is at your own risk.' } else { 'Post for me is off. Post copies the caption and opens TikTok for you to finish.' }) })
+(N 'AutoPost').Add_Click({ Save-Prefs; Show-AutoParts; Set-Status $(if ((N 'AutoPost').IsChecked) { 'Post for me is on. At your own risk.' } else { 'Post for me is off. You finish on TikTok.' }) 'On: Clip Studio posts through its own TikTok window. TikTok does not allow this, so it could put your account at risk. Off: Post copies the caption and opens TikTok for you to finish.' })
 (N 'SoundOn').Add_Click({ Save-Prefs })
-(N 'AutoOpen').Add_Click({ Save-Prefs; Set-Status $(if ((N 'AutoOpen').IsChecked) { 'This window will open by itself when a clip is ready to post.' } else { 'Open it from the Post tab.' }) })
+(N 'AutoOpen').Add_Click({ Save-Prefs; Set-Status $(if ((N 'AutoOpen').IsChecked) { 'Opens by itself when a clip is ready.' } else { 'Open it from the Post tab.' }) })
 
 # To draw the page with a chosen clip up:  $env:CLIP_PREVIEW_CLIP = '3'  (the third in the queue), and with
 # $env:CLIP_PREVIEW_OPEN = '1' as it looks once Post has been pressed on it (the rule's answer; nothing is posted).
@@ -359,7 +390,7 @@ $watch.Add_Tick({
         [void](Test-Drafting)
         $ready = Show-Draft
         if ($ready -and $script:postWhenReady -eq $script:cur.Path) { $script:postWhenReady = $null; Do-Post }
-        elseif ($wasPending -and -not $ready -and -not $script:drafting.ContainsKey($script:cur.Path)) { (N 'DraftNote').Text = 'No draft came back. Click Redraft to try again, or write the caption yourself.' }
+        elseif ($wasPending -and -not $ready -and -not $script:drafting.ContainsKey($script:cur.Path)) { (N 'DraftNote').Text = 'No draft came back. Redraft, or write it yourself.' }
     }
     if (-not (Test-Drafting) -and $script:queue) {
         $next = $script:queue | Where-Object { $_.Gate.Ok } | Where-Object { $d = Get-Draft $_.Name; -not ($d -and $d.caption) -and -not ($d -and $d.status -eq 'drafting' -and ((Get-Date) - [datetime]$d.started).TotalMinutes -lt 6) } | Select-Object -First 1

@@ -128,19 +128,35 @@ if ($libRoot) {
             $btn.IsChecked = $true; Invoke-LibClick $btn; Invoke-LibPump 200
             $items = Get-LibItems $mod; Equal $items.Count 2; foreach ($li in $items) { Equal $li.Tag.Recording '2026-11-22 recording B' }
             & $mod { Set-LibraryFilter 'all' 'all' }; Invoke-LibPump 200; Equal (Get-LibItems $mod).Count 4 }
-        Check 'typed numbers: -1 is refused with the reason on the page and nothing is saved; 12 is saved and read back; empty clears' {
-            $li = Get-LibItemFor $mod $kp; $g = $li.Content
-            $g.FindName('Likes').Text = '-1'; $btn = $g.Children | Where-Object { $_ -is [Windows.Controls.Button] } | Select-Object -First 1; Invoke-LibClick $btn; Invoke-LibPump 200
+        Check 'typed numbers (in the inspector of the picked row, one Save numbers): -1 is refused with the reason on the page and nothing is saved; 12 is saved and read back; empty clears; "1.2k", "1,200" and " 1200 " are read as 1200' {
+            $pick = { param($clip) $i = [array]::IndexOf(@((Get-LibItems $mod) | ForEach-Object { $_.Tag.Clip }), $clip); & $mod { param($i) (N 'List').SelectedIndex = $i } $i; Invoke-LibPump 200 }
+            $type = { param($box, $text) & $mod { param($b, $x) (N $b).Text = $x } $box $text }
+            $save = { Invoke-LibClick (& $mod { N 'SaveNumbers' }); Invoke-LibPump 300 }
+            $now = { @(& $mod { Get-LibraryRows (Get-RecordingFolder) }) | Where-Object { $_.Clip -eq $kp } | Select-Object -First 1 }
+            & $pick $kp
+            Equal (& $mod { (N 'Likes').Text }) '120'; Equal (& $mod { (N 'Views').Text }) '5000'
+            & $type 'Likes' '-1'; & $save
             $said = [string](& $mod { (N 'StatusText').Text }); if (-not $said) { throw 'the page said nothing' }
-            $want = ''; try { & $mod { param($mf, $cl) Set-ClipRecordNumbers $mf $cl @{ likes = '-1'; saves = ''; shares = ''; views = '5000' } 'you' } $li.Tag.MetaFile $kp } catch { $want = [string]$_.Exception.Message }
+            $want = ''; try { & $mod { param($mf, $cl) Set-ClipRecordNumbers $mf $cl @{ likes = '-1'; saves = ''; shares = ''; views = '5000' } 'you' } (& $now).MetaFile $kp } catch { $want = [string]$_.Exception.Message }
             Equal $said $want
             Write-Host "        measured: -1 refused, the page says: $said"
-            $row = @(& $mod { Get-LibraryRows (Get-RecordingFolder) }) | Where-Object { $_.Clip -eq $kp }; Equal "$($row.Likes)" '120'
-            $li = Get-LibItemFor $mod $kp; $g = $li.Content; $g.FindName('Likes').Text = '12'; $btn = $g.Children | Where-Object { $_ -is [Windows.Controls.Button] } | Select-Object -First 1; Invoke-LibClick $btn; Invoke-LibPump 300
-            $row = @(& $mod { Get-LibraryRows (Get-RecordingFolder) }) | Where-Object { $_.Clip -eq $kp }; Equal "$($row.Likes)" '12'; Equal "$($row.Views)" '5000'
-            Equal (Get-LibItemFor $mod $kp).Content.FindName('Likes').Text '12'
-            $li = Get-LibItemFor $mod $kp; $g = $li.Content; $g.FindName('Views').Text = ''; $btn = $g.Children | Where-Object { $_ -is [Windows.Controls.Button] } | Select-Object -First 1; Invoke-LibClick $btn; Invoke-LibPump 300
-            $row = @(& $mod { Get-LibraryRows (Get-RecordingFolder) }) | Where-Object { $_.Clip -eq $kp }; if ($null -ne $row.Views -and "$($row.Views)" -ne '') { throw "views is $($row.Views), wanted empty" }; Equal "$($row.Likes)" '12' }
+            Equal "$((& $now).Likes)" '120'
+            & $type 'Likes' '12'; & $save
+            Equal "$((& $now).Likes)" '12'; Equal "$((& $now).Views)" '5000'; Equal (& $mod { (N 'Likes').Text }) '12'
+            & $type 'Views' ''; & $save
+            $row = & $now; if ($null -ne $row.Views -and "$($row.Views)" -ne '') { throw "views is $($row.Views), wanted empty" }; Equal "$($row.Likes)" '12'
+            foreach ($pair in @(@('1.2k', '1200'), @('1,200', '1200'), @(' 1200 ', '1200'), @('2K', '2000'), @('1.5m', '1500000'))) {
+                & $type 'Likes' $pair[0]; & $save; Equal "$((& $now).Likes)" $pair[1]; Equal (& $mod { (N 'Likes').Text }) $pair[1] }
+            foreach ($bad in 'twelve', '-5', '1.5', '1k2') { & $type 'Likes' $bad; & $save; Equal "$((& $now).Likes)" '1500000'; if (-not [string](& $mod { (N 'StatusText').Text })) { throw "$bad was refused without a word" } }
+            Equal (& $mod { ConvertTo-CleanNumber ' 1,200 ' }) '1200'; Equal (& $mod { ConvertTo-CleanNumber '1,20' }) '1,20'      # a comma is only read in a proper thousands group
+            Equal (& $mod { ConvertTo-CleanNumber '1.25k' }) '1250' }
+        Check 'a number typed and not yet saved is kept for its clip when another row is picked and the first is picked again' {
+            $items = Get-LibItems $mod; $i1 = [array]::IndexOf(@($items | ForEach-Object { $_.Tag.Clip }), $kd); $i2 = [array]::IndexOf(@($items | ForEach-Object { $_.Tag.Clip }), $kp)
+            & $mod { param($i) (N 'List').SelectedIndex = $i } $i1; Invoke-LibPump 200
+            & $mod { (N 'Shares').Text = '77' }
+            & $mod { param($i) (N 'List').SelectedIndex = $i } $i2; Invoke-LibPump 200; Equal (& $mod { (N 'Shares').Text }) ''
+            & $mod { param($i) (N 'List').SelectedIndex = $i } $i1; Invoke-LibPump 200; Equal (& $mod { (N 'Shares').Text }) '77'
+            & $mod { (N 'Shares').Text = '' } }
         Check 'a clip that has not been made says so in plain words and cannot be played' {
             $items = Get-LibItems $mod; $i = [array]::IndexOf(@($items | ForEach-Object { $_.Tag.Clip }), $ka); & $mod { param($i) (N 'List').SelectedIndex = $i } $i; Invoke-LibPump 300
             $t = @(Get-LibPageTexts (& $mod { N 'MediaEmpty' })); if (-not ($t -join ' ').Contains('has not been made into a video yet')) { throw "it says: $($t -join ' | ')" }
@@ -357,11 +373,12 @@ Check 'one set of layout names on every page: Hook cut, Full screen, Whole pictu
     $s = [IO.File]::ReadAllText((Join-Path $root 'Clip-Settings.glass.ps1'))
     foreach ($pv in @(@('hook', 'Hook cut'), @('gameplay', 'Camera on top'), @('story', 'Story cut'), @('fill', 'Full screen'), @('fit', 'Whole picture'), @('source', "Before it's made"))) { if ($s -notmatch ('Tag="' + $pv[0] + '" Content="' + [regex]::Escape($pv[1]) + '"')) { throw "Settings preview chip $($pv[0]) is not called $($pv[1])" } }
     $r = [IO.File]::ReadAllText((Join-Path $root 'Clip-Review.ps1')); if ($r -match "'Raw clip'" -or $r -notmatch 'RawName = "Before it''s made"') { throw 'Found clips still calls the found clip Raw clip' } }
-Check 'Home has one main button for a recording; Find clips and Split into parts sit under More' {
+Check 'Home has one main button for a recording (See Found clips, or Process stream before it has clips); Process stream, Find clips and Split into parts sit under More' {
     $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1'))
     $i = $t.IndexOf('<Expander x:Name="FoldMore"'); if ($i -lt 0) { throw 'no More expander' }; $j = $t.IndexOf('</Expander>', $i)
     $inside = $t.Substring($i, $j - $i); $before = $t.Substring(0, $i)
-    foreach ($n in 'HlButton', 'SplitButton') { if ($inside -notmatch "x:Name=`"$n`"") { throw "$n is not under More" } }
-    if ($inside -match 'x:Name="BothButton"' -or $before -notmatch 'x:Name="BothButton"') { throw 'the main button is not outside More' }
+    foreach ($n in 'BothButton', 'HlButton', 'SplitButton') { if ($inside -notmatch "x:Name=`"$n`"") { throw "$n is not under More" } }
+    if ($inside -match 'x:Name="ReviewButton"' -or $before -notmatch 'x:Name="ReviewButton"') { throw 'the main button is not outside More' }
+    if ($t -notmatch 'function Set-MainAction') { throw 'nothing swaps the main button' }
     if ($inside -notmatch 'Content="Find clips"' -or $t -match 'Content="Find highlights"') { throw 'Find clips is not called that' } }
 if ($libSandbox) { Remove-Item $libSandbox -Recurse -Force -ErrorAction SilentlyContinue }

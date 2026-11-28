@@ -1,8 +1,8 @@
 # The Library: one row for every clip record across every recording, at any stage, newest change first.
 # The Finished view shows finished videos with their watch-and-post actions; this page shows the whole life of each clip:
 # which stage it is at, when it last changed, how it did once posted. The stage is read from the clip's record, never worked out here.
-#   - the numbers (likes, saves, shares, views) are typed in on the row and saved with Save (or Enter); empty is allowed,
-#     and a wrong one is refused with the reason, on the page
+#   - the numbers (likes, saves, shares, views) are read on each row and typed in the inspector for the picked clip, saved with
+#     Save numbers (or Enter); empty is allowed, and a wrong one is refused with the reason, on the page
 #   - a clip that has been made plays on this page, with nothing else opened
 # Loaded by Clip-Home.ps1 as a page (-Embedded): sets $script:PageContent and offers Enter-Page, Leave-Page, Close-Page.
 # ASCII-only source; glyphs are character codes.
@@ -22,6 +22,11 @@ $StageWord = @{ 'found' = 'Found'; 'designed' = 'Designed'; 'built' = 'Built'; '
 # Calm (11-27): every stage word is one quiet grey chip. None of these stages is something that needs him to act, so none gets the red.
 $StageKind = @{ 'found' = 'plain'; 'designed' = 'plain'; 'built' = 'plain'; 'his notes' = 'plain'; 'approved' = 'plain'; 'rendered' = 'plain'; 'posted' = 'plain' }
 
+# One labelled box for a number typed in by hand (likes, saves, shares, views), in the inspector.
+function Get-NumBoxXaml([string]$name, [string]$tip, [int]$col, [int]$row) {
+    return "<StackPanel Grid.Column=`"$col`" Grid.Row=`"$row`" Margin=`"0,0,0,10`"><TextBlock Text=`"$name`" Style=`"{StaticResource Sub}`" Margin=`"2,0,0,3`"/><Border CornerRadius=`"8`" Background=`"$($c.Track)`" BorderBrush=`"$($c.SecBorder)`" BorderThickness=`"1`" Padding=`"6,0`" Height=`"44`"><TextBox x:Name=`"$name`" Background=`"Transparent`" BorderThickness=`"0`" Foreground=`"$($c.Text)`" CaretBrush=`"$($c.Text)`" FontSize=`"13`" VerticalContentAlignment=`"Center`" MaxLength=`"12`" IsEnabled=`"False`" ToolTip=`"$tip`"/></Border></StackPanel>"
+}
+
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Library" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
@@ -37,14 +42,14 @@ $(Get-ClipThemeXaml $c)
       <TextBlock Text="Stage" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="4,0,0,0"/>
       <Border Grid.Column="1" HorizontalAlignment="Left" CornerRadius="11" Background="$($c.Track)" Padding="3">
         <StackPanel Orientation="Horizontal">
-          <RadioButton x:Name="SAll" GroupName="stg" Tag="all" Content="All" Style="{StaticResource Seg}" IsChecked="True"/>
-          <RadioButton x:Name="SFound" GroupName="stg" Tag="found" Content="Found" Style="{StaticResource Seg}"/>
-          <RadioButton x:Name="SDesigned" GroupName="stg" Tag="designed" Content="Designed" Style="{StaticResource Seg}"/>
-          <RadioButton x:Name="SBuilt" GroupName="stg" Tag="built" Content="Built" Style="{StaticResource Seg}"/>
-          <RadioButton x:Name="SNotes" GroupName="stg" Tag="his notes" Content="Your notes" Style="{StaticResource Seg}"/>
-          <RadioButton x:Name="SApproved" GroupName="stg" Tag="approved" Content="Approved" Style="{StaticResource Seg}"/>
-          <RadioButton x:Name="SRendered" GroupName="stg" Tag="rendered" Content="Rendered" Style="{StaticResource Seg}"/>
-          <RadioButton x:Name="SPosted" GroupName="stg" Tag="posted" Content="In Post" Style="{StaticResource Seg}"/>
+          <RadioButton Height="44" x:Name="SAll" GroupName="stg" Tag="all" Content="All" Style="{StaticResource Seg}" IsChecked="True"/>
+          <RadioButton Height="44" x:Name="SFound" GroupName="stg" Tag="found" Content="Found" Style="{StaticResource Seg}"/>
+          <RadioButton Height="44" x:Name="SDesigned" GroupName="stg" Tag="designed" Content="Designed" Style="{StaticResource Seg}"/>
+          <RadioButton Height="44" x:Name="SBuilt" GroupName="stg" Tag="built" Content="Built" Style="{StaticResource Seg}"/>
+          <RadioButton Height="44" x:Name="SNotes" GroupName="stg" Tag="his notes" Content="Your notes" Style="{StaticResource Seg}"/>
+          <RadioButton Height="44" x:Name="SApproved" GroupName="stg" Tag="approved" Content="Approved" Style="{StaticResource Seg}"/>
+          <RadioButton Height="44" x:Name="SRendered" GroupName="stg" Tag="rendered" Content="Rendered" Style="{StaticResource Seg}"/>
+          <RadioButton Height="44" x:Name="SPosted" GroupName="stg" Tag="posted" Content="In Post" Style="{StaticResource Seg}"/>
         </StackPanel>
       </Border>
     </Grid>
@@ -53,15 +58,15 @@ $(Get-ClipThemeXaml $c)
       <TextBlock Text="Recording" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="4,0,0,0"/>
       <Border Grid.Column="1" HorizontalAlignment="Left" CornerRadius="11" Background="$($c.Track)" Padding="3">
         <WrapPanel x:Name="RecPanel" Orientation="Horizontal" MaxWidth="1040">
-          <RadioButton x:Name="RAll" GroupName="rec" Tag="all" Content="All" Style="{StaticResource Seg}" IsChecked="True"/>
+          <RadioButton Height="44" x:Name="RAll" GroupName="rec" Tag="all" Content="All" Style="{StaticResource Seg}" IsChecked="True"/>
         </WrapPanel>
       </Border>
     </Grid>
     <Grid>
-      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="292"/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="250"/><ColumnDefinition Width="18"/><ColumnDefinition Width="270"/></Grid.ColumnDefinitions>
       <StackPanel Grid.Column="0">
         <Grid Margin="13,0,17,5">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="104"/><ColumnDefinition Width="118"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="128"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="100"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
           <TextBlock Text="Clip" Style="{StaticResource Head}" Margin="4,0,0,0"/>
           <TextBlock Grid.Column="1" Text="Stage" Style="{StaticResource Head}" Margin="0"/>
           <TextBlock Grid.Column="2" Text="Last change" Style="{StaticResource Head}" Margin="0"/>
@@ -80,7 +85,7 @@ $(Get-ClipThemeXaml $c)
       </StackPanel>
       <StackPanel Grid.Column="2">
         <TextBlock x:Name="WatchHead" Text="Watch" Style="{StaticResource Head}" Margin="4,0,0,7"/>
-        <Border CornerRadius="16" Background="$($c.Stage)" Height="480">
+        <Border CornerRadius="16" Background="$($c.Stage)" Height="444">
           <Grid>
             <MediaElement x:Name="Media" LoadedBehavior="Manual" UnloadedBehavior="Stop" ScrubbingEnabled="True" Stretch="Uniform" Margin="6" Volume="0.6"/>
             <Border x:Name="MediaEmpty" CornerRadius="17" Margin="-1" Background="$($c.Group)" BorderBrush="$($c.Hair)" BorderThickness="1" Visibility="Collapsed"/>
@@ -88,12 +93,29 @@ $(Get-ClipThemeXaml $c)
         </Border>
         <Grid Margin="0,10,0,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <Button x:Name="PlayButton" Tag="&#xE768;" Style="{StaticResource Pill}" Width="90" Height="34" Content="Play"/>
-          <Slider x:Name="Seek" Grid.Column="1" Margin="10,0" VerticalAlignment="Center" Minimum="0" Maximum="30" IsMoveToPointEnabled="True" Focusable="False"/>
-          <TextBlock x:Name="TimeText" Grid.Column="2" Text="0:00 / 0:00" Style="{StaticResource Sub}" VerticalAlignment="Center" MinWidth="70" TextAlignment="Right"/>
+          <Button x:Name="PlayButton" Tag="&#xE768;" Style="{StaticResource Pill}" Width="84" Height="44" Content="Play"/>
+          <Slider Height="44" x:Name="Seek" Grid.Column="1" Margin="8,0" VerticalAlignment="Center" Minimum="0" Maximum="30" IsMoveToPointEnabled="True" Focusable="False"/>
+          <TextBlock x:Name="TimeText" Grid.Column="2" Text="0:00 / 0:00" Style="{StaticResource Sub}" VerticalAlignment="Center" MinWidth="62" TextAlignment="Right"/>
         </Grid>
-        <TextBlock x:Name="TitleText" Text="" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Margin="2,14,2,0"/>
-        <TextBlock x:Name="KindText" Text="" Style="{StaticResource Sub}" Margin="2,4,2,0" LineHeight="17"/>
+      </StackPanel>
+      <StackPanel Grid.Column="4">
+        <TextBlock Text="This clip" Style="{StaticResource Head}" Margin="4,0,0,7"/>
+        <Border CornerRadius="14" Background="$($c.Group)" Padding="14,12">
+          <StackPanel>
+            <TextBlock x:Name="TitleText" Text="" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock x:Name="KindText" Text="" Style="{StaticResource Sub}" Margin="0,4,0,0" LineHeight="17"/>
+            <TextBlock Text="Numbers" Style="{StaticResource Head}" Margin="0,16,0,7"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              $(Get-NumBoxXaml 'Likes' 'How many likes it has.' 0 0)
+              $(Get-NumBoxXaml 'Saves' 'How many saves it has.' 2 0)
+              $(Get-NumBoxXaml 'Shares' 'How many shares it has.' 0 1)
+              $(Get-NumBoxXaml 'Views' 'How many views it has.' 2 1)
+            </Grid>
+            <Button x:Name="SaveNumbers" Style="{StaticResource Pill}" Height="44" Content="Save numbers" IsEnabled="False" ToolTip="Keeps the numbers you typed for this clip."/>
+          </StackPanel>
+        </Border>
       </StackPanel>
     </Grid>
   </StackPanel>
@@ -153,92 +175,100 @@ function Get-ShownRows {
     $without = @($x | Where-Object { $null -eq (Get-WhenValue $_.LastChange) } | Sort-Object { [string]$_.Recording }, { [string]$_.Clip })
     return @($with) + @($without)
 }
+# The numbers as they read: whole numbers 0 or more as typed, nothing for a blank.
+function Get-NumText($v) { if ($null -ne $v -and "$v" -ne '') { return [string]$v } else { return '' } }
 function New-RowItem($r) {
     $noHead = (-not $r.Title -or [string]$r.Title -eq 'not written'); $title = if ($noHead) { 'No headline yet' } else { [string]$r.Title }      # a clip with no headline says so in plain words, in the grey of other secondary text
     $ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'"
-    $box = { param($name, $tip) "<Border Grid.Column='{0}' CornerRadius='8' Background='$($c.Track)' Padding='6,0' Height='30' Margin='0,0,6,0' VerticalAlignment='Center' BorderBrush='$($c.SecBorder)' BorderThickness='1'><TextBox x:Name='$name' Background='Transparent' BorderThickness='0' Foreground='$($c.Text)' CaretBrush='$($c.Text)' FontSize='13' VerticalContentAlignment='Center' MaxLength='12' ToolTip='$tip'/></Border>" }
     $chip = Get-ClipStateChipXaml $c (Get-StageWord ([string]$r.Stage)) $(if ($StageKind.ContainsKey([string]$r.Stage)) { $StageKind[[string]$r.Stage] } else { 'plain' }) '0,0,0,0'
-    $x = "<Grid $ns Height='46'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='104'/><ColumnDefinition Width='118'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='128'/></Grid.ColumnDefinitions>" +
+    $num = { param($col, $v) "<TextBlock Grid.Column='$col' Text='$(Esc (Get-NumText $v))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center'/>" }
+    $x = "<Grid $ns Height='46'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='80'/><ColumnDefinition Width='100'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/><ColumnDefinition Width='46'/></Grid.ColumnDefinitions>" +
          "<StackPanel VerticalAlignment='Center' Margin='0,0,10,0'>$(if ($noHead) { "<TextBlock FontSize='13' Foreground='$($c.Sub)' Text='$(Esc $title)'/>" } else { "<TextBlock FontSize='13' FontWeight='SemiBold' TextTrimming='CharacterEllipsis' ToolTip='$(Esc $title)'>$(Get-EmojiXaml $title 13)</TextBlock>" })" +
          "<TextBlock Text='$(Esc ([string]$r.Recording))' FontSize='11' Foreground='$($c.Sub)' TextTrimming='CharacterEllipsis' Margin='0,1,0,0'/></StackPanel>" +
          "<Grid Grid.Column='1' VerticalAlignment='Center' HorizontalAlignment='Left'>$chip</Grid>" +
          "<TextBlock Grid.Column='2' Text='$(Esc (Format-When $r.LastChange))' FontSize='12' Foreground='$($c.Sub)' VerticalAlignment='Center'/>" +
-         ((& $box 'Likes' 'How many likes it has.') -f 3) + ((& $box 'Saves' 'How many saves it has.') -f 4) + ((& $box 'Shares' 'How many shares it has.') -f 5) + ((& $box 'Views' 'How many views it has.') -f 6) +
-         "</Grid>"
+         (& $num 3 $r.Likes) + (& $num 4 $r.Saves) + (& $num 5 $r.Shares) + (& $num 6 $r.Views) + "</Grid>"
     $g = [Windows.Markup.XamlReader]::Parse($x)
-    $vals = @{ Likes = $r.Likes; Saves = $r.Saves; Shares = $r.Shares; Views = $r.Views }
     $li = New-Object Windows.Controls.ListBoxItem; $li.Content = $g; $li.Tag = $r
-    foreach ($n in 'Likes', 'Saves', 'Shares', 'Views') {
-        $b = $g.FindName($n); $b.Text = $(if ($null -ne $vals[$n] -and "$($vals[$n])" -ne '') { [string]$vals[$n] } else { '' }); $b.Tag = $li
-        $b.Add_KeyDown({ param($src, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Save-Row $src.Tag } })
-    }
-    $btn = New-Object Windows.Controls.Button; $btn.Style = $win.FindResource('Pill'); $btn.Content = 'Save numbers'; $btn.Height = 30; $btn.Width = 122; $btn.FontSize = 12; $btn.DataContext = $li
-    $btn.ToolTip = 'Keeps the numbers you typed for this clip.'; [Windows.Controls.Grid]::SetColumn($btn, 7); $btn.HorizontalAlignment = 'Left'; $btn.VerticalAlignment = 'Center'
-    $btn.Add_Click({ param($src, $e) Save-Row $src.DataContext })
-    [void]$g.Children.Add($btn)
-    $g.Add_GotKeyboardFocus({ param($src, $e) $p = $src.Parent; if ($p -is [Windows.Controls.ListBoxItem]) { $p.IsSelected = $true } })
     return $li
 }
-function Get-RowTexts($li) { $g = $li.Content; return @{ likes = [string]$g.FindName('Likes').Text; saves = [string]$g.FindName('Saves').Text; shares = [string]$g.FindName('Shares').Text; views = [string]$g.FindName('Views').Text } }
+# The inspector's four boxes. What was typed and not yet saved is kept per clip, so going to another row and back loses nothing.
+$script:typed = @{}; $script:fill = $false
+$numNames = 'Likes', 'Saves', 'Shares', 'Views'
+function Get-NumberTexts { return @{ likes = [string](N 'Likes').Text; saves = [string](N 'Saves').Text; shares = [string](N 'Shares').Text; views = [string](N 'Views').Text } }
+function Test-NumbersSame($r, [hashtable]$t) { foreach ($n in 'likes', 'saves', 'shares', 'views') { if ($t[$n] -ne (Get-NumText $r.$n)) { return $false } }; return $true }
+function Set-NumberTexts($r) {
+    $script:fill = $true
+    try {
+        $k = Get-RowKey $r
+        foreach ($n in $numNames) { $b = N $n; $b.IsEnabled = [bool]$r; $b.Text = $(if (-not $r) { '' } elseif ($script:typed.ContainsKey($k)) { [string]$script:typed[$k][$n.ToLower()] } else { Get-NumText $r.$n }) }
+        (N 'SaveNumbers').IsEnabled = [bool]$r
+    } finally { $script:fill = $false }
+}
 # The numbers typed on a row, kept through Set-ClipRecordNumbers. A wrong one is refused with that function's own sentence.
+# A number as he may type it: " 1200 ", "1,200", "1.2k", "1.5m" all become the whole number. Anything else (a minus sign, a word,
+# 1.5 with no k) is handed on unchanged, so the record refuses it with its own plain sentence.
+function ConvertTo-CleanNumber([string]$text) {
+    $s = ([string]$text).Trim(); if (-not $s) { return '' }
+    if ($s -match '^\d{1,3}(,\d{3})+$') { return ($s -replace ',', '') }
+    $m = [regex]::Match($s, '^(\d+(?:\.\d+)?)\s*([kKmM])$')
+    if ($m.Success) { $mult = if ($m.Groups[2].Value -match '[kK]') { 1000 } else { 1000000 }; return [string][decimal]::Round([decimal]::Parse($m.Groups[1].Value, $inv) * $mult) }
+    return $s
+}
 function Save-RowNumbers($r, [hashtable]$texts) {
-    $nums = @{}; foreach ($k in 'likes', 'saves', 'shares', 'views') { $nums[$k] = ([string]$texts[$k]).Trim() }
+    $nums = @{}; foreach ($k in 'likes', 'saves', 'shares', 'views') { $nums[$k] = ConvertTo-CleanNumber ([string]$texts[$k]) }
     try { Set-ClipRecordNumbers $r.MetaFile $r.Clip $nums 'you' }
     catch { return [pscustomobject]@{ Ok = $false; Said = [string]$_.Exception.Message } }
     return [pscustomobject]@{ Ok = $true; Said = 'Saved.' }
 }
-function Save-Row($li) {
-    if (-not $li -or -not $li.Tag) { return }
-    $r = $li.Tag; $res = Save-RowNumbers $r (Get-RowTexts $li)
+# The one Save, in the inspector: it keeps the numbers typed for the picked clip.
+function Save-Row {
+    $r = $script:cur; if (-not $r -or -not $r.MetaFile) { return }
+    Show-Said 'Saving...'; (N 'SaveNumbers').IsEnabled = $false; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
+    $res = Save-RowNumbers $r (Get-NumberTexts)
+    (N 'SaveNumbers').IsEnabled = $true
     if (-not $res.Ok) { Show-Said $res.Said 'bad'; return }
+    $script:typed.Remove((Get-RowKey $r))
     $title = if ($r.Title -and [string]$r.Title -ne 'not written') { [string]$r.Title } else { 'this clip' }
-    Refresh-Rows -Force -Except (Get-RowKey $r)
+    Refresh-Rows -Force
     Show-Said "Saved the numbers for $title." 'good'
 }
-function Test-Editing { $f = [Windows.Input.Keyboard]::FocusedElement; return ($f -is [Windows.Controls.TextBox] -and $list.IsAncestorOf($f)) }
+function Test-Editing { $f = [Windows.Input.Keyboard]::FocusedElement; return ($f -is [Windows.Controls.TextBox] -and $numNames -contains $f.Name) }
 
 function Update-RecordingFilter {
     $names = @($script:rows | ForEach-Object { [string]$_.Recording } | Where-Object { $_ } | Sort-Object -Unique)
     if ($script:rec -ne 'all' -and $names -notcontains $script:rec) { $script:rec = 'all' }
     $p = N 'RecPanel'; $p.Children.Clear()
     foreach ($n in @('all') + $names) {
-        $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.GroupName = 'rec'; $rb.Tag = $n; $rb.Content = $(if ($n -eq 'all') { 'All' } else { $n })
+        $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.Height = 44; $rb.GroupName = 'rec'; $rb.Tag = $n; $rb.Content = $(if ($n -eq 'all') { 'All' } else { $n })
         $rb.IsChecked = ($n -eq $script:rec)
         $rb.Add_Click({ param($src, $e) $script:rec = [string]$src.Tag; Rebuild-List })
         [void]$p.Children.Add($rb)
     }
 }
-function Rebuild-List([hashtable]$Typed = @{}) {
+function Rebuild-List {
     $show = @(Get-ShownRows); $keep = Get-RowKey $script:cur
     $script:quiet = $true; $list.Items.Clear()
     foreach ($r in $show) {
-        $li = New-RowItem $r; [void]$list.Items.Add($li)
-        $k = Get-RowKey $r; if ($Typed.ContainsKey($k)) { foreach ($n in 'Likes', 'Saves', 'Shares', 'Views') { $li.Content.FindName($n).Text = [string]$Typed[$k][$n.ToLower()] } }
+        [void]$list.Items.Add((New-RowItem $r))
     }
     $sel = -1; for ($i = 0; $i -lt $list.Items.Count; $i++) { if ((Get-RowKey $list.Items[$i].Tag) -eq $keep) { $sel = $i } }
     if ($sel -ge 0) { $list.SelectedIndex = $sel }
     $script:quiet = $false
     (N 'ListHead').Text = if ($show.Count -eq $script:rows.Count) { "$($show.Count) clip$(if ($show.Count -ne 1) { 's' })" } else { "$($show.Count) of $($script:rows.Count) clips" }
     if ($show.Count) { Set-Empty 'EmptyBox' } elseif ($script:rows.Count) { Set-Empty 'EmptyBox' 'E71C' 'Nothing in this view.' } else { Set-Empty 'EmptyBox' 'E8F1' 'Nothing in the library yet.' 'Every clip found in a recording appears here, and stays as it goes on.' }
-    if ($sel -ge 0) { $now = $list.Items[$sel].Tag; $changed = ($script:cur -and [string]$now.Finished -ne [string]$script:cur.Finished); $script:cur = $now; if ($changed) { Show-Row $now } }
+    if ($sel -ge 0) { $now = $list.Items[$sel].Tag; $changed = ($script:cur -and [string]$now.Finished -ne [string]$script:cur.Finished); $script:cur = $now; if ($changed) { Show-Row $now } else { Set-NumberTexts $now } }
     elseif ($list.Items.Count) { $list.SelectedIndex = 0 }
     else { Show-Row $null }
     if ($list.SelectedItem) { $list.ScrollIntoView($list.SelectedItem) }
 }
-# Reads the rows again and redraws the list when anything changed (or -Force). Numbers typed on other rows and not yet saved are kept.
-function Refresh-Rows([switch]$Force, [string]$Except = '') {
+# Reads the rows again and redraws the list when anything changed (or -Force). Numbers typed and not yet saved are kept ($script:typed).
+function Refresh-Rows([switch]$Force) {
     $rows = @(Get-LibraryNow)
     $sig = (($rows | ForEach-Object { "$($_.Recording)|$($_.Clip)|$($_.Stage)|$($_.LastChange)|$($_.Likes)|$($_.Saves)|$($_.Shares)|$($_.Views)|$($_.Finished)|$($_.Title)" }) -join ';')
     if (-not $Force -and $sig -eq $script:sig) { return }
-    $typed = @{}
-    foreach ($li in @($list.Items)) {
-        $r = $li.Tag; $k = Get-RowKey $r; if ($k -eq $Except) { continue }
-        $t = Get-RowTexts $li; $same = $true
-        foreach ($n in 'likes', 'saves', 'shares', 'views') { $was = if ($null -ne $r.$n -and "$($r.$n)" -ne '') { [string]$r.$n } else { ''; }; if ($t[$n] -ne $was) { $same = $false } }
-        if (-not $same) { $typed[$k] = $t }
-    }
     $script:sig = $sig; $script:rows = $rows
-    Update-RecordingFilter; Rebuild-List $typed
+    Update-RecordingFilter; Rebuild-List
 }
 function Set-LibraryFilter([string]$Stage = 'all', [string]$Recording = 'all') {
     $script:stage = $Stage; $script:rec = $Recording
@@ -253,10 +283,11 @@ function Show-Row($r) {
     (N 'PlayButton').IsEnabled = $false
     try { $media.Stop(); $media.Close() } catch { Add-SilentError $_ }
     $media.Source = $null; $script:playing = $false; Set-PlayLook $false; $seek.Value = 0; (N 'TimeText').Text = '0:00 / 0:00'
+    Set-NumberTexts $r
     if (-not $r) { (N 'TitleText').Text = ''; (N 'KindText').Text = ''; (N 'WatchHead').Text = 'Watch'; Set-Empty 'MediaEmpty' 'E714' 'Nothing to watch yet.' 'Pick a clip in the list.'; return }
     Set-EmojiText (N 'TitleText') $(if ($r.Title -and [string]$r.Title -ne 'not written') { [string]$r.Title } else { 'No headline yet' }) 14
     $hasHead = ($r.Title -and [string]$r.Title -ne 'not written'); (N 'TitleText').Foreground = $brushes.ConvertFromString($(if ($hasHead) { $c.Text } else { $c.Sub })); (N 'TitleText').FontWeight = $(if ($hasHead) { 'SemiBold' } else { 'Normal' })
-    (N 'KindText').Text = "$(Get-StageWord ([string]$r.Stage)). Recording: $($r.Recording)."
+    (N 'KindText').Text = "$(Get-StageWord ([string]$r.Stage)).`nRecording: $($r.Recording)."
     (N 'WatchHead').Text = 'Watch'
     if ($r.Finished -and (Test-Path -LiteralPath ([string]$r.Finished))) {
         Set-Empty 'MediaEmpty'; (N 'PlayButton').IsEnabled = $true
@@ -278,6 +309,12 @@ $media.Add_MediaEnded({ $media.Pause(); $script:playing = $false; Set-PlayLook $
 $seek.Add_PreviewMouseLeftButtonDown({ $script:drag = $true })
 $seek.Add_PreviewMouseLeftButtonUp({ $media.Position = [TimeSpan]::FromSeconds($seek.Value); $script:drag = $false })
 $seek.Add_ValueChanged({ if ($script:drag) { $media.Position = [TimeSpan]::FromSeconds($seek.Value) } })
+(N 'SaveNumbers').Add_Click({ Save-Row })
+foreach ($n in $numNames) {
+    $b = N $n
+    $b.Add_KeyDown({ param($src, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Save-Row } })
+    $b.Add_TextChanged({ if ($script:fill -or -not $script:cur) { return }; $k = Get-RowKey $script:cur; $tx = Get-NumberTexts; if (Test-NumbersSame $script:cur $tx) { $script:typed.Remove($k) } else { $script:typed[$k] = $tx } })
+}
 $list.Add_SelectionChanged({ if ($script:quiet) { return }; $it = $list.SelectedItem; if ($it -and (Get-RowKey $it.Tag) -ne (Get-RowKey $script:cur)) { Show-Row $it.Tag } })
 
 $timer = New-Object Windows.Threading.DispatcherTimer; $timer.Interval = [TimeSpan]::FromMilliseconds(250)

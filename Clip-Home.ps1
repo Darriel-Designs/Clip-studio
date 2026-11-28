@@ -58,7 +58,7 @@ $(Get-ClipThemeXaml $c)
     </Border>
 
     <Grid Margin="26,20,26,22" Width="1340" HorizontalAlignment="Center" RenderOptions.ClearTypeHint="Enabled" TextOptions.TextRenderingMode="ClearType">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
       <Grid Margin="0,0,0,16">
         <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="13" Background="$($c.Track)" Padding="3">
           <StackPanel Orientation="Horizontal">
@@ -80,7 +80,7 @@ $(Get-ClipThemeXaml $c)
             <RadioButton x:Name="NavSettings" GroupName="nav" Tag="settings" AutomationProperties.Name="Settings" Style="{StaticResource Seg}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Settings" VerticalAlignment="Center"/></StackPanel></RadioButton>
           </StackPanel>
         </Border>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" IsHitTestVisible="False">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
           <Grid Width="40" Height="40" VerticalAlignment="Top">
             <Border CornerRadius="12" Background="$($c.Accent)"><Border.Effect><DropShadowEffect Color="$($c.Accent)" BlurRadius="18" ShadowDepth="0" Opacity="0.55"/></Border.Effect></Border>
             <Rectangle Width="26" Height="15" RadiusX="3" RadiusY="3" Stroke="$($c.AccentText)" StrokeThickness="1.6" Opacity="0.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -88,7 +88,17 @@ $(Get-ClipThemeXaml $c)
             <Polygon Points="0,0 5.5,3.5 0,7" Fill="$($c.Accent)" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1.5,0,0,0"/>
           </Grid>
           <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-            <TextBlock Text="CLIP STUDIO" FontSize="17" FontFamily="$($c.FontBrand)"/>
+            <TextBlock Text="CLIP STUDIO" FontSize="17" FontFamily="$($c.FontBrand)" IsHitTestVisible="False"/>
+            <!-- The one status line of the window: what the app is doing now. Its tooltip carries the longer facts. -->
+            <Grid Margin="0,1,0,0">
+              <StackPanel Orientation="Horizontal" Background="Transparent">
+                <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="$($c.Faint)" Margin="0,1,7,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatusLine" Text="" Style="{StaticResource Sub}" FontSize="11.5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="175" VerticalAlignment="Center"/>
+              </StackPanel>
+              <Border x:Name="BusyBar" Width="96" Height="2" CornerRadius="1" Background="$($c.Track)" ClipToBounds="True" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,-3" Visibility="Collapsed" IsHitTestVisible="False">
+                <Border Width="36" HorizontalAlignment="Left" CornerRadius="1" Background="$($c.Accent)"><Border.RenderTransform><TranslateTransform x:Name="BusyX" X="-36"/></Border.RenderTransform></Border>
+              </Border>
+            </Grid>
           </StackPanel>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
@@ -111,142 +121,147 @@ $(Get-ClipThemeXaml $c)
       <ScrollViewer x:Name="HostScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <Grid x:Name="Host">
       <TextBlock x:Name="PageNote" Text="" Style="{StaticResource Sub}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,80"/>
-      <Grid x:Name="HomePage" Width="980" HorizontalAlignment="Center" VerticalAlignment="Top">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="22"/><ColumnDefinition Width="400"/></Grid.ColumnDefinitions>
+      <Grid x:Name="HomePage" Width="1340" HorizontalAlignment="Center" VerticalAlignment="Top">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="380"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="420"/></Grid.ColumnDefinitions>
 
-        <!-- recordings -->
+        <!-- IN: the recordings -->
         <StackPanel Grid.Column="0">
           <TextBlock x:Name="RecHead" Text="Your recordings" Style="{StaticResource Head}"/>
-          <Border CornerRadius="16" Background="$($c.Group)" Padding="6" Height="330">
+          <Border CornerRadius="16" Background="$($c.Group)" Padding="6" Height="480">
             <ListBox x:Name="Recs" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource Item}"/>
           </Border>
-          <Button x:Name="BothButton" Tag="&#xE945;" Style="{StaticResource Blue}" Content="Process stream" Margin="0,12,0,0" ToolTip="Finds the clips in the selected recording and, if it is over 1 GB and not split yet, cuts it into parts under 1 GB. This is what happens by itself after a stream."/>
-          <Expander x:Name="FoldMore" Style="{StaticResource Fold}" Header="More: only find clips, or only split" Margin="0,2,0,0" IsExpanded="False">
-            <UniformGrid Rows="1">
-              <Button x:Name="HlButton" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Find clips" Margin="0,0,4,0" ToolTip="Search the selected recording for clips, and nothing else. Clips already found or made for it are kept: they are set aside, not deleted."/>
-              <Button x:Name="SplitButton" Tag="&#xE8C6;" Style="{StaticResource Pill}" Content="Split into parts" Margin="4,0,0,0" ToolTip="Cut the selected recording into parts under 1 GB, with no quality change."/>
-            </UniformGrid>
-          </Expander>
-          <Grid Margin="0,10,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="RecNote" Text="" Style="{StaticResource Sub}" Margin="4,0,12,0" LineHeight="18" VerticalAlignment="Center"/>
-            <Button x:Name="DeleteButton" Grid.Column="1" Style="{StaticResource Red}" Height="32" FontSize="12" Tag="&#xE74D;" Content="Delete recording" VerticalAlignment="Top" ToolTip="Move the selected recording to the Recycle Bin. Clips and parts already made from it are kept."/>
-          </Grid>
-
-          <TextBlock Text="Activity" Style="{StaticResource Head}" Margin="4,18,0,7"/>
-          <Border Style="{StaticResource Group}" Height="122">
-            <TextBlock x:Name="Activity" Text="" FontSize="12" Foreground="$($c.Sub)" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" LineHeight="19"/>
-          </Border>
-
-          <Expander x:Name="FoldBetter" Style="{StaticResource Fold}" Header="Getting better: rules, ideas, updates" Margin="0,10,0,0" IsExpanded="False">
-          <Border Style="{StaticResource Group}">
-            <StackPanel>
-              <TextBlock x:Name="LearnText" Text="" Style="{StaticResource Sub}" LineHeight="18"/>
-              <UniformGrid Rows="1" Margin="0,10,0,0">
-                <Button x:Name="RulesButton" Tag="&#xE8FD;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="My rules" Margin="0,0,4,0" ToolTip="Your standing rules for clips, one per line. Claude follows them when it picks clips, chats and makes changes. Opens in Notepad; edit freely."/>
-                <Button x:Name="IdeasButton" Tag="&#xEA80;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="App ideas" Margin="4,0,4,0" ToolTip="Claude's latest review of the app, or the notes collected so far if there is no review yet."/>
-                <Button x:Name="AppReviewButton" Tag="&#xE7C3;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Claude's review" Margin="4,0,0,0" ToolTip="Claude looks at what you kept, deleted, changed and asked for, and writes how the app could be better. Takes a few minutes."/>
-                <Button x:Name="SetupButton" Tag="&#xE95E;" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Check setup" Margin="8,0,2,0" ToolTip="Checks that everything Clip Studio needs is on this PC and switched on, and says what to fix."/>
-              </UniformGrid>
-              <Border Height="1" Background="$($c.Hair)" Margin="0,12,0,10"/>
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Border CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="34">
-                  <TextBox x:Name="FeedbackBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" MaxLength="600" ToolTip="What is broken, confusing or missing? It goes to the shared list everyone who uses Clip Studio reports to."/>
-                </Border>
-                <Button x:Name="FeedbackButton" Tag="&#xED15;" Grid.Column="1" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Send feedback" Margin="8,0,0,0"/>
-                <Button x:Name="UpdateButton" Tag="&#xE895;" Grid.Column="2" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Check for updates" Margin="8,0,2,0" ToolTip="Looks for a newer Clip Studio in the shared project and installs it. Your clips, settings and look are kept."/>
-              </Grid>
-            </StackPanel>
-          </Border>
-          </Expander>
         </StackPanel>
 
-        <!-- actions and setup -->
+        <!-- OUT: what came out of the selected recording, and the one thing to do next -->
         <StackPanel Grid.Column="2">
-          <TextBlock Text="Your clips" Style="{StaticResource Head}"/>
-          <Border Style="{StaticResource Group}">
+          <TextBlock x:Name="OutHead" Text="What came out" Style="{StaticResource Head}"/>
+          <Border Style="{StaticResource Group}" Padding="20,18" Height="480">
             <StackPanel>
-              <TextBlock x:Name="ClipSummary" Text="" Style="{StaticResource Sub}" Margin="0,0,0,10"/>
-              <Button x:Name="ReviewButton" Tag="&#xE890;" Style="{StaticResource Blue}" Content="See Found clips" ToolTip="Opens the Found clips tab for the recording selected on the left."/>
-              <UniformGrid Rows="1" Margin="0,8,0,0">
-                <Button x:Name="MadeButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Finished" Margin="0,0,4,0" ToolTip="Open the Library on the finished clips: watch them, then save, send to CapCut or delete."/>
-                <Button x:Name="SettingsButton" Tag="&#xE713;" Style="{StaticResource Pill}" Content="Settings" Margin="4,0,4,0"/>
-                <Button x:Name="GalleryButton" Tag="&#xE8B9;" Style="{StaticResource Pill}" Content="Gallery" Margin="4,0,0,0"/>
-              </UniformGrid>
-            </StackPanel>
-          </Border>
-
-          <TextBlock Text="After each stream" Style="{StaticResource Head}" Margin="4,18,0,7"/>
-          <Border Style="{StaticResource Group}">
-            <StackPanel>
-              <CheckBox x:Name="AutoHl" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Find clips automatically"/><TextBlock Text="Cut, captioned and formatted as set in Settings" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
-              <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
-              <TextBlock Text="What you make" ToolTip="Tells Claude what a good clip looks like for your kind of video, and how to write the headline and caption."/>
-              <Border CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,8,0,2">
-                <UniformGrid Rows="1">
-                  <RadioButton x:Name="KindGameplay" GroupName="kind" Tag="gameplay" Content="Gameplay" Style="{StaticResource Seg}"/>
-                  <RadioButton x:Name="KindReaction" GroupName="kind" Tag="reaction" Content="Reactions" Style="{StaticResource Seg}"/>
-                  <RadioButton x:Name="KindTalk" GroupName="kind" Tag="talk" Content="Talking" Style="{StaticResource Seg}"/>
-                  <RadioButton x:Name="KindOther" GroupName="kind" Tag="other" Content="Other" Style="{StaticResource Seg}"/>
-                </UniformGrid>
-              </Border>
-              <Grid Margin="0,8,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <TextBlock Text="Game or topic" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="2,0,10,0"/>
-                <Border Grid.Column="1" CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="32">
-                  <TextBox x:Name="TopicBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" MaxLength="40" ToolTip="The game, show or subject your videos are about, for example GTA 6. Used in headlines, captions and the default hashtag. Leave empty if it varies."/>
-                </Border>
-              </Grid>
-              <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
-              <CheckBox x:Name="CamRec" Style="{StaticResource Switch}" ToolTip="Records your camera as its own file while Streamlabs records, so clips can cut you out of your green screen and place you anywhere at any size (set where on the Brand tab). Needs a green screen and Streamlabs Desktop."><StackPanel><TextBlock Text="Record my camera on its own"/><TextBlock x:Name="CamNote" Text="So clips can move you around freely" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
-              <Button x:Name="CamSetup" Tag="&#xE722;" Style="{StaticResource Pill}" Height="32" FontSize="13" Content="Set up camera recording" Margin="0,8,0,0" ToolTip="Adds a camera-only scene to Streamlabs and points its Virtual Webcam at it. Your other scenes are not touched. Safe to press again."/>
-              <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
-              <TextBlock Text="Split the full recording into parts under 1 GB"/>
-              <Border CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,8,0,2">
-                <UniformGrid Rows="1">
-                  <RadioButton x:Name="SplitAsk" GroupName="split" Tag="ask" Content="Ask me" Style="{StaticResource Seg}"/>
-                  <RadioButton x:Name="SplitAlways" GroupName="split" Tag="always" Content="Always" Style="{StaticResource Seg}"/>
-                  <RadioButton x:Name="SplitNever" GroupName="split" Tag="never" Content="Never" Style="{StaticResource Seg}"/>
-                </UniformGrid>
-              </Border>
-            </StackPanel>
-          </Border>
-
-          <Expander x:Name="FoldAi" Style="{StaticResource Fold}" Header="Your AI" Margin="0,10,0,0" IsExpanded="False">
-          <Border Style="{StaticResource Group}">
-            <StackPanel>
-              <TextBlock x:Name="SeatSummary" Text="" TextWrapping="Wrap" Margin="0,0,0,8"/>
-              <Button x:Name="SeatsButton" Tag="&#xE99A;" Style="{StaticResource Pill}" Content="Choose the pilot and co-pilot" Margin="0,0,0,10" ToolTip="Pick which AI does the work, and an optional second AI that backs it up or checks it. Claude, OpenAI, Gemini, or a free model on this PC."/>
-              <TextBlock x:Name="KeyStatus" Text="" TextWrapping="Wrap" Margin="0,0,0,8" Style="{StaticResource Sub}"/>
-              <Button x:Name="ConnectButton" Tag="&#xE77B;" Style="{StaticResource Blue}" Content="Connect with my Claude login" ToolTip="Signs the Claude tool on this PC in to your Claude account, in your browser. No API key needed."/>
-              <TextBlock x:Name="KeyToggle" Text="Use an API key instead" Style="{StaticResource Sub}" Margin="2,10,0,0" Cursor="Hand" TextDecorations="Underline" Visibility="Collapsed"/>
-              <StackPanel x:Name="KeyMore">
-              <TextBlock Text="Or use an API key instead:" Style="{StaticResource Sub}" Margin="0,10,0,6"/>
-              <Border CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="34">
-                <PasswordBox x:Name="KeyBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" ToolTip="Paste your key here. It starts with sk-ant-"/>
-              </Border>
-              <UniformGrid Rows="1" Margin="0,8,0,0">
-                <Button x:Name="KeySave" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Save key" Margin="0,0,4,0"/>
-                <Button x:Name="KeyTest" Tag="&#xE73E;" Style="{StaticResource Pill}" Content="Test" Margin="4,0,4,0"/>
-                <Button x:Name="KeyRemove" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Remove" Margin="4,0,0,0"/>
-              </UniformGrid>
-              <TextBlock x:Name="KeyNote" Style="{StaticResource Sub}" Margin="0,10,0,0" LineHeight="17" Text="Connected, Claude judges each clip, writes the headline and trims the clip. Your Claude login counts toward your plan's usage. An API key is billed separately (console.anthropic.com)."/>
+              <TextBlock x:Name="OutCount" Text="" FontSize="26" FontWeight="SemiBold" FontFamily="$($c.FontDisplay)"/>
+              <TextBlock x:Name="OutSplit" Text="" Style="{StaticResource Sub}" Margin="0,2,0,0"/>
+              <Border Style="{StaticResource Hair}" Margin="0,14,0,12"/>
+              <TextBlock x:Name="OutTitles" Text="" FontSize="13" LineHeight="23" TextWrapping="NoWrap" Height="168"/>
+              <StackPanel x:Name="MainSlot" Margin="0,6,0,0">
+                <Button x:Name="ReviewButton" Height="44" Tag="&#xE890;" Style="{StaticResource Blue}" Content="See Found clips" ToolTip="Opens the Found clips tab for the recording selected on the left."/>
               </StackPanel>
+              <TextBlock x:Name="RecNote" Text="" Style="{StaticResource Sub}" Margin="4,10,0,0" MinHeight="18"/>
+              <Expander x:Name="FoldMore" Style="{StaticResource Fold}" Header="More" Margin="0,4,0,0" IsExpanded="False">
+                <StackPanel>
+                  <StackPanel x:Name="MoreSlot" Margin="0,0,0,8">
+                    <Button x:Name="BothButton" Height="44" Tag="&#xE945;" Style="{StaticResource Pill}" Content="Process stream" ToolTip="Finds the clips in the selected recording and, if it is over 1 GB and not split yet, cuts it into parts under 1 GB. This is what happens by itself after a stream."/>
+                  </StackPanel>
+                  <UniformGrid Rows="1">
+                    <Button x:Name="HlButton" Height="44" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Find clips" Margin="0,0,4,0" ToolTip="Search the selected recording for clips, and nothing else. Clips already found or made for it are kept: they are set aside, not deleted."/>
+                    <Button x:Name="SplitButton" Height="44" Tag="&#xE8C6;" Style="{StaticResource Pill}" Content="Split into parts" Margin="4,0,0,0" ToolTip="Cut the selected recording into parts under 1 GB, with no quality change."/>
+                  </UniformGrid>
+                  <UniformGrid Rows="1" Margin="0,8,0,0">
+                    <Button x:Name="MadeButton" Height="44" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Finished" Margin="0,0,4,0" ToolTip="Open the Library on the finished clips: watch them, then save, send to CapCut or delete."/>
+                    <Button x:Name="SettingsButton" Height="44" Tag="&#xE713;" Style="{StaticResource Pill}" Content="Settings" Margin="4,0,4,0"/>
+                    <Button x:Name="GalleryButton" Height="44" Tag="&#xE8B9;" Style="{StaticResource Pill}" Content="Gallery" Margin="4,0,0,0"/>
+                  </UniformGrid>
+                  <Button x:Name="DeleteButton" Style="{StaticResource Red}" Height="44" FontSize="12" Tag="&#xE74D;" Content="Delete recording" Margin="0,8,0,0" HorizontalAlignment="Left" ToolTip="Move the selected recording to the Recycle Bin. Clips and parts already made from it are kept."/>
+                </StackPanel>
+              </Expander>
+              <TextBlock x:Name="ClipSummary" Text="" Style="{StaticResource Sub}" Margin="4,6,0,0"/>
             </StackPanel>
           </Border>
-          </Expander>
+        </StackPanel>
+
+        <!-- DETAILS: an inspector, one tab open at a time -->
+        <StackPanel Grid.Column="4">
+          <TextBlock Text="Details" Style="{StaticResource Head}"/>
+          <Border CornerRadius="11" Background="$($c.Track)" Padding="3" Margin="0,0,0,8">
+            <UniformGrid Rows="1">
+              <RadioButton x:Name="TabBtn_stream" GroupName="hometab" Tag="stream" Content="After stream" Style="{StaticResource Seg}" FontSize="12" Padding="4,6" MinHeight="44" IsChecked="True" ToolTip="After each stream: what happens by itself once a stream ends."/>
+              <RadioButton x:Name="TabBtn_ai" GroupName="hometab" Tag="ai" Content="Your AI" Style="{StaticResource Seg}" FontSize="12" Padding="4,6" MinHeight="44"/>
+              <RadioButton x:Name="TabBtn_better" GroupName="hometab" Tag="better" Content="Getting better" Style="{StaticResource Seg}" FontSize="12" Padding="4,6" MinHeight="44" ToolTip="Getting better: your rules, ideas for the app, updates."/>
+              <RadioButton x:Name="TabBtn_activity" GroupName="hometab" Tag="activity" Content="Activity" Style="{StaticResource Seg}" FontSize="12" Padding="4,6" MinHeight="44"/>
+            </UniformGrid>
+          </Border>
+          <Border Style="{StaticResource Group}" MinHeight="436">
+            <Grid>
+              <StackPanel x:Name="Tab_stream">
+                <CheckBox x:Name="AutoHl" MinHeight="44" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Find clips automatically"/><TextBlock Text="Cut, captioned and formatted as set in Settings" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
+                <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
+                <TextBlock Text="What you make" ToolTip="Tells Claude what a good clip looks like for your kind of video, and how to write the headline and caption."/>
+                <Border CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,8,0,2">
+                  <UniformGrid Rows="1">
+                    <RadioButton x:Name="KindGameplay" GroupName="kind" Tag="gameplay" Content="Gameplay" MinHeight="44" Style="{StaticResource Seg}"/>
+                    <RadioButton x:Name="KindReaction" GroupName="kind" Tag="reaction" Content="Reactions" MinHeight="44" Style="{StaticResource Seg}"/>
+                    <RadioButton x:Name="KindTalk" GroupName="kind" Tag="talk" Content="Talking" MinHeight="44" Style="{StaticResource Seg}"/>
+                    <RadioButton x:Name="KindOther" GroupName="kind" Tag="other" Content="Other" MinHeight="44" Style="{StaticResource Seg}"/>
+                  </UniformGrid>
+                </Border>
+                <Grid Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="Game or topic" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="2,0,10,0"/>
+                  <Border Grid.Column="1" CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="44">
+                    <TextBox x:Name="TopicBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" MaxLength="40" ToolTip="The game, show or subject your videos are about, for example GTA 6. Used in headlines, captions and the default hashtag. Leave empty if it varies."/>
+                  </Border>
+                </Grid>
+                <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
+                <CheckBox x:Name="CamRec" MinHeight="44" Style="{StaticResource Switch}" ToolTip="Records your camera as its own file while Streamlabs records, so clips can cut you out of your green screen and place you anywhere at any size (set where on the Brand tab). Needs a green screen and Streamlabs Desktop."><StackPanel><TextBlock Text="Record my camera on its own"/><TextBlock x:Name="CamNote" Text="So clips can move you around freely" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
+                <Button x:Name="CamSetup" Tag="&#xE722;" Style="{StaticResource Pill}" Height="44" FontSize="13" Content="Set up camera recording" Margin="0,8,0,0" ToolTip="Adds a camera-only scene to Streamlabs and points its Virtual Webcam at it. Your other scenes are not touched. Safe to press again."/>
+                <Border Height="1" Background="$($c.Hair)" Margin="0,8"/>
+                <TextBlock Text="Split the full recording into parts under 1 GB"/>
+                <Border CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,8,0,2">
+                  <UniformGrid Rows="1">
+                    <RadioButton x:Name="SplitAsk" GroupName="split" Tag="ask" Content="Ask me" MinHeight="44" Style="{StaticResource Seg}"/>
+                    <RadioButton x:Name="SplitAlways" GroupName="split" Tag="always" Content="Always" MinHeight="44" Style="{StaticResource Seg}"/>
+                    <RadioButton x:Name="SplitNever" GroupName="split" Tag="never" Content="Never" MinHeight="44" Style="{StaticResource Seg}"/>
+                  </UniformGrid>
+                </Border>
+              </StackPanel>
+
+              <StackPanel x:Name="Tab_ai" Visibility="Collapsed">
+                <TextBlock x:Name="SeatSummary" Text="" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                <Button x:Name="SeatsButton" Height="44" Tag="&#xE99A;" Style="{StaticResource Pill}" Content="Choose the pilot and co-pilot" Margin="0,0,0,10" ToolTip="Pick which AI does the work, and an optional second AI that backs it up or checks it. Claude, OpenAI, Gemini, or a free model on this PC."/>
+                <TextBlock x:Name="KeyStatus" Text="" TextWrapping="Wrap" Margin="0,0,0,8" Style="{StaticResource Sub}"/>
+                <Button x:Name="ConnectButton" Height="44" Tag="&#xE77B;" Style="{StaticResource Blue}" Content="Connect with my Claude login" ToolTip="Signs the Claude tool on this PC in to your Claude account, in your browser. No API key needed."/>
+                <TextBlock x:Name="KeyToggle" Text="Use an API key instead" Style="{StaticResource Sub}" Padding="0,14" Margin="2,0,0,0" Cursor="Hand" TextDecorations="Underline" Visibility="Collapsed"/>
+                <StackPanel x:Name="KeyMore">
+                <TextBlock Text="Or use an API key:" Style="{StaticResource Sub}" Margin="0,10,0,6"/>
+                <Border CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="44">
+                  <PasswordBox x:Name="KeyBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" ToolTip="Paste your key here. It starts with sk-ant-"/>
+                </Border>
+                <UniformGrid Rows="1" Margin="0,8,0,0">
+                  <Button x:Name="KeySave" Height="44" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Save key" Margin="0,0,4,0"/>
+                  <Button x:Name="KeyTest" Height="44" Tag="&#xE73E;" Style="{StaticResource Pill}" Content="Test" Margin="4,0,4,0"/>
+                  <Button x:Name="KeyRemove" Height="44" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Remove" Margin="4,0,0,0"/>
+                </UniformGrid>
+                <TextBlock x:Name="KeyWhy" Text="Why?" Style="{StaticResource Sub}" Padding="0,14" Margin="2,0,0,0" Cursor="Hand" TextDecorations="Underline" HorizontalAlignment="Left"/>
+                <TextBlock x:Name="KeyNote" Style="{StaticResource Sub}" Margin="0,6,0,0" LineHeight="17" Visibility="Collapsed" Text="Connected, Claude judges each clip, writes the headline and trims the clip. Your Claude login counts toward your plan's usage. An API key is billed separately (console.anthropic.com)."/>
+                </StackPanel>
+              </StackPanel>
+
+              <StackPanel x:Name="Tab_better" Visibility="Collapsed">
+                <TextBlock x:Name="LearnText" Text="" Style="{StaticResource Sub}" LineHeight="18"/>
+                <UniformGrid Columns="2" Margin="0,10,0,0">
+                  <Button x:Name="RulesButton" Tag="&#xE8FD;" Style="{StaticResource Pill}" Height="44" FontSize="13" Content="My rules" Margin="0,0,4,8" ToolTip="Your standing rules for clips, one per line. Claude follows them when it picks clips, chats and makes changes. Opens in Notepad; edit freely."/>
+                  <Button x:Name="IdeasButton" Tag="&#xEA80;" Style="{StaticResource Pill}" Height="44" FontSize="13" Content="App ideas" Margin="4,0,0,8" ToolTip="Claude's latest review of the app, or the notes collected so far if there is no review yet."/>
+                  <Button x:Name="AppReviewButton" Tag="&#xE7C3;" Style="{StaticResource Pill}" Height="44" FontSize="13" Content="Claude's review" Margin="0,0,4,0" ToolTip="Claude looks at what you kept, deleted, changed and asked for, and writes how the app could be better. Takes a few minutes."/>
+                  <Button x:Name="SetupButton" Tag="&#xE95E;" Style="{StaticResource Pill}" Height="44" FontSize="13" Content="Check setup" Margin="4,0,0,0" ToolTip="Checks that everything Clip Studio needs is on this PC and switched on, and says what to fix."/>
+                </UniformGrid>
+                <Border Height="1" Background="$($c.Hair)" Margin="0,12,0,10"/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Border CornerRadius="9" Background="$($c.Field)" BorderBrush="$($c.FieldBorder)" BorderThickness="1" Height="44">
+                    <TextBox x:Name="FeedbackBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" VerticalContentAlignment="Center" Margin="8,0" MaxLength="600" ToolTip="What is broken, confusing or missing? It goes to the shared list everyone who uses Clip Studio reports to."/>
+                  </Border>
+                  <Button x:Name="FeedbackButton" Tag="&#xED15;" Grid.Column="1" Style="{StaticResource Pill}" Height="44" FontSize="13" Content="Send feedback" Margin="8,0,0,0"/>
+                </Grid>
+                <Button x:Name="UpdateButton" Tag="&#xE895;" Style="{StaticResource Pill}" Height="44" FontSize="13" Content="Check for updates" Margin="0,8,0,0" HorizontalAlignment="Left" ToolTip="Looks for a newer Clip Studio in the shared project and installs it. Your clips, settings and look are kept."/>
+              </StackPanel>
+
+              <StackPanel x:Name="Tab_activity" Visibility="Collapsed">
+                <TextBlock x:Name="Activity" Text="" FontSize="12" Foreground="$($c.Sub)" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" LineHeight="19"/>
+              </StackPanel>
+            </Grid>
+          </Border>
         </StackPanel>
       </Grid>
       </Grid>
       </ScrollViewer>
-      <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="4,12,0,0" Height="20">
-        <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="$($c.Faint)" Margin="0,1,8,0" VerticalAlignment="Center"/>
-        <Border x:Name="BusyBar" Width="96" Height="4" CornerRadius="2" Background="$($c.Track)" ClipToBounds="True" VerticalAlignment="Center" Margin="0,1,12,0" Visibility="Collapsed">
-          <Border Width="36" HorizontalAlignment="Left" CornerRadius="2" Background="$($c.Accent)"><Border.RenderTransform><TranslateTransform x:Name="BusyX" X="-36"/></Border.RenderTransform></Border>
-        </Border>
-        <TextBlock x:Name="StatusLine" Text="" Style="{StaticResource Sub}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="1000" VerticalAlignment="Center"/>
-      </StackPanel>
     </Grid>
   </Grid>
 </Window>
@@ -254,8 +269,14 @@ $(Get-ClipThemeXaml $c)
 
 $win = [Windows.Markup.XamlReader]::Parse($xaml)
 function N([string]$name) { return $win.FindName($name) }
+# The Details inspector on Home: four tabs, one open at a time.
+$homeTabs = 'stream', 'ai', 'better', 'activity'
+function Show-HomeTab([string]$name) {
+    foreach ($t in $homeTabs) { (N "Tab_$t").Visibility = if ($t -eq $name) { 'Visible' } else { 'Collapsed' }; (N "TabBtn_$t").IsChecked = ($t -eq $name) }
+}
+foreach ($t in $homeTabs) { (N "TabBtn_$t").Add_Checked({ param($src, $e) Show-HomeTab ([string]$src.Tag) }) }
 # Anything that goes wrong in a button or timer is written to the log and shown in the header, instead of failing with no trace.
-$win.Dispatcher.Add_UnhandledException({ param($src, $e) try { Write-Log "ERROR: $($e.Exception.Message)"; (N 'StatusLine').Text = "Something went wrong: $($e.Exception.Message)" } catch { Add-SilentError $_ }; $e.Handled = $true })
+$win.Dispatcher.Add_UnhandledException({ param($src, $e) try { Write-Log "ERROR: $($e.Exception.Message)"; (N 'StatusLine').Text = "Something went wrong: $($e.Exception.Message)"; (N 'StatusLine').ToolTip = "Something went wrong: $($e.Exception.Message)" } catch { Add-SilentError $_ }; $e.Handled = $true })
 try { $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $PSScriptRoot 'Splitter\ClipSplitter.png')) } catch { Add-SilentError $_ }
 
 # ---------- recordings ----------
@@ -312,23 +333,62 @@ function Refresh-Recs([switch]$Force) {
     (N 'RecHead').Text = "Your recordings ($($recs.Count))"; (N 'RecHead').ToolTip = "Recordings are read from $folder"
     $hlTotal = ($recs | Measure-Object Highlights -Sum).Sum
     $posted = @(Get-PostedClips).Count
-    (N 'ClipSummary').Text = "$([int]$hlTotal) clips found across your recordings. $posted ready in the Post tab."
+    (N 'ClipSummary').Text = "All recordings: $([int]$hlTotal) found, $posted ready to post."
+}
+# The clips of a recording as a short list for the middle of Home: their titles, at most six. Read only.
+function Get-RecTitlesText($r) {
+    $dir = Get-RecordingClipsFolder $r.File.FullName; $f = Join-Path $dir 'clips.json'
+    if (-not (Test-Path -LiteralPath $f)) { return '' }
+    $rows = @(); try { $rows = @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_; return '' }
+    $found = @(); $k = 0
+    foreach ($row in $rows) {
+        if (-not $row -or -not $row.clip -or -not (Test-Path -LiteralPath (Join-Path $dir ([string]$row.clip + '.mp4')))) { continue }
+        $k++; $rank = $k; if ([string]$row.clip -match 'highlight 0?(\d+) at') { $rank = [int]$Matches[1] }
+        $found += [pscustomobject]@{ Rank = $rank; Title = ([string]$row.title).Trim() }
+    }
+    $out = @()
+    foreach ($f2 in @($found | Sort-Object Rank | Select-Object -First 6)) {
+        $title = $f2.Title; if (-not $title) { $title = 'No title yet' }
+        if ($title.Length -gt 46) { $title = $title.Substring(0, 45).TrimEnd() + [string][char]0x2026 }
+        $out += "$($f2.Rank)   $title"
+    }
+    if ($found.Count -gt 6) { $out += "and $($found.Count - 6) more" }
+    return ($out -join "`n")
+}
+# One main action for the selected recording: See Found clips once it has clips, Process stream before that. The other one waits under More.
+function Set-MainAction([bool]$hasClips) {
+    $main = N 'MainSlot'; $more = N 'MoreSlot'; $review = N 'ReviewButton'; $both = N 'BothButton'
+    $want = if ($hasClips) { $review } else { $both }; $other = if ($hasClips) { $both } else { $review }
+    if ($want.Parent -ne $main) { $want.Parent.Children.Remove($want); $main.Children.Add($want) | Out-Null }
+    if ($other.Parent -ne $more) { $other.Parent.Children.Remove($other); $more.Children.Add($other) | Out-Null }
+    $want.Style = $win.FindResource('Blue'); $other.Style = $win.FindResource('Pill')
 }
 function Update-Buttons {
     $it = (N 'Recs').SelectedItem; $has = [bool]$it
     foreach ($b in 'BothButton', 'HlButton', 'SplitButton', 'DeleteButton') { (N $b).IsEnabled = $has }
-    if (-not $has) { (N 'RecNote').Text = 'No recordings found yet. They appear here when Streamlabs finishes one.'; return }
+    if (-not $has) {
+        (N 'OutHead').Text = 'What came out'; (N 'OutCount').Text = 'No recording'; (N 'OutSplit').Text = ''; (N 'OutTitles').Text = ''; (N 'OutCount').ToolTip = $null
+        (N 'RecNote').Text = 'No recordings yet. They appear when Streamlabs finishes one.'; return
+    }
     $r = $it.Tag
-    # one blue button at a time: review the clips if this recording has some, otherwise process it
-    (N 'ReviewButton').Style = $win.FindResource($(if ($r.Highlights) { 'Blue' } else { 'Pill' })); (N 'BothButton').Style = $win.FindResource($(if ($r.Highlights) { 'Pill' } else { 'Blue' }))
+    Set-MainAction ([bool]$r.Highlights)
     (N 'SplitButton').IsEnabled = ($r.File.Length -gt 1e9 -and $r.Parts -eq 0)
-    $bits = @()
-    $bits += if ($r.Highlights) { "$($r.Highlights) clips found (finding again keeps them, set aside)" } else { 'no clips found yet' }
-    $bits += if ($r.Parts) { "split into $($r.Parts) parts" } elseif ($r.File.Length -gt 1e9) { 'not split yet' } else { 'under 1 GB, so no need to split' }
-    (N 'RecNote').Text = "Selected: $($bits -join '; ')."
+    (N 'OutHead').Text = "From $(Get-RecWhen $r.File)"
+    (N 'OutCount').Text = if ($r.Highlights) { "$($r.Highlights) clip$(if ($r.Highlights -ne 1) { 's' }) found" } else { 'No clips found yet' }
+    (N 'OutCount').ToolTip = 'Finding clips again keeps the ones already found: they are set aside, not deleted.'
+    (N 'OutSplit').Text = if ($r.Parts) { "Split into $($r.Parts) parts" } elseif ($r.File.Length -gt 1e9) { 'Not split yet' } else { 'Under 1 GB: no need to split' }
+    (N 'OutTitles').Text = Get-RecTitlesText $r
+    (N 'RecNote').Text = ''
 }
-function Get-Jobs {
-    return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match ([regex]::Escape($PSScriptRoot) + '\\(Find-Highlights|Convert-Clip|After-Stream|Splitter\\ClipSplitter)\.ps1') } | ForEach-Object { [regex]::Match($_.CommandLine, '(Find-Highlights|Convert-Clip|After-Stream|ClipSplitter)\.ps1').Groups[1].Value })
+function Get-JobInfo {
+    return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match ([regex]::Escape($PSScriptRoot) + '\\(Find-Highlights|Convert-Clip|After-Stream|Splitter\\ClipSplitter)\.ps1') } | ForEach-Object { [pscustomobject]@{ Name = [regex]::Match($_.CommandLine, '(Find-Highlights|Convert-Clip|After-Stream|ClipSplitter)\.ps1').Groups[1].Value; Cmd = [string]$_.CommandLine } })
+}
+function Get-Jobs { return @(Get-JobInfo | ForEach-Object { $_.Name }) }
+# " in Sat 17 Oct" for the recording a running job names on its command line, or nothing when it names none.
+function Get-JobFor($job) {
+    $m = [regex]::Match([string]$job.Cmd, '\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}')
+    if (-not $m.Success) { return '' }
+    try { return ' in ' + [DateTime]::ParseExact($m.Value, 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture).ToString('ddd d MMM') } catch { Add-SilentError $_; return '' }
 }
 # One log line as a sentence in his words, for the Activity list. Only what is SHOWN changes: the log file keeps every line as the app wrote it.
 # Returns $null for a line that is not shown (detail only the app needs). A line no rule knows has its numbers, paths and file names taken out,
@@ -403,9 +463,17 @@ function Remove-RepeatedActivity([string[]]$lines) {
 }
 function Refresh-Status {
     $tray = [bool](Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match ([regex]::Escape($PSScriptRoot) + '\\ClipHotkeys\.ps1') })
-    $jobs = Get-Jobs
-    $work = if ($jobs -contains 'Find-Highlights') { 'Finding clips now.' } elseif ($jobs -contains 'Convert-Clip') { 'Editing clips now.' } elseif ($jobs -contains 'ClipSplitter') { 'Splitting a recording now.' } else { 'Idle.' }
-    (N 'StatusLine').Text = "$(if ($tray) { 'Running: F7 saves the last 2 minutes, F8 the last 5.' } else { 'The background part is not running, so hotkeys and automatic steps are off.' }) $work"
+    $info = @(Get-JobInfo); $jobs = @($info | ForEach-Object { $_.Name })
+    $find = $info | Where-Object { $_.Name -eq 'Find-Highlights' } | Select-Object -First 1; $edit = $info | Where-Object { $_.Name -eq 'Convert-Clip' } | Select-Object -First 1; $split = $info | Where-Object { $_.Name -eq 'ClipSplitter' } | Select-Object -First 1
+    $work = if ($find) { 'Finding clips' + (Get-JobFor $find) } elseif ($edit) { 'Editing clips' + (Get-JobFor $edit) } elseif ($split) { 'Splitting a recording' + (Get-JobFor $split) } else { '' }
+    $watch = [int]$script:unseenN; $ready = [int]$script:postN
+    # One word for the window: what it is doing, else what is waiting for him, else that the background part is off, else Idle.
+    $word = if ($work) { $work } elseif ($watch -gt 0) { "$watch clip$(if ($watch -ne 1) { 's' }) to watch" } elseif ($ready -gt 0) { "$ready clip$(if ($ready -ne 1) { 's' }) ready to post" } elseif (-not $tray) { 'Background off' } else { 'Idle' }
+    $bg = if ($tray) { 'Running: F7 saves the last 2 minutes, F8 the last 5.' } else { 'The background part is not running, so hotkeys and automatic steps are off.' }
+    $tip = "$bg $(if ($work) { "$work now." } else { 'Idle.' })"
+    if ($watch -gt 0) { $tip += " $watch finished clip$(if ($watch -ne 1) { 's' }) not watched yet." }
+    if ($ready -gt 0) { $tip += " $ready clip$(if ($ready -ne 1) { 's' }) waiting in the Post tab." }
+    (N 'StatusLine').Text = $word; (N 'StatusLine').ToolTip = $tip
     try { (N 'StatusDot').Fill = (New-Object Windows.Media.BrushConverter).ConvertFromString($(if (@($jobs).Count) { $c.Accent } elseif ($tray) { $c.Sub } else { $c.Faint })) } catch { Add-SilentError $_ }
     try {
         $busy = [bool](@($jobs).Count)
@@ -457,11 +525,11 @@ $script:cli = [pscustomobject]@{ Installed = $false; LoggedIn = $false; Exe = $n
 $script:connecting = $null
 function Show-KeyStatus([string]$extra = '') {
     $t = if (Test-KeySaved) { 'Using your API key. Claude picks are on.' }
-         elseif ($script:cli.LoggedIn) { 'Connected with your Claude login. Claude picks are on, with no API key.' }
-         elseif (-not $script:cli.Installed) { 'Not connected. The Claude tool was not found on this PC, so only an API key will work.' }
+         elseif ($script:cli.LoggedIn) { 'Connected with your Claude login.' }
+         elseif (-not $script:cli.Installed) { 'Claude is not installed here. Use an API key.' }
          else { 'Not connected. Clips are picked by loudness and speech.' }
     (N 'KeyStatus').Text = if ($extra) { $extra } else { $t }
-    if (-not (Test-KeySaved) -and -not $script:cli.LoggedIn) { (N 'FoldAi').IsExpanded = $true }
+    if (-not (Test-KeySaved) -and -not $script:cli.LoggedIn) { Show-HomeTab 'ai' }
     (N 'KeyRemove').IsEnabled = Test-KeySaved
     (N 'ConnectButton').IsEnabled = [bool]$script:cli.Installed
     (N 'ConnectButton').Content = if ($script:cli.LoggedIn) { 'Sign in again' } else { 'Connect with my Claude login' }
@@ -472,6 +540,7 @@ function Show-KeyStatus([string]$extra = '') {
 }
 $script:keyOpen = $false
 (N 'KeyToggle').Add_MouseLeftButtonUp({ $script:keyOpen = $true; Show-KeyStatus })
+(N 'KeyWhy').Add_MouseLeftButtonUp({ (N 'KeyNote').Visibility = if ((N 'KeyNote').Visibility -eq 'Visible') { 'Collapsed' } else { 'Visible' } })
 (N 'ConnectButton').Add_Click({
     $exe = Get-ClaudeCli; if (-not $exe) { Show-KeyStatus 'The Claude tool was not found on this PC.'; return }
     # A visible window, so you can see the sign-in. It clears this app's own Claude settings first so the tool signs in for itself.
@@ -479,7 +548,7 @@ $script:keyOpen = $false
     Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"$cmd`""
     $script:connecting = (Get-Date).AddMinutes(10)
     Write-Log 'Claude login: sign-in window opened'
-    Show-KeyStatus 'Finish signing in, in the browser page that opened. This updates by itself when it is done.'
+    Show-KeyStatus 'Finish signing in, in the browser.'
 })
 function Test-Key([string]$key) {
     Add-Type -AssemblyName System.Net.Http
@@ -497,7 +566,7 @@ function Test-Key([string]$key) {
 (N 'KeySave').Add_Click({
     $k = ([string](N 'KeyBox').Password).Trim()
     if (-not $k) { Show-KeyStatus 'Paste your key in the box first.'; return }
-    if ($k -notmatch '^sk-ant-') { Show-KeyStatus 'That does not look like an Anthropic key. They start with sk-ant-'; return }
+    if ($k -notmatch '^sk-ant-') { Show-KeyStatus 'That does not look like a key (sk-ant-).'; return }
     [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $k, 'User'); $env:ANTHROPIC_API_KEY = $k
     (N 'KeyBox').Clear(); Write-Log 'API key saved'
     Show-KeyStatus 'Saved. Press Test to check it works.'; (N 'KeyRemove').IsEnabled = $true
@@ -505,7 +574,7 @@ function Test-Key([string]$key) {
 (N 'KeyTest').Add_Click({
     $k = ([string](N 'KeyBox').Password).Trim()
     if (-not $k) { $k = [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User'); if (-not $k) { $k = [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'Machine') } }
-    if (-not $k) { Show-KeyStatus 'There is no key to test. Paste one in the box.'; return }
+    if (-not $k) { Show-KeyStatus 'No key to test. Paste one first.'; return }
     Show-KeyStatus 'Testing...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     Show-KeyStatus (Test-Key $k)
 })
@@ -522,10 +591,10 @@ $script:delArmed = $null; $script:delUntil = $null
 function Reset-Delete { $script:delArmed = $null; $script:delUntil = $null; (N 'DeleteButton').Content = 'Delete recording' }
 function Test-RecordingBusy($file) {
     # still being written by Streamlabs, open in a player, or being worked on by this tool
-    try { $fs = [IO.File]::Open($file.FullName, 'Open', 'ReadWrite', 'None'); $fs.Close() } catch { return 'It is in use right now (still recording, or open in another program).' }
+    try { $fs = [IO.File]::Open($file.FullName, 'Open', 'ReadWrite', 'None'); $fs.Close() } catch { return 'It is in use right now.' }
     $base = [regex]::Escape($file.BaseName)
     $job = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match [regex]::Escape($PSScriptRoot) -and $_.CommandLine -match $base } | Select-Object -First 1
-    if ($job) { return 'Clip Studio is still working on it. Wait until Activity shows it is done.' }
+    if ($job) { return 'Clip Studio is still working on it.' }
     return $null
 }
 (N 'DeleteButton').Add_Click({
@@ -533,11 +602,11 @@ function Test-RecordingBusy($file) {
     $f = $it.Tag.File; $name = $f.Name; $said = "the recording from $(Get-RecWhen $f)"
     if ($script:delArmed -ne $name) {
         $busy = Test-RecordingBusy $f
-        if ($busy) { (N 'RecNote').Text = "Not deleted: $said. $busy"; return }
+        if ($busy) { (N 'RecNote').Text = "Not deleted. $busy"; return }
         $size = if ($f.Length -ge 1e9) { '{0:N1} GB' -f ($f.Length / 1e9) } else { '{0:N0} MB' -f ($f.Length / 1e6) }
         $script:delArmed = $name; $script:delUntil = (Get-Date).AddSeconds(8)
         (N 'DeleteButton').Content = 'Click again to delete'
-        (N 'RecNote').Text = "Delete $said ($size)? It goes to the Recycle Bin. Clips and parts already made from it are kept."
+        (N 'RecNote').Text = "Delete this recording ($size)? It goes to the Recycle Bin."
         return
     }
     Reset-Delete
@@ -546,10 +615,10 @@ function Test-RecordingBusy($file) {
         # Windows asks by itself if the file is too big for the Recycle Bin; answering No there keeps the file.
         [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($f.FullName, 'AllDialogs', 'SendToRecycleBin', 'DoNothing')
     } catch { Write-Log "delete ${name}: $($_.Exception.Message)" }
-    if (Test-Path -LiteralPath $f.FullName) { (N 'RecNote').Text = "Not deleted: $said is still there."; return }
+    if (Test-Path -LiteralPath $f.FullName) { (N 'RecNote').Text = 'Not deleted: it is still there.'; return }
     Write-Log "$name moved to the Recycle Bin from home"
     Refresh-Recs -Force; Update-Buttons
-    (N 'RecNote').Text = "Deleted $said. It is in the Recycle Bin if you want it back."
+    (N 'RecNote').Text = 'Deleted. It is in the Recycle Bin.'
 })
 # ---------- pages: Review and Settings load inside this window ----------
 $script:pages = @{ home = (N 'HomePage') }; $script:mods = @{}; $script:curPage = 'home'
@@ -558,6 +627,7 @@ $navNames = 'NavHome', 'NavReview', 'NavStages', 'NavRecords', 'NavPost', 'NavBr
 # A quiet grey dot on the Library tab while finished clips have not been watched yet.
 function Update-LibraryDot {
     $n = 0; try { $n = Get-UnseenMadeCount } catch { Add-SilentError $_ }
+    $script:unseenN = $n
     (N 'LibraryDot').Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }
     (N 'NavRecords').ToolTip = if ($n -gt 0) { "$n finished clip$(if ($n -ne 1) { 's' }) in the Library you have not watched yet." } else { 'Every clip at every stage, and the finished ones to watch. Every finished clip has been watched.' }
 }
@@ -574,6 +644,7 @@ function Set-LibraryView([string]$view) {
 function Update-PostDot {
     $n = 0
     try { $n = @(Get-PostedClips).Count } catch { Add-SilentError $_ }
+    $script:postN = $n
     (N 'PostDot').Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }
     (N 'NavPost').ToolTip = if ($n -gt 0) { "$n clip$(if ($n -ne 1) { 's' }) waiting to post." } else { 'Nothing waiting to post. Clips you mark Ready to post show up here.' }
 }
@@ -586,17 +657,6 @@ function Load-Page([string]$name) {
     $content.HorizontalAlignment = 'Center'; $content.VerticalAlignment = 'Top'; $content.Visibility = 'Collapsed'
     [void](N 'Host').Children.Add($content)
     $script:mods[$name] = $m; $script:pages[$name] = $content
-}
-function Start-PageIn($el) {
-    if ($Preview -or -not $el) { return }      # a drawn picture must show the page fully there
-    try {
-        $tt = New-Object Windows.Media.TranslateTransform 0, 10; $el.RenderTransform = $tt
-        $d = New-Object Windows.Duration ([TimeSpan]::FromMilliseconds(170))
-        $ease = New-Object Windows.Media.Animation.CubicEase; $ease.EasingMode = 'EaseOut'
-        $a1 = New-Object Windows.Media.Animation.DoubleAnimation 0.0, 1.0, $d
-        $a2 = New-Object Windows.Media.Animation.DoubleAnimation 10.0, 0.0, $d; $a2.EasingFunction = $ease
-        $el.BeginAnimation([Windows.UIElement]::OpacityProperty, $a1); $tt.BeginAnimation([Windows.Media.TranslateTransform]::YProperty, $a2)
-    } catch { Add-SilentError $_ }
 }
 function Show-Page([string]$name) {
     $before = $script:curPage
@@ -614,7 +674,6 @@ function Show-Page([string]$name) {
     (N 'PageNote').Text = ''
     foreach ($k in @($script:pages.Keys)) { $script:pages[$k].Visibility = if ($k -eq $name) { 'Visible' } else { 'Collapsed' } }
     $script:curPage = $name
-    if ($name -ne $before -and $script:pages.ContainsKey($name)) { Start-PageIn $script:pages[$name] }
     $inLib = ($name -in 'records', 'library')
     foreach ($n in $navNames) { (N $n).IsChecked = ((N $n).Tag -eq $name -or ($name -eq 'seats' -and (N $n).Tag -eq 'settings') -or ($inLib -and (N $n).Tag -eq 'records')) }      # Seats is a part of Settings; both Library views light the Library tab
     (N 'LibSwitch').Visibility = if ($inLib) { 'Visible' } else { 'Collapsed' }
@@ -643,9 +702,10 @@ function Test-RecordingWorking($file) {
 function Start-ForSelected([string]$do, [string]$what) {
     $it = (N 'Recs').SelectedItem; if (-not $it) { return }
     if (Test-RecordingWorking $it.Tag.File) { (N 'RecNote').Text = 'Already working on this recording.'; return }
+    (N 'RecNote').Text = 'Starting...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     [void](Run-Hidden 'After-Stream.ps1' "-Path `"$($it.Tag.File.FullName)`" -Do $do")
     Write-Log "$($it.Tag.File.Name): started from home ($do)"
-    (N 'RecNote').Text = "$what started for $($it.Tag.File.Name). You will get a window when it is done; progress shows under Activity."
+    (N 'RecNote').Text = "$what started. Progress shows at the top."
 }
 (N 'BothButton').Add_Click({ $it = (N 'Recs').SelectedItem; if ($it) { Start-ForSelected $(if ($it.Tag.File.Length -gt 1e9 -and $it.Tag.Parts -eq 0) { 'highlights,split' } else { 'highlights' }) 'Processing' } })
 (N 'HlButton').Add_Click({ Start-ForSelected 'highlights' 'Finding clips' })
@@ -657,8 +717,8 @@ $script:appReview = $null
 function Show-Learning([string]$extra = '') {
     $rules = 0; $ideas = 0; try { $rules = @(Get-HouseRules).Count; $ideas = @(Get-AppIdeas).Count } catch { Add-SilentError $_ }
     $rev = Join-Path $script:FeedbackDir 'app-review.md'
-    $last = if (Test-Path $rev) { 'Last review from Claude: ' + (Get-Item $rev).LastWriteTime.ToString('ddd d MMM, h:mm tt') + '.' } else { 'No review from Claude yet.' }
-    (N 'LearnText').Text = if ($extra) { $extra } else { "$rules rule$(if ($rules -ne 1) { 's' }) Claude follows for your clips. $ideas idea$(if ($ideas -ne 1) { 's' }) noted for the app. $last" }
+    $last = if (Test-Path $rev) { 'Last review: ' + (Get-Item $rev).LastWriteTime.ToString('ddd d MMM, h:mm tt') + '.' } else { 'No review yet.' }
+    (N 'LearnText').Text = if ($extra) { $extra } else { "$rules rule$(if ($rules -ne 1) { 's' }), $ideas idea$(if ($ideas -ne 1) { 's' }). $last" }
 }
 (N 'FeedbackButton').Add_Click({
     $text = ([string](N 'FeedbackBox').Text).Trim(); if (-not $text) { Show-Learning 'Type what is wrong or missing in the box first.'; return }
@@ -692,7 +752,7 @@ $script:updating = $null
     $proc = Run-Hidden 'Review-App.ps1' "-ResultFile `"$res`""
     $script:appReview = @{ Proc = $proc; Result = $res }
     (N 'AppReviewButton').IsEnabled = $false; Write-Log 'app review started'
-    Show-Learning 'Claude is reviewing how the app has been used. This takes a few minutes; you can keep working.'
+    Show-Learning 'Claude is reviewing the app. A few minutes.'
 })
 $timer = New-Object Windows.Threading.DispatcherTimer; $timer.Interval = [TimeSpan]::FromSeconds(3)
 $timer.Add_Tick({
@@ -702,7 +762,7 @@ $timer.Add_Tick({
         (N 'UpdateButton').Style = $win.FindResource($(if ($u -and $u.available -and -not $u.applied) { 'Blue' } else { 'Pill' }))
         Show-Learning $(if ($u) { [string]$u.message } else { 'The update check did not finish. Try again.' })
     }
-    if ($script:curPage -eq 'home') { try { Step-Thumbs } catch { Add-SilentError $_ }; Refresh-Recs }; Refresh-Status; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-LibraryDot } catch { Add-SilentError $_ }
+    if ($script:curPage -eq 'home') { try { Step-Thumbs } catch { Add-SilentError $_ }; Refresh-Recs }; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-LibraryDot } catch { Add-SilentError $_ }; Refresh-Status
     if ($script:delUntil -and (Get-Date) -gt $script:delUntil) { Reset-Delete; Update-Buttons }
     if ($script:appReview -and $script:appReview.Proc.HasExited) {
         $ar = $script:appReview; $script:appReview = $null; $r = $null
@@ -739,12 +799,13 @@ $win.Add_Closed({
     try { $script:homeMutex.ReleaseMutex() } catch { Add-SilentError $_ }
 })
 
-Refresh-Recs -Force; Update-Buttons; Refresh-Status; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-LibraryDot } catch { Add-SilentError $_ }
+Refresh-Recs -Force; Update-Buttons; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-LibraryDot } catch { Add-SilentError $_ }; Refresh-Status
 try { Initialize-Feedback } catch { Add-SilentError $_ }; Show-Learning
 try { $script:cli = Get-ClaudeCliStatus } catch { Add-SilentError $_ }
 Show-KeyStatus; try { Show-Seats } catch { Add-SilentError $_ }
 
 if ($Preview) {
+    if ($env:CLIP_PREVIEW_TAB -in $homeTabs) { Show-HomeTab $env:CLIP_PREVIEW_TAB }      # to draw one tab of Details: stream, ai, better or activity
     if ($Page -and $Page.ToLower() -ne 'home') { Show-Page $Page.ToLower(); "page shown: $($script:curPage); loaded: $(($script:mods.Keys) -join ',')" }
     $root = $win.Content
     $root.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $sz = $root.DesiredSize

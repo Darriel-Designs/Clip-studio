@@ -78,8 +78,8 @@ foreach ($cf in $calmFolds) {
 Check 'the controls the folds sit beside are still on the page, at the same depth (not inside any fold)' {
     # every control the inventory lists as depth 0 on these pages is still found by name, and not inside an Expander
     $want = @{
-        'Clip-Review.ps1' = 'TitleBox', 'StoryBox', 'RehookBox', 'MakeButton', 'SaveButton', 'CapCutButton', 'SkipButton', 'DeleteButton', 'ModeWhy', 'ModeChat', 'PayoffButton'
-        'Clip-Library.ps1' = 'HowButton', 'SaveButton', 'CapCutButton', 'FolderButton', 'EditButton', 'DeleteButton', 'ResolveButton', 'AskBox', 'AskButton', 'UndoButton'
+        'Clip-Review.ps1' = 'TitleBox', 'StoryBox', 'RehookBox', 'MakeButton', 'ModeWhy', 'ModeChat', 'PayoffButton'      # Ready to post, Send to CapCut, Not a clip, Delete clip went under More (Organize pass, Tests\Organize-M-Tests.ps1)
+        'Clip-Library.ps1' = 'HowButton', 'SaveButton', 'AskBox', 'AskButton', 'UndoButton'      # Send to CapCut, Show file, Edit clip, Delete clip, Open in Resolve went under More (Organize pass)
         'Clip-Brand.ps1' = 'SaveButton', 'ResetButton', 'SampleBox'
         'Clip-Seats.ps1' = 'BriefBox', 'BriefBack', 'RuleNew', 'RuleAdd', 'SaveButton', 'StagesButton', 'CrumbBack', 'LimClips', 'LimBacks', 'LimCalls'
         'Clip-Ai.ps1' = 'PTest', 'CTest', 'SaveButton', 'LoginFolder', 'LoginAddFolder', 'RoleBackup', 'RoleCheck'

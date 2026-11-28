@@ -73,9 +73,9 @@ $(Get-ClipThemeXaml $c)
             <TextBlock x:Name="ListHead" Text="Finished clips" Style="{StaticResource Head}" Margin="4,6,0,0"/>
             <Border HorizontalAlignment="Right" CornerRadius="11" Background="$($c.Track)" Padding="3">
               <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="FAll" GroupName="flt" Tag="all" Content="All" Style="{StaticResource Seg}" IsChecked="True"/>
-                <RadioButton x:Name="FNew" GroupName="flt" Tag="new" Content="To review" Style="{StaticResource Seg}"/>
-                <RadioButton x:Name="FSaved" GroupName="flt" Tag="saved" Content="In Post" Style="{StaticResource Seg}"/>
+                <RadioButton Height="44" x:Name="FAll" GroupName="flt" Tag="all" Content="All" Style="{StaticResource Seg}" IsChecked="True"/>
+                <RadioButton Height="44" x:Name="FNew" GroupName="flt" Tag="new" Content="To review" Style="{StaticResource Seg}"/>
+                <RadioButton Height="44" x:Name="FSaved" GroupName="flt" Tag="saved" Content="In Post" Style="{StaticResource Seg}"/>
               </StackPanel>
             </Border>
           </Grid>
@@ -99,8 +99,8 @@ $(Get-ClipThemeXaml $c)
           </Border>
           <Grid Margin="0,10,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button x:Name="PlayButton" Tag="&#xE768;" Style="{StaticResource Pill}" Width="96" Height="34" Content="Play"/>
-            <Slider x:Name="Seek" Grid.Column="1" Margin="12,0" VerticalAlignment="Center" Minimum="0" Maximum="30" IsMoveToPointEnabled="True" Focusable="False"/>
+            <Button x:Name="PlayButton" Tag="&#xE768;" Style="{StaticResource Pill}" Width="96" Height="44" Content="Play"/>
+            <Slider Height="44" x:Name="Seek" Grid.Column="1" Margin="12,0" VerticalAlignment="Center" Minimum="0" Maximum="30" IsMoveToPointEnabled="True" Focusable="False"/>
             <TextBlock x:Name="TimeText" Grid.Column="2" Text="0:00 / 0:00" Style="{StaticResource Sub}" VerticalAlignment="Center" MinWidth="76" TextAlignment="Right"/>
           </Grid>
         </StackPanel>
@@ -110,32 +110,18 @@ $(Get-ClipThemeXaml $c)
             <TextBlock Text="This clip" Style="{StaticResource Head}" Margin="4,6,0,0"/>
             <Border HorizontalAlignment="Right" CornerRadius="11" Background="$($c.Track)" Padding="3">
               <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="ModeInfo" GroupName="mode" Content="Info" Style="{StaticResource Seg}" IsChecked="True"/>
-                <RadioButton x:Name="ModeChat" GroupName="mode" Content="Chat with Claude" Style="{StaticResource Seg}" ToolTip="Talk through edits and effects for this clip with Claude."/>
+                <RadioButton Height="44" MinWidth="44" x:Name="ModeInfo" GroupName="mode" Content="Info" Style="{StaticResource Seg}" IsChecked="True"/>
+                <RadioButton Height="44" MinWidth="44" x:Name="ModeChecks" GroupName="mode" Content="Checks" Style="{StaticResource Seg}" ToolTip="What the check said about this finished clip."/>
+                <RadioButton Height="44" MinWidth="44" x:Name="ModeChat" GroupName="mode" Content="Changes" Style="{StaticResource Seg}" ToolTip="Ask for a change to this clip, or talk it through with Claude."/>
               </StackPanel>
             </Border>
           </Grid>
-          <Border x:Name="ChatCard" CornerRadius="14" Background="$($c.Group)" Padding="10,10" Visibility="Collapsed">
-            <StackPanel>
-              <ScrollViewer x:Name="ChatScroll" Height="236" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                <StackPanel x:Name="ChatLog" Margin="2,0,6,0"/>
-              </ScrollViewer>
-              <Grid Margin="0,8,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="6"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Border CornerRadius="10" Background="$($c.Track)" Padding="8,0" Height="34">
-                  <TextBox x:Name="ChatBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" FontSize="13" VerticalContentAlignment="Center" MaxLength="600" ToolTip="Ask about this clip, then press Enter."/>
-                </Border>
-                <Button x:Name="ChatSend" Tag="&#xE724;" Grid.Column="2" Style="{StaticResource Blue}" Height="34" Width="66" Content="Send"/>
-                <Button x:Name="ChatClear" Grid.Column="4" Style="{StaticResource Pill}" Height="34" Width="62" FontSize="12.5" Content="Clear" ToolTip="Forget this chat and start over for this clip."/>
-              </Grid>
-            </StackPanel>
-          </Border>
           <Border x:Name="InfoCard" CornerRadius="14" Background="$($c.Group)" Padding="14,12">
             <StackPanel>
               <TextBlock x:Name="TitleText" Text="" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <TextBlock x:Name="KindText" Text="" Style="{StaticResource Sub}" Margin="0,4,0,0" LineHeight="18"/>
               <TextBlock x:Name="CheckLine" Text="" Foreground="$($c.Bad)" FontWeight="SemiBold" FontSize="12.5" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
-              <Expander x:Name="FoldInfo" Style="{StaticResource Fold}" Header="Why it was picked, and the check" Margin="0,4,0,0" IsExpanded="False">
+              <Expander x:Name="FoldInfo" Style="{StaticResource Fold}" Header="Why?" Margin="0,4,0,0" IsExpanded="False" ToolTip="Why this clip was picked, its structure and its story.">
                 <StackPanel>
                   <TextBlock Text="Structure" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,2,0,1"/>
                   <TextBlock x:Name="StructText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
@@ -145,34 +131,64 @@ $(Get-ClipThemeXaml $c)
                   <TextBlock x:Name="StoryText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
                 </StackPanel>
               </Expander>
-              <Button x:Name="HowButton" Style="{StaticResource Link}" Content="How it was made: every stage, and who decided what" Margin="0,10,0,0" ToolTip="Opens this clip's history on the Stages page."/>
+              <Button Height="44" x:Name="HowButton" Style="{StaticResource Link}" Content="How it was made" Margin="0,10,0,0" ToolTip="Opens this clip's history on the Stages page: every stage, and who decided what."/>
             </StackPanel>
           </Border>
-          <Button x:Name="SaveButton" Tag="&#xE73E;" Style="{StaticResource Blue}" Content="Ready to post" Margin="0,16,0,0" ToolTip="Sends this clip to the Post tab, named after its headline."/>
-          <UniformGrid Rows="1" Margin="0,10,0,0">
-            <Button x:Name="CapCutButton" Tag="&#xE72D;" Style="{StaticResource Pill}" Content="Send to CapCut" Margin="0,0,5,0" ToolTip="Open this exact clip in CapCut, with its captions, socials, zooms and ending already on it."/>
-            <Button x:Name="FolderButton" Tag="&#xE838;" Style="{StaticResource Pill}" Content="Show file" Margin="5,0,0,0"/>
-          </UniformGrid>
-          <UniformGrid Rows="1" Margin="0,10,0,0">
-            <Button x:Name="EditButton" Tag="&#xE70F;" Style="{StaticResource Pill}" Content="Edit clip" Margin="0,0,5,0" Height="34" ToolTip="Open this clip in the editor: fix caption lines, add sounds, make it start earlier or end later."/>
-            <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="34" ToolTip="Sends this file to the Recycle Bin. The found clip it was made from is kept."/>
-          </UniformGrid>
-          <Button x:Name="ResolveButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Open in Resolve" Margin="0,10,0,0" Height="34" ToolTip="Hands this clip to DaVinci Resolve as a timeline you can cut again: each piece is its own clip on the recording, and the finished clip lies on a second track for reference. Captions, the player bar, the headline, the close-ups and the levelled sound are not carried over. If Resolve is not open, the timeline file is shown instead."/>
-          <TextBlock Text="Ask for changes" Style="{StaticResource Head}" Margin="4,16,0,7"/>
-          <Border CornerRadius="14" Background="$($c.Group)" Padding="12,10">
+          <Border x:Name="ChecksCard" CornerRadius="14" Background="$($c.Group)" Padding="14,12" Visibility="Collapsed">
             <StackPanel>
-              <Border CornerRadius="10" Background="$($c.Track)" Padding="8,6">
-                <TextBox x:Name="AskBox" Height="54" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" FontSize="13"/>
-              </Border>
-              <TextBlock x:Name="AskHint" Style="{StaticResource Sub}" FontSize="11.5" Margin="2,6,2,0" LineHeight="16" Text=""/>
-              <Grid Margin="0,8,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Button x:Name="AskButton" Tag="&#xE945;" Style="{StaticResource Pill}" Height="36" Content="Make the change" ToolTip="Makes this clip again with your change. The version it replaces is kept so you can undo."/>
-                <Button x:Name="UndoButton" Tag="&#xE7A7;" Grid.Column="2" Style="{StaticResource Pill}" Height="36" Width="84" Content="Undo" ToolTip="Go back to the version from before the last change."/>
-              </Grid>
+              <TextBlock x:Name="CheckHead" Text="" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock x:Name="CheckText" Text="" Style="{StaticResource Sub}" Margin="0,6,0,0" LineHeight="17"/>
             </StackPanel>
           </Border>
-          <TextBlock x:Name="StatusText" Text="" Style="{StaticResource Sub}" Margin="4,12,4,0" LineHeight="18"/>
+          <StackPanel x:Name="ChangesPanel" Visibility="Collapsed">
+            <TextBlock Text="Ask for changes" Style="{StaticResource Head}" Margin="4,0,0,7"/>
+            <Border CornerRadius="14" Background="$($c.Group)" Padding="12,10">
+              <StackPanel>
+                <Border CornerRadius="10" Background="$($c.Track)" Padding="8,6">
+                  <TextBox x:Name="AskBox" Height="54" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" FontSize="13" ToolTip="Say what you want changed, then press Make the change."/>
+                </Border>
+                <Expander x:Name="FoldAsk" Style="{StaticResource Fold}" Header="What can I say?" Margin="0,2,0,0" IsExpanded="False">
+                  <TextBlock x:Name="AskHint" Style="{StaticResource Sub}" FontSize="11.5" Margin="2,0,2,0" LineHeight="16" Text=""/>
+                </Expander>
+                <Grid Margin="0,4,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Button x:Name="AskButton" Tag="&#xE945;" Style="{StaticResource Pill}" Height="44" Content="Make the change" ToolTip="Makes this clip again with your change. The version it replaces is kept so you can undo."/>
+                  <Button x:Name="UndoButton" Tag="&#xE7A7;" Grid.Column="2" Style="{StaticResource Pill}" Height="44" Width="84" Content="Undo" ToolTip="Go back to the version from before the last change."/>
+                </Grid>
+              </StackPanel>
+            </Border>
+            <TextBlock Text="Or talk it through" Style="{StaticResource Head}" Margin="4,14,0,7"/>
+            <Border x:Name="ChatCard" CornerRadius="14" Background="$($c.Group)" Padding="10,10">
+              <StackPanel>
+                <ScrollViewer x:Name="ChatScroll" Height="150" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                  <StackPanel x:Name="ChatLog" Margin="2,0,6,0"/>
+                </ScrollViewer>
+                <Grid Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="6"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Border CornerRadius="10" Background="$($c.Track)" Padding="8,0" Height="44">
+                    <TextBox x:Name="ChatBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" FontSize="13" VerticalContentAlignment="Center" MaxLength="600" ToolTip="Ask about this clip, then press Enter. Claude can make edits itself, and you can undo them. It explains zooms, sounds and music for CapCut. It sees the settings, what is said and six frames, not the video. Answers take up to a minute."/>
+                  </Border>
+                  <Button x:Name="ChatSend" Tag="&#xE724;" Grid.Column="2" Style="{StaticResource Blue}" Height="44" Width="86" Content="Send"/>
+                  <Button x:Name="ChatClear" Grid.Column="4" Style="{StaticResource Pill}" Height="44" Width="72" FontSize="12.5" Content="Clear" ToolTip="Forget this chat and start over for this clip."/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <Button Height="48" x:Name="SaveButton" Tag="&#xE73E;" Style="{StaticResource Blue}" Content="Ready to post" Margin="0,16,0,0" ToolTip="Sends this clip to the Post tab, named after its headline."/>
+          <Expander x:Name="FoldMore" Style="{StaticResource Fold}" Header="More" Margin="0,6,0,0" IsExpanded="False" ToolTip="Send to CapCut, show the file, edit, delete, open in Resolve.">
+            <StackPanel>
+              <UniformGrid Rows="1" Margin="0,2,0,0">
+                <Button Height="44" x:Name="CapCutButton" Tag="&#xE72D;" Style="{StaticResource Pill}" Content="Send to CapCut" Margin="0,0,5,0" ToolTip="Open this exact clip in CapCut, with its captions, socials, zooms and ending already on it."/>
+                <Button Height="44" x:Name="FolderButton" Tag="&#xE838;" Style="{StaticResource Pill}" Content="Show file" Margin="5,0,0,0"/>
+              </UniformGrid>
+              <UniformGrid Rows="1" Margin="0,10,0,0">
+                <Button x:Name="EditButton" Tag="&#xE70F;" Style="{StaticResource Pill}" Content="Edit clip" Margin="0,0,5,0" Height="44" ToolTip="Open this clip in the editor: fix caption lines, add sounds, make it start earlier or end later."/>
+                <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="44" ToolTip="Sends this file to the Recycle Bin. The found clip it was made from is kept."/>
+              </UniformGrid>
+              <Button x:Name="ResolveButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Open in Resolve" Margin="0,10,0,0" Height="44" ToolTip="Hands this clip to DaVinci Resolve as a timeline you can cut again: each piece is its own clip on the recording, and the finished clip lies on a second track for reference. Captions, the player bar, the headline, the close-ups and the levelled sound are not carried over. If Resolve is not open, the timeline file is shown instead."/>
+            </StackPanel>
+          </Expander>
+          <TextBlock x:Name="StatusText" Text="" Style="{StaticResource Sub}" Margin="4,10,4,0" LineHeight="18"/>
         </StackPanel>
       </Grid>
     </StackPanel>
@@ -262,19 +278,24 @@ function Show-Clip($m) {
     (N 'AskButton').IsEnabled = [bool]$m -and -not $script:chg
     if ((N 'ModeChat').IsChecked) { Load-Chat }
     (N 'UndoButton').IsEnabled = [bool]$m -and -not $script:chg -and $m.Meta -and ((($m.Meta."prev_$($m.Layout)") -and ([string]$m.Meta."prev_$($m.Layout)".file -eq $m.File.Name)) -or ($m.Meta.prev -and ([string]$m.Meta.prev.file -eq $m.File.Name))) -and (Test-Path (Join-Path (Join-Path $m.File.DirectoryName 'Previous') $m.File.Name))
-    if (-not $m) { $media.Stop(); $media.Source = $null; (N 'TitleText').Text = ''; (N 'KindText').Text = ''; (N 'StructText').Text = ''; (N 'WhyText').Text = ''; (N 'StoryText').Text = ''; (N 'CheckLine').Visibility = 'Collapsed'; (N 'WatchHead').Text = 'Watch'; Set-PlayLook $false; Set-Empty 'MediaEmpty' 'E714' 'Nothing to watch yet.' 'A made clip plays here.'; return }
+    if (-not $m) { $media.Stop(); $media.Source = $null; (N 'TitleText').Text = ''; (N 'KindText').Text = ''; (N 'StructText').Text = ''; (N 'WhyText').Text = ''; (N 'StoryText').Text = ''; (N 'CheckLine').Visibility = 'Collapsed'; (N 'CheckHead').Text = ''; (N 'CheckText').Text = ''; (N 'WatchHead').Text = 'Watch'; Set-PlayLook $false; Set-Empty 'MediaEmpty' 'E714' 'Nothing to watch yet.' 'A made clip plays here.'; return }
     $meta = $m.Meta
     Set-EmojiText (N 'TitleText') $(if ($m.Title) { $m.Title } else { "Clip $([int]$m.Rank) (no headline yet)" }) 17
-    (N 'KindText').Text = "$($m.Kind), $($m.Tag -replace 'x', ':'). From found clip $([int]$m.Rank) of the $($m.Rec) stream, at $($m.At). Made $($m.File.LastWriteTime.ToString('ddd h:mm tt')), $('{0:N0}' -f ($m.File.Length / 1MB)) MB."
+    # four short lines, each its own fact (it was one sentence of about 22 words)
+    (N 'KindText').Text = "$($m.Kind), $($m.Tag -replace 'x', ':'). $('{0:N0}' -f ($m.File.Length / 1MB)) MB.`nFound clip $([int]$m.Rank), at $($m.At).`nFrom the $($m.Rec) stream.`nMade $($m.File.LastWriteTime.ToString('ddd h:mm tt').Replace(' AM', ' am').Replace(' PM', ' pm'))."
     (N 'StructText').Text = if ($m.Ai -and $m.Layout -eq 'alt') { "Made free-hand by the AI editor with its own editing commands, no template. The editor, chat and markers cannot change this one.`n" + $(if ($meta -and $meta.freeNote) { [string]$meta.freeNote + "`n" } else { '' }) + $(if ($meta -and $meta.freeSteps) { 'How it was built: ' + ((@($meta.freeSteps | ForEach-Object { $_ }) | ForEach-Object { [string]$_ }) -join '; ') + '.' } else { '' }) + $(if ($meta -and $meta.freeWishes) { "`nIt still wanted: " + ((@($meta.freeWishes | ForEach-Object { $_ }) | ForEach-Object { [string]$_ }) -join ' ') } else { '' }) }
         elseif ($m.Ai) { "The AI editor's own cut of this clip, made by its own judgement.`n" + $(if ($meta -and $meta.aiNote) { [string]$meta.aiNote + "`n" } else { '' }) + $(if ($meta -and $meta.structureMix) { [string]$meta.structureMix } else { '' }) + $(if ($meta -and $meta.aiWishes) { "`nIt also wanted, but has no tool for yet: " + ((@($meta.aiWishes | ForEach-Object { $_ }) | ForEach-Object { [string]$_ }) -join ' ') } else { '' }) }
         elseif ($m.Layout -eq 'mix') { $(if ($meta -and $meta.structureMix) { [string]$meta.structureMix } else { 'One clip that switches between the formats you ticked.' }) + $(if ($meta -and $meta.shotsNote) { "`n" + [string]$meta.shotsNote } else { '' }) }
                              elseif ($m.Layout -eq 'alt') { $(if ($meta -and $meta.altWhy) { 'A second way to cut the same clip: ' + [string]$meta.altWhy + "`n" } else { 'A second way to cut the same clip.' + "`n" }) + $(if ($meta -and $meta.structureAlt) { [string]$meta.structureAlt } else { '' }) }
                              elseif ($m.Layout -eq 'hook' -and $meta -and $meta.structure) { [string]$meta.structure } elseif ($m.Layout -eq 'hook') { 'Hook, bridge, re-hook, payoff, resolution. Timings were not recorded for this one; make it again to see them.' } elseif ($m.Layout -eq 'story') { 'The whole clip: camera on top, full screen around the big moment.' } else { 'The whole clip in this layout, start to finish.' }
-    (N 'WhyText').Text = $(if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'Not recorded.' }) + $(if ($m.Check -and $m.Check.Said) { "`n`n" + $m.Check.Said } else { '' })
+    (N 'WhyText').Text = $(if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'Not recorded.' })
     (N 'StoryText').Text = if ($meta -and $meta.story) { [string]$meta.story } else { 'None written. Add one on Found clips.' }
-    # One red line when the check says he has to look before posting; the reasons themselves are in the fold.
-    (N 'CheckLine').Text = 'Needs a look before posting. The reasons are in the fold just below.'; (N 'CheckLine').Visibility = if ($m.Check -and $m.Check.Mark) { 'Visible' } else { 'Collapsed' }
+    # One short red line when the check says he has to look before posting; the result itself is on the Checks tab.
+    (N 'CheckLine').Text = 'Needs a look before posting. See Checks.'; (N 'CheckLine').Visibility = if ($m.Check -and $m.Check.Mark) { 'Visible' } else { 'Collapsed' }
+    $bc = New-Object Windows.Media.BrushConverter
+    if ($m.Check -and $m.Check.Mark) { (N 'CheckHead').Text = 'Needs a look before posting.'; (N 'CheckHead').Foreground = $bc.ConvertFromString($c.Bad); (N 'CheckText').Text = ([string]$m.Check.Said -replace '^Check: NEEDS A LOOK before posting\.\r?\n', '') }
+    elseif ($m.Check -and $m.Check.Said) { (N 'CheckHead').Text = 'Passed its checks.'; (N 'CheckHead').Foreground = $bc.ConvertFromString($c.Text); (N 'CheckText').Text = [string]$m.Check.Said }
+    else { (N 'CheckHead').Text = 'Not checked.'; (N 'CheckHead').Foreground = $bc.ConvertFromString($c.Text); (N 'CheckText').Text = 'No check was recorded for this clip.' }
     (N 'SaveButton').Content = if ($m.Saved) { 'In Post (add again)' } else { 'Ready to post' }; $script:saveAnyway = $null
     (N 'WatchHead').Text = "Watch: $($m.Kind)"
     Set-Status ''
@@ -302,8 +323,10 @@ foreach ($n in 'FAll', 'FNew', 'FSaved') { (N $n).Add_Click({ Refresh-List -Forc
     $m = $script:cur; if (-not $m) { return }
     # Post takes only checked clips (Save-ClipToPost in Stages.ps1): a clip whose check failed or was never run, or whose
     # moment you held back, is not saved, and the reason is said. Pressing again is your "save it anyway": recorded as yours.
+    Set-Status 'Sending to the Post tab...'; (N 'SaveButton').IsEnabled = $false; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     $name = Get-SavedName $m; $anyway = ($script:saveAnyway -eq $m.File.FullName); $script:saveAnyway = $null
-    $res = $null; try { $res = Save-ClipToPost $m.File.FullName $posted $name (Join-Path $m.Dir 'clips.json') $m.Base $m.Layout -Anyway:$anyway } catch { Add-SilentError $_; Set-Status "It could not be sent to the Post tab: $($_.Exception.Message)"; return }
+    $res = $null; try { $res = Save-ClipToPost $m.File.FullName $posted $name (Join-Path $m.Dir 'clips.json') $m.Base $m.Layout -Anyway:$anyway } catch { Add-SilentError $_; (N 'SaveButton').IsEnabled = $true; Set-Status "It could not be sent to the Post tab: $($_.Exception.Message)"; return }
+    (N 'SaveButton').IsEnabled = $true
     if (-not $res.Ok) {
         $script:saveAnyway = $m.File.FullName; (N 'SaveButton').Content = 'Ready to post anyway'
         Write-Log "$($m.File.Name): not saved as ready to post: $($res.Gate.Why)"
@@ -375,6 +398,7 @@ function Start-Change([switch]$UndoIt, [string]$Text) {
     $m = $script:cur; if (-not $m -or $script:chg -or $script:job) { return $false }
     $ask = if ($Text) { $Text.Trim() } else { ([string](N 'AskBox').Text).Trim() }
     if (-not $UndoIt -and -not $ask) { Set-Status 'Type what you want changed first.'; return $false }
+    (N 'AskButton').IsEnabled = $false; (N 'UndoButton').IsEnabled = $false; Set-Status 'Starting...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     # let go of the video so the new version can replace it
     try { $media.Stop(); $media.Close(); $media.Source = $null } catch { Add-SilentError $_ }
     $script:playing = $false; Set-PlayLook $false
@@ -405,7 +429,7 @@ function Add-Bubble([string]$text, [string]$who, [string]$apply = '') {
     else { $b.Background = $brushes.ConvertFromString($c.Track); $b.HorizontalAlignment = 'Left'; $b.Margin = New-Object Windows.Thickness 0, 0, 30, 8; if ($who -eq 'note') { $t.Opacity = 0.7 } }
     if ($apply) {
         $sp = New-Object Windows.Controls.StackPanel; [void]$sp.Children.Add($t)
-        $btn = New-Object Windows.Controls.Button; $btn.Style = $win.FindResource('Pill'); $btn.Height = 30; $btn.FontSize = 12; $btn.Margin = New-Object Windows.Thickness 0, 8, 0, 0
+        $btn = New-Object Windows.Controls.Button; $btn.Style = $win.FindResource('Pill'); $btn.Height = 44; $btn.FontSize = 12; $btn.Margin = New-Object Windows.Thickness 0, 8, 0, 0
         $btn.Content = 'Make this change'; $btn.Tag = $apply; $btn.ToolTip = $(try { if ($apply.StartsWith('{')) { $pj = $apply | ConvertFrom-Json; if ($pj.summary) { [string]$pj.summary } else { 'Makes the change described above.' } } else { $apply } } catch { 'Makes the change described above.' })
         $btn.Add_Click({ param($src, $e) if (Start-Change -Text ([string]$src.Tag)) { $src.IsEnabled = $false; [void](Add-Bubble 'Making that change now. The clip is being made again; this takes a minute or two.' 'note') } else { Set-Status 'Another change is still being made. Try again when it is done.' } })
         [void]$sp.Children.Add($btn); $b.Child = $sp
@@ -431,7 +455,7 @@ function Load-Chat {
     if (-not $m) { return }
     $hist = @(); $f = Get-ChatFile $m
     if (Test-Path $f) { try { $hist = @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
-    if (-not $hist) { [void](Add-Bubble 'Ask about this clip, or tell Claude to change it: "start 5 seconds earlier", "new headline about the cop", "yellow captions". It makes those edits itself and you can undo them. Zooms, sounds and music it explains for CapCut. It sees the settings, what is said and six frames, not the video. Answers take up to a minute.' 'note') }
+    if (-not $hist) { [void](Add-Bubble 'Ask about this clip, or tell Claude to change it. Try "start 5 seconds earlier".' 'note') }
     $last = $hist.Count - 1; $k = 0
     foreach ($h in $hist) {
         $txt = ([string]$h.text) -replace '\s*\(You told Clip Studio to do this: .*\)\s*$', ''
@@ -440,10 +464,12 @@ function Load-Chat {
     }
     if ($script:chat -and $script:chat.ClipFile -eq $m.File.FullName) { [void](Add-Bubble $script:chat.Text 'user'); $script:chatWait = Add-Bubble 'Claude is thinking...' 'note' }
 }
+# Three tabs, one open at a time: Info, Checks, and Changes (the radio button called ModeChat: Ask for changes and the chat).
 function Set-Mode {
-    $chatOn = [bool](N 'ModeChat').IsChecked
-    (N 'ChatCard').Visibility = if ($chatOn) { 'Visible' } else { 'Collapsed' }
-    (N 'InfoCard').Visibility = if ($chatOn) { 'Collapsed' } else { 'Visible' }
+    $chatOn = [bool](N 'ModeChat').IsChecked; $checksOn = [bool](N 'ModeChecks').IsChecked
+    (N 'InfoCard').Visibility = if ($chatOn -or $checksOn) { 'Collapsed' } else { 'Visible' }
+    (N 'ChecksCard').Visibility = if ($checksOn) { 'Visible' } else { 'Collapsed' }
+    (N 'ChangesPanel').Visibility = if ($chatOn) { 'Visible' } else { 'Collapsed' }
     if ($chatOn) { Load-Chat }
 }
 function Start-Chat {
@@ -456,7 +482,7 @@ function Start-Chat {
     (N 'ChatBox').Text = ''; foreach ($b in 'ChatSend', 'ChatClear') { (N $b).IsEnabled = $false }
     [void](Add-Bubble $text 'user'); $script:chatWait = Add-Bubble 'Claude is thinking...' 'note'
 }
-(N 'ModeInfo').Add_Click({ Set-Mode }); (N 'ModeChat').Add_Click({ Set-Mode })
+(N 'ModeInfo').Add_Click({ Set-Mode }); (N 'ModeChecks').Add_Click({ Set-Mode }); (N 'ModeChat').Add_Click({ Set-Mode })
 (N 'ChatSend').Add_Click({ Start-Chat })
 (N 'ChatBox').Add_KeyDown({ param($src, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Start-Chat } })
 (N 'ChatClear').Add_Click({ $m = $script:cur; if (-not $m -or $script:chat) { return }; Remove-Item (Get-ChatFile $m) -Force -ErrorAction SilentlyContinue; Load-Chat })

@@ -52,9 +52,9 @@ $c = Get-ClipTheme; $light = [bool]$c.Light
 
 $formatCards = ($Layouts.Keys | ForEach-Object {
 @"
-              <StackPanel Margin="3,0">
+              <StackPanel Margin="3,0,3,8">
                 $(Get-ClipThumbXaml $c 90 160 "<Image x:Name='Img_$_' Width='90' Height='160' Stretch='Uniform' RenderOptions.BitmapScalingMode='HighQuality'><Image.Clip><RectangleGeometry Rect='0,0,90,160' RadiusX='10' RadiusY='10'/></Image.Clip></Image>" 10)
-                <CheckBox x:Name="Fmt_$_" Style="{StaticResource Tick}" Content="$($Layouts[$_])" Margin="0,7,0,0" HorizontalAlignment="Center"/>
+                <CheckBox MinHeight="44" x:Name="Fmt_$_" Style="{StaticResource Tick}" Content="$($Layouts[$_])" Margin="0,7,0,0" HorizontalAlignment="Center"/>
               </StackPanel>
 "@ }) -join "`n"
 
@@ -89,23 +89,23 @@ $(Get-ClipThemeXaml $c)
             <TextBlock Text="Pick a found clip, say what it is, choose its formats, then make it" Style="{StaticResource Sub}"/>
           </StackPanel>
         </StackPanel>
-        <Button x:Name="CloseButton" Style="{StaticResource Pill}" Width="34" Height="34" HorizontalAlignment="Right" VerticalAlignment="Top" IsCancel="True" ToolTip="Close">
+        <Button x:Name="CloseButton" Style="{StaticResource Pill}" Width="34" Height="44" HorizontalAlignment="Right" VerticalAlignment="Top" IsCancel="True" ToolTip="Close">
           <TextBlock Text="&#xE8BB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Margin="-12,2,-12,0"/>
         </Button>
       </Grid>
 
       <Grid>
-        <Grid.ColumnDefinitions><ColumnDefinition Width="270"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="20"/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="270"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="20"/><ColumnDefinition Width="372"/></Grid.ColumnDefinitions>
 
         <!-- found clips -->
         <StackPanel Grid.Column="0">
           <TextBlock x:Name="ListHead" Text="Found clips" Style="{StaticResource Head}"/>
           <Grid Margin="0,0,0,8">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button x:Name="RecPrev" Style="{StaticResource Pill}" Width="36" Height="30" ToolTip="The stream after this one"><TextBlock Text="&lt;" FontSize="14" Margin="-10,-1,-10,0"/></Button>
+            <Button x:Name="RecPrev" Style="{StaticResource Pill}" Width="44" Height="44" ToolTip="The stream after this one"><TextBlock Text="&lt;" FontSize="14" Margin="-10,-1,-10,0"/></Button>
             <TextBlock x:Name="RecLabel" Grid.Column="1" Text="" FontSize="12.5" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="6,0"/>
-            <Button x:Name="RecNext" Grid.Column="2" Style="{StaticResource Pill}" Width="36" Height="30" ToolTip="The stream before this one"><TextBlock Text="&gt;" FontSize="14" Margin="-10,-1,-10,0"/></Button>
-            <Button x:Name="RecAll" Grid.Column="3" Style="{StaticResource Pill}" Height="30" FontSize="12" Margin="6,0,0,0" Content="All" ToolTip="Show the clips from every stream in one list"/>
+            <Button x:Name="RecNext" Grid.Column="2" Style="{StaticResource Pill}" Width="44" Height="44" ToolTip="The stream before this one"><TextBlock Text="&gt;" FontSize="14" Margin="-10,-1,-10,0"/></Button>
+            <Button x:Name="RecAll" Grid.Column="3" Style="{StaticResource Pill}" Height="44" FontSize="12" Margin="6,0,0,0" Content="All" ToolTip="Show the clips from every stream in one list"/>
           </Grid>
           <Border CornerRadius="16" Background="$($c.Group)" Padding="6" Height="602">
             <Grid>
@@ -115,93 +115,49 @@ $(Get-ClipThemeXaml $c)
           </Border>
         </StackPanel>
 
-        <!-- watch, mark the payoff, pick formats -->
+        <!-- the result: watch it, mark the payoff, pick the version -->
         <StackPanel Grid.Column="2">
           <TextBlock x:Name="WatchHead" Text="Watch" Style="{StaticResource Head}"/>
-          <Border CornerRadius="16" Background="$($c.Stage)" Height="296">
+          <Border CornerRadius="16" Background="$($c.Stage)" Height="270">
             <Grid>
               <MediaElement x:Name="Media" LoadedBehavior="Manual" UnloadedBehavior="Stop" ScrubbingEnabled="True" Stretch="Uniform" Margin="6" Volume="0.6"/>
               <Border x:Name="MediaEmpty" CornerRadius="17" Margin="-1" Background="$($c.Group)" BorderBrush="$($c.Hair)" BorderThickness="1" Visibility="Collapsed"/>
             </Grid>
           </Border>
           <Grid Margin="0,10,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button x:Name="PlayButton" Tag="&#xE768;" Style="{StaticResource Pill}" Width="96" Height="34" Content="Play"/>
-            <Slider x:Name="Seek" Grid.Column="1" Margin="12,0" VerticalAlignment="Center" Minimum="0" Maximum="45" IsMoveToPointEnabled="True" Focusable="False"/>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Button x:Name="PlayButton" Tag="&#xE768;" Style="{StaticResource Pill}" Width="96" Height="44" Content="Play"/>
+            <Slider Height="44" x:Name="Seek" Grid.Column="1" Margin="12,0" VerticalAlignment="Center" Minimum="0" Maximum="45" IsMoveToPointEnabled="True" Focusable="False"/>
             <TextBlock x:Name="TimeText" Grid.Column="2" Text="0:00 / 0:00" Style="{StaticResource Sub}" VerticalAlignment="Center" MinWidth="76" TextAlignment="Right"/>
-            <Button x:Name="EarlierButton" Grid.Column="3" Style="{StaticResource Pill}" Height="34" FontSize="12" Margin="8,0,0,0" Content="+15 s start" ToolTip="Pulls 15 more seconds from the full recording onto the START of this clip. Press again for more."/>
-            <Button x:Name="LaterButton" Grid.Column="4" Style="{StaticResource Pill}" Height="34" FontSize="12" Margin="6,0,0,0" Content="+15 s end" ToolTip="Pulls 15 more seconds from the full recording onto the END of this clip. Press again for more."/>
           </Grid>
           <Grid Margin="0,10,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Button x:Name="PayoffButton" Tag="&#xE7C1;" Style="{StaticResource Pill}" Height="34" Content="Payoff is here" ToolTip="Pause on the big moment, then press this. The cuts are built around it."/>
+            <Button x:Name="PayoffButton" Tag="&#xE7C1;" Style="{StaticResource Pill}" Height="44" Content="Payoff is here" ToolTip="Pause on the big moment, then press this. The cuts are built around it."/>
             <TextBlock x:Name="PayoffText" Grid.Column="1" Text="" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,10,0"/>
           </Grid>
           <Border HorizontalAlignment="Left" CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,10,0,0" ToolTip="Switch between the clip before it is made and the versions already made"><WrapPanel x:Name="Versions" Orientation="Horizontal"/></Border>
-
-          <Grid Margin="0,10,0,0" x:Name="TrackRow">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="Hear" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="4,0,8,0"/>
-            <Border Grid.Column="1" CornerRadius="12" Background="$($c.Track)" Padding="3" ToolTip="Listen to everything, only your mic, or only the game. Needs a recording made with separate audio tracks.">
-              <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="HearBoth" GroupName="hear" Tag="both" Content="Both" Style="{StaticResource Seg}" IsChecked="True"/>
-                <RadioButton x:Name="HearMe" GroupName="hear" Tag="me" Content="Me" Style="{StaticResource Seg}"/>
-                <RadioButton x:Name="HearGame" GroupName="hear" Tag="game" Content="Game" Style="{StaticResource Seg}"/>
-              </StackPanel>
-            </Border>
-            <TextBlock Grid.Column="3" Text="Subtitle" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <Border Grid.Column="4" CornerRadius="12" Background="$($c.Track)" Padding="3" ToolTip="Whose words become the captions when this clip is made.">
-              <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="CapBoth" GroupName="capfrom" Tag="both" Content="Both" Style="{StaticResource Seg}" IsChecked="True"/>
-                <RadioButton x:Name="CapMe" GroupName="capfrom" Tag="me" Content="Me" Style="{StaticResource Seg}"/>
-                <RadioButton x:Name="CapGame" GroupName="capfrom" Tag="game" Content="Game" Style="{StaticResource Seg}"/>
-              </StackPanel>
-            </Border>
-          </Grid>
-
-          <TextBlock Text="Formats to use (tick more than one and they are combined in ONE clip)" Style="{StaticResource Head}" Margin="4,18,0,7"/>
-          <Border CornerRadius="16" Background="$($c.Group)" Padding="10,12">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-$formatCards
-            </StackPanel>
-          </Border>
-          <Expander x:Name="FoldGloss" Style="{StaticResource Fold}" Header="What Hook, Bridge, Re-hook, Payoff and Resolution mean" Margin="0,6,0,0" IsExpanded="False">
-          <Border CornerRadius="14" Background="$($c.Group)" Padding="14,9" Margin="0,0,0,0">
-            <TextBlock Style="{StaticResource Sub}" LineHeight="17" FontSize="11.5"><Run FontWeight="SemiBold" Text="Hook"/><Run Text=": the first 1 to 3 seconds, the reason to keep watching. It never shows the outcome.  "/><Run FontWeight="SemiBold" Text="Bridge"/><Run Text=": the build-up, only what is needed to follow what is coming.  "/><Run FontWeight="SemiBold" Text="Re-hook"/><Run Text=": a line just before the payoff, for anyone about to leave.  "/><Run FontWeight="SemiBold" Text="Payoff"/><Run Text=": the event that answers the hook. It comes late, never in the first seconds.  "/><Run FontWeight="SemiBold" Text="Resolution"/><Run Text=": a few seconds of reaction, then the clip ends."/></TextBlock>
-          </Border>
-          </Expander>
         </StackPanel>
 
-        <!-- say what it is, then act -->
+        <!-- the details: one tab open at a time, then the one thing to do -->
         <StackPanel Grid.Column="4">
           <Grid Margin="0,0,0,7">
-            <TextBlock x:Name="WhyHead" Text="Why this was picked" Style="{StaticResource Head}" Margin="4,6,0,0"/>
+            <TextBlock x:Name="WhyHead" Text="This clip" Style="{StaticResource Head}" Margin="4,6,0,0"/>
             <Border HorizontalAlignment="Right" CornerRadius="11" Background="$($c.Track)" Padding="3">
               <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="ModeWhy" GroupName="rmode" Content="Why" Style="{StaticResource Seg}" IsChecked="True"/>
-                <RadioButton x:Name="ModeChat" GroupName="rmode" Content="Chat with Claude" Style="{StaticResource Seg}" ToolTip="Talk through how this clip should be made, before you make it."/>
+                <RadioButton Height="44" MinWidth="44" x:Name="ModeWhy" GroupName="rmode" Content="Info" Style="{StaticResource Seg}" IsChecked="True" ToolTip="Why this clip was picked, and where it was found."/>
+                <RadioButton Height="44" MinWidth="44" x:Name="ModeEdit" GroupName="rmode" Content="Edit" Style="{StaticResource Seg}" ToolTip="The headline, the story, the re-hook line, who edits it, and the start and end."/>
+                <RadioButton Height="44" MinWidth="44" x:Name="ModeFormats" GroupName="rmode" Content="Formats" Style="{StaticResource Seg}" ToolTip="Which formats to make, whose sound to hear and whose words to caption."/>
+                <RadioButton Height="44" MinWidth="44" x:Name="ModeChat" GroupName="rmode" Content="Chat" Style="{StaticResource Seg}" ToolTip="Talk through how this clip should be made, before you make it, with Claude."/>
               </StackPanel>
             </Border>
           </Grid>
-          <Border x:Name="ChatCard" CornerRadius="14" Background="$($c.Group)" Padding="10,10" Margin="0,0,0,16" Visibility="Collapsed">
+          <Border x:Name="WhyCard" CornerRadius="14" Background="$($c.Group)" Padding="12,10">
             <StackPanel>
-              <ScrollViewer x:Name="ChatScroll" Height="196" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                <StackPanel x:Name="ChatLog" Margin="2,0,6,0"/>
-              </ScrollViewer>
-              <Grid Margin="0,8,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="6"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="6"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Border CornerRadius="10" Background="$($c.Track)" Padding="8,0" Height="34">
-                  <TextBox x:Name="ChatBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" FontSize="13" VerticalContentAlignment="Center" MaxLength="600" ToolTip="Ask about this clip, then press Enter."/>
-                </Border>
-                <Button x:Name="ChatSend" Tag="&#xE724;" Grid.Column="2" Style="{StaticResource Pill}" Height="34" FontSize="13" Content="Send"/>
-                <Button x:Name="ChatClear" Grid.Column="4" Style="{StaticResource Pill}" Height="34" FontSize="12.5" Content="Clear" ToolTip="Forget this chat and start over for this clip."/>
-              </Grid>
-            </StackPanel>
-          </Border>
-          <Border x:Name="WhyCard" CornerRadius="14" Background="$($c.Group)" Padding="12,10" Margin="0,0,0,16">
-            <StackPanel>
-              <TextBlock x:Name="WhyText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
-              <Expander x:Name="FoldWhyMore" Style="{StaticResource Fold}" Header="How it opens, and where the payoff is" Margin="0,4,0,0" IsExpanded="False">
+              <TextBlock x:Name="InfoText" Text="" Style="{StaticResource Sub}" LineHeight="18"/>
+              <Expander x:Name="FoldWhy" Style="{StaticResource Fold}" Header="Why?" Margin="0,4,0,0" IsExpanded="False" ToolTip="Why the tool picked this clip.">
+                <TextBlock x:Name="WhyText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
+              </Expander>
+              <Expander x:Name="FoldWhyMore" Style="{StaticResource Fold}" Header="How it opens, and where the payoff is" Margin="0,0,0,0" IsExpanded="False">
                 <StackPanel>
                   <TextBlock Text="Hook" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,2,0,1"/>
                   <TextBlock x:Name="HookNote" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
@@ -209,37 +165,93 @@ $formatCards
                   <TextBlock x:Name="PayoffNote" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
                 </StackPanel>
               </Expander>
+              <Expander x:Name="FoldGloss" Style="{StaticResource Fold}" Header="What the terms mean" ToolTip="What Hook, Bridge, Re-hook, Payoff and Resolution mean." Margin="0,0,0,0" IsExpanded="False">
+                <TextBlock Style="{StaticResource Sub}" LineHeight="17" FontSize="11.5"><Run FontWeight="SemiBold" Text="Hook"/><Run Text=": the first 1 to 3 seconds, the reason to keep watching. It never shows the outcome.  "/><Run FontWeight="SemiBold" Text="Bridge"/><Run Text=": the build-up, only what is needed to follow what is coming.  "/><Run FontWeight="SemiBold" Text="Re-hook"/><Run Text=": a line just before the payoff, for anyone about to leave.  "/><Run FontWeight="SemiBold" Text="Payoff"/><Run Text=": the event that answers the hook. It comes late, never in the first seconds.  "/><Run FontWeight="SemiBold" Text="Resolution"/><Run Text=": a few seconds of reaction, then the clip ends."/></TextBlock>
+              </Expander>
             </StackPanel>
           </Border>
-          <TextBlock Text="What is this clip? (the hook)" Style="{StaticResource Head}"/>
-          <TextBox x:Name="TitleBox" Style="{StaticResource Txt}" MaxLength="60" ToolTip="The headline shown at the start. Example: This police chase went wrong"/>
-          <TextBlock Text="What's the story?" Style="{StaticResource Head}" Margin="4,16,0,7"/>
-          <TextBox x:Name="StoryBox" Style="{StaticResource Txt}" Height="96" MaxLength="400" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" ToolTip="The set-up and what happens. Kept with the clip and carried into the CapCut project name and notes."/>
-          <TextBlock Text="Re-hook line (just before the payoff)" Style="{StaticResource Head}" Margin="4,16,0,7"/>
-          <TextBox x:Name="RehookBox" Style="{StaticResource Txt}" MaxLength="40"/>
-          <TextBlock x:Name="InfoText" Text="" Style="{StaticResource Sub}" Margin="4,14,4,0" LineHeight="18"/>
-
-          <TextBlock Text="Who edits it" Style="{StaticResource Head}" Margin="4,16,0,7"/>
-          <Border CornerRadius="11" Background="$($c.Track)" Padding="3">
+          <StackPanel x:Name="EditCard" Visibility="Collapsed">
+            <TextBlock Text="Headline (the hook)" Style="{StaticResource Head}"/>
+            <TextBox MinHeight="44" x:Name="TitleBox" Style="{StaticResource Txt}" MaxLength="60" ToolTip="The headline shown at the start. Example: This police chase went wrong"/>
+            <TextBlock Text="Story" Style="{StaticResource Head}" Margin="4,14,0,7"/>
+            <TextBox x:Name="StoryBox" Style="{StaticResource Txt}" Height="84" MaxLength="400" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" ToolTip="The set-up and what happens. Kept with the clip and carried into the CapCut project name and notes."/>
+            <TextBlock Text="Re-hook line" Style="{StaticResource Head}" Margin="4,14,0,7" ToolTip="A line just before the payoff, for anyone about to leave."/>
+            <TextBox MinHeight="44" x:Name="RehookBox" Style="{StaticResource Txt}" MaxLength="40" ToolTip="A line just before the payoff, for anyone about to leave."/>
+            <TextBlock Text="Who edits it" Style="{StaticResource Head}" Margin="4,14,0,7"/>
+            <Border CornerRadius="11" Background="$($c.Track)" Padding="3">
+              <UniformGrid Rows="1">
+                <RadioButton Height="44" x:Name="EditMe" GroupName="who" Content="My choices" Style="{StaticResource Seg}" IsChecked="True" ToolTip="Makes the clip from the formats you ticked and what you typed here. A few minutes."/>
+                <RadioButton Height="44" x:Name="EditAi" GroupName="who" Content="AI decides" Style="{StaticResource Seg}" ToolTip="The AI editor makes the best clip it can by its own judgement: start and end, cuts, layouts, zooms, headline, ending. Your ticked formats guide it. A few minutes."/>
+                <RadioButton Height="44" x:Name="EditFree" GroupName="who" Content="AI free hand" Style="{StaticResource Seg}" ToolTip="The AI editor writes its own edit from scratch with no template, so it can do things the app has no button for. About ten minutes, and it uses more of your Claude usage."/>
+              </UniformGrid>
+            </Border>
+            <TextBlock Text="Start and end" Style="{StaticResource Head}" Margin="4,14,0,7"/>
             <UniformGrid Rows="1">
-              <RadioButton x:Name="EditMe" GroupName="who" Content="My choices" Style="{StaticResource Seg}" IsChecked="True" ToolTip="Makes the clip from the formats you ticked and what you typed here. A few minutes."/>
-              <RadioButton x:Name="EditAi" GroupName="who" Content="AI decides" Style="{StaticResource Seg}" ToolTip="The AI editor makes the best clip it can by its own judgement: start and end, cuts, layouts, zooms, headline, ending. Your ticked formats guide it. A few minutes."/>
-              <RadioButton x:Name="EditFree" GroupName="who" Content="AI free hand" Style="{StaticResource Seg}" ToolTip="The AI editor writes its own edit from scratch with no template, so it can do things the app has no button for. About ten minutes, and it uses more of your Claude usage."/>
+              <Button x:Name="EarlierButton" Style="{StaticResource Pill}" Height="44" FontSize="12" Margin="0,0,4,0" Content="+15 s start" ToolTip="Pulls 15 more seconds from the full recording onto the START of this clip. Press again for more."/>
+              <Button x:Name="LaterButton" Style="{StaticResource Pill}" Height="44" FontSize="12" Margin="4,0,0,0" Content="+15 s end" ToolTip="Pulls 15 more seconds from the full recording onto the END of this clip. Press again for more."/>
             </UniformGrid>
+          </StackPanel>
+          <StackPanel x:Name="FormatsCard" Visibility="Collapsed">
+            <TextBlock Text="Formats to use" Style="{StaticResource Head}" ToolTip="Tick more than one and they are combined in ONE clip."/>
+            <Border CornerRadius="16" Background="$($c.Group)" Padding="8,10,8,2">
+              <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center">
+$formatCards
+              </WrapPanel>
+            </Border>
+            <TextBlock Text="Tick two or more to combine them in one clip." Style="{StaticResource Sub}" Margin="4,6,0,0"/>
+            <Grid x:Name="TrackRow" Margin="0,12,0,0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <TextBlock Text="Hear" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="4,0,12,0"/>
+              <Border Grid.Column="1" HorizontalAlignment="Left" CornerRadius="12" Background="$($c.Track)" Padding="3" ToolTip="Listen to everything, only your mic, or only the game. Needs a recording made with separate audio tracks.">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton Height="44" x:Name="HearBoth" GroupName="hear" Tag="both" Content="Both" Style="{StaticResource Seg}" IsChecked="True"/>
+                  <RadioButton Height="44" x:Name="HearMe" GroupName="hear" Tag="me" Content="Me" Style="{StaticResource Seg}"/>
+                  <RadioButton Height="44" x:Name="HearGame" GroupName="hear" Tag="game" Content="Game" Style="{StaticResource Seg}"/>
+                </StackPanel>
+              </Border>
+              <TextBlock Grid.Row="1" Text="Subtitle" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="4,8,12,0"/>
+              <Border Grid.Row="1" Grid.Column="1" HorizontalAlignment="Left" CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,8,0,0" ToolTip="Whose words become the captions when this clip is made.">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton Height="44" x:Name="CapBoth" GroupName="capfrom" Tag="both" Content="Both" Style="{StaticResource Seg}" IsChecked="True"/>
+                  <RadioButton Height="44" x:Name="CapMe" GroupName="capfrom" Tag="me" Content="Me" Style="{StaticResource Seg}"/>
+                  <RadioButton Height="44" x:Name="CapGame" GroupName="capfrom" Tag="game" Content="Game" Style="{StaticResource Seg}"/>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </StackPanel>
+          <Border x:Name="ChatCard" CornerRadius="14" Background="$($c.Group)" Padding="10,10" Visibility="Collapsed">
+            <StackPanel>
+              <ScrollViewer x:Name="ChatScroll" Height="250" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <StackPanel x:Name="ChatLog" Margin="2,0,6,0"/>
+              </ScrollViewer>
+              <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="6"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="6"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Border CornerRadius="10" Background="$($c.Track)" Padding="8,0" Height="44">
+                  <TextBox x:Name="ChatBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" FontSize="13" VerticalContentAlignment="Center" MaxLength="600" ToolTip="Ask about this clip, then press Enter. Claude can say if it is worth making, what the hook should say, where the payoff is and which formats. When you are happy, say make it. It has what is said and six frames, not the video. Answers take up to a minute."/>
+                </Border>
+                <Button x:Name="ChatSend" Tag="&#xE724;" Grid.Column="2" Style="{StaticResource Pill}" Height="44" FontSize="13" Content="Send"/>
+                <Button x:Name="ChatClear" Grid.Column="4" Style="{StaticResource Pill}" Height="44" FontSize="12.5" Content="Clear" ToolTip="Forget this chat and start over for this clip."/>
+              </Grid>
+            </StackPanel>
           </Border>
-          <Button x:Name="AiCutButton" Tag="&#xE99A;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI's cut: let the AI edit it" Margin="0,18,0,0" ToolTip="The AI editor makes the best clip it can from this clip by its own judgement: where it starts and ends, what to cut, layouts, zooms, headline, ending. Your ticked formats guide it but do not limit it. It appears in the Library, under Finished, as AI's cut, next to your own versions."/>
-        <Button x:Name="FreeCutButton" Tag="&#xE945;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI free hand (slower)" Margin="0,8,0,0" ToolTip="The AI editor gets the footage and writes its own editing commands, with no template at all, like handing the video to the Claude app. It can do things the app has no button for. Takes around ten minutes and uses more of your Claude usage. It appears in the Library, under Finished, as AI free hand."/>
-        <Button x:Name="MakeButton" Tag="&#xE8C6;" Style="{StaticResource Blue}" Content="Make clip" Margin="0,10,0,0"/>
-          <Grid Margin="0,10,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.1*"/></Grid.ColumnDefinitions>
-            <Button x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Ready to post" FontSize="12.5" Margin="0,0,4,0" ToolTip="Every made version of this clip goes to the Post tab."/>
-            <Button x:Name="CapCutButton" Grid.Column="1" Tag="&#xE72D;" Style="{StaticResource Pill}" Content="Send to CapCut" FontSize="12.5" Margin="4,0,0,0" ToolTip="Open the made version you are watching in CapCut, with everything already on it."/>
-          </Grid>
-          <UniformGrid Rows="1" Margin="0,10,0,0">
-            <Button x:Name="SkipButton" Tag="&#xE711;" Style="{StaticResource Pill}" Content="Not a clip" Margin="0,0,5,0" Height="34" ToolTip="Mark it as not worth making. Nothing is deleted."/>
-            <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="34" ToolTip="Sends this found clip to the Recycle Bin. Versions already made from it stay in the Library, under Finished."/>
-          </UniformGrid>
-          <TextBlock x:Name="StatusText" Text="" Style="{StaticResource Sub}" Margin="4,14,4,0" LineHeight="18"/>
+          <Button Height="44" x:Name="AiCutButton" Tag="&#xE99A;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI's cut: let the AI edit it" Margin="0,18,0,0" ToolTip="The AI editor makes the best clip it can from this clip by its own judgement: where it starts and ends, what to cut, layouts, zooms, headline, ending. Your ticked formats guide it but do not limit it. It appears in the Library, under Finished, as AI's cut, next to your own versions."/>
+          <Button Height="44" x:Name="FreeCutButton" Tag="&#xE945;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI free hand (slower)" Margin="0,8,0,0" ToolTip="The AI editor gets the footage and writes its own editing commands, with no template at all, like handing the video to the Claude app. It can do things the app has no button for. Takes around ten minutes and uses more of your Claude usage. It appears in the Library, under Finished, as AI free hand."/>
+          <Button Height="48" x:Name="MakeButton" Tag="&#xE8C6;" Style="{StaticResource Blue}" Content="Make clip" Margin="0,16,0,0"/>
+          <Expander x:Name="FoldMore" Style="{StaticResource Fold}" Header="More" Margin="0,6,0,0" IsExpanded="False" ToolTip="Ready to post, send to CapCut, not a clip, delete.">
+            <StackPanel>
+              <Grid Margin="0,2,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.1*"/></Grid.ColumnDefinitions>
+                <Button Height="44" x:Name="SaveButton" Tag="&#xE74E;" Style="{StaticResource Pill}" Content="Ready to post" FontSize="12.5" Margin="0,0,4,0" ToolTip="Every made version of this clip goes to the Post tab."/>
+                <Button Height="44" x:Name="CapCutButton" Grid.Column="1" Tag="&#xE72D;" Style="{StaticResource Pill}" Content="Send to CapCut" FontSize="12.5" Margin="4,0,0,0" ToolTip="Open the made version you are watching in CapCut, with everything already on it."/>
+              </Grid>
+              <UniformGrid Rows="1" Margin="0,10,0,0">
+                <Button x:Name="SkipButton" Tag="&#xE711;" Style="{StaticResource Pill}" Content="Not a clip" Margin="0,0,5,0" Height="44" ToolTip="Mark it as not worth making. Nothing is deleted."/>
+                <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="44" ToolTip="Sends this found clip to the Recycle Bin. Versions already made from it stay in the Library, under Finished."/>
+              </UniformGrid>
+            </StackPanel>
+          </Expander>
+          <TextBlock x:Name="StatusText" Text="" Style="{StaticResource Sub}" Margin="4,10,4,0" LineHeight="18"/>
         </StackPanel>
       </Grid>
     </StackPanel>
@@ -335,7 +347,7 @@ function Build-Versions {
     foreach ($l in $made.Keys) { $items[[string]$MadeName[$l]] = $made[$l] }
     $first = $true
     foreach ($k in $items.Keys) {
-        $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.Content = $k; $rb.Tag = $items[$k]; $rb.GroupName = 'ver'; $rb.IsChecked = $first; $first = $false
+        $rb = New-Object Windows.Controls.RadioButton; $rb.Style = $win.FindResource('Seg'); $rb.Height = 44; $rb.Content = $k; $rb.Tag = $items[$k]; $rb.GroupName = 'ver'; $rb.IsChecked = $first; $first = $false
         $rb.Add_Click({ param($src, $e) $script:solo = $false; (N 'HearBoth').IsChecked = $true; Play-File ([string]$src.Tag) $(if ($src.Content -eq $RawName) { [Math]::Max(0, $script:payoff - 6) } else { 0 }); (N 'WatchHead').Text = "Watch: $($src.Content)" })
         [void]$panel.Children.Add($rb)
     }
@@ -357,9 +369,9 @@ function Select-Clip($clip) {
     $script:payoff = if ($meta -and $null -ne $meta.payoff) { [double]$meta.payoff } else { 30.0 }
     $chosen = if ($meta -and $meta.formats) { @($meta.formats) } else { @($Layouts.Keys | Where-Object { [bool]$s.($LayoutKey[$_]) }) }
     foreach ($l in $Layouts.Keys) { (N "Fmt_$l").IsChecked = ($chosen -contains $l) }
-    (N 'InfoText').Text = "Found in the $($clip.Rec) stream at $($clip.At), ranked $($clip.Rank) by the tool."
+    (N 'InfoText').Text = "From the $($clip.Rec) stream, at $($clip.At).`nRanked $($clip.Rank) by the tool."
     (N 'WhyText').Text = if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'No note was kept for this clip. It was found before the tool started recording its reasons.' }
-    (N 'HookNote').Text = $(if ($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim()) { 'NEEDS A HEADLINE: none was written for this clip, so none is put on it. Type one in the box below. ' } else { '' }) + $(if ($meta -and $meta.hookNote) { [string]$meta.hookNote } else { 'Not recorded.' })
+    (N 'HookNote').Text = $(if ($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim()) { 'NEEDS A HEADLINE: none was written for this clip, so none is put on it. Type one on the Edit tab. ' } else { '' }) + $(if ($meta -and $meta.hookNote) { [string]$meta.hookNote } else { 'Not recorded.' })
     (N 'PayoffNote').Text = if ($meta -and $meta.payoffNote) { [string]$meta.payoffNote } else { "Assumed to be $(Fmt $script:payoff) into the clip. Mark it yourself with Payoff is here." }
     # The fold stays shut unless the clip still NEEDS A HEADLINE: that is something he has to see and do.
     (N 'FoldWhyMore').IsExpanded = [bool]($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim())
@@ -467,9 +479,10 @@ function Start-MakeFromForm {
     if (-not $script:cur) { return $false }
     if ($script:job) { Set-Status 'A clip is already being made. This one can be made when that is done.'; return $false }
     $formats = @($Layouts.Keys | Where-Object { (N "Fmt_$_").IsChecked })
-    if (-not $formats) { Set-Status 'Tick at least one format first.'; return $false }
+    if (-not $formats) { Show-Tab 'ModeFormats'; Set-Status 'Tick at least one format first.'; return $false }
     if ($formats -contains 'hook' -and $script:payoff -lt 8) { Set-Status "The payoff is marked $(Fmt $script:payoff) into this clip. A Hook cut needs the viewer to be hooked first and then wait for the payoff, so it has to be at least 8 seconds in. Mark a later payoff, or untick Hook cut."; return $false }
-    if ($formats -contains 'hook' -and -not ([string](N 'TitleBox').Text).Trim()) { Set-Status 'The Hook cut needs a hook. Say what this clip is in the first box, or untick Hook cut.'; (N 'TitleBox').Focus() | Out-Null; return $false }
+    if ($formats -contains 'hook' -and -not ([string](N 'TitleBox').Text).Trim()) { Show-Tab 'ModeEdit'; Set-Status 'The Hook cut needs a hook. Say what this clip is in the first box, or untick Hook cut.'; (N 'TitleBox').Focus() | Out-Null; return $false }
+    Set-Status 'Starting...'; (N 'MakeButton').IsEnabled = $false; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     Save-Fields; Start-Convert 'make'
     Set-Status $(if ($formats.Count -ge 2) { "Making ONE clip that uses $((($formats | ForEach-Object { $Layouts[$_] }) -join ', ')) together. Claude plans which is on screen when, then it is made: a few minutes. You can keep watching." } else { "Making the $($Layouts[$formats[0]])... about a minute. You can keep watching." })
     return $true
@@ -527,6 +540,7 @@ function Invoke-ChatPlan([string]$json, $clip) {
     if (-not $script:cur) { return }
     $made = Get-MadeFiles $script:cur
     if ($made.Count -eq 0) { Set-Status 'Make the clip first, then press Ready to post.'; return }
+    Set-Status 'Sending to the Post tab...'; (N 'SaveButton').IsEnabled = $false; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     $posted = Join-Path $hlRoot 'Posted'; New-Item -ItemType Directory -Force $posted | Out-Null
     $title = ([string](N 'TitleBox').Text).Trim() -replace '[\\/:*?"<>|]', ''
     # Post takes only checked clips (Save-ClipToPost in Stages.ps1): a version whose check failed or was never run is not
@@ -539,6 +553,7 @@ function Invoke-ChatPlan([string]$json, $clip) {
     }
     if ($okN) { Save-Fields @{ status = 'saved' }; Refresh-ListItem $script:cur }
     Write-Log "$($script:cur.Base): saved $okN file(s) to Posted$(if ($refused) { "; not saved: $($refused -join ' | ')" })"
+    (N 'SaveButton').IsEnabled = $true
     Set-Status ($(if ($okN) { "Sent $okN version$(if ($okN -ne 1) { 's' }) to the Post tab." } else { 'Nothing was sent to the Post tab.' }) + $(if ($refused) { "`nNot sent. " + ($refused -join "`n") + "`nTo overrule that, use Ready to post anyway in the Library, under Finished: it is written in the clip's history as your call." } else { '' }))
 })
 (N 'SkipButton').Add_Click({ if (-not $script:cur) { return }; Save-Fields @{ status = 'skipped' }; Refresh-ListItem $script:cur; Set-Status 'Marked as not a clip. Nothing was deleted.' })
@@ -605,7 +620,7 @@ function Add-Bubble([string]$text, [string]$who, [string]$fill = '') {
     else { $b.Background = $brushes.ConvertFromString($c.Track); $b.HorizontalAlignment = 'Left'; $b.Margin = New-Object Windows.Thickness 0, 0, 24, 8; if ($who -eq 'note') { $t.Opacity = 0.7 } }
     if ($fill) {
         $sp = New-Object Windows.Controls.StackPanel; [void]$sp.Children.Add($t)
-        $btn = New-Object Windows.Controls.Button; $btn.Style = $win.FindResource('Pill'); $btn.Height = 30; $btn.FontSize = 12; $btn.Margin = New-Object Windows.Thickness 0, 8, 0, 0
+        $btn = New-Object Windows.Controls.Button; $btn.Style = $win.FindResource('Pill'); $btn.Height = 44; $btn.FontSize = 12; $btn.Margin = New-Object Windows.Thickness 0, 8, 0, 0
         $btn.Content = 'Make it this way'; $btn.Tag = $fill
         $btn.Add_Click({ param($src, $e) $src.IsEnabled = $false; Invoke-ChatPlan ([string]$src.Tag) $script:cur })
         [void]$sp.Children.Add($btn); $b.Child = $sp
@@ -621,7 +636,7 @@ function Load-Chat {
     if (-not $clip) { return }
     $hist = @(); $f = Get-ChatFile $clip
     if (Test-Path $f) { try { $hist = @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
-    if (-not $hist) { [void](Add-Bubble 'Talk this clip through before you make it: is it worth making, what should the hook say, where is the payoff, which formats. When you are happy, say "make it" and Claude makes the clip the way you agreed. It has what is said and six frames, not the video. Answers take up to a minute.' 'note') }
+    if (-not $hist) { [void](Add-Bubble 'Talk this clip through before you make it. When you are happy, say "make it".' 'note') }
     $last = $hist.Count - 1; $k = 0
     foreach ($h in $hist) {
         $txt = [string]$h.text
@@ -630,13 +645,15 @@ function Load-Chat {
     }
     if ($script:chat -and $script:chat.ClipPath -eq $clip.Path) { [void](Add-Bubble $script:chat.Text 'user'); $script:chatWait = Add-Bubble 'Claude is thinking...' 'note' }
 }
+# Four tabs, one open at a time: Info (the radio button called ModeWhy), Edit, Formats and Chat.
+function Get-ModeTab { foreach ($p in @(@('ModeChat', 'chat'), @('ModeEdit', 'edit'), @('ModeFormats', 'formats'))) { if ((N $p[0]).IsChecked) { return $p[1] } }; return 'why' }
 function Set-Mode {
-    $chatOn = [bool](N 'ModeChat').IsChecked
-    (N 'ChatCard').Visibility = if ($chatOn) { 'Visible' } else { 'Collapsed' }
-    (N 'WhyCard').Visibility = if ($chatOn) { 'Collapsed' } else { 'Visible' }
-    (N 'WhyHead').Text = if ($chatOn) { 'Talk it through' } else { 'Why this was picked' }
-    if ($chatOn) { Load-Chat }
+    $tab = Get-ModeTab
+    foreach ($p in @(@('WhyCard', 'why'), @('EditCard', 'edit'), @('FormatsCard', 'formats'), @('ChatCard', 'chat'))) { (N $p[0]).Visibility = if ($tab -eq $p[1]) { 'Visible' } else { 'Collapsed' } }
+    if ($tab -eq 'chat') { Load-Chat }
 }
+# Opens a tab when a message sends him to it.
+function Show-Tab([string]$name) { (N $name).IsChecked = $true; Set-Mode }
 function Start-Chat {
     $clip = $script:cur; if (-not $clip -or $script:chat) { return }
     $text = ([string](N 'ChatBox').Text).Trim(); if (-not $text) { return }
@@ -648,7 +665,7 @@ function Start-Chat {
     (N 'ChatBox').Text = ''; foreach ($b in 'ChatSend', 'ChatClear') { (N $b).IsEnabled = $false }
     [void](Add-Bubble $text 'user'); $script:chatWait = Add-Bubble 'Claude is thinking...' 'note'
 }
-(N 'ModeWhy').Add_Click({ Set-Mode }); (N 'ModeChat').Add_Click({ Set-Mode })
+foreach ($n in 'ModeWhy', 'ModeEdit', 'ModeFormats', 'ModeChat') { (N $n).Add_Click({ Set-Mode }) }
 (N 'ChatSend').Add_Click({ Start-Chat })
 (N 'ChatBox').Add_KeyDown({ param($src, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Start-Chat } })
 (N 'ChatClear').Add_Click({ $clip = $script:cur; if (-not $clip -or $script:chat) { return }; Remove-Item (Get-ChatFile $clip) -Force -ErrorAction SilentlyContinue; Load-Chat })
