@@ -4,7 +4,7 @@
 #   2. Opus reads what is said and looks at twelve frames, then decides everything: headline, where the clip starts and
 #      ends, whether to open on a tease, what to cut out, which layout is on screen when, zooms, sounds, the ending.
 #      The formats you ticked and the usual hook structure are given to it as guidance, not as rules.
-#   3. The clip is made (Convert-Clip.ps1 does the editing) and shows under Made clips as "AI's cut".
+#   3. The clip is made (Convert-Clip.ps1 does the editing) and shows in the Library, under Finished, as "AI's cut".
 #   4. Anything it wanted to do but has no tool for is sent to the builder's inbox (Feedback\app-ideas.txt).
 # ASCII-only source.
 param([Parameter(Mandatory = $true)][string]$Path, [string]$Formats = '', [double]$PeakOffset = -1, [string]$SettingsOverride,

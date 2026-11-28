@@ -103,7 +103,7 @@ $(Get-ClipThemeXaml $c)
               <Button x:Name="NextRec" Style="{StaticResource Round}" AutomationProperties.Name="An older recording" ToolTip="An older recording"><TextBlock Text="&#xE76C;" FontFamily="$iconFont" FontSize="11" Margin="0,3,0,0"/></Button>
             </StackPanel>
             <Button x:Name="FolderButton" Tag="&#xE838;" Style="{StaticResource Pill}" Content="Open its folder" Margin="0,0,8,0" ToolTip="The folder this recording's clips are kept in."/>
-            <Button x:Name="NextButton" Tag="&#xE768;" Style="{StaticResource Blue}" Content="Watch on Made clips"/>
+            <Button x:Name="NextButton" Tag="&#xE768;" Style="{StaticResource Blue}" Content="Watch in the Library"/>
           </StackPanel>
         </Grid>
 
@@ -281,7 +281,7 @@ $railXaml
           <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="BackButton" Tag="&#xE72B;" Style="{StaticResource Pill}" Content="All clips" Margin="0,0,8,0"/>
             <Button x:Name="ClipFolderButton" Tag="&#xE838;" Style="{StaticResource Pill}" Content="Open its folder" Margin="0,0,8,0"/>
-            <Button x:Name="ClipNextButton" Tag="&#xE768;" Style="{StaticResource Blue}" Content="Watch it on Made clips"/>
+            <Button x:Name="ClipNextButton" Tag="&#xE768;" Style="{StaticResource Blue}" Content="Watch it in the Library"/>
           </StackPanel>
         </Grid>
         <Grid Margin="4,0,0,16">
@@ -556,7 +556,7 @@ function Show-Needs {
             "<Border Width='32' Height='32' CornerRadius='8' HorizontalAlignment='Left' VerticalAlignment='Top' Background='$(Get-ClipTint $col)'><TextBlock Text='&#x$gl;' FontFamily='$iconFont' FontSize='14' Foreground='$col' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
             "<StackPanel Grid.Column='1'><TextBlock FontSize='13' TextWrapping='Wrap' LineHeight='19'><Run FontWeight='SemiBold' Text='$(Esc $n.Head)'/><Run Text=' '/><Run Foreground='$($c.Sub)' Text='$(Esc $n.Text)'/></TextBlock></StackPanel></Grid>")
         $b = New-Object Windows.Controls.Button; $b.Style = $win.FindResource('Link'); $b.Margin = New-Object Windows.Thickness 0, 4, 0, 0
-        if ($n.Kind -eq 'ready') { $b.Content = 'Watch on Made clips'; $b.Add_Click({ Open-Made $null }) }
+        if ($n.Kind -eq 'ready') { $b.Content = 'Watch in the Library'; $b.Add_Click({ Open-Made $null }) }
         elseif ($n.Kind -eq 'story') { $b.Content = 'Open the Story writer''s desk'; $b.Add_Click({ Show-Stage 'story'; try { (N 'Detail').BringIntoView() } catch { Add-SilentError $_ } }) }
         elseif ($n.Kind -eq 'seat') { $b.Content = 'Open the desk'; $b.Tag = [string]$n.Stage; $b.Add_Click({ param($src, $e) if ($script:data.CrewWait.Dirty.Count -and -not $script:data.CrewWait.Seat) { $script:deskClip = [string]$script:data.CrewWait.Dirty[0] }; Show-Stage ([string]$src.Tag); try { (N 'Detail').BringIntoView() } catch { Add-SilentError $_ } }) }
         else { $b.Content = 'Send it back, or see how it was made'; $b.Tag = [string]$n.Clip; $b.ToolTip = 'Opens the clip: its history, and the door to send it back to a stage with a note or to pass it anyway.'; $b.Add_Click({ param($src, $e) Show-ClipByName ([string]$src.Tag) }) }
@@ -848,7 +848,7 @@ function Show-Recording([switch]$Keep) {
     if ($d.IsWaiting) { $b.Content = $(if ($script:resting) { 'Handing on...' } else { 'Hand on to the Editor' }); $b.Tag = [string][char]0xE72A; $b.IsEnabled = (-not $script:resting); $b.ToolTip = 'You are done at the Story writer''s desk: the clips are cut in your order, with your headlines, and go on down the line.'; $script:nextDo = @{ Do = 'rest' } }
     elseif ($cw.Seat -or $cw.Dirty.Count) { $to = $(if ($cw.Seat) { Get-CrewNextSeat $cw.Seat } else { 'designer' }); $b.Content = $(if ($script:resting) { 'Handing on...' } else { "Hand on to $(Get-CrewThe $to)" }); $b.Tag = [string][char]0xE72A; $b.IsEnabled = (-not $script:resting); $b.ToolTip = 'You are done at this desk: the clips move on down the line. A clip that passes the Designer is made, which takes a few minutes.'; $script:nextDo = @{ Do = 'handon' } }
     elseif ($stopped) { $b.Content = 'See what needs you'; $b.Tag = [string][char]0xE7BA; $script:nextDo = @{ Do = 'clip'; Clip = [string]$stopped.Clip } }
-    elseif ($ready) { $b.Content = 'Watch on Made clips'; $b.Tag = [string][char]0xE768; $script:nextDo = @{ Do = 'made'; Clip = [string]$ready.Clip } }
+    elseif ($ready) { $b.Content = 'Watch in the Library'; $b.Tag = [string][char]0xE768; $script:nextDo = @{ Do = 'made'; Clip = [string]$ready.Clip } }
     elseif ($d.Clips.Count) { $b.Content = 'Open Found clips'; $b.Tag = [string][char]0xE721; $script:nextDo = @{ Do = 'review' } }
     else { $b.Content = 'Go to Home'; $b.Tag = [string][char]0xE80F; $script:nextDo = @{ Do = 'home' } }
     if (-not $d.IsWaiting -and -not ($cw.Seat -or $cw.Dirty.Count)) { $b.IsEnabled = $true; $b.ToolTip = $null }
@@ -862,7 +862,7 @@ function Show-Recording([switch]$Keep) {
 }
 function Show-Rec { $script:clip = $null; (N 'ClipView').Visibility = 'Collapsed'; (N 'RecView').Visibility = $(if ($script:data) { 'Visible' } else { 'Collapsed' }); $script:quiet = $true; (N 'ClipList').SelectedIndex = -1; $script:quiet = $false }
 function Open-Made($clip) {
-    # Made clips shows the clip named in this note first
+    # The Library, on Finished, shows the clip named in this note first
     if (-not $clip -and $script:data) { $clip = $script:data.Clips | Where-Object { $_.Stages.post.state -eq 'needs you' } | Select-Object -First 1 }
     $file = $null; if ($clip) { $file = $clip.Files | Sort-Object LastWriteTime -Descending | Select-Object -First 1 }
     if ($file) { try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-select.txt'), $file.FullName) } catch { Add-SilentError $_ } }
@@ -931,7 +931,7 @@ function Show-Clip($clip) {
             "<TextBlock Text='$(Esc ([string]$stg.line))' FontSize='12' Foreground='$($c.Sub)' TextWrapping='Wrap' LineHeight='17' Margin='0,2,0,0'/></StackPanel></Grid>")))
     }
     $b = N 'ClipNextButton'
-    if ($clip.Files.Count) { $b.Content = 'Watch it on Made clips'; $b.Tag = [string][char]0xE768; $script:clipNextDo = 'made' } else { $b.Content = 'Open Found clips'; $b.Tag = [string][char]0xE721; $script:clipNextDo = 'review' }
+    if ($clip.Files.Count) { $b.Content = 'Watch it in the Library'; $b.Tag = [string][char]0xE768; $script:clipNextDo = 'made' } else { $b.Content = 'Open Found clips'; $b.Tag = [string][char]0xE721; $script:clipNextDo = 'review' }
     Show-SendCard $clip
 }
 
@@ -1009,7 +1009,7 @@ function Check-Sending {
 function Set-PassAnyway {
     $cl = $script:clip; if (-not $cl -or -not $script:data) { return }
     $mf = Join-Path $script:data.Dir 'clips.json'; $n = 0
-    try { foreach ($lay in $cl.Made) { if (-not (Get-ClipPostGate (Read-StageMeta $mf $cl.Clip) $lay).Ok) { [void](Set-ClipPostAnyway $mf $cl.Clip $lay); $n++ } }; Write-Log "$($cl.Clip): passed for posting anyway by you ($n version(s))"; $script:sendOk = $true; $script:sendSaid = 'Passed anyway, by you. It is written in the history. It can now be saved as ready to post on Made clips.' }
+    try { foreach ($lay in $cl.Made) { if (-not (Get-ClipPostGate (Read-StageMeta $mf $cl.Clip) $lay).Ok) { [void](Set-ClipPostAnyway $mf $cl.Clip $lay); $n++ } }; Write-Log "$($cl.Clip): passed for posting anyway by you ($n version(s))"; $script:sendOk = $true; $script:sendSaid = 'Passed anyway, by you. It is written in the history. It can now be saved as ready to post in the Library, under Finished.' }
     catch { $script:sendOk = $false; $script:sendSaid = "Your yes could not be recorded: $($_.Exception.Message)"; Write-Log "pass it anyway failed for $($cl.Clip): $($_.Exception.Message)" }
     Show-Recording -Keep
 }
@@ -1045,7 +1045,7 @@ foreach ($k in 'ai', 'rules', 'you') { (N "DeskWho_$k").Add_Click({ param($src, 
 (N 'SendButton').Add_Click({ Start-SendBack })
 (N 'PassButton').Add_Click({ Set-PassAnyway })
 
-# Made clips (and anything else) can ask for one clip's history: a note with the clips folder and the clip's name.
+# The Library (and anything else) can ask for one clip's history: a note with the clips folder and the clip's name.
 function Read-WantedClip {
     $f = Join-Path $env:TEMP 'clipstudio-stages-clip.txt'; if (-not (Test-Path -LiteralPath $f)) { return $null }
     $t = @(); try { $t = @([IO.File]::ReadAllLines($f)) } catch { Add-SilentError $_ }; Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue

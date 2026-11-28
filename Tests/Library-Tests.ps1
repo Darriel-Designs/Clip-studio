@@ -239,7 +239,7 @@ $f = New-Object Windows.Forms.Form; $f.Text = 'Clip Studio test stand-in'; $f.St
 }
 
 # ---------- the shell ----------
-Check 'Clip-Home.ps1 still parses, the two new tabs are in the bar (Library after Made clips, Resolve last before Settings), and every page file it names exists' {
+Check 'Clip-Home.ps1 still parses, the tabs are in the bar (Library is one tab for All clips and Finished, Resolve last before Settings), and every page file it names exists' {
     $f = Join-Path $root 'Clip-Home.ps1'; $e = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); if ($e.Count) { throw "line $($e[0].Extent.StartLineNumber): $($e[0].Message)" }
     $text = [IO.File]::ReadAllText($f)
     $line = ($text -split "`r?`n" | Where-Object { $_ -match '^\$pageFiles = ' } | Select-Object -First 1); if (-not $line) { throw 'no $pageFiles line' }
@@ -247,7 +247,7 @@ Check 'Clip-Home.ps1 still parses, the two new tabs are in the bar (Library afte
     foreach ($p in $pairs) { if (-not (Test-Path (Join-Path $root $p.Groups[2].Value))) { throw "$($p.Groups[1].Value): $($p.Groups[2].Value) does not exist" } }
     Equal ($pairs | Where-Object { $_.Groups[1].Value -eq 'records' } | ForEach-Object { $_.Groups[2].Value }) 'Library-Page.ps1'; Equal ($pairs | Where-Object { $_.Groups[1].Value -eq 'resolve' } | ForEach-Object { $_.Groups[2].Value }) 'Resolve-Tab.ps1'
     $nav = ($text -split "`r?`n" | Where-Object { $_ -match '^\$navNames = ' } | Select-Object -First 1); $names = @([regex]::Matches($nav, "'(Nav\w+)'") | ForEach-Object { $_.Groups[1].Value })
-    Equal ($names -join ',') 'NavHome,NavReview,NavStages,NavMade,NavRecords,NavPost,NavBrand,NavSocials,NavResolve,NavSettings'
+    Equal ($names -join ',') 'NavHome,NavReview,NavStages,NavRecords,NavPost,NavBrand,NavSocials,NavResolve,NavSettings'
     foreach ($n in $names) { if ($text -notmatch "x:Name=`"$n`"") { throw "$n is not in the tab bar" } }
     if ($text -notmatch 'x:Name="NavRecords" GroupName="nav" Tag="records"' -or $text -notmatch 'x:Name="NavResolve" GroupName="nav" Tag="resolve"') { throw 'a tab has the wrong tag' }
     $order = @([regex]::Matches($text, '<RadioButton x:Name="(Nav\w+)" GroupName="nav"') | ForEach-Object { $_.Groups[1].Value }); Equal ($order -join ',') ($names -join ',') }
@@ -256,6 +256,54 @@ Check 'the new scripts parse, are plain ASCII and have the line endings of their
         $f = Join-Path $root $n; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); if ($e.Count) { throw "$n line $($e[0].Extent.StartLineNumber): $($e[0].Message)" }
         $b = [IO.File]::ReadAllBytes($f); if ($b.Length -ge 3 -and $b[0] -eq 0xEF) { throw "$n has a byte-order mark" }; foreach ($x in $b) { if ($x -gt 127) { throw "$n is not ASCII" } }
         $lf = 0; $crlf = 0; for ($i = 0; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10) { if ($i -gt 0 -and $b[$i - 1] -eq 13) { $crlf++ } else { $lf++ } } }; if ($lf) { throw "$n has $lf lines ending in LF alone" } } }
+# ---------- Made clips and the Library are one tab, Library, with two views ----------
+function Get-HomeFn([string]$name) {
+    $f = Join-Path $root 'Clip-Home.ps1'; $e = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e)
+    $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+    if (-not $fn) { throw "Clip-Home.ps1 has no $name" }
+    return $fn.Extent.Text
+}
+Check 'one Library tab with two views: the switch (All clips, Finished) is drawn once by the window, and both views light the Library tab' {
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1'))
+    foreach ($need in 'x:Name="LibSwitch"', 'x:Name="LibAll" GroupName="libview" Tag="records" Content="All clips"', 'x:Name="LibFinished" GroupName="libview" Tag="library" Content="Finished"', "\(\`$inLib -and \(N \`$n\)\.Tag -eq 'records'\)", "\`$inLib = \(\`$name -in 'records', 'library'\)") { if ($t -notmatch $need) { throw "Clip-Home.ps1 has no: $need" } }
+    if ($t -match 'NavMade') { throw 'the Made clips tab is still in the window' }
+    $line = ($t -split "`r?`n" | Where-Object { $_ -match '^\$pageFiles = ' } | Select-Object -First 1)
+    if ($line -notmatch "records = 'Library-Page\.ps1'" -or $line -notmatch "library = 'Clip-Library\.ps1'") { throw 'a Library view lost its page' }
+    foreach ($f in 'Library-Page.ps1', 'Clip-Library.ps1') { $x = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($need in 'function Enter-Page', 'function Leave-Page', 'function Close-Page', '\$script:PageContent') { if ($x -notmatch $need) { throw "$f has no $need" } } }
+    $fin = [IO.File]::ReadAllText((Join-Path $root 'Clip-Library.ps1')); foreach ($keep in 'Ready to post', 'Send to CapCut', 'Show file', 'Edit clip', 'Delete clip', 'Open in Resolve', 'Ask for changes') { if ($fin -notmatch [regex]::Escape($keep)) { throw "Finished lost: $keep" } } }
+Check 'the Library remembers the view he was on; "library" lands on Finished and "records" on All clips; the Editor, Found clips and Stages ask for Finished' {
+    $src = (Get-HomeFn 'Get-LibraryView') + "`n" + (Get-HomeFn 'Set-LibraryView')
+    $was = $env:TEMP; $dir = Join-Path ([IO.Path]::GetTempPath()) ('libview-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $dir | Out-Null
+    try {
+        $env:TEMP = $dir; $Preview = $null; Invoke-Expression $src
+        Equal (Get-LibraryView) 'records'
+        Set-LibraryView 'library'; Equal (Get-LibraryView) 'library'
+        Set-LibraryView 'bogus'; Equal (Get-LibraryView) 'library'
+        Set-LibraryView 'records'; Equal (Get-LibraryView) 'records'
+        if (Test-Path (Join-Path $root 'settings.json')) { $s = [IO.File]::ReadAllText((Join-Path $root 'settings.json')); if ($s -match 'libview') { throw 'the view is kept in settings.json' } }
+    } finally { $env:TEMP = $was; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1'))
+    if ($t -notmatch "\(N 'LibAll'\)\.IsChecked = \(\`$name -eq 'records'\); \(N 'LibFinished'\)\.IsChecked = \(\`$name -eq 'library'\)") { throw 'Show-Page does not set the switch from the page' }
+    if ($t -notmatch "if \(\`$t -eq 'records'\) \{ \`$t = Get-LibraryView \}") { throw 'the Library tab does not open on the last view' }
+    if ($t -notmatch "\(N 'MadeButton'\)\.Add_Click\(\{ Show-Page 'library' \}\)") { throw 'Home''s button does not open Finished' }
+    if ([IO.File]::ReadAllText((Join-Path $root 'Clip-Editor.ps1')) -notmatch "clipstudio-nav\.txt'\), 'library'") { throw 'the Editor''s back button does not go to Finished' }
+    if ([IO.File]::ReadAllText((Join-Path $root 'Clip-Review.ps1')) -notmatch "clipstudio-nav\.txt'\), 'library'") { throw 'Found clips does not jump to Finished' }
+    if ([IO.File]::ReadAllText((Join-Path $root 'Clip-Stages.ps1')) -notmatch "Go-Page 'library'") { throw 'Stages does not open Finished' } }
+Check 'the green not-watched dot is on the Library tab, with its tooltip, and nowhere else but Post' {
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1'))
+    $s = $t.IndexOf('<RadioButton x:Name="NavRecords"'); $e = $t.IndexOf('</RadioButton>', $s); $tab = $t.Substring($s, $e - $s)
+    if ($tab -notmatch 'x:Name="LibraryDot"') { throw 'no dot on the Library tab' }
+    if ($t -match 'MadeDot') { throw 'the old dot is still there' }
+    if ($t -notmatch "\(N 'NavRecords'\)\.ToolTip = if \(\`$n -gt 0\) \{ \`"\`$n finished clip") { throw 'the Library tab''s tooltip does not say how many are unwatched' } }
+Check 'no "Made clips" is left in any script of the app: nothing on screen, in the AI''s words, or in a note names the old tab' {
+    foreach ($f in Get-ChildItem $root -Filter *.ps1) { $x = [IO.File]::ReadAllText($f.FullName); if ($x -cmatch 'Made clips') { throw "$($f.Name) still says Made clips" } }
+    foreach ($f in 'Clip-Home.ps1', 'Clip-Library.ps1', 'Clip-Stages.ps1', 'Clip-Editor.ps1', 'Clip-Review.ps1', 'Post-Queue.ps1', 'Library-Page.ps1') { $x = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($m in [regex]::Matches($x, '(?:Content|Text|ToolTip|Title)="([^"]*)"')) { if ($m.Groups[1].Value -cmatch '(?i)made clips') { throw "$f shows: $($m.Groups[1].Value)" } } } }
+Check 'Home''s activity list shows a sentence once when it repeats back to back (the same thing at a later minute too), and keeps what is not a repeat' {
+    $src = Get-HomeFn 'Remove-RepeatedActivity'; Invoke-Expression $src
+    $o = @(Remove-RepeatedActivity @('4:32 pm  DaVinci Resolve brought in', '4:32 pm  DaVinci Resolve brought in', '4:33 pm  DaVinci Resolve brought in', '4:33 pm  Clip 1 made (Full screen)', '4:34 pm  DaVinci Resolve brought in'))
+    Equal $o.Count 3; Equal $o[0] '4:32 pm  DaVinci Resolve brought in'; Equal $o[1] '4:33 pm  Clip 1 made (Full screen)'; Equal $o[2] '4:34 pm  DaVinci Resolve brought in'
+    Equal @(Remove-RepeatedActivity @()).Count 0; Equal @(Remove-RepeatedActivity @('4:32 pm  A')).Count 1
+    if ([IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1')) -notmatch 'Remove-RepeatedActivity \$lines \| Select-Object -Last 5') { throw 'the list does not use it' } }
 # ---------- flow pass 2: Home's activity list in his words, one set of layout names, one main button ----------
 $script:flowAct = $null
 function Get-ActivityFn {

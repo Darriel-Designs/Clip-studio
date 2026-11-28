@@ -221,8 +221,8 @@ $formatCards
               <RadioButton x:Name="EditFree" GroupName="who" Content="AI free hand" Style="{StaticResource Seg}" ToolTip="The AI editor writes its own edit from scratch with no template, so it can do things the app has no button for. About ten minutes, and it uses more of your Claude usage."/>
             </UniformGrid>
           </Border>
-          <Button x:Name="AiCutButton" Tag="&#xE99A;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI's cut: let the AI edit it" Margin="0,18,0,0" ToolTip="The AI editor makes the best clip it can from this clip by its own judgement: where it starts and ends, what to cut, layouts, zooms, headline, ending. Your ticked formats guide it but do not limit it. It appears under Made clips as AI's cut, next to your own versions."/>
-        <Button x:Name="FreeCutButton" Tag="&#xE945;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI free hand (slower)" Margin="0,8,0,0" ToolTip="The AI editor gets the footage and writes its own editing commands, with no template at all, like handing the video to the Claude app. It can do things the app has no button for. Takes around ten minutes and uses more of your Claude usage. It appears under Made clips as AI free hand."/>
+          <Button x:Name="AiCutButton" Tag="&#xE99A;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI's cut: let the AI edit it" Margin="0,18,0,0" ToolTip="The AI editor makes the best clip it can from this clip by its own judgement: where it starts and ends, what to cut, layouts, zooms, headline, ending. Your ticked formats guide it but do not limit it. It appears in the Library, under Finished, as AI's cut, next to your own versions."/>
+        <Button x:Name="FreeCutButton" Tag="&#xE945;" Visibility="Collapsed" Style="{StaticResource Pill}" Content="AI free hand (slower)" Margin="0,8,0,0" ToolTip="The AI editor gets the footage and writes its own editing commands, with no template at all, like handing the video to the Claude app. It can do things the app has no button for. Takes around ten minutes and uses more of your Claude usage. It appears in the Library, under Finished, as AI free hand."/>
         <Button x:Name="MakeButton" Tag="&#xE8C6;" Style="{StaticResource Blue}" Content="Make clip" Margin="0,10,0,0"/>
           <Grid Margin="0,10,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.1*"/></Grid.ColumnDefinitions>
@@ -231,7 +231,7 @@ $formatCards
           </Grid>
           <UniformGrid Rows="1" Margin="0,10,0,0">
             <Button x:Name="SkipButton" Tag="&#xE711;" Style="{StaticResource Pill}" Content="Not a clip" Margin="0,0,5,0" Height="34" ToolTip="Mark it as not worth making. Nothing is deleted."/>
-            <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="34" ToolTip="Sends this found clip to the Recycle Bin. Versions already made from it stay under Made clips."/>
+            <Button x:Name="DeleteButton" Tag="&#xE74D;" Style="{StaticResource Pill}" Content="Delete clip" Foreground="$($c.Bad)" Margin="5,0,0,0" Height="34" ToolTip="Sends this found clip to the Recycle Bin. Versions already made from it stay in the Library, under Finished."/>
           </UniformGrid>
           <TextBlock x:Name="StatusText" Text="" Style="{StaticResource Sub}" Margin="4,14,4,0" LineHeight="18"/>
         </StackPanel>
@@ -407,11 +407,11 @@ function Finish-Job {
         if ($script:cur.Path -eq $clip.Path) {
             Build-Versions
             if ($fresh) {
-                $msg = "Made: $((($fresh | ForEach-Object { $MadeName[$_] }) -join ', ')). It is under the Made clips tab."
-                if ($job.Mixed -and $made.Contains('alt') -and (Get-Item $made['alt']).LastWriteTime -ge $job.Started.AddSeconds(-2)) { $msg = "Made one clip that uses your formats together, plus an Other version of the same clip. Both are under the Made clips tab." }
-                elseif ($job.Mixed) { $msg = "Made one clip that uses your formats together. It is under the Made clips tab." }
+                $msg = "Made: $((($fresh | ForEach-Object { $MadeName[$_] }) -join ', ')). It is in the Library, under Finished."
+                if ($job.Mixed -and $made.Contains('alt') -and (Get-Item $made['alt']).LastWriteTime -ge $job.Started.AddSeconds(-2)) { $msg = "Made one clip that uses your formats together, plus an Other version of the same clip. Both are in the Library, under Finished." }
+                elseif ($job.Mixed) { $msg = "Made one clip that uses your formats together. It is in the Library, under Finished." }
                 if ($Embedded) {
-                    # take the user straight to the finished clip in the Made clips tab
+                    # take the user straight to the finished clip, in the Library under Finished
                     try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-select.txt'), [string]$made[$fresh[0]]); [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-nav.txt'), 'library') } catch { Add-SilentError $_ }
                 }
                 if ($missing) { $msg += " Not made: $((($missing | ForEach-Object { $MadeName[$_] }) -join ', ')). The details are in the app's activity list on Home." }
@@ -479,7 +479,7 @@ function Start-MakeFromForm {
     $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Make-FreeCut.ps1')`" -Path `"$($script:cur.Path)`" -PeakOffset $($script:payoff.ToString('0.0', $inv)) -ResultFile `"$res`" -Quiet"
     $script:aiJob = @{ Proc = $proc; Result = $res }
     (N 'AiCutButton').IsEnabled = $false; (N 'FreeCutButton').IsEnabled = $false; (N 'FreeCutButton').Content = 'The AI is editing free-hand...'
-    Set-Status 'The AI editor is building its own edit of this clip from scratch. This one takes around ten minutes. You can keep reviewing other clips meanwhile; it will show under Made clips as AI free hand.'
+    Set-Status 'The AI editor is building its own edit of this clip from scratch. This one takes around ten minutes. You can keep reviewing other clips meanwhile; it will show in the Library, under Finished, as AI free hand.'
 })
 # AI's cut: the AI editor makes its own version of this moment. It runs on the side, so reviewing can carry on.
 $script:aiJob = $null
@@ -490,13 +490,13 @@ $script:aiJob = $null
     $proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'Make-AiCut.ps1')`" -Path `"$($script:cur.Path)`" -Formats `"$($fm -join ',')`" -PeakOffset $($script:payoff.ToString('0.0', $inv)) -ResultFile `"$res`" -Quiet"
     $script:aiJob = @{ Proc = $proc; Result = $res }
     (N 'AiCutButton').IsEnabled = $false; (N 'FreeCutButton').IsEnabled = $false; (N 'AiCutButton').Content = 'The AI is cutting it...'
-    Set-Status 'The AI editor is making its own cut of this clip. It takes a few minutes. You can keep reviewing other clips meanwhile; it will show under Made clips as AI''s cut.'
+    Set-Status 'The AI editor is making its own cut of this clip. It takes a few minutes. You can keep reviewing other clips meanwhile; it will show in the Library, under Finished, as AI''s cut.'
 })
 # What the chat does once the plan is agreed: put it in the form and make the clip, with no extra button to press.
 function Invoke-ChatPlan([string]$json, $clip) {
     $did = Set-FormFromChat $json
     if (-not $did) { [void](Add-Bubble 'Nothing in that plan could be used, so nothing was made.' 'note'); return }
-    if (Start-MakeFromForm) { Add-ChatNote $clip "[Clip Studio] The clip is being made with: $did."; [void](Add-Bubble "Making the clip now with: $did. It will be under Made clips in a few minutes." 'note') }
+    if (Start-MakeFromForm) { Add-ChatNote $clip "[Clip Studio] The clip is being made with: $did."; [void](Add-Bubble "Making the clip now with: $did. It will be in the Library, under Finished, in a few minutes." 'note') }
     else { $why = [string](N 'StatusText').Text; Add-ChatNote $clip "[Clip Studio] The form was filled in ($did) but the clip was not made: $why"; [void](Add-Bubble "Filled in: $did. Not made yet: $why" 'note') }
 }
 (N 'CapCutButton').Add_Click({
@@ -522,7 +522,7 @@ function Invoke-ChatPlan([string]$json, $clip) {
     $posted = Join-Path $hlRoot 'Posted'; New-Item -ItemType Directory -Force $posted | Out-Null
     $title = ([string](N 'TitleBox').Text).Trim() -replace '[\\/:*?"<>|]', ''
     # Post takes only checked clips (Save-ClipToPost in Stages.ps1): a version whose check failed or was never run is not
-    # saved from here, and the reason is said. Overruling that is done on Made clips ("Ready to post anyway"), where it is recorded as yours.
+    # saved from here, and the reason is said. Overruling that is done in the Library, under Finished ("Ready to post anyway"), where it is recorded as yours.
     $okN = 0; $refused = @()
     foreach ($l in $made.Keys) {
         $name = if ($title) { "$title ($($MadeName[$l])).mp4" } else { Split-Path $made[$l] -Leaf }
@@ -531,13 +531,13 @@ function Invoke-ChatPlan([string]$json, $clip) {
     }
     if ($okN) { Save-Fields @{ status = 'saved' }; Refresh-ListItem $script:cur }
     Write-Log "$($script:cur.Base): saved $okN file(s) to Posted$(if ($refused) { "; not saved: $($refused -join ' | ')" })"
-    Set-Status ($(if ($okN) { "Sent $okN version$(if ($okN -ne 1) { 's' }) to the Post tab." } else { 'Nothing was sent to the Post tab.' }) + $(if ($refused) { "`nNot sent. " + ($refused -join "`n") + "`nTo overrule that, use Ready to post anyway on Made clips: it is written in the clip's history as your call." } else { '' }))
+    Set-Status ($(if ($okN) { "Sent $okN version$(if ($okN -ne 1) { 's' }) to the Post tab." } else { 'Nothing was sent to the Post tab.' }) + $(if ($refused) { "`nNot sent. " + ($refused -join "`n") + "`nTo overrule that, use Ready to post anyway in the Library, under Finished: it is written in the clip's history as your call." } else { '' }))
 })
 (N 'SkipButton').Add_Click({ if (-not $script:cur) { return }; Save-Fields @{ status = 'skipped' }; Refresh-ListItem $script:cur; Set-Status 'Marked as not a clip. Nothing was deleted.' })
 (N 'DeleteButton').Add_Click({
     $clip = $script:cur; if (-not $clip) { return }
     if ($script:job -and $script:job.Clip.Path -eq $clip.Path) { Set-Status 'This clip is being worked on right now. Wait until it is done, then delete it.'; return }
-    if ((N 'DeleteButton').Content -ne 'Press again to delete') { (N 'DeleteButton').Content = 'Press again to delete'; Set-Status 'This sends the found clip to the Recycle Bin. Versions already made from it stay under Made clips.'; return }
+    if ((N 'DeleteButton').Content -ne 'Press again to delete') { (N 'DeleteButton').Content = 'Press again to delete'; Set-Status 'This sends the found clip to the Recycle Bin. Versions already made from it stay in the Library, under Finished.'; return }
     (N 'DeleteButton').Content = 'Delete clip'
     try {
         if ($script:pv -and -not $script:pv.HasExited) { try { $script:pv.Kill() } catch { Add-SilentError $_ } }
@@ -738,7 +738,7 @@ $timer.Add_Tick({
         $aj = $script:aiJob; $script:aiJob = $null; $ar = $null
         try { $ar = Get-Content $aj.Result -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Add-SilentError $_ }; Remove-Item $aj.Result -Force -ErrorAction SilentlyContinue
         (N 'AiCutButton').IsEnabled = $true; (N 'AiCutButton').Content = "AI's cut: let the AI edit it"; (N 'FreeCutButton').IsEnabled = $true; (N 'FreeCutButton').Content = 'AI free hand (slower)'
-        Set-Status $(if ($ar) { "$([string]$ar.summary)$(if ($ar.ok) { ' It is under the Made clips tab.' })" } else { 'The AI''s cut did not finish. The reason is in the activity log on the Home tab.' })
+        Set-Status $(if ($ar) { "$([string]$ar.summary)$(if ($ar.ok) { ' It is in the Library, under Finished.' })" } else { 'The AI''s cut did not finish. The reason is in the activity log on the Home tab.' })
     }
     if ($script:chat -and $script:chat.Proc.HasExited) {
         $ch = $script:chat; $script:chat = $null; $r = $null

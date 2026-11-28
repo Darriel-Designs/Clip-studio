@@ -1021,7 +1021,7 @@ function Get-FoundClipFiles {
 # ---------- finding highlights again never deletes ----------
 # Before a recording is searched again, what was found and made for it is moved, whole, into
 # Earlier\<date and time> inside that recording's clips folder: the found clips, their notes, and every finished
-# version. Finished clips stay under Made clips (their notes travel with them); the old found clips leave the
+# version. Finished clips stay in the Library under Finished (their notes travel with them); the old found clips leave the
 # Found clips page, where the new search takes their place. Nothing is removed from the disk.
 # Returns the folder they went to, or $null when there was nothing to set aside. If a clip is open somewhere,
 # nothing is moved and the reason is thrown in plain words.
@@ -1240,7 +1240,7 @@ function Complete-MadeClip([string]$Temp, [string]$Final, [string]$MetaFile, [st
 
 # ---------- what the check said about a finished clip ----------
 # Every finished clip is checked before it is shown as made (Check-Clip.ps1), and the result is kept with it in
-# clips.json as "check_<layout>". This is what Made clips shows for one clip. $meta: the clip's entry in clips.json.
+# clips.json as "check_<layout>". This is what the Library shows for one finished clip. $meta: the clip's entry in clips.json.
 # Mark: '' when it passed (or was made before there was a check), else 'Needs a look'. Tip and Said: the reasons.
 function Get-ClipCheckMark($meta, [string]$layout) {
     $o = [pscustomobject]@{ Mark = ''; Tip = ''; Said = '' }

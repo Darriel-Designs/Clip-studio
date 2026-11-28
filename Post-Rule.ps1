@@ -38,7 +38,7 @@ function Get-PostedGate([string]$PostedFile) {
     $dir = Split-Path $PostedFile -Parent; $name = Split-Path $PostedFile -Leaf
     $e = (Read-PostedMap $dir)[$name]
     if (-not $e -or -not [string]$e.clip) {
-        $o = [pscustomobject]@{ Ok = $false; Kind = 'not checked'; Why = 'It is not on record which clip this file came from (it was saved before the app kept that), so it is not known whether it passed its check. Save it again from Made clips, or overrule this yourself.'; Line = 'Not checked: where it came from is not on record'; Passed = 0; Total = 0; Anyway = $false; Source = $null }
+        $o = [pscustomobject]@{ Ok = $false; Kind = 'not checked'; Why = 'It is not on record which clip this file came from (it was saved before the app kept that), so it is not known whether it passed its check. Save it again in the Library, under Finished, or overrule this yourself.'; Line = 'Not checked: where it came from is not on record'; Passed = 0; Total = 0; Anyway = $false; Source = $null }
         if ($e -and $e.anyway -and [string]$e.anyway.by -eq 'you') { $o.Ok = $true; $o.Anyway = $true; $o.Line = 'You passed it anyway (not checked)'; $o.Why = "You passed it for posting yourself. $($o.Why)" }
         return $o
     }
@@ -46,7 +46,7 @@ function Get-PostedGate([string]$PostedFile) {
     $g = Get-ClipPostGate $meta ([string]$e.layout); $g | Add-Member -NotePropertyName Source -NotePropertyValue $e
     $ck = $null; if ($meta) { $ck = $meta."check_$([string]$e.layout)" }
     if ($g.Ok -and -not $g.Anyway -and $ck -and [string]$e.checked -cne [string]$ck.checked) {
-        $g.Ok = $false; $g.Kind = 'not checked'; $g.Line = 'Not checked: the clip was made again after this copy was saved'; $g.Why = 'The clip was made again after this copy was saved, so the check on record is not for this file. Save it again from Made clips.'
+        $g.Ok = $false; $g.Kind = 'not checked'; $g.Line = 'Not checked: the clip was made again after this copy was saved'; $g.Why = 'The clip was made again after this copy was saved, so the check on record is not for this file. Save it again in the Library, under Finished.'
     }
     if ($g.Ok -and -not $g.Anyway -and $e.PSObject.Properties['anyway'] -and $e.anyway -and [string]$e.anyway.by -eq 'you') { $g.Anyway = $true; $g.Line = 'You passed it anyway (a copy saved before the clip was made again)' }
     return $g

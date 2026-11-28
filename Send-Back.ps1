@@ -3,7 +3,7 @@
 # From a clip on the Stages tab you pick a stage (Cut, Look, Sound or Check) and write a note in your own words. Then:
 #   1. the version there is now is SET ASIDE, never deleted: its finished files and its notes are copied, whole, into
 #      Earlier\<date and time> inside the recording's clips folder (the same place a new search sets earlier clips
-#      aside), where Made clips still shows and plays them;
+#      aside), where the Library still shows and plays them;
 #   2. the stage does its part again, WITHOUT the AI:
 #        Cut     the plain instructions in the note that the rules can act on are carried out on the clip's pieces
 #                (shorter, start later / earlier by N seconds, end earlier / later by N seconds, drop the last
@@ -270,11 +270,11 @@ function Invoke-SendBack([string]$MetaFile, [string]$ClipBase, [string]$Stage, [
     $why = @()
     if ($did.Count) { $why += 'Done without the AI: ' + ($did -join ' ') }
     if ($not.Count) { $why += 'Not done: ' + (($not | ForEach-Object { ([string]$_).TrimEnd('.') + '.' }) -join ' ') }
-    if ($parsed.NeedsAi.Count) { $why += "This part of the note needs the AI to act on it, and the AI was not called: `"$($parsed.NeedsAi -join '; ')`". It is kept here for when you ask the AI yourself (Ask for changes, on Made clips)." }
+    if ($parsed.NeedsAi.Count) { $why += "This part of the note needs the AI to act on it, and the AI was not called: `"$($parsed.NeedsAi -join '; ')`". It is kept here for when you ask the AI yourself (Ask for changes, in the Library, under Finished)." }
     if (-not $parsed.Note) { $why += 'No note was written.' }
     $does = switch ($Stage) { 'cut' { 'The clip is made, levelled and checked again.' } 'look' { 'The clip is made again in your Brand, then levelled and checked again.' } 'sound' { 'Every finished version is levelled again, then checked again.' } default { 'Every finished version is checked again.' } }
     if (-not $layouts.Count) { $does = 'There is no finished version yet, so nothing was made again.' }
-    $why += $does; if ($res.Aside) { $why += "The version before this is kept: Earlier\$(Split-Path $res.Aside -Leaf), and it still plays on Made clips." }
+    $why += $does; if ($res.Aside) { $why += "The version before this is kept: Earlier\$(Split-Path $res.Aside -Leaf), and it still plays in the Library, under Finished." }
     $vals['sendBack'] = [pscustomobject][ordered]@{ stage = $Stage; note = $parsed.Note; by = $who; at = (Get-Date).ToString('s'); try = $res.Try; state = 'running'; said = ''; needsAi = @($parsed.NeedsAi); aside = $(if ($res.Aside) { Split-Path $res.Aside -Leaf } else { '' }) }
     Update-ClipMeta $MetaFile $ClipBase $vals -OnlyIfExists
     if ($byApp) { Add-ClipHistory $MetaFile $ClipBase $Stage 'the rules' "Answering ${From}: $(if ($did.Count) { $did -join ' ' } else { $does })" (($why | Where-Object { $_ -notlike 'Done without the AI:*' -and $_ -ne 'No note was written.' }) -join ' ') '' "sentback:$Stage" $res.Try }

@@ -68,7 +68,7 @@ button in the live app since the large rounds of changes.
 - [ ] Home: process a recording, find highlights, delete one, check setup, send feedback, check for updates.
 - [ ] Found clips: play, move the payoff, +15 s start and end, each "Who edits it" choice, Make clip, Save,
       Not a clip, Delete, and a chat that ends in a made clip.
-- [ ] Made clips: play, Ask for changes and Undo, chat, Edit clip, Send to CapCut, Delete.
+- [ ] Library, Finished view: play, Ask for changes and Undo, chat, Edit clip, Send to CapCut, Delete.
 - [ ] Editor: move a sound, fix a caption line, cut a section, make the clip again.
 - [ ] Post: caption drafts appear, Redraft, Copy caption, Post with "Post for me" off, Mark posted.
 - [ ] Brand: every control redraws the preview; Save; a new clip uses the look.

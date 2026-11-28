@@ -41,7 +41,7 @@ To see a page without opening the app (writes a PNG, touches nothing):
 powershell -NoProfile -ExecutionPolicy Bypass -File Clip-Home.ps1 -Preview out.png -Page home
 ```
 
-Pages: `home review stages library records post brand socials resolve settings editor ai seats` (`records` is the Library tab, `library` is Made clips).
+Pages: `home review stages library records post brand socials resolve settings editor ai seats` (`records` is the Library tab on All clips, `library` is the same tab on Finished, the old Made clips page: the shell draws one switch for the two).
 
 To make a test clip, copy a found clip and its `clips.json` into a scratch folder and run `Convert-Clip.ps1`
 on the copy with `-SettingsOverride`. Never test on the creator's real clips: output goes next to the input.
@@ -70,7 +70,7 @@ on the copy with `-SettingsOverride`. Never test on the creator's real clips: ou
 | Part | Files |
 |---|---|
 | Background part: tray icon, F7/F8 hotkeys, runs steps after a stream | `ClipHotkeys.ps1`, `After-Stream.ps1` |
-| The window. Each tab is a page loaded as its own module; a page exports `Enter-Page`, `Leave-Page`, `Close-Page` and sets `$script:PageContent` | `Clip-Home.ps1` (shell and Home), `Clip-Review.ps1` (Found clips), `Clip-Library.ps1` (Made clips), `Clip-Stages.ps1` (Stages: one recording as its seven stages, and one clip's history), `Post-Queue.ps1`, `Clip-Brand.ps1`, `Clip-Socials.ps1`, `Clip-Settings.glass.ps1`, `Clip-Editor.ps1`, `Clip-Ai.ps1` |
+| The window. Each tab is a page loaded as its own module; a page exports `Enter-Page`, `Leave-Page`, `Close-Page` and sets `$script:PageContent` | `Clip-Home.ps1` (shell and Home), `Clip-Review.ps1` (Found clips), `Clip-Library.ps1` (Finished, a view of the Library tab), `Clip-Stages.ps1` (Stages: one recording as its seven stages, and one clip's history), `Post-Queue.ps1`, `Clip-Brand.ps1`, `Clip-Socials.ps1`, `Clip-Settings.glass.ps1`, `Clip-Editor.ps1`, `Clip-Ai.ps1` |
 | Understanding a recording first (Reactions) | `Understand-Recording.ps1` (when a song plays, which song, who is on camera, what is said), with `helpers\understand.py` for the parts PowerShell cannot do |
 | Finding moments | `Find-Highlights.ps1` nominates by loudness and speech, or for Reactions from the understanding; `Reaction-Moments.ps1` turns what was understood into moments (a Reactions clip is one), by plain rules; `Claude-Picker.ps1` has the AI judge them |
 | The stages of a clip | `Stages.ps1`: the seven stages (Understand, Story, Cut, Look, Sound, Check, Post) and the record of them kept with each clip in `clips.json` (`stage`, `stages`, `history`: who decided each thing, what, why, when). Worked out from what the steps already write; written only through `Update-ClipMeta` |
@@ -205,7 +205,7 @@ given the whole understanding and the rule-made moments, and returns the same fi
 `Convert-Clip.ps1` calls `Test-FinishedClip` (`Check-Clip.ps1`) on every finished version, after the last levelling. The
 result goes into `clips.json` as `check_<layout>`: pass, fail or not checked for each check, the value measured, and for
 a picture fail the frame, saved beside the clip as `<clip> check <which>.jpg`. A clip that fails, or could not be
-checked, is `needs a look` with its reasons: Made clips shows that on its card, and the tray tip says so. What the clip
+checked, is `needs a look` with its reasons: the Library (Finished) shows that on its card, and the tray tip says so. What the clip
 maker put on the picture is noted first (`drawn_<layout>`), so the check knows which words to look for on the frames.
 
 - Every check FAILS CLOSED: a missing tool or missing data is "not checked", and the clip is not passed as clean.
@@ -369,11 +369,11 @@ clip and a Resolve tab. `Clip-Record.ps1` holds all of it; nothing else writes a
   every file it writes into Formatted carries ` v<N>` before the extension (`Get-ClipNextVersion`), so no earlier file is opened
   for writing. Below approved a make is exactly as before (round 5's clip 04 and the two-person clip were re-made byte-identical).
   The finder gives every clip it writes a record before anything is made (`New-ClipRecord`); so does `Make-AiCut.ps1`, which
-  also refuses to replace an approved AI cut. The check, Made clips and the post queue read ` v<N>` names. Trap: the layout-keyed
+  also refuses to replace an approved AI cut. The check, the Library's Finished view and the post queue read ` v<N>` names. Trap: the layout-keyed
   fields (`check_<layout>`, `drawn_`, `map_`, `level_`) belong to the newest version of that layout.
 - **The Library tab** (`Library-Page.ps1`, tag `records`): one row per record across every recording, newest change first, filter
   by stage and by recording, the numbers typed in place (`Set-ClipRecordNumbers` refuses anything but whole numbers 0 or more),
-  and a finished clip plays in the page's own player. Made clips is unchanged (it is one card per finished FILE).
+  and a finished clip plays in the page's own player. Finished, the other view of the same tab, is unchanged (it is one card per finished FILE).
 - **The Resolve tab** (`Resolve-Tab.ps1`, `Resolve-Window.ps1`, tag `resolve`): pressed, it finds Resolve's main window (process
   `Resolve`), fits it to the page area under the app's tab bar in screen pixels, and brings it to the front; it fits it again when
   the app window moves or changes size; leaving the tab brings the app back. Not open: one line, "DaVinci Resolve is not open."
@@ -382,11 +382,11 @@ clip and a Resolve tab. `Clip-Record.ps1` holds all of it; nothing else writes a
 - **The Mac page** (`Export-LibraryPage`): one self-contained `index.html` (data inline, no outside file, no path, nothing from
   settings) in a `Library page` folder beside the Highlights folder, written again after every record write. Serving it to the
   Mac is not built (it would open a port).
-- The window is 1452 px wide (was 1276) so the ten tabs fit beside the wordmark.
+- The window is 1452 px wide (was 1276) so the tabs fit beside the wordmark (nine since Made clips became the Finished view of the Library). The Library is ONE tab with a switch above the page: All clips (page key `records`, Library-Page.ps1) and Finished (page key `library`, Clip-Library.ps1). Each page stays its own module; the shell lights the Library tab for both, draws the switch once, remembers the last view in a note in the temp folder (clipstudio-libview.txt), and puts the green not-watched dot on the Library tab. Show-Page records shows All clips, Show-Page library shows Finished, and the nav drop file takes either key.
 
 ### Open in DaVinci Resolve
 
-Made clips has "Open in Resolve". `New-ResolveTimeline` (Resolve-Timeline.ps1) writes `<clip>.fcpxml` beside the clip
+The Finished view of the Library has "Open in Resolve". `New-ResolveTimeline` (Resolve-Timeline.ps1) writes `<clip>.fcpxml` beside the clip
 (FCPXML 1.9, which Resolve's own import reads): every piece the clip shows is its own timeline clip on THE RECORDING, at
 the moment's own times rounded to whole frames, so there is footage either side of every cut; each piece carries a note
 of what it is and why the stretch before it was cut; the finished clip lies on a second track, picture only, as the

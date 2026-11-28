@@ -1,5 +1,5 @@
 # The Library: one row for every clip record across every recording, at any stage, newest change first.
-# Made clips shows finished videos with their watch-and-post actions; this page shows the whole life of each clip:
+# The Finished view shows finished videos with their watch-and-post actions; this page shows the whole life of each clip:
 # which stage it is at, when it last changed, how it did once posted. The stage is read from the clip's record, never worked out here.
 #   - the numbers (likes, saves, shares, views) are typed in on the row and saved with Save (or Enter); empty is allowed,
 #     and a wrong one is refused with the reason, on the page
@@ -60,7 +60,7 @@ $(Get-ClipThemeXaml $c)
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="292"/></Grid.ColumnDefinitions>
       <StackPanel Grid.Column="0">
         <Grid Margin="13,0,17,5">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="104"/><ColumnDefinition Width="118"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="108"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="104"/><ColumnDefinition Width="118"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="66"/><ColumnDefinition Width="128"/></Grid.ColumnDefinitions>
           <TextBlock Text="Clip" Style="{StaticResource Head}" Margin="4,0,0,0"/>
           <TextBlock Grid.Column="1" Text="Stage" Style="{StaticResource Head}" Margin="0"/>
           <TextBlock Grid.Column="2" Text="Last change" Style="{StaticResource Head}" Margin="0"/>
@@ -157,7 +157,7 @@ function New-RowItem($r) {
     $ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'"
     $box = { param($name, $tip) "<Border Grid.Column='{0}' CornerRadius='8' Background='$($c.Track)' Padding='6,0' Height='30' Margin='0,0,6,0' VerticalAlignment='Center' BorderBrush='$($c.SecBorder)' BorderThickness='1'><TextBox x:Name='$name' Background='Transparent' BorderThickness='0' Foreground='$($c.Text)' CaretBrush='$($c.Text)' FontSize='13' VerticalContentAlignment='Center' MaxLength='12' ToolTip='$tip'/></Border>" }
     $chip = Get-ClipStateChipXaml $c (Get-StageWord ([string]$r.Stage)) $(if ($StageKind.ContainsKey([string]$r.Stage)) { $StageKind[[string]$r.Stage] } else { 'plain' }) '0,0,0,0'
-    $x = "<Grid $ns Height='46'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='104'/><ColumnDefinition Width='118'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='108'/></Grid.ColumnDefinitions>" +
+    $x = "<Grid $ns Height='46'><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='104'/><ColumnDefinition Width='118'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='66'/><ColumnDefinition Width='128'/></Grid.ColumnDefinitions>" +
          "<StackPanel VerticalAlignment='Center' Margin='0,0,10,0'>$(if ($noHead) { "<TextBlock FontSize='13' Foreground='$($c.Sub)' Text='$(Esc $title)'/>" } else { "<TextBlock FontSize='13' FontWeight='SemiBold' TextTrimming='CharacterEllipsis' ToolTip='$(Esc $title)'>$(Get-EmojiXaml $title 13)</TextBlock>" })" +
          "<TextBlock Text='$(Esc ([string]$r.Recording))' FontSize='11' Foreground='$($c.Sub)' TextTrimming='CharacterEllipsis' Margin='0,1,0,0'/></StackPanel>" +
          "<Grid Grid.Column='1' VerticalAlignment='Center' HorizontalAlignment='Left'>$chip</Grid>" +
@@ -171,7 +171,7 @@ function New-RowItem($r) {
         $b = $g.FindName($n); $b.Text = $(if ($null -ne $vals[$n] -and "$($vals[$n])" -ne '') { [string]$vals[$n] } else { '' }); $b.Tag = $li
         $b.Add_KeyDown({ param($src, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Save-Row $src.Tag } })
     }
-    $btn = New-Object Windows.Controls.Button; $btn.Style = $win.FindResource('Pill'); $btn.Content = 'Save numbers'; $btn.Height = 30; $btn.Width = 98; $btn.FontSize = 12; $btn.DataContext = $li
+    $btn = New-Object Windows.Controls.Button; $btn.Style = $win.FindResource('Pill'); $btn.Content = 'Save numbers'; $btn.Height = 30; $btn.Width = 122; $btn.FontSize = 12; $btn.DataContext = $li
     $btn.ToolTip = 'Keeps the numbers you typed for this clip.'; [Windows.Controls.Grid]::SetColumn($btn, 7); $btn.HorizontalAlignment = 'Left'; $btn.VerticalAlignment = 'Center'
     $btn.Add_Click({ param($src, $e) Save-Row $src.DataContext })
     [void]$g.Children.Add($btn)

@@ -68,7 +68,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Run-Tests.ps1
 The last line should say every check passed.
 
 Then the real test: on **Home**, select a recording and press **Process stream**. When it finishes, the
-moments are under **Found clips** and the finished clips under **Made clips**.
+moments are under **Found clips** and the finished clips in the **Library**, under **Finished**.
 
 ## Optional: bring your own setup over from the first PC
 

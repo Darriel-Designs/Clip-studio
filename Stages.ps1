@@ -345,7 +345,7 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
         if ([string]$meta.savedBy -eq 'the run') { $st.post = New-StageState 'done' 'The run put it in the post queue: runs are set to wait never, and it passed its check. You post, not the app.' 'the rules'; $lines += New-StageLine 'post' 'the rules' 'Put in the post queue by the run.' 'Runs are set to wait never (Settings), and it passed its check. Nothing is posted without your yes on the Post page.' '' 'post' }
         else { $lines += New-StageLine 'post' 'you' 'Saved as ready to post.' 'You pressed Ready to post. The app posts nothing without your yes.' '' 'post' }
     }
-    elseif ($yours.Count) { $st.post = New-StageState 'needs you' "You passed it for posting yourself ($((@($yours | ForEach-Object { Get-StageLayoutLabel $_ })) -join ', ')), though the rule had refused it. Save it as ready to post on Made clips." 'you' }
+    elseif ($yours.Count) { $st.post = New-StageState 'needs you' "You passed it for posting yourself ($((@($yours | ForEach-Object { Get-StageLayoutLabel $_ })) -join ', ')), though the rule had refused it. Save it as ready to post in the Library, under Finished." 'you' }
     elseif ($st.check.state -eq 'done') { $st.post = New-StageState 'needs you' 'Ready for you: watch it, then press Ready to post. You post, not the app.' }
     else { $st.post = New-StageState 'not done yet' 'Waiting for a clip that has passed Check.' }
 
@@ -614,7 +614,7 @@ function Get-RecordingStages([string]$Dir) {
     if ($crewWait.Dirty.Count) { $needs += [pscustomobject]@{ Stage = 'cut'; Clip = [string]$crewWait.Dirty[0]; Kind = 'seat'; Head = "$(Get-StagePlural $crewWait.Dirty.Count 'clip was' 'clips were') changed by you."; Text = 'Not made again yet. Hand on at the desk to make it with your changes.' } }
     if ($crewWait.Seat -and $crewWait.Seat -ne 'story') { $ws = Get-CrewStageOfSeat $crewWait.Seat; $rail[$ws] = & $mk 'needs you' "$($crewWait.Clips.Count) waiting for you" 'at this desk, until you hand on' ([string]$rail[$ws].knows) }
     $ready = @($clips | Where-Object { $_.Stages.post.state -eq 'needs you' })
-    if ($ready.Count) { $needs += [pscustomobject]@{ Stage = 'post'; Clip = $ready[0].Clip; Kind = 'ready'; Head = "$(Get-StagePlural $ready.Count 'clip is' 'clips are') ready to post."; Text = 'Watch it on Made clips, then press Ready to post, or leave it.' } }
+    if ($ready.Count) { $needs += [pscustomobject]@{ Stage = 'post'; Clip = $ready[0].Clip; Kind = 'ready'; Head = "$(Get-StagePlural $ready.Count 'clip is' 'clips are') ready to post."; Text = 'Watch it in the Library, under Finished, then press Ready to post, or leave it.' } }
 
     return [pscustomobject]@{ Dir = $Dir; Name = $name; When = $when; Understood = $uf; Clips = $clips; Held = @($held); DecidedBy = $decided; Notes = $notes; Waiting = @($waiting); IsWaiting = [bool]$story; RecordingFile = $recFile
                               Rail = ([pscustomobject]$rail); Needs = @($needs); Kind = $(if ($uf) { 'Reactions' } else { 'found by loudness' }); CrewWait = $crewWait }

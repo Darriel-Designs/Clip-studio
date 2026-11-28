@@ -958,7 +958,7 @@ function Get-CrewCutProblem($m) {
 function Edit-CrewCut([string]$MetaFile, [string]$ClipBase, [string]$Action, [int]$Index = 0, [double]$From = 0, [double]$To = 0, [double]$Seconds = 1) {
     $no = { param([string]$s) return [pscustomobject]@{ Ok = $false; Said = $s } }
     $meta = Read-StageMeta $MetaFile $ClipBase; if (-not $meta) { return (& $no 'This clip has nothing on record.') }
-    if (-not $meta.PSObject.Properties['moment'] -or -not $meta.moment) { return (& $no 'This clip was found by loudness and has no cut list. Use the editor on Made clips to change it.') }
+    if (-not $meta.PSObject.Properties['moment'] -or -not $meta.moment) { return (& $no 'This clip was found by loudness and has no cut list. Open the editor from the Library, under Finished, to change it.') }
     Import-CrewSendBack
     $dir = Split-Path $MetaFile -Parent; $u = Read-StageJson (Join-Path $dir 'understanding.json')
     $recStart = [double]$meta.recStart; $clipEnd = $recStart + [double]$meta.recLength; $inv = [Globalization.CultureInfo]::InvariantCulture

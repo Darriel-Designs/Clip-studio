@@ -58,22 +58,18 @@ $(Get-ClipThemeXaml $c)
     </Border>
 
     <Grid Margin="26,20,26,22" Width="1340" HorizontalAlignment="Center" RenderOptions.ClearTypeHint="Enabled" TextOptions.TextRenderingMode="ClearType">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid Margin="0,0,0,16">
         <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="13" Background="$($c.Track)" Padding="3">
           <StackPanel Orientation="Horizontal">
             <RadioButton x:Name="NavHome" GroupName="nav" Tag="home" AutomationProperties.Name="Home" Style="{StaticResource Seg}" MinWidth="90" IsChecked="True"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Home" VerticalAlignment="Center"/></StackPanel></RadioButton>
             <RadioButton x:Name="NavReview" GroupName="nav" Tag="review" AutomationProperties.Name="Found clips" Style="{StaticResource Seg}" MinWidth="90"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Found clips" VerticalAlignment="Center"/></StackPanel></RadioButton>
             <RadioButton x:Name="NavStages" GroupName="nav" Tag="stages" AutomationProperties.Name="Stages" Style="{StaticResource Seg}" MinWidth="80" ToolTip="One recording, stage by stage: what each stage did to its clips, and what is waiting for you."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Stages" VerticalAlignment="Center"/></StackPanel></RadioButton>
-            <RadioButton x:Name="NavMade" GroupName="nav" Tag="library" Style="{StaticResource Seg}" MinWidth="90" AutomationProperties.Name="Made clips">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Made clips" VerticalAlignment="Center"/>
-                <Ellipse x:Name="MadeDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Good)" Visibility="Collapsed">
+            <RadioButton x:Name="NavRecords" GroupName="nav" Tag="records" AutomationProperties.Name="Library" Style="{StaticResource Seg}" MinWidth="80" ToolTip="Every clip at every stage, and the finished ones to watch."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Library" VerticalAlignment="Center"/>
+                <Ellipse x:Name="LibraryDot" Width="8" Height="8" Margin="7,1,0,0" VerticalAlignment="Center" Fill="$($c.Good)" Visibility="Collapsed">
                   <Ellipse.Effect><DropShadowEffect Color="$($c.Good)" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/></Ellipse.Effect>
                 </Ellipse>
-              </StackPanel>
-            </RadioButton>
-            <RadioButton x:Name="NavRecords" GroupName="nav" Tag="records" AutomationProperties.Name="Library" Style="{StaticResource Seg}" MinWidth="80" ToolTip="Every clip at every stage, with how it did once posted."><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Library" VerticalAlignment="Center"/></StackPanel></RadioButton>
+              </StackPanel></RadioButton>
             <RadioButton x:Name="NavPost" GroupName="nav" Tag="post" Style="{StaticResource Seg}" MinWidth="90" ToolTip="Clips saved as ready to post, one at a time onto TikTok." AutomationProperties.Name="Post">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE724;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,1,7,0"/><TextBlock Text="Post" VerticalAlignment="Center"/>
@@ -109,7 +105,14 @@ $(Get-ClipThemeXaml $c)
         </StackPanel>
       </Grid>
 
-      <ScrollViewer x:Name="HostScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <!-- The Library has two views, one tab: this switch is drawn once, above the page, for either. -->
+      <Border x:Name="LibSwitch" Grid.Row="1" HorizontalAlignment="Center" CornerRadius="11" Background="$($c.Track)" Padding="3" Margin="0,0,0,14" Visibility="Collapsed">
+        <StackPanel Orientation="Horizontal">
+          <RadioButton x:Name="LibAll" GroupName="libview" Tag="records" Content="All clips" Style="{StaticResource Seg}" MinWidth="110" AutomationProperties.Name="All clips" ToolTip="Every clip at every stage, with how it did once posted."/>
+          <RadioButton x:Name="LibFinished" GroupName="libview" Tag="library" Content="Finished" Style="{StaticResource Seg}" MinWidth="110" AutomationProperties.Name="Finished" ToolTip="Watch the finished clips, then save, send to CapCut or delete."/>
+        </StackPanel>
+      </Border>
+      <ScrollViewer x:Name="HostScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <Grid x:Name="Host">
       <TextBlock x:Name="PageNote" Text="" Style="{StaticResource Sub}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,80"/>
       <Grid x:Name="HomePage" Width="980" HorizontalAlignment="Center" VerticalAlignment="Top">
@@ -171,7 +174,7 @@ $(Get-ClipThemeXaml $c)
               <TextBlock x:Name="ClipSummary" Text="" Style="{StaticResource Sub}" Margin="0,0,0,10"/>
               <Button x:Name="ReviewButton" Tag="&#xE890;" Style="{StaticResource Blue}" Content="See Found clips" ToolTip="Opens the Found clips tab for the recording selected on the left."/>
               <UniformGrid Rows="1" Margin="0,8,0,0">
-                <Button x:Name="MadeButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Made clips" Margin="0,0,4,0" ToolTip="Watch the finished clips, then save, send to CapCut or delete."/>
+                <Button x:Name="MadeButton" Tag="&#xE714;" Style="{StaticResource Pill}" Content="Finished" Margin="0,0,4,0" ToolTip="Open the Library on the finished clips: watch them, then save, send to CapCut or delete."/>
                 <Button x:Name="SettingsButton" Tag="&#xE713;" Style="{StaticResource Pill}" Content="Settings" Margin="4,0,4,0"/>
                 <Button x:Name="GalleryButton" Tag="&#xE8B9;" Style="{StaticResource Pill}" Content="Gallery" Margin="4,0,0,0"/>
               </UniformGrid>
@@ -241,7 +244,7 @@ $(Get-ClipThemeXaml $c)
       </Grid>
       </Grid>
       </ScrollViewer>
-      <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="4,12,0,0" Height="20">
+      <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="4,12,0,0" Height="20">
         <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="$($c.Faint)" Margin="0,1,8,0" VerticalAlignment="Center"/>
         <Border x:Name="BusyBar" Width="96" Height="4" CornerRadius="2" Background="$($c.Track)" ClipToBounds="True" VerticalAlignment="Center" Margin="0,1,12,0" Visibility="Collapsed">
           <Border Width="36" HorizontalAlignment="Left" CornerRadius="2" Background="$($c.Accent)"><Border.RenderTransform><TranslateTransform x:Name="BusyX" X="-36"/></Border.RenderTransform></Border>
@@ -390,6 +393,18 @@ function ConvertTo-ActivityLine([string]$line) {
     if (($t -replace '[^A-Za-z]', '').Length -lt 10) { return $null }
     return "$when  $($t.Trim())"
 }
+# The same sentence twice in a row (the log often writes one thing twice, like Resolve being brought in) is shown once: the first time it was said.
+# Lines are "h:mm am  sentence"; only the sentence is compared, so the same thing at a later minute still counts as a repeat.
+function Remove-RepeatedActivity([string[]]$lines) {
+    $out = New-Object Collections.Generic.List[string]; $last = $null
+    foreach ($l in @($lines)) {
+        if ($null -eq $l) { continue }
+        $said = ($l -replace '^\d{1,2}:\d{2} [ap]m\s+', '').Trim()
+        if ($said -ceq $last) { continue }
+        $last = $said; $out.Add($l)
+    }
+    return @($out)
+}
 function Refresh-Status {
     $tray = [bool](Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match ([regex]::Escape($PSScriptRoot) + '\\ClipHotkeys\.ps1') })
     $jobs = Get-Jobs
@@ -407,7 +422,8 @@ function Refresh-Status {
             } else { (N 'BusyX').BeginAnimation([Windows.Media.TranslateTransform]::XProperty, $null) }
         }
     } catch { Add-SilentError $_ }
-    $lines = @(Get-Content $LogFile -Tail 60 -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { ConvertTo-ActivityLine $_ } | Where-Object { $_ } | Select-Object -Last 5)
+    $lines = @(Get-Content $LogFile -Tail 60 -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { ConvertTo-ActivityLine $_ } | Where-Object { $_ })
+    $lines = @(Remove-RepeatedActivity $lines | Select-Object -Last 5)
     (N 'Activity').Text = $lines -join "`n"
 }
 
@@ -542,12 +558,22 @@ function Test-RecordingBusy($file) {
 # ---------- pages: Review and Settings load inside this window ----------
 $script:pages = @{ home = (N 'HomePage') }; $script:mods = @{}; $script:curPage = 'home'
 $pageFiles = @{ records = 'Library-Page.ps1'; resolve = 'Resolve-Tab.ps1'; review = 'Clip-Review.ps1'; settings = 'Clip-Settings.glass.ps1'; library = 'Clip-Library.ps1'; socials = 'Clip-Socials.ps1'; editor = 'Clip-Editor.ps1'; post = 'Post-Queue.ps1'; brand = 'Clip-Brand.ps1'; ai = 'Clip-Ai.ps1'; stages = 'Clip-Stages.ps1'; seats = 'Clip-Seats.ps1' }
-$navNames = 'NavHome', 'NavReview', 'NavStages', 'NavMade', 'NavRecords', 'NavPost', 'NavBrand', 'NavSocials', 'NavResolve', 'NavSettings'
-# Green light on the Post tab while clips are waiting in Highlights\Posted.
-function Update-MadeDot {
+$navNames = 'NavHome', 'NavReview', 'NavStages', 'NavRecords', 'NavPost', 'NavBrand', 'NavSocials', 'NavResolve', 'NavSettings'
+# Green light on the Library tab while finished clips have not been watched yet.
+function Update-LibraryDot {
     $n = 0; try { $n = Get-UnseenMadeCount } catch { Add-SilentError $_ }
-    (N 'MadeDot').Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }
-    (N 'NavMade').ToolTip = if ($n -gt 0) { "$n made clip$(if ($n -ne 1) { 's' }) you have not watched yet." } else { 'Every made clip has been watched.' }
+    (N 'LibraryDot').Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }
+    (N 'NavRecords').ToolTip = if ($n -gt 0) { "$n finished clip$(if ($n -ne 1) { 's' }) in the Library you have not watched yet." } else { 'Every clip at every stage, and the finished ones to watch. Every finished clip has been watched.' }
+}
+# The Library is one tab with two views: All clips (page key 'records') and Finished (page key 'library').
+# Which one he was last on is kept in a small note in the temp folder (never in settings.json).
+function Get-LibraryView {
+    $v = 'records'; try { $f = Join-Path $env:TEMP 'clipstudio-libview.txt'; if (Test-Path -LiteralPath $f) { $t = ([IO.File]::ReadAllText($f)).Trim().ToLower(); if ($t -eq 'library') { $v = 'library' } } } catch { Add-SilentError $_ }
+    return $v
+}
+function Set-LibraryView([string]$view) {
+    if ($Preview -or $view -notin 'records', 'library') { return }
+    try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'clipstudio-libview.txt'), $view) } catch { Add-SilentError $_ }
 }
 function Update-PostDot {
     $n = 0
@@ -593,11 +619,15 @@ function Show-Page([string]$name) {
     foreach ($k in @($script:pages.Keys)) { $script:pages[$k].Visibility = if ($k -eq $name) { 'Visible' } else { 'Collapsed' } }
     $script:curPage = $name
     if ($name -ne $before -and $script:pages.ContainsKey($name)) { Start-PageIn $script:pages[$name] }
-    foreach ($n in $navNames) { (N $n).IsChecked = ((N $n).Tag -eq $name -or ($name -eq 'seats' -and (N $n).Tag -eq 'settings')) }      # Seats is a part of Settings
+    $inLib = ($name -in 'records', 'library')
+    foreach ($n in $navNames) { (N $n).IsChecked = ((N $n).Tag -eq $name -or ($name -eq 'seats' -and (N $n).Tag -eq 'settings') -or ($inLib -and (N $n).Tag -eq 'records')) }      # Seats is a part of Settings; both Library views light the Library tab
+    (N 'LibSwitch').Visibility = if ($inLib) { 'Visible' } else { 'Collapsed' }
+    if ($inLib) { (N 'LibAll').IsChecked = ($name -eq 'records'); (N 'LibFinished').IsChecked = ($name -eq 'library'); Set-LibraryView $name }
     if ($script:mods.ContainsKey($name)) { try { & $script:mods[$name] { Enter-Page } } catch { Write-Log "page $name : $($_.Exception.Message)" } }
     if ($name -eq 'home') { Refresh-Recs -Force; Update-Buttons; try { Show-Seats } catch { Add-SilentError $_ } }
 }
-foreach ($n in $navNames) { (N $n).Add_Click({ param($src, $e) Show-Page ([string]$src.Tag) }) }
+foreach ($n in $navNames) { (N $n).Add_Click({ param($src, $e) $t = [string]$src.Tag; if ($t -eq 'records') { $t = Get-LibraryView }; Show-Page $t }) }
+foreach ($n in 'LibAll', 'LibFinished') { (N $n).Add_Click({ param($src, $e) Show-Page ([string]$src.Tag) }) }
 (N 'ReviewButton').Add_Click({ Show-Page 'review' })
 (N 'SeatsButton').Add_Click({ Show-Page 'ai' })
 function Show-Seats {
@@ -676,7 +706,7 @@ $timer.Add_Tick({
         (N 'UpdateButton').Style = $win.FindResource($(if ($u -and $u.available -and -not $u.applied) { 'Blue' } else { 'Pill' }))
         Show-Learning $(if ($u) { [string]$u.message } else { 'The update check did not finish. Try again.' })
     }
-    if ($script:curPage -eq 'home') { try { Step-Thumbs } catch { Add-SilentError $_ }; Refresh-Recs }; Refresh-Status; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-MadeDot } catch { Add-SilentError $_ }
+    if ($script:curPage -eq 'home') { try { Step-Thumbs } catch { Add-SilentError $_ }; Refresh-Recs }; Refresh-Status; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-LibraryDot } catch { Add-SilentError $_ }
     if ($script:delUntil -and (Get-Date) -gt $script:delUntil) { Reset-Delete; Update-Buttons }
     if ($script:appReview -and $script:appReview.Proc.HasExited) {
         $ar = $script:appReview; $script:appReview = $null; $r = $null
@@ -701,8 +731,8 @@ $navTimer.Add_Tick({
     if (-not (Test-Path $navFile)) { return }
     $want = 'home'; try { $want = ([IO.File]::ReadAllText($navFile)).Trim().ToLower() } catch { Add-SilentError $_ }
     Remove-Item $navFile -Force -ErrorAction SilentlyContinue
-    # A finished make asks for Made clips: follow it only while he is still on the page that made it (Found clips, or the editor); anywhere else he stays and the Made clips dot says so.
-    if ($want -eq 'library' -and $script:curPage -notin 'review', 'editor') { try { Update-MadeDot } catch { Add-SilentError $_ }; return }
+    # A finished make asks for the Library on Finished: follow it only while he is still on the page that made it (Found clips, or the editor); anywhere else he stays and the Library dot says so.
+    if ($want -eq 'library' -and $script:curPage -notin 'review', 'editor') { try { Update-LibraryDot } catch { Add-SilentError $_ }; return }
     if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }
     $win.Topmost = $true; $win.Activate() | Out-Null; $win.Topmost = $false
     if ($want -and ($want -ne $script:curPage -or $want -eq 'library')) { Show-Page $want }
@@ -713,7 +743,7 @@ $win.Add_Closed({
     try { $script:homeMutex.ReleaseMutex() } catch { Add-SilentError $_ }
 })
 
-Refresh-Recs -Force; Update-Buttons; Refresh-Status; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-MadeDot } catch { Add-SilentError $_ }
+Refresh-Recs -Force; Update-Buttons; Refresh-Status; try { Update-PostDot } catch { Add-SilentError $_ }; try { Update-LibraryDot } catch { Add-SilentError $_ }
 try { Initialize-Feedback } catch { Add-SilentError $_ }; Show-Learning
 try { $script:cli = Get-ClaudeCliStatus } catch { Add-SilentError $_ }
 Show-KeyStatus; try { Show-Seats } catch { Add-SilentError $_ }

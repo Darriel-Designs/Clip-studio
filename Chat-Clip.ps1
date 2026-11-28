@@ -1,7 +1,7 @@
 # Clip chat: talk to Claude Opus about one made clip, to decide edits and effects.
 # The bot gets the clip's settings, what is said in it, and a strip of frames from it, plus the chat so far.
 # It only advises. When it lands on a change Clip Studio can make itself, it hands back an "apply" line
-# that the Made clips tab offers as a button (it goes into the Ask for changes box).
+# that the Library (Finished) offers as a button (it goes into the Ask for changes box).
 # Who answers: Claude through a saved API key, else Claude through the Claude login.
 # ASCII-only source.
 param([Parameter(Mandatory = $true)][string]$File, [string]$MessageFile, [string]$ResultFile, [switch]$PrepareOnly)
@@ -25,7 +25,7 @@ try {
     if (-not (Test-Path -LiteralPath $File)) { Finish $false '' '' 'That clip file is gone.' }
     $made = Get-Item -LiteralPath $File
     $mm = [regex]::Match($made.BaseName, '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$')
-    # Two kinds of clip can be talked about: a finished one (Made clips tab), or a found one that has not been made yet (Found clips tab).
+    # Two kinds of clip can be talked about: a finished one (the Library, under Finished), or a found one that has not been made yet (Found clips tab).
     $review = $false
     if ($mm.Success) { $base = $mm.Groups['base'].Value; $layout = $mm.Groups['layout'].Value; $dir = Split-Path $made.DirectoryName; $src = Join-Path $dir "$base.mp4" }
     elseif ($made.BaseName -match '^.+ highlight \d+ at [\d-]+$' -and $made.DirectoryName -notmatch '\\(Formatted|Posted|CapCut)$') { $review = $true; $base = $made.BaseName; $layout = 'raw'; $dir = $made.DirectoryName; $src = $made.FullName }
@@ -176,7 +176,7 @@ The form on this page, which you can fill in for them. Every field is optional; 
 - zooms: the complete list of punch-in zooms, each with at (second in the found clip), seconds (0.4 to 8), amount (1.1 subtle, 1.3 normal, 1.6 strong) and target (game, face or all). An empty list removes them.
 To fill the form, end your message with one final line that starts with FILL: or FILLNOW: followed by a JSON object on a single line, for example FILLNOW: {"headline":"He really tried to be a hero","payoff":33.5,"formats":["hook","gameplay"]}. Use FILLNOW when the conversation has settled how the clip should be made: the streamer says make it, do it, go, sounds good, or says yes to what you proposed. The tool then fills the form AND MAKES THE CLIP at once, with no button for them to press, so the line must hold everything the clip needs: the formats, the payoff, and a headline if hook is one of the formats (a Hook cut also needs the payoff at least 8 seconds in). Say plainly what you are making; do not tell them to press anything, and do not say it is done, because it takes a few minutes. Use FILL when you are proposing a plan they have not agreed to yet: it becomes a "Make it this way" button, which also makes the clip when pressed. Use at most one such line per message and none while you are still weighing options with them. If they only want to talk it through, do not add either line.
 
-Other things on this page you can point them to but not press: "+15 s start" pulls more footage from the full recording onto the front of the found clip (when the facts below say some is available) and "+15 s end" adds more onto the end; "Hear" plays only their mic or only the game; "Not a clip" and "Delete clip" drop the moment. After a clip is made, the Made clips tab has a chat like this one that can change it further, including fixing caption words. Sound effects, music, cutting a piece out of the middle and zooms that follow something are done by hand in CapCut.
+Other things on this page you can point them to but not press: "+15 s start" pulls more footage from the full recording onto the front of the found clip (when the facts below say some is available) and "+15 s end" adds more onto the end; "Hear" plays only their mic or only the game; "Not a clip" and "Delete clip" drop the moment. After a clip is made, the Library, under Finished, has a chat like this one that can change it further, including fixing caption words. Sound effects, music, cutting a piece out of the middle and zooms that follow something are done by hand in CapCut.
 
 You are also how this tool learns, in two ways:
 - When the streamer states a lasting preference about how ALL their clips should be made (not just this one), add a final line starting with RULE: followed by that preference as one plain sentence. It is saved to their standing rules. Never invent a rule they did not state, and tell them you saved it.

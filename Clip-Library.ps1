@@ -1,4 +1,4 @@
-# Made clips: every finished (formatted) clip in one place, inside Clip Studio.
+# Finished (in the Library): every finished (formatted) clip in one place, inside Clip Studio.
 # Watch it, see its headline and structure, then press Ready to post, send it to CapCut, or delete it.
 # ASCII-only source; glyphs are character codes.
 param([string]$Preview, [switch]$Embedded)
@@ -52,7 +52,7 @@ $c = Get-ClipTheme; $light = [bool]$c.Light
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Made clips" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
+        Title="Finished clips" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         SizeToContent="WidthAndHeight" WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
         FontFamily="$($c.Font)" FontSize="14" Foreground="$($c.Text)" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
@@ -64,13 +64,13 @@ $(Get-ClipThemeXaml $c)
       <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Top)" Offset="0"/><GradientStop Color="$($c.Bottom)" Offset="1"/></LinearGradientBrush></Border.Background>
     </Border>
     <StackPanel Margin="26,20,26,22" Width="1150">
-      <Grid Margin="0,0,0,16"><TextBlock Text="Made clips" FontSize="20" FontWeight="SemiBold"/></Grid>
+      <Grid Margin="0,0,0,16"><TextBlock Text="Finished clips" FontSize="20" FontWeight="SemiBold"/></Grid>
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="372"/><ColumnDefinition Width="16"/><ColumnDefinition Width="386"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 
         <StackPanel Grid.Column="0">
           <Grid Margin="0,0,0,7">
-            <TextBlock x:Name="ListHead" Text="Made clips" Style="{StaticResource Head}" Margin="4,6,0,0"/>
+            <TextBlock x:Name="ListHead" Text="Finished clips" Style="{StaticResource Head}" Margin="4,6,0,0"/>
             <Border HorizontalAlignment="Right" CornerRadius="11" Background="$($c.Track)" Padding="3">
               <StackPanel Orientation="Horizontal">
                 <RadioButton x:Name="FAll" GroupName="flt" Tag="all" Content="All" Style="{StaticResource Seg}" IsChecked="True"/>

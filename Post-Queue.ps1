@@ -245,7 +245,7 @@ function Load-List([string]$keep) {
     $posted = @(Get-ChildItem $doneDir -File -Filter *.mp4 -ErrorAction SilentlyContinue).Count
     $titles = @($script:queue | ForEach-Object Title | Sort-Object -Unique).Count
     $refused = @($script:queue | Where-Object { -not $_.Gate.Ok }).Count
-    (N 'Summary').Text = if ($script:queue.Count) { "$($script:queue.Count) videos waiting ($titles different clips), oldest first. $(if ($refused) { "$refused of them cannot be posted: not checked, or failed the check. " })$posted already posted to TikTok." } else { "Nothing waiting. On Made clips, press Ready to post and the clip shows up here. $posted already posted to TikTok." }
+    (N 'Summary').Text = if ($script:queue.Count) { "$($script:queue.Count) videos waiting ($titles different clips), oldest first. $(if ($refused) { "$refused of them cannot be posted: not checked, or failed the check. " })$posted already posted to TikTok." } else { "Nothing waiting. In the Library, under Finished, press Ready to post and the clip shows up here. $posted already posted to TikTok." }
     foreach ($b in 'PostButton', 'CopyButton', 'ShowButton', 'DoneButton', 'RedraftButton') { (N $b).IsEnabled = [bool]$script:queue.Count }
     $keepIndex = -1; for ($i = 0; $i -lt $script:queue.Count; $i++) { if ($script:queue[$i].Path -eq $keep) { $keepIndex = $i } }
     if ($keepIndex -ge 0) { $list.SelectedIndex = $keepIndex }

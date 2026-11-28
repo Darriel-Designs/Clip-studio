@@ -175,7 +175,7 @@ function Add-EditorDesk($panel) {
     $d = $script:data; Add-DeskSaid $panel
     if (-not $d.Clips.Count) { [void]$panel.Children.Add((New-Xaml (Get-QuietXaml $(if ($d.IsWaiting) { 'Nothing is cut yet: the run is waiting at the Story writer''s desk.' } else { 'No clip has reached this job.' })))); return }
     $cl = Get-DeskClip; $mo = $cl.Meta.moment; $mf = Join-Path $d.Dir 'clips.json'; $base = [string]$cl.Clip
-    if (-not $mo) { [void]$panel.Children.Add((New-Xaml (Get-QuietXaml "`"$(Get-ClipName $cl)`" was found by loudness, so it is one stretch with no cut list: $([string]$cl.Stages.cut.line) To change it, use the editor on Made clips, or send it back to the Editor with a note such as `"end earlier by 4 seconds`"."))); return }
+    if (-not $mo) { [void]$panel.Children.Add((New-Xaml (Get-QuietXaml "`"$(Get-ClipName $cl)`" was found by loudness, so it is one stretch with no cut list: $([string]$cl.Stages.cut.line) To change it, use the editor (open it from the Library, under Finished), or send it back to the Editor with a note such as `"end earlier by 4 seconds`"."))); return }
     $who = [string]$cl.Stages.cut.by; if ($mo.PSObject.Properties['cutBy'] -and [string]$mo.cutBy -eq 'you') { $who = 'you' }
     $own = $null; if ($cl.Meta.PSObject.Properties['seatOwn'] -and $cl.Meta.seatOwn -and $cl.Meta.seatOwn.PSObject.Properties['cut']) { $own = $cl.Meta.seatOwn.cut }
     $pieces = @(Get-StageList2 $mo.pieces | Sort-Object { [double]$_.start }); $cuts = @(Get-StageList2 $mo.cuts | Sort-Object { [double]$_.start })

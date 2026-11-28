@@ -6,7 +6,7 @@
 #      that folder, and a command that names a file outside it is refused.
 #   3. If a command fails, Opus sees the error and fixes its edit. When it works, Opus looks at frames of its
 #      own result and either approves it or does one more pass.
-#   4. The clip lands under Made clips as "AI free hand". The commands it used are kept in Feedback\free-hand,
+#   4. The clip lands in the Library, under Finished, as "AI free hand". The commands it used are kept in Feedback\free-hand,
 #      so anything it invents that works can be turned into a proper tool.
 # The app's own tools (editor, chat, markers) cannot change a free-hand clip, because it was not made from settings.
 # Needs the Claude login (Settings tab). Slower and heavier on your Claude usage than the AI's cut.
@@ -188,7 +188,7 @@ Also return:
     [IO.File]::WriteAllText($recipe, (ConvertTo-Json ([ordered]@{ clip = $base; made = (Get-Date -Format 'yyyy-MM-dd HH:mm'); seconds = $len; tries = $tries; passes = $passes; headline = $headline; note = $note; wishes = @($wishes); steps = @($goodPlan.steps) }) -Depth 8), $utf8)
     try { [void](Add-AppIdea ("AI free hand made '$headline' with its own commands ($(@($goodPlan.steps).Count) steps: $((@($goodPlan.steps | ForEach-Object { [string]$_.what }) -join '; '))). Recipe kept in Feedback\free-hand\$([IO.Path]::GetFileName($recipe)).$(if ($wishes) { ' It still wanted: ' + ($wishes -join ' ') })") 'AI free hand') } catch { Add-SilentError $_ }
     Write-Log "$base : free-hand clip made, $($len.ToString('0.0', $inv)) s, $tries tr$(if ($tries -eq 1) { 'y' } else { 'ies' }), $passes pass(es). $note"
-    Finish $true "AI free hand made a $($len.ToString('0', $inv)) second clip. $note$(if ($fin.NeedsLook) { ' It needs a look before posting: the reasons are on its card in Made clips.' })" $outFile
+    Finish $true "AI free hand made a $($len.ToString('0', $inv)) second clip. $note$(if ($fin.NeedsLook) { ' It needs a look before posting: the reasons are on its card in the Library, under Finished.' })" $outFile
 } catch {
     Write-Log "FAILED free hand for $([IO.Path]::GetFileName($Path)): $($_.Exception.Message)"
     Finish $false "AI free hand did not work: $($_.Exception.Message)"

@@ -38,7 +38,7 @@ $(Get-ClipThemeXaml $c)
     <StackPanel x:Name="Page" Width="1150" Margin="26,20,26,22" HorizontalAlignment="Center" VerticalAlignment="Top">
       <Grid Margin="0,0,0,10">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <Button x:Name="BackButton" Tag="&#xE72B;" Style="{StaticResource PillS}" Content="Made clips"/>
+        <Button x:Name="BackButton" Tag="&#xE72B;" Style="{StaticResource PillS}" Content="Finished clips"/>
         <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
           <TextBlock x:Name="TitleText" Text="Clip editor" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
           <TextBlock x:Name="KindText" Text="" Style="{StaticResource Sub}"/>
@@ -506,7 +506,7 @@ function Add-PropText([string]$text, [double]$size = 12, [double]$opacity = 0.75
 function Add-PropButton([string]$text, [scriptblock]$onClick, [string]$style = 'PillS') { $b = New-Object Windows.Controls.Button; $b.Style = $win.FindResource($style); $b.Content = $text; $b.Margin = New-Object Windows.Thickness 0, 0, 0, 6; $b.Add_Click($onClick); [void](N 'Props').Children.Add($b); return $b }
 function Show-Props {
     $p = N 'Props'; $p.Children.Clear()
-    if (-not $script:clip) { (N 'PropHead').Text = 'This clip'; [void](Add-PropText 'Open a clip from the Made clips tab with "Edit clip".'); return }
+    if (-not $script:clip) { (N 'PropHead').Text = 'This clip'; [void](Add-PropText 'Open a clip from the Library, under Finished, with "Edit clip".'); return }
     $s = $script:sel
     if ($s -and $s.Kind -eq 'cap' -and $s.Index -lt $script:cues.Count -and -not $script:cues[$s.Index].deleted) {
         $cu = $script:cues[$s.Index]; (N 'PropHead').Text = 'Caption line'
@@ -736,7 +736,7 @@ function Open-Clip([string]$file) {
     $m = if ($ok) { [regex]::Match([IO.Path]::GetFileNameWithoutExtension($file), '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$') } else { $null }
     $tools = 'MarkButton', 'UndoEdit', 'RedoEdit', 'ApplyButton', 'UndoButton', 'ResetButton', 'PlayButton', 'ToStart', 'StepBack', 'StepFwd', 'StartHere', 'EndHere', 'SplitButton', 'DeleteButton', 'StartEarlier', 'EndLater', 'PlaceSound', 'HearSound'
     if (-not $ok -or -not $m.Success) {
-        (N 'TitleText').Text = 'Clip editor'; (N 'KindText').Text = 'Open a clip from the Made clips tab with "Edit clip".'; Set-Note 'MediaNote' 'E714' 'No clip is open.'
+        (N 'TitleText').Text = 'Clip editor'; (N 'KindText').Text = 'Open a clip from the Library, under Finished, with "Edit clip".'; Set-Note 'MediaNote' 'E714' 'No clip is open.'
         foreach ($b in $tools) { (N $b).IsEnabled = $false }; $script:dur = 0.0; (N 'ToolHint').Text = ''
         Show-Captions; Show-Library; Show-Props; Draw-Timeline; return
     }
@@ -873,7 +873,7 @@ if ($Embedded) {
         if ($want) { Open-Clip $want } elseif (-not $script:clip) { Open-Clip '' }
         else { Show-Library; if (-not $media.Source -and (Test-Path -LiteralPath $script:clip.File.FullName)) { try { $media.Source = [Uri]$script:clip.File.FullName; $media.Play(); $media.Pause(); $script:lastPos = 0.0 } catch { Add-SilentError $_ } } }      # back on the tab: load the clip again, edits kept
     }
-    # Leaving the tab lets go of the clip file, so Made clips can change or undo it. Edits not yet made stay on this page.
+    # Leaving the tab lets go of the clip file, so the Library can change or undo it. Edits not yet made stay on this page.
     function Leave-Page { try { $media.Stop(); $media.Close(); $media.Source = $null; $script:playing = $false; Set-PlayLook $false; (N 'SoundPlayer').Stop(); (N 'SoundPlayer').Close() } catch { Add-SilentError $_ } }
     function Close-Page { $timer.Stop(); try { $media.Stop(); $media.Close() } catch { Add-SilentError $_ } }
     return
