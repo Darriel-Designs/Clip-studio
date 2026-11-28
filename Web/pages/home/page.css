@@ -1,0 +1,69 @@
+/* The Recordings page (Clip-Home.ps1's Home page): 1340 wide, three columns as today (380, the middle, 420), divided by one hairline each and no box round them (the audit,
+   ruling 2: one level of box; a box stays only round a thumbnail and a text field). Sentence case, the regular condensed face, grey labels (ruling 1). */
+#page-home { display: flex; align-items: flex-start; width: 1340px; }
+#page-home .rc-col { min-width: 0; }
+#page-home .rc-c1 { flex: none; width: 380px; }
+#page-home .rc-c2 { flex: 1; }
+#page-home .rc-c3 { flex: none; width: 420px; }
+#page-home .rc-vrule { flex: none; align-self: stretch; width: 1px; min-height: 560px; margin: 0 17px 0 18px; background: var(--hair); }
+#page-home .ui-label { margin: 0 0 10px 0; }
+#page-home .rc-hair { height: 1px; background: var(--hair); margin: 10px 0; }
+#page-home .rc-empty { margin: 0; font-size: 15px; line-height: 19px; color: var(--sub); }
+
+/* the recordings: rows with a hairline under each; the thumbnail is the one box (a picture) */
+#page-home .rc-recs { max-height: 560px; }
+#page-home .ui-row.rc-rec { display: flex; align-items: center; min-height: 52px; padding: 7px 8px; margin: 0; border-radius: 2px; border-bottom: 1px solid var(--hair); }
+#page-home .ui-row.rc-rec[aria-selected="true"] { border-color: var(--sel-edge); }
+#page-home .rc-thumb { flex: none; position: relative; width: 64px; height: 36px; margin-right: 12px; border: 1px solid var(--hair); background: var(--stage); overflow: hidden; }
+#page-home .rc-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#page-home .rc-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#page-home .rc-rec .title { font-size: 15px; line-height: 19px; }
+#page-home .rc-line { display: flex; align-items: center; margin-top: 2px; white-space: nowrap; }
+#page-home .rc-size { font-family: var(--font-mono); font-size: 12px; color: var(--sub); margin-right: 10px; }      /* numbers stay mono: they line up */
+#page-home .ui-chip.rc-on { background: var(--on); border-color: var(--on); color: var(--on-text); }
+
+/* what came out: the count is the one big figure; the found clips are rows of time and name */
+#page-home .rc-count { display: flex; align-items: baseline; height: 64px; }
+#page-home .rc-fig { font-weight: 700; font-size: 58px; line-height: 64px; color: var(--text); margin-right: 12px; }
+#page-home .rc-fig-words { font-family: var(--font); font-size: 17px; color: var(--sub); }
+#page-home .rc-fig:empty + .rc-fig-words { font-size: 26px; color: var(--text); }
+#page-home .rc-split { margin-top: 2px; }
+#page-home .rc-found { min-height: 192px; }
+#page-home .rc-clip { display: flex; align-items: center; height: 32px; border-bottom: 1px solid var(--hair); font-size: 15px; }
+#page-home .rc-at { flex: none; width: 64px; font-family: var(--font-mono); font-size: 12px; color: var(--sub); }
+#page-home .rc-ct { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+#page-home .rc-ct.none, #page-home .rc-more-n { color: var(--sub); }
+#page-home .rc-found-note { min-height: 18px; margin-top: 6px; }
+#page-home .rc-main-slot { margin-top: 14px; }
+#page-home .rc-recline { display: flex; align-items: center; min-height: 44px; margin-top: 4px; }
+#page-home .rc-recline .ui-status { flex: 1; min-width: 0; }
+#page-home .rc-btnrow { display: flex; flex-wrap: wrap; margin-bottom: 8px; }
+#page-home .rc-btnrow > * { flex: 1; }
+#page-home .rc-btnrow > * + * { margin-left: 8px; }
+#page-home .rc-btnrow > .ui-confirm { flex: none; }
+#page-home .rc-summary { margin-top: 6px; }
+
+/* Details: the tabs fill the column; each tab's groups are divided by hairlines */
+#page-home #rc-tabs { margin-bottom: 10px; }
+#page-home #rc-tabs button { flex: 1; }
+#page-home .rc-pane { padding-top: 2px; }
+#page-home .rc-flabel { display: block; margin: 10px 0 6px 0; }
+#page-home .rc-pane > .ui-label, #page-home .rc-cam > .ui-label { margin: 2px 0 6px 0; }
+#page-home .rc-topic, #page-home .rc-keybox { width: 100%; }
+#page-home .ui-pill.rc-wide, #page-home .rc-upd { width: 100%; margin-top: 8px; }
+#page-home .rc-text { font-size: 15px; line-height: 19px; margin: 2px 0 8px 0; }
+#page-home .rc-keystatus { margin: 12px 0 8px 0; }
+#page-home .rc-keyrow { margin-top: 8px; }
+#page-home .rc-link { display: block; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--sub); font-family: var(--font); font-size: 14px; text-decoration: underline; cursor: pointer; text-align: left; }
+#page-home .rc-link:hover { color: var(--text); }
+#page-home .rc-why { margin: 0 0 4px 0; }
+#page-home .rc-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+#page-home .rc-doc { margin-top: 10px; }
+#page-home .rc-doc-text { width: 100%; min-height: 150px; font-family: var(--font-mono); font-size: 12px; line-height: 17px; margin-bottom: 8px; }
+#page-home .rc-fbrow { display: flex; align-items: center; }
+#page-home .rc-fbrow .ui-input { flex: 1; min-width: 0; margin-right: 8px; }
+#page-home .rc-fbrow .ui-pill { flex: none; }
+#page-home .rc-activity { font-size: 14px; }
+#page-home .rc-act { display: flex; align-items: baseline; min-height: 30px; padding: 6px 0; border-bottom: 1px solid var(--hair); }
+#page-home .rc-act-t { flex: none; width: 70px; font-family: var(--font-mono); font-size: 12px; color: var(--sub); }
+#page-home .rc-act-s { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sub); }
