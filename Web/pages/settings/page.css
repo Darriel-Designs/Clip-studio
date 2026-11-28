@@ -1,0 +1,119 @@
+/* The Settings page (Clip-Settings.glass.ps1, Clip-Seats.ps1, Clip-Ai.ps1): 1340 x 790. The tab strip on top, the view under it, the Preview on the right of the four
+   form views, and the foot with SAVE. One level of box: groups are divided by hairlines, never boxed (the audit, ruling 2); a box stays only round the preview picture
+   and the text fields. Every rule is scoped under #page-settings and uses only ui.css's colours. */
+#page-settings { position: relative; width: 1340px; height: 790px; display: flex; flex-direction: column; }
+#page-settings .sx-top { flex: none; }
+#page-settings .sx-main { flex: 1; min-height: 0; display: flex; margin-top: 16px; }
+#page-settings .sx-views { flex: 1; min-width: 0; overflow-y: auto; padding-right: 6px; }
+#page-settings .sx-preview { flex: none; width: 320px; margin-left: 24px; padding-left: 24px; border-left: 1px solid var(--hair); overflow-y: auto; }
+#page-settings .sx-foot { flex: none; display: flex; align-items: flex-start; justify-content: flex-end; border-top: 1px solid var(--hair); padding-top: 12px; margin-top: 8px; }
+#page-settings .sx-foot .ui-toggle { margin-right: 28px; }
+#page-settings .sx-foot .ui-toggle .words { margin-right: 12px; }
+#page-settings .sx-savebox { width: 320px; }
+#page-settings .sx-savebox .ui-status { margin-top: 6px; min-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* columns of groups: one hairline between columns, a hairline under each group */
+#page-settings .sx-cols { display: flex; align-items: flex-start; }
+#page-settings .sx-col { flex: 1; min-width: 0; padding: 0 24px; border-left: 1px solid var(--hair); }
+#page-settings .sx-col:first-child { padding-left: 0; border-left: 0; }
+#page-settings .sx-group { padding: 0 0 12px 0; margin: 0 0 14px 0; border-bottom: 1px solid var(--hair); }
+#page-settings .sx-group:last-child { border-bottom: 0; }
+#page-settings .sx-group .ui-seg { border-bottom: 0; padding-bottom: 0; }
+#page-settings .sx-layouts .ui-toggle + .ui-toggle { border-top: 1px solid var(--hair); }
+#page-settings .sx-help { display: none; margin: 6px 0 0 0; font-size: 14px; line-height: 18px; color: var(--sub); }
+#page-settings.sx-showhelp .sx-help { display: block; }
+#page-settings .sx-from { margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-settings .sx-note { margin: 6px 0 0 0; font-size: 14px; line-height: 18px; color: var(--sub); }
+#page-settings .sx-fact { margin: 0 0 6px 0; font-size: 15px; line-height: 19px; color: var(--text); }
+#page-settings .sx-fieldlabel { margin: 0 0 6px 0; font-size: 14px; color: var(--sub); }
+#page-settings .sx-cam { display: flex; }
+#page-settings .sx-camf { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#page-settings .sx-camf + .sx-camf { margin-left: 8px; }
+#page-settings .sx-camf .ui-sub { margin: 0 0 4px 2px; }
+#page-settings .sx-camf .ui-input { flex: none; text-align: center; font-family: var(--font-mono); font-size: 14px; }
+#page-settings .sx-detect { margin-top: 10px; }
+#page-settings .sx-detect .ui-pill { width: 100%; }
+#page-settings .sx-captions .ui-seg button { flex: 1 0 30%; }
+#page-settings .sx-hookgroup .ui-field { margin-top: 8px; }
+#page-settings .sx-finding .ui-field { margin-bottom: 4px; }
+#page-settings .sx-finding .ui-toggle, #page-settings .sx-finding .ui-stepper { border-top: 1px solid var(--hair); }
+
+/* the Preview: the picture in its box (a box stays round a picture), the empty line at its top left (ruling 18) */
+#page-settings .sx-pvbox { position: relative; height: 360px; background: var(--stage); border: 1px solid var(--hair); overflow: hidden; }
+#page-settings #sx-pv-img { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); object-fit: contain; }
+#page-settings .sx-pvstatus { position: absolute; left: 14px; right: 14px; top: 14px; margin: 0; font-size: 15px; line-height: 19px; color: var(--sub); }
+#page-settings .sx-pvwhich { margin-top: 8px; border-bottom: 0; }
+#page-settings .sx-pvwhich button { flex: 1 0 30%; padding: 6px 4px; font-size: 14px; }
+#page-settings .sx-pvbtns { display: flex; margin-top: 10px; }
+#page-settings .sx-pvbtns .ui-pill { flex: 1; }
+#page-settings .sx-pvbtns .ui-pill + .ui-pill { margin-left: 8px; }
+
+/* Who does what: the table of seats, the limits and the cost under it, the chosen seat's plan on the right */
+#page-settings .sx-seatstop { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+#page-settings .sx-lead { margin: 0; font-size: 15px; color: var(--sub); }
+#page-settings .sx-seatcols { display: flex; align-items: flex-start; }
+#page-settings .sx-seatleft { flex: 1; min-width: 0; }
+#page-settings .sx-seatright { flex: none; width: 380px; margin-left: 24px; padding-left: 24px; border-left: 1px solid var(--hair); }
+#page-settings .sx-tr { display: flex; align-items: center; min-height: 52px; border-top: 1px solid var(--hair); }
+#page-settings .sx-th { min-height: 28px; border-top: 0; font-size: 13px; color: var(--sub); align-items: flex-end; padding-bottom: 4px; }
+#page-settings .sx-tr.sx-open { background: var(--sel-page); }
+#page-settings .sx-c0 { flex: none; width: 128px; }
+#page-settings .sx-c1 { flex: none; width: 232px; }
+#page-settings .sx-c2, #page-settings .sx-c3 { flex: none; width: 70px; display: flex; justify-content: center; text-align: center; }
+#page-settings .sx-c4 { flex: 1; min-width: 0; padding-left: 8px; font-size: 14px; line-height: 18px; }
+#page-settings .sx-th .sx-c4 { padding-left: 8px; }
+#page-settings .sx-pick { display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 2px 4px; border: 0; background: transparent; color: var(--text); cursor: pointer; text-align: left; }
+#page-settings .sx-pick:focus-visible { outline-offset: -2px; }
+#page-settings .sx-seatname { font-size: 16px; font-weight: 600; }
+#page-settings .sx-pick .ui-sub { font-size: 13px; margin: 0; }
+#page-settings .sx-c1 .ui-seg { border-bottom: 0; padding-bottom: 0; flex-wrap: nowrap; }
+#page-settings .sx-c1 .ui-seg button { padding: 6px 9px; }
+#page-settings .sx-lock { font-size: 14px; color: var(--sub); }
+#page-settings .sx-leaves b { font-weight: 600; color: var(--text); }
+#page-settings .sx-leaves .sx-rest { color: var(--sub); }
+#page-settings .sx-lower { display: flex; align-items: flex-start; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--hair); }
+#page-settings .sx-limits { flex: 1; min-width: 0; }
+#page-settings .sx-cost { flex: none; width: 340px; margin-left: 24px; padding-left: 24px; border-left: 1px solid var(--hair); }
+#page-settings .sx-fact2 { display: flex; justify-content: space-between; margin-top: 6px; font-size: 14px; }
+#page-settings .sx-fact2 .ui-sub { margin: 0 12px 0 0; }
+#page-settings .sx-val { font-weight: 600; text-align: right; }
+#page-settings .sx-briefhead { display: flex; align-items: center; justify-content: space-between; }
+#page-settings .sx-brieftitle, #page-settings .sx-aititle { margin: 0; font-size: 17px; font-weight: 600; color: var(--text); }
+#page-settings #sx-brief-text { min-height: 150px; font-size: 14px; }
+#page-settings .sx-briefrow { display: flex; align-items: center; margin-top: 8px; }
+#page-settings .sx-briefrow .ui-sub { margin-left: 12px; }
+#page-settings .sx-rulestitle { margin: 0; font-size: 14px; font-weight: 600; }
+#page-settings .sx-rule { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--hair); }
+#page-settings .sx-ruletext { font-size: 14px; margin-right: 8px; }
+#page-settings .sx-rulepanel { margin-top: 8px; }
+#page-settings .sx-rulepanel .ui-pill { margin-top: 6px; }
+#page-settings .sx-hold { margin: 4px 0; font-size: 14px; color: var(--sub); }
+
+/* Your AI: the pilot and the co-pilot side by side, the logins under them */
+#page-settings .sx-aicols, #page-settings .sx-aiunder { display: flex; align-items: flex-start; }
+#page-settings .sx-aicol { flex: 1; min-width: 0; padding: 0 24px; border-left: 1px solid var(--hair); }
+#page-settings .sx-aicol:first-child { padding-left: 0; border-left: 0; }
+#page-settings .sx-aiunder { margin-top: 12px; }
+#page-settings .sx-aicol .ui-seg { margin-top: 8px; }
+#page-settings .sx-other .ui-field, #page-settings .sx-keypanel { margin-top: 8px; }
+#page-settings .sx-keyrow { display: flex; align-items: center; margin-top: 4px; }
+#page-settings .sx-keyrow .ui-field { flex: 1; min-width: 0; }
+#page-settings .sx-keyrow .ui-pill { margin-left: 8px; }
+#page-settings .sx-testrow { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--hair); }
+#page-settings .sx-aistatus { margin: 0 12px 0 0; }
+#page-settings .sx-role.sx-off { opacity: 0.4; }
+#page-settings .sx-login { display: flex; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--hair); }
+#page-settings .sx-login > .ui-field { flex: none; width: 200px; margin-left: 8px; }
+#page-settings .sx-loginmid { flex: 1; min-width: 0; margin: 0 12px; }
+#page-settings .sx-logintop { display: flex; align-items: center; flex-wrap: wrap; }
+#page-settings .sx-where { display: block; font-size: 13px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+#page-settings .sx-loginbtns { display: flex; align-items: center; }
+#page-settings .sx-loginbtns > * + * { margin-left: 6px; }
+#page-settings .sx-foundrow { display: flex; align-items: center; margin-top: 10px; }
+#page-settings .sx-foundrow > .ui-sub { flex: none; margin-right: 12px; }
+#page-settings .sx-found { display: flex; flex-wrap: wrap; align-items: center; }
+#page-settings .sx-found > * { margin: 0 8px 4px 0; }
+#page-settings .sx-folderrow { display: flex; align-items: center; margin-top: 8px; }
+#page-settings .sx-folderrow .ui-field { flex: 1; min-width: 0; }
+#page-settings .sx-folderrow .ui-field-label { width: 110px; }
+#page-settings .sx-folderrow .ui-pill { margin-left: 8px; }

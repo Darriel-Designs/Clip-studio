@@ -1,0 +1,479 @@
+# The Settings page as a web page (Routes\settings.ps1, Web\pages\settings, and its two views that are windows of their own today: Who does what and Your AI), run for real.
+# Every server here runs with -TestHooks and its own temp settings.json, seen-clips.json and log; the seats file (CLIP_SEATS_FILE), the logins' state (CLIP_LOGINS_STATE)
+# and the folder the sign-ins are looked for in (CLIP_LOGINS_HOME) are temp files too. The recordings are a scratch folder holding one tiny made-up clip (made here with
+# ffmpeg's test pattern), so the preview job draws its stills from that and nothing else; its settings have no hook cover and no captions, so nothing is written into the
+# tools folder. CLIP_CLAUDE_EXE points at a file that does not exist (the app's own dry setting): no AI is asked. The app's own settings.json is compared before and after.
+#     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Settings-Tests.ps1      (or the same with pwsh 7)
+# ASCII-only source.
+$wsAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($wsAlone) {
+    $ErrorActionPreference = 'Stop'
+    $root = Split-Path $PSScriptRoot -Parent
+    $script:pass = 0; $script:fail = 0; $script:skipNotes = @()
+    function Check([string]$name, [scriptblock]$test) { try { $r = & $test; if ($r -eq $false) { throw 'returned false' }; $script:pass++; Write-Output "  ok    $name" } catch { $script:fail++; Write-Output "  FAIL  $name  ->  $($_.Exception.Message)" } }
+    function Skip([string]$why) { $script:skipNotes += $why; Write-Output "  SKIPPED  $why" }
+}
+Write-Output "The Settings page as a web page (PowerShell $($PSVersionTable.PSVersion)):"
+
+$wsServer = Join-Path $root 'Serve-ClipStudio.ps1'
+$wsTmp = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-web-settings-tests-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Force $wsTmp)
+$wsNotes = New-Object Collections.ArrayList
+
+# ---------- the frame, as Tests\Web-Shell-Tests.ps1 has it ----------
+function Invoke-WsRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [string]$Method = 'GET', [string]$HostHeader = '', [string]$SendBody = $null, [int]$TimeoutMs = 60000) {
+    $c = New-Object Net.Sockets.TcpClient; $c.ReceiveTimeout = $TimeoutMs; $c.SendTimeout = 10000
+    $c.Connect([Net.IPAddress]::Loopback, $Port)
+    try {
+        $s = $c.GetStream()
+        $h = $(if ($HostHeader) { $HostHeader } else { "127.0.0.1:$Port" })
+        $lines = @("$Method $Path HTTP/1.1", "Host: $h", 'Connection: close')
+        foreach ($k in $Headers.Keys) { $lines += "${k}: $($Headers[$k])" }
+        $bb = $(if ($null -ne $SendBody) { [Text.Encoding]::UTF8.GetBytes($SendBody) } else { New-Object byte[] 0 })
+        if ($Method -notin 'GET', 'HEAD' -or $bb.Length) { $lines += "Content-Length: $($bb.Length)" }
+        $req = [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n`r`n")); $s.Write($req, 0, $req.Length)
+        if ($bb.Length) { $s.Write($bb, 0, $bb.Length) }
+        $ms = New-Object IO.MemoryStream; $buf = New-Object byte[] 65536
+        while (($n = $s.Read($buf, 0, $buf.Length)) -gt 0) { $ms.Write($buf, 0, $n) }
+        $all = $ms.ToArray()
+    } finally { $c.Close() }
+    $sep = -1; for ($i = 0; $i -lt $all.Length - 3; $i++) { if ($all[$i] -eq 13 -and $all[$i + 1] -eq 10 -and $all[$i + 2] -eq 13 -and $all[$i + 3] -eq 10) { $sep = $i; break } }
+    if ($sep -lt 0) { throw 'no HTTP answer came back' }
+    $head = [Text.Encoding]::ASCII.GetString($all, 0, $sep) -split "`r`n"
+    $status = [int](($head[0] -split ' ')[1]); $hd = @{}
+    foreach ($l in $head[1..($head.Count - 1)]) { $ix = $l.IndexOf(':'); if ($ix -gt 0) { $k = $l.Substring(0, $ix).Trim().ToLower(); if (-not $hd.ContainsKey($k)) { $hd[$k] = @() }; $hd[$k] += $l.Substring($ix + 1).Trim() } }
+    $body = New-Object byte[] ($all.Length - $sep - 4); [Array]::Copy($all, $sep + 4, $body, 0, $body.Length)
+    if ($hd.ContainsKey('transfer-encoding') -and ($hd['transfer-encoding'] -join '') -match 'chunked') {
+        $out = New-Object IO.MemoryStream; $p = 0
+        while ($p -lt $body.Length) {
+            $e = $p; while ($e -lt $body.Length - 1 -and -not ($body[$e] -eq 13 -and $body[$e + 1] -eq 10)) { $e++ }
+            $size = [Convert]::ToInt32(([Text.Encoding]::ASCII.GetString($body, $p, $e - $p) -split ';')[0].Trim(), 16); if ($size -eq 0) { break }
+            $out.Write($body, $e + 2, $size); $p = $e + 2 + $size + 2
+        }
+        $body = $out.ToArray()
+    }
+    return [pscustomobject]@{ Status = $status; Headers = $hd; Body = $body; Text = [Text.Encoding]::UTF8.GetString($body) }
+}
+function Start-WsServer([string]$Recs, [string]$SettingsJson) {
+    $exe = (Get-Process -Id $PID).Path
+    $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12)
+    $set = Join-Path $wsTmp "settings-$tag.json"; [IO.File]::WriteAllText($set, $SettingsJson, (New-Object Text.UTF8Encoding($false)))
+    $seen = Join-Path $wsTmp "seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}')
+    $log = Join-Path $wsTmp "log-$tag.log"
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-TestHooks', '-Recordings', $Recs, '-Instance', "sxtest-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log)
+    $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $p = [Diagnostics.Process]::Start($psi)
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $t = $p.StandardOutput.ReadLineAsync(); if (-not $t.Wait(90000) -or -not $t.Result) { try { $p.Kill() } catch { }; throw "the server did not start: $($t.Result) $(if ($errTask.Wait(3000)) { $errTask.Result })" }
+    $first = $t.Result
+    if (-not $first.StartsWith('URL ')) { try { $p.Kill() } catch { }; throw "the server did not start: $first" }
+    $u = [Uri]$first.Substring(4); $tok = ($u.Query -replace '^\?t=', '')
+    return [pscustomobject]@{ Process = $p; Port = $u.Port; Token = $tok; Url = $first.Substring(4); Settings = $set; Seen = $seen; Log = $log }
+}
+function Stop-WsServer($s) { if ($s -and $s.Process -and -not $s.Process.HasExited) { try { $s.Process.Kill(); [void]$s.Process.WaitForExit(5000) } catch { } } }
+function Test-WsSame($a, $b, [string]$what) { if ("$a" -cne "$b") { throw "$what : got '$a', wanted '$b'" } }
+function Get-WsSession($s) {
+    $r = Invoke-WsRaw $s.Port ('/?t=' + $s.Token)
+    if ($r.Status -ne 200) { throw "the page answered $($r.Status)" }
+    $m = [regex]::Match($r.Text, '<meta name="cs-form" content="([0-9a-f]{64})">'); if (-not $m.Success) { throw 'the page carries no anti-forgery token' }
+    return [pscustomobject]@{ Cookie = "cs_token=$($s.Token)"; Form = $m.Groups[1].Value; Origin = "http://127.0.0.1:$($s.Port)" }
+}
+function Invoke-WsPost($s, $sess, [string]$Path, [string]$Json = '{}', [hashtable]$Change = @{}, [string[]]$Drop = @()) {
+    $h = [ordered]@{ Cookie = $sess.Cookie; Origin = $sess.Origin; 'X-Clip-Form' = $sess.Form; 'Content-Type' = 'application/json' }
+    foreach ($k in $Change.Keys) { $h[$k] = $Change[$k] }
+    foreach ($k in $Drop) { $h.Remove($k) }
+    $ht = @{}; foreach ($k in $h.Keys) { $ht[$k] = $h[$k] }
+    return (Invoke-WsRaw $s.Port $Path $ht 'POST' '' $Json)
+}
+function Get-SxJson($s, [string]$Path) { $r = Invoke-WsRaw $s.Port $Path @{ 'X-Clip-Token' = $s.Token }; if ($r.Status -ne 200) { throw "$Path answered $($r.Status): $($r.Text)" }; return ($r.Text | ConvertFrom-Json) }
+function Wait-SxJob($s, [string]$Id, [int]$Sec = 120) { $until = (Get-Date).AddSeconds($Sec); do { Start-Sleep -Milliseconds 300; $v = Get-SxJson $s "/api/jobs/status?id=$Id" } while ($v.State -eq 'running' -and (Get-Date) -lt $until); return $v }
+function Get-SxBytes([string]$f) { if (Test-Path -LiteralPath $f) { return [Convert]::ToBase64String([IO.File]::ReadAllBytes($f)) }; return '' }
+
+# ---------- the page driven in headless Edge over the DevTools protocol (no window; its own temporary profile): the Post builder's driver ----------
+$sxEdge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+$script:sxWs = $null; $script:sxId = 0
+function Start-SxEdge([string]$Url) {
+    $prof = Join-Path $wsTmp ('edge-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $prof | Out-Null
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $sxEdge; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true
+    $psi.Arguments = "--headless=new --disable-gpu --mute-audio --no-first-run --user-data-dir=`"$prof`" --window-size=1448,889 --remote-debugging-port=0 about:blank"
+    $p = [Diagnostics.Process]::Start($psi); [void]$p.StandardError.ReadToEndAsync(); [void]$p.StandardOutput.ReadToEndAsync()
+    $portFile = Join-Path $prof 'DevToolsActivePort'; $until = (Get-Date).AddSeconds(30)
+    while (-not (Test-Path -LiteralPath $portFile) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }
+    $port = [int](@(Get-Content -LiteralPath $portFile)[0])
+    $t = $null; for ($i = 0; $i -lt 50 -and -not $t; $i++) { try { $t = @(Invoke-RestMethod "http://127.0.0.1:$port/json/list" -TimeoutSec 5 | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' })[0] } catch { Start-Sleep -Milliseconds 200 } }
+    $script:sxWs = New-Object Net.WebSockets.ClientWebSocket
+    [void]$script:sxWs.ConnectAsync([Uri]$t.webSocketDebuggerUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+    [void](Invoke-SxCdp 'Page.enable' @{})
+    [void](Invoke-SxCdp 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 889; deviceScaleFactor = 1; mobile = $false })
+    [void](Invoke-SxCdp 'Page.navigate' @{ url = $Url })
+    return [pscustomobject]@{ Process = $p; Profile = $prof; Port = $port }
+}
+function Invoke-SxCdp([string]$Method, $Params = @{}, [int]$TimeoutMs = 30000) {
+    $script:sxId++; $id = $script:sxId
+    $b = [Text.Encoding]::UTF8.GetBytes((@{ id = $id; method = $Method; params = $Params } | ConvertTo-Json -Depth 20 -Compress))
+    [void]$script:sxWs.SendAsync((New-Object ArraySegment[byte] -ArgumentList @(, $b)), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+    $buf = New-Object byte[] 262144; $until = (Get-Date).AddMilliseconds($TimeoutMs)
+    while ((Get-Date) -lt $until) {
+        $ms = New-Object IO.MemoryStream
+        do { $r = $script:sxWs.ReceiveAsync((New-Object ArraySegment[byte] -ArgumentList @(, $buf)), [Threading.CancellationToken]::None).GetAwaiter().GetResult(); $ms.Write($buf, 0, $r.Count) } while (-not $r.EndOfMessage)
+        $m = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
+        if ($m.id -eq $id) { if ($m.error) { throw "$Method failed: $($m.error.message)" }; return $m.result }
+    }
+    throw "$Method timed out"
+}
+function Invoke-SxJs([string]$Js) { $r = Invoke-SxCdp 'Runtime.evaluate' @{ expression = $Js; returnByValue = $true; awaitPromise = $true } 60000; if ($r.exceptionDetails) { throw "page script failed: $($r.exceptionDetails.exception.description)" }; return $r.result.value }
+function Send-SxKey([string]$Key) {
+    $k = @{ Tab = @('Tab', 'Tab', 9, ''); Enter = @('Enter', 'Enter', 13, "`r"); Space = @(' ', 'Space', 32, ' '); Right = @('ArrowRight', 'ArrowRight', 39, '') }[$Key]
+    $down = @{ type = 'keyDown'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2] }; if ($k[3]) { $down.text = $k[3] }
+    [void](Invoke-SxCdp 'Input.dispatchKeyEvent' $down)
+    [void](Invoke-SxCdp 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $k[0]; code = $k[1]; windowsVirtualKeyCode = $k[2]; nativeVirtualKeyCode = $k[2] })
+    Start-Sleep -Milliseconds 150
+}
+function Stop-SxEdge($e) {
+    try { if ($script:sxWs) { $script:sxWs.Dispose() } } catch { }; $script:sxWs = $null
+    try { if (-not $e.Process.HasExited) { $e.Process.Kill() } } catch { }
+    try { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$($e.Profile)*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch { }
+    Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath $e.Profile -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# ---------- the fixture ----------
+$sxAppSettings = Join-Path $root 'settings.json'; $sxAppBefore = Get-SxBytes $sxAppSettings
+$sxAppSeats = Join-Path $root 'Feedback\seats.json'; $sxSeatsBefore = Get-SxBytes $sxAppSeats
+$sxEnv = @{}; foreach ($k in 'CLIP_SEATS_FILE', 'CLIP_LOGINS_STATE', 'CLIP_LOGINS_HOME', 'CLIP_CLAUDE_EXE', 'CLIPSTUDIO_RECORDINGS') { $sxEnv[$k] = [Environment]::GetEnvironmentVariable($k) }
+$env:CLIP_SEATS_FILE = Join-Path $wsTmp 'seats.json'
+$env:CLIP_LOGINS_STATE = Join-Path $wsTmp 'claude-logins.json'
+$env:CLIP_LOGINS_HOME = Join-Path $wsTmp 'home'; New-Item -ItemType Directory -Force (Join-Path $env:CLIP_LOGINS_HOME '.claude-team') | Out-Null; [IO.File]::WriteAllText((Join-Path $env:CLIP_LOGINS_HOME '.claude-team\.credentials.json'), 'stand-in')
+$env:CLIP_CLAUDE_EXE = Join-Path $wsTmp 'no-such-claude.exe'
+# The scratch recordings: one tiny made-up clip (4 s of ffmpeg's test pattern), where Find-PreviewClip looks for the newest found clip.
+$sxRecs = Join-Path $wsTmp 'recs'; $sxRec = '2026-11-28 10-00-00'; $sxClipDir = Join-Path $sxRecs "Highlights\$sxRec"; New-Item -ItemType Directory -Force $sxClipDir | Out-Null
+$sxClip = Join-Path $sxClipDir "$sxRec highlight 01 at 0-00-05.mp4"
+# Settings as he might have them, with no hook cover and no captions (the preview then writes nothing into the tools folder), and keys this page does not show.
+$sxStart = [ordered]@{ blur = $false; crop = $false; captions = $false; highlightCount = 8; highlightSeconds = 45; smartPicks = $true; aiPicks = $true; editKit = $false; ratio = '9:16'; layoutFill = $false; layoutFit = $true
+    layoutGameplay = $true; layoutStory = $true; fitCrop = '4:3'; focus = 'police chases'; captionStyle = 'pop'; hook = $false; hookText = 'Big line'; cam = [ordered]@{ x = 0; y = 0; w = 0; h = 0 }; layoutHook = $true; rehookText = 'Wait for it'
+    splitAfterStream = 'ask'; contentKind = 'reaction'; topic = ''; reactionPicture = 'faces'; reactionTop = 'right'; lowChinWords = 'below'; runWaits = 'story'; skin = 'controlroom' }
+$sxStartJson = $sxStart | ConvertTo-Json -Depth 5
+$sxGood = [ordered]@{ ratio = '1:1'; runWaits = 'never'; layoutHook = $false; layoutFill = $true; layoutFit = $false; layoutGameplay = $true; layoutStory = $false; fitCrop = '1:1'; reactionPicture = 'camera'; reactionTop = 'left'
+    lowChinWords = 'above'; cam = [ordered]@{ x = 10; y = 20; w = 300; h = 200 }; captions = $false; captionStyle = 'glow'; hook = $false; hookText = 'A headline'; rehookText = 'Then'; focus = "  crashes   and`n yelling "
+    highlightCount = 12; highlightSeconds = 60; aiPicks = $false; smartPicks = $true; editKit = $true }
+function New-SxBody($over) { $o = [ordered]@{}; foreach ($k in $sxGood.Keys) { $o[$k] = $sxGood[$k] }; foreach ($k in $over.Keys) { $o[$k] = $over[$k] }; return (@{ settings = $o } | ConvertTo-Json -Depth 5 -Compress) }
+
+try {
+    . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Theme.ps1'); . (Join-Path $root 'Skin-Picker.ps1'); . (Join-Path $root 'Stages.ps1')      # the engine, to compare against
+    $ff = Get-ClipFfmpeg
+    $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', $sxClip)
+    if ($r.ExitCode -ne 0) { throw "the tiny clip could not be made: $($r.Error)" }
+    # Whether Convert-Clip.ps1 can run its preview under this PowerShell at all (under PowerShell 7 its Reaction-Picture.ps1 does not compile: an engine item). The
+    # preview checks then hold the page to the honest answer: the job fails and the page says the preview could not be made.
+    $pvTry = Join-Path $wsTmp 'pv-try'; $pvSet = Join-Path $wsTmp 'pv-try.json'; [IO.File]::WriteAllText($pvSet, $sxStartJson)
+    & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Convert-Clip.ps1') -Path $sxClip -PreviewDir $pvTry -PreviewAt 1 -SettingsOverride $pvSet -Quiet *> $null
+    $sxPvWorks = Test-Path -LiteralPath (Join-Path $pvTry 'preview.json')
+    [void]$wsNotes.Add("Convert-Clip.ps1 -PreviewDir runs under this PowerShell: $sxPvWorks")
+
+    Check 'the Settings page''s files are there and ASCII; its scripts build no HTML from text; its route file and its worker make no Windows-only call and run nothing but the app''s own scripts' {
+        foreach ($f in 'Routes\settings.ps1', 'Routes\settings\Settings-Ai-Worker.ps1', 'Web\pages\settings\page.js', 'Web\pages\settings\page.css', 'Web\pages\seats\page.js', 'Web\pages\ai\page.js') { $p = Join-Path $root $f; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
+        foreach ($f in 'Web\pages\settings\page.js', 'Web\pages\seats\page.js', 'Web\pages\ai\page.js') { $js = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(') { if ($js.Contains($bad)) { throw "$f uses $bad" } } }
+        foreach ($f in 'Routes\settings.ps1', 'Routes\settings\Settings-Ai-Worker.ps1') { $rt = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'WindowStyle', 'System.Windows', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'HKCU:', 'SetEnvironmentVariable') { if ($rt.Contains($bad)) { throw "$f uses $bad" } } }
+        $css = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\settings\page.css')); foreach ($l in ($css -split "`n")) { if ($l -match '^\s*[.#a-z]' -and $l -match '\{' -and $l -notmatch '^#page-settings') { throw "a style not scoped under #page-settings: $l" } }; if ($css -match '#[0-9A-Fa-f]{3,6}\b(?![^{]*\{)' -and $css -match ':\s*#[0-9A-Fa-f]{3,6}') { throw 'a colour of its own' }
+    }
+
+    $w = $null
+    try {
+        $w = Start-WsServer $sxRecs $sxStartJson
+        $sess = Get-WsSession $w
+        $script:SettingsFile = $w.Settings      # the engine in this process reads the server's own copy
+        Check 'GET /api/settings equals the engine, field by field (Get-ClipSettings, the keys only the file has, Get-RunWaits, Test-CaptionSupport, Get-SkinAsk, the newest found clip)' {
+            $d = Get-SxJson $w '/api/settings'; $s = Get-ClipSettings; $c = $d.Choices
+            Test-WsSame $c.ratio $s.ratio 'ratio'; Test-WsSame $c.fitCrop '4:3' 'fitCrop'; Test-WsSame $c.captionStyle $s.captionStyle 'captionStyle'; Test-WsSame $c.runWaits (Get-RunWaits) 'runWaits'
+            foreach ($k in 'layoutFill', 'layoutFit', 'layoutGameplay', 'layoutStory', 'captions', 'hook', 'aiPicks', 'smartPicks', 'editKit') { Test-WsSame $c.$k ([bool]$s.$k) $k }
+            foreach ($k in 'hookText', 'focus') { Test-WsSame $c.$k $s.$k $k }; Test-WsSame $c.highlightCount $s.highlightCount 'count'; Test-WsSame $c.highlightSeconds $s.highlightSeconds 'seconds'
+            Test-WsSame $c.layoutHook $true 'layoutHook (file only)'; Test-WsSame $c.rehookText 'Wait for it' 'rehookText (file only)'; Test-WsSame $c.reactionTop 'right' 'reactionTop'; Test-WsSame $c.lowChinWords 'below' 'lowChinWords'; Test-WsSame $c.reactionPicture 'faces' 'reactionPicture'
+            foreach ($k in 'x', 'y', 'w', 'h') { Test-WsSame $c.cam.$k ([int]$s.cam.$k) "cam.$k" }
+            Test-WsSame $d.CaptionSupport ([bool](Test-CaptionSupport)) 'CaptionSupport'; Test-WsSame $d.AskLook ([bool](Get-SkinAsk)) 'AskLook'; Test-WsSame $d.HasAi $true 'HasAi'
+            Test-WsSame $d.PreviewClip (Split-Path $sxClip -Leaf) 'the preview clip'; Test-WsSame $d.Look 'Control room' 'the one look'
+            Test-WsSame $d.Can.Detect ([IO.Path]::DirectorySeparatorChar -eq '\') 'Detect only where Streamlabs can be read'; Test-WsSame $d.Can.CapCut ([IO.Path]::DirectorySeparatorChar -eq '\') 'the CapCut kit only on Windows'
+        }
+        Check 'Save writes every choice into settings.json, keeps every other key, mirrors blur and crop, tidies the focus text, and writes what changed to the app''s log' {
+            $r = Invoke-WsPost $w $sess '/api/settings/save' (New-SxBody @{}); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $j = Get-Content -LiteralPath $w.Settings -Raw | ConvertFrom-Json
+            foreach ($k in 'ratio', 'runWaits', 'fitCrop', 'reactionPicture', 'reactionTop', 'lowChinWords', 'captionStyle', 'hookText', 'rehookText', 'highlightCount', 'highlightSeconds') { Test-WsSame $j.$k $sxGood[$k] $k }
+            foreach ($k in 'layoutHook', 'layoutFill', 'layoutFit', 'layoutGameplay', 'layoutStory', 'captions', 'hook', 'aiPicks', 'smartPicks', 'editKit') { Test-WsSame $j.$k $sxGood[$k] $k }
+            Test-WsSame $j.focus 'crashes and yelling' 'focus'; Test-WsSame $j.blur $false 'blur = Whole picture'; Test-WsSame $j.crop $true 'crop = Full screen'
+            Test-WsSame "$($j.cam.x),$($j.cam.y),$($j.cam.w),$($j.cam.h)" '10,20,300,200' 'cam'
+            Test-WsSame $j.contentKind 'reaction' 'a key the page does not show'; Test-WsSame $j.splitAfterStream 'ask' 'another'; Test-WsSame $j.skin 'controlroom' 'the look'
+            $log = Get-Content -LiteralPath $w.Log -Raw; if ($log -notmatch 'settings\.save : saved the settings \(settings\.json\): .*ratio ''9:16'' -> ''1:1''') { throw "the log line: $log" }
+            $r = Invoke-WsPost $w $sess '/api/settings/save' (New-SxBody @{}); if ((Get-Content -LiteralPath $w.Log -Raw) -notmatch 'nothing was changed') { throw 'a second save with nothing changed should say so' }
+        }
+        Check 'Save refuses a wrong value (400) and leaves the file as it was: a shape not offered, a number out of range or not whole, text too long, a switch that is not on or off, no facecam area' {
+            $before = Get-SxBytes $w.Settings
+            $bad = @(@{ ratio = '2:1' }, @{ highlightCount = 31 }, @{ highlightSeconds = 14 }, @{ highlightCount = 7.5 }, @{ hookText = ('x' * 61) }, @{ rehookText = ('x' * 41) }, @{ focus = ('x' * 301) }, @{ layoutFill = 'yes' }, @{ captionStyle = 'Pop' }, @{ runWaits = 'always' },
+                @{ cam = @{ x = -1; y = 0; w = 0; h = 0 } }, @{ cam = @{ x = 0; y = 2161; w = 0; h = 0 } }, @{ cam = $null }, @{ aiPicks = 1 })
+            foreach ($b in $bad) { $r = Invoke-WsPost $w $sess '/api/settings/save' (New-SxBody $b); if ($r.Status -ne 400) { throw "$(($b | ConvertTo-Json -Compress)) answered $($r.Status)" } }
+            $r = Invoke-WsPost $w $sess '/api/settings/save' '{}'; Test-WsSame $r.Status 400 'no settings'
+            Test-WsSame (Get-SxBytes $w.Settings) $before 'the file'
+        }
+        Check 'every action is a guarded POST: refused without the form token and without Origin (403), and none answers a GET; nothing is changed' {
+            $before = Get-SxBytes $w.Settings
+            foreach ($a in 'save', 'detect', 'ask-look', 'preview', 'seats-save', 'seats-rule-add', 'seats-rule-remove', 'ai-save', 'logins-change', 'logins-add', 'ai-test', 'logins-check') {
+                $p = "/api/settings/$a"
+                $r = Invoke-WsPost $w $sess $p (New-SxBody @{}) -Drop @('X-Clip-Form'); Test-WsSame $r.Status 403 "$a without the form token"
+                $r = Invoke-WsPost $w $sess $p (New-SxBody @{}) -Drop @('Origin'); Test-WsSame $r.Status 403 "$a without Origin"
+                $r = Invoke-WsRaw $w.Port $p @{ 'X-Clip-Token' = $w.Token }; Test-WsSame $r.Status 404 "$a as a GET"
+            }
+            Test-WsSame (Get-SxBytes $w.Settings) $before 'the file'; if (Test-Path -LiteralPath $env:CLIP_SEATS_FILE) { throw 'the seats file was written' }
+        }
+        Check 'Don''t ask me when opening writes askSkin through Save-SkinChoice (and back); a value that is not on or off is refused' {
+            $r = Invoke-WsPost $w $sess '/api/settings/ask-look' '{"ask":false}'; Test-WsSame $r.Status 200 'status'; Test-WsSame (Get-SkinAsk) $false 'askSkin'
+            Test-WsSame ((Get-Content -LiteralPath $w.Settings -Raw | ConvertFrom-Json).ratio) '1:1' 'the other keys kept'
+            $r = Invoke-WsPost $w $sess '/api/settings/ask-look' '{"ask":true}'; Test-WsSame (Get-SkinAsk) $true 'askSkin back'
+            $r = Invoke-WsPost $w $sess '/api/settings/ask-look' '{"ask":"no"}'; Test-WsSame $r.Status 400 'a word'
+        }
+        Check 'Detect from Streamlabs answers what it found or why not, and saves nothing (on a computer that cannot read Streamlabs it is 501, and the page hides it)' {
+            $before = Get-SxBytes $w.Settings
+            $r = Invoke-WsPost $w $sess '/api/settings/detect' '{}'
+            if ([IO.Path]::DirectorySeparatorChar -eq '\') { Test-WsSame $r.Status 200 'status'; $d = ($r.Text | ConvertFrom-Json).data; if ($d.Found) { if ($d.Said -notmatch '^Found it: \d+ x \d+ at \d+, \d+\.$') { throw $d.Said } } else { Test-WsSame $d.Said 'Could not find a camera. Is Streamlabs open with your camera visible?' 'not found' }; [void]$wsNotes.Add("Detect from Streamlabs on this PC: $($d.Said)") }
+            else { Test-WsSame $r.Status 501 'status' }
+            Test-WsSame (Get-SxBytes $w.Settings) $before 'the file'
+        }
+        Check 'the preview job: Convert-Clip.ps1 -PreviewDir on the tiny clip, running then done with preview.json as its result; a second start while it runs is 409; its stills are served by name only' {
+            $r = Invoke-WsPost $w $sess '/api/settings/preview' (New-SxBody @{ ratio = '9:16'; captions = $false; hook = $false }); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $id = ($r.Text | ConvertFrom-Json).data.JobId
+            $v = Get-SxJson $w "/api/jobs/status?id=$id"; Test-WsSame $v.State 'running' 'at first'; Test-WsSame $v.Kind 'settings.preview' 'kind'
+            $r2 = Invoke-WsPost $w $sess '/api/settings/preview' (New-SxBody @{}); Test-WsSame $r2.Status 409 'a second start while it runs'
+            $v = Wait-SxJob $w $id
+            if (-not $sxPvWorks) { Test-WsSame $v.State 'failed' 'the end, where Convert-Clip cannot run'; Test-WsSame $v.Result $null 'no answer passes for one'; $x = Invoke-WsRaw $w.Port '/api/settings/preview-image?name=fill' @{ 'X-Clip-Token' = $w.Token }; Test-WsSame $x.Status 404 'no still'; return }
+            Test-WsSame $v.State 'done' "the end (exit $($v.ExitCode))"
+            Test-WsSame $v.Result.clip (Split-Path $sxClip -Leaf) 'the clip'; Test-WsSame $v.Result.ratio '9:16' 'the shape'
+            foreach ($n in 'source', 'fill', 'fit') { if (@($v.Result.images) -notcontains $n) { throw "no $n still: $(@($v.Result.images) -join ',')" } }
+            $img = Invoke-WsRaw $w.Port '/api/settings/preview-image?name=fill' @{ 'X-Clip-Token' = $w.Token }; Test-WsSame $img.Status 200 'the fill still'; Test-WsSame ($img.Headers['content-type'] -join '') 'image/png' 'its type'
+            if ($img.Body[1] -ne 0x50 -or $img.Body[2] -ne 0x4E) { throw 'not a PNG' }
+            foreach ($n in @(@('hook', 'gameplay', 'story', 'captioned') | Where-Object { @($v.Result.images) -notcontains $_ }) + @('..%2Fsettings', 'preview', 'settings', 'Fill')) { $x = Invoke-WsRaw $w.Port "/api/settings/preview-image?name=$n" @{ 'X-Clip-Token' = $w.Token }; Test-WsSame $x.Status 404 $n }
+            $x = Invoke-WsRaw $w.Port '/api/settings/preview-image?name=fill'; Test-WsSame $x.Status 403 'no token'
+            [void]$wsNotes.Add("preview job on the tiny clip: $($v.Seconds) s, stills $(@($v.Result.images) -join ', ')")
+        }
+        Check 'the preview job: another frame (at) is drawn from that second; a bad second is refused; cancel ends a running one (cancelled)' {
+            $r = Invoke-WsPost $w $sess '/api/settings/preview' ((@{ settings = (New-SxBody @{} | ConvertFrom-Json).settings; at = 2.5 }) | ConvertTo-Json -Depth 5 -Compress); $id = ($r.Text | ConvertFrom-Json).data.JobId
+            $v = Wait-SxJob $w $id; if ($sxPvWorks) { Test-WsSame $v.State 'done' 'done'; Test-WsSame $v.Result.at 2.5 'the second' } else { Test-WsSame $v.State 'failed' 'failed' }
+            foreach ($a in '-1', '"2"', 'true', '99999') { $r = Invoke-WsPost $w $sess '/api/settings/preview' ('{"settings":' + ((New-SxBody @{} | ConvertFrom-Json).settings | ConvertTo-Json -Depth 5 -Compress) + ',"at":' + $a + '}'); Test-WsSame $r.Status 400 "at $a" }
+            $r = Invoke-WsPost $w $sess '/api/settings/preview' (New-SxBody @{}); $id = ($r.Text | ConvertFrom-Json).data.JobId
+            $c = Invoke-WsPost $w $sess '/api/jobs/cancel' (@{ id = $id } | ConvertTo-Json -Compress); Test-WsSame $c.Status 200 'cancel'
+            Test-WsSame (Get-SxJson $w "/api/jobs/status?id=$id").State 'cancelled' 'after cancel'
+        }
+
+        # ---------- Who does what ----------
+        Check 'GET /api/settings/seats equals the engine for every seat (Get-CrewSeat, Get-CrewSeatWorker for each way it can be set, Get-CrewBriefUse), the limits and the house rules' {
+            $d = Get-SxJson $w '/api/settings/seats'
+            Test-WsSame (@($d.Seats | ForEach-Object { $_.Id }) -join ',') ($script:CrewOrder -join ',') 'the seats in order'
+            foreach ($x in $d.Seats) {
+                $s = Get-CrewSeat $x.Id
+                Test-WsSame $x.Name $s.name "$($x.Id) name"; Test-WsSame $x.Who $s.who "$($x.Id) who"; Test-WsSame $x.Stays ([bool]$s.stays) "$($x.Id) stays"; Test-WsSame $x.CanWait ([bool]$s.canWait) "$($x.Id) canWait"
+                Test-WsSame $x.Brief $s.brief "$($x.Id) brief"; Test-WsSame $x.BriefApp $s.briefApp "$($x.Id) app brief"; Test-WsSame $x.BriefUse (Get-CrewBriefUse $x.Id $s) "$($x.Id) brief use"; Test-WsSame (@($x.Holds) -join '|') (@($s.holds) -join '|') "$($x.Id) holds"
+                Test-WsSame (@($x.May | ForEach-Object { $_.Value }) -join ',') (@($s.may) -join ',') "$($x.Id) may"
+                Test-WsSame $x.Stage $(if ($s.stage) { Get-StageTitle $s.stage } else { 'Keeps track' }) "$($x.Id) stage"
+                foreach ($who in $(if (@($s.may).Count) { @($s.may) } else { @('') })) { foreach ($st in 0, 1) {
+                    $t = $s.PSObject.Copy(); if ($who) { $t.who = $who }; if (@($s.may).Count) { $t.stays = [bool]$st }; $wk = Get-CrewSeatWorker $x.Id $t; $got = $x.Ways."$who|$st"
+                    Test-WsSame $got.By $wk.By "$($x.Id) $who|$st By"; Test-WsSame $got.Sends $wk.Sends "$($x.Id) $who|$st Sends"; Test-WsSame $got.NotBuilt $wk.NotBuilt "$($x.Id) $who|$st NotBuilt" } }
+            }
+            $l = Get-CrewLimits; Test-WsSame "$($d.Limits.clips),$($d.Limits.sendBacks),$($d.Limits.calls)" "$($l.clips),$($l.sendBacks),$($l.calls)" 'limits'
+            Test-WsSame $d.HouseRules @(Get-HouseRules).Count 'house rules'
+        }
+        Check 'seats-save writes who, the two switches, a plan and the limits to the seats file (read back through Get-CrewSeat), a seat that is yours always waits, and the log says what changed' {
+            $body = @{ seats = @{ story = @{ who = 'rules'; stays = $false; wait = $true }; editor = @{ who = 'you'; stays = $false; wait = $false }; designer = @{ who = 'ai'; stays = $true; wait = $false } }; briefs = @{ gate = 'Check every clip twice.' }; limits = @{ clips = 7; sendBacks = 1; calls = 50 } }
+            $r = Invoke-WsPost $w $sess '/api/settings/seats-save' ($body | ConvertTo-Json -Depth 5 -Compress); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $s = Get-CrewSeat 'story'; Test-WsSame $s.who 'rules' 'story who'; Test-WsSame $s.whoSet $true 'story set by you'; Test-WsSame $s.wait $true 'story waits'
+            $s = Get-CrewSeat 'editor'; Test-WsSame $s.who 'you' 'editor who'; Test-WsSame (Test-CrewWaitAt 'editor') $true 'a seat that is yours waits'
+            $s = Get-CrewSeat 'designer'; Test-WsSame $s.who 'ai' 'designer who'; Test-WsSame $s.stays $true 'designer stays'
+            $s = Get-CrewSeat 'gate'; Test-WsSame $s.brief 'Check every clip twice.' 'the plan'; Test-WsSame $s.briefIs 'yours' 'whose'
+            $l = Get-CrewLimits; Test-WsSame "$($l.clips),$($l.sendBacks),$($l.calls)" '7,1,50' 'limits'
+            $ch = ($r.Text | ConvertFrom-Json).data.Changed -join '; '; foreach ($w2 in 'Story writer waits for you', 'Editor: You', 'Designer: The AI', 'Designer stays on this PC', 'Check''s plan is yours now', 'the limits') { if ($ch -notmatch [regex]::Escape($w2)) { throw "Changed: $ch" } }
+            if ((Get-Content -LiteralPath $w.Log -Raw) -notmatch 'settings\.seats-save : seats saved by you \(seats\.json\): .*the limits') { throw 'not in the log' }
+            $r = Invoke-WsPost $w $sess '/api/settings/seats-save' ((@{ briefs = @{ gate = (Get-CrewSeat 'gate').briefApp } }) | ConvertTo-Json -Depth 5 -Compress); Test-WsSame (Get-CrewSeat 'gate').briefIs 'app' 'the app''s plan put back'
+        }
+        Check 'seats-save refuses a seat that does not exist, a worker a seat cannot have, a switch that is not on or off, limits out of range, a plan too long (400); the file is unchanged' {
+            $before = Get-SxBytes $env:CLIP_SEATS_FILE
+            foreach ($b in @(@{ seats = @{ nobody = @{ who = 'ai' } } }, @{ seats = @{ poster = @{ who = 'rules' } } }, @{ seats = @{ story = @{ who = 'AI' } } }, @{ seats = @{ story = @{ stays = 'yes' } } }, @{ limits = @{ clips = 31; sendBacks = 1; calls = 5 } }, @{ limits = @{ clips = 3; sendBacks = 6; calls = 5 } }, @{ briefs = @{ story = ('x' * 12001) } }, @{ briefs = @{ nobody = 'x' } })) {
+                $r = Invoke-WsPost $w $sess '/api/settings/seats-save' ($b | ConvertTo-Json -Depth 5 -Compress); if ($r.Status -ne 400) { throw "$(($b | ConvertTo-Json -Compress -Depth 5).Substring(0, 60)) answered $($r.Status)" }
+            }
+            Test-WsSame (Get-SxBytes $env:CLIP_SEATS_FILE) $before 'the seats file'
+        }
+        Check 'a seat''s own rule: added (Add-CrewSeatRule), the same again 409, deleted (Remove-CrewSeatRule), deleted again 404; the app (ops) takes no rules; both are logged' {
+            $r = Invoke-WsPost $w $sess '/api/settings/seats-rule-add' '{"seat":"editor","rule":"Never cut mid-word."}'; Test-WsSame $r.Status 200 'add'
+            if (@((Get-CrewSeat 'editor').rules) -notcontains 'Never cut mid-word.') { throw 'not added' }
+            $r = Invoke-WsPost $w $sess '/api/settings/seats-rule-add' '{"seat":"editor","rule":"never cut mid-word."}'; Test-WsSame $r.Status 409 'the same rule'
+            $r = Invoke-WsPost $w $sess '/api/settings/seats-rule-add' '{"seat":"ops","rule":"x"}'; Test-WsSame $r.Status 400 'ops'
+            $r = Invoke-WsPost $w $sess '/api/settings/seats-rule-add' ('{"seat":"editor","rule":"' + ('x' * 301) + '"}'); Test-WsSame $r.Status 400 'too long'
+            $r = Invoke-WsPost $w $sess '/api/settings/seats-rule-remove' '{"seat":"editor","rule":"Never cut mid-word."}'; Test-WsSame $r.Status 200 'remove'
+            if (@((Get-CrewSeat 'editor').rules).Count) { throw 'not removed' }
+            $r = Invoke-WsPost $w $sess '/api/settings/seats-rule-remove' '{"seat":"editor","rule":"Never cut mid-word."}'; Test-WsSame $r.Status 404 'again'
+            $log = Get-Content -LiteralPath $w.Log -Raw; if ($log -notmatch 'a rule for the Editor added by you: Never cut mid-word\.' -or $log -notmatch 'a rule of the Editor deleted by you: Never cut mid-word\.') { throw 'the log' }
+        }
+
+        # ---------- Your AI ----------
+        Check 'GET /api/settings/ai equals the engine: the pilot and co-pilot as saved (nothing chosen: the Claude login), no key itself, the logins (Get-ClaudeLoginStates) and the sign-ins found (Find-ClaudeSignInFolders)' {
+            $d = Get-SxJson $w '/api/settings/ai'
+            Test-WsSame $d.Pilot.Kind 'claude-login' 'pilot'; Test-WsSame $d.Copilot.Kind 'none' 'co-pilot'; Test-WsSame $d.Role 'backup' 'role'
+            $st = @(Get-ClaudeLoginStates); Test-WsSame (@($d.Logins | ForEach-Object { "$($_.Name)/$($_.State)/$($_.Said)/$($_.Where)" }) -join '|') (@($st | ForEach-Object { "$($_.Name)/$($_.State)/$($_.Said)/$($_.Where)" }) -join '|') 'logins'
+            Test-WsSame (@($d.Found | ForEach-Object { $_.Folder }) -join '|') (Join-Path $env:CLIP_LOGINS_HOME '.claude-team') 'found'
+            foreach ($k in 'ANTHROPIC_API_KEY', 'CLIPSTUDIO_PILOT_KEY', 'CLIPSTUDIO_COPILOT_KEY') { if ($d.KeySaved.$k -isnot [bool]) { throw "KeySaved.$k is not a yes or no" } }
+            if ((Get-SxJson $w '/api/settings/ai' | ConvertTo-Json -Depth 6) -match 'sk-ant') { throw 'a key went to the page' }
+        }
+        Check 'ai-save writes settings.json "ai" (Get-AiSeats reads it back) and keeps every other key; another AI with no model, the same AI twice, a kind not offered, an address that is not http are refused' {
+            $r = Invoke-WsPost $w $sess '/api/settings/ai-save' '{"pilot":{"kind":"claude-login","base":"","model":""},"copilot":{"kind":"other","base":"http://localhost:11434/v1/","model":"llava"},"role":"check"}'; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $a = Get-AiSeats; Test-WsSame $a.pilot.kind 'claude-login' 'pilot'; Test-WsSame $a.copilot.base 'http://localhost:11434/v1' 'co-pilot address'; Test-WsSame $a.role 'check' 'role'
+            Test-WsSame ((Get-Content -LiteralPath $w.Settings -Raw | ConvertFrom-Json).ratio) '1:1' 'the other keys kept'
+            Test-WsSame (($r.Text | ConvertFrom-Json).data.Said) 'Saved. Pilot: Claude (your login). Co-pilot: llava, which checks the pilot''s work.' 'the line'
+            $before = Get-SxBytes $w.Settings
+            foreach ($b in '{"pilot":{"kind":"other","base":"http://localhost:1/v1","model":""},"copilot":{"kind":"none","base":"","model":""},"role":"backup"}', '{"pilot":{"kind":"anthropic","base":"","model":""},"copilot":{"kind":"anthropic","base":"","model":""},"role":"backup"}',
+                '{"pilot":{"kind":"none","base":"","model":""},"copilot":{"kind":"none","base":"","model":""},"role":"backup"}', '{"pilot":{"kind":"other","base":"ftp://x","model":"m"},"copilot":{"kind":"none","base":"","model":""},"role":"backup"}', '{"pilot":{"kind":"claude-login","base":"","model":""},"copilot":{"kind":"none","base":"","model":""},"role":"both"}') {
+                $r = Invoke-WsPost $w $sess '/api/settings/ai-save' $b; Test-WsSame $r.Status 400 $b.Substring(0, 50)
+            }
+            Test-WsSame (Get-SxBytes $w.Settings) $before 'the file'
+        }
+        Check 'the Claude logins: a sign-in found is added, renamed, moved, switched off and taken off the list (Save-ClaudeLogins, read back with Get-ClaudeLogins); a folder that is not there is 404; the same twice 409' {
+            $f = Join-Path $env:CLIP_LOGINS_HOME '.claude-team'
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-add' (@{ folder = $f } | ConvertTo-Json -Compress); Test-WsSame $r.Status 200 'add'
+            $l = @(Get-ClaudeLogins); Test-WsSame $l.Count 2 'two'; Test-WsSame $l[1].name 'Login TEAM' 'its name'
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-add' (@{ folder = $f } | ConvertTo-Json -Compress); Test-WsSame $r.Status 409 'twice'
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-add' (@{ folder = (Join-Path $wsTmp 'nowhere') } | ConvertTo-Json -Compress); Test-WsSame $r.Status 404 'not there'
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-add' '{"folder":"relative\\path"}'; Test-WsSame $r.Status 404 'a relative path'
+            $key = $l[1].key
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-change' (@{ key = $key; op = 'name'; name = 'Team A' } | ConvertTo-Json -Compress); Test-WsSame (@(Get-ClaudeLogins))[1].name 'Team A' 'renamed'
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-change' (@{ key = $key; op = 'move'; by = -1 } | ConvertTo-Json -Compress); Test-WsSame (@(Get-ClaudeLogins))[0].name 'Team A' 'moved first'
+            Test-WsSame (($r.Text | ConvertFrom-Json).data.Said) 'Team A is now asked first.' 'said'
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-change' (@{ key = $key; op = 'move'; by = -1 } | ConvertTo-Json -Compress); Test-WsSame $r.Status 400 'cannot move past the top'
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-change' (@{ key = $key; op = 'on'; on = $false } | ConvertTo-Json -Compress); Test-WsSame (@(Get-ClaudeLogins))[0].on $false 'off'
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-change' (@{ key = $key; op = 'fly' } | ConvertTo-Json -Compress); Test-WsSame $r.Status 400 'an op not offered'
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-change' (@{ key = 'nobody'; op = 'remove' } | ConvertTo-Json -Compress); Test-WsSame $r.Status 404 'not on the list'
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-change' (@{ key = $key; op = 'remove' } | ConvertTo-Json -Compress); Test-WsSame @(Get-ClaudeLogins).Count 1 'removed'
+            if (-not (Test-Path -LiteralPath (Join-Path $f '.credentials.json'))) { throw 'the sign-in itself was touched' }
+            if ((Get-Content -LiteralPath $w.Log -Raw) -notmatch 'settings\.logins-change : Claude logins: Team A is off the list') { throw 'the log' }
+        }
+        Check 'Test this AI and Check sign-in run as jobs on the app''s dry stand-in (no AI is asked): they end with the engine''s own words; a Claude key or an outside address is not asked under test' {
+            $r = Invoke-WsPost $w $sess '/api/settings/ai-test' '{"which":"P","seat":{"kind":"claude-login","base":"","model":""}}'; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $v = Wait-SxJob $w (($r.Text | ConvertFrom-Json).data.JobId) 120; Test-WsSame $v.State 'done' 'the test'; Test-WsSame $v.Result.Ok $false 'no answer'
+            if ($v.Result.Said -notmatch '^No answer: ') { throw "said: $($v.Result.Said)" }
+            foreach ($b in '{"which":"P","seat":{"kind":"anthropic","base":"","model":""}}', '{"which":"C","seat":{"kind":"other","base":"https://api.openai.com/v1","model":"gpt"}}') { $r = Invoke-WsPost $w $sess '/api/settings/ai-test' $b; Test-WsSame $r.Status 403 'not asked under test' }
+            $r = Invoke-WsPost $w $sess '/api/settings/ai-test' '{"which":"X","seat":{"kind":"claude-login","base":"","model":""}}'; Test-WsSame $r.Status 400 'which'
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-check' '{"key":"(usual)"}'; $v = Wait-SxJob $w (($r.Text | ConvertFrom-Json).data.JobId) 60
+            Test-WsSame $v.State 'done' 'the check'; Test-WsSame $v.Result.Said 'The Claude tool was not found on this PC.' 'its words'
+            if ((Get-Content -LiteralPath $w.Log -Raw) -notmatch 'Check sign-in for Your Claude login: not signed in') { throw 'not logged' }
+            $r = Invoke-WsPost $w $sess '/api/settings/logins-check' '{"key":"nobody"}'; Test-WsSame $r.Status 404 'not on the list'
+        }
+    } finally { Stop-WsServer $w }
+
+    # ---------- the page itself, in headless Edge ----------
+    if (-not $sxEdge) { Skip 'the Settings page in headless Edge: Microsoft Edge is not on this PC' }
+    else {
+        Remove-Item -LiteralPath $env:CLIP_SEATS_FILE -ErrorAction SilentlyContinue
+        $wq = $null; $edge = $null
+        try {
+            $wq = Start-WsServer $sxRecs $sxStartJson; $script:SettingsFile = $wq.Settings
+            $edge = Start-SxEdge ($wq.Url + '&page=settings&menu=folded')
+            Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { var s = window.ClipSettingsPage && window.ClipSettingsPage.state; if ((document.documentElement.getAttribute(''data-ready'') === ''1'' && s && s.st && s.pv && !s.pv.running && s.pv.tried) || n++ > 600) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
+            $v = 'function (id) { return document.getElementById(id); }'
+            Check 'the page loads: six views behind one tab strip, Clips shown with the Preview beside it, every control showing the saved value, and the first preview drawn from the tiny clip' {
+                $o = Invoke-SxJs '(function () { var g = function (id) { return document.getElementById(id); }; var on = function (id) { var b = g(id).querySelector(''[aria-checked="true"]''); return b ? b.textContent : ""; }; var sw = function (id) { return g(id).querySelector(''[role=switch]'').getAttribute(''aria-checked''); };
+                    return { tabs: Array.prototype.map.call(document.querySelectorAll(''#sx-tabs [role=tab]''), function (b) { return b.textContent; }).join(''|''), sel: document.querySelector(''#sx-tabs [aria-selected="true"]'').textContent, clips: !g(''sx-view-clips'').hidden, words: !g(''sx-view-words'').hidden, pv: !g(''sx-preview'').hidden,
+                      ratio: on(''sx-ratio''), fit: on(''sx-fit''), rxtop: on(''sx-rxtop''), low: on(''sx-low''), waits: on(''sx-waits''), style: on(''sx-style''), hook: sw(''sx-l-hook''), fill: sw(''sx-l-fill''), camx: g(''sx-camx'').value, focus: g(''sx-focus'').value, hooktext: g(''sx-hooktext'').value, count: g(''sx-count'').querySelector(''input'').value,
+                      pvwhich: on(''sx-pv-which''), pvstatus: g(''sx-pv-status'').textContent, from: g(''sx-pv-from'').textContent, detect: !g(''sx-detect'').closest(''.sx-detect'').hidden, look: g(''sx-look'').textContent, main: Array.prototype.filter.call(document.querySelectorAll(''#page-settings .ui-main''), function (b) { return b.offsetParent; }).length }; })()'
+                Test-WsSame $o.tabs 'Clips|Words|Finding|Look|Who does what|Your AI' 'the tabs'; Test-WsSame $o.sel 'Clips' 'on view'; Test-WsSame $o.clips $true 'Clips shown'; Test-WsSame $o.words $false 'Words hidden'; Test-WsSame $o.pv $true 'the Preview'
+                Test-WsSame $o.ratio '9:16' 'shape'; Test-WsSame $o.fit '4:3' 'whole picture'; Test-WsSame $o.rxtop 'Right person' 'who is on top'; Test-WsSame $o.low 'Under your chin' 'words'; Test-WsSame $o.waits 'After Story' 'waits'; Test-WsSame $o.style 'Pop' 'caption style'
+                Test-WsSame $o.hook 'true' 'Hook cut'; Test-WsSame $o.fill 'false' 'Full screen'; Test-WsSame $o.camx '0' 'cam'; Test-WsSame $o.focus 'police chases' 'focus'; Test-WsSame $o.hooktext 'Big line' 'headline'; Test-WsSame $o.count '8' 'clips per recording'
+                Test-WsSame $o.pvwhich 'Hook cut' 'the preview opens on the Hook cut when it is made (as today)'; if ($sxPvWorks) { if ($o.from -notmatch [regex]::Escape("From $(Split-Path $sxClip -Leaf) at 0:0")) { throw "from: $($o.from)" } }
+                else { Test-WsSame $o.pvstatus 'The preview could not be made. See Activity on Home.' 'where Convert-Clip cannot run'; Test-WsSame $o.from '' 'no clip line' }
+                Test-WsSame $o.detect ([IO.Path]::DirectorySeparatorChar -eq '\') 'Detect shown only where it works'; Test-WsSame $o.look 'Clip Studio here has one look: Control room.' 'the look as a fact'; Test-WsSame $o.main 1 'one main button'
+            }
+            Check 'the Preview: Whole picture shows its still, served from the job''s answer; Another frame draws again 6 s on' {
+                if (-not $sxPvWorks) { Invoke-SxJs 'document.querySelector(''#sx-pv-which [data-value="fit"]'').click(); 1' | Out-Null; Test-WsSame (Invoke-SxJs 'document.getElementById(''sx-pv-img'').hidden') $true 'no still where Convert-Clip cannot run'; return }
+                Invoke-SxJs 'document.querySelector(''#sx-pv-which [data-value="fit"]'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
+                $o = Invoke-SxJs '({ src: document.getElementById(''sx-pv-img'').getAttribute(''src''), shown: !document.getElementById(''sx-pv-img'').hidden, w: document.getElementById(''sx-pv-img'').naturalWidth, at: window.ClipSettingsPage.state.pv.at })'
+                if ($o.src -notmatch '^/api/settings/preview-image\?name=fit&v=\d+$') { throw "src: $($o.src)" }; Test-WsSame $o.shown $true 'shown'; if ($o.w -lt 100) { throw "the still is $($o.w) wide" }
+                $at0 = [double]$o.at
+                Invoke-SxJs 'document.getElementById(''sx-pv-next'').click(); 1' | Out-Null
+                Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { var p = window.ClipSettingsPage.state.pv; if ((!p.running && n > 3) || n++ > 600) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
+                $at1 = [double](Invoke-SxJs 'window.ClipSettingsPage.state.pv.at'); $want = ($at0 + 6) % 3      # Convert-Clip wraps a second past the clip: at mod (length - 1)
+                if ([Math]::Abs($at1 - [Math]::Round($want, 1)) -gt 0.11) { throw "another frame: $at0 then $at1, wanted $want" }
+            }
+            Check 'keyboard: Tab goes tabs, the Shape choice, the layout switches, ... SAVE, each with a visible focus ring; Right on the tabs opens Words; Space flips a switch; Enter on SAVE saves it to the file' {
+                Invoke-SxJs 'document.activeElement && document.activeElement.blur(); document.body.focus(); 1' | Out-Null
+                $seen = @(); $rings = @()
+                for ($i = 0; $i -lt 40; $i++) { Send-SxKey 'Tab'; $seen += (Invoke-SxJs '(function (a) { return a ? ((a.id || (a.closest(''[id]'') ? a.closest(''[id]'').id : a.tagName)) + '':'' + (a.getAttribute(''role'') || a.tagName) + '':'' + (a.textContent || a.value || '''').trim().slice(0, 18)) : ''''; })(document.activeElement)'); $rings += (Invoke-SxJs 'getComputedStyle(document.activeElement).outlineStyle') }
+                $ids = @($seen | ForEach-Object { ($_ -split ':')[0] })
+                $want = @('sx-tabs', 'sx-ratio', 'sx-l-hook', 'sx-l-story', 'sx-fit', 'sx-rxpic', 'sx-camx', 'sx-pv-which', 'sx-pv-refresh', 'sx-help', 'sx-save')
+                $at = -1; foreach ($x in $want) { $k = [Array]::IndexOf($ids, $x, $at + 1); if ($k -lt 0) { throw "Tab never reached $x after position ${at}: $($seen -join ' | ')" }; $at = $k }
+                for ($i = 0; $i -lt $ids.Count; $i++) { if ($rings[$i] -match '^none' -and $ids[$i] -ne 'BODY') { throw "no focus ring on $($seen[$i])" } }
+                [void]$wsNotes.Add("Settings page Tab order: $(($seen | Select-Object -First 22) -join ' > ')")
+                Invoke-SxJs 'document.querySelector(''#sx-tabs [aria-selected="true"]'').focus(); 1' | Out-Null; Send-SxKey 'Right'
+                Test-WsSame (Invoke-SxJs '!document.getElementById(''sx-view-words'').hidden') $true 'Words after Right'
+                Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="clips"]'').click(); document.querySelector(''#sx-l-fill [role=switch]'').focus(); 1' | Out-Null; Send-SxKey 'Space'
+                Test-WsSame (Invoke-SxJs 'document.querySelector(''#sx-l-fill [role=switch]'').getAttribute(''aria-checked'')') 'true' 'Space flips Full screen'
+                Invoke-SxJs 'document.getElementById(''sx-save'').focus(); 1' | Out-Null; Send-SxKey 'Enter'; Start-Sleep -Milliseconds 1500
+                $j = Get-Content -LiteralPath $wq.Settings -Raw | ConvertFrom-Json; Test-WsSame $j.layoutFill $true 'saved'; Test-WsSame $j.crop $true 'crop'; Test-WsSame $j.contentKind 'reaction' 'other keys kept'
+                $s = Invoke-SxJs 'document.getElementById(''sx-status'').textContent'; if ($s -notmatch '^Settings saved at .+\. They apply to the next clips made\.$') { throw "status: $s" }
+                Test-WsSame (Invoke-SxJs 'document.getElementById(''sx-save'').textContent') 'Saved' 'the button says Saved'
+            }
+            Check 'Show what each choice means opens the longer lines (each 12 words or fewer, the full sentence in its tooltip); every shown line of the page is 12 words or fewer' {
+                Invoke-SxJs 'document.querySelector(''#sx-help [role=switch]'').click(); 1' | Out-Null
+                $o = Invoke-SxJs '(function () { var vis = Array.prototype.filter.call(document.querySelectorAll(''#sx-view-clips .sx-help''), function (e) { return e.offsetParent; }); var long = []; Array.prototype.forEach.call(document.querySelectorAll(''#page-settings p, #page-settings .ui-sub, #page-settings .ui-label, #page-settings .ui-status''), function (e) { var n = e.textContent.split(/\s+/).filter(function (x) { return x; }).length; if (e.offsetParent && n > 12) { long.push(e.textContent); } }); return { n: vis.length, long: long }; })()'
+                if ($o.n -lt 5) { throw "only $($o.n) help lines show" }
+                if (@($o.long).Count) { throw "over 12 words: $($o.long -join ' | ')" }
+            }
+            Check 'Who does what: the eight seats as the engine has them; choosing You for the Editor makes it wait; SAVE writes it; Delete on a rule takes two presses' {
+                Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="seats"]'').click(); 1' | Out-Null
+                Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if (document.querySelectorAll(''#sx-seats .sx-tr[data-seat]'').length === 8 || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
+                $o = Invoke-SxJs '({ rows: Array.prototype.map.call(document.querySelectorAll(''#sx-seats .sx-tr[data-seat]''), function (r) { return r.dataset.seat; }).join('',''), pv: document.getElementById(''sx-preview'').hidden, title: document.getElementById(''sx-brief-title'').textContent, chip: document.getElementById(''sx-brief-chip'').textContent })'
+                Test-WsSame $o.rows ($script:CrewOrder -join ',') 'the rows'; Test-WsSame $o.pv $true 'no Preview here'; Test-WsSame $o.title 'Story writer''s plan' 'the plan open'; Test-WsSame $o.chip 'The app''s plan' 'its chip'
+                Invoke-SxJs 'document.querySelector(''#sx-who-editor [data-value="you"]'').click(); 1' | Out-Null
+                $o = Invoke-SxJs '({ wait: document.getElementById(''sx-wait-editor'').getAttribute(''aria-checked''), dis: document.getElementById(''sx-wait-editor'').disabled })'
+                Test-WsSame $o.wait 'true' 'yours waits'; Test-WsSame $o.dis $true 'and the switch follows'
+                Invoke-SxJs 'document.getElementById(''sx-save'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 2000
+                Test-WsSame (Get-CrewSeat 'editor').who 'you' 'saved'
+                Invoke-SxJs 'document.querySelector(''#sx-seats [data-seat="editor"] .sx-pick'').click(); document.querySelector(''#sx-rule-new input, #sx-rule-new'').value = ''Keep the breath.''; document.getElementById(''sx-rule-add'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 1500
+                if (@((Get-CrewSeat 'editor').rules) -notcontains 'Keep the breath.') { throw 'the rule was not added' }
+                Invoke-SxJs 'document.querySelector(''#sx-rules .ui-stop'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
+                if (@((Get-CrewSeat 'editor').rules) -notcontains 'Keep the breath.') { throw 'one press deleted it' }
+                Invoke-SxJs 'document.querySelector(''#sx-rules .ui-stop'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 1500
+                if (@((Get-CrewSeat 'editor').rules).Count) { throw 'two presses did not delete it' }
+            }
+            Check 'Your AI (reached through the ai page, as Home will reach it): the pilot as saved, the key fields say they are not available yet, Test this AI asks the dry stand-in and shows its words' {
+                Invoke-SxJs 'ClipStudio.showPage(''ai''); 1' | Out-Null
+                Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if ((document.getElementById(''sx-kind-P'') && !document.getElementById(''sx-view-ai'').hidden) || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
+                $o = Invoke-SxJs '({ sel: document.querySelector(''#sx-tabs [aria-selected="true"]'').textContent, kind: document.querySelector(''#sx-kind-P [aria-checked="true"]'').textContent, co: document.querySelector(''#sx-kind-C [aria-checked="true"]'').textContent, rows: document.querySelectorAll(''#sx-login-rows .sx-login'').length, found: document.getElementById(''sx-login-found'').textContent })'
+                Test-WsSame $o.sel 'Your AI' 'the view'; Test-WsSame $o.kind 'Claude login' 'pilot'; Test-WsSame $o.co 'Nobody' 'co-pilot'; Test-WsSame $o.rows 1 'one login'; if ($o.found -notmatch 'Add \.claude-team') { throw "found: $($o.found)" }
+                Invoke-SxJs 'document.querySelector(''#sx-kind-P [data-value="anthropic"]'').click(); 1' | Out-Null
+                $o = Invoke-SxJs '({ dis: document.getElementById(''sx-keysave-P'').disabled, inp: document.getElementById(''sx-key-P'').disabled, said: document.querySelector(''#sx-ai-P .sx-keypanel .sx-note'').textContent })'
+                Test-WsSame $o.dis $true 'Save key off'; Test-WsSame $o.inp $true 'the key field off'; if ($o.said -notmatch '^Not available yet') { throw $o.said }
+                Invoke-SxJs 'document.querySelector(''#sx-kind-P [data-value="claude-login"]'').click(); document.getElementById(''sx-test-P'').click(); 1' | Out-Null
+                Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if (/^No answer/.test(document.getElementById(''sx-aistatus-P'').textContent) || n++ > 1200) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
+                $t = Invoke-SxJs 'document.getElementById(''sx-aistatus-P'').textContent'; if ($t -notmatch '^No answer') { throw "the test said: $t" }
+            }
+            Check 'every click target of the page is at least 44 px tall in every view, gold is on SAVE only, and Quit takes two presses (one press stops nothing)' {
+                $small = @(); $gold = @()
+                foreach ($vw in 'clips', 'words', 'finding', 'look', 'seats', 'ai') {
+                    Invoke-SxJs "document.querySelector('#sx-tabs [data-value=`"$vw`"]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 300
+                    $o = Invoke-SxJs '(function () { var small = []; Array.prototype.forEach.call(document.querySelectorAll(''#page-settings button, #page-settings input, #page-settings textarea''), function (b) { var r = b.getBoundingClientRect(); if (r.width && r.height && r.height < 43.5 && b.offsetParent) { small.push((b.id || b.getAttribute(''aria-label'') || b.textContent.trim().slice(0, 20)) + '' '' + Math.round(r.height)); } }); var gold = Array.prototype.filter.call(document.querySelectorAll(''#page-settings *''), function (e) { return e.offsetParent && getComputedStyle(e).backgroundColor === ''rgb(255, 176, 0)''; }).map(function (e) { return e.id || e.className; }); return { small: small, gold: gold }; })()'
+                    $small += @($o.small | ForEach-Object { "$vw/$_" }); $gold += @($o.gold | ForEach-Object { "$vw/$_" })
+                }
+                if (@($small).Count) { throw "under 44 px: $($small -join ', ')" }
+                if (@($gold | Where-Object { $_ -notmatch '/sx-save$' }).Count) { throw "gold: $($gold -join ', ')" }
+                Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="look"]'').click(); document.getElementById(''sx-quit'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 600
+                Test-WsSame (Invoke-SxJs 'document.getElementById(''sx-quit'').classList.contains(''ui-armed'')') $true 'armed'
+                Test-WsSame (Invoke-WsRaw $wq.Port '/api/shell' @{ 'X-Clip-Token' = $wq.Token }).Status 200 'the server still answers after one press'
+            }
+        } finally { if ($edge) { Stop-SxEdge $edge }; Stop-WsServer $wq }
+    }
+} finally {
+    foreach ($k in $sxEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $sxEnv[$k]) }
+}
+Check 'the app''s own settings.json and seats file are as they were before the run (every test wrote to temp copies)' {
+    Test-WsSame (Get-SxBytes $sxAppSettings) $sxAppBefore 'settings.json'; Test-WsSame (Get-SxBytes $sxAppSeats) $sxSeatsBefore 'Feedback\seats.json'
+}
+
+foreach ($n in $wsNotes) { Write-Output "  measured: $n" }
+try { Remove-Item -LiteralPath $wsTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+
+if ($wsAlone) {
+    Write-Output ''
+    Write-Output "$($script:pass) passed, $($script:fail) failed.$(if ($script:skipNotes.Count) { " SKIPPED: $($script:skipNotes.Count)" })"
+    exit $(if ($script:fail) { 1 } else { 0 })
+}
