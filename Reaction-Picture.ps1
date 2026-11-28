@@ -1075,14 +1075,14 @@ function Get-OneOverPan($base, [int]$W, [int]$H, [double]$sLoose, [double[]]$aim
 function Get-OpeningShift([string]$clipFile, $seats, [double]$from = 0.0) {
     $res = [pscustomobject]@{ Shift = 0.0; Said = '' }
     $ss = @($seats | Where-Object { $_ }); if (-not $ss) { return $res }
-    $ff = Get-ClipFfmpeg; if (-not $ff -or -not (Get-Command Find-FacesInImage -ErrorAction SilentlyContinue)) { return $res }
+    $ff = Get-ClipFfmpeg; if (-not $ff -or -not (Test-ClipCan 'FindFaces')) { return $res }
     $shot = Join-Path (Get-ClipTempDir) ('clip-open-' + [Guid]::NewGuid().ToString('N') + '.jpg'); $seen = @()
     try {
         foreach ($t in 0.0, 0.25, 0.5, 0.75, 1.0) {
             Remove-Item $shot -Force -ErrorAction SilentlyContinue
             [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ($from + $t).ToString('0.###', $script:PicInv), '-i', $clipFile, '-frames:v', '1', '-update', '1', '-q:v', '2', $shot) 'Normal')
             if (-not (Test-Path $shot)) { $seen += 0; continue }
-            $faces = @(); try { $faces = @(Find-FacesInImage $shot) } catch { Add-SilentError $_; return $res }
+            $faces = @(); try { $faces = @(Find-ClipFaces $shot) } catch { Add-SilentError $_; return $res }
             $n = 0; foreach ($s in $ss) { if (@($faces | Where-Object { $cx = $_.X + $_.Width / 2.0; $cy = $_.Y + $_.Height / 2.0; [Math]::Abs($cx - $s.Cx) -le $s.W * 0.8 -and [Math]::Abs($cy - $s.Cy) -le $s.H * 0.8 }).Count) { $n++ } }
             $seen += $n
             if ($t -eq 0.0 -and $n -ge $ss.Count) { $res.Said = 'a face was found at every seat on the very first frame'; return $res }

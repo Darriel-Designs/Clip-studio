@@ -4,6 +4,7 @@ $script:ClipRoot = $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Platform.ps1')      # what this machine is: the PowerShell running, temp, program names, data folders, hidden children, JSON dates
 . (Join-Path $PSScriptRoot 'Image.ps1')      # pictures without System.Drawing (PowerShell 7 and a Mac); under 5.1 only Test-ClipDrawingRoute is asked
 . (Join-Path $PSScriptRoot 'Text.ps1')      # measuring and drawing lettering from the font files (PowerShell 7 and a Mac); under 5.1 nothing in it runs unless asked
+. (Join-Path $PSScriptRoot 'Vision.ps1')      # the text reader and face finder, one door each (Read-ClipFrameText, Find-ClipFaces): Windows' own, a 5.1 child under 7, a helper on a Mac
 $script:ToolsDir = Join-Path $PSScriptRoot 'tools'
 $script:SettingsFile = Join-Path $PSScriptRoot 'settings.json'
 $script:WhisperModelRel = 'models/ggml-small.en.bin'
@@ -1423,26 +1424,7 @@ function Get-UnseenMadeCount { $map = Get-SeenMap; return @(Get-MadeClipFiles | 
 # The camera is cut from the stream picture with a box saved in Settings. Where the streamer sits changes from
 # stream to stream, so for each clip the box is moved to sit around their face. This only FINDS a face (the
 # detector built into Windows); it does not recognise who it is, and nothing leaves this PC.
-$script:FaceDetector = $null; $script:FaceAsTask = $null
-function Find-FacesInImage([string]$path) {
-    if (-not $script:FaceDetector) {
-        Add-Type -AssemblyName System.Runtime.WindowsRuntime
-        $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
-        $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
-        $null = [Windows.Media.FaceAnalysis.FaceDetector, Windows.Media.FaceAnalysis, ContentType = WindowsRuntime]
-        $script:FaceAsTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-        $t0 = $script:FaceAsTask.MakeGenericMethod([Windows.Media.FaceAnalysis.FaceDetector]).Invoke($null, @([Windows.Media.FaceAnalysis.FaceDetector]::CreateAsync())); [void]$t0.Wait(20000); $script:FaceDetector = $t0.Result
-    }
-    $wait = { param($op, [Type]$t) $task = $script:FaceAsTask.MakeGenericMethod($t).Invoke($null, @($op)); [void]$task.Wait(20000); $task.Result }
-    $file = & $wait ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
-    $stream = & $wait ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-    try {
-        $decoder = & $wait ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-        $bmp = & $wait ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-        $gray = [Windows.Graphics.Imaging.SoftwareBitmap]::Convert($bmp, [Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8)
-        return @((& $wait ($script:FaceDetector.DetectFacesAsync($gray)) ([System.Collections.Generic.IList[Windows.Media.FaceAnalysis.DetectedFace]])) | ForEach-Object { $_.FaceBox })
-    } finally { $stream.Dispose() }
-}
+# The face finder itself is Vision.ps1's Find-ClipFaces (the detector built into Windows; moved there unchanged).
 # Returns the camera box (x, y, w, h on a 1920x1080 picture) moved so the face sits in the middle, or $null
 # when no face was found often enough (then the saved box is used as it is). The answer is remembered per clip.
 function Get-FaceCentredCam([string]$clipFile, $cam) {
@@ -1465,7 +1447,7 @@ function Get-FaceCentredCam([string]$clipFile, $cam) {
                 [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ($dur * $frac).ToString('0.##', $inv), '-i', $clipFile, '-frames:v', '1', '-update', '1', '-vf', "scale=1920:1080,crop=$($zw):$($zh):$($zx):$($zy),scale=iw*3:ih*3:flags=lanczos", '-q:v', '2', $shot) 'Normal')
                 if (-not (Test-Path $shot)) { continue }
                 $best = $null; $bestD = [double]::MaxValue
-                foreach ($f in @(Find-FacesInImage $shot)) { $fx = $zx + ($f.X + $f.Width / 2.0) / 3.0; $fy = $zy + ($f.Y + $f.Height / 2.0) / 3.0; $dd = [Math]::Abs($fx - $bx) + [Math]::Abs($fy - $by); if ($dd -lt $bestD -and [Math]::Abs($fx - $bx) -le $cam.w * 1.3 -and [Math]::Abs($fy - $by) -le $cam.h * 1.1) { $bestD = $dd; $best = @($fx, $fy) } }
+                foreach ($f in @(Find-ClipFaces $shot)) { $fx = $zx + ($f.X + $f.Width / 2.0) / 3.0; $fy = $zy + ($f.Y + $f.Height / 2.0) / 3.0; $dd = [Math]::Abs($fx - $bx) + [Math]::Abs($fy - $by); if ($dd -lt $bestD -and [Math]::Abs($fx - $bx) -le $cam.w * 1.3 -and [Math]::Abs($fy - $by) -le $cam.h * 1.1) { $bestD = $dd; $best = @($fx, $fy) } }
                 if ($best) { $xs += $best[0]; $ys += $best[1] }
                 Remove-Item $shot -Force -ErrorAction SilentlyContinue
             }

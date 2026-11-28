@@ -42,7 +42,7 @@
 param([string]$CheckThis)
 
 if ($CheckThis -and -not (Get-Command Get-ClipFfmpeg -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Common.ps1'); . (Join-Path $PSScriptRoot 'Caption-Styles.ps1'); . (Join-Path $PSScriptRoot 'Reaction-Layers.ps1') }
-if (-not (Get-Command Read-ImageText -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Understand-Recording.ps1') }
+if (-not (Get-Command Get-LyricTimeline -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Understand-Recording.ps1') }
 if (-not ('ClipStudio.Envelope' -as [type])) { . (Join-Path $PSScriptRoot 'Reaction-Moments.ps1') }      # the loudness of sound a hundred times a second
 
 $script:CheckVersion = 1
@@ -120,7 +120,7 @@ function Get-HeadlineReadBack([string]$text, $lines, [string]$file) {
                         try { $g.Clear([Drawing.Color]::FromArgb(16, 16, 18)); $g.DrawImage($bmp, (New-Object Drawing.Rectangle 0, $pad, $bmp.Width, ($foot - $top)), (New-Object Drawing.Rectangle 0, $top, $bmp.Width, ($foot - $top)), [Drawing.GraphicsUnit]::Pixel) } finally { $g.Dispose() }
                         $part.Save($crop, [Drawing.Imaging.ImageFormat]::Png); $part.Dispose(); $part = $null
                         } else { $cv = New-Object ClipStudio.Pixels $px.Width, ($foot - $top + 2 * $pad), 18, 16, 16, 255; $cv.PasteRows($px, $top, ($foot - $top), $pad); $cv.Save($crop) }
-                        $got += @(Read-ImageText $crop | ForEach-Object { Get-CheckTokens ([string]$_.Text) }); $n = Get-TokenHits $want $got
+                        $got += @(Read-ClipFrameText $crop | ForEach-Object { Get-CheckTokens ([string]$_.Text) }); $n = Get-TokenHits $want $got
                         if ($n -ge [Math]::Ceiling(0.8 * $want.Count)) { break }
                     }
                 }
@@ -384,8 +384,8 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
         [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $t.ToString('0.###', $inv), '-i', $File, '-frames:v', '1', '-update', '1', '-q:v', '2', $jpg) 'Normal')
         $o = [pscustomobject]@{ T = $t; File = $jpg; Ok = (Test-Path $jpg); Lines = @(); Read = $false; Faces = @(); Found = $false }
         if ($o.Ok) {
-            try { if (Get-ScreenReader) { $o.Lines = @(Read-ImageText $jpg | ForEach-Object { [pscustomobject]@{ Text = [string]$_.Text; X = $_.X * $W; Y = $_.Y * $H; W = $_.W * $W; H = $_.H * $H } }); $o.Read = $true } } catch { Add-SilentError $_ }
-            try { $o.Faces = @(Find-FacesInImage $jpg | ForEach-Object { [pscustomobject]@{ X = [double]$_.X; Y = [double]$_.Y; W = [double]$_.Width; H = [double]$_.Height } }); $o.Found = $true } catch { Add-SilentError $_ }
+            try { if (Test-ClipCan 'ReadText') { $o.Lines = @(Read-ClipFrameText $jpg | ForEach-Object { [pscustomobject]@{ Text = [string]$_.Text; X = $_.X * $W; Y = $_.Y * $H; W = $_.W * $W; H = $_.H * $H } }); $o.Read = $true } } catch { Add-SilentError $_ }
+            try { $o.Faces = @(Find-ClipFaces $jpg | ForEach-Object { [pscustomobject]@{ X = [double]$_.X; Y = [double]$_.Y; W = [double]$_.Width; H = [double]$_.Height } }); $o.Found = $true } catch { Add-SilentError $_ }
         }
         $looks[$key] = $o; return $o }
     $save = { param($lk, [string]$id) if (-not $lk -or -not $lk.Ok) { return '' }; $n = "$($fi.BaseName) check $id.jpg"; $script:checkKeep += , @($lk.File, $n); return $n }

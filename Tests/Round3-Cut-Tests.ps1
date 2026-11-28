@@ -177,7 +177,7 @@ else {
         Set-R3Notes 119.9 $mo 'mic' @() $ly; $r = Test-FinishedClip $script:r3f -NoSave; $c = Get-R3Check $r 'song-heard'; Equal $c.result 'pass'; if ($c.value -notmatch '^15\.0 s of the song in a clip of 2\d\.\d s \(7\d ?%\)') { throw $c.value }
         $e = Get-R3Check $r 'sentence-end'; Equal $e.result 'pass'; if ($e.value -notmatch '^by the record: the clip ends 0\.\d+ s from where the cut ends, on a full stop heard after "bro\."') { throw $e.value }
         $mo.pieces[0].end = 117.0; Set-R3Notes 119.9 $mo 'mic' @() $ly; Equal (Get-R3Check (Test-FinishedClip $script:r3f -NoSave) 'sentence-end').result 'fail' }
-    if (-not (Get-ScreenReader)) { Skip 'the song card''s words are not a caption (clip 05): the text reader built into Windows is not available on this PC' }
+    if (-not (Test-ClipCan 'ReadText')) { Skip "the song card's words are not a caption (clip 05): $(Get-ClipVisionWhy 'ReadText')" }
     else {
         Check 'the song card''s artist line is the card, not a caption: text inside the card''s rectangle, while it shows, is not held against the clip as caption-sized words over the song (clip 05)' {
             $font = "fontfile='C\:/Windows/Fonts/arialbd.ttf'"; $keep = $script:r3f; $big = Join-Path (Join-Path $r3c 'Formatted') 'r3 highlight 01 at 0-01-40 fill 9x16.mp4'

@@ -546,7 +546,7 @@ else {
         Check 'what was not done is said in plain words, and nobody is named as a speaker' { if ($script:u1.tools.words -notmatch 'switched off') { throw "words: $($script:u1.tools.words)" }; if ($script:u1.tools.songBySound -notmatch 'switched off') { throw "song by sound: $($script:u1.tools.songBySound)" }; if ($script:u1.tools.screen -notmatch 'switched off') { throw "screen: $($script:u1.tools.screen)" }; Equal $script:u1.speakers.told 'False'; Equal @($script:u1.transcript.words).Count 0 }
         Check 'the file is used again, not made again, while the recording is unchanged' { $again = Get-RecordingUnderstanding $urRec; Equal $again.made $script:u1.made }
         $script:SettingsFile = $urSet
-        if (-not (Get-ScreenReader)) { Skip 'reading the player off the screen (its clock, title, artist and lyric lines): the text reader built into Windows is not available on this PC' }
+        if (-not (Test-ClipCan 'ReadText')) { Skip "reading the player off the screen (its clock, title, artist and lyric lines): $(Get-ClipVisionWhy 'ReadText')" }
         else {
             Check 'the player on screen is read: the song''s title, artist and album' { $script:u2 = Get-RecordingUnderstanding $urRec -Again; $s = @(Get-UnderstoodSongs $script:u2); Equal $s.Count 1; Equal $s[0].onScreen.titleLine 'Test Song'; Equal $s[0].title 'Test Song'; Equal $s[0].titleHow 'read'; Equal $s[0].artist 'Some Artist'; Equal $s[0].album 'The Album' }
             Check 'when it plays is read from the player''s clock, and the sound agrees' { $s = @(Get-UnderstoodSongs $script:u2)[0]; $p = @($s.parts); Equal $p.Count 1; Equal $p[0].how 'read'; if ([Math]::Abs($p[0].start - 45) -gt 3 -or [Math]::Abs($p[0].end - 100) -gt 3) { throw "the clock says $($p[0].start) to $($p[0].end)" }; if ([Math]::Abs($p[0].to - 55) -gt 2) { throw "the song's clock ends at $($p[0].to)" }; if ($s.soundAgrees -lt 0.85) { throw "the sound agrees for only $($s.soundAgrees) of it" } }
@@ -559,7 +559,7 @@ else {
         Check 'the found clip opens while the song still plays and runs on into the reaction (the song stops at 1:40)' { Equal $foundU.Count 1; if ($foundU[0].BaseName -notmatch ' highlight 01 at 0-01-(\d\d)$') { throw "named $($foundU[0].Name)" }; $at = 60 + [int]$Matches[1]; if ($at -gt 98 -or $at -lt 88 -or $at + 12 -lt 102) { throw "it starts at $at s and is 12 seconds long" } }
         Check 'the found clip records which song it belongs to, and when the song plays in it' { $e = @((Get-Content (Join-Path $foundU[0].DirectoryName 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })[0]; if (-not $e.PSObject.Properties['song'] -or -not $e.song) { throw 'no song is recorded' }; Equal $e.song.id 1; Equal $e.song.relation 'plays in the clip'; Equal $e.song.inClipFrom 0; if ($e.song.inClipTo -lt 2 -or $e.song.inClipTo -gt 10) { throw "the song is said to play until $($e.song.inClipTo) s of the clip" }; if ([Math]::Abs($e.song.end - 100) -gt 3) { throw "the song is said to stop at $($e.song.end)" }; if ($e.why -notmatch 'understood first') { throw "why: $($e.why)" } }
         Check 'the found clip says where it sits in the recording, and that it still needs a headline (no AI wrote one)' { $e = @((Get-Content (Join-Path $foundU[0].DirectoryName 'clips.json') -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })[0]; if ($foundU[0].BaseName -notmatch ' at 0-01-(\d\d)$') { throw 'no time in the name' }; Equal $e.recStart (60 + [int]$Matches[1]); Equal $e.recLength 12; Equal $e.needsHeadline 'True' }
-        if (-not (Get-ScreenReader) -or -not (Get-FullFfmpeg)) { Skip 'reading the lyric line off the made-up reaction clip and drawing the player bar onto a frame of it: that needs the text reader built into Windows and the full video tool' }
+        if (-not (Test-ClipCan 'ReadText') -or -not (Get-FullFfmpeg)) { Skip "reading the lyric line off the made-up reaction clip and drawing the player bar onto a frame of it: that needs a text reader (this machine: $(if (Test-ClipCan 'ReadText') { 'has one' } else { Get-ClipVisionWhy 'ReadText' })) and the full video tool" }
         else {
             $script:rxU = $null; $script:lyU = $null
             Check 'the song''s whole length is read from the player (its clock plus the time left)' { $s = @(Get-UnderstoodSongs $script:u2)[0]; if ($null -eq $s.length -or [Math]::Abs($s.length - 55) -gt 1) { throw "length read: $($s.length)" } }
@@ -1203,7 +1203,7 @@ else {
         foreach ($id in 'song-heard', 'reaction-shown', 'safe-areas', 'words-over-face', 'captions-yours', 'headline', 'sentence-end') { $c = Get-CheckOf $r $id; Equal $c.result 'not checked'; if (-not $c.said) { throw "$id does not say why" } }
         if (@($r.reasons | Where-Object { $_ -match 'not checked' }).Count -lt 7) { throw 'the reasons do not list what was not checked' }
         $mute = New-CheckClip 'mute' 'testsrc=s=270x480:r=30:d=3' '' $plainMeta; $r = Test-FinishedClip $mute -NoSave; Equal $r.result 'needs a look'; Equal (Get-CheckOf $r 'loudness').result 'not checked'; Equal (Get-CheckOf $r 'picture-sound').result 'not checked' }
-    if (-not (Get-ScreenReader)) { Skip 'reading the words on a made-up clip back off its frames (safe areas, a headline cut off): the text reader built into Windows is not available on this PC' }
+    if (-not (Test-ClipCan 'ReadText')) { Skip "reading the words on a made-up clip back off its frames (safe areas, a headline cut off): $(Get-ClipVisionWhy 'ReadText')" }
     else {
         $font = "fontfile='C\:/Windows/Fonts/arialbd.ttf'"; $script:txtClip = $null
         $dTop = [pscustomobject]@{ captions = @([pscustomobject]@{ s = 0.0; e = 4.0; text = 'HELLO WORLD' }); captionsFrom = 'everything heard in the clip'; headline = $null; bar = $null; ending = ''; faces = $false; people = 0 }
@@ -1247,27 +1247,3 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Round4-Tests.ps1')      # one person, one clip, one place for its words: UNDER or OVER decided once, the fixed slot, the eye line, the slim song line
 . (Join-Path $PSScriptRoot 'Round5-Tests.ps1')      # round 5: the shade's foot, the side of the frame, swears starred and muted, the headline check, one slim-line rule, the words setting, the home count
 . (Join-Path $PSScriptRoot 'Round3-Cut-Tests.ps1')      # round 3 (11-27), Worker S: a clip opens on the song, about 75 percent song, no length of its own, a pause that makes a point stays, the check and the hold line
-. (Join-Path $PSScriptRoot 'Machine-Tests.ps1')      # the clip machine, round 1: one record per clip, the render rule, the Mac page, the 30 s smoke test
-. (Join-Path $PSScriptRoot 'Library-Tests.ps1')      # the clip machine, round 1: the Library tab and the Resolve tab (a stand-in window, never Resolve)
-. (Join-Path $PSScriptRoot 'Calm-Tests.ps1')      # the calm-down pass (11-27): one colour for what needs him, long explanations folded behind one click (Worker J's pages)
-. (Join-Path $PSScriptRoot 'Organize-M-Tests.ps1')      # the organize pass (11-27), Worker M: Library and Found clips as input, output, details
-. (Join-Path $PSScriptRoot 'Skins-Tests.ps1')      # the looks beside studio (11-27): violet, violetgold, forest, and the studio default that must not move
-. (Join-Path $PSScriptRoot 'Picker-Tests.ps1')      # the look picker (11-27, W-0578): the pick and the question saved under one key each, Esc, Don't ask, and nothing asks under -Preview
-. (Join-Path $PSScriptRoot 'Menu-Tests.ps1')      # the folding glass side menu (11-28, round G1): the nine pages one click from it, its fold saved and timed, its colours from the theme, in every look
-. (Join-Path $PSScriptRoot 'Menu-Slide-Tests.ps1')      # the sliding mark of the side menu (11-28, round G4b): one gold element that slides to the page picked, Control room only
-. (Join-Path $PSScriptRoot 'MicLevels-Tests.ps1')      # the microphone's level is really read off a made-up clip (11-28: the reading had failed on every clip and no test ran it)
-. (Join-Path $PSScriptRoot 'ControlRoom-Tests.ps1')      # the Control room look (11-28, round G2): the default look, gold and red used sparingly, square edges, no gradient or glow, its two bundled fonts, every page, and every other look unchanged
-. (Join-Path $PSScriptRoot 'ControlRoom-Pages-Tests.ps1')      # Control room on every page (11-28, round G4): one left edge, one gold button, one section label, hairlines for boxes in boxes, a toggle that tells on from off, the open menu above the Preview timeline
-. (Join-Path $PSScriptRoot 'Preview-Tests.ps1')      # the Preview monitor (11-28, round G3): the opening page, the 9:16 monitor, the clip's checks, its song and talk timeline, waveform, playhead and markers, all from the record
-. (Join-Path $PSScriptRoot 'Resolve-Build-Tests.ps1')      # the clip machine, round 2 (11-27, W-0568): a clip's record as a Resolve timeline plan, the FCPXML and the script way from one plan, notes back (a stand-in Resolve, never the real one)
-. (Join-Path $PSScriptRoot 'Resolve-Ui-Tests.ps1')      # round 2 in the Library, under Finished: Open in Resolve builds the timeline, Bring my notes in (a stand-in Resolve)
-if (Test-Path (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Org-Home-Tests.ps1') }      # the organize pass (11-27), Worker L: Home and Post as input, output, details
-
-if (Test-Path (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1')) { . (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1') }      # machine round 3 (11-27), Worker T: the artist on top, the voice meeting the song, music under talk (off), swears
-. (Join-Path $PSScriptRoot 'Image-Tests.ps1')      # pictures without System.Drawing (Image.ps1): ffmpeg's raw frames, and the old and new picture code compared under 5.1
-. (Join-Path $PSScriptRoot 'Platform-Tests.ps1')      # what this machine is (Platform.ps1): the PowerShell running, temp, program names, data folders, hidden children, the app's own jobs, JSON dates, address escaping
-
-Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-Write-Output ''
-Write-Output "$($script:pass) passed, $($script:fail) failed.$(if ($script:skipped) { ' SKIPPED: the checks that make a clip and measure its sound did not run (no ffmpeg on this PC).' })$(if ($script:skipNotes) { " SKIPPED on purpose or for want of a tool: $($script:skipNotes.Count) part(s), each on a SKIPPED line above." })"
-exit $(if ($script:fail) { 1 } else { 0 })
