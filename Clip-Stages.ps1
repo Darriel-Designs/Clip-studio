@@ -29,6 +29,7 @@ $ffmpeg = $null; try { $ffmpeg = Get-ClipFfmpeg } catch { Add-SilentError $_ }
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$pageW = $(if ($c.Room) { 1288 } else { 1150 }); $chkW = $(if ($c.Room) { 196 } else { 140 })      # Control room: the page uses the width the window gives it (up to the 1340 of the content area less its margins), not a narrow column on the left; every other look keeps its width
 # CALM (his word W-0558): ONE colour for "needs YOU to act", the theme's red. Every other state (ready, held, sent back, passed, built)
 # is quiet grey. A page is its own module, so these two copies of the theme's look and chip change this page alone: ready, held and
 # to-do-again are grey here, not green or amber, and the rail node, the stage dot and every chip that read them follow.
@@ -91,7 +92,7 @@ $sendHints = [ordered]@{ story = 'a different clip, the headline'; editor = 'sta
 $sendPicks = (@($sendHints.Keys) | ForEach-Object { "                  <RadioButton x:Name=`"Send_$_`" GroupName=`"sendstage`" Tag=`"$_`" Style=`"{StaticResource Pick}`" Padding=`"12,8`" Margin=`"0,0,0,6`" AutomationProperties.Name=`"Send it back to $(Get-CrewThe $_)`"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width=`"104`"/><ColumnDefinition Width=`"*`"/></Grid.ColumnDefinitions><TextBlock Text=`"$(Get-CrewSeatName $_)`" FontSize=`"13`" FontWeight=`"SemiBold`"/><TextBlock Grid.Column=`"1`" Text=`"$($sendHints[$_])`" FontSize=`"12`" Foreground=`"$($c.Sub)`" TextWrapping=`"Wrap`" VerticalAlignment=`"Center`"/></Grid></RadioButton>" }) -join "`r`n"
 $dotNames = [ordered]@{ story = 'Story'; cut = 'Cut'; look = 'Look'; sound = 'Sound'; check = 'Check'; post = 'Post' }
 # one line per clip: the picture, its headline, where it is now, how its checks came out, and an arrow that opens it
-$rowCols = "<Grid.ColumnDefinitions><ColumnDefinition Width='30'/><ColumnDefinition Width='*'/><ColumnDefinition Width='200'/><ColumnDefinition Width='140'/><ColumnDefinition Width='14'/></Grid.ColumnDefinitions>"
+$rowCols = "<Grid.ColumnDefinitions><ColumnDefinition Width='30'/><ColumnDefinition Width='*'/><ColumnDefinition Width='200'/><ColumnDefinition Width='$chkW'/><ColumnDefinition Width='14'/></Grid.ColumnDefinitions>"
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -106,7 +107,7 @@ $(Get-ClipThemeXaml $c)
     <Border CornerRadius="16">
       <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="$($c.Top)" Offset="0"/><GradientStop Color="$($c.Bottom)" Offset="1"/></LinearGradientBrush></Border.Background>
     </Border>
-    <StackPanel x:Name="Page" Margin="26,20,26,22" Width="1150">
+    <StackPanel x:Name="Page" Margin="26,20,26,22" Width="$pageW">
 
       <!-- nothing to show yet -->
       <Border x:Name="EmptyView" Style="{StaticResource Group}" Height="360" Visibility="Collapsed"/>

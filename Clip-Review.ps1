@@ -49,6 +49,7 @@ $clips = @(Get-FoundClipFiles | ForEach-Object {
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$pageW = $(if ($c.Room) { 1288 } else { 1150 })      # Control room: the page uses the width the window gives it (up to the 1340 of the content area less its margins), not a narrow column on the left; every other look keeps its width
 
 $formatCards = ($Layouts.Keys | ForEach-Object {
 @"
@@ -77,7 +78,7 @@ $(Get-ClipThemeXaml $c)
       <Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($c.Rim1)" Offset="0"/><GradientStop Color="$($c.Rim2)" Offset="0.4"/><GradientStop Color="$($c.Rim2)" Offset="0.75"/><GradientStop Color="$($c.Rim1)" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
     </Border>
 
-    <StackPanel Margin="26,20,26,22" Width="1150">
+    <StackPanel Margin="26,20,26,22" Width="$pageW">
       <Grid Margin="0,0,0,16">
         <StackPanel Orientation="Horizontal">
           <Grid Width="40" Height="40">

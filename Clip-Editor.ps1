@@ -24,6 +24,7 @@ $LayoutName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story c
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$padSmall = $(if ($c.Room) { '0,-8,0,-8' } else { '1' })      # the three 28 px buttons under Your sounds: in Control room their hit area reaches 44 px (a negative padding the template turns into a transparent border); no other look reads Padding
 
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -65,9 +66,9 @@ $(Get-ClipThemeXaml $c)
                 </Grid>
               </Border>
               <UniformGrid Rows="1" Margin="0,6,0,0">
-                <Button x:Name="AddFile" Style="{StaticResource PillS}" Height="28" FontSize="12" Content="Add a file..." Margin="0,0,3,0" ToolTip="Bring in a sound file (mp3, wav, m4a, ogg) from your PC. It is kept for every clip."/>
-                <Button x:Name="HearSound" Style="{StaticResource PillS}" Height="28" FontSize="12" Content="Hear it" Margin="3,0,3,0"/>
-                <Button x:Name="PlaceSound" Style="{StaticResource PillS}" Height="28" FontSize="12" Content="Add here" Margin="3,0,0,0" ToolTip="Adds the selected sound where the playhead is."/>
+                <Button x:Name="AddFile" Style="{StaticResource PillS}" Height="28" Padding="$padSmall" FontSize="12" Content="Add a file..." Margin="0,0,3,0" ToolTip="Bring in a sound file (mp3, wav, m4a, ogg) from your PC. It is kept for every clip."/>
+                <Button x:Name="HearSound" Style="{StaticResource PillS}" Height="28" Padding="$padSmall" FontSize="12" Content="Hear it" Margin="3,0,3,0"/>
+                <Button x:Name="PlaceSound" Style="{StaticResource PillS}" Height="28" Padding="$padSmall" FontSize="12" Content="Add here" Margin="3,0,0,0" ToolTip="Adds the selected sound where the playhead is."/>
               </UniformGrid>
             </StackPanel>
           </Border>
@@ -104,7 +105,7 @@ $(Get-ClipThemeXaml $c)
         <!-- right: what is selected -->
         <StackPanel Grid.Column="2">
           <TextBlock x:Name="PropHead" Text="This clip" Style="{StaticResource Head}"/>
-          <Border Style="{StaticResource Group}" MinHeight="250">
+          <Border x:Name="PropBox" Style="{StaticResource Group}" MinHeight="250">
             <StackPanel x:Name="Props"/>
           </Border>
           <TextBlock x:Name="StatusText" Style="{StaticResource Sub}" Margin="4,10,4,0" LineHeight="18" Text=""/>
@@ -506,7 +507,8 @@ function Add-PropText([string]$text, [double]$size = 12, [double]$opacity = 0.75
 function Add-PropButton([string]$text, [scriptblock]$onClick, [string]$style = 'PillS') { $b = New-Object Windows.Controls.Button; $b.Style = $win.FindResource($style); $b.Content = $text; $b.Margin = New-Object Windows.Thickness 0, 0, 0, 6; $b.Add_Click($onClick); [void](N 'Props').Children.Add($b); return $b }
 function Show-Props {
     $p = N 'Props'; $p.Children.Clear()
-    if (-not $script:clip) { (N 'PropHead').Text = 'This clip'; [void](Add-PropText 'Open a clip from the Library, under Finished, with "Edit clip".'); return }
+    if ($c.Room) { $v = $(if ($script:clip) { 'Visible' } else { 'Collapsed' }); (N 'PropHead').Visibility = $v; (N 'PropBox').Visibility = $v }      # Control room: with no clip open the box would hold nothing (not a control, not a word), so it is not drawn at all
+    if (-not $script:clip) { (N 'PropHead').Text = 'This clip'; if (-not $c.Room) { [void](Add-PropText 'Open a clip from the Library, under Finished, with "Edit clip".') }; return }      # Control room says it once, under the title
     $s = $script:sel
     if ($s -and $s.Kind -eq 'cap' -and $s.Index -lt $script:cues.Count -and -not $script:cues[$s.Index].deleted) {
         $cu = $script:cues[$s.Index]; (N 'PropHead').Text = 'Caption line'
@@ -904,6 +906,7 @@ if ($Preview) {
     $root = $win.Content
     $root.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $sz = $root.DesiredSize
     $root.Arrange([Windows.Rect]::new(0, 0, $sz.Width, $sz.Height)); $root.UpdateLayout(); Refresh-All; $root.UpdateLayout()
+    if ($env:CLIPSTUDIO_ROOM_FACTS -and $c.Room) { try { [IO.File]::WriteAllLines($env:CLIPSTUDIO_ROOM_FACTS, @(@(Get-RoomFacts $root $c) + "propbox $((N 'PropBox').Visibility) children $((N 'Props').Children.Count)")) } catch { Add-SilentError $_ } }      # the tests read what the drawn page claims (Theme.ps1 Get-RoomFacts)
     $rtb = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$sz.Width), ([int]$sz.Height), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32); $rtb.Render($root)
     $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder; $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($rtb))
     $fs = [IO.File]::Create($Preview); try { $enc.Save($fs) } finally { $fs.Close() }

@@ -14,6 +14,7 @@ $hasAi =($s.PSObject.Properties.Name -contains 'aiPicks')
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 . (Join-Path $PSScriptRoot 'Skin-Picker.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
+$pageW = $(if ($c.Room) { 1284 } else { 1090 }); $scrollGutter = $(if ($c.Room) { '0,0,18,0' } else { '0' }); $camH = $(if ($c.Room) { 44 } else { 32 })      # Control room: the page uses the width the window gives it (up to the 1340 of the content area less its margins), not a narrow column on the left; every other look keeps its width
 $detectSub = $(if ($c.Room) { 'Read from your Streamlabs scene.' } else { "Read from your Streamlabs scene. The Before it's made preview shows it in green." }); $detectSubTip = $(if ($c.Room) { ' ToolTip="Read from your Streamlabs scene. The Before it''s made preview shows it in green."' } else { '' })
 $aiSub = $(if ($c.Room) { 'Needs Claude connected' } else { 'Needs Claude connected on the Home tab' }); $aiSubTip = $(if ($c.Room) { ' ToolTip="Needs Claude connected on the Home tab"' } else { '' })
 $headFs = $(if ($c.Room) { $c.FsSmall } else { 12.5 }); $headMar = $(if ($c.Room) { '0,0,0,8' } else { '6,0,0,8' }); $headMar22 = $(if ($c.Room) { '0,22,0,8' } else { '6,22,0,8' }); $subFs = $(if ($c.Room) { $c.FsSmall } else { 12 })      # Control room: the section labels and the small notes are the one small size of every page, from the left edge
@@ -75,7 +76,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
       </Border.BorderBrush>
     </Border>
 
-    <StackPanel Margin="28,22,28,24" Width="1090">
+    <StackPanel Margin="28,22,28,24" Width="$pageW">
       <Grid Margin="0,0,0,20">
         <StackPanel Orientation="Horizontal">
           <Grid Width="40" Height="40">
@@ -102,7 +103,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
       </Grid>
 
       <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-      <Grid>
+      <Grid Margin="$scrollGutter">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
 
         <StackPanel Grid.Column="0">
@@ -186,10 +187,10 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           <Border Style="{StaticResource Group}" Padding="16,14">
             <StackPanel>
               <UniformGrid Rows="1">
-                <StackPanel Margin="0,0,6,0"><TextBlock Text="Left" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamX" Style="{StaticResource Num}"/></StackPanel>
-                <StackPanel Margin="3,0,3,0"><TextBlock Text="Top" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamY" Style="{StaticResource Num}"/></StackPanel>
-                <StackPanel Margin="3,0,3,0"><TextBlock Text="Width" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamW" Style="{StaticResource Num}"/></StackPanel>
-                <StackPanel Margin="6,0,0,0"><TextBlock Text="Height" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamH" Style="{StaticResource Num}"/></StackPanel>
+                <StackPanel Margin="0,0,6,0"><TextBlock Text="Left" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamX" Style="{StaticResource Num}" Height="$camH"/></StackPanel>
+                <StackPanel Margin="3,0,3,0"><TextBlock Text="Top" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamY" Style="{StaticResource Num}" Height="$camH"/></StackPanel>
+                <StackPanel Margin="3,0,3,0"><TextBlock Text="Width" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamW" Style="{StaticResource Num}" Height="$camH"/></StackPanel>
+                <StackPanel Margin="6,0,0,0"><TextBlock Text="Height" Style="{StaticResource Sub}" Margin="2,0,0,5"/><TextBox x:Name="CamH" Style="{StaticResource Num}" Height="$camH"/></StackPanel>
               </UniformGrid>
               <Button x:Name="Detect" Tag="&#xE721;" Style="{StaticResource Pill}" Content="Detect from Streamlabs" Height="36" Margin="0,14,0,0"/>
             </StackPanel>
@@ -225,9 +226,9 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="8"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <TextBlock Text="Headline" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0"/>
-                <TextBox Grid.Column="2" x:Name="HookText" Style="{StaticResource Txt}" MaxLength="60" ToolTip="Headline for clips that have no title. Leave empty to use what you said at the big moment."/>
+                <TextBox Grid.Column="2" x:Name="HookText" Style="{StaticResource Txt}" VerticalContentAlignment="Center" MaxLength="60" ToolTip="Headline for clips that have no title. Leave empty to use what you said at the big moment."/>
                 <TextBlock Grid.Row="2" Text="Re-hook" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0"/>
-                <TextBox Grid.Row="2" Grid.Column="2" x:Name="RehookText" Style="{StaticResource Txt}" MaxLength="40" ToolTip="The line shown just before the payoff in the Hook cut."/>
+                <TextBox Grid.Row="2" Grid.Column="2" x:Name="RehookText" Style="{StaticResource Txt}" VerticalContentAlignment="Center" MaxLength="40" ToolTip="The line shown just before the payoff in the Hook cut."/>
               </Grid>
             </StackPanel>
           </Border>
