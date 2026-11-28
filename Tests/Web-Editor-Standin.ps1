@@ -1,8 +1,11 @@
-# TEST ONLY: stands in for Change-Clip.ps1 when the web server runs with -TestHooks (Routes\editor.ps1, the jobs "make" and "ask"). It takes the same arguments, writes one
+# TEST ONLY: stands in for Change-Clip.ps1 when the web server runs with -Seam 'StandIn=Change-Clip.ps1>Tests/Web-Editor-Standin.ps1' (the jobs "make" and "ask" of Routes\editor.ps1).
+# It takes the same arguments, writes one
 # JSON line saying what it was asked (to CLIPSTUDIO_WEB_EDITOR_RECORD, when set), waits CLIPSTUDIO_WEB_EDITOR_SLEEP seconds, and writes the result file Change-Clip.ps1
 # would write. It changes no clip, asks no AI and renders nothing. ASCII-only source.
-param([Parameter(Mandatory = $true)][string]$File, [string]$Ask, [string]$ResultFile, [switch]$Undo, [switch]$Remake, [string]$EditsFile,
+param([string]$File, [string]$Ask, [string]$ResultFile, [switch]$Undo, [switch]$Remake, [string]$EditsFile,
       [double]$StartSecond = -99999, [double]$EndSecond = -99999)
+# Previous version (-Undo) calls no AI and makes nothing new: it runs the real Change-Clip.ps1, beside the app, with the same arguments, and exits with its code.
+if ($Undo) { & (Join-Path (Split-Path $PSScriptRoot -Parent) 'Change-Clip.ps1') @PSBoundParameters; exit $LASTEXITCODE }
 $utf8 = New-Object Text.UTF8Encoding($false)
 $edits = $null; if ($EditsFile -and (Test-Path -LiteralPath $EditsFile)) { $edits = [IO.File]::ReadAllText($EditsFile) | ConvertFrom-Json }
 $rec = [ordered]@{ file = $File; ask = $Ask; undo = [bool]$Undo; remake = [bool]$Remake; edits = $edits

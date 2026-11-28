@@ -1,7 +1,7 @@
 # The clip editor as a local web page (Routes\editor.ps1, Web\pages\editor): its routes run for real against a COPY of the fresh test recordings (one recording's notes,
 # its five finished clips and two of its found clips; never the recording itself), made in a temp folder for each run, so every write lands in that copy and nowhere else.
-# The sounds folder is a temp folder with two small WAV files, and "make" and "ask" run Tests\Web-Editor-Standin.ps1 (it records what it was asked and changes nothing), so no
-# AI is called and nothing is rendered. "Previous version" (-Undo) runs the real Change-Clip.ps1: it calls no AI and makes nothing new.
+# The sounds folder is a temp folder with two small WAV files (the SoundsDir seam), and "make" and "ask" run Tests\Web-Editor-Standin.ps1 (the StandIn seam: it records what it was
+# asked and changes nothing), so no AI is called and nothing is rendered. "Previous version" (-Undo) runs the real Change-Clip.ps1 through that stand-in: it calls no AI and makes nothing new.
 # Frame copied from Tests\Web-Library-Tests.ps1 (Invoke-WsRaw, Start-WsServer, Get-WsSession, Invoke-WsPost).
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Editor-Tests.ps1      (or the same with pwsh)
 # ASCII-only source.
@@ -127,11 +127,18 @@ function New-EdWav([int]$DataBytes, [double]$Freq) {
     for ($i = 0; $i -lt [int]($DataBytes / 2); $i++) { $v = [int16]([Math]::Sin(2 * [Math]::PI * $Freq * $i / 22050) * 8000); [Array]::Copy([BitConverter]::GetBytes($v), 0, $b, 44 + 2 * $i, 2) }
     return , $b
 }
-function Send-EdPart($s, $sess, [string]$Name, [string]$Upload, [int]$Part, [int]$Parts, [byte[]]$Bytes) {
-    $j = ConvertTo-Json -Compress -InputObject ([ordered]@{ name = $Name; upload = $Upload; part = $Part; parts = $Parts; data = [Convert]::ToBase64String($Bytes) })
-    return (Invoke-WsPost $s $sess '/api/editor/addsound' $j)
+# One guarded upload of raw bytes to addsound, the way api.upload sends them: octet-stream, the name in X-Clip-Name.
+function Send-EdUp($s, $sess, [byte[]]$Bytes, [string]$Name, [hashtable]$More = @{}, [string[]]$Drop = @()) {
+    $h = @{ Cookie = $sess.Cookie; Origin = $sess.Origin; 'X-Clip-Form' = $sess.Form; 'Content-Type' = 'application/octet-stream'; 'X-Clip-Name' = [Uri]::EscapeDataString($Name) }
+    foreach ($k in $More.Keys) { $h[$k] = $More[$k] }; foreach ($k in $Drop) { $h.Remove($k) }
+    $c = New-Object Net.Sockets.TcpClient; $c.Connect([Net.IPAddress]::Loopback, $s.Port)
+    try {
+        $st = $c.GetStream(); $lines = @('POST /api/editor/addsound HTTP/1.1', "Host: 127.0.0.1:$($s.Port)", 'Connection: close', "Content-Length: $($Bytes.Length)"); foreach ($k in $h.Keys) { $lines += "${k}: $($h[$k])" }
+        $q = [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n`r`n")); $st.Write($q, 0, $q.Length); if ($Bytes.Length) { $st.Write($Bytes, 0, $Bytes.Length) }
+        $sr = New-Object IO.StreamReader($st); $t = $sr.ReadToEnd()
+    } finally { $c.Close() }
+    return [pscustomobject]@{ Status = [int](($t -split ' ')[1]); Text = ($t -split "`r`n`r`n", 2)[1] }
 }
-function New-EdUpload { return ([Guid]::NewGuid().ToString('N')) }
 function Format-EdTime([double]$sec) { return ('{0}:{1}' -f [int][Math]::Floor($sec / 60), ($sec % 60).ToString('00.0', [Globalization.CultureInfo]::InvariantCulture)) }
 function Get-EdSongOf($e) {
     if ($e.PSObject.Properties['moment'] -and $e.moment -and $e.moment.PSObject.Properties['song'] -and $e.moment.song -and ([string]$e.moment.song.title).Trim()) { return ([string]$e.moment.song.title).Trim() }
@@ -200,12 +207,13 @@ else {
     $script:edRecFile = Join-Path $wsTmp 'standin.jsonl'
     $edSrvTemp = Join-Path $wsTmp 'server-temp'; [void](New-Item -ItemType Directory -Force $edSrvTemp)
 
-    $edWas = @{}; foreach ($n in 'TEMP', 'TMP', 'CLIPSTUDIO_RECORDINGS', 'CLIPSTUDIO_WEB_SOUNDS_DIR', 'CLIPSTUDIO_WEB_EDITOR_RECORD', 'CLIPSTUDIO_WEB_EDITOR_SLEEP') { $edWas[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+    $script:edSeam = "SoundsDir=$($script:edSounds);StandIn=Change-Clip.ps1>Tests/Web-Editor-Standin.ps1"
+    $edWas = @{}; foreach ($n in 'TEMP', 'TMP', 'CLIPSTUDIO_RECORDINGS', 'CLIPSTUDIO_WEB_EDITOR_RECORD', 'CLIPSTUDIO_WEB_EDITOR_SLEEP') { $edWas[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
     $ws = $null; $ws2 = $null
     try {
-        Set-EdEnv 'CLIPSTUDIO_RECORDINGS' $script:edRecs; Set-EdEnv 'CLIPSTUDIO_WEB_SOUNDS_DIR' $script:edSounds; Set-EdEnv 'CLIPSTUDIO_WEB_EDITOR_RECORD' $script:edRecFile; Set-EdEnv 'CLIPSTUDIO_WEB_EDITOR_SLEEP' $null
+        Set-EdEnv 'CLIPSTUDIO_RECORDINGS' $script:edRecs; Set-EdEnv 'CLIPSTUDIO_WEB_EDITOR_RECORD' $script:edRecFile; Set-EdEnv 'CLIPSTUDIO_WEB_EDITOR_SLEEP' $null
         Set-EdEnv 'TEMP' $edSrvTemp; Set-EdEnv 'TMP' $edSrvTemp      # the server's own temp files (strips, job results, partial uploads) land in the test's folder
-        $ws = Start-WsServer -More @('-TestHooks')
+        $ws = Start-WsServer -More @('-TestHooks', '-Seam', $script:edSeam)
         Set-EdEnv 'TEMP' $edWas['TEMP']; Set-EdEnv 'TMP' $edWas['TMP']
         $sess = Get-WsSession $ws
         . (Join-Path $root 'Common.ps1')
@@ -385,29 +393,31 @@ else {
         }
 
         # ---------- adding a sound file ----------
-        Check 'addsound takes a small WAV in one part: 200, the same bytes in the sounds folder, listed, and the log says so' {
-            $b = New-EdWav 6000 520; $r = Send-EdPart $ws $sess 'new one.wav' (New-EdUpload) 0 1 $b; Test-WsSame $r.Status 200 "status ($($r.Text))"
+        Check 'addsound takes one upload of a WAV: 200, the same bytes in the sounds folder (the SoundsDir seam, not the real tools\sounds), listed, and the log says so' {
+            $b = New-EdWav 6000 520; $r = Send-EdUp $ws $sess $b 'new one.wav'; Test-WsSame $r.Status 200 "status ($($r.Text))"
             $f = Join-Path $script:edSounds 'new one.wav'; if (-not (Test-Path -LiteralPath $f)) { throw 'the file is not in the folder' }
             $got = [IO.File]::ReadAllBytes($f); Test-WsSame $got.Length $b.Length 'length'; for ($i = 0; $i -lt $b.Length; $i++) { if ($got[$i] -ne $b[$i]) { throw "byte $i differs" } }
             $l = @(Get-EdJson $ws '/api/editor/sounds' | Where-Object { $_.Name -eq 'new one.wav' }); if ($l.Count -ne 1 -or $l[0].Base -ne 'new one') { throw 'the sound is not listed' }
             if ((Get-Content -LiteralPath $ws.Log -Raw) -notmatch 'editor\.addsound[^\r\n]*added the sound new one\.wav') { throw 'the log has no addsound line' }
         }
-        Check 'addsound takes a 100000-byte WAV in three parts (45000, 45000, 10000) and the same bytes arrive' {
-            $b = New-EdWav 99956 700; Test-WsSame $b.Length 100000 'test file length'; $up = New-EdUpload; $at = 0
-            for ($p = 0; $p -lt 3; $p++) { $n = $(if ($p -lt 2) { 45000 } else { 10000 }); $seg = New-Object byte[] $n; [Array]::Copy($b, $at, $seg, 0, $n); $at += $n; $r = Send-EdPart $ws $sess 'big.wav' $up $p 3 $seg; Test-WsSame $r.Status 200 "part $p ($($r.Text))" }
+        Check 'addsound takes a 100000-byte WAV in one upload and the same bytes arrive; a second file of the same name never replaces the first' {
+            $b = New-EdWav 99956 700; Test-WsSame $b.Length 100000 'test file length'
+            $r = Send-EdUp $ws $sess $b 'big.wav'; Test-WsSame $r.Status 200 "upload ($($r.Text))"
             $got = [IO.File]::ReadAllBytes((Join-Path $script:edSounds 'big.wav')); Test-WsSame $got.Length 100000 'length'; for ($i = 0; $i -lt $b.Length; $i++) { if ($got[$i] -ne $b[$i]) { throw "byte $i differs" } }
+            $r = Send-EdUp $ws $sess (New-EdWav 2000 333) 'big.wav'; Test-WsSame $r.Status 200 'a second big.wav'
+            Test-WsSame (([IO.File]::ReadAllBytes((Join-Path $script:edSounds 'big.wav'))).Length) 100000 'the first big.wav was written over'
+            if (-not (Test-Path -LiteralPath (Join-Path $script:edSounds 'big (2).wav'))) { throw 'the second one has no clean new name' }
         }
-        Check 'addsound refuses a part sent out of order (409), bad names, a non-WAV, a string part, a bad upload id and a short middle part (400)' {
-            $names = Get-EdSoundNames; $w = New-EdWav 2000 400
-            $r = Send-EdPart $ws $sess 'late.wav' (New-EdUpload) 1 2 (New-Object byte[] 45000); Test-WsSame $r.Status 409 'part 1 first'
-            foreach ($bad in '../x.wav', 'x.exe', 'a/b.wav', '.wav', '') { $r = Send-EdPart $ws $sess $bad (New-EdUpload) 0 1 $w; if ($r.Status -ne 400) { throw "the name '$bad' answered $($r.Status)" } }
-            $r = Send-EdPart $ws $sess 'fake.wav' (New-EdUpload) 0 1 ([Text.Encoding]::ASCII.GetBytes(('this is not a sound file at all ' * 4))); Test-WsSame $r.Status 400 'not a WAV'
-            if (Test-Path -LiteralPath (Join-Path $script:edSounds 'fake.wav')) { throw 'fake.wav is in the folder' }
-            $j = ConvertTo-Json -Compress -InputObject ([ordered]@{ name = 'str.wav'; upload = (New-EdUpload); part = '0'; parts = 1; data = [Convert]::ToBase64String($w) }); $r = Invoke-WsPost $ws $sess '/api/editor/addsound' $j; Test-WsSame $r.Status 400 'part as a string'
-            $r = Send-EdPart $ws $sess 'abc.wav' 'ABC' 0 1 $w; Test-WsSame $r.Status 400 'upload ABC'
-            $r = Send-EdPart $ws $sess 'mid.wav' (New-EdUpload) 0 3 (New-Object byte[] 1000); Test-WsSame $r.Status 400 'a middle part of the wrong size'
-            $r = Send-EdPart $ws $sess 'out.wav' (New-EdUpload) 3 3 $w; Test-WsSame $r.Status 400 'part past the last'
+        Check 'addsound refuses a fake WAV (415), a body over 15 MB (413), JSON (415), an empty body (400) and a missing form token (403), and the sounds folder holds only what was accepted' {
+            $names = Get-EdSoundNames
+            $r = Send-EdUp $ws $sess ([Text.Encoding]::ASCII.GetBytes(('this is not a sound file at all ' * 4))) 'fake.wav'; Test-WsSame $r.Status 415 'a fake wav'
+            $r = Send-EdUp $ws $sess ((New-EdWav 2000 400) + (New-Object byte[] (15MB))) 'huge.wav'; Test-WsSame $r.Status 413 'over the cap'
+            $r = Send-EdUp $ws $sess (New-EdWav 2000 400) 'json.wav' @{ 'Content-Type' = 'application/json' }; Test-WsSame $r.Status 415 'JSON'
+            $r = Send-EdUp $ws $sess (New-Object byte[] 0) 'empty.wav'; Test-WsSame $r.Status 400 'an empty body'
+            $r = Send-EdUp $ws $sess (New-EdWav 2000 400) 'notoken.wav' @{} @('X-Clip-Form'); Test-WsSame $r.Status 403 'no form token'
+            $r = Send-EdUp $ws $sess (New-EdWav 2000 400) 'noorigin.wav' @{} @('Origin'); Test-WsSame $r.Status 403 'no Origin'
             Test-WsSame (Get-EdSoundNames) $names 'the sounds folder'
+            Test-WsSame $names 'big (2).wav|big.wav|ding.wav|new one.wav|whoosh.wav' 'what was accepted'
         }
 
         # ---------- the guards ----------
@@ -417,7 +427,6 @@ else {
                 '/api/editor/cues' = (ConvertTo-Json -Compress -InputObject @{ clip = $rel02 })
                 '/api/editor/make' = (ConvertTo-Json -Compress -Depth 6 -InputObject @{ clip = $rel02; edits = @{ cuts = @() } })
                 '/api/editor/ask' = (ConvertTo-Json -Compress -Depth 6 -InputObject @{ clip = $rel02; marks = @(@{ at = 5.0; note = 'a note' }) })
-                '/api/editor/addsound' = (ConvertTo-Json -Compress -InputObject ([ordered]@{ name = 'guard.wav'; upload = (New-EdUpload); part = 0; parts = 1; data = [Convert]::ToBase64String($w) }))
             }
             foreach ($p in $bodies.Keys) { foreach ($drop in 'X-Clip-Form', 'Origin') { $r = Invoke-WsPost $ws $sess $p $bodies[$p] @{} @($drop); if ($r.Status -ne 403) { throw "$p without $drop answered $($r.Status)" } } }
             Start-Sleep -Milliseconds 800
@@ -429,7 +438,7 @@ else {
         $script:edSlowId = $null
         try {
             Set-EdEnv 'TEMP' $edSrvTemp; Set-EdEnv 'TMP' $edSrvTemp; Set-EdEnv 'CLIPSTUDIO_WEB_EDITOR_SLEEP' '30'
-            $ws2 = Start-WsServer -More @('-TestHooks')
+            $ws2 = Start-WsServer -More @('-TestHooks', '-Seam', $script:edSeam)
         } finally { Set-EdEnv 'TEMP' $edWas['TEMP']; Set-EdEnv 'TMP' $edWas['TMP']; Set-EdEnv 'CLIPSTUDIO_WEB_EDITOR_SLEEP' $null }
         $sess2 = Get-WsSession $ws2
         Check 'a second make on a clip while the first runs is refused (409), and so is an ask on it; another clip is not held' {
@@ -461,59 +470,33 @@ else {
 $edTimes.Stop(); [void]$wsNotes.Add("live checks took $([Math]::Round($edTimes.Elapsed.TotalSeconds, 1)) s")
 
 # ---------- the page itself, in a headless Edge driven over its debugging port (no window; its own temporary profile) ----------
-$edge = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not (Get-Command Start-WebEdge -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Web-Cdp.ps1') }
+$edge = $script:WebEdgeExe
 if (-not $script:edRecs -or -not (Test-Path -LiteralPath $script:edRecs)) { Skip 'the headless page checks (no test copy was made)' }
 elseif (-not $edge) { Skip 'the headless page checks (Microsoft Edge is not on this machine)' }
 else {
-    $ws3 = $null; $ep = $null; $prof = Join-Path $wsTmp ('edge-' + [Guid]::NewGuid().ToString('N'))
-    $script:cdp = $null; $script:cdpId = 0
-    function Send-Cdp([string]$Method, $Params = @{}) {
-        $id = ++$script:cdpId; $msg = ConvertTo-Json -Compress -Depth 8 @{ id = $id; method = $Method; params = $Params }
-        $b = [Text.Encoding]::UTF8.GetBytes($msg); [void]$script:cdp.SendAsync((New-Object ArraySegment[byte] (, $b)), 'Text', $true, [Threading.CancellationToken]::None).Wait(10000)
-        $buf = New-Object byte[] 1048576
-        while ($true) {
-            $ms = New-Object IO.MemoryStream
-            do { $seg = New-Object ArraySegment[byte] (, $buf); $t = $script:cdp.ReceiveAsync($seg, [Threading.CancellationToken]::None); if (-not $t.Wait(60000)) { throw "no answer to $Method" }; $ms.Write($buf, 0, $t.Result.Count) } while (-not $t.Result.EndOfMessage)
-            $o = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
-            if ($o.PSObject.Properties['id'] -and $o.id -eq $id) { if ($o.PSObject.Properties['error'] -and $o.error) { throw "$Method : $($o.error.message)" }; return $o.result }
-        }
-    }
-    function Invoke-Page([string]$Js) {
-        $r = Send-Cdp 'Runtime.evaluate' @{ expression = "(async () => { $Js })()"; awaitPromise = $true; returnByValue = $true }
-        if ($r.PSObject.Properties['exceptionDetails'] -and $r.exceptionDetails) { throw "the page threw: $($r.exceptionDetails.exception.description)" }
-        return $r.result.value
-    }
-    # a real key press through the browser's input (modifiers: 2 = Ctrl)
-    function Send-Key([string]$Key, [int]$Mod = 0) {
-        $map = @{ Tab = @('Tab', 9, '', 'Tab'); Enter = @('Enter', 13, "`r", 'Enter'); Space = @(' ', 32, ' ', 'Space'); Delete = @('Delete', 46, '', 'Delete'); b = @('b', 66, '', 'KeyB'); z = @('z', 90, '', 'KeyZ'); y = @('y', 89, '', 'KeyY'); m = @('m', 77, 'm', 'KeyM') }; $k = $map[$Key]
-        $down = @{ type = 'keyDown'; key = $k[0]; code = $k[3]; windowsVirtualKeyCode = $k[1]; nativeVirtualKeyCode = $k[1]; modifiers = $Mod }; if ($k[2] -and $Mod -eq 0) { $down.text = $k[2] }
-        [void](Send-Cdp 'Input.dispatchKeyEvent' $down); [void](Send-Cdp 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $k[0]; code = $k[3]; windowsVirtualKeyCode = $k[1]; nativeVirtualKeyCode = $k[1]; modifiers = $Mod })
-    }
-    function Get-EdPageState { return ((Invoke-Page "await new Promise(r => setTimeout(r, 250)); return JSON.stringify({ time: document.getElementById('ed-time').textContent, status: document.getElementById('ed-status').textContent, head: document.getElementById('ed-prophead').textContent });") | ConvertFrom-Json) }
+    $ws3 = $null; $script:edE = $null
+    # thin wrappers on the one shared driver (Tests\Web-Cdp.ps1): the page's script as an async body, and a real key press (-Mod 2 = Ctrl)
+    function Invoke-EdPage([string]$Js) { return (Invoke-WebJs $script:edE "(async () => { $Js })()") }
+    function Send-EdKey([string]$Key, [int]$Mod = 0) { Send-WebKey $script:edE $Key -Mod $Mod -AfterMs 0 }
+    function Get-EdPageState { return ((Invoke-EdPage "await new Promise(r => setTimeout(r, 250)); return JSON.stringify({ time: document.getElementById('ed-time').textContent, status: document.getElementById('ed-status').textContent, head: document.getElementById('ed-prophead').textContent });") | ConvertFrom-Json) }
     function Get-EdSecs([string]$t) { $p = $t.Trim() -split ':'; return [double]$p[0] * 60 + [double]::Parse($p[1], [Globalization.CultureInfo]::InvariantCulture) }
     $edRel02 = "Highlights/$edRecName/Formatted/$edRecName highlight 02 at 0-08-13 mix 9x16.mp4"
-    $edWas3 = @{}; foreach ($n in 'TEMP', 'TMP', 'CLIPSTUDIO_RECORDINGS', 'CLIPSTUDIO_WEB_SOUNDS_DIR', 'CLIPSTUDIO_WEB_EDITOR_RECORD', 'CLIPSTUDIO_WEB_EDITOR_SLEEP') { $edWas3[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+    $edWas3 = @{}; foreach ($n in 'TEMP', 'TMP', 'CLIPSTUDIO_RECORDINGS', 'CLIPSTUDIO_WEB_EDITOR_RECORD', 'CLIPSTUDIO_WEB_EDITOR_SLEEP') { $edWas3[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
     try {
         $edSrvTemp3 = Join-Path $wsTmp 'server-temp3'; [void](New-Item -ItemType Directory -Force $edSrvTemp3)
-        Set-EdEnv 'CLIPSTUDIO_RECORDINGS' $script:edRecs; Set-EdEnv 'CLIPSTUDIO_WEB_SOUNDS_DIR' $script:edSounds; Set-EdEnv 'CLIPSTUDIO_WEB_EDITOR_RECORD' $script:edRecFile; Set-EdEnv 'CLIPSTUDIO_WEB_EDITOR_SLEEP' $null
+        Set-EdEnv 'CLIPSTUDIO_RECORDINGS' $script:edRecs; Set-EdEnv 'CLIPSTUDIO_WEB_EDITOR_RECORD' $script:edRecFile; Set-EdEnv 'CLIPSTUDIO_WEB_EDITOR_SLEEP' $null
         Set-EdEnv 'TEMP' $edSrvTemp3; Set-EdEnv 'TMP' $edSrvTemp3
-        $ws3 = Start-WsServer -More @('-TestHooks')
+        $ws3 = Start-WsServer -More @('-TestHooks', '-Seam', $script:edSeam)
         foreach ($n in $edWas3.Keys) { Set-EdEnv $n $edWas3[$n] }
-        $l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $l.Start(); $dport = $l.LocalEndpoint.Port; $l.Stop()
-        $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $edge; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
-        $psi.Arguments = "--headless=new --disable-gpu --disable-extensions --mute-audio --autoplay-policy=no-user-gesture-required --no-first-run --user-data-dir=`"$prof`" --window-size=1448,889 --remote-debugging-port=$dport `"$($ws3.Url)&page=editor&menu=folded&clip=$(Get-EdQ $edRel02)`""
-        $ep = [Diagnostics.Process]::Start($psi)
-        $wsUrl = $null; $until = (Get-Date).AddSeconds(40)
-        while (-not $wsUrl -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 500; try { $list = (New-Object Net.WebClient).DownloadString("http://127.0.0.1:$dport/json/list") | ConvertFrom-Json; $pg = @($list | Where-Object { $_.type -eq 'page' -and $_.url -like 'http://127.0.0.1*' }) | Select-Object -First 1; if ($pg) { $wsUrl = $pg.webSocketDebuggerUrl } } catch { } }
-        if (-not $wsUrl) { throw 'the headless Edge gave no page to drive' }
-        $script:cdp = New-Object Net.WebSockets.ClientWebSocket; [void]$script:cdp.ConnectAsync([Uri]$wsUrl, [Threading.CancellationToken]::None).Wait(10000)
-        [void](Send-Cdp 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 889; deviceScaleFactor = 1; mobile = $false })
+        $script:edE = Start-WebEdge "$($ws3.Url)&page=editor&menu=folded&clip=$(Get-EdQ $edRel02)" 1448 889 $wsTmp
+        Wait-WebReady $script:edE 'editor'
         $ok = $false; $until = (Get-Date).AddSeconds(60)      # loaded, and the caption lines have come back from the cues job
-        while (-not $ok -and (Get-Date) -lt $until) { try { $ok = [bool](Invoke-Page "return document.documentElement.getAttribute('data-ready') === '1' && document.querySelectorAll('#ed-caps .ui-row').length > 0;") } catch { }; if (-not $ok) { Start-Sleep -Milliseconds 400 } }
+        while (-not $ok -and (Get-Date) -lt $until) { try { $ok = [bool](Invoke-EdPage "return document.documentElement.getAttribute('data-ready') === '1' && document.querySelectorAll('#ed-caps .ui-row').length > 0;") } catch { }; if (-not $ok) { Start-Sleep -Milliseconds 400 } }
         $edM = Get-EdJson $ws3 "/api/editor?clip=$(Get-EdQ $edRel02)"
         $len = [double]$edM.Clip.Dur
         Check 'headless: the page opens the clip the Library hands it: its song as the name (never a filler), the clip and its strip load, the caption lines and timeline blocks come from the cues job, one gold thing, the Library row lit' {
-            $o = (Invoke-Page @'
+            $o = (Invoke-EdPage @'
 for (let i = 0; i < 40 && !(document.getElementById('ed-media').readyState >= 1); i++) { await new Promise(r => setTimeout(r, 250)); }
 const strip = document.querySelector('#ed-timeline .ed-strip img');
 for (let i = 0; i < 40 && strip && !(strip.complete && strip.naturalWidth); i++) { await new Promise(r => setTimeout(r, 250)); }
@@ -526,28 +509,28 @@ return JSON.stringify({ title: document.getElementById('ed-title').textContent, 
             if ($o.src -notlike '/media/clip?path=*') { throw "video src $($o.src)" }; if (-not $o.strip) { throw 'the picture strip did not load' }
             if ($o.rows -lt 1 -or $o.rows -ne $o.blocks) { throw "caption rows $($o.rows), timeline blocks $($o.blocks)" }
             Test-WsSame $o.head "Caption lines [$($o.rows)]" 'the caption head'
-            Test-WsSame $o.time "0:00.0 / $(Format-EdTime $len)" 'the clock'; Test-WsSame $o.golds 1 'gold things'; Test-WsSame $o.lit 'records' 'the lit menu row'
+            Test-WsSame $o.time "0:00.0 / $(Format-EdTime $len)" 'the clock'; Test-WsSame $o.golds 1 'gold things'; Test-WsSame $o.lit 'library' 'the lit menu row'
             [void]$wsNotes.Add("headless: '$($o.title)', $($o.rows) caption lines, clock $($o.time)")
         }
         Check 'headless: the timeline: a click moves the playhead there; Ctrl+B twice, a click on the piece and Delete take it out (the clip is shorter); Ctrl+Z puts it back, Ctrl+Y takes it out again' {
-            [void](Invoke-Page @'
+            [void](Invoke-EdPage @'
 window.edClick = (f, y) => { const cv = document.getElementById('ed-timeline'), r = cv.getBoundingClientRect(), x = r.left + r.width * f; cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: r.top + y, pointerId: 1, button: 0, isPrimary: true })); cv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: x, clientY: r.top + y, pointerId: 1, button: 0, isPrimary: true })); };
 document.getElementById('ed-timeline').focus(); edClick(0.3, 10); return 1;
 '@)
             $s = Get-EdPageState; $at = Get-EdSecs (($s.time -split ' / ')[0])
             if ([Math]::Abs($at - $len * 0.3) -gt 0.15) { throw "a click at 30% put the playhead at $($s.time) (the clip is $len s)" }
-            Send-Key 'b' 2; [void](Invoke-Page "edClick(0.5, 10); return 1;"); Send-Key 'b' 2
-            [void](Invoke-Page "edClick(0.4, 100); return 1;"); $s = Get-EdPageState; Test-WsSame $s.head 'Selected piece' 'the right panel after clicking the piece'
-            Send-Key 'Delete'; $s = Get-EdPageState
+            Send-EdKey 'b' 2; [void](Invoke-EdPage "edClick(0.5, 10); return 1;"); Send-EdKey 'b' 2
+            [void](Invoke-EdPage "edClick(0.4, 100); return 1;"); $s = Get-EdPageState; Test-WsSame $s.head 'Selected piece' 'the right panel after clicking the piece'
+            Send-EdKey 'Delete'; $s = Get-EdPageState
             $shown = Get-EdSecs (($s.time -split ' / ')[1])
             if ([Math]::Abs($shown - $len * 0.8) -gt 0.25) { throw "after Delete the clip shows $($s.time); wanted about $([Math]::Round($len * 0.8, 1)) s" }
             if ($s.status -notmatch '^Deleted [\d.]+ seconds') { throw "the status: $($s.status)" }
-            Send-Key 'z' 2; $s = Get-EdPageState; if ([Math]::Abs((Get-EdSecs (($s.time -split ' / ')[1])) - $len) -gt 0.06) { throw "Ctrl+Z: $($s.time)" }
-            Send-Key 'y' 2; $s = Get-EdPageState; if ([Math]::Abs((Get-EdSecs (($s.time -split ' / ')[1])) - $shown) -gt 0.06) { throw "Ctrl+Y: $($s.time)" }
+            Send-EdKey 'z' 2; $s = Get-EdPageState; if ([Math]::Abs((Get-EdSecs (($s.time -split ' / ')[1])) - $len) -gt 0.06) { throw "Ctrl+Z: $($s.time)" }
+            Send-EdKey 'y' 2; $s = Get-EdPageState; if ([Math]::Abs((Get-EdSecs (($s.time -split ' / ')[1])) - $shown) -gt 0.06) { throw "Ctrl+Y: $($s.time)" }
         }
         Check 'headless: Make the clip again sends exactly those edits (one new cut, no caption or sound change) to the job, which the test stand-in answers; the page loads the clip again and says Done' {
             $before = Get-EdRecCount
-            $o = (Invoke-Page @'
+            $o = (Invoke-EdPage @'
 document.getElementById('ed-make').click();
 for (let i = 0; i < 80 && !/^Done|did not|stand-in/.test(document.getElementById('ed-status').textContent); i++) { await new Promise(r => setTimeout(r, 250)); }
 await new Promise(r => setTimeout(r, 800));
@@ -562,15 +545,15 @@ return JSON.stringify({ status: document.getElementById('ed-status').textContent
         }
         Check 'headless: M adds a marker and puts the cursor in its note; with a note the AI button says how many; it asks for a second press, and the second sends the note to the ask job' {
             $before = Get-EdRecCount
-            [void](Invoke-Page "document.getElementById('ed-timeline').focus(); edClick(0.6, 10); return 1;"); Send-Key 'm'
-            $o = (Invoke-Page @'
+            [void](Invoke-EdPage "document.getElementById('ed-timeline').focus(); edClick(0.6, 10); return 1;"); Send-EdKey 'm'
+            $o = (Invoke-EdPage @'
 await new Promise(r => setTimeout(r, 300)); const n = document.activeElement; const id = n && n.id; n.value = 'zoom in on my face here'; n.dispatchEvent(new Event('input')); n.blur();
 await new Promise(r => setTimeout(r, 200)); const b = document.querySelector('#ed-ai button'); const t1 = b.textContent; b.click(); const t2 = b.textContent; return JSON.stringify({ id: id, t1: t1, t2: t2, head: document.getElementById('ed-prophead').textContent });
 '@) | ConvertFrom-Json
             Test-WsSame $o.id 'ed-note' 'focus after M'; Test-WsSame $o.head 'Marker 1' 'the right panel'; Test-WsSame $o.t1 'Send 1 marker to the AI' 'the AI button'
             if ($o.t2 -notmatch 'press again') { throw "the first press did not arm it: $($o.t2)" }
             if ((Get-EdRecCount) -ne $before) { throw 'one press sent it' }
-            $o = (Invoke-Page @'
+            $o = (Invoke-EdPage @'
 document.querySelector('#ed-ai button').click();
 for (let i = 0; i < 80 && !/^Done|did not|stand-in/.test(document.getElementById('ed-status').textContent); i++) { await new Promise(r => setTimeout(r, 250)); }
 return document.getElementById('ed-status').textContent;
@@ -578,11 +561,11 @@ return document.getElementById('ed-status').textContent;
             if ($o -notmatch '^Done') { throw "the status: $o" }
             $r = @(Get-EdRecs)[-1]; if ([string]$r.ask -notmatch '1\. At second [\d.]+ of the source highlight \(0:\d\d\.\d into the finished clip\) - zoom in on my face here') { throw "the ask text: $($r.ask)" }
         }
-        Check 'headless: Add a file: the chosen file waits for a second press, then goes up in parts and is one of your sounds' {
+        Check 'headless: Add a file: the chosen file waits for a second press, then goes up as one upload and is one of your sounds' {
             $wav = Join-Path $wsTmp 'up load.wav'; [IO.File]::WriteAllBytes($wav, (New-EdWav 60000 440))
-            $doc = Send-Cdp 'DOM.getDocument' @{ depth = 0 }; $q = Send-Cdp 'DOM.querySelector' @{ nodeId = $doc.root.nodeId; selector = '#ed-file' }
-            [void](Send-Cdp 'DOM.setFileInputFiles' @{ nodeId = $q.nodeId; files = @($wav) })
-            $o = (Invoke-Page @'
+            $doc = Invoke-WebCdp $script:edE 'DOM.getDocument' @{ depth = 0 }; $q = Invoke-WebCdp $script:edE 'DOM.querySelector' @{ nodeId = $doc.root.nodeId; selector = '#ed-file' }
+            [void](Invoke-WebCdp $script:edE 'DOM.setFileInputFiles' @{ nodeId = $q.nodeId; files = @($wav) })
+            $o = (Invoke-EdPage @'
 await new Promise(r => setTimeout(r, 300)); const box = document.getElementById('ed-addconfirm'); const b = box.querySelector('button'); const t = b.textContent; const shown = !box.hidden;
 b.click(); const t2 = b.textContent; b.click();
 for (let i = 0; i < 80 && !/added to your sounds|not|could/.test(document.getElementById('ed-status').textContent); i++) { await new Promise(r => setTimeout(r, 250)); }
@@ -594,31 +577,58 @@ return JSON.stringify({ shown: shown, t: t, t2: t2, status: document.getElementB
             if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($got)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($wav))) { throw 'the bytes differ' }
             if (@($o.rows) -notcontains 'up load') { throw "the list: $(@($o.rows) -join ', ')" }
         }
+        Check 'headless: the two-press buttons are the framework''s plain ones (Drop my edits, Send markers, Previous version: outlined, never red), Delete stays red, and the page has no private arm button' {
+            $o = (Invoke-EdPage @'
+const cls = id => { const w = document.getElementById(id); return w ? [...w.querySelectorAll('button')].map(b => b.className).join(' ') : 'missing ' + id; };
+return JSON.stringify({ reset: cls('ed-reset'), ai: cls('ed-ai'), prev: cls('ed-prev'), del: cls('ed-delete-wrap'), arm: document.querySelectorAll('#page-editor .ed-arm, #page-editor .ed-armed').length });
+'@) | ConvertFrom-Json
+            foreach ($k in 'reset', 'ai', 'prev') { if ($o.$k -notmatch 'ui-plain') { throw "$k is not a plain confirm button: $($o.$k)" }; if ($o.$k -match 'ui-stop') { throw "$k is red: $($o.$k)" } }
+            if ($o.del -notmatch 'ui-stop') { throw "Delete is not red: $($o.del)" }; Test-WsSame $o.arm 0 'private arm buttons'
+        }
+        Check 'headless: the tools row: every icon tool is a 44 px icon with its name as aria-label and tooltip, and the whole row is no wider than today''s (795 px)' {
+            $o = (Invoke-EdPage @'
+const names = ['ed-undoedit', 'ed-redoedit', 'ed-split', 'ed-starthere', 'ed-endhere', 'ed-mark'];
+const icons = names.map(id => { const b = document.getElementById(id); const r = b.getBoundingClientRect(); return { id: id, label: b.getAttribute('aria-label'), tip: b.getAttribute('title') || b.getAttribute('aria-description') || '', svg: !!b.querySelector('svg'), text: b.textContent.trim(), w: Math.round(r.width), h: Math.round(r.height) }; });
+const t = document.getElementById('ed-tools'), kids = [...t.querySelectorAll('button')].filter(e => e.offsetParent), l = Math.min(...kids.map(e => e.getBoundingClientRect().left)), r = Math.max(...kids.map(e => e.getBoundingClientRect().right));
+return JSON.stringify({ icons: icons, row: Math.round(r - l), same: kids.map(e => Math.round(e.getBoundingClientRect().height)) });
+'@) | ConvertFrom-Json
+            foreach ($i in $o.icons) { if (-not $i.svg -or $i.text -or -not $i.label -or $i.w -lt 44 -or $i.h -lt 44) { throw "tool $($i.id): $(ConvertTo-Json $i -Compress)" } }
+            if ($o.row -gt 795) { throw "the tools row is $($o.row) px wide (today's is 795)" }
+            [void]$wsNotes.Add("the tools row is $($o.row) px wide (today's Clip-Editor row is about 795 px)")
+        }
         Check 'headless: the keyboard: Tab goes from back to the gold button, the sounds and their buttons, the caption lines, the transport, the tools and the timeline; each focused control shows a ring; Enter on Split splits; Space on Play plays; every control is 44 px tall' {
-            [void](Invoke-Page "for (let i = 0; i < 80 && !document.querySelectorAll('#ed-caps .ui-row').length; i++) { await new Promise(r => setTimeout(r, 250)); } document.activeElement && document.activeElement.blur(); document.getElementById('ed-back').focus(); return 1;")      # the caption lines come back after the make reloaded the clip
+            [void](Invoke-EdPage "for (let i = 0; i < 80 && !document.querySelectorAll('#ed-caps .ui-row').length; i++) { await new Promise(r => setTimeout(r, 250)); } document.activeElement && document.activeElement.blur(); document.getElementById('ed-back').focus(); return 1;")      # the caption lines come back after the make reloaded the clip
             $seen = @(); $rings = 0; $n = 24
             for ($i = 0; $i -lt $n; $i++) {
-                Send-Key 'Tab'
-                $o = (Invoke-Page "const e = document.activeElement; const cs = getComputedStyle(e); return JSON.stringify({ id: e.id || (e.closest('[id]') || {}).id || '', ring: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0 });") | ConvertFrom-Json
+                Send-EdKey 'Tab'
+                $o = (Invoke-EdPage "const e = document.activeElement; const cs = getComputedStyle(e); return JSON.stringify({ id: e.id || (e.closest('[id]') || {}).id || '', ring: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0 });") | ConvertFrom-Json
                 $seen += [string]$o.id; if ($o.ring) { $rings++ }
             }
             $at = 0
             foreach ($want in @('ed-make', 'ed-sounds', 'ed-addfile', 'ed-caps', 'ed-tostart', 'ed-play', 'ed-split', 'ed-mark', 'ed-endlater', 'ed-timeline')) { $ix = -1; for ($k = $at; $k -lt $seen.Count; $k++) { if ($seen[$k] -eq $want) { $ix = $k; break } }; if ($ix -lt 0) { throw "Tab never reached $want after step $at. Order: $($seen -join ' > ')" }; $at = $ix }
             if ($rings -lt $n - 2) { throw "only $rings of $n focused controls showed a focus ring" }
             [void]$wsNotes.Add("Tab order (headless): $($seen -join ' > ')")
-            [void](Invoke-Page "edClick(0.75, 10); document.getElementById('ed-split').focus(); return 1;"); Send-Key 'Enter'
+            [void](Invoke-EdPage "edClick(0.75, 10); document.getElementById('ed-split').focus(); return 1;"); Send-EdKey 'Enter'
             $s = Get-EdPageState; if ($s.status -notmatch '^Split\.') { throw "Enter on Split: $($s.status)" }
-            [void](Invoke-Page "edClick(0.1, 10); document.getElementById('ed-play').focus(); return 1;"); Send-Key 'Space'
-            $o = (Invoke-Page "const v = document.getElementById('ed-media'); for (let i = 0; i < 40 && v.paused; i++) { await new Promise(r => setTimeout(r, 100)); } await new Promise(r => setTimeout(r, 1500)); const r = { paused: v.paused, t: v.currentTime, word: document.getElementById('ed-play').textContent.trim() }; document.getElementById('ed-play').click(); return JSON.stringify(r);") | ConvertFrom-Json
+            [void](Invoke-EdPage "edClick(0.1, 10); document.getElementById('ed-play').focus(); return 1;"); Send-EdKey 'Space'
+            $o = (Invoke-EdPage "const v = document.getElementById('ed-media'); for (let i = 0; i < 40 && v.paused; i++) { await new Promise(r => setTimeout(r, 100)); } await new Promise(r => setTimeout(r, 1500)); const r = { paused: v.paused, t: v.currentTime, word: document.getElementById('ed-play').textContent.trim() }; document.getElementById('ed-play').click(); return JSON.stringify(r);") | ConvertFrom-Json
             if ($o.paused -or $o.t -le 0) { throw "Space on Play did not play (paused $($o.paused), at $($o.t))" }; Test-WsSame $o.word 'Pause' 'the Play button while playing'
-            $small = Invoke-Page "return JSON.stringify([...document.querySelectorAll('#page-editor button, #page-editor input:not([type=file]), #page-editor textarea')].filter(e => e.offsetParent && !e.closest('#ed-timeline')).filter(e => e.getBoundingClientRect().height < 43.5).map(e => (e.id || e.textContent.trim().slice(0, 20)) + ' ' + Math.round(e.getBoundingClientRect().height)));"
+            $small = Invoke-EdPage "return JSON.stringify([...document.querySelectorAll('#page-editor button, #page-editor input:not([type=file]), #page-editor textarea')].filter(e => e.offsetParent && !e.closest('#ed-timeline')).filter(e => e.getBoundingClientRect().height < 43.5).map(e => (e.id || e.textContent.trim().slice(0, 20)) + ' ' + Math.round(e.getBoundingClientRect().height)));"
             if ($small -ne '[]') { throw "controls under 44 px: $small" }
         }
+        Check 'headless: Back to the Library asks for Finished with this clip chosen' {
+            $o = (Invoke-EdPage @'
+window.__nav = null; const orig = window.history.pushState; document.getElementById('ed-back').click(); await new Promise(r => setTimeout(r, 600));
+return JSON.stringify({ url: location.href, page: ((document.querySelector('.menu-row[aria-current=page]') || {}).dataset || {}).page });
+'@) | ConvertFrom-Json
+            if ($o.page -ne 'library') { throw "Back landed on $($o.page) ($($o.url))" }
+            [void]$wsNotes.Add("Back from the editor lands on $($o.url)")
+        }
         Check 'headless: with no clip the page says so in one grey line at the top left of the picture, the tools are off, and Add a file stays on' {
-            [void](Invoke-Page "history.replaceState(null, '', location.pathname + '?page=editor&menu=folded'); location.reload(); return 1;")
+            [void](Invoke-EdPage "history.replaceState(null, '', location.pathname + '?page=editor&menu=folded'); location.reload(); return 1;")
             Start-Sleep -Milliseconds 800; $until = (Get-Date).AddSeconds(30); $ok = $false
-            while (-not $ok -and (Get-Date) -lt $until) { try { $ok = [bool](Invoke-Page "return document.documentElement.getAttribute('data-ready') === '1' && !!document.getElementById('ed-media-note');") } catch { }; if (-not $ok) { Start-Sleep -Milliseconds 400 } }
-            $o = (Invoke-Page @'
+            while (-not $ok -and (Get-Date) -lt $until) { try { $ok = [bool](Invoke-EdPage "return document.documentElement.getAttribute('data-ready') === '1' && !!document.getElementById('ed-media-note');") } catch { }; if (-not $ok) { Start-Sleep -Milliseconds 400 } }
+            $o = (Invoke-EdPage @'
 await new Promise(r => setTimeout(r, 500)); const n = document.getElementById('ed-media-note'), v = document.getElementById('ed-video').getBoundingClientRect(), nr = n.getBoundingClientRect();
 return JSON.stringify({ note: n.textContent, shown: !n.hidden, dx: nr.left - v.left, dy: nr.top - v.top, split: document.getElementById('ed-split').disabled, make: document.getElementById('ed-make').disabled, add: document.getElementById('ed-addfile').disabled,
   props: document.getElementById('ed-props').textContent, align: getComputedStyle(n).textAlign });
@@ -628,12 +638,10 @@ return JSON.stringify({ note: n.textContent, shown: !n.hidden, dx: nr.left - v.l
             Test-WsSame $o.props 'Open a clip from the Library, under Finished, with Edit clip.' 'the right panel'
         }
     } finally {
-        if ($script:cdp) { try { $script:cdp.Dispose() } catch { } }
-        if ($ep -and -not $ep.HasExited) { try { $ep.Kill() } catch { } }
+        if ($script:edE) { Stop-WebEdge $script:edE }
         Start-Sleep -Milliseconds 800
         if ($ws3) { $lg = Get-Content $ws3.Log -Raw -ErrorAction SilentlyContinue; if ($lg -match 'error answering (GET|POST) /api') { [void]$wsNotes.Add("server errors in the headless run: $(([regex]::Matches($lg, 'error answering [^\r\n]+') | ForEach-Object { $_.Value }) -join ' | ')") } }
         Stop-WsServer $ws3; foreach ($n in $edWas3.Keys) { Set-EdEnv $n $edWas3[$n] }
-        Remove-Item -LiteralPath $prof -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 

@@ -11,7 +11,7 @@
 #page-editor #ed-kind { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #page-editor #ed-acts { flex: none; display: flex; align-items: center; }
 #page-editor #ed-acts > * { margin-left: 8px; }
-#page-editor #ed-acts .ui-confirm, #page-editor #ed-acts .ed-arm { position: relative; flex-wrap: nowrap; }
+#page-editor #ed-acts .ui-confirm { position: relative; flex-wrap: nowrap; }
 #page-editor #ed-acts .ask { position: absolute; top: 50px; right: 0; white-space: nowrap; margin: 0; z-index: 5; background: var(--top); padding: 2px 4px; }
 #page-editor #ed-make { width: 270px; height: 56px; font-size: 20px; padding: 0 20px; }
 
@@ -69,12 +69,10 @@
 
 /* ---------- the tools: five groups ---------- */
 #page-editor #ed-tools { display: flex; align-items: center; height: 44px; margin-top: 12px; }
-#page-editor .ed-group { display: flex; align-items: center; margin-right: 16px; }
+#page-editor .ed-group { display: flex; align-items: center; margin-right: 12px; }
 #page-editor .ed-group > * + * { margin-left: 4px; }
 #page-editor .ed-group .ui-confirm { flex-wrap: nowrap; position: relative; }
 #page-editor .ed-group .ui-confirm .ask { position: absolute; left: 0; top: 46px; white-space: nowrap; margin: 0; z-index: 5; background: var(--top); }
-#page-editor .ed-arm .ask { font-family: var(--font); font-size: 14px; color: var(--sub); margin-left: 10px; }
-#page-editor button.ed-armed { border-color: var(--text); color: var(--text); }
 
 /* ---------- the timeline: three lanes under a ruler ---------- */
 #page-editor #ed-tlwrap { position: relative; display: flex; margin-top: 8px; padding: 8px 0 8px 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }

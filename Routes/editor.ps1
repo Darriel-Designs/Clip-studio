@@ -10,11 +10,11 @@
 #   POST /api/editor/cues     { clip }                       a job: Get-ClipCues.ps1 (the caption lines saved with the clip, else what Whisper hears), as on every open today
 #   POST /api/editor/make     { clip, undo } | { clip, edits: { cuts, captionCues?, sounds? }, start?, end? }   a job: Change-Clip.ps1 -Undo | -Remake -EditsFile [-StartSecond] [-EndSecond]
 #   POST /api/editor/ask      { clip, marks: [{ at, atClip, note }] }   a job: Change-Clip.ps1 -Ask <the markers' notes, each at its moment> (the AI editor)
-#   POST /api/editor/addsound { name, upload, part, parts, data }   "Add a file...": a sound file in parts of 45000 bytes (base64), each part a guarded POST under the
-#                                       64 KB cap; the last part checks the file is a sound and puts it in the sounds folder (today a copy from the file dialog)
-# Test mode only (-TestHooks): CLIPSTUDIO_WEB_SOUNDS_DIR points the sounds folder at a temp folder (today it is the app's tools\sounds, which no test may write), and
-# "make" (unless CLIPSTUDIO_WEB_EDITOR_REAL=1) and "ask" (always) run Tests\Web-Editor-Standin.ps1 instead of Change-Clip.ps1: it records what it was asked and changes nothing.
-# "Previous version" (-Undo) always runs the real script: it calls no AI and makes nothing new.
+#   POST /api/editor/addsound  (the file's own bytes, one guarded POST: Register-ClipUpload, wav mp3 m4a ogg, up to 15 MB)   "Add a file...": the kind is read from the bytes, the
+#                                       file is kept in the sounds folder under a clean new name (never over another), and the answer lists your sounds
+# Test mode only (-TestHooks, Serve-ClipStudio.ps1 -Seam): SoundsDir points the sounds folder at a temp folder (today it is the app's tools\sounds, which no test may write), and
+# StandIn=Change-Clip.ps1>Tests/Web-Editor-Standin.ps1 runs the stand-in in Change-Clip.ps1's place (it records what it was asked and changes nothing, except that for -Undo it
+# runs the real script: that calls no AI and makes nothing new). The routes below only ever call Start-ClipChild 'Change-Clip.ps1'.
 
 $script:EdInv = [Globalization.CultureInfo]::InvariantCulture
 # COPIED FROM Clip-Editor.ps1:22
@@ -22,12 +22,10 @@ $script:EdLayoutName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story =
 # COPIED FROM Clip-Editor.ps1:736 (the finished clip's name: <found clip> <layout> <W>x<H>)
 $script:EdNamePat = '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$'
 $script:EdSoundExt = '^\.(mp3|wav|m4a|ogg)$'
-$script:EdChunk = 45000          # bytes of a sound file in one addsound part (60000 characters of base64: under the action's 64 KB cap)
-$script:EdSoundMax = 15MB
 
-# The sounds folder: the app's tools\sounds (COPIED FROM Clip-Editor.ps1:21), or, in test mode only, the folder the test names.
+# The sounds folder: the app's tools\sounds (COPIED FROM Clip-Editor.ps1:21), or, in test mode only, the SoundsDir seam.
 function Get-EdSoundDir {
-    if ($ClipShared.TestHooks -and $env:CLIPSTUDIO_WEB_SOUNDS_DIR) { return [string]$env:CLIPSTUDIO_WEB_SOUNDS_DIR }
+    $seam = Get-ClipSeam 'SoundsDir'; if ($seam) { return $seam }
     return (Join-Path $script:ToolsDir 'sounds')
 }
 # COPIED FROM Clip-Editor.ps1:623 (Show-Library): the sound files, by name
@@ -116,12 +114,6 @@ function Test-EdBusy([string]$key) {
     foreach ($j in @($ClipShared.Jobs.Values)) { if ($j.Kind -in 'editor.make', 'editor.ask' -and $j.Key -eq $key) { Update-ClipJobState $j; if ($j.State -eq 'running') { return $true } } }
     return $false
 }
-# In test mode the stand-in answers for Change-Clip.ps1 (see the top of this file).
-function Get-EdChangeScript([bool]$Ask, [bool]$Undo) {
-    if ($ClipShared.TestHooks -and -not $Undo -and ($Ask -or $env:CLIPSTUDIO_WEB_EDITOR_REAL -ne '1')) { return 'Tests/Web-Editor-Standin.ps1' }
-    return 'Change-Clip.ps1'
-}
-
 # COPIED FROM Clip-Editor.ps1:198-203 (SrcToFin) and 147 (Fmt), for the ask text: found-clip second -> finished-clip second, or $null when that moment is not in the clip.
 function ConvertTo-EdFin($mdl, [double]$t) {
     if ($t -lt $mdl.S0 - 0.001 -or $t -gt $mdl.E0 + 0.001) { return $null }
@@ -243,7 +235,7 @@ Register-ClipJob -Page editor -Name make -Key { param($Body) [string]$Body.clip 
         }
         $note = "make again $($f.Name)"
     }
-    $r = Start-ClipChild (Get-EdChangeScript $false $undo) $args2
+    $r = Start-ClipChild 'Change-Clip.ps1' $args2
     $r.ResultFile = $res; $r.Note = $note; return $r
 } -Progress { param($Job) $(if ($Job.Note -like 'previous version*') { 'Going back to the earlier version.' } else { 'Making the clip again with your edits.' }) }
 
@@ -265,48 +257,12 @@ Register-ClipJob -Page editor -Name ask -Key { param($Body) [string]$Body.clip }
     if (-not @($clean | Where-Object { ([string]$_.note).Trim() }).Count) { return (Out-ClipError 400 'Put a marker on the timeline and type what should change there first.') }
     if (-not $mdl.SrcOk) { return (Out-ClipError 409 'The found clip is gone, so it cannot be made again.') }
     $res = Get-EdTempFile 'ask'
-    $r = Start-ClipChild (Get-EdChangeScript $true $false) @('-File', $f.FullName, '-ResultFile', $res, '-Ask', (Get-EdAskText $mdl $clean))
+    $r = Start-ClipChild 'Change-Clip.ps1' @('-File', $f.FullName, '-ResultFile', $res, '-Ask', (Get-EdAskText $mdl $clean))
     $r.ResultFile = $res; $r.Note = "markers to the AI editor for $($f.Name)"; return $r
 } -Progress { param($Job) 'The AI editor is reading your markers and changing the clip.' }
 
-# ---------- adding a sound file (COPIED FROM Clip-Editor.ps1:630-633, the file dialog's copy, in parts) ----------
-function Test-EdSoundBytes([string]$path, [string]$ext) {
-    $fs = [IO.File]::OpenRead($path); try { $h = New-Object byte[] 12; $n = $fs.Read($h, 0, 12) } finally { $fs.Dispose() }
-    if ($n -lt 12) { return $false }
-    $a = [Text.Encoding]::ASCII
-    switch ($ext) {
-        '.wav' { return ($a.GetString($h, 0, 4) -eq 'RIFF' -and $a.GetString($h, 8, 4) -eq 'WAVE') }
-        '.ogg' { return ($a.GetString($h, 0, 4) -eq 'OggS') }
-        '.m4a' { return ($a.GetString($h, 4, 4) -eq 'ftyp') }
-        '.mp3' { return ($a.GetString($h, 0, 3) -eq 'ID3' -or ($h[0] -eq 0xFF -and ($h[1] -band 0xE0) -eq 0xE0)) }
-    }
-    return $false
-}
-Register-ClipRoute -Method POST -Page editor -Path '/api/editor/addsound' -MaxBody 65536 -Handler {
-    param($R)
-    $b = $R.Body
-    $name = [string]$b.name; $up = [string]$b.upload
-    if (-not $name -or $name.Length -gt 120 -or $name -ne [IO.Path]::GetFileName($name) -or $name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0 -or $name.Contains('\') -or $name.Contains('/') -or $name.Contains(':') -or $name.StartsWith('.')) { return (Out-ClipError 400 'Not a file name.') }
-    $ext = [IO.Path]::GetExtension($name).ToLower(); if ($ext -notmatch $script:EdSoundExt) { return (Out-ClipError 400 'A sound is an mp3, wav, m4a or ogg file.') }
-    if ($up -cnotmatch '^[0-9a-f]{32}$') { return (Out-ClipError 400 'Not an upload.') }
-    $maxParts = [int][Math]::Ceiling($script:EdSoundMax / $script:EdChunk)
-    if (-not ($b.part -is [int] -or $b.part -is [long]) -or -not ($b.parts -is [int] -or $b.parts -is [long]) -or $b.parts -lt 1 -or $b.parts -gt $maxParts -or $b.part -lt 0 -or $b.part -ge $b.parts) { return (Out-ClipError 400 'Not a part of a sound file up to 15 MB.') }
-    $bytes = $null; try { $bytes = [Convert]::FromBase64String([string]$b.data) } catch { return (Out-ClipError 400 'The part is not base64.') }
-    if ($bytes.Length -lt 1 -or $bytes.Length -gt $script:EdChunk -or ($b.part -lt $b.parts - 1 -and $bytes.Length -ne $script:EdChunk)) { return (Out-ClipError 400 'A part is 45000 bytes (the last one up to that).') }
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) "clipstudio-web-sound-$up.part"
-    $done = Use-ClipLock {
-        $have = $(if (Test-Path -LiteralPath $tmp) { (Get-Item -LiteralPath $tmp).Length } else { 0L })
-        if ($have -ne [long]$b.part * $script:EdChunk) { return (Out-ClipError 409 'A part came out of order. Add the file again.') }
-        $fs = [IO.File]::Open($tmp, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::None); try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }
-        return $null
-    }
-    if ($done) { return $done }
-    if ($b.part -lt $b.parts - 1) { return (Out-ClipDone "received part $($b.part + 1) of $($b.parts) of the sound $name" @{ Part = $b.part; Parts = $b.parts }) }
-    try {
-        if (-not (Test-EdSoundBytes $tmp $ext)) { return (Out-ClipError 400 "That file is not a $($ext.Substring(1)) sound. Nothing was added.") }
-        $dir = Get-EdSoundDir; [void](New-Item -ItemType Directory -Force $dir)
-        $to = Join-Path $dir $name; $was = Test-Path -LiteralPath $to
-        Copy-Item -LiteralPath $tmp -Destination $to -Force
-    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
-    Out-ClipDone "added the sound $name to your sounds ($(if ($was) { 'replaced the one of that name; ' })$(Split-Path $dir -Leaf), $((Get-Item -LiteralPath $to).Length) bytes)" @{ Name = $name; Sounds = @(Get-EdSoundList) }
+# ---------- adding a sound file (COPIED FROM Clip-Editor.ps1:630-633, the file dialog's copy: now one guarded upload of the file's own bytes) ----------
+Register-ClipUpload -Page editor -Name addsound -Types wav, mp3, m4a, ogg -Folder 'tools/sounds' -Seam SoundsDir -MaxBytes 15MB -Handler {
+    param($R, $Stored)
+    Out-ClipDone "added the sound $($Stored.Name) to your sounds ($($Stored.Bytes) bytes)" @{ Name = $Stored.Name; Sounds = @(Get-EdSoundList) }
 }

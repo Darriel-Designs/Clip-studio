@@ -9,10 +9,6 @@
   // the timeline's rows (Clip-Editor.ps1:272 $TL, made taller so the blocks you click are 44 px; the ruler holds the marker flags)
   var TL = { RulerH: 24, CapY: 26, CapH: 44, VidY: 74, VidH: 62, SndY: 140, SndH: 44, H: 186 };
   var VOLS = [{ value: '0.4', text: 'Low' }, { value: '0.8', text: 'Normal' }, { value: '1.3', text: 'Loud' }];      // the audit, tell 8: 'Quiet' is 'Low'
-  var CHUNK = 45000;
-  // the few tool shapes ui.js does not have yet (asked of FORGE): drawn the same way, 1.5 px lines
-  var MORE = { tostart: ['M6.5 5.5v13', 'M17.5 6l-7 6 7 6'], undo: ['M9 6.5L4.5 11 9 15.5', 'M4.5 11h9a5.5 5.5 0 0 1 0 11h-2'], redo: ['M15 6.5l4.5 4.5-4.5 4.5', 'M19.5 11h-9a5.5 5.5 0 0 0 0 11h2'],
-    cutleft: ['M4.5 6.5h15v11h-15z', 'M10 6.5v11'], cutright: ['M4.5 6.5h15v11h-15z', 'M14 6.5v11'] };
 
   function roundEven(x) { var f = Math.floor(x), d = x - f; if (d > 0.5) { return f + 1; } if (d < 0.5) { return f; } return (f % 2 === 0) ? f : f + 1; }
   function r2(x) { return Math.round(x * 100) / 100; }
@@ -37,9 +33,9 @@
       var back = ui.button('Finished clips', { icon: 'left', tip: 'Back to the Library, under Finished, with this clip chosen.', onClick: goBack }); back.id = 'ed-back';
       var titles = el('div', { id: 'ed-titles' }); titles.appendChild(el('div', { id: 'ed-title', text: 'Clip editor' })); titles.appendChild(el('div', { id: 'ed-kind', cls: 'ui-sub' }));
       var acts = el('div', { id: 'ed-acts' });
-      var resetB = ui.confirmButton('Drop my edits', { icon: 'refresh', tip: 'Forget everything changed on this page since the clip was opened.', ask: 'Press again to drop every edit on this page.', onConfirm: dropEdits }); resetB.id = 'ed-reset';
-      var aiB = armButton('Send markers to the AI', { icon: 'flag', tip: 'The AI editor reads the note on each marker and changes the clip at those spots.', ask: 'Press again to send them. It takes a few minutes.', onConfirm: startAsk }); aiB.root.id = 'ed-ai';
-      var prevB = armButton('Previous version', { icon: 'refresh', tip: 'Go back to the version from before the last time this clip was made again.', ask: 'Press again: the earlier version replaces this one.', onConfirm: function () { startMake(true); } }); prevB.root.id = 'ed-prev';
+      var resetB = ui.confirmButton('Drop my edits', { plain: true, icon: 'refresh', tip: 'Forget everything changed on this page since the clip was opened.', ask: 'Press again to drop every edit on this page.', onConfirm: dropEdits }); resetB.id = 'ed-reset';
+      var aiB = ui.confirmButton('Send markers to the AI', { plain: true, icon: 'flag', tip: 'The AI editor reads the note on each marker and changes the clip at those spots.', ask: 'Press again to send them. It takes a few minutes.', onConfirm: startAsk }); aiB.root.id = 'ed-ai';
+      var prevB = ui.confirmButton('Previous version', { plain: true, icon: 'refresh', tip: 'Go back to the version from before the last time this clip was made again.', ask: 'Press again: the earlier version replaces this one.', onConfirm: function () { startMake(true); } }); prevB.root.id = 'ed-prev';
       var makeB = ui.mainButton('Make the clip again', { tip: 'Make the clip again with your edits. The version it replaces is kept for Previous version.', onClick: function () { startMake(false); } }); makeB.id = 'ed-make';
       acts.appendChild(resetB); acts.appendChild(aiB.root); acts.appendChild(prevB.root); acts.appendChild(makeB);
       head.appendChild(back); head.appendChild(titles); head.appendChild(acts);
@@ -59,7 +55,7 @@
       var placeB = ui.button('Add here', { tip: 'Adds the chosen sound where the playhead is.', onClick: placeSound }); placeB.id = 'ed-place';
       sndBtns.appendChild(addFileB); sndBtns.appendChild(hearB); sndBtns.appendChild(placeB);
       left.appendChild(sndBtns); left.appendChild(fileIn);
-      var addArm = armButton('Add', { icon: 'plus', ask: '', onConfirm: uploadChosen }); addArm.root.id = 'ed-addconfirm'; addArm.root.hidden = true; left.appendChild(addArm.root);
+      var addArm = ui.confirmButton('Add', { plain: true, icon: 'plus', ask: '', onConfirm: uploadChosen }); addArm.root.id = 'ed-addconfirm'; addArm.root.hidden = true; left.appendChild(addArm.root);
       var capHead = ui.sectionLabel('Caption lines'); capHead.id = 'ed-caphead'; left.appendChild(capHead);
       var capList = ui.list({ label: 'Caption lines', onPick: function (it) { selectThing({ Kind: 'cap', Index: it.index }); } }); capList.root.id = 'ed-caps'; capList.root.classList.add('ui-scroll');
       left.appendChild(capList.root);
@@ -93,14 +89,19 @@
       // the tools
       var tools = el('div', { id: 'ed-tools' });
       var T = {};
-      function tool(key, text, ic, tipText, fn, cls) { var b = ui.button(text, { icon: ic, tip: tipText, onClick: fn }); b.id = 'ed-' + key.toLowerCase(); if (cls) { b.classList.add(cls); } T[key] = b; return b; }
-      var g1 = el('span', 'ed-group'); g1.appendChild(tool('UndoEdit', 'Undo', null, 'Undo the last edit (Ctrl+Z)', function () { stepUndo(false); })); g1.appendChild(tool('RedoEdit', 'Redo', null, 'Redo (Ctrl+Y)', function () { stepUndo(true); }));
+      // a tool with an icon is the icon alone (44 px square, its name as the tooltip and the aria-label); one with no icon keeps its short words
+      function tool(key, text, ic, tipText, fn, cls) {
+        var b = ui.button(ic ? '' : text, { icon: ic, tip: tipText, onClick: fn }); b.id = 'ed-' + key.toLowerCase(); if (cls) { b.classList.add(cls); }
+        if (ic) { b.classList.add('ed-ico'); b.setAttribute('aria-label', text); }
+        T[key] = b; return b;
+      }
+      var g1 = el('span', 'ed-group'); g1.appendChild(tool('UndoEdit', 'Undo', 'undo', 'Undo the last edit (Ctrl+Z)', function () { stepUndo(false); })); g1.appendChild(tool('RedoEdit', 'Redo', 'redo', 'Redo (Ctrl+Y)', function () { stepUndo(true); }));
       var g2 = el('span', 'ed-group'); g2.appendChild(tool('Split', 'Split', 'scissors', 'Split the clip at the playhead (Ctrl+B). Then click a piece and delete it.', splitAtPlayhead));
       var delC = ui.confirmButton('Delete', { tip: 'Delete the selected piece, caption line or sound (Delete key). The clip closes up over the gap.', ask: 'Press again to delete it. Ctrl+Z brings it back.', onConfirm: removeSelected }); delC.id = 'ed-delete-wrap'; delC.button.id = 'ed-delete'; T.Delete = delC.button; g2.appendChild(delC);
-      var g3 = el('span', 'ed-group'); g3.appendChild(tool('StartHere', 'Delete left', null, 'Delete everything before the playhead: the clip starts here.', function () { setStartAt(S ? S.lastPos : 0); })); g3.appendChild(tool('EndHere', 'Delete right', null, 'Delete everything after the playhead: the clip ends here.', function () { setEndAt(S ? S.lastPos : 0); }));
+      var g3 = el('span', 'ed-group'); g3.appendChild(tool('StartHere', 'Delete left', 'cutleft', 'Delete everything before the playhead: the clip starts here.', function () { setStartAt(S ? S.lastPos : 0); })); g3.appendChild(tool('EndHere', 'Delete right', 'cutright', 'Delete everything after the playhead: the clip ends here.', function () { setEndAt(S ? S.lastPos : 0); }));
       var g4 = el('span', 'ed-group'); g4.appendChild(tool('Mark', 'Marker', 'flag', 'Put a marker at the playhead and type what the AI should change at that spot (M).', addMarker));
-      // "+2 s at start" and "+2 s at end": no arrows (the audit, tell 1)
-      var g5 = el('span', 'ed-group'); g5.appendChild(tool('StartEarlier', '+2 s at start', null, 'Start 2 seconds earlier. Pulls footage from the full recording if the found clip has no more.', startEarlier)); g5.appendChild(tool('EndLater', '+2 s at end', null, 'End 2 seconds later. Pulls footage from the full recording if the found clip has no more.', endLater));
+      // "+2 s start" and "+2 s end" (the full sentence is the tooltip): no arrows (the audit, tell 1)
+      var g5 = el('span', 'ed-group'); g5.appendChild(tool('StartEarlier', '+2 s start', null, 'Start 2 seconds earlier. Pulls footage from the full recording if the found clip has no more.', startEarlier)); g5.appendChild(tool('EndLater', '+2 s end', null, 'End 2 seconds later. Pulls footage from the full recording if the found clip has no more.', endLater));
       [g1, g2, g3, g4, g5].forEach(function (g) { tools.appendChild(g); });
       root.appendChild(tools);
 
@@ -113,31 +114,11 @@
       root.appendChild(tlWrap);
       var hint = el('div', { id: 'ed-hint', cls: 'ui-sub' }); root.appendChild(hint);
 
-      // ---------- small makers the page needs and the framework lacks (asked of FORGE in the report) ----------
-      // A two-press step that is not red (a send, a replace): the first press arms it ("... : press again"), the second does it; it disarms after 4 s.
-      function armButton(text, opt) {
-        var wrap = el('span', 'ed-arm'); var b = ui.button(text, { icon: opt.icon, tip: opt.tip }); var ask = el('span', 'ask'); ask.hidden = true; var timer = 0, label = text;
-        function disarm() { clearTimeout(timer); timer = 0; b.classList.remove('ed-armed'); b.setText(label); ask.hidden = true; }
-        b.addEventListener('click', function () {
-          if (!timer) { b.classList.add('ed-armed'); b.setText(label + ': press again'); ask.textContent = opt.ask || ''; ask.hidden = !opt.ask; timer = setTimeout(disarm, 4000); return; }
-          disarm(); if (opt.onConfirm) { opt.onConfirm(); }
-        });
-        wrap.appendChild(b); wrap.appendChild(ask);
-        return { root: wrap, button: b, disarm: disarm, setLabel: function (t) { label = t; if (!timer) { b.setText(t); } }, setAsk: function (t) { opt.ask = t; } };
-      }
+      // ---------- small makers the page needs ----------
       // the transport's arrow buttons: the arrow is the button (the audit keeps the editor's transport arrows)
       function iconButton(key, tipText, name, ic, fn) {
-        var b = el('button', { cls: 'ui-pill ed-ico', attrs: { 'aria-label': name } }); b.type = 'button'; b.id = 'ed-' + key.toLowerCase(); b.appendChild(drawIcon(ic)); ui.tip(b, tipText); b.addEventListener('click', fn); return b;
+        var b = el('button', { cls: 'ui-pill ed-ico', attrs: { 'aria-label': name } }); b.type = 'button'; b.id = 'ed-' + key.toLowerCase(); b.appendChild(api.icon(ic)); ui.tip(b, tipText); b.addEventListener('click', fn); return b;
       }
-      function drawIcon(name) {
-        if (!MORE[name]) { return api.icon(name); }
-        var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
-        [['viewBox', '0 0 24 24'], ['aria-hidden', 'true'], ['focusable', 'false'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.5'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round']].forEach(function (a) { s.setAttribute(a[0], a[1]); });
-        MORE[name].forEach(function (d) { var p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); s.appendChild(p); });
-        return s;
-      }
-      // the tool buttons whose icon ui.js lacks get it here
-      [['UndoEdit', 'undo'], ['RedoEdit', 'redo'], ['StartHere', 'cutleft'], ['EndHere', 'cutright']].forEach(function (p) { var b = T[p[0]]; b.insertBefore(drawIcon(p[1]), b.firstChild); });
 
       // The status line: one short line; the full sentence, when it is longer, is its tooltip (the audit: shown text 12 words or fewer).
       function say(shortText, fullText, kind) { status.set(shortText || '', kind); statusTip = fullText && fullText !== shortText ? fullText : ''; if (statusTip) { ui.tip(status.root, statusTip); } else { status.root.removeAttribute('title'); status.root.removeAttribute('aria-description'); } }
@@ -569,7 +550,7 @@
         selectThing({ Kind: 'sound', Index: S.sounds.length - 1 }); refreshAll();
         say('Sound added at ' + fmt(f) + '. Play from just before it.', 'Sound added at ' + fmt(f) + '. Press Play from a little before it to hear it against the clip.');
       }
-      // "Add a file...": the files he chose, after the confirm step, go up in parts (Routes\editor.ps1 addsound)
+      // "Add a file...": the files he chose, after the confirm step, each go up as one upload of its own bytes (Routes\editor.ps1 addsound)
       fileIn.addEventListener('change', function () {
         var fs = [].slice.call(fileIn.files || []).filter(function (f) { return /\.(mp3|wav|m4a|ogg)$/i.test(f.name); });
         if (!fs.length) { if ((fileIn.files || []).length) { say('A sound is an mp3, wav, m4a or ogg file.', null, 'bad'); } addArm.root.hidden = true; return; }
@@ -585,20 +566,9 @@
         var n = 0, last = null;
         function one(i) {
           if (i >= fs.length) { if (last) { showLibrary(last); } say(n + ' sound' + (n !== 1 ? 's' : '') + ' added to your sounds, for every clip.', n + ' sound' + (n !== 1 ? 's' : '') + ' added to your sounds. They are kept for every clip.'); return; }
-          var f = fs[i]; if (f.size > 15 * 1024 * 1024) { say(f.name + ' is over 15 MB. It was not added.', null, 'bad'); one(i + 1); return; }
-          var parts = Math.max(1, Math.ceil(f.size / CHUNK)), up = '';
-          var a = new Uint8Array(16); crypto.getRandomValues(a); a.forEach(function (x) { up += (x < 16 ? '0' : '') + x.toString(16); });
-          function part(k) {
-            if (k >= parts) { n++; one(i + 1); return; }
-            say('Adding ' + f.name + ', part ' + (k + 1) + ' of ' + parts + '.');
-            var rd = new FileReader();
-            rd.onload = function () { var data = String(rd.result).replace(/^data:[^,]*,/, '');
-              api.postJson('/api/editor/addsound', { name: f.name, upload: up, part: k, parts: parts, data: data }).then(function (res) { if (res && res.data && res.data.Sounds) { last = res.data.Sounds; } part(k + 1); },
-                function (e) { say(f.name + ': ' + String(e.message || e), null, 'bad'); one(i + 1); }); };
-            rd.onerror = function () { say(f.name + ' could not be read.', null, 'bad'); one(i + 1); };
-            rd.readAsDataURL(f.slice(k * CHUNK, Math.min(f.size, (k + 1) * CHUNK)));
-          }
-          part(0);
+          var f = fs[i]; say('Adding ' + f.name + '.');
+          api.upload('/api/editor/addsound', f).then(function (res) { n++; if (res && res.data && res.data.Sounds) { last = res.data.Sounds; } one(i + 1); },
+            function (e) { say(f.name + ': ' + String(e.message || e), null, 'bad'); one(i + 1); });
         }
         one(0);
       }
@@ -801,7 +771,7 @@
         }, function (e) { say(String(e.message || e), null, 'bad'); });
       }
       function dropEdits() { if (!S) { return; } var rel = S.clip.Rel; openClip(rel).then(function () { say('Your edits were dropped. The clip itself was not changed.', 'Your edits on this page were dropped. The clip itself was not changed.'); }); }
-      function goBack() { pauseClip(); api.navigate('library', S ? { clip: S.clip.Rel } : {}); }
+      function goBack() { pauseClip(); api.navigate('library', S ? { clip: S.clip.Rel, view: 'finished' } : { view: 'finished' }); }
 
       this._enter = function (params) {
         params = params || {};
