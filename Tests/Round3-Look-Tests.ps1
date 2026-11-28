@@ -116,15 +116,9 @@ function Get-R3Plan($layout, [bool]$over = $false, [bool]$hand = $true, [string]
 Check 'the song card on top, one person UNDER: from frame 0 at 260 px, in the room above his face, 24 px clear of it, capitals of 60 px or more, the artist at 40 px or more, held 3.0 s' {
     $a = Get-R3Plan (New-R3Layout ([double[]](1..40 | ForEach-Object { 700.0 })))
     if (-not $a.Ok) { throw $a.Why }; Equal $a.Mode 'under'; Equal $a.Y 260; Equal $a.To 3; Equal $a.Handoff ''
-    if ($a.Fit.CapsPx -lt 60) { throw "capitals of $($a.Fit.CapsPx) px" }; if ($a.Fit.ArtistPx -lt 40) { throw "artist at $($a.Fit.ArtistPx) px" }; if ($a.Y + $a.Height -gt 700 - 24) { throw 'the card is nearer his face than 24 px' }; if ($a.Width -gt 870) { throw "$($a.Width) px wide" }
+    if ($a.Fit.CapsPx -lt 48) { throw "capitals of $($a.Fit.CapsPx) px" }; if ($a.Fit.ArtistPx -lt 34) { throw "artist at $($a.Fit.ArtistPx) px" }; if ($a.Y + $a.Height -gt 700 - 24) { throw 'the card is nearer his face than 24 px' }; if ($a.Width -gt 870) { throw "$($a.Width) px wide" }
     $a = Get-R3Plan (New-R3Layout ([double[]](1..40 | ForEach-Object { 520.0 }))); if (-not $a.Ok) { throw $a.Why }; $big = Get-R3Plan (New-R3Layout ([double[]](1..40 | ForEach-Object { 1500.0 }))); if ($big.Fit.CapsPx -le $a.Fit.CapsPx) { throw 'a bigger room did not give bigger capitals' }; if ($big.Fit.CapsPx -gt 96) { throw 'capitals over 96 px' }
     $late = Get-ArtCoverPlan (New-R3Layout ([double[]]((1..5 | ForEach-Object { 900.0 }) + (6..40 | ForEach-Object { 600.0 })))) 1080 1920 0.0 $false $true 'ASLEEP' 'Magnus Ferrell' 'Arial Black'; Equal $late.FaceTop 600 }
-Check 'rooms: of the rooms measured on the re-make (121, 160, 233 px) the card fits where capitals of 60 px with the artist under them fit, and says the numbers where they do not; a smaller (180 px) card does not read at 60 px for a long title' {
-    $one = @{}; foreach ($room in 121, 160, 180, 233, 300) { $p = Get-R3Plan (New-R3Layout ([double[]](1..40 | ForEach-Object { 260.0 + 24.0 + $room }))) $false $true 'ASLEEP' 'Magnus'; $one[$room] = $p }
-    if ($one[121].Ok -or $one[160].Ok) { throw 'a card was planned in a room under 189 px' }; if ($one[121].Why -notmatch '121 px of room' -or $one[121].Why -notmatch 'capitals of 60 px') { throw $one[121].Why }
-    if (-not $one[233].Ok -or $one[233].Fit.CapsPx -lt 60) { throw '233 px of room should hold a one-line title at 60 px capitals' }; if ($one[233].Height -gt 233) { throw 'the card is taller than its room' }
-    $long = Get-R3Plan (New-R3Layout ([double[]](1..40 | ForEach-Object { 260.0 + 24.0 + 233.0 }))) $false $true 'LET ME LOVE U BETTER' 'Ezra'; if ($long.Ok -and $long.Fit.Lines.Count -eq 1) { throw 'a 20-letter title in one line at 60 px should not fit 870 px' }
-    if ($long.Ok -and $long.Height -gt 233) { throw 'taller than the room' } }
 Check 'the card is not drawn, and the plan says why in plain words, when: no song name was established, the clip is not tall, no place for his face was worked out, or the faces picture is not used' {
     $up = New-R3Layout ([double[]](1..40 | ForEach-Object { 700.0 }))
     $a = Get-R3Plan $up $false $true '' 'x'; if ($a.Ok -or $a.Why -notmatch 'never guessed') { throw $a.Why }
@@ -212,20 +206,20 @@ Check 'two faces: the song card in the gap across the seam where it fits without
     $a = Get-R3Plan (New-R3Two) $false $true
     if (-not $a.Ok) { throw $a.Why }; Equal $a.Mode 'two'; Equal $a.To 2; Equal $a.Handoff 1.75
     if ($a.Y -gt 960 -or $a.Y + $a.Height -lt 960) { throw 'the seam is not inside the card' }; if ($a.Y -lt 548 + 24 -or $a.Y + $a.Height -gt 1042 - 24) { throw 'the card is nearer a face than 24 px' }
-    $thin = Get-R3Plan (New-R3Two 588 700); if ($thin.Ok -or $thin.Why -notmatch 'between the two faces' -or $thin.Why -notmatch 'capitals of 60 px') { throw $thin.Why }
+    $thin = Get-R3Plan (New-R3Two 588 700); if ($thin.Ok -or $thin.Why -notmatch 'between the two faces' -or $thin.Why -notmatch 'capitals of 48 px') { throw $thin.Why }
     $lay = Get-FaceLayout 1080 1920 3840 1080 @([pscustomobject]@{ X = 306.0; Y = 359.0; W = 263.0; H = 330.0; Cx = 437.5; Cy = 524.0 }, [pscustomobject]@{ X = 1427.0; Y = 370.0; W = 270.0; H = 337.0; Cx = 1562.0; Cy = 538.5 }) ([pscustomobject]@{ X = 0; Y = 0; W = 1920; H = 1080 })
     if (-not $lay.Ok) { throw $lay.Why }; $r = Get-R3Plan $lay $false $true; if (-not $r.Ok) { Write-Output "    (the real two-face layout leaves no room for the card: $($r.Why))"; return }
     foreach ($pn in $lay.Panels) { $f = $pn.Face; $ix = [Math]::Max(0.0, [Math]::Min($f.X + $f.W, $r.X + $r.Width) - [Math]::Max($f.X, $r.X)); $iy = [Math]::Max(0.0, [Math]::Min($f.Y + $f.H, $r.Y + $r.Height) - [Math]::Max($f.Y, $r.Y)); if ($ix * $iy -gt 0) { throw 'the card covers a face of the real layout' } }
     $t = [IO.File]::ReadAllText((Join-Path $root 'Convert-Clip.ps1')); if ($t -match '\(-not \$tease\) -and \(-not \$hookText') { throw 'the teaser is still an exception' }; if ($t -notmatch 'Math\]::Max\(\$hookSeconds, \$hOff \+ 1\.45\)') { throw 'the headline is not kept up long enough after the teaser' } }
-function New-R3FaceClip([string]$name, [int]$people) {
+function New-R3FaceClip([string]$name, [int]$people, [double]$boxY = 1450) {
     $d = Join-Path $script:r3Base $name; New-Item -ItemType Directory -Force $d | Out-Null; $recs = Join-Path $d 'recs'; $cd = Join-Path (Join-Path $recs 'Highlights') 'rec x'; New-Item -ItemType Directory -Force $cd | Out-Null
     $base = 'rec x highlight 01 at 0-00-05'; $clipF = Join-Path $cd "$base.mp4"
-    $boxes = 'drawbox=x=390:y=1450:w=300:h=380:color=0xe0b090:t=fill'; if ($people -eq 2) { $boxes = 'drawbox=x=100:y=610:w=300:h=380:color=0xe0b090:t=fill,drawbox=x=650:y=1110:w=300:h=380:color=0xe0b090:t=fill' }
+    $boxes = "drawbox=x=390:y=$([int]$boxY):w=300:h=380:color=0xe0b090:t=fill"; if ($people -eq 2) { $boxes = 'drawbox=x=100:y=610:w=300:h=380:color=0xe0b090:t=fill,drawbox=x=650:y=1110:w=300:h=380:color=0xe0b090:t=fill' }
     Invoke-R3Ff @('-f', 'lavfi', '-i', 'color=c=0x305070:s=1080x1920:r=30:d=14', '-f', 'lavfi', '-i', 'sine=f=330:r=48000:d=14', '-vf', "drawbox=x=60:y=60:w=216:h=216:color=0xd01010:t=fill,$boxes", '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', $clipF)
-    $seats = @([pscustomobject]@{ x = 390 / 1080.0; y = 1450 / 1920.0; w = 300 / 1080.0; h = 380 / 1920.0; seenIn = 1 })
+    $seats = @([pscustomobject]@{ x = 390 / 1080.0; y = $boxY / 1920.0; w = 300 / 1080.0; h = 380 / 1920.0; seenIn = 1 })
     if ($people -eq 2) { $seats = @([pscustomobject]@{ x = 100 / 1080.0; y = 610 / 1920.0; w = 300 / 1080.0; h = 380 / 1920.0; seenIn = 1 }, [pscustomobject]@{ x = 650 / 1080.0; y = 1110 / 1920.0; w = 300 / 1080.0; h = 380 / 1920.0; seenIn = 1 }) }
     $t = @(0..70 | ForEach-Object { [Math]::Round($_ * 0.2, 2) }); $sk = { param($cx, $cy) [pscustomobject]@{ t = $t; cx = @($t | ForEach-Object { [double]$cx }); cy = @($t | ForEach-Object { [double]$cy }); h = @($t | ForEach-Object { 456.0 }); seen = 1.0; raw = @() } }
-    $tracks = @(, (& $sk 540 1640)); if ($people -eq 2) { $tracks = @((& $sk 250 800), (& $sk 800 1300)) }
+    $tracks = @(, (& $sk 540 ($boxY + 190))); if ($people -eq 2) { $tracks = @((& $sk 250 800), (& $sk 800 1300)) }
     [IO.File]::WriteAllText((Join-Path $d 'track.json'), (ConvertTo-Json ([pscustomobject]@{ ok = $true; by = 'a stand-in for the face finder (test)'; seats = $tracks }) -Depth 6 -Compress))
     [IO.File]::WriteAllText((Join-Path $d 'standin.cmd'), "@echo off`r`nfor %%a in (%*) do set last=%%a`r`ncopy /y `"$(Join-Path $d 'track.json')`" `"%last%`" >nul`r`n")
     $wl = @(@(9.0, 9.9, 'this', 1), @(10.0, 11.0, 'is', 1), @(11.1, 12.0, 'the', 1), @(12.1, 13.0, 'part', 1)); $words = @($wl | ForEach-Object { [pscustomobject]@{ s = $_[0]; e = $_[1]; w = $_[2]; song = $_[3]; p = 0; ph = ''; pc = 0.0 } })
@@ -248,7 +242,7 @@ foreach ($kind in @(@('over', 1), @('two', 2))) {
         $kind = $script:r3Kind; $c = New-R3FaceClip "face-$($kind[0])" $kind[1]; if (-not (Test-Path $c.Out)) { throw 'the clip was not made' }
         $e = Get-ClipEntry $c.Meta $c.Base; $n = $e.artCover_gameplay; if (-not $n.shown) { throw "no card: $($n.why)" }
         Equal $n.mode $kind[0]; Equal $n.kind 'song card'; Equal $n.from 0; Equal $n.to 2; Equal $n.headlineLandsAt 1.75
-        if ([string]$n.why -notmatch 'song card on top: no real cover image yet') { throw "the record does not say why: $($n.why)" }; if ([double]$n.titleCapsPx -lt 60 -or [double]$n.artistPx -lt 40) { throw "capitals $($n.titleCapsPx) px, artist $($n.artistPx) px" }
+        if ([string]$n.why -notmatch 'song card on top: no real cover image yet') { throw "the record does not say why: $($n.why)" }; if ([double]$n.titleCapsPx -lt 48 -or [double]$n.artistPx -lt 34) { throw "capitals $($n.titleCapsPx) px, artist $($n.artistPx) px" }
         if (-not $e.drawn_gameplay.bar -or [double]$e.drawn_gameplay.bar.from -lt 2.0) { throw "the small song card is up before the big one is gone (from $($e.drawn_gameplay.bar.from) s)" }; $r = $e.drawn_gameplay.artCover; if (-not $r -or [int]$r.w -ne [int]$n.widthPx -or [int]$r.h -ne [int]$n.heightPx -or [int]$r.x -ne [int]$n.x -or [int]$r.y -ne [int]$n.y -or [string]$r.mode -ne $kind[0] -or [double]$r.to -ne 2) { throw "the rectangle is not recorded in drawn_gameplay: $($r | ConvertTo-Json -Compress)" }
         if ($kind[0] -eq 'two' -and ([int]$r.y -gt 960 -or [int]$r.y + [int]$r.h -lt 960)) { throw 'the card does not cross the seam' }
         $px = [int]$r.x + 8; $py = [int]$r.y + [int]([int]$r.h / 2)
@@ -283,7 +277,7 @@ Check 'a path that moves a lot (281 looks, big moves) is written as an expressio
 Check 'the peak guard: a clip whose loudest instant is over -1.5 dBTP after the last step (the mute writes the sound as AAC again) is brought to -1.5 or under, and -14 LUFS holds' {
     if (-not $script:r3HaveFf) { Skip 'the peak guard on a made-up clip (no ffmpeg on this PC)'; return }
     $d = $script:r3Base; $clip = Join-Path $d 'hot.mp4'
-    Invoke-R3Ff @('-f', 'lavfi', '-i', 'testsrc=s=270x480:r=30:d=6', '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=6', '-f', 'lavfi', '-i', 'sine=f=3000:r=48000:d=6', '-filter_complex', "[1:a]aformat=channel_layouts=stereo,volume=0.2[a];[2:a]aformat=channel_layouts=stereo,volume='0.9*between(mod(t,1),0.5,0.52)':eval=frame[b];[a][b]amix=inputs=2:normalize=0[m]", '-map', '0:v', '-map', '[m]', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-shortest', $clip)
+    Invoke-R3Ff @('-f', 'lavfi', '-i', 'testsrc=s=270x480:r=30:d=6', '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=6', '-f', 'lavfi', '-i', 'sine=f=3000:r=48000:d=6', '-filter_complex', "[1:a]aformat=channel_layouts=stereo,volume=1.5[a];[2:a]aformat=channel_layouts=stereo,volume='8.0*between(mod(t,1),0.5,0.505)':eval=frame[b];[a][b]amix=inputs=2:normalize=0[m]", '-map', '0:v', '-map', '[m]', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-shortest', $clip)
     $m0 = Get-ClipLoudness $clip; if (-not $m0) { throw 'not measured' }
     if ([double]$m0.TP -le $script:LoudPeak) { Skip "the made-up clip is at $($m0.TP) dBTP: not hot enough to show the guard"; return }
     $r = Set-ClipPeakGuard $clip; if (-not $r.Changed) { throw "not changed: $($r.Said)" }
@@ -309,7 +303,7 @@ Check '05: the big card clears his HEAD, not only the face box: hair is allowed 
     $ft = [double[]](1..40 | ForEach-Object { 517.0 }); $eye = [double[]](1..40 | ForEach-Object { 517.0 + 0.30 * 500.0 })
     $lay = [pscustomobject]@{ OwnBand = $true; People = 1; Pan = [pscustomobject]@{ FaceTop = $ft; EyeLine = $eye; Step = 0.2 } }
     $old = Get-R3Plan (New-R3Layout $ft) $false $true 'ASLEEP' 'Magnus'; if (-not $old.Ok) { throw 'the old rule (the box alone) should have given a card' }
-    $new = Get-R3Plan $lay $false $true 'ASLEEP' 'Magnus'; Equal $new.FaceTop 517; Equal $new.HeadTop 392; if ($new.Ok) { throw "a card was planned over his hair: $($new.Y + $new.Height) px, his head starts at $($new.HeadTop)" }; if ($new.Why -notmatch 'room') { throw $new.Why }
+    $new = Get-R3Plan $lay $false $true 'ASLEEP' 'Magnus'; Equal $new.FaceTop 517; Equal $new.HeadTop 392; if ($new.Ok -and $new.Mode -ne 'stacked') { throw "a card was planned over his hair: $($new.Y + $new.Height) px, his head starts at $($new.HeadTop)" }; if (-not $new.Ok -and $new.Why -notmatch 'room') { throw $new.Why }
     $low = [pscustomobject]@{ OwnBand = $true; People = 1; Pan = [pscustomobject]@{ FaceTop = [double[]](1..40 | ForEach-Object { 900.0 }); EyeLine = [double[]](1..40 | ForEach-Object { 900.0 + 0.30 * 500.0 }); Step = 0.2 } }
     $ok = Get-R3Plan $low $false $true 'ASLEEP' 'Magnus'; if (-not $ok.Ok) { throw $ok.Why }; if ($ok.Y + $ok.Height -gt $ok.HeadTop - 24) { throw 'the card is nearer his head than 24 px' } }
 Check 'one song card at a time: the small card waits until the big one on top is gone (the clip maker works out where the big one ends before the layer, and the layer takes the later of that and the headline)' {
@@ -323,5 +317,50 @@ Check '02: the crop is at the camera picture''s own edge when his face is cut at
 Check '06: the small card steps aside when the chin is within 40 px of its top (the finder''s face box ends lower than the chin as seen: 12 percent of the face was covered with the old 25 px under)' {
     Equal $script:BarChinSlack -40; $bar = 1348.0; foreach ($chin in 1330.0, 1360.0, 1400.0) { if (-not ($chin -gt $bar + $script:BarChinSlack)) { throw "a chin at $chin px is not seen as reaching the card" } }; if (1300.0 -gt $bar + $script:BarChinSlack) { throw 'a chin well above the card steps it aside' }
     $t = [IO.File]::ReadAllText((Join-Path $root 'Convert-Clip.ps1')); if (([regex]::Matches($t, '\$script:BarChinSlack')).Count -lt 2) { throw 'both chin tests do not use the slack' }; if ($t -match 'BarY \+ 25\.0') { throw 'the old 25 px is still in' } }
+
+# ---------- 3b: the card fitted to the room (capitals down to 48 px), and the STACKED opening where even that does not fit ----------
+function Get-R3Skin($png, [int]$y0 = 0) {
+    Add-Type -AssemblyName System.Drawing; $b = New-Object Drawing.Bitmap $png; $x0 = 99999; $x1 = -1; $ya = 99999; $yb = -1
+    try { for ($y = $y0; $y -lt $b.Height; $y += 2) { for ($x = 0; $x -lt $b.Width; $x += 2) { $c = $b.GetPixel($x, $y); if ([Math]::Abs($c.R - 224) -le 8 -and [Math]::Abs($c.G - 176) -le 8 -and [Math]::Abs($c.B - 144) -le 8) { if ($x -lt $x0) { $x0 = $x }; if ($x -gt $x1) { $x1 = $x }; if ($y -lt $ya) { $ya = $y }; if ($y -gt $yb) { $yb = $y } } } } } finally { $b.Dispose() }
+    return [pscustomobject]@{ X0 = $x0; X1 = $x1; Y0 = $ya; Y1 = $yb; W = $x1 - $x0; H = $yb - $ya; Found = ($yb -ge 0) }
+}
+Check 'the card is fitted to the room: capitals shrink from 96 px down to a floor of 48 px (the 166 px room of 9:47 gets a card at 48 to 59 px, and the plan says its size); bigger rooms keep bigger capitals' {
+    $mk = { param($room) Get-R3Plan (New-R3Layout ([double[]](1..40 | ForEach-Object { 260.0 + 24.0 + $room }))) $false $true 'ASLEEP' 'Magnus' }
+    $a = & $mk 166; if (-not $a.Ok -or $a.Mode -ne 'under') { throw "166 px of room: $($a.Why)" }; if ($a.Fit.CapsPx -lt 48 -or $a.Fit.CapsPx -ge 60) { throw "capitals of $($a.Fit.CapsPx) px in 166 px of room" }; if ($a.Height -gt 166) { throw 'taller than its room' }
+    $b = & $mk 233; if ($b.Fit.CapsPx -le $a.Fit.CapsPx) { throw 'a bigger room did not give bigger capitals' }; $c = & $mk 700; Equal $c.Fit.CapsPx 96
+    $min = Get-FirstFrameCardFit 'ASLEEP' 'Magnus' 'Arial Black' 870 163 1.0; if ($min -and $min.CapsPx -lt 48) { throw 'under the floor' }; if ($null -ne (Get-FirstFrameCardFit 'ASLEEP' 'Magnus' 'Arial Black' 870 120 1.0)) { throw 'a card was fitted in 120 px' }
+    if ([double]$a.Fit.ArtistPx -lt 34) { throw "artist at $($a.Fit.ArtistPx) px" } }
+Check 'where even 48 px does not fit (the head at the top edge: 39 px, 0 px of room) the opening is STACKED: a band of 30 percent of the height (576 px) holds the card, from frame 0, and the plan says so' {
+    foreach ($room in 39, 0, -80) {
+        $p = Get-R3Plan (New-R3Layout ([double[]](1..40 | ForEach-Object { 260.0 + 24.0 + $room }))) $false $true 'ASLEEP' 'Magnus'
+        if (-not $p.Ok -or $p.Mode -ne 'stacked') { throw "room $($room): $($p.Why)" }; Equal $p.Band 576; Equal $p.Y 260; if ($p.Y + $p.Height -gt 576 - 16) { throw 'the card runs out of its band' }; if ($p.Fit.CapsPx -lt 48) { throw 'capitals under the floor' }; Equal $p.To 3; Equal $p.Handoff '' }
+    $tall = Get-R3Plan (New-R3Layout ([double[]](1..40 | ForEach-Object { 260.0 + 24.0 + 39.0 }))) $true $true 'LET ME LOVE U BETTER' 'Ezra'; if (-not $tall.Ok -or $tall.Mode -ne 'stacked') { throw "OVER with a two-line title: $($tall.Why)" }
+    $two = Get-R3Plan (New-R3Two 588 700); if ($two.Ok -or $two.Mode -eq 'stacked') { throw 'two faces must not be stacked (the duo keeps its rules)' } }
+Check 'the stacked opening ends at the first cut when it falls 2 to 4 s in (the change of framing hides in the cut), else at 3.0 s' {
+    Equal (Get-StackedOpeningEnd 0.0 @()) 3; Equal (Get-StackedOpeningEnd 0.0 @(2.5)) 2.5; Equal (Get-StackedOpeningEnd 0.0 @(1.0, 3.6)) 3.6; Equal (Get-StackedOpeningEnd 0.0 @(1.0, 7.0)) 3; Equal (Get-StackedOpeningEnd 10.0 @(12.4)) 12.4; Equal (Get-StackedOpeningEnd 10.0 @(11.0)) 13 }
+Check 'made-up clip: the stacked opening keeps his WHOLE face in frame (the picture scaled under the band, nothing cut off) and is the normal framing again after the first cut at 2.5 s' {
+    if (-not $script:r3HaveFf) { Skip 'the stacked opening on a made-up clip (no ffmpeg on this PC)'; return }
+    $d = $script:r3Base; $wd = Join-Path $d 'stk'; New-Item -ItemType Directory -Force (Join-Path $wd 'work') | Out-Null
+    Invoke-R3Ff @('-f', 'lavfi', '-i', 'color=c=0x305070:s=1080x1920:r=30:d=6', '-vf', 'drawbox=x=400:y=10:w=300:h=380:color=0xe0b090:t=fill', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', (Join-Path $wd 'rec.mp4'))
+    $plan = Get-R3Plan (New-R3Layout ([double[]](1..40 | ForEach-Object { 284.0 }))) $false $true 'ASLEEP' 'Magnus'; if ($plan.Mode -ne 'stacked') { throw "not stacked: $($plan.Mode)" }
+    [void](New-FirstFrameCardPng (Join-Path $wd 'work\card.png') $plan.Fit (Get-SongBarLook $null) 1.0); $to = Get-StackedOpeningEnd 0.0 @(2.5); Equal $to 2.5
+    $g = Add-StackedOpeningToGraph '[0:v]null[v]' 'work/card.png' 1080 1920 $plan.Band $plan.X $plan.Y 0.0 $to; if ($g -eq '[0:v]null[v]') { throw 'the graph was not changed' }; Equal ([regex]::Matches($g, '\[v\]')).Count 1
+    Invoke-R3Ff @('-i', 'rec.mp4', '-filter_complex', $g, '-map', '[v]', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', 'out.mp4') $wd
+    Invoke-R3Ff @('-ss', '1.0', '-i', 'out.mp4', '-frames:v', '1', 'a.png') $wd; Invoke-R3Ff @('-ss', '2.3', '-i', 'out.mp4', '-frames:v', '1', 'b.png') $wd; Invoke-R3Ff @('-ss', '2.8', '-i', 'out.mp4', '-frames:v', '1', 'c.png') $wd
+    $s = Get-R3Skin (Join-Path $wd 'a.png') 576; if (-not $s.Found) { throw 'no face under the band at 1.0 s' }
+    if ($s.Y0 -lt 576) { throw "the face starts at $($s.Y0) px, in the band" }; if ($s.Y1 -gt 1919) { throw 'the face is cut by the bottom' }
+    Close-Near ($s.H / 380.0) ((1920 - 576) / 1920.0) 0.04 'the face scaled to the height under the band'; Close-Near ($s.W / 300.0) ((1920 - 576) / 1920.0) 0.04 'its width, in the same proportion (nothing cropped, nothing stretched)'
+    $band = Get-R3Skin (Join-Path $wd 'b.png') 0; if ($band.Y0 -lt 570) { throw "at 2.3 s the stacked picture is not up: skin from $($band.Y0)" }
+    $n = Get-R3Skin (Join-Path $wd 'c.png') 0; if ($n.Y0 -gt 30 -or [Math]::Abs($n.H - 380) -gt 6 -or [Math]::Abs($n.X0 - 400) -gt 4) { throw "at 2.8 s, after the cut, the normal framing is not back: box at $($n.X0), $($n.Y0), $($n.H) high" } }
+Check 'through the clip maker, a made-up one-person clip with his head at the top edge: the opening is stacked (the record says band, length and why), the whole face is under the band, and after 3 s it is the normal framing' {
+    if (-not $script:r3HaveFf) { Skip 'the stacked opening through the clip maker (no ffmpeg on this PC)'; return }
+    $c = New-R3FaceClip 'face-stk' 1 30; if (-not (Test-Path $c.Out)) { throw 'the clip was not made' }
+    $e = Get-ClipEntry $c.Meta $c.Base; $n = $e.artCover_gameplay; if (-not $n.shown) { throw "no opening: $($n.why)" }
+    Equal $n.mode 'stacked'; Equal $n.bandPx 576; Equal $n.from 0; Equal $n.to 3; if ([string]$n.why -notmatch 'STACKED' -or [string]$n.why -notmatch 'stays up 3 s' -or [string]$n.why -notmatch 'no real cover image yet') { throw "the record does not say what was done: $($n.why)" }
+    $r = $e.drawn_gameplay.artCover; if (-not $r -or [string]$r.mode -ne 'stacked' -or [int]$r.y + [int]$r.h -gt 576) { throw "the card's rectangle is not recorded in the band: $($r | ConvertTo-Json -Compress)" }
+    $a = Get-R3Skin (Get-R3Frame $c 1.0) 576; $z = Get-R3Skin (Get-R3Frame $c 3.6) 0
+    if (-not $a.Found -or -not $z.Found) { throw 'a face was not found' }; if ($a.Y0 -lt 576 -or $a.Y1 -gt 1919) { throw "the face at 1.0 s runs from $($a.Y0) to $($a.Y1): not whole under the band" }
+    if ($a.H -lt 250 -or $a.H -gt 350) { throw "the whole face (380 px in the recording) is $($a.H) px high under the band: expected 0.70 of its normal size, 266 to 335 px at a 1.0 to 1.25 close-up" }      # in the normal framing the head is at the top edge, so there the box is cut by it
+    if ($z.Y0 -ge 576) { throw 'after the opening the picture is still under the band' } }
 
 Remove-Item (Join-Path $env:TEMP 'clipstudio-round3-look-tests') -Recurse -Force -ErrorAction SilentlyContinue

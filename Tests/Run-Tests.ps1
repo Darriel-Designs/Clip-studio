@@ -8,7 +8,8 @@ $root = Split-Path $PSScriptRoot -Parent
 $env:CLIP_SEATS_FILE = Join-Path $env:TEMP ('clip-tests-seats-' + $PID + '.json')      # the tests never read or change your own seats (Feedback\seats.json)
 $script:pass = 0; $script:fail = 0
 function Check([string]$name, [scriptblock]$test) {
-    try { $r = & $test; if ($r -eq $false) { throw 'returned false' }; $script:pass++; Write-Output "  ok    $name" }
+    $skBefore = @($script:skipNotes).Count      # a Skip inside a check is said and counted as SKIPPED, never as a pass (its output used to be swallowed into `$r)
+    try { $r = & $test; if ($r -eq $false) { throw 'returned false' }; if (@($script:skipNotes).Count -gt $skBefore) { foreach ($sn in @($script:skipNotes)[$skBefore..(@($script:skipNotes).Count - 1)]) { Write-Output "  SKIPPED  $name ($sn)" } } else { $script:pass++; Write-Output "  ok    $name" } }
     catch { $script:fail++; Write-Output "  FAIL  $name  ->  $($_.Exception.Message)" }
 }
 function Equal($got, $want) { if ("$got" -cne "$want") { throw "got '$got', wanted '$want'" } }

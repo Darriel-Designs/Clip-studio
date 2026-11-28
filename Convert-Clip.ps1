@@ -883,7 +883,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     # in the log and kept with the clip (artCover_<layout>). $faceFrom: where in the found clip the picture's first second comes from (where his face is looked for);
     # $outFrom: where on the graph's clock the cover starts. Returns the cover to draw, or $null (the first frame stays as it was, and the clip says why).
     $script:artCoverRec = @{}
-    function Get-ArtCoverFor([double]$faceFrom, [double]$outFrom, [string]$layoutM, [bool]$canHand = $true) {
+    function Get-ArtCoverFor([double]$faceFrom, [double]$outFrom, [string]$layoutM, [bool]$canHand = $true, $cutAts = @()) {
         if (-not $rx -or -not $rx.Song -or $PreviewDir) { return $null }
         $res = $null
         try {
@@ -895,29 +895,31 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($pl.Ok) {
                 $png = Join-Path (Join-Path $ToolsDir 'work') ('card-' + [Guid]::NewGuid().ToString('N') + '.png'); New-Item -ItemType Directory -Force (Split-Path $png) | Out-Null
                 [void](New-FirstFrameCardPng $png $pl.Fit $look ($H / 1920.0))
-                $len = [double]($pl.To - $pl.From); $hf = $null; if ($null -ne $pl.Handoff) { $hf = $outFrom + [double]$pl.Handoff }
+                $len = [double]($pl.To - $pl.From); if ($pl.Mode -eq 'stacked') { $len = (Get-StackedOpeningEnd $outFrom $cutAts) - $outFrom }; $hf = $null; if ($null -ne $pl.Handoff) { $hf = $outFrom + [double]$pl.Handoff }
                 $res = [pscustomobject]@{ Plan = $pl; Rel = 'work/' + (Split-Path $png -Leaf); From = $outFrom; To = ($outFrom + $len); HeadFrom = $hf; Real = $real }; $script:assFilesMore += $res.Rel
-                $script:artCoverRec[$layoutM] = [pscustomobject]@{ x = [int]$pl.X; y = [int]$pl.Y; w = [int]$pl.Width; h = [int]$pl.Height; from = 0.0; to = [Math]::Round($len, 2); mode = [string]$pl.Mode; kind = 'song card' }
-                $note = [pscustomobject]@{ shown = $true; kind = 'song card'; mode = $pl.Mode; from = 0.0; to = [Math]::Round($len, 2); headlineLandsAt = $(if ($null -ne $pl.Handoff) { [double]$pl.Handoff } else { $null }); widthPx = $pl.Width; heightPx = $pl.Height; x = $pl.X; y = $pl.Y; roomPx = $pl.Room; faceTopPx = $pl.FaceTop; titleCapsPx = $pl.Fit.CapsPx; artistPx = $pl.Fit.ArtistPx; titleLines = @($pl.Fit.Lines).Count
-                    why = $(if ($real) { 'a real cover image is on top' } else { 'song card on top: no real cover image yet (the picture cut from the player on screen is never used as a cover: it looks broken)' }) + $(if ($pl.Mode -eq 'under') { "; it is on from the first frame for $($script:ArtCoverHold) seconds with a 0.25 s fade, with him underneath" } else { "; it is on from the first frame, the headline comes in at $($pl.Handoff) s while the card fades out over 0.25 s, gone at $($pl.To - $pl.From) s ($(if ($pl.Mode -eq 'two') { 'across the seam between the two faces' } else { 'in the slot over his head' })), and the ordinary song card takes over" }) }
+                $script:artCoverRec[$layoutM] = [pscustomobject]@{ x = [int]$pl.X; y = [int]$pl.Y; w = [int]$pl.Width; h = [int]$pl.Height; from = 0.0; to = [Math]::Round($len, 2); mode = [string]$pl.Mode; kind = 'song card'; bandPx = $(if ($pl.Mode -eq 'stacked') { [int]$pl.Band } else { $null }) }
+                $note = [pscustomobject]@{ shown = $true; kind = 'song card'; mode = $pl.Mode; from = 0.0; to = [Math]::Round($len, 2); headlineLandsAt = $(if ($null -ne $pl.Handoff) { [double]$pl.Handoff } else { $null }); widthPx = $pl.Width; heightPx = $pl.Height; x = $pl.X; y = $pl.Y; roomPx = $pl.Room; faceTopPx = $pl.FaceTop; titleCapsPx = $pl.Fit.CapsPx; artistPx = $pl.Fit.ArtistPx; titleLines = @($pl.Fit.Lines).Count; bandPx = $(if ($pl.Mode -eq 'stacked') { [int]$pl.Band } else { $null })
+                    why = $(if ($real) { 'a real cover image is on top' } else { 'song card on top: no real cover image yet (the picture cut from the player on screen is never used as a cover: it looks broken)' }) + $(if ($pl.Mode -eq 'under') { "; it is on from the first frame for $($script:ArtCoverHold) seconds with a 0.25 s fade, with him underneath" } elseif ($pl.Mode -eq 'stacked') { "; there was no room above his head for even 48 px capitals (his head is at the top edge), so the opening is STACKED: a band of $($pl.Band) px (30 percent of the height) holds the card and his whole picture, scaled so nothing is cut off, sits under it; it stays up $([Math]::Round($len, 1)) s, $(if ((Get-StackedOpeningEnd $outFrom $cutAts) -lt $outFrom + $script:ArtCoverHold - 0.01 -or (Get-StackedOpeningEnd $outFrom $cutAts) -gt $outFrom + $script:ArtCoverHold + 0.01) { 'to the first cut, where the change of framing hides' } else { 'for the hold line of 3 s (no cut falls 2 to 4 s in)' }), and then it is the normal framing" } else { "; it is on from the first frame, the headline comes in at $($pl.Handoff) s while the card fades out over 0.25 s, gone at $($pl.To - $pl.From) s ($(if ($pl.Mode -eq 'two') { 'across the seam between the two faces' } else { 'in the slot over his head' })), and the ordinary song card takes over" }) }
             }
             Write-Log "$($clip.Name): the first frame (the $layoutM version): $($note.why)$(if ($note.shown) { " (the title's capitals are $($pl.Fit.CapsPx) px tall, the artist's lettering $($pl.Fit.ArtistPx) px, the card $($pl.Width) x $($pl.Height) px at $($pl.X), $($pl.Y))" })"
             Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ "artCover_$layoutM" = $note } -OnlyIfExists
         } catch { Add-SilentError $_; Write-Log "$($clip.Name): the song card on top could not be worked out ($($_.Exception.Message)), so the first frame is as it was"; $res = $null }
         return $res
     }    # Where the big song card on top ends (graph clock), or 0 when none will be drawn: the small song card waits until then (worked out before the layer is, from the same plan).
-    function Get-ArtCardEnd([double]$faceFrom, [double]$outFrom) {
+    function Get-ArtCardEnd([double]$faceFrom, [double]$outFrom, $cutAts = @()) {
         $script:artHideEnd = 0.0; if (-not $rx -or -not $rx.Song -or $PreviewDir) { return 0.0 }
         try {
             $overW = [bool]($script:wordPlan -and [string]$script:wordPlan.Kind -eq 'over'); $layA = $null; if ($rxPic) { $layA = $rxPic.Layout }
             $look = Get-SongBarLook $(if ($rxBrand) { $rxBrand } else { Get-Brand })
             $pl = Get-ArtCoverPlan $layA $W $H $faceFrom $overW $true ([string]$rx.Song.title) ([string]$rx.Song.artist) ([string]$look.Head)
+            if ($pl.Ok -and $pl.Mode -eq 'stacked') { return [double](Get-StackedOpeningEnd $outFrom $cutAts) }
             if ($pl.Ok) { return [double]($outFrom + ($pl.To - $pl.From)) }
         } catch { Add-SilentError $_ }
         return 0.0
     }
     function Add-ArtCover([string]$graph, $artC) {
         if (-not $artC) { return $graph }
+        if ($artC.Plan.Mode -eq 'stacked') { $g3 = Add-StackedOpeningToGraph $graph $artC.Rel $W $H ([int]$artC.Plan.Band) ([int]$artC.Plan.X) ([int]$artC.Plan.Y) $artC.From $artC.To; if ($g3 -eq $graph) { Write-Log "$($clip.Name): the stacked opening could not be laid on this picture (its graph has no single finished picture), so the first frame is as it was" }; return $g3 }
         $g2 = $(if ($artC.Real) { Add-RealCoverToGraph $graph $artC.Real $artC.Plan $artC.From $artC.To } else { Add-ArtCoverToGraph $graph $artC.Rel $artC.Plan.X $artC.Plan.Y $artC.From $artC.To })
         if ($g2 -eq $graph) { Write-Log "$($clip.Name): the cover could not be put on this picture (its graph has no single finished picture to lay it on), so the first frame is as it was" }
         return $g2
@@ -1160,7 +1162,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($rxPic) { $hookAlign = 2; $hookMargin = $rxSlotMargin; if ($hookText) { $shifted = @(Get-CuesClearOfCover $shifted 0 $hookSeconds) } }      # the headline goes between the faces, and the words wait for it
             New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
             $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
-            $script:artHideEnd = Get-ArtCardEnd $(if ($tease) { $co0 } else { $s0 }) 0.0
+            $script:artHideEnd = Get-ArtCardEnd $(if ($tease) { $co0 } else { $s0 }) 0.0 @($script:mCuts | ForEach-Object { $T0 + [double]$_.from - $s0 })
             $rxL = Get-RxLayer (@($(if ($tease) { @{ Out = 0.0; Src = $co0; Len = $T0 } })) + @(@{ Out = $T0; Src = $s0; Len = ($e - $s0) })) 2 ([int]$job.Margin) ([bool]$rxPic) $shifted $(if ($hookText) { , @(0.0, [double]$hookSeconds) }); $rxA = $rxL.Args
             $coverJ = Get-CoverFor $rxL.Slot; Add-Member -InputObject $rxL -NotePropertyName HeadCapPx -NotePropertyValue $(if ($coverJ -and $coverJ -is [hashtable] -and $coverJ.ContainsKey('CapPx')) { [int]$coverJ.CapPx } else { $null }) -Force
             New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$rxL.MarginV) -Hook $(if ($coverJ) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra @rxA
@@ -1234,7 +1236,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             if ($hasAudio) { $maps += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k') }
             if ($rxL.Bar) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel[v]") }      # the picture behind the player bar is softened, so the bar reads as glass
             if ($rxL.Bar -and $rxL.Bar.ArtRel) { $filter = $filter.Replace(",subtitles=f=$assRel[v]", ",subtitles=f=$assRel$(Get-SongBarArt $rxL.Bar)[v]") }      # the song's real cover on the bar's tile
-            $artC = Get-ArtCoverFor $(if ($tease) { $co0 } else { $s0 }) 0.0 'hook' ((-not $hookText -or [bool]$coverJ)); $hOff = 0.0; if ($artC -and $artC.HeadFrom -and $coverJ) { $hOff = [double]$artC.HeadFrom }
+            $artC = Get-ArtCoverFor $(if ($tease) { $co0 } else { $s0 }) 0.0 'hook' ((-not $hookText -or [bool]$coverJ)) @($script:mCuts | ForEach-Object { $T0 + [double]$_.from - $s0 }); $hOff = 0.0; if ($artC -and $artC.HeadFrom -and $coverJ) { $hOff = [double]$artC.HeadFrom }
             $fNoCover = $filter; if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H $hOff $(if ($hOff -gt 0) { [Math]::Max($hookSeconds, $hOff + 1.45) } else { $hookSeconds }) $hookAlign $(if ($hookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { $hookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }; $filter = Add-SlimAfterCover $fNoCover $filter $rxL $assRel
         $filter = Add-Brighten $filter
             $filter = Add-ArtCover $filter $artC
@@ -1328,7 +1330,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $camArgs2 = @('-ss', ([Math]::Max(0.0, $cut.At)).ToString('0.###', $invC), '-t', ($lenAll + 1).ToString('0.###', $invC), '-i', $cut.File)
         }
         $capAlign = $(if ($job.Align -eq 6) { 8 } else { 2 })
-        $script:artHideEnd = Get-ArtCardEnd $cutA $cutA
+        $script:artHideEnd = Get-ArtCardEnd $cutA $cutA @($script:mCuts | ForEach-Object { [double]$_.from })
         $rxL = Get-RxLayer @(@{ Out = 0.0; Src = 0.0; Len = $(if ($lenAll -gt 0) { $lenAll } else { 3600.0 }) }) $capAlign ([int]$job.Margin) ([bool]$job.Faces) $cuesJ $(if ($hookText) { , @([double]$cutA, [double]($cutA + $coverSpan)) }); $rxA = $rxL.Args
         $coverJ = Get-CoverFor $rxL.Slot; Add-Member -InputObject $rxL -NotePropertyName HeadCapPx -NotePropertyValue $(if ($coverJ -and $coverJ -is [hashtable] -and $coverJ.ContainsKey('CapPx')) { [int]$coverJ.CapPx } else { $null }) -Force
         if ($srtRel -or $hookText -or $extra2 -or $rxL.Bar) {
@@ -1339,7 +1341,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $filter += "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel$(Get-SongBarArt $rxL.Bar)"
         }
         $filter += '[v]'
-        $artC = Get-ArtCoverFor $cutA $cutA ([string]$job.Name) ((-not $hookText) -or [bool]$coverJ); $hOff = 0.0; if ($artC -and $artC.HeadFrom -and $coverJ) { $hOff = [double]$artC.HeadFrom - $cutA }
+        $artC = Get-ArtCoverFor $cutA $cutA ([string]$job.Name) ((-not $hookText) -or [bool]$coverJ) @($script:mCuts | ForEach-Object { [double]$_.from }); $hOff = 0.0; if ($artC -and $artC.HeadFrom -and $coverJ) { $hOff = [double]$artC.HeadFrom - $cutA }
         $fNoCover = $filter; if ($coverJ) { $filter = Add-HookCoverToGraph $filter $coverJ.Rel $coverJ.Height $H ($cutA + $hOff) ($cutA + $coverSpan) ([int]$job.HookAlign) $(if ([int]$job.HookAlign -eq 8) { Get-HookCoverMargin $H $brand } else { [int]$job.HookMargin }) -OnFirstFrame:([bool]$brand.firstFrame) -MaxH $(if ($job.Faces -and $rxL.Slot) { [int]($rxL.Slot.Bottom - $rxL.Slot.Top) } else { 0 }) }; $filter = Add-SlimAfterCover $fNoCover $filter $rxL $assRel
         $filter = Add-Brighten $filter
         $filter = Add-ArtCover $filter $artC

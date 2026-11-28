@@ -1173,9 +1173,9 @@ $script:ArtCoverBandMin = 140.0
 # the ordinary song card, which waits for the headline, takes over; one person UNDER holds 3.0 s. Not drawn when the room is too small for capitals
 # of 60 px with the artist under them (about 180 px of height at 1920), and the clip says so with the numbers. A real cover image would be drawn
 # through Add-RealCoverToGraph (none today: Get-RealCoverImage finds none unless a clip names a file in tools\covers).
-$script:CardCapsMin = 60.0         # px at 1920
+$script:CardCapsMin = 48.0         # px at 1920 (3b: the card is fitted to the room, down to 48; under that it is STACKED over a band)
 $script:CardCapsMax = 96.0
-$script:CardArtistMin = 40.0       # px of the artist's lettering at 1920
+$script:CardArtistMin = 34.0       # px of the artist's lettering at 1920 (it is half the title's font size above that)
 $script:CardPad = 16.0
 function Get-TextCapsRatio([string]$font) {
     Add-Type -AssemblyName System.Drawing
@@ -1224,10 +1224,12 @@ function New-FirstFrameCardPng([string]$path, $fit, $look, [double]$k) {
     return $path
 }
 $script:ArtCoverHold = 3.0
+$script:StackBand = 0.30         # 3b: the top band of a STACKED opening, of the frame's height (576 px at 1920), holds the card; his picture sits under it
+$script:StackMinHold = 2.0; $script:StackMaxHold = 4.0
 $script:ArtCoverHair = 0.25      # of the face box's height, above the box
 $script:BarChinSlack = -40.0     # the small card steps aside when the chin is more than this many px (at 1920) from its top: the finder's face box ends lower than the chin as seen (06: 12 percent covered)
 function Get-ArtCoverPlan($layout, [int]$W, [int]$H, [double]$from, [bool]$wordsOnTop = $false, [bool]$canHand = $true, [string]$title = '', [string]$artist = '', [string]$font = 'Arial Black') {
-    $o = [pscustomobject]@{ Ok = $false; Why = ''; Mode = 'under'; HeadTop = $null; X = 0; Y = 0; Width = 0; Height = 0; From = $from; To = ($from + $script:ArtCoverHold); Handoff = $null; Room = 0; FaceTop = $null; Fit = $null }
+    $o = [pscustomobject]@{ Ok = $false; Why = ''; Mode = 'under'; Band = 0; HeadTop = $null; X = 0; Y = 0; Width = 0; Height = 0; From = $from; To = ($from + $script:ArtCoverHold); Handoff = $null; Room = 0; FaceTop = $null; Fit = $null }
     if (-not ([string]$title).Trim()) { $o.Why = 'the song''s name was not established, so there is no song card to show on top (a name is never guessed) and the first frame is as it was'; return $o }
     if ($H -le $W * 1.5) { $o.Why = 'the song card on top is made for tall clips (9:16), so the first frame is as it was'; return $o }
     if (-not $layout -or -not $layout.OwnBand) { $o.Why = 'the faces picture is not used for this clip, so there is no place worked out for the song card and the first frame is as it was'; return $o }
@@ -1255,6 +1257,13 @@ function Get-ArtCoverPlan($layout, [int]$W, [int]$H, [double]$from, [bool]$words
         $o.FaceTop = [Math]::Round($boxTop, 0); $o.HeadTop = [Math]::Round($min, 0); $bot = $min - $script:ArtCoverGap * $k; $room = $bot - $top; $o.Room = [int][Math]::Floor($room)
     }
     $fit = Get-FirstFrameCardFit $title $artist $font $maxW ([Math]::Max(0.0, $room)) $k
+    if (-not $fit -and -not $two) {
+        # not even 48 px capitals fit above his head: a STACKED opening. A band of 30 percent of the height holds the card, his whole picture sits under it (scaled, nothing cropped, so his whole face stays in frame), and it goes back to the normal framing at the first cut
+        $o.Mode = 'stacked'; $o.Handoff = $null; $o.To = $from + $script:ArtCoverHold; $band = [int](2 * [Math]::Round($script:StackBand * $H / 2)); $roomB = $band - $top - $script:CardPad * $k
+        $fitB = Get-FirstFrameCardFit $title $artist $font $maxW $roomB $k
+        if ($fitB) { $o.Fit = $fitB; $o.Width = [int]$fitB.W; $o.Height = [int]$fitB.H; $o.X = [int](2 * [Math]::Floor(($W - $fitB.W) / 4)); $o.Y = [int][Math]::Round($top); $o.Band = $band; $o.Room = [int][Math]::Floor($roomB); $o.Ok = $true; return $o }
+        $o.Why = ("there is {0:N0} px of room above his head and not even a stacked band of {1:N0} px holds the song card, so the first frame is as it was" -f [Math]::Max(0, $room), $band); return $o
+    }
     if (-not $fit) { $o.Why = ("there is {0:N0} px of room{1} and the song card needs about {2:N0} px for capitals of {3:N0} px with the artist under them, so the first frame is as it was" -f [Math]::Max(0, $room), $(if ($two) { ' between the two faces' } else { " under the $([int]$top) px edge, above his head (the face box starts at $([int]$o.FaceTop) px, his head about $([int]$o.HeadTop) px)" }), ((2 * $script:CardPad + 1.30 * $script:CardCapsMin / (Get-TextCapsRatio $font) + 1.2 * $script:CardArtistMin) * $k), ($script:CardCapsMin * $k)); return $o }
     $o.Fit = $fit; $o.Width = [int]$fit.W; $o.Height = [int]$fit.H; $o.X = [int](2 * [Math]::Floor(($W - $fit.W) / 4))
     if ($two) {
@@ -1263,6 +1272,19 @@ function Get-ArtCoverPlan($layout, [int]$W, [int]$H, [double]$from, [bool]$words
         $o.Y = [int][Math]::Round($y)
     } else { $o.Y = [int][Math]::Round($top) }
     $o.Ok = $true; return $o
+}
+# The stacked opening ends at the first cut when that falls 2 to 4 s in (the change of framing hides in the cut), else at 3.0 s, the hold line (W-0470). Times are the graph clock; $cutAts the cuts on it.
+function Get-StackedOpeningEnd([double]$from, $cutAts = @()) {
+    foreach ($c in @($cutAts | Where-Object { $null -ne $_ } | Sort-Object)) { if ([double]$c -ge $from + $script:StackMinHold -and [double]$c -le $from + $script:StackMaxHold) { return [double]$c } }
+    return [double]($from + $script:ArtCoverHold)
+}
+# Lays the stacked opening over the finished picture from $From to $To: the whole frame scaled to the height under the band (nothing cut off), its sides and the band filled with a darkened soft copy of
+# the frame, and the card in the band. At $To it is simply gone, the normal framing underneath: a hard cut. Returns the graph as it was when it cannot be done.
+function Add-StackedOpeningToGraph([string]$Graph, [string]$CardRel, [int]$W, [int]$H, [int]$Band, [int]$CardX, [int]$CardY, [double]$From, [double]$To) {
+    if (([regex]::Matches($Graph, '\[v\]')).Count -ne 1 -or -not $CardRel) { return $Graph }
+    $f = { param([double]$x) $x.ToString('0.###', $script:PicInv) }; $hs = $H - $Band; $dur = [Math]::Max(0.6, $To - $From)
+    return $Graph.Replace('[v]', '[stv]') + ";[stv]split=3[sto][stb][stf];[stb]scale=$($W):$($H),boxblur=40:4,eq=brightness=-0.25[stbg];[stf]scale=-2:$($hs)[stfs];[stbg][stfs]overlay=x=(W-w)/2:y=$($Band)[stk];" +
+        "movie=$($CardRel):loop=0,setpts=N/30/TB,fps=30,format=rgba,trim=duration=$(& $f $dur),setpts=PTS+$(& $f $From)/TB[stc];[stk][stc]overlay=x=$($CardX):y=$($CardY):eof_action=pass[sts];[sto][sts]overlay=0:0:enable='between(t,$(& $f $From),$(& $f $To))'[v]"
 }
 # A real cover image (none today). Get-RealCoverImage finds one only when the clip's own notes name a file that is in tools\covers; the app fetches nothing.
 # Add-RealCoverToGraph would lay it where the card goes (its height square, at the card's left); with no image it hands the graph back untouched.
