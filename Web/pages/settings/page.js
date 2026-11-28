@@ -172,8 +172,9 @@
       var pvBox = el('div', { cls: 'sx-pvbox', id: 'sx-pv-box' }); var pvImg = el('img', { id: 'sx-pv-img', attrs: { alt: '' } }); pvImg.hidden = true; var pvStatus = el('p', { cls: 'sx-pvstatus ui-empty', id: 'sx-pv-status' });
       pvBox.appendChild(pvImg); pvBox.appendChild(pvStatus); pvCol.appendChild(pvBox);
       var pvWhich = ui.segmented(PV, { value: 'gameplay', label: 'Which layout the preview shows', onChange: function (v) { pv.which = v; pv.picked = true; showPreview(); } }); pvWhich.root.id = 'sx-pv-which'; pvWhich.root.classList.add('sx-pvwhich'); pvCol.appendChild(pvWhich.root);
-      var pvNote = el('p', { cls: 'sx-note', id: 'sx-pv-note' }); pvCol.appendChild(pvNote);
-      var pvFrom = el('p', { cls: 'sx-note sx-from', id: 'sx-pv-from' }); pvCol.appendChild(pvFrom);
+      var pvStrip = el('div', 'sx-pvstrip'); pvBox.appendChild(pvStrip);
+      var pvNote = el('p', { cls: 'sx-note', id: 'sx-pv-note' }); pvStrip.appendChild(pvNote);
+      var pvFrom = el('p', { cls: 'sx-note sx-from', id: 'sx-pv-from' }); pvStrip.appendChild(pvFrom);
       var pvRefresh = ui.button('Refresh', { icon: 'refresh', onClick: function () { startPreview(pv.at); } }); pvRefresh.id = 'sx-pv-refresh';
       var pvNext = ui.button('Another frame', { onClick: function () { startPreview(Math.max(0, pv.at) + 6); } }); pvNext.id = 'sx-pv-next';
       pvCol.appendChild(el('div', 'sx-pvbtns', [pvRefresh, pvNext]));

@@ -412,10 +412,12 @@ try {
             }
             Check 'the preview box is 450 px tall and the whole Clips view fits the 1448 x 889 window with no page scroll; the empty line is the one grey line' {
                 Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="clips"]'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 300
-                $o = Invoke-SxJs '({ box: Math.round(document.getElementById(''sx-pv-box'').getBoundingClientRect().height), docH: document.documentElement.scrollHeight, winH: window.innerHeight, bodyH: document.body.scrollHeight, foot: Math.round(document.getElementById(''sx-save'').getBoundingClientRect().bottom), empty: getComputedStyle(document.getElementById(''sx-pv-status'')).color === getComputedStyle(document.querySelector(''.ui-sub'')).color })'
+                $o = Invoke-SxJs '({ box: Math.round(document.getElementById(''sx-pv-box'').getBoundingClientRect().height), docH: document.documentElement.scrollHeight, winH: window.innerHeight, bodyH: document.body.scrollHeight, foot: Math.round(document.getElementById(''sx-save'').getBoundingClientRect().bottom), col: [document.getElementById(''sx-preview'').scrollHeight, document.getElementById(''sx-preview'').clientHeight], btns: [Math.round(document.getElementById(''sx-pv-refresh'').getBoundingClientRect().bottom), Math.round(document.getElementById(''sx-pv-next'').getBoundingClientRect().bottom)], empty: getComputedStyle(document.getElementById(''sx-pv-status'')).color === getComputedStyle(document.querySelector(''.ui-sub'')).color })'
                 [void]$wsNotes.Add("Settings Clips view at 1448 x 889: preview box $($o.box) px, document $($o.docH) px of $($o.winH), SAVE bottom at $($o.foot)")
                 Test-WsSame $o.box 450 'the preview box'
                 if ($o.docH -gt $o.winH -or $o.bodyH -gt $o.winH) { throw "the page scrolls: document $($o.docH), body $($o.bodyH), window $($o.winH)" }
+                if ([int]$o.col[0] -gt [int]$o.col[1]) { throw "the Preview column scrolls: scrollHeight $($o.col[0]) > clientHeight $($o.col[1])" }
+                if ([int]$o.btns[0] -gt $o.winH -or [int]$o.btns[1] -gt $o.winH) { throw "Refresh / Another frame are below the viewport: $($o.btns -join ', ') of $($o.winH)" }
                 if ($o.foot -gt $o.winH) { throw "SAVE is below the window: $($o.foot)" }
             }
             Check 'a tab whose part is changed and not saved carries the changed mark (markChanged); Save clears it; the other tabs are not marked' {

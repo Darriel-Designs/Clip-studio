@@ -22,7 +22,7 @@
 #page-settings .sx-layouts .ui-toggle + .ui-toggle { border-top: 1px solid var(--hair); }
 #page-settings .sx-help { display: none; margin: 6px 0 0 0; font-size: 14px; line-height: 18px; color: var(--sub); }
 #page-settings.sx-showhelp .sx-help { display: block; }
-#page-settings .sx-from { margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-settings .sx-from { margin-top: 2px; }
 #page-settings .sx-note { margin: 6px 0 0 0; font-size: 14px; line-height: 18px; color: var(--sub); }
 #page-settings .sx-fact { margin: 0 0 6px 0; font-size: 15px; line-height: 19px; color: var(--text); }
 #page-settings .sx-fieldlabel { margin: 0 0 6px 0; font-size: 14px; color: var(--sub); }
@@ -40,11 +40,13 @@
 
 /* the Preview: the picture in its box (a box stays round a picture), the empty line at its top left (ruling 18) */
 #page-settings .sx-pvbox { position: relative; height: 450px; background: var(--stage); border: 1px solid var(--hair); overflow: hidden; }
-#page-settings #sx-pv-img { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); object-fit: contain; }
+#page-settings #sx-pv-img { position: absolute; left: 8px; top: 8px; width: calc(100% - 16px); height: calc(100% - 74px); object-fit: contain; }
+#page-settings .sx-pvstrip { position: absolute; left: 10px; right: 10px; bottom: 6px; }
+#page-settings .sx-pvstrip .sx-note { margin: 0; }
 #page-settings .sx-pvstatus { position: absolute; left: 14px; right: 14px; top: 14px; margin: 0; font-size: 15px; line-height: 19px; color: var(--sub); }
-#page-settings .sx-pvwhich { margin-top: 8px; border-bottom: 0; }
+#page-settings .sx-pvwhich { margin-top: 6px; border-bottom: 0; padding-bottom: 0; }
 #page-settings .sx-pvwhich button { flex: 1 0 30%; padding: 6px 4px; font-size: 14px; }
-#page-settings .sx-pvbtns { display: flex; margin-top: 10px; }
+#page-settings .sx-pvbtns { display: flex; margin-top: 6px; }
 #page-settings .sx-pvbtns .ui-pill { flex: 1; }
 #page-settings .sx-pvbtns .ui-pill + .ui-pill { margin-left: 8px; }
 
