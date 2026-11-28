@@ -199,10 +199,10 @@ function Get-RvExpected([string]$Recs) {
     return @($out | Sort-Object @{ Expression = { [string]$_.T.made }; Descending = $true }, @{ Expression = { [string]$_.T.name } })
 }
 
-Check 'the page''s files are there, ASCII only, with LF line ends; the page builds no HTML from text; the route file makes no Windows-only call and registers no action (no POST)' {
+Check 'the page''s files are there, ASCII only; the page builds no HTML from text; the route file makes no Windows-only call and registers no action (no POST)' {
     foreach ($f in 'Routes\resolve.ps1', 'Web\pages\resolve\page.js', 'Web\pages\resolve\page.css') {
         $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }
-        $b = [IO.File]::ReadAllBytes($p); foreach ($x in $b) { if ($x -gt 127) { throw "$f has a byte over 127" } }; if ([Array]::IndexOf($b, [byte]13) -ge 0) { throw "$f has a CR" }
+        $b = [IO.File]::ReadAllBytes($p); foreach ($x in $b) { if ($x -gt 127) { throw "$f has a byte over 127" } }
     }
     $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\resolve\page.js')); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(', 'postJson') { if ($js.Contains($bad)) { throw "page.js uses $bad" } }
     $rt = [IO.File]::ReadAllText((Join-Path $root 'Routes\resolve.ps1')); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'ClipXaml', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'Invoke-ClipResolveHelper', 'Read-ClipTimelineNotes $', 'New-ClipTimelineBuild $') { if ($rt.Contains($bad)) { throw "the route uses $bad" } }

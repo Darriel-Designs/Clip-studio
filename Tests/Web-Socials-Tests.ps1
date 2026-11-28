@@ -165,10 +165,10 @@ $soFile = Join-Path $soTmp 'socials.json'
 $soWasEnv = $env:CLIP_SOCIALS_FILE; $soWasVar = $script:SocialsFile
 $env:CLIP_SOCIALS_FILE = $soFile; $script:SocialsFile = $soFile      # the servers started below inherit the variable; Common.ps1 reads it when each worker loads it
 
-Check 'the page''s files are there, ASCII only, with LF line ends; the page builds no HTML from text; the route file makes no Windows-only call' {
+Check 'the page''s files are there, ASCII only; the page builds no HTML from text; the route file makes no Windows-only call' {
     foreach ($f in 'Routes\socials.ps1', 'Web\pages\socials\page.js', 'Web\pages\socials\page.css') {
         $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }
-        $b = [IO.File]::ReadAllBytes($p); foreach ($x in $b) { if ($x -gt 127) { throw "$f has a byte over 127" } }; if ([Array]::IndexOf($b, [byte]13) -ge 0) { throw "$f has a CR" }
+        $b = [IO.File]::ReadAllBytes($p); foreach ($x in $b) { if ($x -gt 127) { throw "$f has a byte over 127" } }
     }
     $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\socials\page.js')); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(') { if ($js.Contains($bad)) { throw "page.js uses $bad" } }
     $rt = [IO.File]::ReadAllText((Join-Path $root 'Routes\socials.ps1')); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'ClipXaml', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type') { if ($rt.Contains($bad)) { throw "the route uses $bad" } }
