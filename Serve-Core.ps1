@@ -238,7 +238,12 @@ function Start-ClipJobChild([string]$Script, [string[]]$Arguments = @()) {
 }
 # Ends a job's process and every process it started: Platform.ps1's Stop-ClipProcessTree (Windows: taskkill /F /T, so under 5.1 too an ffmpeg it started ends with it;
 # elsewhere .NET's Process.Kill(true)). A process that has already ended is left alone.
-function Stop-ClipJobProcess($p) { if (-not $p -or $p.HasExited) { return }; Stop-ClipProcessTree $p }
+function Stop-ClipJobProcess($p) {
+    if (-not $p -or $p.HasExited) { return }
+    # taskkill's own complaint (a child that had already ended) is an error record under the server's ErrorActionPreference Stop in 5.1: it must not fail the request
+    try { Stop-ClipProcessTree $p } catch { Add-SilentError $_ }
+    try { if (-not $p.HasExited) { $p.Kill() } } catch { Add-SilentError $_ }
+}
 function Start-ClipJob([string]$Kind, $Body) {
     $k = $script:ClipJobKinds[$Kind]; if (-not $k) { return (Out-ClipError 404 'Not a job.') }
     $key = ''; if ($k.Key) { $key = [string](& $k.Key $Body) }
