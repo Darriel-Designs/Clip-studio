@@ -7,7 +7,8 @@
 # The Clip Studio app (made by Make-ClipStudioApp.command) uses the same start through these, so the start lives in this one file:
 #   --serve-only            start (or find) the server and print, for the app: "URL <address>" and then "OURS <pid>" (this start began it) or
 #                           "FOUND <pid>" (it was running already); or "ERROR <one plain line>" and exit 1. Opens nothing, waits for no key.
-#   --jobs <pid>            the jobs still running on that server: a line "JOB <kind> <id>" each, then "WORDS <the sentence the quit question uses>"
+#   --jobs <pid>            the jobs still running on that server: a line "JOB <kind> <id>" each (his), "BACKGROUND <kind> <id>" each (the pages' own, M22),
+#                           then "WORDS <the sentence the quit question uses>" (his jobs only)
 #   --stop <pid>            stop that server (only a Serve-ClipStudio.ps1 of the instance main), then clear its one-copy file
 #   --stop-when-idle <pid>  leave a small watcher in the background that stops that server once no job is running, and return at once
 #   --app-window            road C: the same start, then Chrome or Edge in app mode with Clip Studio's own profile (else Safari)
@@ -76,6 +77,41 @@ info_pid() {
   /usr/bin/sed -n 's/.*"Pid":\([0-9][0-9]*\).*/\1/p' "$INFO"
 }
 
+# The code's version the one-copy file names (the running server wrote it at its start; an engine from before M22 writes none), or nothing.
+info_version() {
+  [[ -f "$INFO" ]] || return 1
+  /usr/bin/sed -n 's/.*"Version":"\([^"]*\)".*/\1/p' "$INFO"
+}
+
+# The version of the code on disk, worked out as the server works it out (Serve-Core.ps1 Get-ClipCodeVersion): VERSION's text with every space taken out, then
+# " (<the first 7 of HEAD's commit>)" when this folder is a git checkout. The commit is READ from the .git files, never asked of git: on a Mac without the
+# Command Line Tools /usr/bin/git opens an install dialog.
+code_version() {
+  local v="" g="$HERE/.git" head="" ref sha="" common
+  [[ -f "$HERE/VERSION" ]] && v="$(/usr/bin/tr -d ' \t\r\n' < "$HERE/VERSION")"
+  if [[ -f "$g" ]]; then
+    g="$(/usr/bin/sed -n 's|^gitdir: ||p' "$g" | /usr/bin/head -n 1)"
+    [[ -n "$g" && "$g" != /* ]] && g="$HERE/$g"
+  fi
+  if [[ -n "$g" && -f "$g/HEAD" ]]; then
+    head="$(<"$g/HEAD")"
+    common="$g"
+    if [[ -f "$g/commondir" ]]; then common="$(<"$g/commondir")"; [[ "$common" == /* ]] || common="$g/$common"; fi
+    if [[ "$head" == "ref: "* ]]; then
+      ref="${head#ref: }"
+      if [[ -f "$g/$ref" ]]; then sha="$(<"$g/$ref")"
+      elif [[ -f "$common/$ref" ]]; then sha="$(<"$common/$ref")"
+      elif [[ -f "$common/packed-refs" ]]; then sha="$(/usr/bin/awk -v r="$ref" '$2 == r { print $1; exit }' "$common/packed-refs")"
+      fi
+    else
+      sha="$head"
+    fi
+  fi
+  sha="${sha[1,7]}"
+  if [[ "$sha" =~ '^[0-9a-f]{7}$' ]]; then v="$v ($sha)"; fi
+  print -r -- "$v"
+}
+
 # True when <pid> is alive and is Clip Studio's own server of the instance main (so nothing else is ever stopped by this file).
 is_our_server() {
   [[ "$1" == <-> ]] || return 1
@@ -98,7 +134,8 @@ stop_server() {
 
 # The jobs still running on the server <pid>, read from the server itself (GET /api/jobs, with the start token as a reading token: the same right the
 # page has to read; nothing is changed). The address comes from the one-copy file, never from the command line (a command line is visible to others).
-# Prints "JOB <kind> <id>" for each running job; returns 2 when the server cannot be asked.
+# Prints "JOB <kind> <id>" for each running job he started, and "BACKGROUND <kind> <id>" for one the pages started by themselves on a visit (the server marks it
+# Background, M22; an engine from before M22 marks none, so all its jobs count as his); returns 2 when the server cannot be asked.
 list_running_jobs() {
   local pid="$1" url base tok text re
   [[ "$(info_pid)" == "$pid" ]] || return 2
@@ -107,11 +144,18 @@ list_running_jobs() {
   tok="${url#*\?t=}"; tok="${tok%%&*}"
   [[ "$base" =~ '^http://127\.0\.0\.1:[0-9]+$' && "$tok" =~ '^[0-9a-f]+$' ]] || return 2
   text="$(/usr/bin/curl -s -f --max-time 5 -H "X-Clip-Token: $tok" "$base/api/jobs")" || return 2
-  re='"Id":"([^"]*)","Kind":"([^"]*)","Page":"[^"]*","State":"running"'
+  re='"Id":"([^"]*)","Kind":"([^"]*)","Page":"[^"]*","State":"running"(,"Background":(true|false))?'
   while [[ "$text" =~ $re ]]; do
-    print -r -- "JOB ${match[2]} ${match[1]}"
+    if [[ "${match[4]}" == true ]]; then print -r -- "BACKGROUND ${match[2]} ${match[1]}"; else print -r -- "JOB ${match[2]} ${match[1]}"; fi
     text="${text[$((MEND + 1)),-1]}"
   done
+  return 0
+}
+
+# Of list_running_jobs' lines (one text), only his: the JOB lines. The quit asks, and the watcher waits, only about these (M22, the fresh review's finding 10).
+his_jobs() {
+  local l
+  for l in ${(f)1}; do [[ "$l" == "JOB "* ]] && print -r -- "$l"; done
   return 0
 }
 
@@ -138,8 +182,9 @@ jobs_words() {
 if [[ "$MODE" == jobs ]]; then
   OUT="$(list_running_jobs "$ARG_PID")"
   if [[ $? -eq 2 ]]; then print -r -- "ERROR the server could not be asked"; exit 1; fi
-  JOBS=( ${(f)OUT} )
-  for J in $JOBS; do print -r -- "$J"; done
+  ALL=( ${(f)OUT} )
+  for J in $ALL; do print -r -- "$J"; done
+  JOBS=( ${(M)ALL:#JOB *} )
   (( ${#JOBS} )) && print -r -- "WORDS $(jobs_words $JOBS)"
   exit 0
 fi
@@ -163,6 +208,7 @@ if [[ "$MODE" == watch-idle ]]; then
     [[ -f "$WATCH" && "$(<"$WATCH")" == "$$ $ARG_PID" ]] || exit 0
     LINES="$(list_running_jobs "$ARG_PID")"
     if [[ $? -eq 2 ]]; then (( MISSES++ )); else MISSES=0; fi
+    LINES="$(his_jobs "$LINES")"      # a job the pages started by themselves does not keep the engine (M22)
     if [[ -z "$LINES" ]] && (( MISSES == 0 || MISSES >= 2 )); then stop_server "$ARG_PID"; break; fi
   done
   [[ -f "$WATCH" && "$(<"$WATCH")" == "$$ $ARG_PID" ]] && /bin/rm -f -- "$WATCH"
@@ -185,6 +231,26 @@ if [[ -n "$URL" && "$MODE" != plain && -f "$WATCH" ]]; then
     [[ "${W[1]}" == <-> ]] && kill -TERM "${W[1]}" 2>/dev/null
     /bin/rm -f -- "$WATCH"
     OURS="${W[2]}"
+  fi
+fi
+# An engine left running from OLDER code (M22, the fresh review's finding 7b): its version (the one-copy file) is not the code's on disk. With no job of his
+# running on it (the jobs answer says so; one the pages start by themselves on a visit does not count), it is stopped and a new one is started from the code
+# on disk. With a job of his running, or when it cannot be asked, it is kept and used, and the start says so (OLD, for the app). Only Clip Studio's own
+# server of the instance main is ever stopped (stop_server checks is_our_server).
+OLD_SAID=""
+if [[ -n "$URL" ]]; then
+  RUN_PID="$(info_pid)"; RUN_VER="$(info_version)"; CODE_VER="$(code_version)"
+  if [[ -n "$CODE_VER" && "$RUN_VER" != "$CODE_VER" ]] && is_our_server "$RUN_PID"; then
+    OLD_OUT="$(list_running_jobs "$RUN_PID")"; OLD_RC=$?
+    OLD_HIS=( ${(M)${(f)OLD_OUT}:#JOB *} )
+    if [[ $OLD_RC -eq 0 ]] && (( ${#OLD_HIS} == 0 )); then
+      stop_server "$RUN_PID"
+      if ! kill -0 "$RUN_PID" 2>/dev/null; then URL=""; OURS=""; [[ "$MODE" == plain ]] && print "The Clip Studio that was running was older code (${RUN_VER:-no version}): it was stopped, and the new one is starting."; fi
+    elif [[ $OLD_RC -eq 0 ]]; then
+      OLD_SAID="The engine running is older code (${RUN_VER:-no version}; the code here is $CODE_VER), and it is kept: $(jobs_words $OLD_HIS) Quit Clip Studio when it is done, and open it again."
+    else
+      OLD_SAID="The engine running is older code (${RUN_VER:-no version}; the code here is $CODE_VER). It could not be asked whether it is working, so it is kept. Quit Clip Studio and open it again."
+    fi
   fi
 fi
 if [[ -z "$URL" ]]; then
@@ -241,6 +307,7 @@ if [[ "$MODE" == plain ]]; then
   /usr/bin/open "$URL"
 
   print ""
+  [[ -n "$OLD_SAID" ]] && print -r -- "$OLD_SAID"
   print "Clip Studio is open in your browser."
   print "Closing this window does not stop it. To stop it: run   pkill -f Serve-ClipStudio.ps1   in Terminal."
   print "To open it again, double-click this file again: it opens the same copy."
@@ -250,6 +317,7 @@ fi
 if [[ "$MODE" == serve-only ]]; then
   print -r -- "URL $URL"
   if [[ -n "$OURS" ]]; then print -r -- "OURS $OURS"; else print -r -- "FOUND $(info_pid)"; fi
+  [[ -n "$OLD_SAID" ]] && print -r -- "OLD $OLD_SAID"
   exit 0
 fi
 
@@ -279,7 +347,7 @@ finish_ours() {
   local -a running
   local out
   out="$(list_running_jobs "$OURS")"
-  running=( ${(f)out} )
+  running=( ${(M)${(f)out}:#JOB *} )
   if (( ${#running} )); then
     local answer
     answer="$(/usr/bin/osascript -e 'on run argv' -e 'button returned of (display dialog (item 1 of argv) buttons {"Open the window again", "Keep working and quit when done"} default button 2 with title "Clip Studio")' -e 'end run' "$(jobs_words $running)" 2>/dev/null)"
@@ -297,7 +365,7 @@ finish_ours() {
 on_quit() {
   if [[ -n "$WINDOW_PID" ]] && kill -0 "$WINDOW_PID" 2>/dev/null; then kill -TERM "$WINDOW_PID" 2>/dev/null; fi
   if [[ -n "$OURS" ]]; then
-    if [[ -n "$(list_running_jobs "$OURS")" ]]; then /bin/zsh "$HERE/Start-ClipStudioWeb.command" --stop-when-idle "$OURS"; else stop_server "$OURS"; fi
+    if [[ -n "$(his_jobs "$(list_running_jobs "$OURS")")" ]]; then /bin/zsh "$HERE/Start-ClipStudioWeb.command" --stop-when-idle "$OURS"; else stop_server "$OURS"; fi
   fi
   exit 0
 }

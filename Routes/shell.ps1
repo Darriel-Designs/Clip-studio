@@ -1,5 +1,5 @@
 # Routes for the shell itself (the menu, the status line, what is remembered between starts, a clean stop). Loaded by Serve-Core.ps1 into every worker. ASCII-only source.
-#   GET  /api/shell          the pages that exist, the menu's counts, the status line, the menu's fold (and FoldSaved: whether he ever chose it) and the last page (settings.json, as the app keeps them)
+#   GET  /api/shell          the pages that exist, the menu's counts, the status line, the menu's fold (and FoldSaved: whether he ever chose it) and the last page (settings.json, as the app keeps them), Missing (a tool)
 #   POST /api/shell/fold     { state: 'open' | 'folded' }   Save-MenuFold (Skin-Picker.ps1), the very function the app's window uses
 #   POST /api/shell/page     { page: '<name>' }             the last page shown, key 'webPage' in settings.json (written the way Save-MenuFold writes 'menu')
 #   POST /api/shell/quit     {}                             the server stops cleanly (the window's Close)
@@ -14,7 +14,7 @@ function Get-ShellFacts {
     $unseen = @($rows | Where-Object { -not $_.Seen }).Count
     $posted = @(Get-ReadyToPostClips).Count
     $folder = Get-RecordingFolder; $found = 0
-    foreach ($r in @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.(mp4|mkv|mov)$' })) {
+    foreach ($r in @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { Test-HomeRecordingFile $_ })) {      # M23: the list's own rule (Home-Model.ps1)
         $found += @(Get-ChildItem -LiteralPath (Get-RecordingClipsFolder $r.FullName) -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue).Count
     }
     # Today's status word (Clip-Home.ps1 Refresh-Status) without its first and last parts, which read Windows processes: what is running now, and whether the background part is on.
@@ -69,6 +69,8 @@ Register-ClipRoute -Method GET -Page shell -Path '/api/shell' -Handler {
         Pages = @(Get-ClipPageNames); Fold = (Get-MenuFold); FoldSaved = [bool](Test-MenuFoldSaved); LastPage = (Get-WebLastPage); Opening = (Get-OpeningPage $s.Rows.Count)
         Unseen = $s.Unseen; Found = $s.Found; Posted = $s.Posted; Status = $s.Status; Running = $running; TestHooks = [bool]$ClipShared.TestHooks
         Remote = (Get-ClipRemoteView $R)      # Remote-View.ps1 (M8): did this request come from another device, and what may one do; Remote and Lan false without -Lan
+        Version = $(if ($ClipShared.ContainsKey('Version')) { [string]$ClipShared.Version } else { [string](Get-ClipCodeVersion) })      # M22: the code this engine runs (Serve-Core.ps1 Get-ClipCodeVersion, read at its start)
+        Missing = (Get-ClipToolsMissingSaid)      # M22: the start's "Missing tool: ..." sentence for the pages to show once ('' when nothing is missing; Serve-Core.ps1)
     })
 }
 Register-ClipRoute -Method POST -Page shell -Path '/api/shell/fold' -MaxBody 256 -Handler {

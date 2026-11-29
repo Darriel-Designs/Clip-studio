@@ -61,6 +61,50 @@ function Get-ClipToolsMissingLine {
     if (-not (Test-ClipIsWindows)) { $where += '/opt/homebrew/bin'; $where += '/usr/local/bin' }
     return "Missing tool: $(Get-ClipToolName 'ffmpeg') and $name were not found on this machine, so no still, length or clip can be made. It looked in $($where -join ', '). Put both in one of those folders (together) and start again."
 }
+# The same line for the pages (M22, the fresh review's finding 6): Serve-ClipStudio.ps1 works it out once at the start into $ClipShared.ToolsMissing and /api/shell sends it
+# as Missing ('' when nothing is missing). A worker that has none (a probe) works it out here.
+function Get-ClipToolsMissingSaid {
+    if ($ClipShared -and $ClipShared.ContainsKey('ToolsMissing')) { return [string]$ClipShared.ToolsMissing }
+    try { return [string](Get-ClipToolsMissingLine) } catch { Add-SilentError $_; return '' }
+}
+# The code's version (M22, the fresh review's finding 7b): VERSION's text (every space taken out) and, when this folder is a git checkout, " (<the first 7 of HEAD's
+# commit>)", e.g. "2026.11.21.6 (cbaacd2)". The commit is READ from the .git files (HEAD, the branch's ref file or packed-refs; a worktree's "gitdir:" file and its
+# commondir), never asked of git: on a Mac without the Command Line Tools /usr/bin/git opens an install dialog. Start-ClipStudioWeb.command code_version reads the same
+# files the same way, so a start can tell an engine left from older code. Serve-ClipStudio.ps1 reads it once, at the start.
+function Get-ClipCodeVersion([string]$Root = $script:CoreRoot) {
+    $v = ''; try { $vf = Join-Path $Root 'VERSION'; if ([IO.File]::Exists($vf)) { $v = ([IO.File]::ReadAllText($vf)) -replace '\s', '' } } catch { Add-SilentError $_ }
+    $sha = ''
+    try {
+        $g = Join-Path $Root '.git'
+        if ([IO.File]::Exists($g)) { $m = [regex]::Match([IO.File]::ReadAllText($g), '(?m)^gitdir: (.+?)\s*$'); $g = $(if ($m.Success) { $p = $m.Groups[1].Value; if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $Root $p } } else { '' }) }
+        if ($g -and [IO.File]::Exists((Join-Path $g 'HEAD'))) {
+            $head = ([IO.File]::ReadAllText((Join-Path $g 'HEAD'))).Trim()
+            $common = $g; $cf = Join-Path $g 'commondir'
+            if ([IO.File]::Exists($cf)) { $c = ([IO.File]::ReadAllText($cf)).Trim(); $common = $(if ([IO.Path]::IsPathRooted($c)) { $c } else { Join-Path $g $c }) }
+            if ($head.StartsWith('ref: ')) {
+                $ref = $head.Substring(5).Trim()
+                foreach ($d in $g, $common) { $rf = Join-Path $d $ref; if (-not $sha -and [IO.File]::Exists($rf)) { $sha = ([IO.File]::ReadAllText($rf)).Trim() } }
+                $pr = Join-Path $common 'packed-refs'
+                if (-not $sha -and [IO.File]::Exists($pr)) { foreach ($l in [IO.File]::ReadAllLines($pr)) { $parts = $l.Split(' '); if ($parts.Count -eq 2 -and $parts[1] -ceq $ref) { $sha = $parts[0]; break } } }
+            } else { $sha = $head }
+        }
+    } catch { Add-SilentError $_; $sha = '' }
+    if ($sha.Length -ge 7 -and $sha.Substring(0, 7) -cmatch '^[0-9a-f]{7}$') { $v = "$v ($($sha.Substring(0, 7)))" }
+    return $v
+}
+# A still or thumbnail that cannot be made because ffmpeg is missing is answered with a small plain dark picture (16 x 9, the page's own dark #0C0C0C, a PNG held here),
+# so a page shows a dark tile and never the browser's broken-picture icon. It carries X-Clip-Still: no-ffmpeg, and the server's own Cache-Control: no-store (Set-SafeHeaders),
+# so once ffmpeg is there the real picture is asked again. A still that is missing for any other reason keeps its plain 404.
+$script:ClipNoToolStillPng = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAABAAAAAJCAIAAAC0SDtlAAAAEUlEQVR42mPgIREwjGoYFBoAc9gUQWBGa44AAAAASUVORK5CYII=')
+function Test-ClipNoFfmpeg { try { return (-not (Get-ClipFfmpeg)) } catch { Add-SilentError $_; return $false } }
+function Out-ClipNoToolStill { return @{ ClipReply = 'blank'; Status = 200 } }
+# $Text: the answer when ffmpeg IS there (the route's own 404 words).
+function Out-ClipStillMissing([string]$Text) { if (Test-ClipNoFfmpeg) { return (Out-ClipNoToolStill) }; return (Out-ClipError 404 $Text) }
+function Send-ClipNoToolStill($req, $res) {
+    $b = $script:ClipNoToolStillPng
+    $res.StatusCode = 200; $res.ContentType = 'image/png'; $res.Headers['X-Clip-Still'] = 'no-ffmpeg'; $res.ContentLength64 = $b.Length
+    if ($req.HttpMethod -ne 'HEAD') { $res.OutputStream.Write($b, 0, $b.Length) }
+}
 
 # ---------- registering ----------
 # A page's GET and POST handlers. The path is /api/<page> or /api/<page>/<name> (lower case, letters, digits and dashes): a builder's page owns its own corner of the address
@@ -85,12 +129,14 @@ function Register-ClipRoute {
 #   -OnEnd    { param($Job, $Result) } runs ONCE when the job has ended (done, failed or cancelled), on whichever request first sees it end (a status poll, /api/jobs, or the
 #             shell's /api/shell, which the page polls every 15 s even when the page that started the job is no longer shown). $Result is the result file's JSON or $null.
 #             Return a short line (it is logged). For what the server must do after a job, not the page: the Library's chat note, for example.
+#   -Background  (M22) a job the pages start BY THEMSELVES on a visit (a still, a preview, a draft), never on his press: GET /api/jobs marks it Background, the quit asks
+#             nothing about it (Start-ClipStudioWeb.command and the Mac host count only the others) and it is stopped quietly with the engine.
 function Register-ClipJob {
     param([Parameter(Mandatory)][string]$Page, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Start,
-          [scriptblock]$Key, [scriptblock]$Progress, [scriptblock]$Cancel, [scriptblock]$OnEnd)
+          [scriptblock]$Key, [scriptblock]$Progress, [scriptblock]$Cancel, [scriptblock]$OnEnd, [switch]$Background)
     $kind = "$Page.$Name"
     if ($script:ClipJobKinds.ContainsKey($kind)) { throw "Register-ClipJob: $kind is registered twice" }
-    $script:ClipJobKinds[$kind] = @{ Page = $Page; Name = $Name; Start = $Start; Key = $Key; Progress = $Progress; Cancel = $Cancel; OnEnd = $OnEnd }
+    $script:ClipJobKinds[$kind] = @{ Page = $Page; Name = $Name; Start = $Start; Key = $Key; Progress = $Progress; Cancel = $Cancel; OnEnd = $OnEnd; Background = [bool]$Background }
     $k = $kind
     Register-ClipRoute -Method POST -Page $Page -Path "/api/$Page/$Name" -Handler ([scriptblock]::Create("param(`$R) Start-ClipJob '$k' `$R.Body"))
 }
@@ -326,7 +372,8 @@ function Get-ClipJobView($j) {
         try { if ((Get-Item -LiteralPath $j.ResultFile).Length -le 1MB) { $result = [IO.File]::ReadAllText($j.ResultFile) | ConvertFrom-ClipJson } } catch { Add-SilentError $_ }
     }
     $end = $(if ($j.Ended) { $j.Ended } else { [DateTime]::UtcNow })
-    return [ordered]@{ Id = $j.Id; Kind = $j.Kind; Page = $j.Page; State = $j.State; Pid = $j.Pid; ExitCode = $j.ExitCode; Started = $j.Started.ToString('o'); Seconds = [Math]::Round(($end - $j.Started).TotalSeconds, 1)
+    # Background (M22) comes right after State: Start-ClipStudioWeb.command reads the four before it and it in this order (its re='...' line)
+    return [ordered]@{ Id = $j.Id; Kind = $j.Kind; Page = $j.Page; State = $j.State; Background = [bool]($k -and $k.Background); Pid = $j.Pid; ExitCode = $j.ExitCode; Started = $j.Started.ToString('o'); Seconds = [Math]::Round(($end - $j.Started).TotalSeconds, 1)
         Progress = $prog; Result = $result; Note = $j.Note }
 }
 function Stop-ClipJob($j) {
@@ -460,6 +507,7 @@ function Send-ClipReply($req, $res, $reply, [string]$What = '') {
             'json' { Send-Json $res $reply.Status $reply.Data; return }
             'text' { if ($What -and $reply.Status -ge 400) { Write-ClipLog "$What refused ($($reply.Status)): $($reply.Text)" }; Send-Text $res $reply.Status $reply.Text; return }
             'file' { Send-File $req $res $reply.Path; return }
+            'blank' { Send-ClipNoToolStill $req $res; return }      # M22: no ffmpeg here, a plain dark still (Out-ClipNoToolStill)
             'done' { if ($What) { Write-ClipLog "$What : $(if ($reply.Changed) { $reply.Changed } else { 'nothing changed' })" }; Send-Json $res 200 ([ordered]@{ ok = $true; changed = [string]$reply.Changed; data = $reply.Data }); return }
         }
     }
@@ -535,7 +583,7 @@ function Invoke-ClipRequest($ctx) {
         if ($remote) { $at = Get-ClipRemoteStillAt $at $facts.Length }      # another device: a whole second, one ffmpeg at a time, a capped cache of its own (M15)
         elseif ($null -ne $facts.Length -and $at -gt [double]$facts.Length - 0.1) { $at = [Math]::Max(0.0, [double]$facts.Length / 2) }
         $still = $(if ($remote) { Get-ClipRemoteStill $f $at } else { Get-PreviewPoster $f $at })
-        if (-not $still) { Send-Text $res 404 'No still could be made of this clip.'; return }
+        if (-not $still) { if (Test-ClipNoFfmpeg) { Send-ClipNoToolStill $req $res } else { Send-Text $res 404 'No still could be made of this clip.' }; return }      # M22: no ffmpeg, a dark tile
         Send-File $req $res $still; return
     }
     $route = $script:ClipGets[$path]

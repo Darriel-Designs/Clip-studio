@@ -214,11 +214,13 @@ Say line (Get-ClipToolsMissingLine)
 }
 Check 'item 4: the server prints the line once, after its address (a script reads the first line), and also writes it to its log, and never lets it stop the start' {
     $src = [IO.File]::ReadAllText($slServer)
-    $u = $src.IndexOf('if ($PrintUrl) { [Console]::Out.WriteLine("URL $url")'); $m = $src.IndexOf('$toolsLine = Get-ClipToolsMissingLine'); $c = [regex]::Matches($src, [regex]::Escape('$toolsLine = Get-ClipToolsMissingLine;')).Count
-    if ($u -lt 0 -or $m -lt 0) { throw 'the address print or the tools line is not in Serve-ClipStudio.ps1' }
-    if ($m -lt $u) { throw 'the tools line is printed before the address' }
-    Test-SlSame $c 1 'places that print it'
-    if ($src -notmatch '\$toolsLine = Get-ClipToolsMissingLine; if \(\$toolsLine\) \{ \[Console\]::Out\.WriteLine\(\$toolsLine\); \[Console\]::Out\.Flush\(\); Write-ClipLog \$toolsLine \} \} catch \{ Add-SilentError \$_ \}') { throw 'the line is not printed and logged inside a try' }
+    # M22: the line is worked out once BEFORE the address (into $ClipShared.ToolsMissing, so /api/shell can send it) and printed once AFTER it
+    $u = $src.IndexOf('if ($PrintUrl) { [Console]::Out.WriteLine("URL $url")'); $w = $src.IndexOf("`$toolsLine = ''; try { `$toolsLine = [string](Get-ClipToolsMissingLine) } catch { Add-SilentError `$_ }")
+    $p = $src.IndexOf('try { if ($toolsLine) { [Console]::Out.WriteLine($toolsLine); [Console]::Out.Flush(); Write-ClipLog $toolsLine } } catch { Add-SilentError $_ }')
+    if ($u -lt 0 -or $w -lt 0 -or $p -lt 0) { throw 'the address print, the tools line''s working out or its print is not in Serve-ClipStudio.ps1' }
+    if ($p -lt $u) { throw 'the tools line is printed before the address' }
+    Test-SlSame ([regex]::Matches($src, [regex]::Escape('[Console]::Out.WriteLine($toolsLine)')).Count) 1 'places that print it'
+    Test-SlSame ([regex]::Matches($src, [regex]::Escape('[string](Get-ClipToolsMissingLine)')).Count) 1 'places that work it out'
 }
 
 Check 'item 4, end to end: a real server on the pretend Mac (-TestHooks -Seam Platform=mac, the per-test seam in that server only) prints its address FIRST, then ONE "Missing tool: ..." line, and writes the same line to its log' {

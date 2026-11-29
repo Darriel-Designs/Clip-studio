@@ -1,6 +1,7 @@
 # TEST ONLY: loaded by Serve-Core.ps1 only when the server runs with -TestHooks. Routes the tests and the component demo page use; nothing here touches a recording.
 #   POST /api/test/echo     { text }  an action that changes nothing: it proves the guards let a correct POST through, and is logged like any action
 #   POST /api/test/sleep    { seconds, exit }  a long job (Tests\Web-Test-Job.ps1 as a child PowerShell): start, status, cancel, result file
+#   POST /api/test/sleep-bg { seconds }  the same, registered -Background (M22)
 #   GET  /api/test/slow?ms= answers after waiting (the concurrency test)
 #   POST /api/test/upload   the bytes of a png, jpg or wav (Register-ClipUpload), stored only in the UploadDir seam
 #   GET  /api/test/fileops  { Stub } the file-ops stand-in this server runs with (Platform.ps1 CLIP_FILEOPS_STUB), '' when none: a test asserts it BEFORE any
@@ -25,6 +26,16 @@ Register-ClipJob -Page test -Name sleep -Key { param($Body) [string]$Body.key } 
     # the end step, once: a file beside the result file saying how it ended (the test reads it)
     if ($Job.ResultFile) { [IO.File]::WriteAllText($Job.ResultFile + '.ended', ('{0} {1}' -f $Job.State, $(if ($Result) { [string]$Result.summary } else { '' }))) }
     "wrote $($Job.ResultFile).ended"
+}
+# The same job registered as a Background one (M22): what the pages start by themselves; GET /api/jobs marks it Background
+Register-ClipJob -Page test -Name sleep-bg -Background -Key { param($Body) [string]$Body.key } -Start {
+    param($Body)
+    $sec = 0.0; [void][double]::TryParse([string]$Body.seconds, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$sec)
+    $sec = [Math]::Max(0.0, [Math]::Min(120.0, $sec))
+    $res = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-web-testjob-' + [Guid]::NewGuid().ToString('N') + '.json')
+    $r = Start-ClipJobChild 'Tests/Web-Test-Job.ps1' @('-Seconds', $sec.ToString([Globalization.CultureInfo]::InvariantCulture), '-ExitCode', '0', '-ResultFile', $res)
+    $r.ResultFile = $res; $r.Note = "a background test job of $sec s"
+    return $r
 }
 # An upload (Register-ClipUpload): a png, jpg or wav of at most 64 KB, stored in the UploadDir seam only (refused without it, so a test never writes into the app's folder)
 Register-ClipUpload -Page test -Name upload -Types png, jpg, wav -Folder 'uploads/test' -MaxBytes 65536 -Handler {

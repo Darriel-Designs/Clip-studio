@@ -113,7 +113,8 @@ Register-ClipRoute -Method POST -Page settings -Path '/api/settings/ask-look' -M
     Out-ClipDone "the look question when Clip Studio opens: $(if ($ask) { 'asked' } else { 'not asked' }) (settings.json 'askSkin')" ([ordered]@{ Said = $(if ($ask) { 'Clip Studio will ask which look when it opens.' } else { 'Clip Studio will open without asking.' }) })
 }
 # The preview: Convert-Clip.ps1's own -PreviewDir mode, as the window runs it (Clip-Settings.glass.ps1:450-462), as a job. One at a time (the key); its result is preview.json.
-Register-ClipJob -Page settings -Name preview -Key { param($Body) 'preview' } -Start {
+# M22: Background: Settings starts it by itself on a visit and on each change (page.js startPreview); the quit asks nothing about it
+Register-ClipJob -Page settings -Name preview -Background -Key { param($Body) 'preview' } -Start {
     param($Body)
     $c = ConvertFrom-SxBody $Body.settings
     if ($c.Error) { return (Out-ClipError 400 $c.Error) }

@@ -235,7 +235,7 @@ Register-ClipRoute -Method GET -Page brand -Path '/api/brand/frame' -Handler {
     param($R)
     $i = -1; if (-not [int]::TryParse([string](Get-ClipQuery $R 'i'), [ref]$i)) { return (Out-ClipError 404 'Not a sample.') }
     $list = @(Get-BrSamples); if ($i -lt 0 -or $i -ge $list.Count) { return (Out-ClipError 404 'Not a sample.') }
-    $jpg = Get-BrFrame $list[$i]; if (-not $jpg) { return (Out-ClipError 404 'No frame could be made of this clip.') }
+    $jpg = Get-BrFrame $list[$i]; if (-not $jpg) { return (Out-ClipStillMissing 'No frame could be made of this clip.') }      # M22: no ffmpeg, a dark tile (Serve-Core.ps1)
     Out-ClipFile $jpg
 }
 Register-ClipRoute -Method GET -Page brand -Path '/api/brand/logo' -Handler {

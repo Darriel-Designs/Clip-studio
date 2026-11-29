@@ -29,6 +29,13 @@ $local = ''; try { $local = ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VE
 # ----- a git checkout: the maker's own copy -----
 $git = @("$env:ProgramFiles\Git\cmd\git.exe", "$env:LOCALAPPDATA\Programs\Git\cmd\git.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1; if (-not $git -and -not (Test-ClipIsWindows)) { $git = [string](Get-Command git -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
 if (-not $ZipPath -and $git -and (Test-Path (Join-Path $PSScriptRoot '.git')) -and (& $git -C $PSScriptRoot remote 2>$null)) {
+    # M22: the branch this copy is ON (git rev-parse --abbrev-ref HEAD), so a copy on another branch than project.json's is compared with its own branch;
+    # project.json's branch when the copy is detached (HEAD), git does not answer, or the shared project has no such branch.
+    $here = ''; try { $here = ([string](& $git -C $PSScriptRoot rev-parse --abbrev-ref HEAD 2>$null)).Trim(); if ($LASTEXITCODE -ne 0) { $here = '' } } catch { $here = '' }
+    if ($here -and $here -ne 'HEAD' -and $here -match '^[A-Za-z0-9._/-]+$' -and $here -ne $branch) {
+        & $git -C $PSScriptRoot fetch --quiet origin $here 2>$null
+        if ($LASTEXITCODE -eq 0) { $branch = $here }
+    }
     & $git -C $PSScriptRoot fetch --quiet origin $branch 2>$null
     if ($LASTEXITCODE -ne 0) { Done $false $false 'Could not reach the shared project to check. It may be offline, or this PC is not signed in to GitHub.' }
     $behind = 0; try { $behind = [int](& $git -C $PSScriptRoot rev-list --count "HEAD..origin/$branch" 2>$null) } catch { }

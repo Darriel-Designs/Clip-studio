@@ -80,7 +80,8 @@ Register-ClipRoute -Method GET -Page editor -Path '/api/editor/strip' -Handler {
 }
 
 # ---------- jobs ----------
-Register-ClipJob -Page editor -Name cues -Key { param($Body) [string]$Body.clip } -Start {
+# M22: Background: the editor starts it by itself when a clip is opened (page.js startListening); the quit asks nothing about it
+Register-ClipJob -Page editor -Name cues -Background -Key { param($Body) [string]$Body.clip } -Start {
     param($Body)
     $f = Resolve-EdClip ([string]$Body.clip); if (-not $f) { return (Out-ClipError 404 'Not a finished clip.') }
     $res = Get-EdTempFile 'cues'

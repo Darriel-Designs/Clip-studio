@@ -6,12 +6,21 @@
 # Get-RecordingFolder, Get-ClipTempDir, Save-TextSafe). Host-neutral: every Windows-only call is behind Test-ClipIsWindows. ASCII-only source.
 
 $script:HomeRecPattern = '^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.(mp4|mkv|mov)$'
+# M23: the ONE answer to "is this file in the recordings folder a recording here" (the list, Find-HomeRecording, the menu's count in Routes\shell.ps1). On Windows only
+# the Streamlabs date name, exactly as before. Off Windows a film of the four kinds whatever its name, except a hidden or dot file, an empty one (still being copied),
+# and one named like a found clip ("... highlight 01 at ..."). Partial downloads (.part, .crdownload, .download) are not of the four kinds. Only names are read.
+function Test-HomeRecordingFile($File) {
+    if ($File.Name -match $script:HomeRecPattern) { return $true }
+    if (Test-ClipIsWindows) { return $false }
+    return ($script:HomeFilmExt -contains $File.Extension.ToLowerInvariant() -and -not (Test-HomeHiddenFile $File) -and $File.Length -gt 0 -and $File.Name -notlike '* highlight ?? at *')
+}
+function Test-HomeHiddenFile($File) { return ($File.Name.StartsWith('.') -or [bool]($File.Attributes -band [IO.FileAttributes]::Hidden)) }
 
 # ---------- the recordings ----------
 # Moved from Clip-Home.ps1:339-345 (Get-Recordings): the recordings, newest first, with how many clips were found in each and how many parts it was split into.
 function Get-HomeRecordings {
     $folder = Get-RecordingFolder
-    return @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $script:HomeRecPattern } | Sort-Object Name -Descending | ForEach-Object {
+    return @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { Test-HomeRecordingFile $_ } | Sort-Object Name -Descending | ForEach-Object {
         $hl = @(Get-ChildItem -LiteralPath (Get-RecordingClipsFolder $_.FullName) -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue).Count
         $parts = @(Get-ChildItem -LiteralPath (Join-Path $folder "$($_.BaseName) clips") -File -Filter '*.mp4' -ErrorAction SilentlyContinue).Count
         [pscustomobject]@{ File = $_; Highlights = $hl; Parts = $parts }
@@ -19,13 +28,51 @@ function Get-HomeRecordings {
 }
 # A recording named by its file name, only when the list has it (never a path the browser made up).
 function Find-HomeRecording([string]$Name) {
-    if (-not $Name -or $Name -notmatch $script:HomeRecPattern) { return $null }
+    if (-not $Name -or (($Name -notmatch $script:HomeRecPattern) -and (Test-ClipIsWindows))) { return $null }      # off Windows any name, but only one the list has (M23)
     $cmp = $(if (Test-ClipIsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal })
     foreach ($r in @(Get-HomeRecordings)) { if ([string]::Equals($r.File.Name, $Name, $cmp)) { return $r } }
     return $null
 }
+# The door to the recordings folder off Windows (M22, the fresh review's finding 1): whether this machine can open the folder in its own file window (Platform.ps1
+# Get-ClipShowFileCall), and the films in it that are NOT listed because their name is not a recording's (a name like 2026-10-17 22-19-16.mov). Only names are read:
+# nothing is renamed, moved, copied or opened. A name starting with '.' (the Mac's own ._ files) is not counted. On Windows the page keeps today's words, so there the
+# door is closed (CanOpenFolder false, nothing counted) and EmptyHint is today's sentence exactly.
+$script:HomeFilmExt = @('.mp4', '.mov', '.mkv', '.m4v')
+function Get-HomeEmptyHint { if (Test-ClipIsWindows) { return 'No recordings yet. They appear when Streamlabs finishes one.' }; return 'No recordings yet. Put a recording in the folder to see it here.' }
+function Get-HomeSkippedFilms([string]$Folder) {
+    if (-not $Folder) { return @() }
+    return @(Get-ChildItem -LiteralPath $Folder -File -ErrorAction SilentlyContinue | Where-Object {
+        -not (Test-HomeHiddenFile $_) -and ($script:HomeFilmExt -contains $_.Extension.ToLowerInvariant() -or ($script:HomePartExt -contains $_.Extension.ToLowerInvariant() -and $script:HomeFilmExt -contains [IO.Path]::GetExtension($_.BaseName).ToLowerInvariant())) -and
+        -not (Test-HomeRecordingFile $_) } | Sort-Object Name | ForEach-Object { $_.Name })      # M23: off Windows only found-clip look-alikes, empty films and partial downloads are left
+}
+$script:HomePartExt = @('.part', '.download', '.crdownload')
+function Get-HomeFolderDoor {
+    if (Test-ClipIsWindows) { return [ordered]@{ CanOpenFolder = $false; Skipped = 0; SkippedNames = @(); ExpectedName = ''; EmptyHint = (Get-HomeEmptyHint) } }
+    $folder = [string](Get-RecordingFolder)
+    $can = $false
+    try { $can = [bool]$folder -and [IO.Directory]::Exists($folder) -and [bool](Get-ClipShowFileCall -Path $folder -Folder) } catch { Add-SilentError $_; $can = $false }
+    $skipped = @(Get-HomeSkippedFilms $folder)
+    return [ordered]@{
+        CanOpenFolder = $can; Skipped = $skipped.Count; SkippedNames = @($skipped | Select-Object -First 20)
+        ExpectedName = 'A film still being copied, or named like a found clip (with "highlight 01 at" in it), is not listed'; EmptyHint = (Get-HomeEmptyHint)
+    }
+}
+# Opens the recordings folder in this machine's own file window (Platform.ps1 Show-ClipFile -Folder; the folder is always Get-RecordingFolder, never a path a page
+# sent). Under the tests (Test-ClipNoRealTools) it opens nothing unless the file-actions stand-in (CLIP_FILEOPS_STUB) is set, so no test can open a real window.
+# -> @{ ok; said }
+function Open-HomeRecordingFolder {
+    $folder = [string](Get-RecordingFolder)
+    if (-not $folder -or -not [IO.Directory]::Exists($folder)) { return @{ ok = $false; said = "The recordings folder is not there: $folder" } }
+    if ((Test-ClipNoRealTools) -and -not $env:CLIP_FILEOPS_STUB) { return @{ ok = $false; said = 'Not opened: a test may not open a real file window (no CLIP_FILEOPS_STUB).' } }
+    $r = Show-ClipFile -Path $folder -Folder
+    if ($r.ok) { return @{ ok = $true; said = 'Opened the folder.' } }
+    return @{ ok = $false; said = [string]$r.said }
+}
 # Moved from Clip-Home.ps1:363 (Get-RecWhen): a recording as the row shows it, its date and time in words, never its file name.
-function Get-HomeRecWhen($file) { try { return [DateTime]::ParseExact($file.BaseName, 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture).ToString('ddd d MMM, h:mm tt') } catch { Add-SilentError $_; return 'that day' } }
+function Get-HomeRecWhen($file) {
+    $d = [DateTime]::MinValue      # M23: off Windows a name with no date and time in it: the file's own time (LastWriteTime)
+    if (-not (Test-ClipIsWindows) -and -not [DateTime]::TryParseExact([string]$file.BaseName, 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) { return $file.LastWriteTime.ToString('ddd d MMM, h:mm tt') }
+    try { return [DateTime]::ParseExact($file.BaseName, 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture).ToString('ddd d MMM, h:mm tt') } catch { Add-SilentError $_; return 'that day' } }
 # Moved from Clip-Home.ps1:366 (New-RecItem): the size as the row shows it.
 function Get-HomeRecSize($file) { if ($file.Length -ge 1e9) { return ('{0:N1} GB' -f ($file.Length / 1e9)) } else { return ('{0:N0} MB' -f ($file.Length / 1e6)) } }
 # Moved from Clip-Home.ps1:368-369 (New-RecItem): the row's chips.

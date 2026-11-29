@@ -275,7 +275,7 @@ Check 'the Swift host: a real Mac app (menu with Cut / Copy / Paste / Select All
     foreach ($w in 'import Cocoa', 'import WebKit', 'NSApplication.shared', 'setActivationPolicy(.regular)', '"Clip Studio"', 'setFrameAutosaveName', 'applicationShouldTerminate', '.terminateLater',
                    'applicationShouldHandleReopen', 'windowShouldClose', 'runJavaScriptAlertPanelWithMessage', 'runJavaScriptConfirmPanelWithMessage', 'runJavaScriptTextInputPanelWithPrompt',
                    'runOpenPanelWith', 'createWebViewWith', 'decidePolicyFor navigationAction', 'NSWorkspace.shared.open', 'mediaTypesRequiringUserActionForPlayback = []',
-                   'callAsyncJavaScript', 'Starting Clip Studio...', 'Engine.tool("/bin/zsh", [folder + "/Start-ClipStudioWeb.command"] + args') { if ($s.IndexOf($w) -lt 0) { throw "'$w' is missing" } }
+                   'callAsyncJavaScript', 'say("Starting...")', 'Engine.tool("/bin/zsh", [folder + "/Start-ClipStudioWeb.command"] + args') { if ($s.IndexOf($w) -lt 0) { throw "'$w' is missing" } }
     foreach ($k in @(@('Cut', 'x'), @('Copy', 'c'), @('Paste', 'v'), @('Select All', 'a'), @('Quit Clip Studio', 'q'), @('Undo', 'z'), @('Minimize', 'm'))) {
         if ($s -notmatch ('addItem\(withTitle: "' + [regex]::Escape($k[0]) + '", action: [^,]+, keyEquivalent: "' + $k[1] + '"\)')) { throw "the menu has no $($k[0]) on Cmd+$($k[1])" } }
     $m = [regex]::Match($s, 'min\((\d+), room\.width[^)]*\), height: min\((\d+), room\.height'); if (-not $m.Success) { throw 'the window size is not read' }
@@ -429,7 +429,7 @@ Check 'the self-test acts only on its own engine: known by the pid its start rep
     # in the host, a self-test stops only through stopOwnEngine, and the pid is only ever the start's OURS
     $q = $p.Host.Substring($p.Host.IndexOf('func replyQuit('), $p.Host.IndexOf('func applicationWillTerminate(') - $p.Host.IndexOf('func replyQuit('))
     $stIf = $q.IndexOf('if let st = selfTest {'); $stEnd = $q.IndexOf('return', $stIf); if ($q.Substring($stIf, $stEnd - $stIf) -notmatch 'st\.stopOwnEngine\(e, pid\)') { throw 'the self-test''s quit does not stop through stopOwnEngine' }
-    if (@([regex]::Matches($p.Host, 'oursPid = ')).Count -ne 1 -or $p.Host -notmatch [regex]::Escape('if let ours = Engine.value(lines, "OURS") { oursPid = ours }')) { throw 'oursPid is set from something other than the start''s OURS' }
+    if (@([regex]::Matches($p.Host, 'oursPid = ')).Count -ne 1 -or $p.Host -notmatch [regex]::Escape('oursPid = Engine.value(lines, "OURS")      // nil for a server it found running (FOUND)')) { throw 'oursPid is set from something other than the start''s OURS' }
     # the maker: the leftover engine is stopped only by its own number, after ps -wwE shows this run's recordings folder
     $f = Get-MaRunSelftest
     $env = $f.IndexOf('envline="$(/bin/ps -wwE -p "$left" -o command= 2>/dev/null)"'); $chk = $f.IndexOf('[[ "$envline" == *"CLIPSTUDIO_RECORDINGS=$RUN/recordings"* && "$envline" == *Serve-ClipStudio.ps1* ]]'); $stp = $f.IndexOf('--stop "$left"')
@@ -521,6 +521,56 @@ Check 'bash -n (Git for Windows) on the two zsh files and the launcher: REPORTED
             $said = (($eT.Result -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1); if ($said) { $said = $said.Replace($tmp, $pair[0]).Trim() }
             if ($pr.ExitCode -eq 0) { $script:maBashNotes += "        bash -n $($pair[0]): no complaint (bash, not zsh)" } else { $script:maBashNotes += "        bash -n $($pair[0]): bash says: $said (bash, not zsh: expected where zsh-only syntax is)" }
         } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } } }
+
+Check 'M22 E: the Swift host reads the start file''s OLD line (an engine from older code was kept) and says so under the window''s title' {
+    $s = (Get-MaCode $maSwift) -join "`n"
+    foreach ($w in 'if let old = Engine.value(lines, "OLD") {', 'window.subtitle = "An older engine is running. Quit and open Clip Studio again when its work is done."') { if ($s.IndexOf($w) -lt 0) { throw "the host is missing: $w" } }
+    if ((Get-MaText $maStart).IndexOf('[[ -n "$OLD_SAID" ]] && print -r -- "OLD $OLD_SAID"') -lt 0) { throw 'the start file does not print OLD' } }
+
+Check 'M22 H: the Swift host asks nothing about BACKGROUND jobs (the pages'' own): it cancels them from inside the page and stops the engine; the question counts JOB lines only' {
+    $s = (Get-MaCode $maSwift) -join "`n"
+    foreach ($w in 'let running = lines.filter { $0.hasPrefix("JOB ") }', 'let bg = lines.filter { $0.hasPrefix("BACKGROUND ") }', 'if bg.isEmpty { stopThen(e, pid, "--stop"); return }', 'cancelInPage(bg) { self.stopThen(e, pid, "--stop") }') {
+        if ($s.IndexOf($w) -lt 0) { throw "the host is missing: $w" } }
+    $i = $s.IndexOf('let bg = lines.filter'); $j = $s.IndexOf('let a = NSAlert()'); if ($i -lt 0 -or $j -lt $i) { throw 'the background branch is not before the question' } }
+
+Check 'M22 G: the Swift host is dark from the first frame: the page''s own dark (#0C0C0C, ui.css --bottom) as the window''s colour, the dark appearance, a see-through title bar, and a cover with the icon (96 pt), the wordmark and "Starting..." in light text until the page is in' {
+    $s = (Get-MaCode $maSwift) -join "`n"
+    $ui = [IO.File]::ReadAllText((Join-Path $root 'Web/ui/ui.css')); $app = [IO.File]::ReadAllText((Join-Path $root 'Web/app.css'))
+    if ($ui -notmatch '--bottom: #0C0C0C;' -or $app -notmatch 'html, body \{[^}]*background: var\(--bottom\)') { throw 'the page''s own dark is no longer --bottom #0C0C0C: the host''s colour must follow it' }
+    foreach ($w in 'static let pageDark = NSColor(srgbRed: 12.0 / 255.0, green: 12.0 / 255.0, blue: 12.0 / 255.0, alpha: 1.0)', 'static let pageText = NSColor(srgbRed: 242.0 / 255.0, green: 241.0 / 255.0, blue: 236.0 / 255.0, alpha: 1.0)',
+                   'window.appearance = NSAppearance(named: .darkAqua)', 'window.backgroundColor = AppDelegate.pageDark', 'window.titlebarAppearsTransparent = true', 'c.layer?.backgroundColor = AppDelegate.pageDark.cgColor',
+                   'NSRect(x: 252, y: 196, width: 96, height: 96)', 'Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile")', 'NSTextField(labelWithString: "Clip Studio")', 'mark.textColor = AppDelegate.pageText', 'say("Starting...")',
+                   'wv.isHidden = true', 'window.contentView!.addSubview(wv, positioned: .below, relativeTo: cover)') { if ($s.IndexOf($w) -lt 0) { throw "the host is missing: $w" } }
+    $df = $s.Substring($s.IndexOf('didFinish navigation: WKNavigation!) {'), 600); if ($df.IndexOf('webView.isHidden = false') -lt 0 -or $df.IndexOf('cover.isHidden = true') -lt 0) { throw 'the cover does not make way on the first page' }
+    # no new picture file: the icon is the bundle's own
+    if ($s -match 'NSImage\((named|contentsOfFile): [^)]*\.png') { throw 'the host loads a picture file of its own' } }
+
+Check 'M22 F: the Swift host watches its engine after the page is in (every 5 s, off the main thread, answers through onMain), covers the page only when it is really gone (its process gone, or 3 misses), offers "Start it again" and "Quit", and is off in a self-test unless its engine step asks' {
+    $p = Get-MaSelfTestPart; $h = $p.Host
+    foreach ($w in 'Timer(timeInterval: 5, target: self, selector: #selector(engineTimerFired(_:)), userInfo: nil, repeats: true)', 'RunLoop.main.add(t, forMode: .common)',
+                   'let gone = Engine.pidGone(pid)', 'let answered = gone ? false : Engine.answers(probe, within: 2)', 'AppDelegate.onMain { self.engineChecked(gone: gone, answered: answered) }',
+                   'if gone || watchMisses >= 3 { showEngineStopped(', 'label.stringValue = "Clip Studio''s engine has stopped."', 'NSButton(title: "Start it again", target: self, action: #selector(startEngineAgain(_:)))',
+                   'NSButton(title: "Quit", target: self, action: #selector(quitFromCover(_:)))', '@objc func quitFromCover(_ sender: Any?) { NSApp.terminate(nil) }',
+                   'let (code, lines) = e.run(["--serve-only"], timeout: 70)', 'if selfTest == nil { startEngineWatch() }', 'return kill(n, 0) != 0 && errno == ESRCH',
+                   'URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: seconds)', 'if done.wait(timeout: .now() + seconds + 0.5) != .success { task.cancel(); return false }') {
+        if ($h.IndexOf($w) -lt 0) { throw "the host is missing: $w" } }
+    # the tick does its waiting in a DispatchQueue.global block, and nothing new in the watch hands back through GCD's main queue
+    $wt = $h.Substring($h.IndexOf('func engineTick() {'), $h.IndexOf('func engineChecked(') - $h.IndexOf('func engineTick() {'))
+    if ($wt.IndexOf('DispatchQueue.global(qos: .utility).async {') -lt 0 -or $wt.IndexOf('DispatchQueue.global') -gt $wt.IndexOf('Engine.answers(')) { throw 'the watch''s look is not off the main thread' }
+    $wa = $h.Substring($h.IndexOf('var watchTimer: Timer?'), $h.IndexOf('func buildWindow()') - $h.IndexOf('var watchTimer: Timer?'))
+    if ($wa -match 'DispatchQueue\.main') { throw 'the watch uses GCD''s main queue' }
+    # quitting copes with an engine already gone: nothing asked, nothing stopped, and (self-test) no failed line
+    $q = $h.Substring($h.IndexOf('func applicationShouldTerminate('), 1800)
+    $g = $q.IndexOf('if engine != nil, Engine.pidGone(oursPid) {'); $j = $q.IndexOf('e.run(["--jobs", pid], timeout: 3)')
+    if ($g -lt 0 -or $j -lt $g -or $q.Substring($g, 300) -notmatch 'selfTest\?\.write\("quit-engine-gone", true,[^\n]*\n\s*return \.terminateNow') { throw 'the quit does not skip an engine already gone before asking about jobs' }
+    # the self-test's engine step: only behind CLIPSTUDIO_SELFTEST_ENGINE=1, its own engine checked first, stopped by its pid, the cover seen, before the quit
+    $t = $p.Test
+    if ($t.IndexOf('let engineStep = (env["CLIPSTUDIO_SELFTEST_ENGINE"] ?? "") == "1"') -lt 0 -or $t.IndexOf('if engineStep { steps.append(("engine-stop", self.stepEngineStop)) }') -lt 0 -or $t.IndexOf('steps.append(("quit", self.stepQuit))') -lt $t.IndexOf('if engineStep {')) { throw 'the engine step is not only behind CLIPSTUDIO_SELFTEST_ENGINE=1, before the quit' }
+    $es = $t.Substring($t.IndexOf('func stepEngineStop('), $t.IndexOf('func stepQuit(') - $t.IndexOf('func stepEngineStop('))
+    $own = $es.IndexOf('self.isOwnEngine(pid)'); $stop = $es.IndexOf('e.run(["--stop", pid], timeout: 10, endOnTimeout: false)'); $watch = $es.IndexOf('a.startEngineWatch()')
+    if ($own -lt 0 -or $stop -lt $own -or $watch -lt $own -or $watch -gt $stop -or $es.IndexOf('if !own.0 {') -lt 0) { throw 'the engine step does not check its own engine, turn the watch on, then stop it by its pid' }
+    if ($es -notmatch [regex]::Escape('done(shown && a.label.stringValue == "Clip Studio''s engine has stopped."')) { throw 'the engine step does not judge the cover''s words' }
+    if ($es -match 'DispatchQueue\.main') { throw 'the engine step hands back through GCD''s main queue' } }
 
 foreach ($maNote in @($script:maBashNotes)) { Write-Output $maNote }      # what bash said (the row above cannot print from inside its check)
 if ($maAlone) { Write-Output ''; Write-Output "  $($script:pass) passed, $($script:fail) failed, $(@($script:skipNotes).Count) skipped"; if ($script:fail) { exit 1 } }

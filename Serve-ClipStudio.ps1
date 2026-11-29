@@ -180,7 +180,12 @@ if (-not (Get-Command Invoke-ClipServe -ErrorAction SilentlyContinue)) {
 Invoke-ClipServe $ctx
 '@
 
-    try { [IO.File]::WriteAllText($infoPath, ([ordered]@{ Url = $url; Pid = $PID; Port = $Port; Started = (Get-Date).ToString('s') } | ConvertTo-Json -Compress)) } catch { Add-SilentError $_ }
+    # A tool the app cannot do without is missing here (ffmpeg, ffprobe): worked out once, before the address, so /api/shell can send it to the pages (M22) from the first request
+    $toolsLine = ''; try { $toolsLine = [string](Get-ClipToolsMissingLine) } catch { Add-SilentError $_ }
+    $ClipShared.ToolsMissing = $toolsLine
+    # The code's version (M22): VERSION and the commit, read once now; in the one-copy file and in /api/shell, so a start can tell an engine left from older code
+    $ClipShared.Version = ''; try { $ClipShared.Version = [string](Get-ClipCodeVersion $PSScriptRoot) } catch { Add-SilentError $_ }
+    try { [IO.File]::WriteAllText($infoPath, ([ordered]@{ Url = $url; Pid = $PID; Port = $Port; Started = (Get-Date).ToString('s'); Version = [string]$ClipShared.Version } | ConvertTo-Json -Compress)) } catch { Add-SilentError $_ }
     if ($PrintUrl) { [Console]::Out.WriteLine("URL $url"); [Console]::Out.Flush() }
     Write-ClipLog "web server started on 127.0.0.1:$Port ($Workers at a time, PowerShell $($PSVersionTable.PSVersion))$(if ($seams.Count) { '; test seams: ' + ((@($seams.Keys) | Sort-Object) -join ', ') })"
     if ($Lan) {      # one plain line (and the same in the log), only with -Lan; the pass code is in neither
@@ -189,7 +194,7 @@ Invoke-ClipServe $ctx
         if ($ShowRemoteLink) { [Console]::Out.WriteLine("The link for another device (keep it private): http://$(@($lanNames)[-1]):$Port/?t=$($ClipShared.RemoteCode)"); [Console]::Out.Flush() }
     }
     # A tool the app cannot do without is missing here (ffmpeg, ffprobe): one plain line, once, after the address (a script reads the first line), and in the log. Never stops the start.
-    try { $toolsLine = Get-ClipToolsMissingLine; if ($toolsLine) { [Console]::Out.WriteLine($toolsLine); [Console]::Out.Flush(); Write-ClipLog $toolsLine } } catch { Add-SilentError $_ }
+    try { if ($toolsLine) { [Console]::Out.WriteLine($toolsLine); [Console]::Out.Flush(); Write-ClipLog $toolsLine } } catch { Add-SilentError $_ }
 
     $served = 0; $pending = $null
     while (-not $ClipShared.Stop -and $listener.IsListening) {
@@ -211,12 +216,14 @@ Invoke-ClipServe $ctx
     }
 } finally {
     # A clean stop: no new request is taken; the ones being answered get up to 10 seconds; then the workers, the listener and the instance files go. Long jobs that are
-    # running are left running (as closing the app's window leaves them today): they are the app's own scripts and end by themselves.
+    # running are left running (as closing the app's window leaves them today): they are the app's own scripts and end by themselves. Background ones are stopped (M22).
     $until = [DateTime]::UtcNow.AddSeconds(10)
     while ($busy.Count -and [DateTime]::UtcNow -lt $until) {
         for ($i = $busy.Count - 1; $i -ge 0; $i--) { $b = $busy[$i]; if ($b.Handle.IsCompleted) { try { [void]$b.PS.EndInvoke($b.Handle) } catch { }; $b.PS.Dispose(); $busy.RemoveAt($i) } }
         if ($busy.Count) { Start-Sleep -Milliseconds 50 }
     }
+    # M22: the jobs the pages started by themselves (Register-ClipJob -Background: a still, a preview, a draft) are stopped with the engine; his own are left as before
+    try { foreach ($j in @($ClipShared.Jobs.Values)) { try { $jk = $script:ClipJobKinds[$j.Kind]; if ($j.State -eq 'running' -and $jk -and $jk.Background) { [void](Stop-ClipJob $j) } } catch { } } } catch { }
     if ($listener) { try { $listener.Stop(); $listener.Close() } catch { } }
     foreach ($b in @($busy)) { try { $b.PS.Stop(); $b.PS.Dispose() } catch { } }
     if ($pool) { try { $pool.Close(); $pool.Dispose() } catch { } }

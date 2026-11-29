@@ -162,3 +162,37 @@ Check 'the setup page says the Resolve page and the timeline file are written fo
     $t = Get-MsText 'SETUP-MAC.md'
     if ($t.IndexOf('- **DaVinci Resolve steps.** The Resolve page and the timeline file are written for a Mac but have never been tried on one.') -lt 0) { throw 'the Resolve line is not the new one' }
     if ($t.IndexOf('not written for a Mac yet') -ge 0) { throw 'it still says the Resolve steps are not written for a Mac yet' } }
+Check 'the code''s version (M22): code_version reads VERSION and the commit from the .git files as the server does (Get-ClipCodeVersion), and never runs git (on a Mac without the Command Line Tools /usr/bin/git opens a dialog)' {
+    $code = (Get-MsCodeLines) -join "`n"
+    foreach ($w in 'code_version() {', '/usr/bin/tr -d '' \t\r\n'' < "$HERE/VERSION"', '/usr/bin/sed -n ''s|^gitdir: ||p'' "$g"', '"$g/commondir"', '"$common/packed-refs"', 'sha="${sha[1,7]}"', '''^[0-9a-f]{7}$''', 'v="$v ($sha)"',
+                   'info_version() {', '/usr/bin/sed -n ''s/.*"Version":"\([^"]*\)".*/\1/p'' "$INFO"') { if ($code.IndexOf($w) -lt 0) { throw "the start file is missing: $w" } }
+    foreach ($l in Get-MsCodeLines) { if ($l -match '(^|[\s;|&(])(/usr/bin/)?git\s') { throw "the start file runs git: $($l.Trim())" } }
+    $core = [IO.File]::ReadAllText((Join-Path $root 'Serve-Core.ps1'))
+    foreach ($w in 'function Get-ClipCodeVersion', "-replace '\s', ''", "Join-Path `$g 'commondir'", "Join-Path `$common 'packed-refs'", "`$v = `"`$v (`$(`$sha.Substring(0, 7)))`"") { if ($core.IndexOf($w) -lt 0) { throw "Serve-Core.ps1 is missing: $w" } }
+    $srv = [IO.File]::ReadAllText($msServe)
+    if ($srv.IndexOf("Version = [string]`$ClipShared.Version }") -lt 0) { throw 'the server does not write its Version into the one-copy file' } }
+Check 'a start that finds an engine from older code (M22): replaced only when its version differs, it is Clip Studio''s own server, and the jobs answer came back with no job of his; otherwise kept, and the app is told (OLD)' {
+    $t = Get-MsText $msCmdName
+    $i = $t.IndexOf('OLD_SAID=""'); $j = $t.IndexOf('if [[ -z "$URL" ]]; then', [Math]::Max(0, $i)); if ($i -lt 0 -or $j -lt 0) { throw 'the older-engine block is not before the start' }
+    $b = $t.Substring($i, $j - $i)
+    foreach ($w in 'RUN_VER="$(info_version)"; CODE_VER="$(code_version)"', 'if [[ -n "$CODE_VER" && "$RUN_VER" != "$CODE_VER" ]] && is_our_server "$RUN_PID"; then', 'OLD_OUT="$(list_running_jobs "$RUN_PID")"; OLD_RC=$?',
+                   'OLD_HIS=( ${(M)${(f)OLD_OUT}:#JOB *} )', 'if [[ $OLD_RC -eq 0 ]] && (( ${#OLD_HIS} == 0 )); then', 'stop_server "$RUN_PID"', 'if ! kill -0 "$RUN_PID" 2>/dev/null; then URL=""; OURS=""') { if ($b.IndexOf($w) -lt 0) { throw "the block is missing: $w" } }
+    if (([regex]::Matches($b, 'stop_server ')).Count -ne 1) { throw 'the block stops more than once' }
+    if ($b.IndexOf('stop_server') -lt $b.IndexOf('(( ${#OLD_HIS} == 0 ))')) { throw 'it stops before asking about jobs' }
+    if ($t.IndexOf('[[ -n "$OLD_SAID" ]] && print -r -- "OLD $OLD_SAID"') -lt 0) { throw '--serve-only does not say OLD' }
+    # the rule that an app stops at quit only the engine it started: a kept older engine is never OURS (OURS is set only by the take-back or the new start)
+    if ([regex]::Matches($t, '(?m)^\s*(OURS="[^"]+"|.*; then OURS=)').Count -ne 2) { throw 'OURS is set somewhere new' } }
+Check 'the quit asks only about his jobs (M22): list_running_jobs tells BACKGROUND jobs from his (JOB; an engine with no Background mark counts all as his), and --jobs WORDS, the watcher, road c''s quit and the older-engine start count only JOB lines' {
+    $t = Get-MsText $msCmdName
+    foreach ($w in 're=''"Id":"([^"]*)","Kind":"([^"]*)","Page":"[^"]*","State":"running"(,"Background":(true|false))?''',
+                   'if [[ "${match[4]}" == true ]]; then print -r -- "BACKGROUND ${match[2]} ${match[1]}"; else print -r -- "JOB ${match[2]} ${match[1]}"; fi',
+                   'his_jobs() {', 'for l in ${(f)1}; do [[ "$l" == "JOB "* ]] && print -r -- "$l"; done',
+                   'JOBS=( ${(M)ALL:#JOB *} )', '(( ${#JOBS} )) && print -r -- "WORDS $(jobs_words $JOBS)"',
+                   'LINES="$(his_jobs "$LINES")"', 'running=( ${(M)${(f)out}:#JOB *} )', 'if [[ -n "$(his_jobs "$(list_running_jobs "$OURS")")" ]]; then', 'OLD_HIS=( ${(M)${(f)OLD_OUT}:#JOB *} )') {
+        if ($t.IndexOf($w) -lt 0) { throw "the start file is missing: $w" } }
+    # the pattern, as .NET reads it (the same extended regular expression), on the server's own key order: his, a background one, an old engine's job with no mark
+    $re = [regex]::Match($t, "(?m)^\s*re='([^']+)'").Groups[1].Value
+    $json = '[{"Id":"a1","Kind":"home.process","Page":"home","State":"running","Background":false,"Pid":1},{"Id":"b2","Kind":"review.formats","Page":"review","State":"running","Background":true,"Pid":2},' +
+            '{"Id":"c3","Kind":"editor.make","Page":"editor","State":"running","Pid":3},{"Id":"d4","Kind":"review.make","Page":"review","State":"done","Background":false,"Pid":4}]'
+    $got = @([regex]::Matches($json, $re) | ForEach-Object { $(if ($_.Groups[4].Value -eq 'true') { 'BACKGROUND' } else { 'JOB' }) + ' ' + $_.Groups[2].Value + ' ' + $_.Groups[1].Value })
+    Equal ($got -join '|') 'JOB home.process a1|BACKGROUND review.formats b2|JOB editor.make c3' }

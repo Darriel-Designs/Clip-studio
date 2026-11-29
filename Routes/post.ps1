@@ -92,7 +92,7 @@ Register-ClipRoute -Method GET -Page post -Path '/api/post/still' -Handler {
     param($R)
     $q = Find-PostClip (Get-ClipQuery $R 'name'); if (-not $q) { return (Out-ClipError 404 'Not a clip in the post queue.') }
     $s = Get-PreviewPoster $q.File 0.5
-    if (-not $s) { return (Out-ClipError 404 'No still could be made of this clip.') }
+    if (-not $s) { return (Out-ClipStillMissing 'No still could be made of this clip.') }      # M22: no ffmpeg, a dark tile (Serve-Core.ps1)
     Out-ClipFile $s
 }
 
@@ -190,7 +190,8 @@ Register-ClipJob -Page post -Name draft -Key { param($Body) [string]$Body.name }
 }
 # Pre-drafting (Post-Queue.ps1:396-399, which did it on the window's 3 s timer): ONE background job, Draft-Post.ps1 -Predraft, drafts every clip that may go on
 # and has no caption yet, one at a time, oldest first. Not while a draft of one clip runs; nothing to do is said, not started.
-Register-ClipJob -Page post -Name predraft -Key { param($Body) 'predraft' } -Start {
+# M22: Background: the Post page starts it by itself while it is open (page.js predraft); the quit asks nothing about it
+Register-ClipJob -Page post -Name predraft -Background -Key { param($Body) 'predraft' } -Start {
     param($Body)
     if (@(Get-PostJobs 'post.draft').Count) { return (Out-ClipError 409 'A caption is being written already; the rest are drafted after it.') }
     $next = Get-PostPredraftNext (Get-PostQueue)
