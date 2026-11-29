@@ -268,11 +268,24 @@ Check 'Clip-Home.ps1 still parses, the tabs are in the bar (Library is one tab f
     foreach ($n in $names) { if ($text -notmatch "x:Name=`"$n`"") { throw "$n is not in the tab bar" } }
     if ($text -notmatch 'x:Name="NavRecords" GroupName="nav" Tag="records"' -or $text -notmatch 'x:Name="NavResolve" GroupName="nav" Tag="resolve"') { throw 'a tab has the wrong tag' }
     $order = @([regex]::Matches($text, '<RadioButton x:Name="(Nav\w+)" GroupName="nav"') | ForEach-Object { $_.Groups[1].Value }); Equal ($order -join ',') ($names -join ',') }
-Check 'the new scripts parse, are plain ASCII and have the line endings of their neighbours (CRLF)' {
+# The line endings (JOIN 2, 11-29): each file is held to the ending its COMMITTED copy has (git ls-files --eol, i/...), the same for all four neighbours, and one ending
+# throughout on disk. On disk an i/lf file is LF (an LF checkout) or CRLF (core.autocrlf=true turns LF into CRLF on checkout); an i/crlf file is CRLF. Without git (a copy
+# with no .git) the four are held to one ending each and the same ending as each other. Before, this check wanted CRLF on disk, so it passed only on a CRLF checkout.
+Check 'the new scripts parse, are plain ASCII and have the line endings of their neighbours (each the ending its committed copy has, one ending throughout)' {
+    $libEnds = @{}
     foreach ($n in 'Library-Page.ps1', 'Resolve-Tab.ps1', 'Resolve-Window.ps1', 'Tests\Library-Tests.ps1') {
         $f = Join-Path $root $n; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); if ($e.Count) { throw "$n line $($e[0].Extent.StartLineNumber): $($e[0].Message)" }
         $b = [IO.File]::ReadAllBytes($f); if ($b.Length -ge 3 -and $b[0] -eq 0xEF) { throw "$n has a byte-order mark" }; foreach ($x in $b) { if ($x -gt 127) { throw "$n is not ASCII" } }
-        $lf = 0; $crlf = 0; for ($i = 0; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10) { if ($i -gt 0 -and $b[$i - 1] -eq 13) { $crlf++ } else { $lf++ } } }; if ($lf) { throw "$n has $lf lines ending in LF alone" } } }
+        $lf = 0; $crlf = 0; for ($i = 0; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10) { if ($i -gt 0 -and $b[$i - 1] -eq 13) { $crlf++ } else { $lf++ } } }
+        if ($lf -and $crlf) { throw "$n mixes endings on disk: $crlf CRLF and $lf LF alone" }
+        $libIx = ''; try { $libO = @(& git -C $root -c core.quotepath=off ls-files --eol -- ($n -replace '\', '/') 2>$null); if ($LASTEXITCODE -eq 0 -and $libO.Count) { $libIx = ([string]$libO[0] -split '\s+')[0] } } catch { $libIx = '' }
+        if ($libIx) {
+            if ($libIx -ne 'i/lf' -and $libIx -ne 'i/crlf') { throw "$n is '$libIx' in the index (one ending, LF or CRLF, is wanted)" }
+            if ($libIx -eq 'i/crlf' -and $lf) { throw "$n is CRLF in the index and has $lf lines ending in LF alone on disk" }
+            $libEnds[$n] = $libIx
+        } else { $libEnds[$n] = $(if ($crlf) { 'w/crlf' } else { 'w/lf' }) }
+    }
+    if (@($libEnds.Values | Sort-Object -Unique).Count -ne 1) { throw "the neighbours differ: $(($libEnds.Keys | Sort-Object | ForEach-Object { "$_ $($libEnds[$_])" }) -join ', ')" } }
 # ---------- Made clips and the Library are one tab, Library, with two views ----------
 function Get-HomeFn([string]$name) {
     $f = Join-Path $root 'Clip-Home.ps1'; $e = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e)

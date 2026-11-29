@@ -587,7 +587,9 @@ try {
                 $o = Invoke-SxJs '({ view: window.ClipSettingsPage.state.view, open: window.ClipSettingsPage.state.sp.open, row: !!document.querySelector(''#sx-seats [data-seat="gate"].sx-open''), title: document.getElementById(''sx-brief-title'').textContent, name: window.ClipSettingsPage.state.seats.Seats.filter(function (x) { return x.Id === ''gate''; })[0].Name })'
                 Test-WsSame $o.view 'seats' 'the view'; Test-WsSame $o.open 'gate' 'the seat'; Test-WsSame $o.row $true 'its row is marked open'
                 Test-WsSame $o.title "$($o.name)'s plan" 'the plan shown is the chosen seat''s'
-                Invoke-SxJs 'ClipStudio.showPage(''settings'', { view: ''words'' }); 1' | Out-Null; Start-Sleep -Milliseconds 600
+                Invoke-SxJs 'ClipStudio.showPage(''settings'', { view: ''words'' }); 1' | Out-Null
+                # waits for the view to arrive (10 s at most, as the seat wait above), not a fixed 600 ms: the check below still fails if it never does (JOIN 2)
+                Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if (window.ClipSettingsPage.state.view === ''words'' || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
                 Test-WsSame (Invoke-SxJs 'window.ClipSettingsPage.state.view') 'words' 'settings { view: words }'
             }
             Check 'every click target of the page is at least 44 px tall in every view, gold is on SAVE only, and Quit takes two presses (one press stops nothing)' {
