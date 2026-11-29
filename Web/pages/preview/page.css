@@ -4,20 +4,20 @@
    the html[data-look="approved"] rules at the foot redraw the look as he approved it, for the before/after only. */
 #page-preview { position: relative; width: 100%; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 20px clamp(400px, 32.8%, 520px); grid-template-rows: minmax(0, 1fr) clamp(200px, 26%, 260px); }
 /* the monitor starts right of the open menu's panel (the margin follows --menu-over, which the shell sets: 0px folded; page.js moves it with the fold); the clip stands to the right in it and the blurred side between the panel and the clip carries the tag and the words */
-#monitor { grid-column: 1; grid-row: 1; position: relative; min-width: 0; min-height: 0; container-type: size; background: var(--stage); overflow: hidden; margin-left: calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px)); --clip-gap: clamp(16px, 6cqw, 72px); }
+#monitor { grid-column: 1; grid-row: 1; position: relative; min-width: 0; min-height: 0; container-type: size; background: var(--stage); overflow: hidden; margin-left: calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px)); --clip-gap: clamp(12px, 3cqw, 72px); }
 /* the sides of the clip: a warm, blurred copy of the clip's own frame, drawn small on a canvas (page.js) and blown up here, dim, behind the picture; it follows play, pause and seeks */
 #pv-blur { position: absolute; inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px); opacity: 0.8; filter: blur(14px) brightness(0.8); pointer-events: none; }      /* both sides blurred edge to edge, dim, never a spotlight, never tinted by us: the colour is the clip's own, the same filter on every clip; the picture's own shadow darkens it toward the frame */
 /* the picture: a true 9:16, the largest the monitor holds, standing to the right (its right edge --clip-gap in), centred up and down; the first pair of sizes is for a browser without container units */
 #pv-picture { position: absolute; top: 0; bottom: 0; right: var(--clip-gap); margin: auto 0; width: 315px; height: 560px; width: min(100cqw, 56.25cqh); height: min(100cqh, 177.7778cqw); background: #000; box-shadow: 0 0 40px 10px rgba(0, 0, 0, 0.5); }
 #pv-poster, #media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #pv-top { position: absolute; left: 16px; right: 16px; top: 14px; height: 35px; pointer-events: none; }
-.tally-row { position: absolute; left: 14px; top: 0; max-width: max(160px, var(--side)); min-height: 35px; display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px; }      /* held to the side's width: the label wraps under the tag, never over the clip */
+.tally-row { position: absolute; left: 4px; top: 0; max-width: max(160px, var(--side)); min-height: 35px; display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px; }      /* held to the side's width: the label wraps under the tag, never over the clip */
 #pv-tally { background: var(--tally); color: #fff; font-family: var(--font-mono); font-weight: 500; font-size: 12px; line-height: 17px; padding: 3px 9px; }      /* the red tally keeps its capitals: a state light */
 #pv-which { font-family: var(--font-label, var(--font)); font-size: 14px; line-height: 18px; color: var(--text); margin-left: 10px; }
 /* the side: the width between the monitor's left edge (plus the 30 px the words start in) and the clip, less 16 px */
-#pv-top, #pv-lower { --side: max(160px, calc(100cqw - min(100cqw, 56.25cqh) - var(--clip-gap) - 46px)); }
+#pv-top, #pv-lower { --side: max(160px, calc(100cqw - min(100cqw, 56.25cqh) - var(--clip-gap) - 30px)); }
 #pv-timecode { position: absolute; right: 0; top: 0; height: 35px; line-height: 35px; font-family: var(--font-mono); font-size: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
-#pv-lower { position: absolute; left: 30px; bottom: 22px; width: var(--side); padding: 8px 0 10px 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.6); }      /* no slab: the words sit on the dimmed picture, a soft shadow keeps them readable */
+#pv-lower { position: absolute; left: 20px; bottom: 22px; width: var(--side); padding: 8px 0 10px 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.6); }      /* no slab: the words sit on the dimmed picture, a soft shadow keeps them readable */
 #pv-where { font-family: var(--font-label, var(--font)); font-size: 14px; line-height: 18px; color: var(--sub); margin-bottom: 2px; }      /* grey: gold is for three things only (ruling 9) */
 #pv-title { font-weight: 700; font-size: 52px; line-height: 1.12; white-space: nowrap; text-overflow: clip; overflow: hidden; color: var(--text); }      /* one line, in its own face: page.js steps the size down to the side's width, never wraps, never dots */
 #pv-numbers { font-size: 19px; line-height: 25px; margin-top: 2px; color: var(--text); overflow-wrap: anywhere; }
@@ -35,9 +35,12 @@
 .figures > div + div { margin-left: 28px; }
 .fig { font-weight: 700; font-size: 58px; line-height: 64px; height: 64px; color: var(--text); }
 .fig-sub { font-family: var(--font-label, var(--font)); font-size: 14px; color: var(--sub); margin: 2px 0 0 2px; line-height: 17px; }
-#pv-checks-scroll { flex: none; }
-#inspector { overflow-y: auto; scrollbar-width: thin; }      /* only if the opened list is taller than the column: the page itself shows no scrolling list */
-.pv-more { display: block; width: 100%; min-height: 34px; padding: 5px 0; border: 0; background: transparent; text-align: left; cursor: pointer; font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); }
+/* the checks take what is left between the labels and the main button, which stay where they are whatever is opened (AMBER 12:50); closed, the list does not scroll; opened, the rows tighten (26 px, 12 px mono) and only where they still cannot fit does the list area alone scroll */
+#pv-checks-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+#pv-checks-scroll.opened .check { min-height: 26px; padding: 2px 0; }
+#pv-checks-scroll.opened .check .name { font-size: 12px; line-height: 16px; }
+.pv-more { position: sticky; bottom: 0; display: block; width: 100%; min-height: 34px; padding: 5px 0; border: 0; background: var(--top); text-align: left; cursor: pointer; font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); }
+#pv-checks-scroll.opened .pv-more { min-height: 26px; padding: 2px 0; font-size: 12px; }
 .pv-more:hover { color: var(--text); }
 .check { display: flex; align-items: center; min-height: 34px; padding: 5px 0; border-bottom: 1px solid var(--hair); }
 .check .name { flex: 1; min-width: 0; font-family: var(--font-label, var(--font)); font-size: 13px; line-height: 17px; color: var(--text); overflow-wrap: anywhere; }      /* a long line wraps, never cut with dots */
