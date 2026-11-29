@@ -150,6 +150,134 @@ Check 'the page''s files are there, ASCII only; the page builds no HTML from tex
     $css = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\resolve\page.css')); foreach ($l in ($css -split "`n")) { if ($l -match '^\s*[^/\s].*\{' -and $l -notmatch '^\s*#page-resolve') { throw "a rule not scoped under #page-resolve: $l" } }; if ($css -match '#[0-9a-fA-F]{3,6}\b') { throw 'page.css types a colour of its own' }
 }
 
+# ---------- the engine's Resolve answers (build plan P6, engine list item 21): this machine's paths, Windows and a Mac, the stand-in seam, the Python ----------
+# NOTHING HERE LOOKS AT OR ASKS A REAL RESOLVE. Get-ResolveInfo is asked only with CLIP_RESOLVE_STUB set (it then reads that file and no program), or with Get-Process
+# replaced by a stand-in inside the check (the Mac branch); the worker below runs with CLIP_RESOLVE_STUB AND CLIP_RESOLVE_FAKE, so its Python helper talks to the
+# stand-in Resolve in helpers\resolve_import.py and never loads Resolve's own scripting part.
+$rvStubWas = $env:CLIP_RESOLVE_STUB; $rvFakeWas = $env:CLIP_RESOLVE_FAKE
+Check 'Get-ClipResolvePaths: on Windows exactly the folders the app always used; on a Mac the paths of Blackmagic''s own Scripting README (macOS lines), every one a Mac path with no backslash' {
+    $w = Get-ClipResolvePaths -For windows; $pd = $(if ($env:PROGRAMDATA) { $env:PROGRAMDATA } else { 'C:\ProgramData' })
+    Test-RvSame $w.Dir 'C:\Program Files\Blackmagic Design\DaVinci Resolve' 'Dir'; Test-RvSame $w.Exe 'C:\Program Files\Blackmagic Design\DaVinci Resolve\Resolve.exe' 'Exe'
+    Test-RvSame $w.Python 'C:\Program Files\Blackmagic Design\DaVinci Resolve\ResolvePython\ResolvePython.exe' 'Python'; Test-RvSame $w.Lib 'C:\Program Files\Blackmagic Design\DaVinci Resolve\fusionscript.dll' 'Lib'
+    Test-RvSame $w.Api (Join-Path $pd 'Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting') 'Api'; Test-RvSame $w.ApiModule (Join-Path $pd 'Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting\Modules\DaVinciResolveScript.py') 'ApiModule'
+    $m = Get-ClipResolvePaths -For mac
+    Test-RvSame $m.Api '/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting' 'mac Api (RESOLVE_SCRIPT_API)'
+    Test-RvSame $m.Lib '/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion/fusionscript.so' 'mac Lib (RESOLVE_SCRIPT_LIB)'
+    Test-RvSame $m.Python '/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Applications/ResolvePython' 'mac Python (ResolvePython)'
+    Test-RvSame $m.Exe '/Applications/DaVinci Resolve/DaVinci Resolve.app' 'mac Exe'
+    foreach ($p in $m.Dir, $m.Exe, $m.Python, $m.Api, $m.ApiModule, $m.Lib) { if ($p.Contains('\') -or -not $p.StartsWith('/')) { throw "not a Mac path: $p" } }
+    Test-RvSame (Get-ClipResolvePaths).For 'windows' 'this machine'
+}
+Check 'Get-ResolveInfo with CLIP_RESOLVE_STUB answers from that file alone (open, Studio, its Python) and looks at no program; a file that is not there says not installed, not open' {
+    $f = Join-Path $rvTmp 'stub-info.json'; [IO.File]::WriteAllText($f, '{"installed":true,"running":true,"edition":"Studio","api":true,"python":"C:\\stand-in\\python.exe"}')
+    $script:rvLooked = $false
+    try {
+        $env:CLIP_RESOLVE_STUB = $f
+        $i = & { function Get-Process { [CmdletBinding()] param([string]$Name) $script:rvLooked = $true }; Get-ResolveInfo }
+        Test-RvSame $i.Running $true 'Running'; Test-RvSame $i.Installed $true 'Installed'; Test-RvSame $i.Edition 'Studio' 'Edition'; Test-RvSame $i.Python 'C:\stand-in\python.exe' 'Python'; Test-RvSame $i.Stub $true 'Stub'
+        $env:CLIP_RESOLVE_STUB = Join-Path $rvTmp 'no-such-stub.json'
+        $i = & { function Get-Process { [CmdletBinding()] param([string]$Name) $script:rvLooked = $true }; Get-ResolveInfo }
+        Test-RvSame $i.Running $false 'Running (no file)'; Test-RvSame $i.Installed $false 'Installed (no file)'
+    } finally { $env:CLIP_RESOLVE_STUB = $rvStubWas }
+    if ($script:rvLooked) { throw 'a program was looked for' }
+}
+Check 'Get-ResolveInfo on a Mac (Test-ClipIsMac answered yes, Get-Process a stand-in): it asks for the program "Resolve", looks at the Mac paths, and with no window title says the edition is not known' {
+    $script:rvAsked = ''
+    try {
+        $env:CLIP_RESOLVE_STUB = ''
+        $i = & { function Test-ClipIsMac { $true }; function Get-Process { [CmdletBinding()] param([string]$Name) $script:rvAsked = $Name; return [pscustomobject]@{ MainWindowTitle = '' } }; Get-ResolveInfo }
+    } finally { $env:CLIP_RESOLVE_STUB = $rvStubWas }
+    Test-RvSame $script:rvAsked 'Resolve' 'the program asked for'; Test-RvSame $i.Running $true 'Running'; Test-RvSame $i.Edition 'not known' 'Edition'
+    Test-RvSame $i.Exe '/Applications/DaVinci Resolve/DaVinci Resolve.app' 'Exe'; Test-RvSame $i.Installed $false 'Installed (no /Applications on this PC)'; Test-RvSame $i.Python '' 'Python (not on this PC)'
+}
+Check 'the Python for the Resolve helpers: on Windows the same lookup as always (python.exe, never the Store stand-in under WindowsApps); on a Mac python3 on the PATH first, then Homebrew''s and Apple''s' {
+    $was = ''; try { $c = Get-Command 'python.exe' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c -and $c.Source -notmatch '\\WindowsApps\\') { $was = [string]$c.Source } } catch { }
+    Test-RvSame (Find-ClipResolvePython -For windows) $was 'Windows (the old lookup)'
+    Test-RvSame ((@(Get-ClipPythonCandidates -For mac) | ForEach-Object { if ($_.Path) { $_.Path } else { 'PATH:' + $_.Name } }) -join ' | ') 'PATH:python3 | /opt/homebrew/bin/python3 | /usr/local/bin/python3 | /usr/bin/python3' 'the Mac order'
+    $got = & { function Get-Command { [CmdletBinding()] param([string]$Name, [string]$CommandType) if ($Name -eq 'python3') { return [pscustomobject]@{ Source = '/usr/local/bin/python3' } } }; Find-ClipResolvePython -For mac }
+    Test-RvSame $got '/usr/local/bin/python3' 'a Mac python3 on the PATH'
+    $got = & { function Get-Command { [CmdletBinding()] param([string]$Name, [string]$CommandType) if ($Name -eq 'python3') { return [pscustomobject]@{ Source = 'C:\Users\x\AppData\Local\Microsoft\WindowsApps\python3.exe' } } }; Find-ClipResolvePython -For mac }
+    Test-RvSame $got '' 'none (only a Store stand-in, and no Homebrew or Apple python3 on this PC)'
+}
+Check 'Get-ClipStartClock gives what the page''s own copy gave (the clock in a clip''s name); Get-ClipResolveDir is the Resolve folder beside clips.json' {
+    foreach ($n in 'x highlight 01 at 0-09-32', 'x highlight 02 at 1-02-03', 'x highlight 03 at 0-00-05', 'no clock here', 'x at 12-00-00') {
+        $old = ''; if ($n -match ' at (\d+)-(\d\d)-(\d\d)$') { $old = $(if ([int]$Matches[1] -gt 0) { "$([int]$Matches[1]):$($Matches[2]):$($Matches[3])" } else { "$([int]$Matches[2]):$($Matches[3])" }) }
+        Test-RvSame (Get-ClipStartClock $n) $old $n
+    }
+    Test-RvSame (Get-ClipResolveDir (Join-Path (Join-Path $rvTmp 'a') 'clips.json')) (Join-Path (Join-Path $rvTmp 'a') 'Resolve') 'Get-ClipResolveDir'
+}
+
+# ----- Resolve-Worker.ps1 and the helper's guard, against the stand-in Resolve, on a made-up recording -----
+$rvFf = Get-ClipFfmpeg; $rvPy = Find-ClipResolvePython
+if (-not $rvFf -or -not $rvPy) { Skip "the Resolve worker against the stand-in Resolve (needs ffmpeg and Python: ffmpeg '$rvFf', Python '$rvPy')" }
+else {
+    $rvW = Join-Path $rvTmp 'worker'; $rvRec = '2030-01-01 10-00-00'; $rvCd = Join-Path (Join-Path $rvW 'Highlights') $rvRec; [void](New-Item -ItemType Directory -Force (Join-Path $rvCd 'Formatted'))
+    $rvBase = "$rvRec highlight 01 at 0-00-02"
+    foreach ($o in @(@((Join-Path $rvW "$rvRec.mkv"), 12), @((Join-Path $rvCd "$rvBase.mp4"), 8))) {
+        $r = Invoke-ClipFfmpeg $rvFf @('-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', "testsrc=s=1920x1080:r=30:d=$($o[1])", '-f', 'lavfi', '-i', "sine=f=300:r=48000:d=$($o[1])", '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '64k', $o[0]) 'Normal'
+        if ($r.ExitCode -ne 0) { throw "ffmpeg said: $($r.Error)" }
+    }
+    $rvMf = Join-Path $rvCd 'clips.json'
+    $rvEntry = [pscustomobject]@{ clip = $rvBase; title = 'A made up title'; recStart = 2; recLength = 8
+        moment = [pscustomobject]@{ pieces = @([pscustomobject]@{ start = 2.0; end = 4.0; what = 'the song'; why = 'the song part' }, [pscustomobject]@{ start = 5.0; end = 8.0; what = 'your words'; why = 'what is said after' }); cuts = @([pscustomobject]@{ start = 4.0; end = 5.0; why = 'a pause'; words = '' }) }
+        map_mix = [pscustomobject]@{ s0 = 0.0; e = 6.0; T0 = 0; cuts = @([pscustomobject]@{ from = 2.0; to = 3.0 }); open = $null } }
+    Save-TextSafe $rvMf (ConvertTo-Json -InputObject @($rvEntry) -Depth 10); [void](New-ClipRecord $rvMf $rvBase 'from disk')
+    $rvWStub = Join-Path $rvTmp 'worker-stub.json'; $rvState = Join-Path $rvTmp 'worker-state.json'; $rvCalls = "$rvState.calls.json"
+    function Invoke-RvWorker([string]$Kind, [string]$Stub, $State) {
+        [IO.File]::WriteAllText($rvWStub, $Stub)
+        if ($null -ne $State) { [IO.File]::WriteAllText($rvState, $State) } else { Remove-Item -LiteralPath $rvState -Force -ErrorAction SilentlyContinue }
+        Remove-Item -LiteralPath $rvCalls -Force -ErrorAction SilentlyContinue
+        $res = Join-Path $rvTmp ('worker-' + [Guid]::NewGuid().ToString('N') + '.json')
+        $env:CLIP_RESOLVE_STUB = $rvWStub; $env:CLIP_RESOLVE_FAKE = $rvState
+        try { & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Resolve-Worker.ps1') -Kind $Kind -MetaFile $rvMf -Base $rvBase -Layout 'mix' -ResultFile $res 2>&1 | Out-Null }
+        finally { $env:CLIP_RESOLVE_STUB = $rvStubWas; $env:CLIP_RESOLVE_FAKE = $rvFakeWas }
+        if (-not (Test-Path -LiteralPath $res)) { throw 'the worker wrote no answer' }
+        $a = Get-Content -LiteralPath $res -Raw | ConvertFrom-Json
+        $calls = $null; if (Test-Path -LiteralPath $rvCalls) { $calls = Get-Content -LiteralPath $rvCalls -Raw | ConvertFrom-Json }
+        return [pscustomobject]@{ Answer = $a; Calls = $calls }
+    }
+    function Get-RvCallNames($c) { if (-not $c) { return @() }; return @($c.calls | ForEach-Object { [string]$_[1] }) }
+    $rvOpen = '{"installed":true,"running":true,"api":true,"edition":"Studio"}'
+    Check 'the GUARD: Open in Resolve with another of his projects open in Resolve switches nothing: "Resolve is busy with <that project>", no project loaded or made, no timeline made; the timeline file is written instead' {
+        $w = Invoke-RvWorker 'open' $rvOpen '{"current":"His other project","projects":["His other project"],"timelines":[]}'
+        if ([string]$w.Answer.said -notmatch '^Resolve is busy with His other project, so nothing was added to it and no project was switched\.') { throw "it said: $($w.Answer.said)" }
+        if (-not $w.Calls) { throw 'the stand-in Resolve was not the one asked' }
+        $names = Get-RvCallNames $w.Calls; foreach ($bad in 'LoadProject', 'CreateProject', 'CreateEmptyTimeline', 'ImportMedia', 'AppendToTimeline') { if ($names -contains $bad) { throw "it called $bad" } }
+        Test-RvSame $w.Calls.current 'His other project' 'the project open after'
+        if (-not [string]$w.Answer.show -or -not (Test-Path -LiteralPath ([string]$w.Answer.show))) { throw "no timeline file to show: '$($w.Answer.show)'" }
+        $t = @((Get-ClipEntry $rvMf $rvBase).record.timelines)[-1]; Test-RvSame $t.imported $false 'recorded as not brought into Resolve'
+    }
+    Check 'Open in Resolve with no project open in the stand-in: the recording''s project is made and the timeline built in it ("It is in Resolve as ...")' {
+        $w = Invoke-RvWorker 'open' $rvOpen '{"current":null,"projects":[],"timelines":[]}'
+        if ([string]$w.Answer.said -notmatch '^It is in Resolve as "A made up title v\d+"\.$' -or $w.Answer.ok -ne $true) { throw "it said: $($w.Answer.said)" }
+        $names = Get-RvCallNames $w.Calls; if ($names -notcontains 'CreateProject' -or $names -notcontains 'CreateEmptyTimeline') { throw "calls: $($names -join ',')" }
+        $cp = @($w.Calls.calls | Where-Object { $_[1] -eq 'CreateProject' })[0]; Test-RvSame $cp[2][0] $rvRec 'the project made'
+    }
+    Check 'Open in Resolve with the clip''s own project already open: built there, no project switched or made' {
+        $w = Invoke-RvWorker 'open' $rvOpen ('{"current":"' + $rvRec + '","projects":["' + $rvRec + '"],"timelines":[]}')
+        if ($w.Answer.ok -ne $true -or [string]$w.Answer.said -notmatch '^It is in Resolve as ') { throw "it said: $($w.Answer.said)" }
+        $names = Get-RvCallNames $w.Calls; foreach ($bad in 'LoadProject', 'CreateProject') { if ($names -contains $bad) { throw "it called $bad" } }
+    }
+    Check 'Bring my notes in, the stand-in open on the clip''s project with one marker of his on the newest timeline: "1 note came in from Resolve." and the note is on the record' {
+        $tl = [string](@((Get-ClipEntry $rvMf $rvBase).record.timelines | Sort-Object { [int]$_.version })[-1].name)
+        $st = ConvertTo-Json -Compress -Depth 6 ([ordered]@{ current = $rvRec; project = $rvRec; timelines = @($tl); fps = 30; markers = [ordered]@{ '45' = [ordered]@{ name = 'tighter'; note = 'cut the pause'; color = 'Green'; customData = '' }; '10' = [ordered]@{ name = '01 the song'; note = 'plan'; color = 'Blue'; customData = 'clipstudio:plan' } } })
+        $w = Invoke-RvWorker 'notes' $rvOpen $st
+        Test-RvSame $w.Answer.said '1 note came in from Resolve.' 'said'
+        $t = @((Get-ClipEntry $rvMf $rvBase).record.timelines | Where-Object { $_.name -eq $tl })[0]; $n = @($t.notes | Where-Object { $_ }); Test-RvSame $n.Count 1 'notes on the record'
+        if ([string]$n[0].text -notmatch 'tighter: cut the pause$') { throw "the note: $($n[0].text)" }
+        $w = Invoke-RvWorker 'notes' $rvOpen $st; Test-RvSame $w.Answer.said 'Those notes are already in. None are new.' 'the second time'
+    }
+    Check 'Resolve not open (the stub): Open writes the timeline file and asks no Resolve; Notes says "DaVinci Resolve is not open."' {
+        $w = Invoke-RvWorker 'open' '{"installed":true,"running":false,"api":true}' '{"current":null}'
+        Test-RvSame $w.Answer.said 'DaVinci Resolve is not open. The timeline file is written: in Resolve, File > Import > Timeline.' 'open'; if ($w.Calls) { throw 'the stand-in Resolve was asked' }
+        $w = Invoke-RvWorker 'notes' '{"installed":true,"running":false,"api":true}' '{"current":null}'; Test-RvSame $w.Answer.said 'DaVinci Resolve is not open.' 'notes'; Test-RvSame $w.Answer.ok $false 'ok'
+    }
+    Check 'fail closed: with the stand-in''s state file missing the helper refuses in plain words and never loads Resolve''s own scripting part' {
+        $w = Invoke-RvWorker 'open' $rvOpen $null
+        if ([string]$w.Answer.said -notmatch 'the stand-in Resolve''s state file is not there') { throw "it said: $($w.Answer.said)" }
+    }
+}
+
 if (-not (Test-Path -LiteralPath $rvFresh)) { Skip "the Resolve page's live checks (the test recordings folder $rvFresh is not on this machine)" }
 else {
     # ---------- the fresh recordings: no timeline on record; the stand-in is not loaded without -TestHooks ----------
