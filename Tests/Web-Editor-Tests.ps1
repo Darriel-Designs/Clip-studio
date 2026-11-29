@@ -239,7 +239,7 @@ Check 'Stop-EditorJob: a child that watches its stop file ends by itself (true) 
 }
 
 $edTimes = [Diagnostics.Stopwatch]::StartNew()
-if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $edSrc 'Highlights') $edRecName))) { Skip "the editor's live checks (the test recordings folder $edSrc has no Highlights\$edRecName on this machine)" }
+if (-not (Test-Path -LiteralPath $edSrc) -or -not (Test-Path -LiteralPath (Join-Path (Join-Path $edSrc 'Highlights') $edRecName))) { Skip "the editor's live checks (the test recordings folder $edSrc has no Highlights\$edRecName on this machine)" }
 else {
     # ---------- the copy ----------
     $script:edRecs = Join-Path $wsTmp 'recs'

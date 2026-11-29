@@ -637,7 +637,7 @@ function Test-Key([string]$key) {
     Show-KeyStatus (Test-Key $k)
 })
 (N 'KeyRemove').Add_Click({
-    [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $null, 'User'); $env:ANTHROPIC_API_KEY = $null
+    [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', [NullString]::Value, 'User'); $env:ANTHROPIC_API_KEY = $null      # [NullString]::Value: $null leaves an empty variable under PowerShell 7 (M16)
     Write-Log 'API key removed'; Show-KeyStatus
 })
 

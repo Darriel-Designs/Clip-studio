@@ -8,7 +8,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 . (Join-Path $root 'Skin-Picker.ps1'); . (Join-Path $root 'Side-Menu.ps1')
 
-$mnDir = Join-Path $env:TEMP ('clipstudio-menu-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $mnDir | Out-Null
+$mnDir = Join-Path (Get-ClipTempDir) ('clipstudio-menu-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $mnDir | Out-Null
 $mnOldFile = $script:SettingsFile; $mnOldSkin = $env:CLIPSTUDIO_SKIN; $mnOldLight = $env:CLIPSTUDIO_LIGHT
 $mnHome = [IO.File]::ReadAllText((Join-Path $root 'Clip-Home.ps1'))
 $mnTags = 'preview', 'home', 'review', 'stages', 'records', 'post', 'brand', 'socials', 'resolve', 'settings'

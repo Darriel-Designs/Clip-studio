@@ -8,7 +8,7 @@ if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) { $p14Why = "$([
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 
-$script:ruiDir = Join-Path $env:TEMP ('clipstudio-rui-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $script:ruiDir | Out-Null
+$script:ruiDir = Join-Path (Get-ClipTempDir) ('clipstudio-rui-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $script:ruiDir | Out-Null
 $script:ruiLog = Join-Path $script:ruiDir 'calls.log'
 $script:ruiStub = Join-Path $script:ruiDir 'stub.ps1'
 [IO.File]::WriteAllText($script:ruiStub, @'

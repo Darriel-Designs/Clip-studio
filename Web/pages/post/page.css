@@ -1,28 +1,34 @@
-/* The Post page (Post-Queue.ps1): 1340 x 790. Today's three columns (the queue 290, the clip 320, the inspector) in the same order, divided by one hairline each
-   (the audit, ruling 2: one level of box; a box only round the video and the text fields). Every rule is scoped under #page-post and uses ui.css's variables only. */
-#page-post { position: relative; width: 1340px; height: 790px; }
+/* The Post page (Post-Queue.ps1): fluid (data-fluid="beside" on its root: the shell widens #content while Post is shown and sets --menu-beside on #win).
+   Today's three columns in the same order (the queue 320, the clip 340, the inspector), divided by one hairline each (the audit, ruling 2: one level of box; a box only round the video
+   and the text fields). At 1340 wide, folded, they sit where the fixed 1340 x 790 page put them; every extra pixel goes to the inspector, and the page starts to the right of the open panel
+   (padding-left: var(--menu-beside)), moving with the fold. Every rule is scoped under #page-post and uses ui.css's variables only.
+   Fonts (set A): mono (var(--font-label)) for names, labels, numbers and tags; condensed for titles, buttons, a row's own name and every sentence or grey sub-line. Mono is never under 12 px
+   and never in forced capitals. Where --font-label is not set the labels fall back to the condensed face. */
+#page-post { position: relative; display: grid; height: 100%; grid-template-columns: minmax(240px, 320px) 1px 340px 1px minmax(380px, 1fr); grid-template-rows: 56px minmax(0, 1fr); column-gap: 19.5px; row-gap: 10px;
+  padding-left: var(--menu-beside, 0px); transition: padding-left var(--menu-fold) var(--ease); }      /* --menu-beside: the open panel's cover and the shell's one gap, 0px folded (app.js) */
+@media (prefers-reduced-motion: reduce) { #page-post { transition: none; } }
 #page-post [hidden] { display: none !important; }
-#po-head { position: absolute; left: 0; top: 0; right: 0; height: 56px; }
+#po-head { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
 #po-title { margin: 0; font-family: var(--font); font-weight: 600; font-size: 24px; line-height: 30px; color: var(--text); }
 #po-summary { font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); margin-top: 2px; }
 
 /* the queue: rows with a hairline under each */
-#po-listcol { position: absolute; left: 0; top: 66px; width: 320px; bottom: 0; }
+#po-listcol { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; }
 #po-list .po-row { margin: 0; border-radius: 0; border-left: 0; border-right: 0; border-top: 0; border-bottom: 1px solid var(--hair); padding: 10px 10px 10px 8px; }
 #po-list .po-row[aria-selected="true"] { border: 1px solid var(--sel-edge); }
 #po-list .po-row .title { white-space: normal; overflow-wrap: anywhere; font-size: 15px; line-height: 19px; }
 #po-list .po-row .ui-sub { margin-top: 2px; }
 .po-gate { display: block; margin-top: 3px; font-family: var(--font); font-size: 14px; line-height: 18px; color: var(--sub); }
 .po-gate.bad { color: var(--bad); }      /* a clip the rule refuses needs him (Get-CalmStatusColour: needs you) */
-.po-vrule { position: absolute; top: 66px; bottom: 0; width: 1px; background: var(--hair); }
-.po-vrule.one { left: 339.5px; }
-.po-vrule.two { left: 719.5px; }
+.po-vrule { grid-row: 2; width: 1px; background: var(--hair); }
+.po-vrule.one { grid-column: 2; }
+.po-vrule.two { grid-column: 4; }
 
 /* the clip: the video frame (a box: the box is the thing), the rule's line, the one gold button, the status line, More */
-#po-media { position: absolute; left: 360px; top: 66px; width: 340px; bottom: 0; display: flex; flex-direction: column; }
+#po-media { grid-column: 3; grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 #po-frame { position: relative; flex: 1 1 auto; min-height: 300px; border: 1px solid var(--hair); }
 #po-frame .picture { left: 0; right: 0; top: 0; bottom: 0; width: auto; height: auto; cursor: pointer; }
-#po-frame .note { top: 16px; }      /* the empty line at the top left of where the clip would be (the audit, ruling 18) */
+#po-frame .note { top: 16px; font-size: 15px; line-height: 19px; }      /* the empty line at the top left of where the clip would be (the audit, ruling 18); one short sentence, one line */
 #po-gatenote { flex: none; min-height: 18px; max-height: 36px; overflow: hidden; margin: 8px 0 0 2px; font-family: var(--font); font-size: 14px; line-height: 18px; color: var(--sub); }
 #po-gatenote.bad { color: var(--bad); }
 #po-post { flex: none; margin-top: 8px; }
@@ -31,7 +37,7 @@
 #po-more { flex: none; }
 #po-more > .body { padding-left: 0; }
 .po-pair { display: flex; }
-.po-pair > .ui-pill { flex: 1; }
+.po-pair > .ui-pill { flex: 1; min-width: 0; }
 .po-pair > .ui-pill + .ui-pill { margin-left: 8px; }
 .po-pair > .ui-pill[hidden] + .ui-pill { margin-left: 0; }
 #po-anyway-wrap { margin-top: 8px; }
@@ -39,7 +45,7 @@
 #po-anyway-wrap .ask { margin: 4px 0 0 0; }
 
 /* the inspector: two tabs, then the caption or the settings, no box round either */
-#po-insp { position: absolute; left: 740px; top: 66px; width: 600px; bottom: 0; }
+#po-insp { grid-column: 5; grid-row: 2; min-width: 0; min-height: 0; }
 #po-tabs button { flex: 1; }
 #po-tab-caption, #po-tab-settings { padding-top: 14px; }
 #po-tab-caption .ui-label { margin-bottom: 6px; }
@@ -53,8 +59,13 @@
 .po-askrow { display: flex; align-items: center; }
 .po-askrow .ui-field { flex: 1; min-width: 0; }
 .po-askrow .ui-pill { flex: none; margin-left: 8px; }
-#po-tags-field { margin-top: 12px; }
+#po-tags-field { margin-top: 12px; flex-wrap: wrap; row-gap: 4px; }      /* the label and the box share a line while they fit, else the box drops under the label */
 #po-tags-field .ui-field-label { width: auto; margin-right: 10px; }
+#po-tags-field .ui-input { flex: 1 1 180px; }
 #po-tab-caption > .po-pair { margin-top: 12px; }
 #po-window { margin-top: 8px; }
 .po-copybuf { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
+
+/* the font split (set A): labels, field names and tags in the label face; sentences and titles stay condensed */
+#page-post .ui-label, #page-post .ui-field-label, #po-tags { font-family: var(--font-label, var(--font)); text-transform: none; }
+#page-post .ui-label, #page-post .ui-field-label { font-size: 14px; line-height: 19px; }

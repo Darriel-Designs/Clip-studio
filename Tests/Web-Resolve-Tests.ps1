@@ -10,6 +10,7 @@
 #     D:\Tools\pwsh7\7.7.0\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Resolve-Tests.ps1
 # ASCII-only source.
 $wsAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($wsAlone -and $PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) { $env:CLIP_TESTS_NO_REAL_TOOLS = '1' }      # JOIN 3: run alone on a real Mac, the real-tools guard is on (Platform.ps1 Test-ClipNoRealTools), as Tests\Run-Tests.ps1 turns it on there
 if ($wsAlone) {
     $ErrorActionPreference = 'Stop'
     $root = Split-Path $PSScriptRoot -Parent

@@ -9,7 +9,7 @@ if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) { $p14Why = "$([
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 
-$cpDir = Join-Path $env:TEMP ('clipstudio-room-pages-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cpDir | Out-Null
+$cpDir = Join-Path (Get-ClipTempDir) ('clipstudio-room-pages-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $cpDir | Out-Null
 $cpOldSkin = $env:CLIPSTUDIO_SKIN; $cpOldLight = $env:CLIPSTUDIO_LIGHT
 $cpPages = 'preview', 'home', 'review', 'stages', 'records', 'library', 'post', 'brand', 'socials', 'resolve', 'settings'
 function Reset-CpEnv {

@@ -7,7 +7,7 @@ if (-not (Get-Command Get-MicLevels -ErrorAction SilentlyContinue)) { . (Join-Pa
 $mlFf = $null; try { $mlFf = Get-ClipFfmpeg } catch { $mlFf = $null }
 if (-not $mlFf -or -not (Test-Path -LiteralPath $mlFf)) { Skip 'the microphone level read off a made-up clip with two sound tracks (no ffmpeg on this PC)' }
 else {
-    $mlDir = Join-Path $env:TEMP ('clipstudio-miclv-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $mlDir | Out-Null
+    $mlDir = Join-Path (Get-ClipTempDir) ('clipstudio-miclv-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $mlDir | Out-Null
     try {
         $mlClip = Join-Path $mlDir 'two tracks.mp4'
         # track 1 (the game or song): a steady tone. Track 2 (his microphone): silent for 2 s, then a loud tone for 2 s.

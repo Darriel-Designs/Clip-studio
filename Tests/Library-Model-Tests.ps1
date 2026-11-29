@@ -5,6 +5,7 @@
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Library-Model-Tests.ps1      (or the same with pwsh)
 # ASCII-only source.
 $lmAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($lmAlone -and $PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) { $env:CLIP_TESTS_NO_REAL_TOOLS = '1' }      # JOIN 3: run alone on a real Mac, the real-tools guard is on (Platform.ps1 Test-ClipNoRealTools), as Tests\Run-Tests.ps1 turns it on there
 if ($lmAlone) {
     $ErrorActionPreference = 'Stop'
     $root = Split-Path $PSScriptRoot -Parent
@@ -45,7 +46,7 @@ Check 'ConvertTo-LibCleanNumber gives what Library-Page.ps1''s ConvertTo-CleanNu
     foreach ($t in ' 1200 ', '1,200', '12,345,678', '1.2k', '1.5M', '3K', '0.5m', '', '  ', 'lots', '1,2', '12.5', '-4', '7 k') { Test-LmSame (ConvertTo-LibCleanNumber $t) ($wpf.'ConvertTo-CleanNumber'($t)) "'$t'" }
 }
 
-if (-not (Test-Path -LiteralPath (Join-Path $lmSrc 'Highlights'))) { Skip "the model checks on the test recordings (the folder $lmSrc is not on this machine)" }
+if (-not (Test-Path -LiteralPath $lmSrc) -or -not (Test-Path -LiteralPath (Join-Path $lmSrc 'Highlights'))) { Skip "the model checks on the test recordings (the folder $lmSrc is not on this machine)" }
 else {
     # a copy of what the Library reads: each recording's clips folder, its notes and finished clips (not the found clips, not the recording)
     $lmRecs = Join-Path $lmTmp 'recs'

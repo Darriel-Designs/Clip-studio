@@ -213,14 +213,19 @@ function Save-HomeKey([string]$Key) {
 }
 # Moved from Clip-Home.ps1:639-642 (Remove): -> @{ ok; said; was }.
 function Remove-HomeKey {
-    if (Get-Command Remove-AiKey -ErrorAction SilentlyContinue) { $was = Test-HomeKeySaved; [void](Remove-AiKey -Name 'ANTHROPIC_API_KEY'); return @{ ok = $true; was = $was; said = $(if ($was) { 'Removed.' } else { 'No key was saved.' }) } }
+    if (Get-Command Remove-AiKey -ErrorAction SilentlyContinue) {
+        $was = Test-HomeKeySaved; $r = Remove-AiKey -Name 'ANTHROPIC_API_KEY'
+        if (($r -is [hashtable] -or $r -is [Collections.Specialized.OrderedDictionary]) -and -not $r.ok) { return @{ ok = $false; was = $was; said = [string]$r.said } }      # refused (a test without the stand-in, M16) or failed: said, never "Removed."
+        return @{ ok = $true; was = $was; said = $(if ($was) { 'Removed.' } else { 'No key was saved.' }) }
+    }
     if (-not (Test-ClipIsWindows)) { return @{ ok = $false; was = $false; said = 'Not available on this machine: a place to keep the key safely.' } }
     if (-not [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User')) { return @{ ok = $true; was = $false; said = 'No key was saved.' } }
-    [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $null, 'User'); $env:ANTHROPIC_API_KEY = $null
+    [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', [NullString]::Value, 'User'); $env:ANTHROPIC_API_KEY = $null      # [NullString]::Value: $null would set an empty variable under PowerShell 7 (Platform.ps1, M16)
     return @{ ok = $true; was = $true; said = 'Removed.' }
 }
 # Moved from Clip-Home.ps1:633-634 (Test, no key typed): the saved key, read only inside this process, or ''.
 function Get-HomeSavedKey {
+    if ((Get-Command Test-ClipKeyStoreRealForbidden -ErrorAction SilentlyContinue) -and (Test-ClipKeyStoreRealForbidden)) { return '' }      # a test with no key store stand-in never reads the real key (JOIN 3, Platform.ps1 Get-AiKey)
     if (Test-ClipIsWindows) { $k = [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User'); if (-not $k) { $k = [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'Machine') }; return [string]$k }
     return [string]$env:ANTHROPIC_API_KEY
 }
@@ -256,7 +261,7 @@ function Get-HomeAi {
 function Get-HomeMachine {
     $win = [bool](Test-ClipIsWindows); $cam = $win; $store = [bool](Test-HomeKeyStore)
     if (Get-Command Get-ClipCapabilities -ErrorAction SilentlyContinue) { try { $c = Get-ClipCapabilities; if ($null -ne $c.Camera) { $cam = [bool]$c.Camera -and [bool]$c.Streamlabs } } catch { Add-SilentError $_ } }
-    return [ordered]@{ Windows = $win; CamRecording = $cam; KeyStore = $store }
+    return [ordered]@{ Windows = $win; CamRecording = $cam; KeyStore = $store; Bin = (Get-ClipBinWord) }      # where a delete goes, the page's word (M7; Platform.ps1)
 }
 
 # ---------- Process stream, Find clips, Split into parts ----------
@@ -373,7 +378,7 @@ function New-RecordingThumb([string]$Path) {
 # running the same command (osascript). -> @{ ok; said; command }. -DryRun says what it would run and opens nothing (the tests); -Platform picks the branch for a test.
 function Start-ClaudeSignIn([switch]$DryRun, [ValidateSet('', 'windows', 'mac')][string]$Platform = '') {
     $exe = Get-ClaudeCli
-    if (-not $exe) { return @{ ok = $false; said = 'The Claude tool was not found on this PC.'; command = '' } }
+    if (-not $exe) { return @{ ok = $false; said = "The Claude tool was not found on this $(if (Test-ClipIsMac) { 'Mac' } else { 'PC' })."; command = '' } }
     $mac = $(if ($Platform) { $Platform -eq 'mac' } else { [bool](Test-ClipIsMac) })
     $win = $(if ($Platform) { $Platform -eq 'windows' } else { [bool](Test-ClipIsWindows) })
     if ($win) {
