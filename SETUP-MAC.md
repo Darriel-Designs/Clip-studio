@@ -57,6 +57,10 @@ Clip Studio makes that folder, empty, the first time it opens. To use another fo
 
 **Do not point Clip Studio on the Mac at the PC's recordings folder over the network yet** (a shared folder or a network drive): the Mac copy could wipe the PC's record of which clips passed their check and which ones are posted. Use a folder on the Mac itself for now.
 
+## Looking from another device
+
+This is off unless Clip Studio is started with `-Lan`. Never point a proxy (Tailscale serve, a tunnel) at the remote viewer's port: a proxy connects from this PC itself, so every device behind it would look like the PC and skip the pass code and its limits.
+
 ## What does not work on a Mac, and why
 
 Clip Studio says "Not available on this machine" in plain words where something cannot work. It does not pretend.

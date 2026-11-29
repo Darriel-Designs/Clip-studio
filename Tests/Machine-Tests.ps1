@@ -6,7 +6,7 @@
 Write-Output 'Machine round 1: the record, the render rule, the library, the page, the smoke test:'
 . (Join-Path $root 'Clip-Record.ps1')
 $script:mtInv = [Globalization.CultureInfo]::InvariantCulture
-$script:mtBase = Join-Path (Join-Path $env:TEMP 'clipstudio-machine-tests') ([Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $script:mtBase | Out-Null
+$script:mtBase = Join-Path (Join-Path (Get-ClipTempDir) 'clipstudio-machine-tests') ([Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $script:mtBase | Out-Null
 $script:mtOld = @{}; foreach ($n in 'CLIPSTUDIO_RECORDINGS', 'CLIP_BRAND_FILE', 'CLIP_SOCIALS_FILE') { $script:mtOld[$n] = [Environment]::GetEnvironmentVariable($n) }
 $script:mtFf = Get-ClipFfmpeg; $script:mtProbe = $null; if ($script:mtFf) { $script:mtProbe = Join-Path (Split-Path $script:mtFf) 'ffprobe.exe' }
 $script:mtHaveFf = [bool]($script:mtFf -and (Test-Path $script:mtProbe))
@@ -168,7 +168,7 @@ Check 'the page: one file, every row, no path, nothing from settings, nothing fr
         $html = [IO.File]::ReadAllText($page)
         $rows = @(Read-MtPageRows $html); Equal $rows.Count 4; foreach ($nm in $names) { if (-not @($rows | Where-Object { $_.clip -eq $nm })) { throw "no row for $nm" } }
         foreach ($st in $stages) { if (-not @($rows | Where-Object { $_.stage -eq $st })) { throw "no row at stage $st" } }
-        foreach ($bad in ':\', '\\', 'C:/', 'D:/', $env:TEMP, $script:mtBase, 'clipstudio-machine-tests') { if ($html.Contains($bad)) { throw "the page has ""$bad""" } }
+        foreach ($bad in ':\', '\\', 'C:/', 'D:/', (Get-ClipTempDir), $script:mtBase, 'clipstudio-machine-tests') { if ($html.Contains($bad)) { throw "the page has ""$bad""" } }
         foreach ($bad in 'sk-ant', 'MADEUPSECRET', 'anthropicKey', 'otherToken', 'tok-MADEUP', 'madeup-login', 'pilot', 'copilot') { if ($html.Contains($bad)) { throw "the page has ""$bad""" } }
         if ($html -match '(?i)key|token|sk-') { throw "the page has $($Matches[0])" }
         if ($html -match '(?i)\bsrc\s*=|href\s*=|url\(|@import|https?:|//cdn|<link|<img|<iframe') { throw "the page reaches outside itself: $($Matches[0])" }

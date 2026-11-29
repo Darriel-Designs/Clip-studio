@@ -42,7 +42,7 @@ function Set-SeFail([string]$d, [string[]]$fail) { $m = Get-SeMeta $d; Set-SeChe
 $seClip = 'R highlight 01 at 0-03-58'
 
 Write-Output 'Seats, step 1: the seats as a table and a record:'
-Check 'the tests never touch your own seats: the seats file is one in the temp folder' { if (-not $seFile -or $seFile -notlike "$($env:TEMP)*") { throw "seats file: '$seFile'" }; Equal (Get-CrewSeatsFile) $seFile; Reset-Seats }
+Check 'the tests never touch your own seats: the seats file is one in the temp folder' { if (-not $seFile -or $seFile -notlike "$((Get-ClipTempDir))*") { throw "seats file: '$seFile'" }; Equal (Get-CrewSeatsFile) $seFile; Reset-Seats }
 Check 'there are eight seats, with plain role names, and every stage has exactly one seat' {
     $s = @(Get-CrewSeats); Equal (($s | ForEach-Object { $_.name }) -join ',') 'Labeller,Story writer,Editor,Designer,Sound,Check,Poster,The app'
     foreach ($st in (Get-StageList)) { Equal @($s | Where-Object { $_.stage -eq $st.id }).Count 1 }; Equal ($s | Where-Object { $_.id -eq 'ops' }).stage ''
@@ -175,12 +175,12 @@ try {
     try {
         $env:ANTHROPIC_API_KEY = ''; $env:CLIP_CLAUDE_DRYRUN = ''; $script:SettingsFile = Join-Path $seT 'ai.json'
         [IO.File]::WriteAllText($script:SettingsFile, (@{ aiPicks = $true; contentKind = 'reaction'; ai = @{ pilot = @{ kind = 'other'; base = "http://localhost:$sePort/seat"; model = 'stand-in' } } } | ConvertTo-Json -Depth 6))
-        Check 'the Story writer set to the AI makes the one call the app already makes, and what it sent is counted as it is built' {
+        Check 'the Story writer set to the AI makes the one call the app already makes, and what it sent is counted as it is built' { if (-not $seFf) { Skip 'the Story writer''s request: it is built from stills, and ffmpeg is not on this machine'; return }
             Reset-Seats; Set-CrewSeatWho 'story' 'ai'; $a = Get-SeCount; Invoke-SeStoryTurn; Equal ((Get-SeCount) - $a) 1
             Equal $script:JudgeSent.Route 'the AI you chose on the AI page'; if ($script:JudgeSent.Lines -lt 3) { throw "lines counted: $($script:JudgeSent.Lines)" } }
         Check 'a seat set to stay on this PC makes no request: the stand-in server counts none' { Reset-Seats; Set-CrewSeatWho 'story' 'ai'; Set-CrewSeatStays 'story' $true; $a = Get-SeCount; Invoke-SeStoryTurn; Equal ((Get-SeCount) - $a) 0 }
         Check 'the Story writer set to the rules, or to you, makes no request either' { Reset-Seats; $a = Get-SeCount; Set-CrewSeatWho 'story' 'rules'; Invoke-SeStoryTurn; Set-CrewSeatWho 'story' 'you'; Invoke-SeStoryTurn; Equal ((Get-SeCount) - $a) 0 }
-        Check 'the other seats set to the AI add no call: the Editor, the Designer, the Gate and the Poster have none of their own yet' {
+        Check 'the other seats set to the AI add no call: the Editor, the Designer, the Gate and the Poster have none of their own yet' { if (-not $seFf) { Skip 'the Story writer''s request: it is built from stills, and ffmpeg is not on this machine'; return }
             Reset-Seats; foreach ($id in 'editor', 'designer', 'gate', 'poster') { Set-CrewSeatWho $id 'ai' }; $a = Get-SeCount; Invoke-SeStoryTurn; Equal ((Get-SeCount) - $a) 1
             $t = [IO.File]::ReadAllText((Join-Path $root 'Seats.ps1')); if ($t -match 'Invoke-AiMessages|Invoke-AiSeat|Send-JudgeRequest|Invoke-ClaudeCli|Invoke-WebRequest|Invoke-RestMethod') { throw 'Seats.ps1 can call an AI' } }
     } finally { $script:SettingsFile = $seOldSet; $env:ANTHROPIC_API_KEY = $seOldKey; $env:CLIP_CLAUDE_DRYRUN = $seOldDry; Reset-Seats }

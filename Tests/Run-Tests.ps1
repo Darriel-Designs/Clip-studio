@@ -9,6 +9,24 @@ $root = Split-Path $PSScriptRoot -Parent
 # another machine's branch on this one (Mac tool names, python3, the Keychain), so the run would count the seam, not the app: the suite refuses to start.
 # The whole-suite pretend Mac is pwsh 7 with CLIP_CAN_NOT=ReadText,FindFaces only (J2, 11-29).
 if ($env:CLIP_PLATFORM) { Write-Output "REFUSED: CLIP_PLATFORM=$($env:CLIP_PLATFORM) is set for the whole run; it is a per-test seam. Clear it (the pretend Mac is CLIP_CAN_NOT=ReadText,FindFaces under pwsh 7) and run again. Nothing was run."; exit 2 }
+# JOIN 3, a REAL Mac (not the pretend one): the suite was written on Windows, and a few checks would reach this machine's own Keychain, Finder and Trash, "open",
+# the developer tools' install window, a browser or the Claude tool. So off Windows the suite runs only when asked (CLIP_TESTS_REAL_MAC=1), and then with
+# these stand-ins for the whole run (every child inherits them; CLIP_TESTS_NO_REAL_TOOLS is cleared by no test): Platform.ps1 Test-ClipNoRealTools and
+# Get-ClipMacTool, Common.ps1 Get-ClaudeCli. This guards Tests\Run-Tests.ps1 only: the app itself (Start-ClipStudioWeb.command, the Mac app) never reads these.
+# CLIP_TESTS_GUARD_TEST=1 (a check in Platform-Tests.ps1) takes this host as not Windows for this guard only and stops right after it.
+if (-not $env:TEMP) { $env:TEMP = ([IO.Path]::GetTempPath()).TrimEnd([char[]]@('/', '\')) }      # a Mac has no TEMP (JUNIPER 11-29: the next line died); the system's own, as Platform.ps1 Get-ClipTempDir answers
+if (($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) -or [string]$env:CLIP_TESTS_GUARD_TEST -eq '1') {
+    if ([string]$env:CLIP_TESTS_REAL_MAC -ne '1') { Write-Output 'REFUSED: this is not Windows. Here the suite runs only with CLIP_TESTS_REAL_MAC=1, and then with stand-ins for the Keychain, the Finder and its Trash, open, xcode-select, the browser and the Claude tool. Nothing was run.'; exit 2 }
+    $rmSt = Join-Path $env:TEMP ('clipstudio-realmac-' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Force $rmSt)
+    $env:CLIP_TESTS_NO_REAL_TOOLS = '1'; $env:CLIP_FILEOPS_STUB = Join-Path $rmSt 'fileops.log'; $env:CLIP_TRASH_DIR = Join-Path $rmSt 'Trash'
+    $env:CLIP_CLAUDE_EXE = Join-Path $rmSt 'no-claude-here'; $env:CLIP_BROWSER_EXE = Join-Path $rmSt 'no-browser-here'
+    if (-not $env:CLIPSTUDIO_RECORDINGS) { $env:CLIPSTUDIO_RECORDINGS = Join-Path $rmSt 'recordings' }      # never ~/Movies/Clip Studio (M19)
+    Write-Output "STAND-INS (CLIP_TESTS_REAL_MAC=1): security, osascript, open and xcode-select only as a test's <name>.ps1 stand-in (CLIP_TESTS_NO_REAL_TOOLS=1); the bin and Show file recorded in $env:CLIP_FILEOPS_STUB; the Trash is $env:CLIP_TRASH_DIR; no Claude tool and no browser (CLIP_CLAUDE_EXE, CLIP_BROWSER_EXE: missing files in $rmSt); the recordings folder is $env:CLIPSTUDIO_RECORDINGS."
+    if ([string]$env:CLIP_TESTS_GUARD_TEST -eq '1') { Write-Output 'GUARD TEST: stopped after the guard. Nothing was run.'; exit 3 }
+}
+# JOIN 3: a file that throws OUTSIDE its checks (JUNIPER 11-29, a Mac: Web-Post-Tests.ps1 "no drive D" ended the whole run) is counted as ONE failure, said with
+# its file and line, and the run goes on: `continue` in a trap resumes at the statement after the one that threw, here the next line of this file.
+trap { $script:fail++; $tw = $_.InvocationInfo; Write-Output "  FAIL  a test file stopped outside its checks: $($_.Exception.Message) ($(if ($tw.ScriptName) { Split-Path $tw.ScriptName -Leaf }):$($tw.ScriptLineNumber))"; continue }
 $env:CLIP_SEATS_FILE = Join-Path $env:TEMP ('clip-tests-seats-' + $PID + '.json')      # the tests never read or change your own seats (Feedback\seats.json)
 $script:pass = 0; $script:fail = 0
 function Check([string]$name, [scriptblock]$test) {
@@ -28,7 +46,7 @@ foreach ($f in $live) {
 . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Caption-Styles.ps1'); . (Join-Path $root 'Hook-Cover.ps1')
 
 Write-Output 'Saving files:'
-$tmp = Join-Path $env:TEMP ("clipstudio-test-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $tmp | Out-Null
+$tmp = Join-Path (Get-ClipTempDir) ("clipstudio-test-" + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $tmp | Out-Null
 Check 'a new file is written' { Save-TextSafe (Join-Path $tmp 'a.json') '{"n":1}'; Equal ([IO.File]::ReadAllText((Join-Path $tmp 'a.json'))) '{"n":1}' }
 Check 'an existing file is replaced' { Save-TextSafe (Join-Path $tmp 'a.json') '{"n":2}'; Equal ([IO.File]::ReadAllText((Join-Path $tmp 'a.json'))) '{"n":2}' }
 Check 'no side files are left behind' { Equal (@(Get-ChildItem $tmp -Filter *.tmp).Count) 0 }
@@ -196,7 +214,7 @@ try {
     Check 'a render that failed leaves the last good clip' { $t = Get-RenderTempPath $fin; Put $t 'half a clip'; Equal (Complete-ClipRender $t $fin 1) 'False'; Equal ([IO.File]::ReadAllText($fin)) 'second'; if (Test-Path -LiteralPath $t) { throw 'the side file was left behind' } }
     Check 'an empty render leaves the last good clip' { $t = Get-RenderTempPath $fin; Put $t ''; Equal (Complete-ClipRender $t $fin 0) 'False'; Equal ([IO.File]::ReadAllText($fin)) 'second'; if (Test-Path -LiteralPath $t) { throw 'the side file was left behind' } }
     Check 'a render that made no file leaves the last good clip' { $t = Get-RenderTempPath $fin; Equal (Complete-ClipRender $t $fin 0) 'False'; Equal ([IO.File]::ReadAllText($fin)) 'second' }
-    Check 'a finished clip that is open is kept, and the side file is cleared' {
+    Check 'a finished clip that is open is kept, and the side file is cleared' { if (-not (Test-ClipIsWindows)) { $script:skipNotes += 'an open clip kept: on this machine an open file CAN be replaced (the reader keeps its old copy), so the Windows rule does not apply'; return }
         $t = Get-RenderTempPath $fin; Put $t 'third'; $h = [IO.File]::Open($fin, 'Open', 'Read', 'Read'); $ok = $null
         try { $ok = Complete-ClipRender $t $fin 0 } finally { $h.Dispose() }
         Equal $ok 'False'; Equal ([IO.File]::ReadAllText($fin)) 'second'; if (Test-Path -LiteralPath $t) { throw 'the side file was left behind' } }
@@ -1087,7 +1105,7 @@ try {
     Check 'both routes to the AI (the Claude login and the API) are given that one brief, through one sender' {
         $t = [IO.File]::ReadAllText((Join-Path $root 'Claude-Picker.ps1')); Equal (([regex]::Matches($t, '\$system = Get-MomentBrief')).Count) 1; Equal (([regex]::Matches($t, 'function Send-JudgeRequest')).Count) 1
         Equal (([regex]::Matches($t, "\`$answer = Send-JudgeRequest \`$system \`$schema")).Count) 1; Equal (([regex]::Matches($t, "\`$result = Send-JudgeRequest \`$system \`$schema")).Count) 1; Equal (([regex]::Matches($t, 'api\.anthropic\.com')).Count) 1 }
-    Check 'the judge is given the whole understanding and the moments the rules found (the API route, not sent)' {
+    Check 'the judge is given the whole understanding and the moments the rules found (the API route, not sent)' { if (-not $ffT) { Skip 'the judge''s request: it is built from stills, and ffmpeg is not on this machine'; return }
         $req = Join-Path $tmp 'moment-request.json'; $oldKey = $env:ANTHROPIC_API_KEY; $oldDry = $env:CLIP_CLAUDE_DRYRUN; $env:ANTHROPIC_API_KEY = 'made-up-key-for-the-test'; $env:CLIP_CLAUDE_DRYRUN = $req
         try { $r = Invoke-MomentJudge (Join-Path $tmp 'no-such-recording.mp4') $script:uM $script:bM 200 (Join-Path $tmp 'judge-m.log') 45; if ($null -ne $r) { throw 'something came back from a request that was never sent' } } finally { $env:ANTHROPIC_API_KEY = $oldKey; $env:CLIP_CLAUDE_DRYRUN = $oldDry }
         $j = Get-Content $req -Raw -Encoding UTF8 | ConvertFrom-Json; if ($j.system -notmatch 'A moment with no song part is not a clip') { throw 'the brief sent is not the moments brief' }
@@ -1267,10 +1285,13 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Engine-Leftovers-Tests.ps1')      # the engine's leftovers: Get-ClaudeCli, work and sounds seams, plain FAILED line, FeedbackDir, words, stop test, finder progress (M4, 11-29)
 . (Join-Path $PSScriptRoot 'Web-Shell-Tests.ps1')      # the screens as a local web page (11-28, the Mac proof): the server's safety rules, /api/preview equal to Preview-Model.ps1, ranged video
 . (Join-Path $PSScriptRoot 'Web-Post-Tests.ps1')      # the Post page as a web page (11-28): the post queue, the gate, the two-press post, the stand-in autopilot
+. (Join-Path $PSScriptRoot 'Web-Post-Copy-Tests.ps1')      # Copy caption and the hand-post window start inside the click, for Safari; Edge as before (M10, M14, 11-29)
+. (Join-Path $PSScriptRoot 'Post-Rule-Anyway-Tests.ps1')      # Post it anyway never blanks where a file came from
 . (Join-Path $PSScriptRoot 'Web-Socials-Tests.ps1')      # My socials as a web page (11-28): the handles and the tag, saved through Save-Socials
 . (Join-Path $PSScriptRoot 'Web-Theme-Tests.ps1')      # the looks a picker offers and their save (Routes\shell.ps1), and the Preview's song blocks worded from Part (P12)
 . (Join-Path $PSScriptRoot 'Web-Resolve-Tests.ps1')      # the Resolve status page (11-28): whether Resolve is open and the timelines on record (a stand-in Resolve)
 . (Join-Path $PSScriptRoot 'Web-Library-Tests.ps1')      # the Library as a web page (11-28): All clips and Finished, the numbers, ready to post, the change and chat jobs
+. (Join-Path $PSScriptRoot 'Web-Words-Tests.ps1')      # the three pages' words are true on the machine (M7, 11-29)
 . (Join-Path $PSScriptRoot 'Web-Home-Tests.ps1')      # Recordings as a web page (11-28): the recordings, the After stream settings, the jobs through a stand-in
 . (Join-Path $PSScriptRoot 'Home-Model-Tests.ps1')      # P4: the Recordings model, After-Stream -NoDialog, the run and stop files
 . (Join-Path $PSScriptRoot 'Web-Stages-Tests.ps1')      # Stages as a web page (11-28): the seven jobs, the rail, what needs you, the desks, the jobs through a stand-in
@@ -1292,6 +1313,7 @@ if (Test-Path (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1')) { . (Join-Path 
 . (Join-Path $PSScriptRoot 'Image-Tests.ps1')      # pictures without System.Drawing (Image.ps1): ffmpeg's raw frames, and the old and new picture code compared under 5.1
 . (Join-Path $PSScriptRoot 'Text-Tests.ps1')      # lettering from the font files and drawtext (Text.ps1), the reader and finder through one door (Vision.ps1), frames read once
 . (Join-Path $PSScriptRoot 'Platform-Tests.ps1')      # what this machine is (Platform.ps1): the PowerShell running, temp, program names, data folders, hidden children, the app's own jobs, JSON dates, address escaping
+. (Join-Path $PSScriptRoot 'Key-Store-Tests.ps1')      # M16: no test writes the real environment (no User or Machine scope, no registry Environment key under Tests\), a key test names its stand-in, Platform.ps1's two writes to the user side
 . (Join-Path $PSScriptRoot 'Brand-Fonts-Mac-Tests.ps1')      # the type pairs a Mac can draw: folders inside the Mac's font folders read, the Windows list unchanged (Cover-Design.ps1)
 . (Join-Path $PSScriptRoot 'Mac-Start-Tests.ps1')      # M1: the Mac start file and setup page
 . (Join-Path $PSScriptRoot 'Mac-App-Tests.ps1')      # M18: the Mac app (Make-ClipStudioApp.command, the two window hosts, the start file's app verbs)
@@ -1301,6 +1323,7 @@ if (Test-Path (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1')) { . (Join-Path 
 . (Join-Path $PSScriptRoot 'Library-Model-Tests.ps1')      # P6: the Library model, the chat model, Remove-MadeClip and Show-MadeClip through stand-ins, the Resolve worker
 . (Join-Path $PSScriptRoot 'Brand-Cover-Tests.ps1')      # P9: the cover browser per machine, the emoji face, ruling 8 for the brand samples and preview, Brand-Model
 . (Join-Path $PSScriptRoot 'Web-MacWalk-Tests.ps1')      # M2: the pretend-Mac page walk (11-29): the real server as a pretend Mac in a pwsh 7 child, every page in headless Edge, stand-ins under their Mac names; known faults are EXPECTED-FAULT entries by name
+. (Join-Path $PSScriptRoot 'Web-Fit-Tests.ps1')      # M12: below 1448 x 860 the window scrolls to the whole page; every page, 7 sizes, headless Edge (11-29)
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''

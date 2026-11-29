@@ -29,7 +29,7 @@ function Wait-Ms([int]$ms) {
     $t.Add_Tick({ $frame.Continue = $false }.GetNewClosure()); $t.Start(); [Windows.Threading.Dispatcher]::PushFrame($frame); $t.Stop()
 }
 function Get-MarkFacts([string]$page, [string]$menu) {
-    $facts = Join-Path $env:TEMP ('clipstudio-markfacts-' + [Guid]::NewGuid().ToString('N') + '.txt'); $png = $facts + '.png'
+    $facts = Join-Path (Get-ClipTempDir) ('clipstudio-markfacts-' + [Guid]::NewGuid().ToString('N') + '.txt'); $png = $facts + '.png'
     $env:CLIPSTUDIO_SKIN = 'controlroom'; $env:CLIPSTUDIO_MARK_FACTS = $facts; $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { $null = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Home.ps1') -Preview $png -Page $page -PreviewMenu $menu -SkipSkinPick 2>&1 | Out-String }
     finally { $ErrorActionPreference = $eap; Remove-Item Env:\CLIPSTUDIO_MARK_FACTS -ErrorAction SilentlyContinue; if ($null -eq $msOldSkin) { Remove-Item Env:\CLIPSTUDIO_SKIN -ErrorAction SilentlyContinue } else { $env:CLIPSTUDIO_SKIN = $msOldSkin } }

@@ -9,7 +9,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 . (Join-Path $root 'Clip-Record.ps1'); . (Join-Path $root 'Preview-Model.ps1')
 
-$pvDir = Join-Path $env:TEMP ('clipstudio-preview-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $pvDir | Out-Null
+$pvDir = Join-Path (Get-ClipTempDir) ('clipstudio-preview-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $pvDir | Out-Null
 $pvOld = @{}; foreach ($n in 'CLIPSTUDIO_RECORDINGS', 'CLIPSTUDIO_SKIN', 'CLIPSTUDIO_LIGHT', 'CLIPSTUDIO_PREVIEW_DRAW', 'CLIP_PREVIEW_AT', 'CLIP_PREVIEW_CLIP') { $pvOld[$n] = [Environment]::GetEnvironmentVariable($n) }
 $pvOldSeen = $script:SeenFile; $pvSeen = Join-Path $pvDir 'seen.json'; [IO.File]::WriteAllText($pvSeen, '{}'); $script:SeenFile = $pvSeen      # nobody has watched the made-up clips; the real list of watched clips is never read or written
 $pvDot = [string][char]0xB7
@@ -196,7 +196,7 @@ try {
         Check 'the page only reads: his clips.json is unchanged, nothing was written beside the clips, and the stills and sound peaks are cached in the app''s own temp folder' {
             Equal (Get-FileHash -LiteralPath $fx.MetaFile).Hash $metaHash0
             Equal ((@(Get-ChildItem -LiteralPath $fx.Recs -Recurse | ForEach-Object { $_.FullName }) -join '|')) $tree0
-            $cd = Get-PreviewCacheDir; Equal $cd (Join-Path (Join-Path $env:TEMP 'clip-review') 'preview')
+            $cd = Get-PreviewCacheDir; Equal $cd (Join-Path (Join-Path (Get-ClipTempDir) 'clip-review') 'preview')
             if (@(Get-ChildItem -LiteralPath $cd -Filter 'poster-*.jpg').Count -lt 1) { throw 'no still was cached' }
             if (@(Get-ChildItem -LiteralPath $cd -Filter 'peaks-*.txt').Count -lt 1) { throw 'no peaks were cached' }
         }

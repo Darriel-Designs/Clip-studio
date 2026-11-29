@@ -84,6 +84,7 @@ Register-ClipRoute -Method POST -Page shell -Path '/api/shell/page' -MaxBody 256
     param($R)
     $pg = ([string]$R.Body.page).ToLower()
     if ($pg -cnotmatch '^[a-z][a-z0-9-]{0,30}$') { return (Out-ClipError 400 'Not a page.') }
+    if (@(Get-ClipPageNames) -cnotcontains $pg) { return (Out-ClipError 400 'Not a page.') }      # only a page the shell has (Serve-Core.ps1 Get-ClipPageNames): a made-up name is never saved (JOIN 3, M2's note)
     $was = Get-WebLastPage
     if ($was -eq $pg) { return (Out-ClipDone '') }
     Set-ClipSettingKey 'webPage' $pg

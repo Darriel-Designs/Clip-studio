@@ -118,7 +118,7 @@ try {
         Test-HmSame (Test-ClipIsWindows) ([IO.Path]::DirectorySeparatorChar -eq '\') 'the shadow ended with its scope'
     }
     Check 'Connect with my Claude login: no Claude tool, no window, today''s words; with one, Windows opens a PowerShell window running "claude auth login --claudeai" (asked with -DryRun only: nothing is opened)' {
-        $s = Start-ClaudeSignIn; Test-HmSame $s.ok $false 'ok without the tool'; Test-HmSame $s.said 'The Claude tool was not found on this PC.' 'said'
+        $s = Start-ClaudeSignIn; Test-HmSame $s.ok $false 'ok without the tool'; Test-HmSame $s.said "The Claude tool was not found on this $(if (Test-ClipIsMac) { 'Mac' } else { 'PC' })." 'said'
         $fake = Join-Path $hmTmp 'claude.exe'; [IO.File]::WriteAllText($fake, ''); $env:CLIP_CLAUDE_EXE = $fake
         try { $c = Start-ClaudeSignIn -DryRun -Platform windows } finally { $env:CLIP_CLAUDE_EXE = Join-Path $hmTmp 'no-claude-here.exe' }
         if (-not $c.command.StartsWith((Get-ClipHostExe) + ' -NoProfile -ExecutionPolicy Bypass -Command ')) { throw "the command: $($c.command)" }
@@ -126,10 +126,18 @@ try {
         if ($c.command -notmatch [regex]::Escape("Where-Object { `$_.Name -match '^(CLAUDE|ANTHROPIC)' }")) { throw 'this app''s Claude settings are not cleared first, as today' }
         Test-HmSame $c.said 'Finish signing in, in the browser.' 'said'
     }
+    Check 'no Claude tool: the words name this machine, "this Mac" on a Mac and "this PC" on Windows (the per-test seam; M7''s words, JOIN 3)' {
+        $hmPl = @($env:CLIP_PLATFORM_TEST, $env:CLIP_PLATFORM)
+        try { $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; Test-HmSame (Start-ClaudeSignIn).said 'The Claude tool was not found on this Mac.' 'a Mac'
+              $env:CLIP_PLATFORM = 'windows'; Test-HmSame (Start-ClaudeSignIn).said 'The Claude tool was not found on this PC.' 'Windows' }
+        finally { $env:CLIP_PLATFORM_TEST = $hmPl[0]; $env:CLIP_PLATFORM = $hmPl[1] } }
 
     # ---------- the run file and the stop file ----------
+    # a made-up recording's run lock is MACHINE-WIDE (Home-Model.ps1 Get-RecordingLockName: a named mutex, then a lock file in the shared temp folder), so each run of
+    # this file names its recordings with a tag of its own: two copies of the suite on one PC never take each other's lock (JOIN 2's red after M4; JOIN 3)
+    $hmRunTag = [Guid]::NewGuid().ToString('N').Substring(0, 8)
     Check 'a recording''s run file: one run per recording (a second Enter gets nothing), readable while held, gone at the end; a lock held by ANOTHER process is seen as busy, and not once it ends' {
-        $rf = Join-Path $hmTmp 'run 2026-11-04 10-00-00.mp4'
+        $rf = Join-Path $hmTmp "run 2026-11-04 10-00-00 $hmRunTag.mp4"
         $a = Enter-RecordingRun $rf; try {
             if (-not $a) { throw 'the first run got no lock' }
             if (Enter-RecordingRun $rf) { throw 'a second run got the lock' }
@@ -158,7 +166,7 @@ try {
         [IO.File]::WriteAllText($s, 'stop'); Test-HmSame (Test-RecordingStop $s) $true 'stop file there'
     }
     Check 'Test-RecordingBusy: a recording opened by another program is "in use", one with a run is "still working on it", otherwise nothing (Clip-Home.ps1:650-656''s words)' {
-        $rf = Join-Path $hmTmp '2026-11-05 10-00-00.mp4'; [IO.File]::WriteAllBytes($rf, [byte[]](1..10)); $fi = Get-Item -LiteralPath $rf
+        $rf = Join-Path $hmTmp "2026-11-05 10-00-00 $hmRunTag.mp4"; [IO.File]::WriteAllBytes($rf, [byte[]](1..10)); $fi = Get-Item -LiteralPath $rf
         Test-HmSame (Test-RecordingBusy $fi) '' 'free'
         $fs = [IO.File]::Open($rf, 'Open', 'Read', 'Read'); try { Test-HmSame (Test-RecordingBusy $fi) 'It is in use right now.' 'open elsewhere' } finally { $fs.Dispose() }
         $a = Enter-RecordingRun $rf; try { Test-HmSame (Test-RecordingBusy $fi) 'Clip Studio is still working on it.' 'a run' } finally { Exit-RecordingRun $a }
@@ -199,7 +207,7 @@ try {
         if (Test-Path -LiteralPath (Join-Path $hmTmp 'Highlights')) { throw 'the finder was started' }
     }
     Check 'After-Stream.ps1 -NoDialog on a recording another run holds: says "Already working on this recording." in its result and ends 1, touching nothing' {
-        $rf = Join-Path $hmTmp '2026-11-07 10-00-00.mp4'; [IO.File]::WriteAllBytes($rf, [byte[]](1..100))
+        $rf = Join-Path $hmTmp "2026-11-07 10-00-00 $hmRunTag.mp4"; [IO.File]::WriteAllBytes($rf, [byte[]](1..100))
         $res = Join-Path $hmTmp 'as-busy.json'
         $a = Enter-RecordingRun $rf
         try { $c = Invoke-HmChild @('-File', (Join-Path $root 'After-Stream.ps1'), '-Path', $rf, '-Do', 'highlights', '-NoDialog', '-ResultFile', $res) } finally { Exit-RecordingRun $a }

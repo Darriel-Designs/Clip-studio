@@ -194,6 +194,7 @@ try {
         }
     }
     Check 'the browser of Post for me on Windows is today''s: the first of the two Edge paths that is there and the profile LOCALAPPDATA\ClipStudio\EdgeProfile, started with exactly today''s arguments; CLIP_BROWSER_EXE naming a missing file withdraws it in plain words, and nothing is started then' {
+        if (-not (Test-ClipIsWindows)) { Skip 'the browser of Post for me on Windows: this machine is not Windows'; return }
         $was = $env:CLIP_BROWSER_EXE; $env:CLIP_BROWSER_EXE = ''
         try {
             $b = Get-PostBrowser
@@ -209,10 +210,13 @@ try {
             $threw = ''; try { [void](Start-PostBrowser 9333 'about:blank') } catch { $threw = $_.Exception.Message }
             Test-WsSame $threw $b.Said 'Start-PostBrowser says why and starts nothing'; if (Test-Path -LiteralPath $env:CLIP_BROWSER_PROFILE) { throw 'a profile folder was made' }
             $c = Get-PostCapability; Test-WsSame $c.PostForMe $false 'PostForMe'; Test-WsSame $c.PostForMeSaid $b.Said 'PostForMeSaid'
+            Test-WsSame $c.CopyKey 'Ctrl+C' 'CopyKey on Windows (M10)'; Test-WsSame $c.OpenEarly $false 'OpenEarly on Windows: the window opens after the answer, as always (M14)'
+            $pcPl = @($env:CLIP_PLATFORM_TEST, $env:CLIP_PLATFORM); try { $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; $c = Get-PostCapability; Test-WsSame $c.CopyKey 'Cmd+C' 'CopyKey on a Mac (the per-test seam)'; Test-WsSame $c.OpenEarly $true 'OpenEarly on a Mac' } finally { $env:CLIP_PLATFORM_TEST = $pcPl[0]; $env:CLIP_PLATFORM = $pcPl[1] }
         } finally { $env:CLIP_BROWSER_EXE = $was; $env:CLIP_BROWSER_PROFILE = $null }
     }
     Check 'on a Mac (Test-ClipIsWindows false, Test-ClipIsMac true, in this check only) with no Chrome or Edge, Post for me is withdrawn in plain words that name Chrome or Edge and Safari; the profile is ~/Library/Application Support/ClipStudio/BrowserProfile' {
         $was = $env:CLIP_BROWSER_EXE; $env:CLIP_BROWSER_EXE = ''
+        $poAppsWas = @($env:CLIP_PLATFORM_TEST, $env:CLIP_BROWSER_APPS_DIR); $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_BROWSER_APPS_DIR = Join-Path $wsTmp 'no-browser-apps'      # JOIN 3: an empty stand-in Applications folder, never this machine's own (a real Mac has Chrome)
         $poIsWin = (Get-Command Test-ClipIsWindows -CommandType Function).ScriptBlock; $poIsMac = (Get-Command Test-ClipIsMac -CommandType Function).ScriptBlock
         try {
             function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }
@@ -222,8 +226,8 @@ try {
             $h = [string]$HOME; if (-not $h) { $h = [Environment]::GetFolderPath('UserProfile') }
             Test-WsSame $b.Profile (Join-Path (Join-Path (Join-Path (Join-Path $h 'Library') 'Application Support') 'ClipStudio') 'BrowserProfile') 'Profile'
             $env:CLIP_BROWSER_EXE = $poBrowserStub; $b = Get-PostBrowser; Test-WsSame $b.Can $true 'with Chrome named (CLIP_BROWSER_EXE)'; Test-WsSame $b.Said '' 'no sentence then'
-        } finally { $env:CLIP_BROWSER_EXE = $was; Set-Item -Path function:Test-ClipIsWindows -Value $poIsWin; Set-Item -Path function:Test-ClipIsMac -Value $poIsMac }
-        Test-WsSame (Test-ClipIsWindows) $true 'Test-ClipIsWindows is itself again after the check'
+        } finally { $env:CLIP_BROWSER_EXE = $was; $env:CLIP_PLATFORM_TEST = $poAppsWas[0]; $env:CLIP_BROWSER_APPS_DIR = $poAppsWas[1]; Set-Item -Path function:Test-ClipIsWindows -Value $poIsWin; Set-Item -Path function:Test-ClipIsMac -Value $poIsMac }
+        Test-WsSame (Test-ClipIsWindows) (& $poIsWin) 'Test-ClipIsWindows is itself again after the check'
     }
     Check 'Mark posted in the engine (Move-PostToPosted, used by the page and by the autopilot after a post): the clip goes into the TikTok folder beside it (a second of the same name gets the time added) and the line goes into CLIP_POSTEDLOG_FILE; the app''s posted-log.csv is untouched' {
         $d0 = Join-Path $wsTmp 'mark'; $pd = Join-Path $d0 'Posted'; [void](New-Item -ItemType Directory -Force (Join-Path $pd 'TikTok'))
@@ -274,6 +278,7 @@ try {
             Test-WsSame (Get-PostPredraftNext @($q[0], $q[1])) $null 'nothing left'
         } finally { $env:CLIP_POSTDRAFTS_FILE = $null }
     }
+    if (-not (Test-Path -LiteralPath $wsRecs)) { Skip "the Post page's live checks (the test recordings folder $wsRecs is not on this machine)" } else {      # JOIN 3: on a Mac the fixture's Join-Path on D:\ threw and ended the run
     $poRecs = New-PoFixture 'post-recs'; Set-PoAppFiles
     $wp = $null
     try {
@@ -305,6 +310,7 @@ try {
             Test-WsSame $dr.Why 'Searches it should rank for: song reaction, first time hearing.  Best cover: the frame at 0:03.  A pause makes people stay.' 'Why'
             Test-WsSame $d.Queue[0].Draft.Ready $false 'clip 04 has no draft'; Test-WsSame $d.Queue[0].Draft.Note '' 'its note'
             Test-WsSame $d.Can.PostForMe $true 'Can.PostForMe (a browser is named)'; Test-WsSame $d.Can.PostForMeSaid '' 'Can.PostForMeSaid'
+            Test-WsSame $d.Can.CopyKey 'Ctrl+C' 'Can.CopyKey (M10)'; Test-WsSame $d.Can.OpenEarly $false 'Can.OpenEarly (M14: Edge as always)'
         }
         Check 'the clip and its still are served only for a file the queue lists (Range answers 206); any other name, a path or ".." is 404' {
             $len = (Get-Item -LiteralPath (Join-Path (Get-PostedFolder) $poName04)).Length
@@ -555,6 +561,7 @@ try {
             }
         } finally { if ($edge) { Stop-WebEdge $edge; $script:poE = $null }; Stop-WsServer $wq; $wsRecs = $wsRecsWas }
     }
+    }      # the folder check above (JOIN 3)
 } finally {
     foreach ($k in $poEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $poEnv[$k]) }
 }

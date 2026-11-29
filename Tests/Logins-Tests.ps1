@@ -31,6 +31,12 @@ exit $code
 '@
 $lgExe = Join-Path $lgT 'fake\claude.cmd'; New-Item -ItemType Directory -Force (Split-Path $lgExe) | Out-Null
 [IO.File]::WriteAllText((Join-Path $lgT 'fake\fake-claude.ps1'), $lgSrc); [IO.File]::WriteAllText($lgExe, "@`"$(Get-ClipHostExe)`" -NoProfile -ExecutionPolicy Bypass -File `"%~dp0fake-claude.ps1`" %*`r`n")
+# JOIN 3 (JUNIPER 11-29, a Mac: "a file name has not been provided"): off Windows a .cmd cannot start, so the stand-in is a shell script that starts the same PowerShell, made executable
+if (-not (Test-ClipIsWindows)) {
+    $lgFake = Join-Path $lgT 'fake'; [void](New-Item -ItemType Directory -Force $lgFake); [IO.File]::WriteAllText((Join-Path $lgFake 'fake-claude.ps1'), $lgSrc); $lgExe = Join-Path $lgFake 'claude'
+    [IO.File]::WriteAllText($lgExe, "#!/bin/sh`nexec '$((Get-ClipHostExe) -replace "'", "'\''")' -NoProfile -ExecutionPolicy Bypass -File `"`$(dirname `"`$0`")/fake-claude.ps1`" `"`$@`"`n")
+    [IO.File]::SetUnixFileMode($lgExe, [IO.UnixFileMode]'UserRead, UserWrite, UserExecute')
+}
 $lgMade = (Test-Path $lgExe)
 $dot = [string][char]0xB7
 function Set-LgAnswer([string]$dir, [string]$text, [int]$exit = 0) { $u = New-Object Text.UTF8Encoding($false); [IO.File]::WriteAllText((Join-Path $dir 'fake-answer.txt'), $text, $u); if ($exit) { [IO.File]::WriteAllText((Join-Path $dir 'fake-exit.txt'), [string]$exit) } else { Remove-Item (Join-Path $dir 'fake-exit.txt') -ErrorAction SilentlyContinue } }
@@ -46,7 +52,7 @@ try {
     $env:CLIP_LOGINS_HOME = $lgHome; $env:CLIP_LOGINS_STATE = Join-Path $lgT 'state.json'; $env:CLIPFAKE_HOME = $lgU; $env:CLIPFAKE_RECORD = $lgRecord
     $script:SettingsFile = Join-Path $lgT 'settings.json'; [IO.File]::WriteAllText($script:SettingsFile, '{}')
     Check 'the tests never touch your own sign-ins: every folder, the settings and the state file are in the temp folder' {
-        foreach ($p in $lgHome, $env:CLIP_LOGINS_STATE, $script:SettingsFile, $lgA, $lgB) { if (-not ([string]$p).StartsWith($env:TEMP, [StringComparison]::OrdinalIgnoreCase)) { throw "outside the temp folder: $p" } }
+        foreach ($p in $lgHome, $env:CLIP_LOGINS_STATE, $script:SettingsFile, $lgA, $lgB) { if (-not ([string]$p).StartsWith((Get-ClipTempDir), [StringComparison]::OrdinalIgnoreCase)) { throw "outside the temp folder: $p" } }
         Equal (Get-ClaudeLoginsStateFile) $env:CLIP_LOGINS_STATE }
     Check 'with no list there is one login, the usual sign-in, as before' { $l = @(Get-ClaudeLogins); Equal $l.Count 1; Equal $l[0].folder ''; Equal $l[0].name 'Your Claude login'; Equal $l[0].on 'True' }
     Check 'the sign-ins found are the .claude folders with a sign-in file in them, and the file is never opened' {

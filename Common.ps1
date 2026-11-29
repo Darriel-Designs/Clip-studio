@@ -488,6 +488,7 @@ function New-ClipCaptions([string]$clipPath, [string]$who = 'both') {
 # ("claude auth login"), scripts can ask Claude things through your subscription instead of a paid API key.
 function Get-ClaudeCli {
     if ($env:CLIP_CLAUDE_EXE) { if (Test-Path -LiteralPath $env:CLIP_CLAUDE_EXE -PathType Leaf) { return [string]$env:CLIP_CLAUDE_EXE }; return $null }      # a stand-in the tests point the app at
+    if ([string]$env:CLIP_TESTS_NO_REAL_TOOLS -eq '1') { return $null }      # a whole test run on a real Mac (Tests\Run-Tests.ps1, JOIN 3): never this machine's own Claude tool
     # Claude-Data\<id>\claude-code\<version>\<build>\claude.exe, joined with this machine's own separator and tool name (a Mac: claude, no .exe); on Windows the same pattern as always
     $cliTail = @('Claude-Data', '*', 'claude-code', '*', '*', (Get-ClipToolName 'claude')); $cliGlob = Get-ClipDataDir 'Local'; foreach ($seg in $cliTail) { $cliGlob = Join-Path $cliGlob $seg }
     $found =@(Get-Item $cliGlob -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
@@ -742,7 +743,7 @@ function Get-ClaudeSignInHowTo([string]$folder) {
 # creator presses the button; never when a page opens, never when a page is drawn. Returns LoggedIn, Method and Said.
 function Test-ClaudeLoginSignIn([string]$folder) {
     $exe = Get-ClaudeCli
-    if (-not $exe) { return [pscustomobject]@{ LoggedIn = $false; Method = 'none'; Said = 'The Claude tool was not found on this PC.' } }
+    if (-not $exe) { return [pscustomobject]@{ LoggedIn = $false; Method = 'none'; Said = "The Claude tool was not found on this $(if (Test-ClipIsMac) { 'Mac' } else { 'PC' })." } }
     $j = $null; $r = $null
     try { $r = Invoke-ClaudeCliRun $exe @('auth', 'status') $null 30 $folder; $j = $r.Out | ConvertFrom-Json } catch { $j = $null }
     if ($j -and [bool]$j.loggedIn) { return [pscustomobject]@{ LoggedIn = $true; Method = [string]$j.authMethod; Said = "Signed in$(if ([string]$j.authMethod) { " ($([string]$j.authMethod))" })." } }
@@ -1124,7 +1125,7 @@ function Get-RecordingFolder {
 # (Platform.ps1's CLIP_PLATFORM seam) on a PC whose home is still the PC's real profile: there it never makes a folder in the real
 # profile; a check that wants it made stands in a made-up home.
 function Test-ClipMayMakeOwnFolder {
-    if (-not (Get-ClipPretendPlatform)) { return $true }
+    if (-not (Get-ClipPretendPlatform) -and [string]$env:CLIP_TESTS_NO_REAL_TOOLS -ne '1') { return $true }      # a whole test run on a real Mac (JOIN 3) is held like the pretend Mac: never in the real home
     $real = [Environment]::GetFolderPath('UserProfile'); $h = [string](Get-ClipDataDir 'Home')
     if (-not $real -or -not $h) { return $false }
     try { return -not ([IO.Path]::GetFullPath($h).TrimEnd('\', '/') -ieq [IO.Path]::GetFullPath($real).TrimEnd('\', '/')) } catch { return $false }

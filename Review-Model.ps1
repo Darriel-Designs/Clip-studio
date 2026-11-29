@@ -177,6 +177,7 @@ function Get-RvPage([string]$RecArg, [string]$ClipArg, [string]$Want) {
     if (-not $n) { if ($clips.Count) { $empty = 'No found clips for this stream.' } else { $empty = 'No found clips yet. Find clips on Recordings.'; $emptyTip = 'No found clips yet. On Home, pick a recording and press Find clips. The clips appear here when it is done.' } }
     return [ordered]@{
         Recs = @($recs | ForEach-Object { [ordered]@{ Name = $_; Label = (Get-RvRecLabel $_) } }); Rec = $filter; RecIndex = $i; RecCount = $recs.Count
+        Bin = (Get-ClipBinWord)      # where Delete clip sends it, the page's word (M7; Platform.ps1)
         RecLabel = $(if ($filter) { Get-RvRecLabel $filter } else { 'All streams' })
         CanNewer = [bool]($filter -and $i -gt 0); CanOlder = $(if ($filter) { [bool]($i -ge 0 -and $i -lt $recs.Count - 1) } else { [bool]($recs.Count -gt 0) }); CanAll = [bool]$filter
         Head = $head; Count = $n; Total = $clips.Count; Empty = $empty; EmptyTip = $emptyTip; Note = $note; NoteTip = $noteTip
