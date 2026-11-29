@@ -168,14 +168,15 @@ function Get-ScreenSamples([string]$file, [double]$seconds, [int]$width, [bool]$
     # small text is read better from a larger picture: a recording under 2560 wide is doubled first
     $vf = @(); if ($width -gt 0 -and $width -lt 2560) { $vf = @('-vf', 'scale=iw*2:ih*2:flags=lanczos') }
     if (Test-ClipDrawingRoute) { Add-Type -AssemblyName System.Drawing }
+    $canRead = Test-ClipCan 'ReadText'; $canFaces = Test-ClipCan 'FindFaces'      # asked once (Vision.ps1); what this machine cannot do is not tried on every frame
     try {
         for ($t = [Math]::Min(2.0, $seconds / 2); $t -lt $seconds - 0.5; $t += $step) {
             Remove-Item $shot -Force -ErrorAction SilentlyContinue
             [void](Invoke-ClipFfmpeg $ff (@('-hide_banner', '-loglevel', 'error', '-y', '-ss', $t.ToString('0.###', $script:Inv), '-i', $file, '-frames:v', '1', '-update', '1') + $vf + @('-q:v', '2', $shot)) 'BelowNormal')
             if (-not (Test-Path $shot)) { continue }
             $lines = @(); $faces = @()
-            try { $lines = @(Read-ClipFrameText $shot) } catch { Add-SilentError $_ }
-            if ($wantFaces) { try { $wh = Get-ClipImageSize $shot; $iw = [double]$wh[0]; $ih = [double]$wh[1]; $faces = @(Find-ClipFaces $shot | ForEach-Object { [pscustomobject]@{ X = $_.X / $iw; Y = $_.Y / $ih; W = $_.Width / $iw; H = $_.Height / $ih } }) } catch { Add-SilentError $_ } }
+            if ($canRead) { try { $lines = @(Read-ClipFrameText $shot) } catch { Add-SilentError $_ } }
+            if ($wantFaces -and $canFaces) { try { $wh = Get-ClipImageSize $shot; $iw = [double]$wh[0]; $ih = [double]$wh[1]; $faces = @(Find-ClipFaces $shot | ForEach-Object { [pscustomobject]@{ X = $_.X / $iw; Y = $_.Y / $ih; W = $_.Width / $iw; H = $_.Height / $ih } }) } catch { Add-SilentError $_ } }
             [void]$out.Add([pscustomobject]@{ T = [Math]::Round($t, 2); Lines = $lines; Faces = $faces })
         }
     } finally { Remove-Item $shot -Force -ErrorAction SilentlyContinue }

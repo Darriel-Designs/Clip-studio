@@ -385,7 +385,7 @@ function Test-FinishedClip([string]$File, [switch]$NoSave) {
         $o = [pscustomobject]@{ T = $t; File = $jpg; Ok = (Test-Path $jpg); Lines = @(); Read = $false; Faces = @(); Found = $false }
         if ($o.Ok) {
             try { if (Test-ClipCan 'ReadText') { $o.Lines = @(Read-ClipFrameText $jpg | ForEach-Object { [pscustomobject]@{ Text = [string]$_.Text; X = $_.X * $W; Y = $_.Y * $H; W = $_.W * $W; H = $_.H * $H } }); $o.Read = $true } } catch { Add-SilentError $_ }
-            try { $o.Faces = @(Find-ClipFaces $jpg | ForEach-Object { [pscustomobject]@{ X = [double]$_.X; Y = [double]$_.Y; W = [double]$_.Width; H = [double]$_.Height } }); $o.Found = $true } catch { Add-SilentError $_ }
+            try { if (Test-ClipCan 'FindFaces') { $o.Faces = @(Find-ClipFaces $jpg | ForEach-Object { [pscustomobject]@{ X = [double]$_.X; Y = [double]$_.Y; W = [double]$_.Width; H = [double]$_.Height } }); $o.Found = $true } } catch { Add-SilentError $_ }
         }
         $looks[$key] = $o; return $o }
     $save = { param($lk, [string]$id) if (-not $lk -or -not $lk.Ok) { return '' }; $n = "$($fi.BaseName) check $id.jpg"; $script:checkKeep += , @($lk.File, $n); return $n }

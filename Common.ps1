@@ -1483,6 +1483,7 @@ function Get-FaceCentredCam([string]$clipFile, $cam) {
         $cacheDir = Join-Path (Join-Path (Get-ClipTempDir) 'clip-review') 'facebox'; New-Item -ItemType Directory -Force $cacheDir | Out-Null
         $cache = Join-Path $cacheDir ("{0}-{1}-{2}_{3}_{4}_{5}.json" -f ($item.BaseName -replace '[^\w\- ]', '_'), $item.LastWriteTimeUtc.Ticks, [int]$cam.x, [int]$cam.y, [int]$cam.w, [int]$cam.h)
         if (Test-Path $cache) { $j = Get-Content $cache -Raw | ConvertFrom-ClipJson; if ($j.found) { return [pscustomobject]@{ x = [int]$j.x; y = [int]$j.y; w = [int]$j.w; h = [int]$j.h } }; return $null }
+        if (-not (Test-ClipCan 'FindFaces')) { return $null }      # no face finder on this machine (Vision.ps1): the saved box is used as it is, no frames cut for nothing
         $ff = Get-ClipFfmpeg; $inv = [Globalization.CultureInfo]::InvariantCulture
         $dur = 0.0; try { $dur = [double]::Parse((& (Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $clipFile | Select-Object -First 1), $inv) } catch { }
         if ($dur -le 1) { return $null }
