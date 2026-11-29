@@ -40,7 +40,7 @@ function Invoke-BrandChange($b, [string]$Op, [string]$Key, [string]$Value, [scri
         '' { }
         'kit' { if (-not $script:BrandKits.Contains($Key)) { return @{ Bad = 'Not a kit.' } }; $b = Set-BrandKit $b $Key }
         'template' { if (-not $script:CoverTemplates.Contains($Key)) { return @{ Bad = 'Not a cover template.' } }; $b.template = $Key; $b.kit = ''; $b = Sync-BrandLegacy $b }
-        'pair' { if (-not $script:BrandTypePairs.Contains($Key) -or (@(Get-BrandPairNames) -notcontains $Key)) { return @{ Bad = 'Not a type pair this PC can draw.' } }; $b = Set-BrandPair $b $Key }
+        'pair' { if (-not $script:BrandTypePairs.Contains($Key) -or (@(Get-BrandPairNames) -notcontains $Key)) { return @{ Bad = "Not a type pair this $(if (Test-ClipIsMac) { 'Mac' } else { 'PC' }) can draw." } }; $b = Set-BrandPair $b $Key }
         'colour' {
             if ('accent', 'ink', 'paper' -notcontains $Key) { return @{ Bad = 'Not one of the three colours.' } }
             $t = ([string]$Value).Trim(); if ($t -match '^[0-9A-Fa-f]{6}$') { $t = "#$t" }

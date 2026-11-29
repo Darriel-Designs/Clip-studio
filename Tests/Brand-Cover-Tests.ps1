@@ -218,6 +218,14 @@ try {
         foreach ($t in @($script:CoverTemplates.Keys)) { if (@(Get-BrandThumbShapes $t '#FFD400' '#0B0B0F' '#FFFFFF').Count -lt 5) { throw "no diagram for $t" } }
         Test-BcSame (Get-BrandMarkNote $false 'DL').Short 'A monogram from your name, in your accent.' 'mark note'
     }
+    Check 'a type pair this machine cannot draw is refused in the machine''s own word: "this PC" on Windows as before, "this Mac" through the per-test Mac seam (Brand-Model.ps1, JOIN 2)' {
+        $own = $(if (Test-ClipIsMac) { 'Mac' } else { 'PC' })
+        Test-BcSame (Invoke-BrandChange (Get-BrandDefaults) 'pair' 'no-such-pair').Bad "Not a type pair this $own can draw." 'this machine'
+        $had = @($env:CLIP_PLATFORM, $env:CLIP_PLATFORM_TEST)
+        try { $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; if (-not (Test-ClipIsMac)) { throw 'the Mac seam is not active' }; $m = (Invoke-BrandChange (Get-BrandDefaults) 'pair' 'no-such-pair').Bad }
+        finally { $env:CLIP_PLATFORM = $had[0]; $env:CLIP_PLATFORM_TEST = $had[1] }
+        Test-BcSame $m 'Not a type pair this Mac can draw.' 'a Mac'
+    }
     Check 'the window''s Brand page takes its swatches and colour names from the Brand model, in the same shape it used' {
         $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Brand.ps1'))
         foreach ($need in 'Brand-Model.ps1', '$swatches = $script:BrandSwatches', '$roles = @($script:BrandRoles') { if (-not $t.Contains($need)) { throw "Clip-Brand.ps1 lacks $need" } }
