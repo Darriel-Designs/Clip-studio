@@ -24,10 +24,10 @@ Check 'search.js and search.css exist, are ASCII, and build nothing from data as
     }
     $js = [IO.File]::ReadAllText($ssJs); if ($js -match 'innerHTML|insertAdjacentHTML|document\.write|outerHTML') { throw 'search.js builds HTML' }
 }
-Check 'search.css uses his colour tokens only (no colour of its own beyond black for a shadow), weights 400 and 500 only, no forced capitals, motion under 300 ms' {
+Check 'search.css uses his colour tokens only (no colour of its own beyond black for a shadow, the glass fill mixed from --glass), weights 400 and 500 only, no forced capitals, motion under 300 ms' {
     $css = [IO.File]::ReadAllText($ssCss)
     if ($css -match '#[0-9A-Fa-f]{3,8}\b') { throw 'a hex colour' }
-    foreach ($m in [regex]::Matches($css, 'rgba?\(([^)]*)\)')) { if ($m.Groups[1].Value -notmatch '^\s*(0,\s*0,\s*0|17,\s*19,\s*21)\s*,') { throw "a colour of its own: $($m.Value)" } }
+    foreach ($m in [regex]::Matches($css, 'rgba?\(([^)]*)\)')) { if ($m.Groups[1].Value -notmatch '^\s*0,\s*0,\s*0\s*,') { throw "a colour of its own: $($m.Value)" } }      # black for a shadow only; the glass fill is color-mix of the --glass token, so it follows every look
     foreach ($m in [regex]::Matches($css, 'font-weight:\s*(\d+)')) { if ($m.Groups[1].Value -notin '400', '500') { throw "weight $($m.Groups[1].Value)" } }
     if ($css -match 'text-transform:\s*uppercase|linear-gradient|radial-gradient') { throw 'capitals or a gradient' }
     foreach ($m in [regex]::Matches($css, '(\d+)ms')) { if ([int]$m.Groups[1].Value -ge 300) { throw "a motion of $($m.Value)" } }
