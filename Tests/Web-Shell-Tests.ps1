@@ -218,18 +218,19 @@ else {
             $j = (Invoke-WsRaw $ws.Port '/api/shell' $tokH).Text | ConvertFrom-Json
             if (@($j.Pages) -notcontains 'preview') { throw "pages: $(@($j.Pages) -join ',')" }
             if (@($j.Pages) -contains 'demo') { throw 'the demo page is listed without -TestHooks' }
-            Test-WsSame $j.Fold 'folded' 'Fold'; Test-WsSame $j.Opening 'preview' 'Opening'; Test-WsSame $j.LastPage '' 'LastPage'
+            Test-WsSame $j.Fold 'folded' 'Fold'; Test-WsSame $j.FoldSaved $false 'FoldSaved (a menu nobody set)'; Test-WsSame $j.Opening 'preview' 'Opening'; Test-WsSame $j.LastPage '' 'LastPage'
         }
 
         # ---------- writes: every guard ----------
         $sess = Get-WsSession $ws
         Check 'a write that passes every guard does what it says and writes one line to the app''s log: the menu''s fold (Save-MenuFold) and the last page, in settings.json, kept as the app keeps them' {
             [IO.File]::WriteAllText($ws.Settings, '{"skin":"controlroom","highlightCount":8}')
+            $j0 = (Invoke-WsRaw $ws.Port '/api/shell' $tokH).Text | ConvertFrom-Json; Test-WsSame $j0.FoldSaved $false 'FoldSaved before the write'
             $r = Invoke-WsPost $ws $sess '/api/shell/fold' '{"state":"open"}'; if ($r.Status -ne 200) { throw "fold answered $($r.Status): $($r.Text)" }
             $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"brand"}'; if ($r.Status -ne 200) { throw "page answered $($r.Status): $($r.Text)" }
             $s = Get-Content $ws.Settings -Raw | ConvertFrom-Json
             Test-WsSame $s.menu 'open' 'menu'; Test-WsSame $s.webPage 'brand' 'webPage'; Test-WsSame $s.skin 'controlroom' 'skin kept'; Test-WsSame $s.highlightCount 8 'highlightCount kept'
-            $j = (Invoke-WsRaw $ws.Port '/api/shell' $tokH).Text | ConvertFrom-Json; Test-WsSame $j.Fold 'open' 'Fold read back'; Test-WsSame $j.LastPage 'brand' 'LastPage read back'
+            $j = (Invoke-WsRaw $ws.Port '/api/shell' $tokH).Text | ConvertFrom-Json; Test-WsSame $j.Fold 'open' 'Fold read back'; Test-WsSame $j.FoldSaved $true 'FoldSaved read back'; Test-WsSame $j.LastPage 'brand' 'LastPage read back'
             $log = Get-Content $ws.Log -Raw
             if ($log -notmatch '\[web\] shell\.fold : the menu: folded -> open') { throw "the fold is not in the log: $log" }
             if ($log -notmatch '\[web\] shell\.page : the last page') { throw 'the page is not in the log' }

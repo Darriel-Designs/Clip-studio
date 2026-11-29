@@ -30,30 +30,58 @@ button { font: inherit; color: inherit; }
 #host { position: relative; height: calc(100% - 56px); }
 #page-note { margin: 0; padding-top: 2px; font-family: var(--font); font-size: 15px; color: var(--sub); }
 
-/* ---------- the folding glass side menu (Side-Menu.ps1): 56 folded, 200 open, OVER the page; the fold 180 ms; the one gold mark slides 220 ms ---------- */
-#side-menu { position: absolute; left: 14px; top: 14px; bottom: 14px; width: 56px; border: 1px solid var(--field-border); overflow: hidden; z-index: 10;
-  background: var(--glass); padding-top: 6px; transition: width var(--menu-fold) var(--ease); }
-#side-menu.open { width: 200px; }
-/* the frost: what lies under the open menu, blurred, behind a 92 percent glass fill (so no word behind it can be read through the names). Without backdrop-filter, the glass is solid. */
+/* ---------- the menu: an icon strip that is always there (56, the full height) and a glass panel that slides out to its right (Side-Menu.ps1; the approved picture) ----------
+   The panel is 265 wide open, 0 folded; the fold 180 ms; the one glowing mark slides 220 ms. The panel stops above the timeline where the page says so (setMenuReach in app.js). */
+#menu-strip { position: absolute; left: 0; top: 0; bottom: 0; width: 56px; z-index: 11; background: var(--glass); border-right: 1px solid var(--rim); padding-top: 20px; overflow: hidden; }
+.strip-btn { position: relative; display: flex; align-items: center; justify-content: center; width: 55px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--sub); cursor: pointer; }
+.strip-btn:hover { background: var(--sec); color: var(--text); }
+.strip-btn:focus-visible { outline-offset: -2px; }
+.strip-btn .ico { display: flex; align-items: center; justify-content: center; }
+.strip-btn svg { width: 18px; height: 18px; }
+.strip-btn .dot { position: absolute; left: 33px; top: 12px; width: 6px; height: 6px; background: var(--sub); }
+.strip-btn[aria-current="page"] { color: var(--accent); background: var(--sel); }
+#strip-rows .menu-hair { margin: 5px 12px; }
+#side-menu { position: absolute; left: 56px; top: 76px; bottom: 22px; width: 0; border-right: 1px solid var(--field-border); overflow: hidden; z-index: 10; visibility: hidden;
+  background: var(--glass); transition: width var(--menu-fold) var(--ease), background-color var(--menu-fold) var(--ease), box-shadow var(--menu-fold) var(--ease), visibility 0s linear var(--menu-fold); }
+/* open: it floats beside the strip. A soft shadow to its right, and the page behind it shows through the glass, blurred and a little darker (below) */
+#side-menu.open { width: 265px; visibility: visible; transition-delay: 0s; box-shadow: 14px 0 44px rgba(0, 0, 0, 0.5), 2px 0 8px rgba(0, 0, 0, 0.35); }
+/* real glass: the page lies under the open menu, blurred, saturated and pushed back, behind a see-through fill; the names stay readable because the blur removes the page's detail.
+   Without backdrop-filter, the glass is solid. The -webkit- form is Safari's. */
 @supports ((backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px))) {
-  #side-menu.open { background: rgba(17, 19, 21, 0.92); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  #side-menu.open { -webkit-backdrop-filter: blur(24px) saturate(1.25) brightness(0.8); backdrop-filter: blur(24px) saturate(1.25) brightness(0.8); background: rgba(17, 19, 21, 0.5); }
 }
-.menu-row { position: relative; display: flex; align-items: center; width: 198px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--sub); cursor: pointer; text-align: left;
+#menu-head { position: relative; display: flex; align-items: center; justify-content: space-between; width: 264px; height: 52px; padding: 0 12px 0 22px; }
+#menu-head .wordmark { color: var(--text); }
+#menu-fold { width: 44px; height: 44px; margin-right: 0; padding: 0; border: 0; background: transparent; color: var(--sub); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+#menu-fold:hover { color: var(--text); }
+#menu-fold:focus-visible { outline-offset: -2px; }
+#menu-fold svg { width: 18px; height: 18px; }
+.menu-row { position: relative; display: flex; align-items: center; width: 264px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--sub); cursor: pointer; text-align: left;
   font-family: var(--font); font-size: 16px; white-space: nowrap; }
 .menu-row:hover { background: var(--sec); color: var(--text); }
 .menu-row:focus-visible { outline-offset: -2px; }
 .menu-row .ico { width: 54px; flex: none; display: flex; justify-content: center; align-items: center; }
 .menu-row .ico svg { width: 18px; height: 18px; }
 .menu-row .name { flex: none; }
-.menu-row .cnt { margin-left: 6px; }
+/* the counts: their own column at the right, faint, and gold on the current page */
+.menu-row .cnt { margin-left: auto; padding-right: 22px; color: var(--faint); }
 .menu-row .dot { position: absolute; left: 39px; top: 18px; width: 6px; height: 6px; background: var(--sub); }
-/* the current page: its icon and name gold, on the warm fill that slides (the audit, ruling 4: no gold line at its left edge) */
+/* the current page: its icon and name gold, on the warm fill that slides and glows (W-0688; the audit, ruling 4: no gold line at its left edge) */
 .menu-row[aria-current="page"] { color: var(--accent); font-weight: 600; }
+.menu-row[aria-current="page"] .cnt { color: var(--accent); }
 #menu-rows .menu-row:hover[aria-current="page"] { background: transparent; }
-.menu-hair { height: 1px; margin: 5px 10px; background: var(--hair); }
-#menu-mark { position: absolute; left: 0; right: 0; top: 0; height: 44px; background: var(--sel); pointer-events: none; visibility: hidden; transform: translateY(0); }
+.menu-hair { position: relative; height: 1px; margin: 5px 22px; background: var(--hair); }
+/* the mark: a soft warm fill on the row and a soft bloom of light spreading from it (no ring, no border, no gradient outline). It runs the panel's full width, so only its top and bottom bloom. */
+#menu-mark { position: absolute; left: 0; right: 0; top: 0; height: 44px; background: var(--sel); pointer-events: none; visibility: hidden; transform: translateY(0);
+  box-shadow: 0 0 30px 6px color-mix(in srgb, var(--accent) 15%, transparent); }
 #menu-mark.moving { transition: transform var(--mark-slide) var(--ease); }
 .mark-edge { display: none; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--accent); }
+
+/* ---------- the menu's footer (the look's name, kept in sentence case), and the first screen when nothing is made yet ---------- */
+.menu-foot { position: absolute; left: 22px; right: 12px; bottom: 14px; margin: 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#first-screen { padding: 96px 0 0 250px; }
+#first-screen .first-line { margin: 0 0 20px 0; font-family: var(--font); font-size: 26px; line-height: 32px; color: var(--text); }
+@media (prefers-reduced-motion: reduce) { #side-menu, #menu-mark.moving { transition-duration: 1ms; } }
 
 /* ---------- the look as he approved it (TEST ONLY: ?look=approved with -TestHooks), kept for the before/after picture the audit asks for. No page builds on it. ---------- */
 html[data-look="approved"] #status-line { font-family: var(--font-mono); font-size: 11.5px; line-height: normal; text-transform: uppercase; }
