@@ -118,10 +118,10 @@ button.ui-main:hover { opacity: 0.72; }
 button.ui-main:active { transform: scale(0.97); }
 button.ui-main:disabled { opacity: 0.38; cursor: default; transform: none; }
 button.ui-pill { height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--sec-border); border-radius: 2px; background: transparent; color: var(--text);
-  font-family: var(--font-button); font-weight: 600; font-size: 13px; text-transform: uppercase; cursor: pointer; padding: 0 12px 1px; }
-button.ui-pill.big { font-size: 15px; font-weight: 700; }
+  font-family: var(--font); font-weight: 400; font-size: 15px; line-height: 19px; text-transform: none; white-space: nowrap; cursor: pointer; padding: 0 12px 1px; }
+button.ui-pill.big { font-size: 15px; font-weight: 600; }
 /* every click target is at least 44 px (the audit, ruling 10): small only makes the words smaller */
-button.ui-pill.small { font-size: 12px; }
+button.ui-pill.small { font-size: 14px; }
 button.ui-pill svg { width: 14px; height: 14px; margin: 1px 6px 0 0; }
 button.ui-pill:hover { opacity: 0.72; }
 button.ui-pill:active { transform: scale(0.97); }
