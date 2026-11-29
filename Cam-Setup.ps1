@@ -20,6 +20,8 @@ function Done([bool]$ready, [string]$message) {
     if ($ResultFile) { Save-TextSafe $ResultFile (@{ ready = $ready; message = $message } | ConvertTo-Json) } else { Write-Output $message }
     exit 0
 }
+# Streamlabs Desktop's camera scene and its Virtual Webcam are set up through a Windows pipe; the Recordings page hides this button off Windows, and here it says so.
+if (-not (Test-ClipIsWindows)) { Done $false 'Not available on this machine: camera recording is set up in Streamlabs Desktop, on Windows.' }
 
 $scenes = Invoke-SlobsCall 'ScenesService' 'getScenes'
 if (-not $scenes -or $scenes.error) { Done $false 'Streamlabs Desktop is not running. Open it, then press this again.' }

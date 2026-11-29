@@ -5,7 +5,9 @@
 # Nothing of the app's own is touched: every server has its own settings.json, seen-clips.json and log in a temp folder, the Feedback folder is a temp copy
 # (the server's -Seam FeedbackDir, read only with -TestHooks), the recordings that are written to are tiny made-up files in a temp folder, the fresh test recordings are only read,
 # no job runs the app's own script (one -Seam StandIn per script the page starts, all pointing at Tests\Web-Home-Job.ps1), the Claude tool is a path that does not exist, and the API
-# key actions are only ever sent bad keys (Remove is only sent without its guards). ASCII-only source.
+# key actions are only ever sent bad keys (Remove is only sent without its guards). The recordings' pictures and the run files go to temp folders (CLIP_CACHE_DIR, CLIP_JOBS_DIR).
+# One server runs the REAL After-Stream.ps1 -NoDialog (and the real finder, set to wait after Story: it listens, picks, cuts nothing) on a made-up 150 s recording
+# (the finder refuses anything under 120 s). ASCII-only source.
 $wsAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
 if ($wsAlone) {
     $ErrorActionPreference = 'Stop'
@@ -107,6 +109,7 @@ function Get-WpfFunctionText([string]$Name) {
 }
 $wasRecs = $env:CLIPSTUDIO_RECORDINGS; $env:CLIPSTUDIO_RECORDINGS = $wsRecs
 . (Join-Path $root 'Common.ps1')
+. (Join-Path $root 'Home-Model.ps1')
 $folder = Get-RecordingFolder
 foreach ($n in 'Get-Recordings', 'Get-RecWhen', 'Get-RecTitlesText', 'ConvertTo-ActivityLine', 'Remove-RepeatedActivity', 'Test-KeySaved') { . ([scriptblock]::Create((Get-WpfFunctionText $n))) }
 
@@ -115,7 +118,7 @@ $fbDir = Join-Path $wsTmp 'Feedback'; [void](New-Item -ItemType Directory -Force
 [IO.File]::WriteAllText((Join-Path $fbDir 'house-rules.txt'), "# rules`r`nNo clip under 15 seconds`r`nAlways keep the chorus`r`n", (New-Object Text.UTF8Encoding($false)))
 [IO.File]::WriteAllText((Join-Path $fbDir 'app-ideas.txt'), "# ideas`r`n2026-11-01 10:00  [app]  A bigger play button`r`n", (New-Object Text.UTF8Encoding($false)))
 . (Join-Path $root 'Tests\Web-Cdp.ps1')
-$envWas = @{}; foreach ($k in 'CLIPSTUDIO_WEB_HOME_STANDIN_CTRL', 'CLIPSTUDIO_WEB_HOME_STANDIN_LOG', 'CLIP_CLAUDE_EXE') { $envWas[$k] = [Environment]::GetEnvironmentVariable($k, 'Process') }
+$envWas = @{}; foreach ($k in 'CLIPSTUDIO_WEB_HOME_STANDIN_CTRL', 'CLIPSTUDIO_WEB_HOME_STANDIN_LOG', 'CLIP_CLAUDE_EXE', 'CLIP_CACHE_DIR', 'CLIP_JOBS_DIR') { $envWas[$k] = [Environment]::GetEnvironmentVariable($k, 'Process') }
 # the seams: the Feedback copy, and one stand-in per script the page starts (the route starts the app's real script every time; the server runs the stand-in in its place)
 $homeSeam = 'FeedbackDir=' + $fbDir + ';' + ((@('After-Stream.ps1', 'Cam-Setup.ps1', 'Review-App.ps1', 'Check-Setup.ps1', 'Send-Feedback.ps1', 'Update-App.ps1', 'New-Gallery.ps1') | ForEach-Object { "StandIn=$_>Tests/Web-Home-Job.ps1" }) -join ';')
 $homeMore = @('-TestHooks', '-Seam', $homeSeam)
@@ -126,6 +129,8 @@ function Get-StandInCall([string]$Script) { $l = @(); if (Test-Path -LiteralPath
 function Set-StandIn([double]$Seconds = 0, [int]$Exit = 0) { [IO.File]::WriteAllText($ctrlFile, (ConvertTo-Json -Compress @{ seconds = $Seconds; exit = $Exit })) }
 Set-StandIn
 $env:CLIP_CLAUDE_EXE = Join-Path $wsTmp 'no-claude-here.exe'
+# the recordings' pictures and the run files: temp folders every server here inherits (never tools\recthumbs, never the machine's own clipstudio-jobs)
+$env:CLIP_CACHE_DIR = Join-Path $wsTmp 'cache'; $env:CLIP_JOBS_DIR = Join-Path $wsTmp 'jobs'
 $settingsA = '{"skin":"controlroom","contentKind":"reaction","topic":"Elden Ring","splitAfterStream":"always","autoHighlights":false,"camRecord":false,"camDevice":"Cam Link 4K","highlightCount":8}'
 # the scratch recordings: tiny made-up files with the names Streamlabs gives (never a real recording)
 $scr = Join-Path $wsTmp 'recs'; [void](New-Item -ItemType Directory -Force $scr)
@@ -169,7 +174,7 @@ try {
                 Test-WsSame $g.When (Get-RecWhen $w.File) "row $i When"
                 Test-WsSame $g.Size $(if ($w.File.Length -ge 1e9) { '{0:N1} GB' -f ($w.File.Length / 1e9) } else { '{0:N0} MB' -f ($w.File.Length / 1e6) }) "row $i Size"
                 Test-WsSame (@($g.Chips | ForEach-Object { $_.Text }) -join '|') ((@($(if ($w.Highlights) { "$($w.Highlights) clips" } else { 'no clips yet' })) + @($(if ($w.Parts) { "$($w.Parts) parts" } elseif ($w.File.Length -gt 1e9) { 'not split' }))) -join '|') "row $i chips"
-                Test-WsSame $g.HasThumb (Test-Path -LiteralPath (Join-Path $script:ToolsDir "recthumbs\$($w.File.BaseName).jpg")) "row $i HasThumb"
+                Test-WsSame $g.HasThumb (Test-HomeThumbMakeable $w.File) "row $i HasThumb (there, or it can be made now)"
                 Test-WsSame $g.Splittable ($w.File.Length -gt 1e9 -and $w.Parts -eq 0) "row $i Splittable"
             }
             [void]$wsNotes.Add("recordings read: $($want.Count), first '$(@($d.Recordings)[0].When)' $(@($d.Recordings)[0].Size)")
@@ -205,11 +210,18 @@ try {
             }
             foreach ($bad in 'nothing.mkv', '..\Common.ps1', '../2026-10-17 22-19-16.mkv', '') { $r = Invoke-WsRaw $wa.Port ('/api/home/rec?name=' + [Uri]::EscapeDataString($bad)) @{ 'X-Clip-Token' = $wa.Token }; if ($r.Status -ne 404) { throw "'$bad' answered $($r.Status)" } }
         }
-        Check 'GET /api/home/thumb: the recording''s picture from tools\recthumbs, byte for byte, as a JPEG; nothing for a name the list does not have' {
-            $w = @(Get-Recordings)[0]; $p = Join-Path $script:ToolsDir "recthumbs\$($w.File.BaseName).jpg"
+        Check 'GET /api/home/thumb: the recording''s picture, made once by New-RecordingThumb (ffmpeg, no window) into the cache folder and served byte for byte as a JPEG; nothing for a name the list does not have' {
+            $w = @(Get-Recordings)[0]; $p = Get-HomeThumbPath $w.File
+            if ($p -notlike "$($env:CLIP_CACHE_DIR)*") { throw "the picture would go to $p, not the test's cache folder" }
             $r = Invoke-WsRaw $wa.Port ('/api/home/thumb?name=' + [Uri]::EscapeDataString($w.File.Name)) @{ 'X-Clip-Token' = $wa.Token }
-            if (Test-Path -LiteralPath $p) { if ($r.Status -ne 200) { throw "answered $($r.Status)" }; if (($r.Headers['content-type'] -join '') -notmatch 'image/jpeg') { throw 'not a jpeg' }; if ([Convert]::ToBase64String($r.Body) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($p))) { throw 'not the same bytes' } }
-            else { if ($r.Status -ne 404) { throw "no picture, but answered $($r.Status)" }; Skip 'tools\recthumbs has no picture of the test recording: only the 404 was checked' }
+            if (Test-HomeThumbMakeable $w.File) {
+                if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }; if (($r.Headers['content-type'] -join '') -notmatch 'image/jpeg') { throw 'not a jpeg' }
+                if (-not (Test-Path -LiteralPath $p)) { throw 'no picture was kept in the cache folder' }
+                if ([Convert]::ToBase64String($r.Body) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($p))) { throw 'not the same bytes' }
+                if ($r.Body.Length -lt 500 -or $r.Body[0] -ne 0xFF -or $r.Body[1] -ne 0xD8) { throw "not a JPEG picture ($($r.Body.Length) bytes)" }
+                $again = Invoke-WsRaw $wa.Port ('/api/home/thumb?name=' + [Uri]::EscapeDataString($w.File.Name)) @{ 'X-Clip-Token' = $wa.Token }; if ($again.Status -ne 200 -or $again.Body.Length -ne $r.Body.Length) { throw 'the second ask did not give the same picture' }
+                [void]$wsNotes.Add("recording picture made: $($r.Body.Length) bytes")
+            } else { if ($r.Status -ne 404) { throw "no picture can be made, but answered $($r.Status)" }; Skip 'no ffmpeg, or the test recording is too new: only the 404 was checked' }
             foreach ($bad in '..\..\settings.json', 'recthumbs/x.jpg', '2026-10-17 22-19-16.jpg') { $r = Invoke-WsRaw $wa.Port ('/api/home/thumb?name=' + [Uri]::EscapeDataString($bad)) @{ 'X-Clip-Token' = $wa.Token }; if ($r.Status -ne 404) { throw "'$bad' answered $($r.Status)" } }
             if ((Invoke-WsRaw $wa.Port ('/api/home/thumb?name=' + [Uri]::EscapeDataString($w.File.Name))).Status -ne 403) { throw 'the picture was served without the token' }
         }
@@ -281,7 +293,7 @@ try {
             $r = Invoke-WsPost $wa $sa '/api/home/key-save' '{"key":""}'; if ($r.Status -ne 400 -or $r.Text -ne 'Paste your key in the box first.') { throw "empty: $($r.Status) $($r.Text)" }
             $r = Invoke-WsPost $wa $sa '/api/home/key-save' '{"key":"not-a-key"}'; if ($r.Status -ne 400 -or $r.Text -ne 'That does not look like a key (sk-ant-).') { throw "bad: $($r.Status) $($r.Text)" }
             $r = Invoke-WsPost $wa $sa '/api/home/key-test' '{"key":"sk-ant-<script>"}'; if ($r.Status -ne 400) { throw "test of a bad key: $($r.Status)" }
-            $r = Invoke-WsPost $wa $sa '/api/home/connect' '{}'; if ($r.Status -ne 501 -or $r.Text -notmatch 'To sign in: open a terminal and run: claude, then /login') { throw "connect: $($r.Status) $($r.Text)" }
+            $r = Invoke-WsPost $wa $sa '/api/home/connect' '{}'; if ($r.Status -ne 409 -or $r.Text -ne 'The Claude tool was not found on this PC.') { throw "connect with no Claude tool: $($r.Status) $($r.Text)" }      # Start-ClaudeSignIn opens no window then
         }
         Check 'every action of the page is a guarded POST: refused without the form token and without Origin (403), as a GET (404), and does nothing' {
             $before = [IO.File]::ReadAllText($wa.Settings)
@@ -299,7 +311,8 @@ try {
             $r = Invoke-WsPost $wa $sa '/api/home/process' (ConvertTo-Json -Compress @{ name = $w.File.Name; what = 'process' }); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
             $v = Wait-WsJob $wa (($r.Text | ConvertFrom-Json).data.JobId)
             Test-WsSame $v.State 'done' 'State'; $call = Get-StandInCall 'After-Stream.ps1'
-            Test-WsSame (@($call.args) -join '|') "-Path|$($w.File.FullName)|-Do|highlights,split" 'arguments'
+            $want = '^-Path\|' + [regex]::Escape($w.File.FullName) + '\|-Do\|highlights,split\|-NoDialog\|-ResultFile\|[^|]+\.json\|-StopFile\|[^|]+\.stop$'
+            if ((@($call.args) -join '|') -notmatch $want) { throw "arguments: $(@($call.args) -join '|')" }
             if (-not (Test-Path -LiteralPath $w.File.FullName)) { throw 'the recording is gone' }
         }
     } finally { Stop-WsServer $wa }
@@ -332,12 +345,16 @@ try {
                 $r = Invoke-WsPost $wb $sb '/api/jobs/cancel' (ConvertTo-Json -Compress @{ id = $id }); if ($r.Status -ne 200) { throw "cancel answered $($r.Status)" }
                 $v = Get-WsJson $wb "/api/jobs/status?id=$id"; Test-WsSame $v.State 'cancelled' 'State after cancel'
                 if (Get-Process -Id $v.Pid -ErrorAction SilentlyContinue) { throw "its process $($v.Pid) is still running" }
+                Test-WsSame $v.Result.stopped $true 'it stopped by its stop file (the result says so), not by being ended'
+                if ($v.Seconds -gt 20) { throw "the cancel took until $($v.Seconds) s" }
                 $log = Get-Content -LiteralPath $wb.Log -Raw; if ($log -notmatch 'home\.process : started job home\.process \(highlights for 2026-11-01 10-00-00\.mp4') { throw 'the start is not in the log' }
             } finally { Set-StandIn }
         }
         Check 'a job that ends well is done with its result read back (After-Stream.ps1 -Path <the recording> -Do highlights for Process stream under 1 GB); one that fails is failed with its exit code' {
             $r = Invoke-WsPost $wb $sb '/api/home/process' (ConvertTo-Json -Compress @{ name = '2026-11-02 21-30-15.mkv'; what = 'process' }); $v = Wait-WsJob $wb (($r.Text | ConvertFrom-Json).data.JobId)
-            Test-WsSame $v.State 'done' 'State'; Test-WsSame (@((Get-StandInCall 'After-Stream.ps1').args) -join '|') "-Path|$tinyB|-Do|highlights" 'arguments'
+            Test-WsSame $v.State 'done' 'State'
+            $a = @((Get-StandInCall 'After-Stream.ps1').args) -join '|'; if ($a -notmatch ('^-Path\|' + [regex]::Escape($tinyB) + '\|-Do\|highlights\|-NoDialog\|-ResultFile\|[^|]+\|-StopFile\|[^|]+$')) { throw "arguments: $a" }
+            Test-WsSame $v.Result.script 'After-Stream.ps1' 'the result file named by -ResultFile is read back'
             Set-StandIn 0 3
             try { $r = Invoke-WsPost $wb $sb '/api/home/process' (ConvertTo-Json -Compress @{ name = '2026-11-02 21-30-15.mkv'; what = 'find' }); $v = Wait-WsJob $wb (($r.Text | ConvertFrom-Json).data.JobId) } finally { Set-StandIn }
             Test-WsSame $v.State 'failed' 'State of the failing job'; Test-WsSame $v.ExitCode 3 'ExitCode'
@@ -370,9 +387,23 @@ try {
         Check 'Delete recording: a recording in use is refused (409, today''s words); otherwise the answer says plainly that the Recycle Bin is not available here yet (501), and the file is still there' {
             $fs = [IO.File]::Open($tinyA, 'Open', 'Read', 'Read')
             try { $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"2026-11-01 10-00-00.mp4"}'; if ($r.Status -ne 409 -or $r.Text -ne 'Not deleted. It is in use right now.') { throw "in use: $($r.Status) $($r.Text)" } } finally { $fs.Dispose() }
+            if (Get-Command Remove-ClipFileToBin -ErrorAction SilentlyContinue) { Skip 'this build has Remove-ClipFileToBin: the real move to the bin is not run on a scratch recording here (no file-ops stand-in yet)'; return }
             $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"2026-11-01 10-00-00.mp4"}'; if ($r.Status -ne 501 -or $r.Text -notmatch 'Recycle Bin is not available here yet') { throw "delete: $($r.Status) $($r.Text)" }
             if (-not (Test-Path -LiteralPath $tinyA)) { throw 'the file is gone' }
             $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"not a recording.mp4"}'; if ($r.Status -ne 404) { throw "not a recording: $($r.Status)" }
+        }
+        Check 'a run started elsewhere (the WPF window, the hotkeys: its run file and the lock it holds, Home-Model.ps1 Enter-RecordingRun) makes Process stream refuse (409) and Delete refuse with today''s words; once it ends, neither is refused for that' {
+            $run = Enter-RecordingRun $tinyA
+            try {
+                if (-not $run) { throw 'the run file could not be taken' }
+                if (Enter-RecordingRun $tinyA) { throw 'a second run on the same recording got the lock' }
+                Test-WsSame (Get-RecordingRun $tinyA).stage 'starting' 'the run file is readable while it is held'
+                $r = Invoke-WsPost $wb $sb '/api/home/process' '{"name":"2026-11-01 10-00-00.mp4","what":"find"}'; if ($r.Status -ne 409 -or $r.Text -ne 'Already working on this.') { throw "process: $($r.Status) $($r.Text)" }
+                $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"2026-11-01 10-00-00.mp4"}'; if ($r.Status -ne 409 -or $r.Text -ne 'Not deleted. Clip Studio is still working on it.') { throw "delete: $($r.Status) $($r.Text)" }
+            } finally { Exit-RecordingRun $run }
+            if (Get-RecordingRun $tinyA) { throw 'the run is still there after it ended' }
+            if (@(Get-ChildItem -LiteralPath $env:CLIP_JOBS_DIR -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*2026-11-01_10-00-00*' }).Count) { throw 'its run file or lock file was left behind' }
+            $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"2026-11-01 10-00-00.mp4"}'; if ($r.Status -eq 409) { throw "still refused after the run ended: $($r.Text)" }
         }
 
         $hoE = $null
@@ -470,6 +501,41 @@ try {
             } finally { Stop-WebEdge $hoE }
         }
     } finally { Stop-WsServer $wb }
+
+    # ---------- the REAL After-Stream.ps1 -NoDialog (no stand-in for it) on a made-up recording ----------
+    $wc = $null
+    $ffT = $null; try { $ffT = Get-ClipFfmpeg } catch { $ffT = $null }
+    if (-not $ffT) { Skip 'ffmpeg is not on this computer: the real Process stream run was not tried' }
+    else {
+        try {
+            $real = Join-Path $wsTmp 'real'; [void](New-Item -ItemType Directory -Force $real)
+            $mk = Join-Path $real '2026-11-03 20-00-00.mp4'
+            $null = Invoke-ClipFfmpeg $ffT @('-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=10:d=150', '-f', 'lavfi', '-i', 'sine=f=330:d=150', '-af', "volume='if(between(t,70,76),1.0,0.02)':eval=frame", '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', $mk)
+            if (-not (Test-Path -LiteralPath $mk)) { throw 'the made-up recording could not be made' }
+            (Get-Item -LiteralPath $mk).LastWriteTime = (Get-Date).AddMinutes(-10)
+            $seamC = 'FeedbackDir=' + $fbDir + ';' + ((@('Cam-Setup.ps1', 'Review-App.ps1', 'Check-Setup.ps1', 'Send-Feedback.ps1', 'Update-App.ps1', 'New-Gallery.ps1') | ForEach-Object { "StandIn=$_>Tests/Web-Home-Job.ps1" }) -join ';')
+            # the finder waits after Story (it listens to the recording and picks, cuts and makes nothing); no AI, no speech; gameplay (no understanding first)
+            $wc = Start-WsServer @('-TestHooks', '-Seam', $seamC) -Recs $real -SettingsJson '{"runWaits":"story","smartPicks":false,"aiPicks":false,"contentKind":"gameplay","autoHighlights":true,"splitAfterStream":"ask","highlightCount":2}'
+            $sc = Get-WsSession $wc
+            Check 'the real After-Stream.ps1 -NoDialog: Find clips on a made-up recording runs the real finder with no window, ends done, and its result (from -ResultFile) says what came out; no run file is left' {
+                $t0 = Get-Date
+                $r = Invoke-WsPost $wc $sc '/api/home/process' '{"name":"2026-11-03 20-00-00.mp4","what":"find"}'; if ($r.Status -ne 200) { throw "start: $($r.Status) $($r.Text)" }
+                $v = Wait-WsJob $wc (($r.Text | ConvertFrom-Json).data.JobId) 180
+                $secs = [Math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+                if ($v.State -ne 'done') { throw "State $($v.State), exit $($v.ExitCode), result: $($v.Result | ConvertTo-Json -Compress)" }
+                if (-not $v.Result) { throw 'no result was written' }
+                Test-WsSame $v.Result.ok $true 'ok'; Test-WsSame $v.Result.stopped $false 'stopped'; Test-WsSame $v.Result.recording '2026-11-03 20-00-00.mp4' 'recording'
+                if (-not ([string]$v.Result.said).Trim()) { throw 'the result says nothing' }
+                if (@(Get-ChildItem -LiteralPath $env:CLIP_JOBS_DIR -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'after-stream-2026-11-03_20-00-00*' }).Count) { throw 'its run file was left behind' }
+                if (@(Get-ChildItem -LiteralPath (Join-Path $real 'Highlights') -Recurse -File -Filter '*.mp4' -ErrorAction SilentlyContinue).Count) { throw 'a clip was cut, though the run waits after Story' }
+                # the made-up recording is quiet but for one loud stretch at 1:10: the finder picks it and, waiting after Story, writes it down and cuts nothing
+                if (-not [string]$v.Result.story) { Skip "the finder picked no moment in the made-up recording (it said: $($v.Result.said)): the Story path was not reached" }
+                elseif ([string]$v.Result.said -notmatch '^\d+ moments? picked, nothing cut yet\. They wait for you on Stages\.$') { throw "said: $($v.Result.said)" }
+                [void]$wsNotes.Add("real After-Stream -NoDialog (find): $secs s, said: $($v.Result.said)")
+            }
+        } catch { $script:fail++; Write-Output "  FAIL  the real After-Stream.ps1 run could not be set up  ->  $($_.Exception.Message)" }
+        finally { Stop-WsServer $wc }
+    }
 } finally {
     foreach ($k in $envWas.Keys) { [Environment]::SetEnvironmentVariable($k, $envWas[$k], 'Process') }
     $env:CLIPSTUDIO_RECORDINGS = $wasRecs

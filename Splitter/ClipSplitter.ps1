@@ -14,6 +14,7 @@ param(
   [switch]$ShowProgress,           # with -SplitFile: show the progress window
   [switch]$Manual,                 # started from the shortcut: say what's happening
   [switch]$NoDoneDialog,           # with -SplitFile -ShowProgress: no "clips ready" window at the end (the caller reports instead)
+  [string]$StopFile,               # with -SplitFile: stop (and remove the part-made clips) when this file appears (After-Stream.ps1's -StopFile)
   [string]$Preview                 # render every window to PNGs in this folder and exit (design check)
 )
 
@@ -22,7 +23,9 @@ $Home_     = Split-Path -Parent $PSCommandPath
 $StateFile = Join-Path $Home_ 'state.json'
 $LogFile   = Join-Path $Home_ 'ClipSplitter.log'
 $IconPng   = Join-Path $Home_ 'ClipSplitter.png'
-. (Join-Path $Home_ 'ClipSplitter.UI.ps1')
+# The windows (WPF) only when one can be shown: -SplitFile without -ShowProgress shows none, and runs where there is no WPF (a Mac).
+$script:HasUI = -not ($SplitFile -and -not $ShowProgress)
+if ($script:HasUI) { . (Join-Path $Home_ 'ClipSplitter.UI.ps1') } else { function Stop-GlassProgress($w) { } }
 . (Join-Path (Split-Path $Home_ -Parent) 'Platform.ps1')      # what this machine is (the temp folder)
 $Dots = [string][char]0x2026
 $script:Prog = $null
@@ -34,13 +37,15 @@ function Log($msg) {
 }
 
 function Find-FFmpeg {
-  $cands = @(
+  $cands = @()
+  if (Test-ClipIsWindows) { $cands = @(
     "$env:ProgramFiles\Streamlabs OBS\resources\app.asar.unpacked\node_modules\obs-studio-node\ffmpeg.exe",
     "$env:ProgramFiles\obs-studio\bin\64bit\ffmpeg.exe"
-  )
+  ) }
   foreach ($c in $cands) { if (Test-Path $c) { return $c } }
   $g = Get-Command ffmpeg -ErrorAction SilentlyContinue
   if ($g) { return $g.Source }
+  if (-not (Test-ClipIsWindows)) { foreach ($c in '/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg') { if (Test-Path $c) { return $c } } }      # Homebrew, when pwsh was started without it on the PATH
   throw "ffmpeg not found (looked in Streamlabs, OBS and PATH)"
 }
 
@@ -74,6 +79,7 @@ function Get-Duration($ff, $path) {
 
 function Step([double]$fraction, [string]$status) {
   # update the progress window (if any) and honour its Cancel button
+  if ($StopFile -and [IO.File]::Exists($StopFile)) { throw 'Cancelled' }      # asked to stop (After-Stream.ps1 -StopFile)
   if ($script:Prog) {
     Set-GlassProgress $script:Prog $fraction $status
     if (Test-GlassCancelled $script:Prog) { throw 'Cancelled' }
@@ -189,7 +195,7 @@ function Process-File($ff, $file, $state, [switch]$NoPrompt) {
     if ($ans -ne 'Primary') { Log "Skipped by user: $($file.Name)"; $state.handled += $file.FullName; Save-State $state; return }
   }
 
-  $free = (Get-PSDrive ($file.FullName.Substring(0, 1))).Free
+  $free = $(if (Test-ClipIsWindows) { (Get-PSDrive ($file.FullName.Substring(0, 1))).Free } else { (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($file.FullName))).AvailableFreeSpace })
   if ($free -lt $file.Length * 1.1) {
     Log "Not enough disk space for $($file.Name)"
     if (-not $quiet) { [void](Dialog -Title 'Not enough space' -Body "Splitting $($file.Name) needs about $gb GB free on this drive." -Detail "You'll be asked again the next time Clip Splitter starts." -Glyph Warning -Tone warning -Primary 'OK') }
@@ -208,7 +214,7 @@ function Process-File($ff, $file, $state, [switch]$NoPrompt) {
       $word = if ($res.Count -eq 1) { 'clip' } else { 'clips' }
       if ($ok) { $ans = Dialog -Title "$($res.Count) $word ready" -Body "$($file.Name) was split into $($res.Count) $word, each under 1 GB." -Detail $out -Glyph Check -Tone success -Primary 'Show in Folder' -Secondary 'Done' }
       else     { $ans = Dialog -Title 'Check these clips' -Body "$($file.Name) was split into $($res.Count) $word, but the check found a problem: $($res.Over) over 1 GB, or the total length doesn't match." -Detail "Look through the clips before deleting the original.`n$out" -Glyph Warning -Tone warning -Primary 'Show in Folder' -Secondary 'Done' }
-      if ($ans -eq 'Primary') { Start-Process explorer.exe "`"$out`"" }
+      if ($ans -eq 'Primary') { if (Test-ClipIsWindows) { Start-Process explorer.exe "`"$out`"" } }
     }
   } catch {
     Stop-GlassProgress $script:Prog; $script:Prog = $null

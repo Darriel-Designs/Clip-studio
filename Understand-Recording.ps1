@@ -401,6 +401,15 @@ function Get-UnderstandPython {
     if (-not (Test-Path $script:UnderstandHelper)) { return $null }
     $want = ([string](Get-UnderstandSettings).pythonPath).Trim()
     if ($want -and (Test-Path $want)) { $script:UnderstandPy = [pscustomobject]@{ Exe = $want; Pre = @() }; return $script:UnderstandPy }
+    # Off Windows (a Mac has python3, not py.exe or python): Platform.ps1's one Python lookup when this build has it, else python3 on the PATH or in the usual folders.
+    if (-not (Test-ClipIsWindows)) {
+        $p3 = $null
+        if (Get-Command Find-ClipPython -ErrorAction SilentlyContinue) { $p3 = [string](Find-ClipPython) }
+        if (-not $p3) { $g = Get-Command python3 -ErrorAction SilentlyContinue | Select-Object -First 1; if ($g) { $p3 = [string]$g.Source } }
+        if (-not $p3) { foreach ($c in '/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3') { if (Test-Path $c) { $p3 = $c; break } } }
+        if ($p3) { $script:UnderstandPy = [pscustomobject]@{ Exe = $p3; Pre = @() } }
+        return $script:UnderstandPy
+    }
     $py = Get-Command py.exe -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($py) { $script:UnderstandPy = [pscustomobject]@{ Exe = $py.Source; Pre = @('-3') }; return $script:UnderstandPy }
     # "python.exe" under WindowsApps is the Store's stand-in, which opens the Store instead of running anything
