@@ -295,7 +295,7 @@ function Remove-ClipRemoteLegacy {
         try { $o = [ordered]@{}; $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json; foreach ($p in $j.PSObject.Properties) { if ($p.Name -ne $n) { $o[$p.Name] = $p.Value } }; [IO.File]::WriteAllText($f, (([pscustomobject]$o) | ConvertTo-Json)); return $true }
         catch { Add-SilentError $_; return $false }
     }
-    try { [Environment]::SetEnvironmentVariable($n, $null, 'User'); return $true } catch { Add-SilentError $_; return $false }
+    try { [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'User'); return $true } catch { Add-SilentError $_; return $false }
 }
 function Get-ClipRemoteEntropy { return [Text.Encoding]::UTF8.GetBytes($script:ClipRemoteEntropy) }
 # The code out of the sealed file: '' when there is none or it cannot be opened (another account's, damaged).
@@ -348,6 +348,6 @@ function Get-ClipRemoteCode([switch]$New) {
             if (-not (Test-ClipRemoteCodeShape $code)) { throw '-Lan: the pass code for other devices was saved but could not be read back, so it would change at every start.' }
         }
     }
-    try { [Environment]::SetEnvironmentVariable($n, $null, 'Process') } catch { Add-SilentError $_ }
+    try { [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'Process') } catch { Add-SilentError $_ }
     return $code
 }

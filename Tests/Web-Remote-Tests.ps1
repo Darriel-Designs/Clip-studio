@@ -270,6 +270,25 @@ Check '-Lan is all or nothing: -LanAddress, -LanHosts or -ShowRemoteLink without
     }
 }
 
+# A PowerShell 7 reads a $null (or an empty string) handed to a .NET string parameter as "" and so leaves an EMPTY environment variable instead of deleting it; [NullString]::Value is the
+# one value that deletes on both hosts. Read with the language parser (no server, no environment touched): any [Environment]::SetEnvironmentVariable call whose value is $null or '' fails.
+Check 'R16 fault 2: no [Environment]::SetEnvironmentVariable in Remote-View.ps1 is given $null or an empty string as its value (use [NullString]::Value, which deletes under PowerShell 7 too)' {
+    $errs = $null; $toks = $null
+    $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Remote-View.ps1'), [ref]$toks, [ref]$errs)
+    if ($errs -and $errs.Count) { throw "Remote-View.ps1 does not parse: $($errs[0].Message)" }
+    $calls = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and ([string]$n.Member.Value) -ieq 'SetEnvironmentVariable' -and ([string]$n.Expression.TypeName.Name) -ieq 'Environment' }, $true))
+    if ($calls.Count -lt 2) { throw "expected to find the SetEnvironmentVariable calls, found $($calls.Count)" }
+    $bad = @()
+    foreach ($c in $calls) {
+        $a = @($c.Arguments); if ($a.Count -lt 2) { continue }
+        $v = $a[1]; if ($v -is [Management.Automation.Language.ParenExpressionAst]) { $v = $v.Pipeline.PipelineElements[0].Expression }
+        $isNull = ($v -is [Management.Automation.Language.VariableExpressionAst] -and ([string]$v.VariablePath.UserPath) -ieq 'null')
+        $isEmpty = (($v -is [Management.Automation.Language.StringConstantExpressionAst] -or $v -is [Management.Automation.Language.ExpandableStringExpressionAst]) -and [string]$v.Value -eq '')
+        if ($isNull -or $isEmpty) { $bad += "line $($c.Extent.StartLineNumber): $($c.Extent.Text)" }
+    }
+    if ($bad.Count) { throw ($bad -join ' | ') }
+}
+
 # ---------- M15: what is safe to say without a server (each of these fails on the M8 code, 49b95f9: the function or the rule is not there) ----------
 Check 'M15 item 7: -LanAddress is accepted only in 10/8, 172.16/12, 192.168/16 and 100.64/10 (loopback only for the tests); anything else is refused with one plain line' {
     $o = Invoke-WrProbe @'
