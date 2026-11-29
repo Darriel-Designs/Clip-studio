@@ -21,6 +21,7 @@
   --font: "Barlow Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif;
   --font-button: "Barlow Condensed SemiBold", "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-mono: "JetBrains Mono", "Menlo", "Consolas", monospace;
+  --font-label: var(--font-mono);      /* the small labels, tags, clocks, numbers and menu rows (AMBER 11:15 am): mono under font set A and B, condensed under C, because C redefines --font-mono */
   --font-menu: var(--font-mono); --menu-size: 14px;      /* the menu's rows and footer: the approved picture sets them in the mono face (font set A), a size smaller than the condensed face needs; app.css reads both */
   --menu-fold: 180ms; --mark-slide: 220ms;
   --ease: cubic-bezier(0.645, 0.045, 0.355, 1);      /* a cubic ease in and out, as WPF's CubicEase EaseInOut: a fast middle, a settle, no overshoot */

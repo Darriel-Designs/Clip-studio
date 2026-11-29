@@ -66,14 +66,14 @@ function Save-MenuFold([string]$State) {
 # --- the web pages' own choices beside the look (L5, 11-29): the font set (W-0592) and the accent (W-0565) ---
 # Each is a key in the same settings.json: fontSet and accent. The Windows app ignores both; the web pages wear them (Web\ui\look.js sets three attributes on <html>, ui.css has a block for each).
 # FONT SETS: only faces already in Fonts\ (no download, no install). The three Google sets he liked (A Archivo Wide and IBM Plex Mono, B Bricolage Grotesque and DM Mono, C Schibsted Grotesk and
-# Fragment Mono) are not in Fonts\, so A, B and C are made from the faces that are: Barlow Condensed and JetBrains Mono (Inter stays out: W-0591 "Inter goes").
+# Fragment Mono) are not in Fonts\ (they need his yes to download), so A, B and C are made from the faces that are, and are NAMED by those faces, not 'Font set A' (the keys stay a, b, c): Barlow Condensed and JetBrains Mono (Inter stays out: W-0591 "Inter goes").
 #   a  Barlow Condensed for names, JetBrains Mono for the small labels and the menu: the approved picture's "font A"   (the default)
 #   b  JetBrains Mono for everything
 #   c  Barlow Condensed for everything
 $script:FontSetList = @(
-    @{ Name = 'a'; Label = 'Font set A'; Words = 'Barlow Condensed, JetBrains Mono'; Face = 'Barlow Condensed'; Mono = 'JetBrains Mono' },
-    @{ Name = 'b'; Label = 'Font set B'; Words = 'JetBrains Mono throughout'; Face = 'JetBrains Mono'; Mono = 'JetBrains Mono' },
-    @{ Name = 'c'; Label = 'Font set C'; Words = 'Barlow Condensed throughout'; Face = 'Barlow Condensed'; Mono = 'Barlow Condensed' }
+    @{ Name = 'a'; Label = 'Barlow Condensed with JetBrains Mono'; Words = 'Mono labels, condensed names'; Face = 'Barlow Condensed'; Mono = 'JetBrains Mono' },
+    @{ Name = 'b'; Label = 'JetBrains Mono'; Words = 'Mono throughout'; Face = 'JetBrains Mono'; Mono = 'JetBrains Mono' },
+    @{ Name = 'c'; Label = 'Barlow Condensed'; Words = 'Condensed throughout'; Face = 'Barlow Condensed'; Mono = 'Barlow Condensed' }
 )
 $script:ClipDefaultFontSet = 'a'
 # ACCENTS: the colour sets of his reel sheet as swaps on whatever look is worn. Accent = the selected thing and the song; Main = the one main button. The first four are Theme.ps1's own
