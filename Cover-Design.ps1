@@ -54,12 +54,35 @@ $script:BrandTypePairs = [ordered]@{
     modern    = @{ label = 'Modern';    head = 'Montserrat Black';  stack = "'Montserrat Black','Montserrat','Arial Black'";    weight = 900; stretch = '';    wide = 0.66; wideCaps = 0.76; lh = 1.08; track = '-0.02em';  caps = $false; sub = 'Inter';   subCss = 'font-weight:700;letter-spacing:.16em;text-transform:uppercase'; subScale = 1.0;  band = @(12, 88); need = 'Montserrat';       says = 'Round geometric weight. Modern and open.' }
     friendly  = @{ label = 'Friendly';  head = 'Poppins Black';     stack = "'Poppins Black','Poppins','Arial Black'";          weight = 900; stretch = '';    wide = 0.66; wideCaps = 0.76; lh = 1.10; track = '-0.02em';  caps = $false; sub = 'Inter';   subCss = 'font-weight:700;letter-spacing:.16em;text-transform:uppercase'; subScale = 1.0;  band = @(14, 88); need = 'Poppins';          says = 'Soft round letters. Warm and approachable.' }
 }
+# A Mac also keeps typefaces in folders INSIDE its font folders (a font pack a program installs under /Library/Fonts, a family
+# kept in its own folder in ~/Library/Fonts), and the font reader (Text.ps1, FontBook.Add) lists only the files directly in a
+# folder it is given. So on a Mac each folder below the machine's font folders (Get-ClipFontDirs), three levels down and no
+# more than 300 of them, is handed to the same reader. Windows and every other machine: nothing is added, the list is as before.
+function Get-BrandMacFontSubfolders {
+    if (-not (Test-ClipIsMac)) { return @() }
+    $out = New-Object System.Collections.Generic.List[string]; $level = @(Get-ClipFontDirs | Where-Object { $_ -and [IO.Directory]::Exists($_) })
+    for ($depth = 1; $depth -le 3 -and $level.Count -gt 0; $depth++) {
+        $next = New-Object System.Collections.Generic.List[string]
+        foreach ($d in $level) {
+            try { $subs = [IO.Directory]::GetDirectories($d) } catch { continue }
+            [Array]::Sort($subs, [StringComparer]::OrdinalIgnoreCase)
+            foreach ($s in $subs) { if ([IO.Path]::GetFileName($s).StartsWith('.')) { continue }; if ($out.Count -ge 300) { return @($out) }; $out.Add($s); $next.Add($s) }
+        }
+        $level = @($next)
+    }
+    return @($out)
+}
+function Add-BrandMacFontFolders {
+    if (-not (Test-ClipIsMac)) { return }
+    Initialize-ClipFonts      # the machine's own folders and the app's Fonts folder first (Text.ps1), so these come after and a folder is read once
+    foreach ($d in @(Get-BrandMacFontSubfolders)) { [ClipStudio.FontBook]::Add([string]$d, $false) }
+}
 $script:InstalledFontNames = $null
 # Is a typeface family on this PC? ('' = nothing needed.) A family counts when any installed name starts with it.
 function Test-BrandFont([string]$family) {
     if (-not $family) { return $true }
     if ($null -eq $script:InstalledFontNames -and $env:CLIP_BRAND_FONTS) { $script:InstalledFontNames = @($env:CLIP_BRAND_FONTS -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }      # lets a test see what a PC with only these faces gets
-    if ($null -eq $script:InstalledFontNames -and -not (Test-ClipDrawingRoute)) { try { $script:InstalledFontNames = @(Get-ClipFontFamilies) } catch { $script:InstalledFontNames = @() } }      # PowerShell 7 and a Mac: the names in the font files of the app's Fonts folder and the machine's (Text.ps1)
+    if ($null -eq $script:InstalledFontNames -and -not (Test-ClipDrawingRoute)) { try { Add-BrandMacFontFolders; $script:InstalledFontNames = @(Get-ClipFontFamilies) } catch { $script:InstalledFontNames = @() } }      # PowerShell 7 and a Mac: the names in the font files of the app's Fonts folder and the machine's (Text.ps1)
     if ($null -eq $script:InstalledFontNames) {
         try { Add-Type -AssemblyName System.Drawing; $script:InstalledFontNames = @((New-Object Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }) } catch { $script:InstalledFontNames = @() }
     }
@@ -331,7 +354,7 @@ function Test-BrandCohesion($Brand, [string[]]$Titles, $Recent) {
     }
     # 7. the lettering is really on this PC
     $pr = Get-BrandPair $Brand
-    if (-not (Test-BrandFont $pr.need)) { $out += @{ Ok = $false; Key = 'font'; Good = ''; Bad = "$($pr.head) is not on this PC, so covers are drawn in a stand-in. Pick another pair" } }
+    if (-not (Test-BrandFont $pr.need)) { $out += @{ Ok = $false; Key = 'font'; Good = ''; Bad = "$($pr.head) is not on this $(if (Test-ClipIsMac) { 'Mac' } else { 'PC' }), so covers are drawn in a stand-in. Pick another pair" } }
     return @($out | ForEach-Object { Add-BrandCheckLine $_ })
 }
 
