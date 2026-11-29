@@ -309,7 +309,7 @@
         }
         // the hand-post step copies too, in the same click: the clipboard write starts now and the server's answer fills it in
         var manualP = api.postJson('/api/post/manual', capBody()).then(function (r) { return r.data; });
-        var tab = openBlankTab();      // the posting window is opened NOW, inside the click (Safari's pop-up blocker refuses one opened after the fetch); its address is set when the answer comes
+        var tab = openEarly() ? openBlankTab() : null;      // only where the server says so (Can.OpenEarly, a Mac): the posting window is opened NOW, inside the click (Safari's pop-up blocker refuses one opened after the fetch) and its address set when the answer comes. Otherwise it is opened after the answer, as always
         copyTextLater(manualP.then(function (d) { return d.Caption; })).then(function (o) {
           return manualP.then(function (d) {
             var how = o.how;
@@ -322,6 +322,7 @@
       }
       // A blank window opened inside the click, so that a pop-up blocker that wants a user gesture (Safari) sees one. Opened WITHOUT 'noopener' (that makes window.open answer null, and then there is nothing to set the address on);
       // opener is cut right after, which is what noopener does. null when the browser refused it: goTab then opens the address the old way, after the answer, as before.
+      function openEarly() { return !!(st.data && st.data.Can && st.data.Can.OpenEarly === true); }
       function openBlankTab() {
         var w = null; try { w = window.open('', '_blank'); } catch (x) { w = null; }
         if (w) { try { w.opener = null; } catch (x) { } }

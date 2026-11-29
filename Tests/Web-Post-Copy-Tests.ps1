@@ -38,6 +38,7 @@ Check 'the page starts the clipboard write from the click with the text as a pro
     foreach ($w in 'new window.ClipboardItem(', 'navigator.clipboard.write(', 'textP.then(function (t) { return new Blob(', 'navigator.clipboard.writeText', "document.execCommand('copy')", 'function canDefer') { if (-not $js.Contains($w)) { throw "page.js lacks: $w" } }
     if ($js -match "postJson\('/api/post/copy', capBody\(\)\)\.then\(function \(r\) \{\s*st\.lastCopy") { throw 'copyCaption still copies after the fetch' }
     foreach ($w in 'function openBlankTab', "window.open('', '_blank')", 'w.opener = null', 'function goTab', 'function closeTab') { if (-not $js.Contains($w)) { throw "page.js lacks: $w" } }
+    if (-not $js.Contains('Can.OpenEarly')) { throw 'page.js does not read Can.OpenEarly' }
     if ($js.Contains("window.open(d.UploadUrl")) { throw 'the posting window is still opened straight after the fetch' }
     if ($js -match 'navigator\.platform|userAgent|appVersion') { throw 'page code does its own platform test; the word must come from the server (Can.CopyKey)' }
 }
@@ -88,6 +89,7 @@ else {
   };
   window.__rec = null;
   window.__arm = function (mode) {
+    var can = window.ClipPostPage.state.data.Can; if (window.__early === false) { delete can.OpenEarly; } else { can.OpenEarly = true; }
     window.__answered = false; window.__opened = []; window.__tab = null; window.__rec = { writes: 0, writeTexts: 0, beforeAnswer: null, text: null, afterAnswerWriteText: null, exec: 0 };
     var cb = navigator.clipboard;
     if (mode === 'plain') { window.ClipboardItem = undefined; } else { window.ClipboardItem = function (o) { this.o = o; }; }
@@ -153,6 +155,20 @@ else {
             Test-WcSame $o.rec.beforeAnswer $true 'started before the server answered'; if (-not $o.rec.text) { throw 'no text reached the clipboard' }
             if ($o.st -notmatch '^Caption copied\. Drag the file in') { throw "status: $($o.st)" }
         }
+        Check 'Post by hand with Can.OpenEarly missing (Edge on Windows, today): NOTHING opens in the click; after the answer ONE window.open(upload page, _blank, noopener,noreferrer), exactly as before' {
+            Invoke-WcJs "window.__forceUrl = 'https://upload.example.test/tiktok'; window.__early = false; window.ClipPostPage.state.dirty = true; 1" | Out-Null
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null
+            Test-WcSame (Invoke-WcJs 'window.__opened.length') 0 'windows opened in the click'
+            Start-Sleep -Milliseconds 2500
+            $o = Invoke-WcJs '({ n: window.__opened.length, a: window.__opened.length ? window.__opened[0].args.join(''|'') : '''', after: window.__opened.length ? !window.__opened[0].beforeAnswer : null })'
+            Test-WcSame $o.n 1 'windows opened'; Test-WcSame $o.a 'https://upload.example.test/tiktok|_blank|noopener,noreferrer' 'open arguments'; Test-WcSame $o.after $true 'opened after the answer'
+            Invoke-WcJs "window.__forceUrl = ''; window.__early = false; window.ClipPostPage.state.data.Can.OpenEarly = false; 1" | Out-Null
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'window.ClipPostPage.state.dirty = true; document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 2500
+            Test-WcSame (Invoke-WcJs 'window.__opened.length') 0 'OpenEarly false and no upload page: nothing opens at all'
+            Invoke-WcJs 'window.__early = true; 1' | Out-Null
+        }
         Check 'Post by hand when the server names no upload page: the blank window opened in the click is closed again (today nothing opens), and the caption is still copied' {
             Invoke-WcJs 'window.ClipPostPage.state.dirty = true; 1' | Out-Null
             Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
@@ -163,6 +179,7 @@ else {
             Invoke-WcJs "window.__forceUrl = 'https://upload.example.test/tiktok'; 1" | Out-Null
         }
         Check 'Post by hand opens a BLANK window inside the click (before the server answers, once, no noopener so there is a handle), cuts its opener, and sets its address to the upload page when the answer comes; no second window' {
+            Invoke-WcJs 'window.ClipPostPage.state.data.Can.OpenEarly = true; 1' | Out-Null
             Invoke-WcJs 'window.ClipPostPage.state.dirty = true; 1' | Out-Null
             Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
             Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null
@@ -174,6 +191,7 @@ else {
             if (-not $o.up) { throw 'the server sent no UploadUrl' }; Test-WcSame $o.nav $o.up 'the address set on the window'
         }
         Check 'when the browser refuses the blank window (null), the upload page is opened after the answer the old way: noopener,noreferrer, once' {
+            Invoke-WcJs 'window.ClipPostPage.state.data.Can.OpenEarly = true; 1' | Out-Null
             Invoke-WcJs "window.__openMode = 'blocked'; 1" | Out-Null; Invoke-WcJs 'window.ClipPostPage.state.dirty = true; 1' | Out-Null
             Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
             Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 2500
@@ -183,6 +201,7 @@ else {
             Invoke-WcJs "window.__openMode = 'fake'; 1" | Out-Null
         }
         Check 'when the server refuses the hand-post (an error answer), the blank window is closed and never given an address, and the words show' {
+            Invoke-WcJs 'window.ClipPostPage.state.data.Can.OpenEarly = true; 1' | Out-Null
             Invoke-WcJs 'window.ClipPostPage.state.dirty = true; window.ClipPostPage.state.cur = Object.assign({}, window.ClipPostPage.state.cur, { Name: ''no-such-clip.mp4'' }); 1' | Out-Null
             Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
             Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 2500
