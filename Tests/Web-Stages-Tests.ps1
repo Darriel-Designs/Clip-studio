@@ -434,7 +434,7 @@ else {
                 foreach ($p in @($dk.Pick)) { Test-WsSame $p.Text $p.Full 'the picker label is the whole name'; if ($p.Text.EndsWith('...')) { throw "cut: $($p.Text)" } }
                 if (-not @($dk.Pick | Where-Object { $_.Full.Length -gt 26 }).Count) { throw 'no clip name longer than the old 26 letters to prove it with' }
                 $o = Invoke-WebJsBody $ep 'await window.ClipStudioStages.openDesk("sound", ""); return { scope: document.querySelector("#st-desk .st-deskhead .st-sub").textContent, pick: Array.prototype.map.call(document.querySelectorAll("#st-desk .st-pick [role=radio]"), function (b) { return b.textContent; }), wrap: getComputedStyle(document.querySelector("#st-desk .st-deskhead .st-sub")).whiteSpace };'
-                Test-WsSame ([string]$o.scope).Replace([string][char]0xA0, ' ') $dk.Scope 'the scope line';      # the page ties the last two words with a no-break space (L12): same words if ($o.scope.EndsWith('...')) { throw 'the scope is cut' }
+                Test-WsSame $o.scope $dk.Scope 'the scope line'; if ($o.scope.EndsWith('...')) { throw 'the scope is cut' }
                 Test-WsSame (@($o.pick) -join '|') (@($dk.Pick | ForEach-Object { $_.Full }) -join '|') 'the picker labels on the page'
                 $cq = [Uri]::EscapeDataString($failClip); $cj = Get-WsJson $wp "/api/stages/clip?rec=$refQ&clip=$cq"
                 $o = Invoke-WebJsBody $ep ('await window.ClipStudioStages.loadClip("' + $failClip + '"); return Array.prototype.map.call(document.querySelectorAll("#st-clip .st-hist .what"), function (e) { return e.textContent; });')

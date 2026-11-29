@@ -34,7 +34,7 @@
       function plainWho(t) { return Object.prototype.hasOwnProperty.call(PLAIN, t) ? PLAIN[t] : t; }
       function pchip(t, k) { return ui.chip(plainWho(t), k); }
       function tie(t) { return String(t || '').replace(/ (\S+)$/, '\u00a0$1'); }      // the last two words stay together: no word stands alone on a line
-      function whole(node, t) { node.textContent = tie(String(t || '').trim().replace(/Hook cut/g, 'Opening cut')); node.removeAttribute('title'); return node; }
+      function whole(node, t) { node.textContent = (String(t || '').trim().replace(/Hook cut/g, 'Opening cut')); node.removeAttribute('title'); return node; }
       function line(cls, t, tip) { return whole(el('p', 'st-line' + (cls ? ' ' + cls : '')), t); }
       function help(cls, t, tip) { return say(el('p', 'st-line' + (cls ? ' ' + cls : '')), t, tip); }
       function label(t) { return el('h3', 'st-label', t); }
