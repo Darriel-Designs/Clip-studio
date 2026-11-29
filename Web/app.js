@@ -24,8 +24,8 @@
     { key: 'home', name: 'Recordings', icon: 'home' },
     { key: 'review', name: 'Found clips', icon: 'search', count: 'Found' },
     { key: 'stages', name: 'Stages', icon: 'stages', tip: 'One recording, stage by stage: what each stage did to its clips, and what is waiting for you.' },
-    { key: 'library', name: 'Library', icon: 'library', count: 'Unseen', dot: 'Unseen', params: { view: 'last' }, tip: 'Every clip at every stage, and the finished ones to watch.' },
-    { key: 'post', name: 'Post', icon: 'post', count: 'Posted', dot: 'Posted', tip: 'Clips saved as ready to post, one at a time onto TikTok.' },
+    { key: 'library', name: 'Library', icon: 'library', count: 'Unseen', dot: 'Unseen', dotTip: "New clips you haven't watched", params: { view: 'last' }, tip: 'Every clip at every stage, and the finished ones to watch.' },
+    { key: 'post', name: 'Post', icon: 'post', count: 'Posted', dot: 'Posted', dotTip: 'Clips waiting to be posted', tip: 'Clips saved as ready to post, one at a time onto TikTok.' },
     { key: 'resolve', name: 'Resolve', icon: 'resolve', tip: 'Whether DaVinci Resolve is open, and the timelines built for it.' },
     { key: 'brand', name: 'Brand', icon: 'brand', group: 2, tip: 'Your look: the cover and headline style every clip gets.' },
     { key: 'socials', name: 'My socials', icon: 'socials', group: 2, tip: 'Your handles, and the tag shown on your clips.' },
@@ -101,14 +101,14 @@
       b.title = p.tip ? (p.name + ': ' + p.tip) : p.name;
       b.setAttribute('aria-label', p.name);
       b.appendChild(el('span', 'name', p.name));
-      var dot = el('span', 'dot'); dot.hidden = true; b.appendChild(dot);
+      var dot = el('span', 'dot'); dot.hidden = true; if (p.dotTip) { dot.title = p.dotTip; } b.appendChild(dot);
       var cnt = el('span', 'cnt'); b.appendChild(cnt);
       b.addEventListener('click', function () { showPage(p.key, p.params); });
       box.appendChild(b);
       // the strip: the same page as one icon, always there; the names open beside it
       var sb = el('button', 'strip-btn'); sb.type = 'button'; sb.dataset.strip = p.key; sb.title = b.title; sb.setAttribute('aria-label', p.name); sb.tabIndex = -1;
       var sic = el('span', 'ico'); sic.appendChild(icon(p.icon)); sb.appendChild(sic);
-      var sdot = el('span', 'dot'); sdot.hidden = true; sb.appendChild(sdot);
+      var sdot = el('span', 'dot'); sdot.hidden = true; if (p.dotTip) { sdot.title = p.dotTip; } sb.appendChild(sdot);
       sb.addEventListener('click', function () { showPage(p.key, p.params); });
       sbox.appendChild(sb);
       menu.rows[p.key] = { button: b, strip: sb, cnt: cnt, dot: dot, sdot: sdot, page: p };

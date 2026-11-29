@@ -23,7 +23,6 @@ button { font: inherit; color: inherit; }
 .brand { margin-left: 14px; display: flex; flex-direction: column; justify-content: center; }
 .wordmark { font-weight: 700; font-size: 17px; line-height: 20px; letter-spacing: 0; }
 .status { display: flex; align-items: center; margin-top: 1px; height: 16px; }
-.status-dot { width: 7px; height: 7px; background: var(--faint); margin: 1px 7px 0 0; flex: none; }
 #status-line { font-family: var(--font); font-size: 15px; line-height: 16px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 175px; }
 
 /* ---------- the host and its pages: one <section class="page" id="page-<name>"> per page, made by the shell on the page's first visit ---------- */
@@ -39,7 +38,7 @@ button { font: inherit; color: inherit; }
 .strip-btn .ico { display: flex; align-items: center; justify-content: center; }
 .strip-btn svg { width: 18px; height: 18px; }
 .strip-btn .dot { position: absolute; left: 33px; top: 12px; width: 6px; height: 6px; background: var(--sub); }
-.strip-btn[aria-current="page"] { color: var(--accent); background: var(--sel); }
+.strip-btn[aria-current="page"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 24%, var(--sel)); }      /* the same gold tint as the menu's chosen row */
 #strip-rows .menu-hair { margin: 5px 12px; }
 #side-menu { position: absolute; left: 56px; top: 0; bottom: 0; width: 0; border-right: 1px solid var(--field-border); overflow: hidden; z-index: 10; visibility: hidden;
   background: var(--glass); transition: width var(--menu-fold) var(--ease), background-color var(--menu-fold) var(--ease), box-shadow var(--menu-fold) var(--ease), visibility 0s linear var(--menu-fold); }
@@ -68,20 +67,20 @@ button { font: inherit; color: inherit; }
 .menu-row .name { flex: none; padding-left: 22px; }      /* words and counts only: the strip beside it carries the icons */
 /* the counts: their own column at the right, faint, and gold on the current page */
 .menu-row .cnt { margin-left: auto; padding-right: 22px; color: var(--faint); }
-.menu-row .dot { flex: none; width: 6px; height: 6px; margin-left: 8px; background: var(--sub); }
+.menu-row .dot { flex: none; box-sizing: content-box; width: 6px; height: 6px; padding: 6px; margin-left: 2px; background: var(--sub); background-clip: content-box; }      /* the one sign that something waits: a larger place to point at, for its tooltip */
 /* the current page: its icon and name gold, on the warm fill that slides and glows (W-0688; the audit, ruling 4: no gold line at its left edge) */
 .menu-row[aria-current="page"] { color: var(--accent); font-weight: 600; }
 .menu-row[aria-current="page"] .cnt { color: var(--accent); }
 #menu-rows .menu-row:hover[aria-current="page"] { background: transparent; }
 .menu-hair { position: relative; height: 1px; margin: 5px 22px; background: var(--hair); }
 /* the mark: a soft warm fill on the row and a soft bloom of light spreading from it (no ring, no border, no gradient outline). It runs the panel's full width, so only its top and bottom bloom. */
-#menu-mark { position: absolute; left: 0; right: 0; top: 0; height: 44px; background: var(--sel); pointer-events: none; visibility: hidden; transform: translateY(0);
-  box-shadow: 0 0 30px 6px color-mix(in srgb, var(--accent) 15%, transparent); }
+#menu-mark { position: absolute; left: 0; right: 0; top: 0; height: 44px; background: color-mix(in srgb, var(--accent) 24%, var(--sel)); pointer-events: none; visibility: hidden; transform: translateY(0);
+  box-shadow: 0 0 26px 8px color-mix(in srgb, var(--accent) 40%, transparent); }      /* a brighter core on the row and the bloom round it (AMBER 12:18); the gold token, no gradient, no outline */
 #menu-mark.moving { transition: transform var(--mark-slide) var(--ease); }
 .mark-edge { display: none; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--accent); }
 
 /* ---------- the menu's footer (the look's name, kept in sentence case), and the first screen when nothing is made yet ---------- */
-.menu-foot { position: absolute; left: 22px; right: 12px; bottom: 14px; margin: 0; font-family: var(--font-menu, var(--font)); font-size: 12px; line-height: 16px; color: var(--faint); white-space: normal; overflow-wrap: anywhere; }      /* the look's name and the font set wrap onto a second line inside the panel */
+.menu-foot { position: absolute; left: 22px; right: 12px; bottom: 14px; margin: 0; font-family: var(--font-menu, var(--font)); font-size: 12px; line-height: 19px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }      /* one line, no dots */
 #first-screen { padding: 96px 0 0 var(--menu-beside, 0px); transition: padding-left var(--menu-fold) var(--ease); }
 #first-screen .first-line { margin: 0 0 20px 0; font-family: var(--font); font-size: 26px; line-height: 32px; color: var(--text); }
 /* the page column: a fluid page (data-fluid on its root) fills the window; any other page, while the open menu would cover its left edge, starts to the right of the menu (6 px clear) and scrolls
