@@ -165,10 +165,11 @@ function Get-ClipRecordingName([string]$ClipPath) {
     while ($d -and (Split-Path $d -Leaf) -in @('Formatted', 'AI cuts', 'Previous', 'Vertical', 'Posted', 'CapCut')) { $d = Split-Path $d -Parent }
     if (-not $d) { return '' }
     $rec = Split-Path $d -Leaf
-    # the recording's own file name when it is there (Highlights sits beside the recordings): what Home-Model's Test-RecordingBusy compares
-    $hl = Split-Path $d -Parent
-    if ($hl -and (Split-Path $hl -Leaf) -eq 'Highlights') {
-        $f = @(Get-ChildItem -LiteralPath (Split-Path $hl -Parent) -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -eq $rec -and $_.Extension -match '^\.(mp4|mkv|flv|mov)$' }) | Select-Object -First 1
+    # the recording's own file name when it is there: a recording beside the Highlights folder whose clips folder (Common.ps1
+    # Get-RecordingClipsFolder, the one answer) is this one. What Home-Model's Test-RecordingBusy compares.
+    $hl = Split-Path $d -Parent; $top = $(if ($hl) { Split-Path $hl -Parent } else { '' })
+    if ($top) {
+        $f = @(Get-ChildItem -LiteralPath $top -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -eq $rec -and $_.Extension -match '^\.(mp4|mkv|flv|mov)$' -and (Get-RecordingClipsFolder $_.FullName) -eq $d }) | Select-Object -First 1
         if ($f) { return $f.Name }
     }
     return $rec

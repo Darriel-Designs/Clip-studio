@@ -429,10 +429,18 @@ function Invoke-ClipKeychain([string]$Exe, [string[]]$Arguments = @(), [string]$
     if ($Exe -like '*.ps1') { $si.FileName = (Get-ClipHostExe); $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Exe) + $all } else { $si.FileName = $Exe }
     $si.Arguments = ((@($all) | ForEach-Object { ConvertTo-ClipArgText ([string]$_) }) -join ' ')
     $si.UseShellExecute = $false; $si.CreateNoWindow = $true; $si.RedirectStandardInput = $true; $si.RedirectStandardOutput = $true; $si.RedirectStandardError = $true
-    $p = [Diagnostics.Process]::Start($si)
+    # the input side without a byte-order mark: Process.Start writes the encoding's preamble into the pipe at once when this process's input
+    # encoding is UTF-8 with one (measured inside the render queue: security -i then read '<BOM>add-generic-password' and refused it)
+    $noBom = New-Object Text.UTF8Encoding($false); $inWas = $null
+    if ($si.PSObject.Properties['StandardInputEncoding']) { $si.StandardInputEncoding = $noBom }
+    else { try { $inWas = [Console]::InputEncoding; [Console]::InputEncoding = $noBom } catch { $inWas = $null } }
+    try { $p = [Diagnostics.Process]::Start($si) } finally { if ($inWas) { try { [Console]::InputEncoding = $inWas } catch { } } }
     try {
         $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()
-        try { if ($null -ne $Stdin) { $p.StandardInput.Write($Stdin) } } finally { $p.StandardInput.Close() }
+        # bytes, not the writer: the writer puts a byte-order mark first when this process's input encoding is UTF-8 (measured inside the render queue:
+        # security -i then read '<BOM>add-generic-password' and refused it)
+        $sin = $p.StandardInput.BaseStream
+        try { if ($null -ne $Stdin) { $ib = [Text.Encoding]::ASCII.GetBytes($Stdin); $sin.Write($ib, 0, $ib.Length); $sin.Flush() } } finally { $sin.Close() }
         if (-not $p.WaitForExit(20000)) { try { $p.Kill() } catch { }; return @{ Code = -1; Out = '' } }
         $p.WaitForExit(); [void]$err.Wait(3000)
         return @{ Code = $p.ExitCode; Out = $(if ($out.Wait(3000)) { [string]$out.Result } else { '' }) }
