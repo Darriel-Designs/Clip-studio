@@ -44,10 +44,8 @@ $mwMem = @{ Peak = 0.0 }
 # ---- the faults the walk already knows, by name. Class (a) only. Each: Page(s) | what | file:line | owner of that file. A fault found that is not here FAILS the test. ----
 # Page / Route / Kind are regexes on the finding's page, route and kind; Words is a regex on "<status> <words>". Where = file:line of the cause; Owner = who holds that file today (read from the build plan and the M-pieces).
 $mwExpected = [ordered]@{
-    'ffmpeg-lookup-takes-a-windows-path-first' = @{ Page = '^all$'; Route = '^Get-ClipFfmpeg$'; Kind = 'tool-lookup'; Words = 'Streamlabs'
-        Where = 'Common.ps1:369-370 (Get-ClipFfmpeg tries the Streamlabs ffmpeg.exe path on every machine before the Mac branch at :371-373; Get-BundledFfmpeg :377-378 does the same)'; Owner = 'M4 (Common.ps1; P2 before it)' }
-    'show-file-answers-500-when-this-machine-has-no-open' = @{ Page = 'library'; Route = 'POST /api/library/show'; Kind = 'request'; Words = '^500 '
-        Where = 'Library-Model.ps1:164-165 (Show-MadeClip never sets .missing when Show-ClipFile says "Not available on this machine") -> Routes\library.ps1:91 answers 500; Routes\post.ps1:155 answers 501 for the same words'; Owner = 'P6 (Library-Model.ps1, Routes\library.ps1)' }
+    # empty since JOIN 2 (11-29): 'ffmpeg-lookup-takes-a-windows-path-first' (Common.ps1:369-370, fixed by M4: the Streamlabs path is asked on Windows only) and
+    # 'show-file-answers-500-when-this-machine-has-no-open' (Library-Model.ps1 Show-MadeClip, fixed in the join's stitch: 501) are now checks of their own below
 }
 
 # ---- controls never pressed (they start a job, post, or reach outside); matched on the control's own words ----
@@ -284,11 +282,13 @@ if ($mwReady) {
         if ($mwStLog -notmatch '(?m)^ffmpeg .*-frames:v 1' -or $mwStLog -notmatch '(?m)^ffprobe .*format=duration') { throw "the stand-in log lacks the calls: $mwStLog" }
     }
     $o1 = Add-MwFinding 'all' 'the tool lookup' 200 "Get-ClipFfmpeg answers '$($mwLook.ffmpeg)' and Get-FullFfmpeg '$($mwLook.fullFfmpeg)'" 'Get-ClipFfmpeg' 'tool-lookup'
-    if ($mwLook.streamlabs) {
+    if ([string]$mwLook.ffmpeg -like '*Streamlabs*') {      # judged by the ANSWER (it was: whether this PC has Streamlabs at all, which stayed true after the fix)
         $o1.Class = 'a'; $o1.Why = 'a Windows place before the Mac branch'
         $o1.Words = "On a Mac-pretending PC that has Streamlabs, Get-ClipFfmpeg answers the Streamlabs ffmpeg.exe (Common.ps1:369-370 is tried on every machine, before the Mac branch at :371-373), so the stand-in under its Mac name is never reached, and ffprobe is then looked for beside it by its Mac name with no extension (a PC finds that through `&` only, not through Test-Path or Process.Start): '$($mwLook.ffmpeg)'"
     } elseif ([string]$mwLook.ffmpeg -like '*ffmpeg.cmd') { $o1.Class = 'ok'; $o1.Why = 'the stand-in was found by the Mac branch (Common.ps1:371)' }
     else { $o1.Class = 'a'; $o1.Why = 'ffmpeg was not found the way the Mac finds it'; $o1.Words = "Get-ClipFfmpeg answered '$($mwLook.ffmpeg)'" }
+    Check 'the tool lookup on the pretend Mac reaches the stand-in ffmpeg through the Mac branch (Common.ps1:371), not a Windows place, on a PC that has Streamlabs too (was EXPECTED-FAULT ffmpeg-lookup-takes-a-windows-path-first)' {
+        if ([string]$mwLook.ffmpeg -notlike "$mwStandIns*ffmpeg.cmd") { throw "Get-ClipFfmpeg answered '$($mwLook.ffmpeg)' (Streamlabs on this PC: $($mwLook.streamlabs))" } }
     $o2 = Add-MwFinding 'all' 'the tool lookup' 200 'Get-FullFfmpeg' 'Get-FullFfmpeg' 'not-judged'
     $o2.Words = "Common.ps1:362 looks in tools\ffmpeg for a file named exactly 'ffmpeg' (answered '$($mwLook.fullFfmpeg)'). On a PC a program has .exe, so it finds none, and a stand-in with the exact name cannot be run by the engine's own `& dir\ffprobe` calls (Common.ps1:184, :407, :1294, :1595, Change-Clip, Convert-Clip ...): Windows opens its 'Open with' window. Not exercisable on a PC; first item for a real Mac."
 }
@@ -565,7 +565,12 @@ if ($mwReady) {
     $fin2 = Invoke-MwGet $mwServer $mwSess '/api/library/finished'; $bare1 = ''; try { $bare1 = [string](@(($fin2.Text | ConvertFrom-Json).Clips) | Where-Object { [string]$_.Rel -like '*highlight 01*' } | Select-Object -First 1).Rel } catch { }
     foreach ($w in @(@('home', '/api/home/key-save', '{"key":"sk-ant-macwalk-abcdefghij"}'), @('library', '/api/library/show', (ConvertTo-Json -Compress @{ path = $bare1 })), @('settings', '/api/settings/key-save', '{"name":"CLIPSTUDIO_PILOT_KEY","key":"sk-ant-macwalk-0123456789"}'), @('post', '/api/post/show', (ConvertTo-Json -Compress @{ name = $mwClip1 })))) {
         $r = Invoke-MwPost $mwServer $mwSess $w[1] $w[2]; [void](Add-MwFinding $w[0] "the route $($w[1])" $r.Status $r.Text "POST $($w[1])" 'request')
+        if ($w[1] -eq '/api/library/show') { $script:mwBareShow = $r }
     }
+    Check 'Show file on a Mac with no "open" answers the framework''s 501 with its not-available words, not 500 (Library-Model.ps1 Show-MadeClip; was EXPECTED-FAULT show-file-answers-500-when-this-machine-has-no-open)' {
+        if (-not $script:mwBareShow) { throw 'Show file was not asked' }
+        if ($script:mwBareShow.Status -ne 501) { throw "it answered $($script:mwBareShow.Status): $($script:mwBareShow.Text)" }
+        if ($script:mwBareShow.Text -notmatch 'Not available on this machine: showing a file in its folder') { throw "the words: $($script:mwBareShow.Text)" } }
     foreach ($w in @(@('post', '/api/post'), @('home', '/api/home'), @('settings', '/api/settings'))) { $r = Invoke-MwGet $mwServer $mwSess $w[1]; [void](Add-MwFinding $w[0] "GET $($w[1])" $r.Status $r.Text "GET $($w[1])" 'request') }
     Test-MwAction 'library' 'Delete clip with no osascript: the Trash folder instead' 'POST /api/library/delete' {
         $file = Join-Path $mwClipDir ('Formatted\' + [IO.Path]::GetFileName($bare1)); if (-not (Test-Path -LiteralPath $file)) { throw "the clip is not where the test put it: $file" }

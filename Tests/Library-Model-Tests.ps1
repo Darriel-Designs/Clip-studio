@@ -140,6 +140,13 @@ else {
             $script:lmShown = ''; $r = & { function Show-ClipFile([string]$Path, [switch]$Folder) { $script:lmShown = $Path; return [pscustomobject]@{ ok = $true; said = '' } }; Show-MadeClip $f }
             Test-LmSame $r.ok $true 'ok'; Test-LmSame $script:lmShown $f 'the file asked for'; Test-LmSame $r.said 'Shown in its folder.' 'said'
         }
+        Check 'Show-MadeClip: a machine that cannot show a file ("Not available on this machine", as a Mac with no open) is marked missing, so the route answers 501; a real failure is not (500) (JOIN 2)' {
+            $f = $made[0].File.FullName
+            $r = & { function Show-ClipFile([string]$Path, [switch]$Folder) { return @{ ok = $false; said = 'Not available on this machine: showing a file in its folder (no "open").' } }; Show-MadeClip $f }
+            Test-LmSame $r.ok $false 'ok'; Test-LmSame $r.missing $true 'missing'; Test-LmSame $r.said 'Not available on this machine: showing a file in its folder (no "open").' 'said'
+            $r = & { function Show-ClipFile([string]$Path, [switch]$Folder) { return @{ ok = $false; said = 'Could not show it: the file window said no' } }; Show-MadeClip $f }
+            Test-LmSame $r.ok $false 'ok'; Test-LmSame $r.missing $false 'a failure is not missing'; Test-LmSame $r.said 'Could not show it: the file window said no' 'said'
+        }
 
         # ---------- the chat ----------
         Check 'Get-ClipChatFile: Chat-Clip.ps1''s own rule (<temp>\clip-chat\<name with odd characters as _>.json) when no folder is named; a named folder is used' {

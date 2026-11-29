@@ -162,7 +162,10 @@ function Show-MadeClip([string]$Path) {
     if (-not $Path -or -not [IO.File]::Exists($Path)) { return [pscustomobject]@{ ok = $false; said = 'That file is not there any more.' } }
     if (-not (Get-Command Show-ClipFile -ErrorAction SilentlyContinue)) { return [pscustomobject]@{ ok = $false; said = "Not available yet: showing the file needs the engine's Show file. The file is $Path"; missing = $true } }
     $r = Show-ClipFile -Path $Path
-    return [pscustomobject]@{ ok = [bool]($r -and $r.ok); said = $(if ($r -and $r.said) { [string]$r.said } elseif ($r -and $r.ok) { 'Shown in its folder.' } else { "It could not be shown. The file is $Path" }) }
+    $said = $(if ($r -and $r.said) { [string]$r.said } elseif ($r -and $r.ok) { 'Shown in its folder.' } else { "It could not be shown. The file is $Path" })
+    # "Not available on this machine: ..." (Show-ClipFile: no file window here, or a Mac with no "open") is a thing this machine cannot do, not a failure:
+    # missing, so Routes\library.ps1 answers the framework's 501 with those words, as Routes\post.ps1 does for the same words (M2's walk, JOIN 2)
+    return [pscustomobject]@{ ok = [bool]($r -and $r.ok); said = $said; missing = [bool](-not ($r -and $r.ok) -and $said -like 'Not available on this*') }
 }
 
 # ---------- Finished: changes ----------
