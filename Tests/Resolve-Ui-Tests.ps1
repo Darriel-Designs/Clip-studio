@@ -4,6 +4,7 @@
 # (CLIPSTUDIO_RESOLVE_STUB names it) after the real ones: no Resolve is ever started, opened or asked anything, and no file is written.
 # ASCII-only source.
 Write-Output 'Finished view, Resolve buttons (round 2):'
+if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) { $p14Why = "$([IO.Path]::GetFileName($PSCommandPath)): the old Windows screens (WPF) are the Windows app; this machine has no WPF"; if (Get-Command Skip -ErrorAction SilentlyContinue) { Skip $p14Why } else { Write-Output "  SKIPPED  $p14Why" }; return }      # P14 (J2, 11-29): off Windows this file is skipped, never failed
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 

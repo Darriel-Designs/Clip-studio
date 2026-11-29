@@ -4,6 +4,7 @@
 # Everything here is made up: two small clips with records in a temp folder (made with ffmpeg; the checks that need it say SKIPPED without it), pictures drawn by Clip-Home.ps1 -Preview
 # (no window of the app opens, no video is played, nothing calls an AI), and the pages are built in a module of their own and never shown. ASCII-only source.
 Write-Output 'Preview monitor:'
+if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) { $p14Why = "$([IO.Path]::GetFileName($PSCommandPath)): the old Windows screens (WPF) are the Windows app; this machine has no WPF"; if (Get-Command Skip -ErrorAction SilentlyContinue) { Skip $p14Why } else { Write-Output "  SKIPPED  $p14Why" }; return }      # P14 (J2, 11-29): off Windows this file is skipped, never failed
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Drawing
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 . (Join-Path $root 'Clip-Record.ps1'); . (Join-Path $root 'Preview-Model.ps1')

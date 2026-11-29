@@ -4,6 +4,7 @@
 # Get-LibPageTexts) and ControlRoom-Tests.ps1 (Get-CrXamlHash). Not meant to be run by itself.
 # Everything here is made up, in the temp folder. No window of the app opens (pictures are drawn by Clip-Home.ps1 -Preview), nothing talks to Resolve. ASCII-only source.
 Write-Output 'Round W1 (defects, the house finish switches, the AI-tells text items):'
+if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) { $p14Why = "$([IO.Path]::GetFileName($PSCommandPath)): the old Windows screens (WPF) are the Windows app; this machine has no WPF"; if (Get-Command Skip -ErrorAction SilentlyContinue) { Skip $p14Why } else { Write-Output "  SKIPPED  $p14Why" }; return }      # P14 (J2, 11-29): off Windows this file is skipped, never failed
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 if (-not (Get-Command Get-ClipFinishPack -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Clip-Record.ps1'); . (Join-Path $root 'Resolve-Finish.ps1') }

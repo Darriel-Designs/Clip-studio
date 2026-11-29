@@ -5,6 +5,7 @@
 # closed, moved or looked at: CLIPSTUDIO_RESOLVE_MATCH names the stand-in's title, so no program called Resolve is ever looked for.
 # ASCII-only source.
 Write-Output 'Library and Resolve tabs:'
+if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) { $p14Why = "$([IO.Path]::GetFileName($PSCommandPath)): the old Windows screens (WPF) are the Windows app; this machine has no WPF"; if (Get-Command Skip -ErrorAction SilentlyContinue) { Skip $p14Why } else { Write-Output "  SKIPPED  $p14Why" }; return }      # P14 (J2, 11-29): off Windows this file is skipped, never failed
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 if (-not (Get-Command Get-ClipFfmpeg -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Common.ps1') }
 . (Join-Path $root 'Resolve-Window.ps1')

@@ -150,6 +150,7 @@ Check 'nothing on the seats'' pages is under 11 px, and no page types a colour o
         if ($line -match "=[`"'``]+#[0-9A-Fa-f]{6,8}[`"'``]") { throw "${f} line ${n} types a colour" } } } }
 $seFf = Get-ClipFfmpeg
 Check 'the Seats page draws to a picture, with a seat set to you and a brief of your own' {
+    if (-not (Test-ClipIsWindows)) { Skip 'the Seats page picture (Clip-Seats.ps1, a Windows screen): it draws with System.Drawing / the Windows screens (WPF), which a Mac does not have (P14)'; return }
     Reset-Seats; Set-CrewSeatWho 'editor' 'you'; [void](Set-CrewBrief 'gate' 'You are the GATE. Check, never fix.'); [void](Add-CrewSeatRule 'gate' 'Never pass a clip that ends on "you know".')
     $png = Join-Path $seT 'seats-page.png'; $oldS = $env:CLIP_PREVIEW_SEAT; $env:CLIP_PREVIEW_SEAT = 'gate'
     try { $out = & (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Clip-Seats.ps1') -Preview $png 2>&1 | Out-String } finally { $env:CLIP_PREVIEW_SEAT = $oldS }

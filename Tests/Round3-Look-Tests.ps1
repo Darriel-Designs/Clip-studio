@@ -131,6 +131,7 @@ Check 'a real cover image is off while none exists: nothing is found, nothing is
     $t = [IO.File]::ReadAllText((Join-Path $root 'Convert-Clip.ps1')); if ($t -notmatch 'Real = \$real' -or $t -notmatch 'Get-RealCoverImage \$rx\.Meta') { throw 'the clip maker does not ask for a real cover image' }
     if ($t -match 'New-SongArtTile \$clip\.FullName \$artBox \$sw \$sh \(\$rx\.Length / 2\) \$pl\.') { throw 'the player thumbnail is still cut for the first frame' } }
 Check 'made-up clip: the song card is on top at frame 0, readable (its title read back off the frame), and gone by 3.6 s with the picture underneath (the real plan, the real card, the real graph step)' {
+    if (-not (Test-ClipIsWindows)) { Skip 'the song card on frame 0 of a made-up clip: it draws with System.Drawing / the Windows screens (WPF), which a Mac does not have (P14)'; return }
     if (-not $script:r3HaveFf) { Skip 'the song card on frame 0 of a made-up clip (no ffmpeg on this PC)'; return }
     Add-Type -AssemblyName System.Drawing
     $d = $script:r3Base; $wd = Join-Path $d 'cov'; New-Item -ItemType Directory -Force (Join-Path $wd 'work') | Out-Null
@@ -239,6 +240,7 @@ function Get-R3Ink($png, [int]$x, [int]$y) { Add-Type -AssemblyName System.Drawi
 foreach ($kind in @(@('over', 1), @('two', 2))) {
     $script:r3Kind = $kind
     Check "through the clip maker, a made-up $(if ($kind[1] -eq 2) { 'two-person' } else { 'one-person OVER' }) clip: the song card is on top at frame 0, the headline lands at 1.75 s while it fades, it is gone at 2.0 s, the record says what the first frame showed and why, and the headline is read back off the frame at 3.0 s (every word)" {
+        if (-not (Test-ClipIsWindows)) { Skip 'the song card handing over to the headline through the clip maker: it draws with System.Drawing / the Windows screens (WPF), which a Mac does not have (P14)'; return }
         if (-not $script:r3HaveFf) { Skip 'the song card handing over to the headline through the clip maker (no ffmpeg on this PC)'; return }
         $kind = $script:r3Kind; $c = New-R3FaceClip "face-$($kind[0])" $kind[1]; if (-not (Test-Path $c.Out)) { throw 'the clip was not made' }
         $e = Get-ClipEntry $c.Meta $c.Base; $n = $e.artCover_gameplay; if (-not $n.shown) { throw "no card: $($n.why)" }
@@ -340,6 +342,7 @@ Check 'where even 48 px does not fit (the head at the top edge: 39 px, 0 px of r
 Check 'the stacked opening ends at the first cut when it falls 2 to 4 s in (the change of framing hides in the cut), else at 3.0 s' {
     Equal (Get-StackedOpeningEnd 0.0 @()) 3; Equal (Get-StackedOpeningEnd 0.0 @(2.5)) 2.5; Equal (Get-StackedOpeningEnd 0.0 @(1.0, 3.6)) 3.6; Equal (Get-StackedOpeningEnd 0.0 @(1.0, 7.0)) 3; Equal (Get-StackedOpeningEnd 10.0 @(12.4)) 12.4; Equal (Get-StackedOpeningEnd 10.0 @(11.0)) 13 }
 Check 'made-up clip: the stacked opening keeps his WHOLE face in frame (the picture scaled under the band, nothing cut off) and is the normal framing again after the first cut at 2.5 s' {
+    if (-not (Test-ClipIsWindows)) { Skip 'the stacked opening on a made-up clip: it draws with System.Drawing / the Windows screens (WPF), which a Mac does not have (P14)'; return }
     if (-not $script:r3HaveFf) { Skip 'the stacked opening on a made-up clip (no ffmpeg on this PC)'; return }
     $d = $script:r3Base; $wd = Join-Path $d 'stk'; New-Item -ItemType Directory -Force (Join-Path $wd 'work') | Out-Null
     Invoke-R3Ff @('-f', 'lavfi', '-i', 'color=c=0x305070:s=1080x1920:r=30:d=6', '-vf', 'drawbox=x=400:y=10:w=300:h=380:color=0xe0b090:t=fill', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', (Join-Path $wd 'rec.mp4'))

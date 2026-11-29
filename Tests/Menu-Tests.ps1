@@ -3,6 +3,7 @@
 # Everything here is made up: pictures are drawn by Clip-Home.ps1 -Preview (no window of the app opens), the settings are temp files, and the one window built
 # (to time the fold) is a stand-in of its own, far off screen. ASCII-only source.
 Write-Output 'Side menu:'
+if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) { $p14Why = "$([IO.Path]::GetFileName($PSCommandPath)): the old Windows screens (WPF) are the Windows app; this machine has no WPF"; if (Get-Command Skip -ErrorAction SilentlyContinue) { Skip $p14Why } else { Write-Output "  SKIPPED  $p14Why" }; return }      # P14 (J2, 11-29): off Windows this file is skipped, never failed
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 . (Join-Path $root 'Skin-Picker.ps1'); . (Join-Path $root 'Side-Menu.ps1')
