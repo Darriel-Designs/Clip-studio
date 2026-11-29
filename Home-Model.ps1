@@ -165,7 +165,7 @@ function Get-HomeAfterStream {
         Topic = [string](Get-ContentTopic)
         SplitMode = $(if ($raw -and $raw.splitAfterStream) { [string]$raw.splitAfterStream } else { 'ask' })
         CamOn = [bool]$cs.On; CamDevice = [string]$cs.Device
-        CamNote = $(if ($cs.Device) { "Camera: $($cs.Device)" } else { 'Not set up yet: press the button below' })
+        CamNote = $(if (-not (Test-HomeCamRecording)) { '' } elseif ($cs.Device) { "Camera: $($cs.Device)" } else { 'Not set up yet: press the button below' })      # no note where the camera's switch and button are not offered (a Mac, M17 item 4, M20)
     }
 }
 # Moved from Clip-Home.ps1:566 (the camera switch's guard): '' when camera recording may be turned on, else the sentence the window says.
@@ -251,9 +251,13 @@ function Get-HomeAi {
 # ---------- what this machine can do ----------
 # Platform.ps1's Get-ClipCapabilities when this build has it; until then the plain answer: camera recording and its set-up talk to Streamlabs Desktop through a Windows
 # pipe and record a DirectShow device, so they are Windows-only.
-function Get-HomeMachine {
-    $win = [bool](Test-ClipIsWindows); $cam = $win; $store = [bool](Test-HomeKeyStore)
+function Test-HomeCamRecording {
+    $cam = [bool](Test-ClipIsWindows)
     if (Get-Command Get-ClipCapabilities -ErrorAction SilentlyContinue) { try { $c = Get-ClipCapabilities; if ($null -ne $c.Camera) { $cam = [bool]$c.Camera -and [bool]$c.Streamlabs } } catch { Add-SilentError $_ } }
+    return $cam
+}
+function Get-HomeMachine {
+    $win = [bool](Test-ClipIsWindows); $cam = Test-HomeCamRecording; $store = [bool](Test-HomeKeyStore)
     return [ordered]@{ Windows = $win; CamRecording = $cam; KeyStore = $store; Bin = (Get-ClipBinWord) }      # where a delete goes, the page's word (M7; Platform.ps1)
 }
 

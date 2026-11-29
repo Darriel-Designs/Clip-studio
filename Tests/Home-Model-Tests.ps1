@@ -129,6 +129,17 @@ try {
         try { $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; Test-HmSame (Start-ClaudeSignIn).said 'The Claude tool was not found on this Mac.' 'a Mac'
               $env:CLIP_PLATFORM = 'windows'; Test-HmSame (Start-ClaudeSignIn).said 'The Claude tool was not found on this PC.' 'Windows' }
         finally { $env:CLIP_PLATFORM_TEST = $hmPl[0]; $env:CLIP_PLATFORM = $hmPl[1] } }
+    Check 'the camera note (After.CamNote) is said only where the camera''s switch and its set-up button are offered: on Windows today''s words; on a Mac (the per-test seam) none (M17 item 4, M20)' {
+        $hmPl = @($env:CLIP_PLATFORM_TEST, $env:CLIP_PLATFORM); $hmSf = $script:SettingsFile
+        try {
+            $script:SettingsFile = Join-Path $hmTmp 'cam-settings.json'; [IO.File]::WriteAllText($script:SettingsFile, '{}')
+            $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'windows'
+            Test-HmSame (Test-HomeCamRecording) $true 'offered on Windows'; Test-HmSame (Get-HomeAfterStream).CamNote 'Not set up yet: press the button below' 'Windows, no camera'
+            [IO.File]::WriteAllText($script:SettingsFile, '{"camDevice":"Cam Link 4K"}'); Test-HmSame (Get-HomeAfterStream).CamNote 'Camera: Cam Link 4K' 'Windows, a camera'
+            $env:CLIP_PLATFORM = 'mac'
+            Test-HmSame (Test-HomeCamRecording) $false 'offered on a Mac'; Test-HmSame (Get-HomeMachine).CamRecording $false 'Get-HomeMachine on a Mac'; Test-HmSame (Get-HomeAfterStream).CamNote '' 'a Mac, a camera named'
+            [IO.File]::WriteAllText($script:SettingsFile, '{}'); Test-HmSame (Get-HomeAfterStream).CamNote '' 'a Mac, no camera'
+        } finally { $env:CLIP_PLATFORM_TEST = $hmPl[0]; $env:CLIP_PLATFORM = $hmPl[1]; $script:SettingsFile = $hmSf } }
 
     # ---------- the run file and the stop file ----------
     # a made-up recording's run lock is MACHINE-WIDE (Home-Model.ps1 Get-RecordingLockName: a named mutex, then a lock file in the shared temp folder), so each run of
