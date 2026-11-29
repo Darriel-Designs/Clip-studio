@@ -3,7 +3,7 @@
 //   Clips          Shape, Layouts to make, Whole picture, the three Reactions choices, Facecam area (7)
 //   Words          Captions, Hook headline (2)
 //   Finding        Finding clips by itself, Where a run waits for you (2; "Who does what", today a button here, is the tab beside it)
-//   Look           Look, Font set and Accent (three dials: each pick is worn at once and saved at once, Web/ui/look.js), then Editing (the CapCut kit), House finish and the Quit
+//   Look           Look, Type and Accent (three lists: each pick is worn at once and saved at once, Web/ui/look.js), then Editing (the CapCut kit), House finish and the Quit
 //                  the guide gives this page. The Preview is not shown on this view: it has nothing to say about a look.
 //   Who does what  today's Clip-Seats.ps1 window
 //   Your AI        today's Clip-Ai.ps1 window
@@ -157,7 +157,7 @@
       var askT = ui.toggle({ text: 'Don\'t ask me when opening', tip: 'The Windows app then opens in the look you picked, without asking. The picker stays here.', onChange: function (on) {
         api.postJson('/api/settings/ask-look', { ask: !on }).then(function (a) { say(a.data.Said); }, function (e) { askT.set(!on); say(String(e.message), 'bad'); });
       } }); askT.root.id = 'sx-asklook';
-      // The look, the font set and the accent the whole app wears (W-0578, W-0592, W-0565; AMBER 10:35 am: settings of the app, so here, as dials). A pick is worn at once (ClipLook) and saved at once
+      // The look, the type and the accent the whole app wears (W-0578, W-0592, W-0565; AMBER 10:35 am: settings of the app, so here; 11:57 am: as lists). A pick is worn at once (ClipLook) and saved at once
       // (POST /api/shell/look): no Save press, no reload. The lists, their colours and the saved names come from /api/shell/looks; a colour is only drawn when it is the server's own #rrggbb or rgba().
       var LK = { data: null, cur: { look: 'controlroom', fonts: 'a', accent: 'own' }, dials: null, seq: 0, own: [] };
       var lookRow = el('div', { id: 'sx-looks' });
@@ -185,22 +185,20 @@
         LK.data = d; LK.cur = { look: d.Worn || d.Saved, fonts: d.FontSet, accent: d.Accent };
         askT.root.hidden = d.Applies !== 'windows';      // only the Windows app asks which look when it opens: withdrawn where there is none, never faked
         if (LK.dials) { LK.dials.look.set(LK.cur.look); LK.dials.fonts.set(LK.cur.fonts); LK.dials.accent.set(LK.cur.accent); paintOwn(); wear(); return; }
+        // Three LISTS, each choice seen at once (AMBER 11:57 am: the dial stays only where a dropdown would be). A font row is drawn in its own face: the name of the set, then ONE line with its two fonts.
         LK.dials = {};
-        LK.dials.look = ui.dial({ label: 'Look', rows: 6, rowH: 56, value: LK.cur.look, onChange: function (v) { choose('look', v); },
-          items: (d.Looks || []).map(function (k) { return { value: k.Name, text: k.Label, k: k }; }),
-          make: function (n, it) { n.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [chip(it.k.Colours.Page, 'sx-sw'), chip(it.k.Colours.Accent, 'sx-sw'), chip(it.k.Colours.Main, 'sx-sw')]), el('span', 'text', it.text)])); } });
-        LK.dials.fonts = ui.dial({ label: 'Font set', rows: 4, rowH: 100, value: LK.cur.fonts, onChange: function (v) { choose('fonts', v); },
-          items: (d.FontSets || []).map(function (f) { return { value: f.Name, text: f.Label, f: f, tip: f.Words }; }),
-          make: function (n, it) { var a = el('span', 'text', it.text), w = el('span', 'ui-sub', it.f.Words); a.style.fontFamily = '"' + it.f.Face + '", sans-serif'; if (it.f.Name === 'archivo') { a.style.fontStretch = '125%'; } w.style.fontFamily = '"' + it.f.Mono + '", monospace'; n.appendChild(a); n.appendChild(w); } });
-        LK.dials.accent = ui.dial({ label: 'Accent', rows: 7, rowH: 52, value: LK.cur.accent, onChange: function (v) { choose('accent', v); },
-          items: (d.Accents || []).map(function (x) { return { value: x.Name, text: x.Label, x: x }; }),
-          make: function (n, it) { var c1 = chip(it.x.Accent, 'sx-sw'), c2 = chip(it.x.Main, 'sx-sw'); if (!it.x.Accent) { LK.own = [c1, c2]; } n.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [c1, c2]), el('span', 'text', it.text)])); } });
-        LK.dials.look.root.id = 'sx-dial-look'; LK.dials.fonts.root.id = 'sx-dial-fonts'; LK.dials.accent.root.id = 'sx-dial-accent';
-        lookRow.appendChild(lookColumn('Look', LK.dials.look)); lookRow.appendChild(lookColumn('Font set', LK.dials.fonts)); lookRow.appendChild(lookColumn('Accent', LK.dials.accent));
+        LK.dials.look = ui.pickGrid((d.Looks || []).map(function (k) { return { value: k.Name, text: k.Label, k: k }; }), { label: 'Look', cls: 'sx-lklist', value: LK.cur.look, onChange: function (v) { choose('look', v); },
+          make: function (b, it) { b.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [chip(it.k.Colours.Page, 'sx-sw'), chip(it.k.Colours.Accent, 'sx-sw'), chip(it.k.Colours.Main, 'sx-sw')]), el('span', 'text', it.text)])); } });
+        LK.dials.fonts = ui.pickGrid((d.FontSets || []).map(function (f) { return { value: f.Name, text: f.Label, f: f }; }), { label: 'Type', cls: 'sx-lklist sx-lkfonts', value: LK.cur.fonts, onChange: function (v) { choose('fonts', v); },
+          make: function (b, it) { var a = el('span', 'text', it.text), w = el('span', 'ui-sub', it.f.Words); a.style.fontFamily = '"' + it.f.Face + '", sans-serif'; if (it.f.Name === 'archivo') { a.style.fontStretch = '125%'; } w.style.fontFamily = '"' + it.f.Mono + '", monospace'; b.appendChild(a); b.appendChild(w); } });
+        LK.dials.accent = ui.pickGrid((d.Accents || []).map(function (x) { return { value: x.Name, text: x.Label, x: x }; }), { label: 'Accent', cls: 'sx-lklist', value: LK.cur.accent, onChange: function (v) { choose('accent', v); },
+          make: function (b, it) { var c1 = chip(it.x.Accent, 'sx-sw'), c2 = chip(it.x.Main, 'sx-sw'); if (!it.x.Accent) { LK.own = [c1, c2]; } b.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [c1, c2]), el('span', 'text', it.text)])); } });
+        LK.dials.look.root.id = 'sx-list-look'; LK.dials.fonts.root.id = 'sx-list-fonts'; LK.dials.accent.root.id = 'sx-list-accent';
+        lookRow.appendChild(lookColumn('Look', LK.dials.look)); lookRow.appendChild(lookColumn('Type', LK.dials.fonts)); lookRow.appendChild(lookColumn('Accent', LK.dials.accent));
         paintOwn(); wear();
       }
       function loadLooks() { return api.fetchJson('/api/shell/looks').then(drawLooks, function (e) { say(String(e.message || e), 'bad'); }); }
-      lookA.appendChild(group('', [lookRow, askT.root]));      // each dial carries its own label
+      lookA.appendChild(group('', [lookRow, askT.root]));      // each list carries its own label
       var kitT = tog('editKit', 'Also save a CapCut kit', 'Separate camera, game and captions', { id: 'sx-kit' });
       var kitGroup = group('Editing', [kitT]); lookB.appendChild(kitGroup);
       // R4 (W-0626): House finish in Resolve, the three choices one under another and the finish pack's line under them (Clip-Settings.glass.ps1, skin 7e16d06)

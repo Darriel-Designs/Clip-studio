@@ -134,3 +134,6 @@ input.br-nextbox { flex: none; width: 64px; font-family: var(--font-label, var(-
 
 /* the type-pair dial (W-0642): each choice shows its headline and series label in its own faces, then its name and its two faces' names */
 .ui-dial-opt.br-pair { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 0 10px; }
+
+/* the column heads are small labels: the label face, like every other page's */
+#page-brand .ui-label { font-family: var(--font-label, var(--font-mono)); font-size: 14px; }
