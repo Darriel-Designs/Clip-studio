@@ -8,8 +8,9 @@
 // Oldest macOS: 11.0 (callAsyncJavaScript and WKContentWorld are the newest calls used; both are macOS 11.0. The clipboard-permission setting of
 // macOS 15.4 and later is asked by name at run time, never compiled against).
 // The M18 part compiled and opened on the owner's Mac 11-29 (Swift 6.3, Swift 5 mode). The self-test (M21, SelfTest below) and the quit-while-starting
-// fix were written on the PC 11-29 from Apple's documented API (M21's part compiled and ran on the Mac at 721cc0a). M22 (the OLD line, the background
-// jobs at quit, the dark window and its cover) was written on the PC 11-29 and is NOT compiled yet. ASCII-only source.
+// fix were written on the PC 11-29 from Apple's documented API (M21's part compiled and ran on the Mac at 721cc0a). M22 (the dark window and cover, the
+// engine watch and its cover with two buttons, the OLD line, the background jobs at quit, the engine-stop self-test step) was written on the PC 11-29
+// and is NOT compiled yet. ASCII-only source.
 //
 // THE SELF-TEST (piece M21): runs ONLY when CLIPSTUDIO_SELFTEST names a report file; a normal start never enters it. It refuses (one line in the report,
 // exit code 3) unless CLIPSTUDIO_RECORDINGS names a scratch recordings folder. Make-ClipStudioApp.command --self-test starts it with both set.
@@ -66,6 +67,29 @@ struct Engine {
         return nil
     }
 
+    // M22 (the engine watch): kept here, outside the app's main-thread class, because both run off the main thread.
+    // True only when pid names a process that is not there any more (ESRCH): never for nil, a bad number, or a process of another user.
+    static func pidGone(_ pid: String?) -> Bool {
+        guard let p = pid, let n = Int32(p), n > 0 else { return false }
+        return kill(n, 0) != 0 && errno == ESRCH
+    }
+
+    // Whether anything answers HTTP at url within seconds. Off the main thread only (it waits, with a limit).
+    final class Answer { var got = false }
+    static func answers(_ url: URL, within seconds: Double) -> Bool {
+        let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: seconds)
+        let done = DispatchSemaphore(value: 0)
+        let box = Answer()
+        let task = URLSession.shared.dataTask(with: req) { _, response, error in
+            if response is HTTPURLResponse { box.got = true }
+            // a refusal by App Transport Security is this app's own rule, not the engine gone: it counts as an answer (the process check still works)
+            if let ns = error as NSError?, ns.domain == NSURLErrorDomain, ns.code == NSURLErrorAppTransportSecurityRequiresSecureConnection { box.got = true }
+            done.signal()
+        }
+        task.resume()
+        if done.wait(timeout: .now() + seconds + 0.5) != .success { task.cancel(); return false }
+        return box.got
+    }
 }
 
 // ---------- the app ----------
@@ -126,7 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func engineAnswered(_ code: Int32, _ lines: [String]) {
         starting = false
-        if let ours = Engine.value(lines, "OURS") { oursPid = ours }
+        oursPid = Engine.value(lines, "OURS")      // nil for a server it found running (FOUND), also after "Start it again" (M22)
         if quitWhenStarted { finishQuitAfterStart(); return }
         // A self-test never runs against, or stops, a server it did not start: if the start found one running (FOUND), or names one that was running
         // before the self-test began, it refuses here, touching nothing.
@@ -138,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             engineError = why
             selfTest?.markOnce("engine-address", "the start file answered with no address (exit \(code)): \(why)", [:], ok: false)
             say(why)
+            if webView != nil { showStopButtons() }      // M22: "Start it again" did not start it: the two buttons stay
             return
         }
         if let st = selfTest {
@@ -152,6 +177,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             selfTest?.note("the start kept an older engine: " + old)
         }
         if quitting { return }
+        // M22 (F): "Start it again" answered: the same view loads the new address; the cover makes way on its didFinish, and the watch starts again
+        if let wv = webView { wv.load(URLRequest(url: url)); return }
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []          // a clip plays when the page says play, as in a browser
         config.preferences.javaScriptCanOpenWindowsAutomatically = true // window.open reaches createWebViewWith below (sent to the default browser)
@@ -182,6 +209,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     static let pageDark = NSColor(srgbRed: 12.0 / 255.0, green: 12.0 / 255.0, blue: 12.0 / 255.0, alpha: 1.0)
     static let pageText = NSColor(srgbRed: 242.0 / 255.0, green: 241.0 / 255.0, blue: 236.0 / 255.0, alpha: 1.0)
     static let pageSub = NSColor(srgbRed: 167.0 / 255.0, green: 171.0 / 255.0, blue: 176.0 / 255.0, alpha: 1.0)
+
+    // ----- the engine watch (M22, the fresh review's finding 7a) -----
+    // Every 5 seconds after the page is in: is the engine still there? Off the main thread: the process this app started (kill 0), and GET /api/shell with
+    // a 2 second limit, where ANY HTTP answer counts (no token is sent: a 403 is the engine answering). The answer comes back through AppDelegate.onMain.
+    // Only when the engine is really gone does the dark cover come over the page, with "Clip Studio's engine has stopped." and two buttons: its process
+    // is gone, or three looks in a row had no answer (15 seconds), so a slow answer never flashes it. The page shows its own line too (the look team's);
+    // here the cover sits over it and offers the start again. Not while starting, quitting or already shown.
+    var watchTimer: Timer?
+    var watchBusy = false
+    var watchMisses = 0
+    var engineStoppedShown = false
+    var againButton: NSButton?
+    var quitButton: NSButton?
+
+    func startEngineWatch() {
+        if watchTimer != nil || quitting { return }
+        watchMisses = 0
+        let t = Timer(timeInterval: 5, target: self, selector: #selector(engineTimerFired(_:)), userInfo: nil, repeats: true)
+        RunLoop.main.add(t, forMode: .common)
+        watchTimer = t
+    }
+
+    func stopEngineWatch() {
+        watchTimer?.invalidate()
+        watchTimer = nil
+    }
+
+    @objc func engineTimerFired(_ t: Timer) { engineTick() }
+
+    func engineTick() {
+        if watchBusy || quitting || starting || engineStoppedShown { return }
+        guard let base = baseURL, let probe = URL(string: "api/shell", relativeTo: base) else { return }
+        watchBusy = true
+        let pid = oursPid
+        DispatchQueue.global(qos: .utility).async {
+            let gone = Engine.pidGone(pid)
+            let answered = gone ? false : Engine.answers(probe, within: 2)
+            AppDelegate.onMain { self.engineChecked(gone: gone, answered: answered) }
+        }
+    }
+
+    func engineChecked(gone: Bool, answered: Bool) {
+        watchBusy = false
+        if quitting || starting || engineStoppedShown { return }
+        if answered { watchMisses = 0; return }
+        watchMisses += 1
+        selfTest?.note("the engine watch: " + (gone ? "the engine's process is gone" : "no answer from the engine (\(watchMisses) in a row)"))
+        if gone || watchMisses >= 3 { showEngineStopped(gone ? "its process is gone" : "it did not answer three times in a row") }
+    }
+
+    func showEngineStopped(_ why: String) {
+        engineStoppedShown = true
+        stopEngineWatch()
+        label.stringValue = "Clip Studio's engine has stopped."
+        showStopButtons()
+        cover.isHidden = false
+        webView?.isHidden = true
+        selfTest?.write("mark:engine-stopped-cover", true, "the cover shows '\(label.stringValue)' with the buttons '\(againButton?.title ?? "")' and '\(quitButton?.title ?? "")' (\(why))", mark: true)
+    }
+
+    // The two buttons of the cover, made the first time they are needed.
+    func showStopButtons() {
+        if againButton == nil {
+            let a = NSButton(title: "Start it again", target: self, action: #selector(startEngineAgain(_:)))
+            a.frame = NSRect(x: 150, y: 14, width: 150, height: 32)
+            a.keyEquivalent = "\r"
+            coverBox.addSubview(a)
+            againButton = a
+            let q = NSButton(title: "Quit", target: self, action: #selector(quitFromCover(_:)))
+            q.frame = NSRect(x: 310, y: 14, width: 140, height: 32)
+            coverBox.addSubview(q)
+            quitButton = q
+        }
+        engineStoppedShown = true
+        againButton?.isHidden = false
+        quitButton?.isHidden = false
+        cover.isHidden = false
+    }
+
+    // "Start it again": the same start as at launch (the start file's --serve-only, off the main thread), then the page loads again (engineAnswered).
+    @objc func startEngineAgain(_ sender: Any?) {
+        guard let e = engine, !starting, !quitting else { return }
+        againButton?.isHidden = true
+        quitButton?.isHidden = true
+        label.stringValue = "Starting..."
+        engineStoppedShown = false
+        starting = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let (code, lines) = e.run(["--serve-only"], timeout: 70)
+            AppDelegate.onMain { self.engineAnswered(code, lines) }
+        }
+    }
+
+    @objc func quitFromCover(_ sender: Any?) { NSApp.terminate(nil) }
 
     // ----- the window -----
     func buildWindow() {
@@ -334,6 +455,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             armQuitWatch(75, "the start")
             return .terminateLater
         }
+        // M22: the engine this app started is already gone (it stopped, or was stopped): nothing to ask and nothing to stop
+        if engine != nil, Engine.pidGone(oursPid) {
+            selfTest?.write("quit-engine-gone", true, "the engine this app started (pid \(oursPid ?? "")) is already gone: nothing asked, nothing stopped")
+            return .terminateNow
+        }
         guard let e = engine, let pid = oursPid else {
             selfTest?.write("quit-jobs-answer", false, "there is no engine of this app's own to ask or stop (none started, or one that was already running): nothing stopped")
             return .terminateNow
@@ -462,9 +588,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         selfTest?.markOnce("page-loaded", "the first page finished loading (didFinish): its HTML and scripts are in; its own data may still be on the way")
-        // M22 (G): the page is in, so the dark cover makes way for it
-        webView.isHidden = false
-        cover.isHidden = true
+        // M22 (G): the page is in, so the dark cover makes way for it (not while the cover says the engine has stopped)
+        if !engineStoppedShown {
+            webView.isHidden = false
+            cover.isHidden = true
+        }
+        // M22 (F): and the engine watch starts (never in a self-test: its engine-stop step turns it on itself)
+        if selfTest == nil { startEngineWatch() }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -552,6 +682,7 @@ final class SelfTest {
     var index = 0
     var marks = Set<String>()
     var savedClip: [[(NSPasteboard.PasteboardType, Data)]]? = nil
+    let engineStep: Bool        // M22: the engine-stop step runs (CLIPSTUDIO_SELFTEST_ENGINE=1)
     var clipNote = ""
 
     // nil when CLIPSTUDIO_SELFTEST is not set: a normal start. Refuses (exit 3) without CLIPSTUDIO_RECORDINGS, or with his own folder named there;
@@ -594,10 +725,13 @@ final class SelfTest {
             FileHandle.standardError.write(Data("Clip Studio self-test \(refusal)\n".utf8))
             exit(3)
         }
-        return SelfTest(report: report, handle: fh, recordings: recStd, raw: rec, tmp: tmp, mainAt: mainAt)
+        // M22: CLIPSTUDIO_SELFTEST_ENGINE=1 as well adds the engine-stop step (its own engine stopped on purpose, the cover seen, then the quit)
+        let engineStep = (env["CLIPSTUDIO_SELFTEST_ENGINE"] ?? "") == "1"
+        return SelfTest(report: report, handle: fh, recordings: recStd, raw: rec, tmp: tmp, mainAt: mainAt, engineStep: engineStep)
     }
 
-    init(report: String, handle: FileHandle, recordings: String, raw: String, tmp: String, mainAt: Date) {
+    init(report: String, handle: FileHandle, recordings: String, raw: String, tmp: String, mainAt: Date, engineStep: Bool) {
+        self.engineStep = engineStep
         reportPath = report
         folder = (report as NSString).deletingLastPathComponent
         json = handle
@@ -752,9 +886,10 @@ final class SelfTest {
             ("clipboard-restored", self.stepClipboardRestore),
             ("icon", self.stepIcon),
             ("app-identity", self.stepIdentity),
-            ("window-picture", self.stepWindowPicture),
-            ("quit", self.stepQuit)
+            ("window-picture", self.stepWindowPicture)
         ]
+        if engineStep { steps.append(("engine-stop", self.stepEngineStop)) }
+        steps.append(("quit", self.stepQuit))
         next()
     }
 
@@ -1143,6 +1278,36 @@ final class SelfTest {
             }
             let r = self.savePNG(rep.representation(using: .png, properties: [:]), "selftest-window.png")
             done(r.0, frames + "; " + r.1 + " (\(rep.pixelsWide) x \(rep.pixelsHigh) pixels: the page only, no title bar)", [:])
+        }
+    }
+
+    // ----- f2. (M22, only with CLIPSTUDIO_SELFTEST_ENGINE=1) the engine stops under the page: its own engine, checked to be its own first, is stopped on
+    // purpose by its pid with the engine watch on; the cover "Clip Studio's engine has stopped." with its two buttons must come. The quit after it finds
+    // the engine already gone and still ends with 0.
+    func stepEngineStop(_ done: @escaping Done) {
+        guard let a = app, let e = a.engine, let pid = a.oursPid else { done(false, "there is no engine of this self-test's own to stop", [:]); return }
+        write("engine-stop-check", true, "checking that engine pid \(pid) is this self-test's own before stopping it on purpose", ["engine_pid": pid])
+        DispatchQueue.global(qos: .userInitiated).async {
+            let own = self.isOwnEngine(pid)
+            if !own.0 {
+                AppDelegate.onMain { if self.live("engine-stop") { done(false, "not stopped: " + own.1, ["engine_pid": pid]) } }
+                return
+            }
+            AppDelegate.onMain {
+                self.write("engine-stop-sent", true, "the start file's stop verb is sent for engine pid \(pid) (10 s limit), with the engine watch on", ["engine_pid": pid])
+                a.startEngineWatch()
+            }
+            let (c, _) = e.run(["--stop", pid], timeout: 10, endOnTimeout: false)
+            AppDelegate.onMain {
+                guard self.live("engine-stop") else { return }
+                a.engineTick()      // the first look at once, not 5 seconds later
+                self.poll(15, { answer in answer(a.engineStoppedShown && !a.cover.isHidden) }) { shown in
+                    guard self.live("engine-stop") else { return }
+                    let buttons = "'\(a.againButton?.title ?? "")' (shown \(!(a.againButton?.isHidden ?? true))) and '\(a.quitButton?.title ?? "")' (shown \(!(a.quitButton?.isHidden ?? true)))"
+                    let said = "the stop verb " + (c == Engine.timedOut ? "had not ended after 10 s" : "ended (exit \(c))") + "; the cover " + (shown ? "shows '\(a.label.stringValue)' with the buttons " + buttons : "did NOT come within 15 s")
+                    done(shown && a.label.stringValue == "Clip Studio's engine has stopped.", said, ["engine_pid": pid])
+                }
+            }
         }
     }
 
