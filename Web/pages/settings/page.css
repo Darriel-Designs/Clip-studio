@@ -135,3 +135,6 @@
 #page-settings .sx-sw + .sx-sw { margin-left: -1px; }
 #page-settings #sx-looks .text { line-height: 18px; min-width: 0; overflow-wrap: anywhere; }
 #page-settings #sx-looks .ui-sub { font-size: 11px; line-height: 14px; }
+
+/* Quit Clip Studio: sentence case at the body size, not the small capitals of the shared pill (W-0617) */
+#page-settings #sx-quit { text-transform: none; font-family: var(--font); font-weight: 400; font-size: 15px; }
