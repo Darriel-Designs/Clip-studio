@@ -126,7 +126,9 @@ else {
             $o = Invoke-WcJs $read; Test-WcSame $o.rec.writes 0 'write not used'; Test-WcSame $o.rec.writeTexts 1 'writeText'; Test-WcSame $o.rec.afterAnswerWriteText $true 'after the answer'
             Test-WcSame $o.st 'Caption copied.' 'status'; Test-WcSame $o.how 'clipboard' 'how'; Test-WcSame $o.rec.text $o.copied 'text'
         }
-        Check 'when the clipboard refuses, the plain copy is tried, and when that refuses too the caption box is selected and the words name the key: today''s both-keys words while the server sends no Can.CopyKey' {
+        Check 'when the clipboard refuses, the plain copy is tried, and when that refuses too the caption box is selected and the words name the key: today''s both-keys words while the server sends no Can.CopyKey (the server sends Ctrl+C on this PC since JOIN 3: that is checked, then taken away to see the words without it)' {
+            Test-WcSame (Invoke-WcJs 'String(window.ClipPostPage.state.data.Can.CopyKey)') $(if ($IsMacOS) { 'Cmd+C' } else { 'Ctrl+C' }) 'the key the server sends (Post-Queue-Model.ps1 Get-PostCapability)'
+            Invoke-WcJs 'delete window.ClipPostPage.state.data.Can.CopyKey; 1' | Out-Null
             Invoke-WcJs "__arm('refuse')" | Out-Null; Invoke-WcJs $click | Out-Null; Start-Sleep -Milliseconds 1500
             $o = Invoke-WcJs $read; Test-WcSame $o.rec.exec 1 'plain copy tried'; Test-WcSame $o.how 'none' 'how'
             Test-WcSame $o.st 'Not copied: press Ctrl+C to copy it.' 'status'
