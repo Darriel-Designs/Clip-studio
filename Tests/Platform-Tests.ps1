@@ -423,6 +423,20 @@ Check 'the key store''s guard: with the tests'' seam on (CLIP_PLATFORM_TEST=1), 
         if (Test-PlRealUserHas $n) { throw 'the made-up name is in the real user environment' }
     } finally { foreach ($v in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($v, $keep[$v], 'Process') }; [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'Process') }
     Equal ([Environment]::GetEnvironmentVariable('CLIP_UNDER_TESTS', 'Process')) $keep['CLIP_UNDER_TESTS'] }      # the run's signal is back as it was (M20)
+Check 'M20 (R16 ruling 3): under a test with no stand-in the real user and machine settings are not READ either: Get-ClipUserKey answers none and Test-AiKeyThere no, for names this PC''s real settings hold (read only); with no test signal the same names are found' {
+    $u = @([Environment]::GetEnvironmentVariables('User').Keys | Where-Object { (Test-ClipKeyName $_) -and [Environment]::GetEnvironmentVariable($_, 'User') } | Sort-Object)[0]      # a name with a value (the 17 empty leftovers are not)
+    $m = @([Environment]::GetEnvironmentVariables('Machine').Keys | Where-Object { (Test-ClipKeyName $_) -and [Environment]::GetEnvironmentVariable($_, 'Machine') -and -not [Environment]::GetEnvironmentVariable($_, 'User') } | Sort-Object)[0]
+    if (-not $u -or -not $m) { Skip 'this PC''s real user or machine settings hold no name to ask for'; return }
+    $keep = @{}; foreach ($v in 'CLIP_PLATFORM_TEST', 'CLIP_PLATFORM', 'CLIP_KEYSTORE_DIR', 'CLIP_KEYCHAIN_EXE', 'CLIP_UNDER_TESTS') { $keep[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
+    try {
+        & { $ClipShared = $null; $env:CLIP_PLATFORM = $null; $env:CLIP_KEYCHAIN_EXE = $null; $env:CLIP_KEYSTORE_DIR = $null; $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_UNDER_TESTS = $null
+            Equal (Test-ClipKeyStoreRealForbidden) $true; Equal (Test-ClipKeyEnvWay) $true
+            if ($null -ne (Get-ClipUserKey $u)) { throw "the guard let a read of the real user setting $u through" }
+            Equal (Test-AiKeyThere -Name $u) $false; Equal (Test-AiKeyThere -Name $m -OrMachine) $false
+            $env:CLIP_PLATFORM_TEST = $null; $env:CLIP_UNDER_TESTS = '1'; Equal (Test-AiKeyThere -Name $u -OrMachine) $false      # the run-wide signal alone (B)
+            $env:CLIP_UNDER_TESTS = $null; Equal (Test-ClipKeyStoreRealForbidden) $false      # no signal: the app's own reading (asked only)
+            Equal (Test-AiKeyThere -Name $u) $true; Equal (Test-AiKeyThere -Name $m -OrMachine) $true; Equal (Test-AiKeyThere -Name $m) $false }
+    } finally { foreach ($v in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($v, $keep[$v], 'Process') } } }
 Check 'the key store on a Mac (pretend): the login Keychain through security (service ClipStudio, account the key''s name): the key goes on security -i''s STANDARD INPUT and is in no argument, found, read for the engine, removed, a second remove says none was saved; a key the line cannot carry is refused' {
     Invoke-PlAsMac {
         $env:PL_SEC_STORE = Join-Path $plT 'keychain.json'; $n = 'ANTHROPIC_API_KEY_P1TEST'; $keepK = [Environment]::GetEnvironmentVariable($n, 'Process')

@@ -459,9 +459,11 @@ function Write-ClipKeyStoreFile($Map) {
     $t = $(if ($Map.Count) { ([pscustomobject]$Map) | ConvertTo-Json } else { '{}' })
     [IO.File]::WriteAllText($f, $t, (New-Object Text.UTF8Encoding($false)))
 }
-# The user side of the Windows way: the stand-in's file when it is active, else the real User variable.
+# The user side of the Windows way: the stand-in's file when it is active, else the real User variable; under a test with no stand-in (the guard
+# above) none: a test never reads the real user settings either (R16 ruling 3, M20), so no answer depends on what this machine has saved.
 function Get-ClipUserKey([string]$Name) {
     if (Test-ClipKeyStoreStandIn) { $m = Read-ClipKeyStoreFile; if ($m.Contains($Name)) { return [string]$m[$Name] }; return $null }
+    if (Test-ClipKeyStoreRealForbidden) { return $null }
     return [Environment]::GetEnvironmentVariable($Name, 'User')
 }
 function Set-ClipUserKey([string]$Name, [string]$Key) {
@@ -539,7 +541,7 @@ function Test-AiKeyThere([Parameter(Mandatory = $true)][string]$Name, [switch]$O
     if (-not (Test-ClipKeyName $Name)) { return $false }
     if (Test-ClipKeyEnvWay) {
         if (Get-ClipUserKey $Name) { return $true }
-        return ($OrMachine -and [bool]([Environment]::GetEnvironmentVariable($Name, 'Machine')))
+        return ($OrMachine -and -not (Test-ClipKeyStoreRealForbidden) -and [bool]([Environment]::GetEnvironmentVariable($Name, 'Machine')))      # the machine's too, never under a test (M20)
     }
     $sec = Get-ClipKeychainTool; if (-not $sec) { return $false }
     return ((Invoke-ClipKeychain $sec @('find-generic-password', '-s', 'ClipStudio', '-a', $Name)).Code -eq 0)
@@ -547,7 +549,7 @@ function Test-AiKeyThere([Parameter(Mandatory = $true)][string]$Name, [switch]$O
 function Get-AiKey([Parameter(Mandatory = $true)][string]$Name) {
     if (-not (Test-ClipKeyName $Name)) { return $null }
     # JOIN 3: under a test with no stand-in (the guard above) the key is read from this process only, never from the real user or machine settings, so a
-    # test can never hand the owner's real key to an AI call. Test-AiKeyThere still reads (yes or no only): Web-Home-Tests compares it with the old window's answer.
+    # test can never hand the owner's real key to an AI call. Test-AiKeyThere does not read them either then (Get-ClipUserKey, M20).
     if ((Test-ClipKeyEnvWay) -and (Test-ClipKeyStoreRealForbidden)) { $k = [Environment]::GetEnvironmentVariable($Name, 'Process'); if ($k) { return $k.Trim() }; return $null }
     if (Test-ClipKeyEnvWay) { foreach ($scope in 'Process', 'User', 'Machine') { $k = $(if ($scope -eq 'User') { Get-ClipUserKey $Name } else { [Environment]::GetEnvironmentVariable($Name, $scope) }); if ($k) { return $k.Trim() } }; return $null }
     if (-not (Test-ClipKeychainTestMode)) { $k = [Environment]::GetEnvironmentVariable($Name, 'Process'); if ($k) { return $k.Trim() } }
