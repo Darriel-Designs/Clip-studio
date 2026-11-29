@@ -1,17 +1,18 @@
 /* The My socials page (Clip-Socials.ps1): two columns as today (your handles on the left, the tag on the right), divided by one hairline instead of two boxes (the audit,
    ruling 2). Today's handles column is 448 + 26 wide at the window's scale and the tag column 430; here 660 and 430 with a 24 px gap each side of the hairline. */
-#page-socials { position: relative; width: 1340px; }
-#page-socials .so-col { position: absolute; top: 2px; }
-#page-socials .so-left { left: 0; width: 660px; }
-#page-socials .so-vrule { position: absolute; left: 684px; top: 0; width: 1px; height: 600px; background: var(--hair); }
-#page-socials .so-right { left: 709px; width: 430px; }
-#page-socials .ui-label { margin: 0 0 10px 0; }
+/* fluid: the handles take what is left, the tag column is 430 where there is room and narrower where there is not; the hairline sits in the 49 px between them */
+#page-socials { position: relative; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 49px clamp(320px, 38%, 430px); padding-left: calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px)); }
+#page-socials .so-col { position: relative; top: 2px; min-width: 0; }
+#page-socials .so-left { grid-column: 1; }
+#page-socials .so-vrule { grid-column: 2; justify-self: center; width: 1px; min-height: 600px; background: var(--hair); }
+#page-socials .so-right { grid-column: 3; }
+#page-socials .ui-label { margin: 0 0 10px 0; font-family: var(--font-label, var(--font)); font-size: 14px; }
 
 /* your handles: a row per platform, its name left (today's 104 px column) and its box */
 #page-socials .so-handle { margin-bottom: 8px; }
-#page-socials .so-handle .ui-field-label { width: 104px; color: var(--text); }
+#page-socials .so-handle .ui-field-label { width: 104px; color: var(--text); font-family: var(--font-label, var(--font)); font-size: 13px; }
 #page-socials .ui-rule { margin: 12px 0; }
-#page-socials .so-label { display: block; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); margin: 0 0 6px 0; }
+#page-socials .so-label { display: block; font-family: var(--font-label, var(--font)); font-size: 13px; line-height: 19px; color: var(--sub); margin: 0 0 6px 0; }
 #page-socials .so-typesub { margin-top: 10px; }
 
 /* the tag: a label, then its choice row */

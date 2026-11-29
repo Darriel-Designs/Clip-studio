@@ -590,7 +590,7 @@ return JSON.stringify({ title: document.getElementById('ed-title').textContent, 
   golds: [...document.querySelectorAll('#page-editor *')].filter(e => getComputedStyle(e).backgroundColor === 'rgb(255, 176, 0)').length, lit: (document.querySelector('.menu-row[aria-current=page]') || {}).dataset.page,
   head: document.getElementById('ed-caphead').textContent });
 '@) | ConvertFrom-Json
-            Test-WsSame $o.title "$($edM.Clip.Song), at $($edM.Clip.At)" 'the name'; if ($o.kind -notmatch '^No headline yet\.') { throw "the line under the name: $($o.kind)" }
+            Test-WsSame $o.title "$($edM.Clip.Song), at $($edM.Clip.At)" 'the name'; if ($o.kind -match 'No headline yet' -or $o.kind -notmatch '^Mixed: edits preview now') { throw "the line under the name: $($o.kind)" }      # L6 11-29: the filler 'No headline yet.' is no longer put in front (W-0591)
             if ($o.src -notlike '/media/clip?path=*') { throw "video src $($o.src)" }; if (-not $o.strip) { throw 'the picture strip did not load' }
             if ($o.rows -lt 1 -or $o.rows -ne $o.blocks) { throw "caption rows $($o.rows), timeline blocks $($o.blocks)" }
             Test-WsSame $o.head "Caption lines [$($o.rows)]" 'the caption head'

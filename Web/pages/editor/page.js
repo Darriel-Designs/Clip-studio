@@ -21,6 +21,9 @@
   ClipStudio.registerPage('editor', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
+      function plainLayout(n) { return String(n || '').replace(/^Hook cut$/, 'Opening cut'); }      // the engine's 'Hook cut' in plain words
+      root.setAttribute('data-fluid', '');      // fills the column the shell gives it; keeps clear of the open menu with --menu-over (page.css)
+      if (!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) { root.style.transition = 'padding-left var(--menu-fold) var(--ease)'; }      // it moves with the menu's fold, but never under reduced motion
       var S = null;            // the open clip and every edit on it (Clip-Editor.ps1:177-184, 276-278)
       var soundFiles = [];     // your sounds: [{ Name, Base }]
       var jobs = { cue: null, make: null };
@@ -210,7 +213,7 @@
       function splitAtPlayhead() {
         if (!S) { return; }
         var f = S.lastPos, pc = pieceAt(f);
-        if (f < S.T0) { say('The opening tease cannot be split. Move past it.', 'The playhead is in the opening tease, which is a preview of the payoff and cannot be split. Move it past the tease.'); return; }
+        if (f < S.T0) { say('The opening tease cannot be split. Move past it.', 'The playhead is in the opening tease, which is a preview of the key moment and cannot be split. Move it past the tease.'); return; }
         if (!pc) { say('Nothing to split here: this part is already deleted.', 'There is nothing to split here: this part is already deleted.'); return; }
         if (f - pc.A < 0.2 || pc.B - f < 0.2) { say('Too close to the edge of this piece to split.', 'Too close to the edge of this piece to split. Move the playhead a little.'); return; }
         S.splits.push(r2(f));
@@ -227,7 +230,7 @@
         var sa = finToSrc(s.A), sb = finToSrc(s.B - 0.001); if (sa === null || sb === null) { return; }
         sa = r2(sa); sb = r2(sb + 0.001); var len = s.B - s.A;
         if (newLength() - len < 3 + S.T0) { say('Deleting that would leave under 3 seconds of clip.'); return; }
-        if (S.hookShaped && sa < S.payoff + 1 && sb > S.payoff - 1) { say('That piece holds the payoff. Split it smaller.', 'That piece holds the payoff, which the clip is built around. Split it smaller and delete around the payoff instead.'); return; }
+        if (S.hookShaped && sa < S.payoff + 1 && sb > S.payoff - 1) { say('That piece holds the key moment. Split it smaller.', 'That piece holds the key moment, which the clip is built around. Split it smaller and delete around the payoff instead.'); return; }
         var first = s.A <= keptStart() + 0.02, last = s.B >= keptEnd() - 0.02;
         if (first) { S.startS = sb; } else if (last) { S.endS = sa; } else { S.cuts.push({ from: sa, to: sb }); }
         S.sel = null; refreshAll();
@@ -235,16 +238,16 @@
       }
 
       // ---------- start and end (Clip-Editor.ps1:649-675, 708-711) ----------
-      function srcAt(f) { var sv = finToSrc(f); if (sv === null) { say('That is in the opening tease. Go past it.', 'That is in the opening tease, which is a preview of the payoff and cannot be cut or used as a start or end. Go past the tease.'); return null; } return sv; }
+      function srcAt(f) { var sv = finToSrc(f); if (sv === null) { say('That is in the opening tease. Go past it.', 'That is in the opening tease, which is a preview of the key moment and cannot be cut or used as a start or end. Go past the tease.'); return null; } return sv; }
       function setStartAt(f) {
         if (!S) { return false; } var sv = srcAt(f); if (sv === null) { return false; }
-        if (S.hookShaped && sv > S.payoff - 2) { say('Too close to the payoff: keep 2 seconds before it.', 'That is too close to the payoff. A clip with the hook structure needs at least 2 seconds of build-up before it.'); return false; }
+        if (S.hookShaped && sv > S.payoff - 2) { say('Too close to the key moment: keep 2 seconds before it.', 'That is too close to the key moment. A clip with the hook structure needs at least 2 seconds of build-up before it.'); return false; }
         if (sv > S.endS - 3) { say('That would leave under 3 seconds of clip.'); return false; }
         S.startS = r2(sv); S.sel = null; refreshAll(); say('The clip starts here now. Ctrl+Z undoes it.'); return true;
       }
       function setEndAt(f) {
         if (!S) { return false; } var sv = srcAt(f); if (sv === null) { return false; }
-        if (S.hookShaped && sv < S.payoff + 1) { say('That is before the payoff has landed. End a little later.'); return false; }
+        if (S.hookShaped && sv < S.payoff + 1) { say('That is before the key moment has landed. End a little later.'); return false; }
         if (sv < S.startS + 3) { say('That would leave under 3 seconds of clip.'); return false; }
         S.endS = r2(sv); S.sel = null; refreshAll(); say('The clip ends here now. Ctrl+Z undoes it.'); return true;
       }
@@ -467,7 +470,7 @@
           para(props, 'To make a piece: Split where it begins and where it ends.', 'ed-faint', 'To make a piece: put the playhead where it should begin and press Split, then where it should end and press Split again.');
         } else {
           propHead.textContent = 'This clip';
-          para(props, S.clip.LayoutName + ', ' + fmt(S.dur) + ' long now.', 'ed-big2');
+          para(props, plainLayout(S.clip.LayoutName) + ', ' + fmt(S.dur) + ' long now.', 'ed-big2');
           if (isDirty()) { para(props, 'With your edits it will be about ' + fmt(newLength()) + ' long.'); para(props, 'Press Make the clip again to keep them.'); } else { para(props, 'No edits yet.'); }
           var bits = [];
           if (S.startS < S.s0 - 0.01) { bits.push('Starts ' + r1(S.s0 - S.startS) + ' s earlier'); } else if (S.startS > S.s0 + 0.01) { bits.push('Starts ' + r1(S.startS - S.s0) + ' s later'); }
@@ -594,7 +597,7 @@
         }
         if (S.T0 > 0.3) { box('ed-tease', 0, TL.VidY, tx(S.T0), TL.VidH); box('ed-tag', 4, TL.VidY + 4, null, 16, 'tease'); }
         var pf = srcToFin(S.payoff);
-        if (pf !== null) { var px = tx(pf); box('ed-payoff', px, TL.VidY - 2, 1, TL.VidH + 4); box('ed-tag', px > w - 56 ? px - 50 : px + 4, TL.VidY + TL.VidH - 20, null, 16, 'payoff'); }
+        if (pf !== null) { var px = tx(pf); box('ed-payoff', px, TL.VidY - 2, 1, TL.VidH + 4); box('ed-tag', px > w - 80 ? px - 74 : px + 4, TL.VidY + TL.VidH - 20, null, 16, 'key moment'); }
         // the pieces: a gap at every split, a frame round the selected one
         var ps = pieces();
         ps.forEach(function (pc) {
@@ -741,8 +744,8 @@
         var t = $('ed-title'), k = $('ed-kind');
         if (!c) { t.textContent = 'Clip editor'; k.textContent = 'Open a clip from the Library, under Finished, with Edit clip.'; ui.tip(k, ''); return; }
         t.textContent = c.Title || c.Shown || (c.Song ? c.Song + (c.At ? ', at ' + c.At : '') : c.Base); ui.tip(t, c.Name);
-        var full = c.LayoutName + '. You are editing the finished clip. Trims and cuts preview straight away; the clip itself changes when you press "Make the clip again".';
-        k.textContent = (c.Title ? '' : 'No headline yet. ') + c.LayoutName + ': edits preview now, kept on Make the clip again.'; ui.tip(k, full);
+        var full = plainLayout(c.LayoutName) + '. You are editing the finished clip. Trims and cuts preview straight away; the clip itself changes when you press "Make the clip again".';
+        k.textContent = plainLayout(c.LayoutName) + ': edits preview now, kept on Make the clip again.'; ui.tip(k, full);
       }
       function openClip(rel) {
         stopSounds(); block.pause();

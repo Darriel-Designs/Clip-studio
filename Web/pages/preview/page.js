@@ -41,10 +41,11 @@
       var top = el('div', { id: 'pv-top' }); var tr = el('div', 'tally-row'); tr.appendChild(el('span', { id: 'pv-tally', text: 'PREVIEW' })); tr.appendChild(el('span', { id: 'pv-which' })); top.appendChild(tr);
       top.appendChild(el('div', { id: 'pv-timecode', text: '00:00:00:00' })); mon.appendChild(top);
       var lower = el('div', { id: 'pv-lower' }); lower.appendChild(el('div', { id: 'pv-where' })); lower.appendChild(el('div', { id: 'pv-title' }));
-      if (!approved) { lower.appendChild(el('div', { id: 'pv-nohead', text: 'No headline yet' })); }
+      // with no headline written the page leaves the line out (a dim 'No headline yet' over the picture was barely readable); the title shows the song's name from the record
       lower.appendChild(el('div', { id: 'pv-numbers' })); mon.appendChild(lower);
       root.appendChild(mon);
-      root.appendChild(el('div', { cls: 'vrule', attrs: { 'aria-hidden': 'true' } }));
+      if (!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) { mon.style.transition = 'margin-left var(--menu-fold) var(--ease)'; }      // the monitor moves with the menu's fold, never under reduced motion
+      var vrule = el('div', { cls: 'vrule', attrs: { 'aria-hidden': 'true' } }); root.appendChild(vrule);
 
       var insp = el('aside', { id: 'inspector' });
       insp.appendChild(ui.sectionLabel(approved ? 'THIS CLIP' : 'This clip'));
@@ -66,6 +67,16 @@
       var lane = null;
       var cvs = el('div', { id: 'pv-timeline', attrs: { role: 'slider', tabindex: '0', 'aria-label': 'Timeline: click or drag to move the playhead', 'aria-valuemin': '0', 'aria-valuemax': '0', 'aria-valuenow': '0' } });
       tlw.appendChild(cvs); root.appendChild(tlw);
+      // With no finished clip there is nothing to monitor: one line and one button, in the first screen's style (no dead monitor, no red tag, no empty checks)
+      var first = el('div', { id: 'pv-first' }); first.hidden = true;
+      first.appendChild(el('p', 'first-line', 'Nothing is finished yet.'));
+      var goBtn = ui.mainButton('Go to Found clips', { tip: 'A clip you make on Found clips shows up here to watch.', onClick: function () { api.navigate('review'); } }); goBtn.id = 'pv-first-go'; first.appendChild(goBtn);
+      root.appendChild(first);
+      function emptyRoom(on) {
+        if (approved) { return; }
+        [mon, insp, vrule, tlw].forEach(function (n) { n.hidden = on; }); first.hidden = !on;
+        if (api.reachChanged) { api.reachChanged(); }
+      }
       var media = block.video;
 
       // ---------- the blurred sides: a copy of the clip's current frame, 96 px wide, cover-fitted to the monitor's shape, blown up and blurred by page.css ----------
@@ -182,7 +193,7 @@
         });
       }
       function showNone() {
-        pv.clip = null; pv.idx = -1;
+        pv.clip = null; pv.idx = -1; emptyRoom(true);
         var e = $('pv-empty');
         if (approved) { e.textContent = 'No finished clips to preview yet. A clip you make on Found clips shows up here.'; }
         else { e.textContent = 'No finished clips yet. Make one on Found clips.'; ui.tip(e, 'No finished clips to preview yet. A clip you make on Found clips shows up here.'); }
@@ -195,6 +206,7 @@
       }
       function showClip(d) {
         block.pause(); blurClear();
+        if (d.Clip) { emptyRoom(false); }
         pv.count = d.Count;
         api.setCounts(d);
         var c = d.Clip;
@@ -208,7 +220,6 @@
         title.textContent = big ? big.toUpperCase() : (approved ? 'NO HEADLINE YET' : '');
         title.hidden = !big && !approved;
         if (c.Title) { title.title = c.Title; } else if (big) { title.title = 'No headline is written for this clip: this is the song\'s name.'; } else { title.removeAttribute('title'); }
-        var nh = $('pv-nohead'); if (nh) { nh.hidden = !!c.Title; }
         var sep = approved ? (' ' + DOT + ' ') : ', ';
         var parts = []; if (c.Opening) { parts.push(c.Opening); } if (c.SongPct !== null && c.SongPct !== undefined) { parts.push(c.SongPct + '% song'); }
         if (c.Length !== null && c.Length !== undefined) { var secs = roundEven(c.Length); parts.push(secs + ' second' + (secs !== 1 ? 's' : '')); }
@@ -274,6 +285,6 @@
       return this._load(at);
     },
     leave: function () { if (this._pause) { this._pause(); } },
-    menuStop: function () { return document.getElementById('timeline-wrap'); }
+    menuStop: function () { var t = document.getElementById('timeline-wrap'); return t && !t.hidden ? t : null; }
   });
 })();
