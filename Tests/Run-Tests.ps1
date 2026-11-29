@@ -1130,8 +1130,8 @@ Check 'a second of the finished clip is traced back to the found clip, through t
 Check 'and the other way: a second that was cut out is nowhere in the finished clip' { Equal (ConvertTo-FinishedTime $mapT 9.0) 10; Equal (ConvertTo-FinishedTime $mapT 13.0) 12; Equal (ConvertTo-FinishedTime $mapT 26.0) 20; if ($null -ne (ConvertTo-FinishedTime $mapT 11.0)) { throw 'a cut second was placed' }; if ($null -ne (ConvertTo-FinishedTime $mapT 31.0)) { throw 'a second after the end was placed' } }
 Check 'the stretches a finished clip shows add up to its length' { $s = @(Get-ShownStretches $mapT); Equal $s.Count 4; Equal "$($s[0].A)-$($s[0].B) at $($s[0].At)" '20-23 at 0'; Equal "$($s[1].A)-$($s[1].B) at $($s[1].At)" '2-10 at 3'; Equal "$($s[3].A)-$($s[3].B) at $($s[3].At)" '25-30 at 19'; Equal (($s | ForEach-Object { $_.B - $_.A } | Measure-Object -Sum).Sum) 24 }
 Check 'Made clips marks a clip that failed its check "Needs a look" with the reasons, and marks nothing on one that passed' {
-    $bad = [pscustomobject]@{ check_fill = [pscustomobject]@{ result = 'needs a look'; reasons = @('Loudness: The sound level is off.', 'The headline: not checked (x)'); checks = @(1, 2, 3) } }; $c = Get-ClipCheckMark $bad 'fill'; Equal $c.Mark 'Needs a look'; if ($c.Tip -notmatch 'Loudness: The sound level is off' -or $c.Tip -notmatch 'Nobody has listened') { throw $c.Tip }; if ($c.Said -notmatch 'NEEDS A LOOK before posting') { throw $c.Said }
-    $ok = [pscustomobject]@{ check_fill = [pscustomobject]@{ result = 'passed'; reasons = @(); checks = @(1, 2, 3) } }; $c = Get-ClipCheckMark $ok 'fill'; Equal $c.Mark ''; if ($c.Said -notmatch 'passed all 3 checks' -or $c.Said -notmatch 'Nobody has listened') { throw $c.Said }; Equal (Get-ClipCheckMark ([pscustomobject]@{ clip = 'x' }) 'fill').Mark ''
+    $bad = [pscustomobject]@{ check_fill = [pscustomobject]@{ result = 'needs a look'; reasons = @('Loudness: The sound level is off.', 'The headline: not checked (x)'); checks = @(1, 2, 3) } }; $c = Get-ClipCheckMark $bad 'fill'; Equal $c.Mark 'Needs a look'; if ($c.Tip -notmatch 'Loudness: The sound level is off' -or $c.Tip -match 'Nobody has listened') { throw $c.Tip }; if ($c.Said -notmatch 'NEEDS A LOOK before posting') { throw $c.Said }
+    $ok = [pscustomobject]@{ check_fill = [pscustomobject]@{ result = 'passed'; reasons = @(); checks = @(1, 2, 3) } }; $c = Get-ClipCheckMark $ok 'fill'; Equal $c.Mark ''; if ($c.Said -notmatch 'passed all 3 checks' -or $c.Said -match 'Nobody has listened') { throw $c.Said }; Equal (Get-ClipCheckMark ([pscustomobject]@{ clip = 'x' }) 'fill').Mark ''
     $t = [IO.File]::ReadAllText((Join-Path $root 'Clip-Library.ps1')); if ($t -notmatch 'Get-ClipCheckMark \$meta' -or $t -notmatch '\$m\.Check\.Mark' -or $t -notmatch '\$m\.Check\.Said') { throw 'Made clips does not show the mark' } }
 Check 'the clip maker checks every finished version after its sound is levelled, and never passes one whose check could not run' {
     $t = [IO.File]::ReadAllText((Join-Path $root 'Convert-Clip.ps1')); Equal (([regex]::Matches($t, '(?m)^\s*Invoke-FinishedCheck \$out ')).Count) 2; if ($t -notmatch 'Test-FinishedClip \$file') { throw 'the check is not run' }
@@ -1263,6 +1263,8 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'ControlRoom-Tests.ps1')      # the Control room look (11-28, round G2): the default look, gold and red used sparingly, square edges, no gradient or glow, its two bundled fonts, every page, and every other look unchanged
 . (Join-Path $PSScriptRoot 'ControlRoom-Pages-Tests.ps1')      # Control room on every page (11-28, round G4): one left edge, one gold button, one section label, hairlines for boxes in boxes, a toggle that tells on from off, the open menu above the Preview timeline
 . (Join-Path $PSScriptRoot 'Preview-Tests.ps1')      # the Preview monitor (11-28, round G3): the opening page, the 9:16 monitor, the clip's checks, its song and talk timeline, waveform, playhead and markers, all from the record
+. (Join-Path $PSScriptRoot 'Preview-Model-Tests.ps1')      # the Preview monitor's engine on any host (M4, 11-29)
+. (Join-Path $PSScriptRoot 'Engine-Leftovers-Tests.ps1')      # the engine's leftovers: Get-ClaudeCli, work and sounds seams, plain FAILED line, FeedbackDir, words, stop test, finder progress (M4, 11-29)
 . (Join-Path $PSScriptRoot 'Web-Shell-Tests.ps1')      # the screens as a local web page (11-28, the Mac proof): the server's safety rules, /api/preview equal to Preview-Model.ps1, ranged video
 . (Join-Path $PSScriptRoot 'Web-Post-Tests.ps1')      # the Post page as a web page (11-28): the post queue, the gate, the two-press post, the stand-in autopilot
 . (Join-Path $PSScriptRoot 'Web-Socials-Tests.ps1')      # My socials as a web page (11-28): the handles and the tag, saved through Save-Socials
@@ -1277,6 +1279,8 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Web-Editor-Tests.ps1')      # the clip editor as a web page (11-28): the edit model, the sound upload, make and undo through a stand-in
 . (Join-Path $PSScriptRoot 'Web-Settings-Tests.ps1')      # Settings as a web page (11-28): the four views, Who does what, Your AI, the preview job
 . (Join-Path $PSScriptRoot 'Web-Cancel-Tests.ps1')      # Cancel through the stop file on the library, Found clips and settings jobs, and the fallback (J2, 11-29)
+. (Join-Path $PSScriptRoot 'Web-Server-Leftovers-Tests.ps1')      # the server's leftovers: sounds upload follows CLIP_SOUNDS_DIR, JobStops cleared at a job's end, the missing-tool line (M3, 11-29)
+. (Join-Path $PSScriptRoot 'Web-Remote-Tests.ps1')      # the remote viewer: -Lan off is today's server, on is pass code + fail-closed allow-list for another device (M8, 11-29)
 . (Join-Path $PSScriptRoot 'Resolve-Build-Tests.ps1')      # the clip machine, round 2 (11-27, W-0568): a clip's record as a Resolve timeline plan, the FCPXML and the script way from one plan, notes back (a stand-in Resolve, never the real one)
 . (Join-Path $PSScriptRoot 'Resolve-Ui-Tests.ps1')      # round 2 in the Library, under Finished: Open in Resolve builds the timeline, Bring my notes in (a stand-in Resolve)
 . (Join-Path $PSScriptRoot 'Resolve-Finish-Tests.ps1')      # R4: the house finish applied inside Resolve (Resolve-Finish.ps1, helpers/resolve_finish.py): the plan with and without a finish file, the apply against a stand-in graph, the record
@@ -1288,11 +1292,14 @@ if (Test-Path (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1')) { . (Join-Path 
 . (Join-Path $PSScriptRoot 'Image-Tests.ps1')      # pictures without System.Drawing (Image.ps1): ffmpeg's raw frames, and the old and new picture code compared under 5.1
 . (Join-Path $PSScriptRoot 'Text-Tests.ps1')      # lettering from the font files and drawtext (Text.ps1), the reader and finder through one door (Vision.ps1), frames read once
 . (Join-Path $PSScriptRoot 'Platform-Tests.ps1')      # what this machine is (Platform.ps1): the PowerShell running, temp, program names, data folders, hidden children, the app's own jobs, JSON dates, address escaping
+. (Join-Path $PSScriptRoot 'Brand-Fonts-Mac-Tests.ps1')      # the type pairs a Mac can draw: folders inside the Mac's font folders read, the Windows list unchanged (Cover-Design.ps1)
+. (Join-Path $PSScriptRoot 'Mac-Start-Tests.ps1')      # M1: the Mac start file and setup page
 . (Join-Path $PSScriptRoot 'Common-Seams-Tests.ps1')      # P2: the engine's shared seams (work, cache, chat, videos, CapCut folders, feedback, seen) and the clip notes lock
 . (Join-Path $PSScriptRoot 'Maker-Tests.ps1')      # P3: the clip maker: the seams, the encoder, the make queue lock, Cancel through a stop file, the progress files
 . (Join-Path $PSScriptRoot 'Stages-Model-Tests.ps1')      # P5: the Stages page's model, the engine's own words and ready to watch, Invoke-StageLocked, Open its folder
 . (Join-Path $PSScriptRoot 'Library-Model-Tests.ps1')      # P6: the Library model, the chat model, Remove-MadeClip and Show-MadeClip through stand-ins, the Resolve worker
 . (Join-Path $PSScriptRoot 'Brand-Cover-Tests.ps1')      # P9: the cover browser per machine, the emoji face, ruling 8 for the brand samples and preview, Brand-Model
+. (Join-Path $PSScriptRoot 'Web-MacWalk-Tests.ps1')      # M2: the pretend-Mac page walk (11-29): the real server as a pretend Mac in a pwsh 7 child, every page in headless Edge, stand-ins under their Mac names; known faults are EXPECTED-FAULT entries by name
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''
