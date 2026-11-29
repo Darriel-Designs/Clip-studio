@@ -116,5 +116,38 @@ Check 'the refusal is not stuck: the folder comes back and the same yes then goe
 Check 'a file with nothing on record is still refused by the rule with the same wording' {
     $w = New-PaWorld; $f = Join-Path $w.Posted 'x.mp4'; [IO.File]::WriteAllText($f, 'x'); $g = Get-PostedGate $f; if ($g.Why -notmatch 'not on record which clip') { throw $g.Why } }
 
+# Two different clips given one title must never replace each other's saved video (the title becomes the file name).
+function New-PaTwoClips {
+    $script:paN++; $w = Join-Path $paTmp "w$($script:paN)"; $rec = Join-Path $w 'Highlights\2031-02-03 04-05-06'; $posted = Join-Path $w 'Highlights\Posted'
+    [void](New-Item -ItemType Directory -Force (Join-Path $rec 'Formatted'), $posted)
+    $mk = { param($n) [pscustomobject]@{ clip = $n; title = $n; check_hook = [pscustomobject]@{ result = 'passed'; checked = '2031-01-02T04:00:00'; said = ''; reasons = @(); checks = @([pscustomobject]@{ id = 'a'; name = 'A'; result = 'pass'; value = 'x'; said = 'x'; frame = '' }) } } }
+    $a = 'A highlight 01 at 0-01-00'; $b = 'B highlight 02 at 0-02-00'
+    [IO.File]::WriteAllText((Join-Path $rec 'clips.json'), (ConvertTo-Json @((& $mk $a), (& $mk $b)) -Depth 9))
+    foreach ($n in $a, $b) { [IO.File]::WriteAllText((Join-Path $rec "Formatted\$n.mp4"), "video of $n") }
+    return [pscustomobject]@{ Rec = $rec; Meta = (Join-Path $rec 'clips.json'); Posted = $posted; A = $a; B = $b; FA = (Join-Path $rec "Formatted\$a.mp4"); FB = (Join-Path $rec "Formatted\$b.mp4") }
+}
+Check 'two different clips under one title: two files, two correct records, the second clip is not lost and the first is not replaced' {
+    $w = New-PaTwoClips; $t = 'Same title (Hook cut).mp4'
+    $r1 = Save-ClipToPost $w.FA $w.Posted $t $w.Meta $w.A 'hook'; Equal $r1.Ok 'True'; Equal $r1.Name $t
+    $r2 = Save-ClipToPost $w.FB $w.Posted $t $w.Meta $w.B 'hook'; Equal $r2.Ok 'True'; Equal $r2.Name 'Same title (Hook cut) (2).mp4'
+    Equal ([IO.File]::ReadAllText((Join-Path $w.Posted $t))) "video of $($w.A)"
+    Equal ([IO.File]::ReadAllText((Join-Path $w.Posted $r2.Name))) "video of $($w.B)"
+    $map = Read-PostedMap $w.Posted; Equal $map.Count 2; Equal $map[$t].clip $w.A; Equal $map[$r2.Name].clip $w.B
+    $r3 = Save-ClipToPost $w.FB $w.Posted $t $w.Meta $w.B 'hook'; Equal $r3.Name 'Same title (Hook cut) (2).mp4'     # a third save of B finds its own (2), not a (3)
+    $c = New-Object Collections.ArrayList; Equal @(Get-ChildItem -LiteralPath $w.Posted -Filter *.mp4).Count 2
+    $g = Get-PostedGate (Join-Path $w.Posted $r2.Name); Equal $g.Ok 'True'; Equal $g.Source.clip $w.B }
+Check 'a third different clip under the same title takes the next free name' {
+    $w = New-PaTwoClips; $t = 'T.mp4'; $m = Read-StageJson $w.Meta; $x = ($m | Select-Object -First 1 | ConvertTo-Json -Depth 9 | ConvertFrom-Json); $x.clip = 'C highlight 03 at 0-03-00'
+    [IO.File]::WriteAllText($w.Meta, (ConvertTo-Json @($m[0], $m[1], $x) -Depth 9)); $fc = Join-Path $w.Rec 'Formatted\C.mp4'; [IO.File]::WriteAllText($fc, 'video of C')
+    [void](Save-ClipToPost $w.FA $w.Posted $t $w.Meta $w.A 'hook'); [void](Save-ClipToPost $w.FB $w.Posted $t $w.Meta $w.B 'hook')
+    $r = Save-ClipToPost $fc $w.Posted $t $w.Meta $x.clip 'hook'; Equal $r.Name 'T (3).mp4'; Equal @(Get-ChildItem -LiteralPath $w.Posted -Filter *.mp4).Count 3 }
+Check 'the same clip saved twice under its own name: one file, one record, the newer video in it (as before)' {
+    $w = New-PaTwoClips; $t = 'Once (Hook cut).mp4'
+    $r1 = Save-ClipToPost $w.FA $w.Posted $t $w.Meta $w.A 'hook'; [IO.File]::WriteAllText($w.FA, 'the clip made again')
+    $r2 = Save-ClipToPost $w.FA $w.Posted $t $w.Meta $w.A 'hook'; Equal $r2.Name $t; Equal @(Get-ChildItem -LiteralPath $w.Posted -Filter *.mp4).Count 1
+    Equal ([IO.File]::ReadAllText((Join-Path $w.Posted $t))) 'the clip made again'; Equal (Read-PostedMap $w.Posted).Count 1 }
+Check 'a name nothing is saved under yet is used as it is, and Name says so' {
+    $w = New-PaTwoClips; $r = Save-ClipToPost $w.FA $w.Posted 'Fresh.mp4' $w.Meta $w.A 'hook'; Equal $r.Name 'Fresh.mp4'; Equal (Read-PostedMap $w.Posted)['Fresh.mp4'].clip $w.A }
+
 try { [IO.Directory]::Delete($paTmp, $true) } catch { Write-Output "  NOTE  scratch folder not removed: $paTmp" }
 if ($paAlone) { Write-Output "$script:pass passed, $script:fail failed"; if ($script:fail) { exit 1 } }
