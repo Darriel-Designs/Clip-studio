@@ -37,6 +37,14 @@ Check 'a manifest whose .drx is missing: the pack is NOT complete, said in plain
     $d = New-RfPack 'nodrx' -NoDrx; $f = New-RfFinish $d $true; Equal $f.State 'to come'; Equal $f.On $false; Equal $f.File ''; Equal @($f.Nodes).Count 0
     if ($f.Why -notmatch 'not complete' -or $f.Why -notmatch 'house-finish\.drx' -or $f.Why -notmatch 'nothing is applied') { throw $f.Why }
     $doc = ConvertTo-ClipFinishDoc $f; Equal $doc.on $false; Equal $doc.drx '' }
+Check 'the reasons name the Finish folder''s files with this machine''s own separator (Join-Path: Finish/house-finish.drx on a Mac; M17 item 2, M20): no backslash path is written into Get-ClipFinishPack' {
+    $d = New-RfPack 'nodrx-sep' -NoDrx; $script:ClipFinishDirOverride = $d; $p = Get-ClipFinishPack
+    if (-not ([string]$p.Why).Contains("$(Join-Path 'Finish' 'house-finish.drx') is not there yet") -or -not ([string]$p.Why).Contains((Join-Path 'Finish' 'README.txt'))) { throw $p.Why }
+    $script:ClipFinishDirOverride = (Join-Path $script:rfBase 'none-sep'); $p = Get-ClipFinishPack; if (-not ([string]$p.Why).Contains((Join-Path 'Finish' 'house-finish.json'))) { throw $p.Why }
+    $e = $null; $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Resolve-Finish.ps1'), [ref]$null, [ref]$e)
+    $fn = @($ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Get-ClipFinishPack' }, $true))[0]
+    $lits = @($fn.FindAll({ param($a) $a -is [Management.Automation.Language.StringConstantExpressionAst] -or $a -is [Management.Automation.Language.ExpandableStringExpressionAst] }, $true) | Where-Object { $_.Value -match ('Finish' + [regex]::Escape([string][char]92)) })
+    if ($lits.Count) { throw "a backslash Finish path is written into the code: $(@($lits | ForEach-Object { $_.Extent.StartLineNumber }) -join ', ')" } }
 Check 'the DEFAULT (W-0626, W-0567, W-0581): with a pack, a clip that never said anything gets the house finish, every node on' {
     $script:ClipFinishDirOverride = $script:rfPack; Equal (Get-ClipFinishGlobal) 'all'
     $f = Get-ClipFinishPlan (New-RfEntry) 'V4'; Equal $f.State 'on'; Equal $f.Name 'House finish'; Equal @($f.Nodes).Count 3; Equal $f.Nodes[0].Label 'House curve'

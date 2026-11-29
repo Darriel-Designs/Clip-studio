@@ -66,7 +66,7 @@ running_url() {
   pid="$(print -r -- "$text" | /usr/bin/sed -n 's/.*"Pid":\([0-9][0-9]*\).*/\1/p')"
   url="$(print -r -- "$text" | /usr/bin/sed -n 's/.*"Url":"\([^"]*\)".*/\1/p')"
   [[ -n "$pid" && -n "$url" ]] || return 1
-  kill -0 "$pid" 2>/dev/null || return 1
+  is_our_server "$pid" || return 1      # alive AND Clip Studio's own server (a killed server's number may belong to another program now; M20)
   print -r -- "$url"
 }
 

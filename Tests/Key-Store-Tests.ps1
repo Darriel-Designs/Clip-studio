@@ -58,11 +58,18 @@ Check "no file under Tests\ writes the User or Machine environment scope, touche
     $hits = @(); foreach ($f in $ksFiles) { foreach ($h in @(Find-ClipRealEnvWrite ([IO.File]::ReadAllText($f.FullName)))) { $hits += "$($f.Name) $h" } }
     if ($hits.Count) { throw "$($hits.Count) write(s) to the real environment: $($hits -join ' | ')" }
 }
-Check 'a test that saves or removes a key itself (Save-AiKey, Remove-AiKey) names a stand-in for the store in the same file (CLIP_KEYSTORE_DIR or CLIP_KEYCHAIN_EXE)' {
+# R16 fault 1 (M20): a call of the key store or of its two wrappers (Home's Save-HomeKey / Remove-HomeKey, Settings' Save-SmAiKey / Remove-SmAiKey) in ANY argument order,
+# positional too; "Get-Command <name>" and "function <name>" (asking whether it is there, or a stand-in for it) are not calls.
+$ksCall = '(?i)\b(Sa' + 've|Remo' + 've)-(Ai' + 'Key|Home' + 'Key|SmAi' + 'Key)\b'
+function Test-ClipKeyCallText([string]$Text) { return ([regex]::Replace($Text, '(?i)\b(Get-Command|function)\s+' + $ksCall.Substring(4), '') -match $ksCall) }
+Check 'a test that saves or removes a key itself (the key store or a wrapper of it, any argument order) names a stand-in for the store in the same file (CLIP_KEYSTORE_DIR or CLIP_KEYCHAIN_EXE); the finder finds each way of calling (lines built here, never run)' {
+    $q = [char]39
+    foreach ($b in @(("Sa" + "ve-AiKey -Key k -Name n"), ("`$r = Sa" + "ve-AiKey ${q}N${q} ${q}k${q}"), ("Sa" + "ve-SmAiKey ${q}X${q} ${q}sk-x${q}"), ("{ Remo" + "ve-HomeKey }"), ("Remo" + "ve-SmAiKey ${q}X${q}"), ("Sa" + "ve-HomeKey `$k"), ("Remo" + "ve-AiKey -Name n"))) { if (-not (Test-ClipKeyCallText $b)) { throw "not found: $b" } }
+    foreach ($g in @(("if (Get-Command Sa" + "ve-AiKey -ErrorAction SilentlyContinue) { }"), ("function Sa" + "ve-AiKey { throw 'x' }"), ("Sa" + "ve-AiKeyText"), ("Get-AiKey -Name n"))) { if (Test-ClipKeyCallText $g) { throw "found in a line that calls no store: $g" } }
     $bad = @()
     foreach ($f in @($ksFiles | Where-Object { $_.Extension -eq '.ps1' })) {
         $x = [IO.File]::ReadAllText($f.FullName)
-        if ($x -match '(?m)(^|[\s;{(&|])(Save|Remove)-AiKey\s+-Name' -and -not ($x.Contains('CLIP_KEY' + 'STORE_DIR') -or $x.Contains('CLIP_KEY' + 'CHAIN_EXE'))) { $bad += $f.Name }
+        if ((Test-ClipKeyCallText $x) -and -not ($x.Contains('CLIP_KEY' + 'STORE_DIR') -or $x.Contains('CLIP_KEY' + 'CHAIN_EXE'))) { $bad += $f.Name }
     }
     if ($bad.Count) { throw "no stand-in named in: $($bad -join ', ')" }
 }
@@ -77,10 +84,25 @@ Check 'Platform.ps1 writes the real user side of the key store in exactly two pl
         if (-not $d.Body.Extent.Text.Contains('if (Test-ClipKeyStoreStandIn)')) { throw "$fn does not ask the stand-in first" }
     }
     foreach ($c in $calls) { $a = @($c.Arguments); if ($a.Count -ge 2 -and $a[1].Extent.Text -eq '$null') { throw "line $($c.Extent.StartLineNumber): a removal by `$null (under PowerShell 7 it sets an empty variable)" } }
+    foreach ($c in @(([Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Remote-View.ps1'), [ref]$null, [ref]$e)).FindAll({ param($a) $a -is [Management.Automation.Language.InvokeMemberExpressionAst] -and [string]$a.Member.Value -eq $ksSet }, $true))) { $a = @($c.Arguments); if ($a.Count -ge 2 -and $a[1].Extent.Text -eq '$null') { throw "Remote-View.ps1 line $($c.Extent.StartLineNumber): a removal by `$null (under PowerShell 7 it sets an empty variable)" } }      # R16's line (M20)
     foreach ($fn in 'Save-AiKey', 'Remove-AiKey') {
         $d = @($ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq $fn }, $true))[0]
         if (-not $d.Body.Extent.Text.Contains('if (Test-ClipKeyStoreRealForbidden)')) { throw "$fn has no guard" }
     }
+}
+Check 'Home-Model.ps1 writes neither the User nor the Machine scope itself: its key save and remove are Platform.ps1''s key store only (R16 fault 3, M20)' {
+    $h = @(Find-ClipRealEnvWrite ([IO.File]::ReadAllText((Join-Path $root 'Home-Model.ps1')))); if ($h.Count) { throw "Home-Model.ps1 $($h -join ' | ')" }
+}
+Check 'no .ps1 of the app outside Tests\ writes the User or Machine environment scope, touches the registry''s Environment keys or runs the tool that sets them, but Platform.ps1, whose two writers (Set-ClipUserKey, Remove-ClipUserKey) the check above holds; M15''s pass code is a sealed FILE, not the environment (R16 fault 4, M20)' {
+    $skip = @('.git', 'tools', 'node_modules', 'Tests'); $n = 0; $hits = @()
+    $stack = New-Object Collections.Stack; $stack.Push($root)
+    while ($stack.Count) { $d = $stack.Pop()
+        foreach ($sub in @(Get-ChildItem -LiteralPath $d -Directory -Force -ErrorAction SilentlyContinue)) { if ($skip -notcontains $sub.Name -and -not ($sub.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $stack.Push($sub.FullName) } }
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Filter '*.ps1' -Force -ErrorAction SilentlyContinue)) {
+            if ($d -eq $root -and $f.Name -eq 'Platform.ps1') { continue }
+            $n++; foreach ($h in @(Find-ClipRealEnvWrite ([IO.File]::ReadAllText($f.FullName)))) { $hits += "$($f.FullName.Substring($root.Length).TrimStart('\', '/')) $h" } } }
+    if ($n -lt 50) { throw "only $n scripts were read: the walk missed the app" }
+    if ($hits.Count) { throw "$($hits.Count) write(s) to the real environment: $($hits -join ' | ')" }
 }
 
 if ($ksAlone) {

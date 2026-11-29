@@ -269,7 +269,7 @@ function Test-ClipFileLockHeld([Parameter(Mandatory = $true)][string]$Name) {
 # (security: the login Keychain; osascript: the Finder and its Trash; open: a Finder window; xcode-select: the developer tools' install window)
 # are answered ONLY by a test's stand-in script, <name>.ps1 in a folder on the PATH (looked for by name, folder by folder, the same on every
 # system); the machine's own program is never returned then, so a test cannot reach it.
-function Test-ClipNoRealTools { return ([bool]$ClipShared.TestHooks -or [string]$env:CLIP_PLATFORM_TEST -eq '1' -or [string]$env:CLIP_TESTS_NO_REAL_TOOLS -eq '1') }
+function Test-ClipNoRealTools { return ([bool]$ClipShared.TestHooks -or [string]$env:CLIP_PLATFORM_TEST -eq '1' -or [string]$env:CLIP_TESTS_NO_REAL_TOOLS -eq '1' -or [string]$env:CLIP_UNDER_TESTS -eq '1') }      # CLIP_UNDER_TESTS: set by Tests\Run-Tests.ps1 for every run (M20, R16 ruling 4)
 function Get-ClipMacTool([Parameter(Mandatory = $true)][string]$Name) {
     if ($Name -in 'security', 'osascript', 'open', 'xcode-select' -and (Test-ClipNoRealTools)) {
         foreach ($d in @(([string]$env:PATH) -split [regex]::Escape([string][IO.Path]::PathSeparator))) { if ($d) { try { $s = Join-Path $d.Trim('"') "$Name.ps1"; if ([IO.File]::Exists($s)) { return $s } } catch { } } }
@@ -410,7 +410,7 @@ function Get-ClipBrowserCandidates {
         # TEST ONLY (JOIN 3): with CLIP_PLATFORM_TEST=1 and CLIP_BROWSER_APPS_DIR a test's folder, the two places are <that>/Applications and
         # <that>/home/Applications, never the machine's own; a whole run on a real Mac (CLIP_TESTS_NO_REAL_TOOLS=1) without it lists none.
         if ([string]$env:CLIP_PLATFORM_TEST -eq '1' -and $env:CLIP_BROWSER_APPS_DIR) { $roots = @((Join-Path ([string]$env:CLIP_BROWSER_APPS_DIR) 'Applications'), (Join-Path (Join-Path ([string]$env:CLIP_BROWSER_APPS_DIR) 'home') 'Applications')) }
-        elseif ([string]$env:CLIP_TESTS_NO_REAL_TOOLS -eq '1') { return @() }
+        elseif ([string]$env:CLIP_TESTS_NO_REAL_TOOLS -eq '1' -or [string]$env:CLIP_UNDER_TESTS -eq '1') { return @() }      # or any whole test run (CLIP_UNDER_TESTS, M20)
         foreach ($apps in $roots) {
             $o += (Join-Path $apps 'Google Chrome.app/Contents/MacOS/Google Chrome'); $o += (Join-Path $apps 'Microsoft Edge.app/Contents/MacOS/Microsoft Edge') }
         return $o
@@ -440,13 +440,14 @@ function Get-ClipBrowserExe {
 # (Save-AiKey, Remove-AiKey, Test-AiKeyThere, Get-AiKey) is a small file in that folder (user-env.json, name -> key) and never the real user
 # environment; this process's copy (the Process scope) is kept and cleared as today. Tests assert Test-ClipKeyStoreStandIn before they act.
 # The same idea as Remote-View.ps1's CLIP_REMOTE_STORE_DIR (M15).
-# THE GUARD: a test server (-TestHooks: $ClipShared.TestHooks, as Remote-View.ps1 asks it) or any process with the tests' seam on
-# (CLIP_PLATFORM_TEST=1, which only a test sets) may not write the real user environment: without the stand-in Save-AiKey and Remove-AiKey
+# THE GUARD: a test server (-TestHooks: $ClipShared.TestHooks, as Remote-View.ps1 asks it), any process with the tests' seam on
+# (CLIP_PLATFORM_TEST=1, which only a test sets) or any process of a whole test run (CLIP_UNDER_TESTS=1: Tests\Run-Tests.ps1 sets it once at its start and
+# every child inherits it; R16 ruling 4, M20) may not write the real user environment: without the stand-in Save-AiKey and Remove-AiKey
 # refuse in one plain line and write nothing.
 # A removal is [NullString]::Value, never $null: PowerShell hands a .NET string parameter '' for $null, and under PowerShell 7 (.NET 11)
 # '' SETS an empty variable instead of deleting it (measured at Process scope, M16 11-29); Windows PowerShell 5.1 deleted on '' as well.
 function Test-ClipKeyStoreStandIn { return ([string]$env:CLIP_PLATFORM_TEST -eq '1' -and [bool]$env:CLIP_KEYSTORE_DIR) }
-function Test-ClipKeyStoreRealForbidden { return (([bool]$ClipShared.TestHooks -or [string]$env:CLIP_PLATFORM_TEST -eq '1') -and -not (Test-ClipKeyStoreStandIn)) }
+function Test-ClipKeyStoreRealForbidden { return (([bool]$ClipShared.TestHooks -or [string]$env:CLIP_PLATFORM_TEST -eq '1' -or [string]$env:CLIP_UNDER_TESTS -eq '1') -and -not (Test-ClipKeyStoreStandIn)) }
 function Get-ClipKeyStoreFile { return (Join-Path ([string]$env:CLIP_KEYSTORE_DIR) 'user-env.json') }
 function Read-ClipKeyStoreFile {
     $o = [ordered]@{}; $f = Get-ClipKeyStoreFile; if (-not (Test-Path -LiteralPath $f)) { return $o }
@@ -458,9 +459,11 @@ function Write-ClipKeyStoreFile($Map) {
     $t = $(if ($Map.Count) { ([pscustomobject]$Map) | ConvertTo-Json } else { '{}' })
     [IO.File]::WriteAllText($f, $t, (New-Object Text.UTF8Encoding($false)))
 }
-# The user side of the Windows way: the stand-in's file when it is active, else the real User variable.
+# The user side of the Windows way: the stand-in's file when it is active, else the real User variable; under a test with no stand-in (the guard
+# above) none: a test never reads the real user settings either (R16 ruling 3, M20), so no answer depends on what this machine has saved.
 function Get-ClipUserKey([string]$Name) {
     if (Test-ClipKeyStoreStandIn) { $m = Read-ClipKeyStoreFile; if ($m.Contains($Name)) { return [string]$m[$Name] }; return $null }
+    if (Test-ClipKeyStoreRealForbidden) { return $null }
     return [Environment]::GetEnvironmentVariable($Name, 'User')
 }
 function Set-ClipUserKey([string]$Name, [string]$Key) {
@@ -538,7 +541,7 @@ function Test-AiKeyThere([Parameter(Mandatory = $true)][string]$Name, [switch]$O
     if (-not (Test-ClipKeyName $Name)) { return $false }
     if (Test-ClipKeyEnvWay) {
         if (Get-ClipUserKey $Name) { return $true }
-        return ($OrMachine -and [bool]([Environment]::GetEnvironmentVariable($Name, 'Machine')))
+        return ($OrMachine -and -not (Test-ClipKeyStoreRealForbidden) -and [bool]([Environment]::GetEnvironmentVariable($Name, 'Machine')))      # the machine's too, never under a test (M20)
     }
     $sec = Get-ClipKeychainTool; if (-not $sec) { return $false }
     return ((Invoke-ClipKeychain $sec @('find-generic-password', '-s', 'ClipStudio', '-a', $Name)).Code -eq 0)
@@ -546,7 +549,7 @@ function Test-AiKeyThere([Parameter(Mandatory = $true)][string]$Name, [switch]$O
 function Get-AiKey([Parameter(Mandatory = $true)][string]$Name) {
     if (-not (Test-ClipKeyName $Name)) { return $null }
     # JOIN 3: under a test with no stand-in (the guard above) the key is read from this process only, never from the real user or machine settings, so a
-    # test can never hand the owner's real key to an AI call. Test-AiKeyThere still reads (yes or no only): Web-Home-Tests compares it with the old window's answer.
+    # test can never hand the owner's real key to an AI call. Test-AiKeyThere does not read them either then (Get-ClipUserKey, M20).
     if ((Test-ClipKeyEnvWay) -and (Test-ClipKeyStoreRealForbidden)) { $k = [Environment]::GetEnvironmentVariable($Name, 'Process'); if ($k) { return $k.Trim() }; return $null }
     if (Test-ClipKeyEnvWay) { foreach ($scope in 'Process', 'User', 'Machine') { $k = $(if ($scope -eq 'User') { Get-ClipUserKey $Name } else { [Environment]::GetEnvironmentVariable($Name, $scope) }); if ($k) { return $k.Trim() } }; return $null }
     if (-not (Test-ClipKeychainTestMode)) { $k = [Environment]::GetEnvironmentVariable($Name, 'Process'); if ($k) { return $k.Trim() } }

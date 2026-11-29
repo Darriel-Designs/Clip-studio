@@ -264,6 +264,7 @@ Check 'the start file stops only Clip Studio''s own server and only the one it b
     if ($code -notmatch [regex]::Escape('if [[ "$(info_pid)" == "$SERVER_PID" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then OURS="$SERVER_PID"; fi')) { throw 'OURS is not set from the one-copy file naming the process this start began' }
     foreach ($m in [regex]::Matches($code, 'kill -(TERM|KILL) "\$([A-Za-z_]+)"')) { if ($m.Groups[2].Value -notin 'pid', 'WINDOW_PID') { throw "it sends $($m.Groups[1].Value) to `$$($m.Groups[2].Value)" } }
     if ($code -notmatch [regex]::Escape('if is_our_server "$pid"; then')) { throw 'stop_server does not check is_our_server first' }
+    if ($code -notmatch [regex]::Escape('is_our_server "$pid" || return 1')) { throw 'running_url trusts any running process the one-copy file names (M20)' }
     if ($code -notmatch '(?m)^\s*/usr/bin/open "\$URL"$') { throw 'the plain start no longer opens the default browser' }
     if ($code -notmatch [regex]::Escape('trap on_quit TERM INT HUP')) { throw 'road c does not trap TERM, INT and HUP' }
     # the token never goes on a command line (others can read command lines): --jobs and the watcher take a pid only, and read the address from the one-copy file

@@ -243,7 +243,7 @@ try {
             foreach ($k in 'x', 'y', 'w', 'h') { Test-WsSame $c.cam.$k ([int]$s.cam.$k) "cam.$k" }
             Test-WsSame $d.CaptionSupport ([bool](Test-CaptionSupport)) 'CaptionSupport'; Test-WsSame $d.AskLook ([bool](Get-SkinAsk)) 'AskLook'; Test-WsSame $d.HasAi $true 'HasAi'
             Test-WsSame $d.PreviewClip (Split-Path $sxClip -Leaf) 'the preview clip'; Test-WsSame $d.Look 'Control room' 'the one look'
-            Test-WsSame $d.Can.Detect ([IO.Path]::DirectorySeparatorChar -eq '\') 'Detect only where Streamlabs can be read'; Test-WsSame $d.Can.CapCut ([IO.Path]::DirectorySeparatorChar -eq '\') 'the CapCut kit only on Windows'
+            Test-WsSame $d.Can.Detect ([IO.Path]::DirectorySeparatorChar -eq '\') 'Detect only where Streamlabs can be read'; Test-WsSame $d.Can.CapCut (([IO.Path]::DirectorySeparatorChar -eq '\') -or [bool](Get-CapCutDraftsDir)) 'the CapCut kit on Windows; elsewhere only where CapCut''s drafts folder is there (Platform.ps1 Get-ClipCapabilities, M17 item 1, M20)'
         }
         Check 'Save writes every choice into settings.json, keeps every other key, mirrors blur and crop, tidies the focus text, and writes what changed to the app''s log' {
             $r = Invoke-WsPost $w $sess '/api/settings/save' (New-SxBody @{}); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }

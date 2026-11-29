@@ -15,6 +15,7 @@ if ($env:CLIP_PLATFORM) { Write-Output "REFUSED: CLIP_PLATFORM=$($env:CLIP_PLATF
 # Get-ClipMacTool, Common.ps1 Get-ClaudeCli. This guards Tests\Run-Tests.ps1 only: the app itself (Start-ClipStudioWeb.command, the Mac app) never reads these.
 # CLIP_TESTS_GUARD_TEST=1 (a check in Platform-Tests.ps1) takes this host as not Windows for this guard only and stops right after it.
 if (-not $env:TEMP) { $env:TEMP = ([IO.Path]::GetTempPath()).TrimEnd([char[]]@('/', '\')) }      # a Mac has no TEMP (JUNIPER 11-29: the next line died); the system's own, as Platform.ps1 Get-ClipTempDir answers
+$env:CLIP_UNDER_TESTS = '1'      # R16 ruling 4 (M20): this whole run is a test run; every child (each test server) inherits it, and Platform.ps1's key store guard and the other real-thing guards read it
 if (($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) -or [string]$env:CLIP_TESTS_GUARD_TEST -eq '1') {
     if ([string]$env:CLIP_TESTS_REAL_MAC -ne '1') { Write-Output 'REFUSED: this is not Windows. Here the suite runs only with CLIP_TESTS_REAL_MAC=1, and then with stand-ins for the Keychain, the Finder and its Trash, open, xcode-select, the browser and the Claude tool. Nothing was run.'; exit 2 }
     $rmSt = Join-Path $env:TEMP ('clipstudio-realmac-' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Force $rmSt)

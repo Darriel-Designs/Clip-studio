@@ -165,7 +165,7 @@ function Get-HomeAfterStream {
         Topic = [string](Get-ContentTopic)
         SplitMode = $(if ($raw -and $raw.splitAfterStream) { [string]$raw.splitAfterStream } else { 'ask' })
         CamOn = [bool]$cs.On; CamDevice = [string]$cs.Device
-        CamNote = $(if ($cs.Device) { "Camera: $($cs.Device)" } else { 'Not set up yet: press the button below' })
+        CamNote = $(if (-not (Test-HomeCamRecording)) { '' } elseif ($cs.Device) { "Camera: $($cs.Device)" } else { 'Not set up yet: press the button below' })      # no note where the camera's switch and button are not offered (a Mac, M17 item 4, M20)
     }
 }
 # Moved from Clip-Home.ps1:566 (the camera switch's guard): '' when camera recording may be turned on, else the sentence the window says.
@@ -204,24 +204,17 @@ function Test-HomeKeySaved {
     if (-not (Test-ClipIsWindows)) { return $false }
     return [bool]([Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User') -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'Machine'))
 }
-# Moved from Clip-Home.ps1:624-631 (Save): -> @{ ok; said }. The key is never written to a file and never sent back.
+# Moved from Clip-Home.ps1:624-631 (Save): -> @{ ok; said }. The key is never written to a file and never sent back. Always Platform.ps1's one key store: every
+# loader of this file loads Common.ps1 first, which dot-sources Platform.ps1 (Common.ps1:4); the old fallback that wrote the User variable itself is gone (R16 fault 3, M20).
 function Save-HomeKey([string]$Key) {
-    if (Get-Command Save-AiKey -ErrorAction SilentlyContinue) { $r = Save-AiKey -Name 'ANTHROPIC_API_KEY' -Key $Key; if ($r -is [hashtable] -or $r -is [Collections.Specialized.OrderedDictionary]) { return $r }; return @{ ok = $true; said = 'Saved. Press Test to check it works.' } }
-    if (-not (Test-ClipIsWindows)) { return @{ ok = $false; said = 'Not available on this machine: a place to keep the key safely.' } }
-    [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $Key, 'User'); $env:ANTHROPIC_API_KEY = $Key
+    $r = Save-AiKey -Name 'ANTHROPIC_API_KEY' -Key $Key; if ($r -is [hashtable] -or $r -is [Collections.Specialized.OrderedDictionary]) { return $r }
     return @{ ok = $true; said = 'Saved. Press Test to check it works.' }
 }
-# Moved from Clip-Home.ps1:639-642 (Remove): -> @{ ok; said; was }.
+# Moved from Clip-Home.ps1:639-642 (Remove): -> @{ ok; said; was }. Platform.ps1's key store only (as Save-HomeKey).
 function Remove-HomeKey {
-    if (Get-Command Remove-AiKey -ErrorAction SilentlyContinue) {
-        $was = Test-HomeKeySaved; $r = Remove-AiKey -Name 'ANTHROPIC_API_KEY'
-        if (($r -is [hashtable] -or $r -is [Collections.Specialized.OrderedDictionary]) -and -not $r.ok) { return @{ ok = $false; was = $was; said = [string]$r.said } }      # refused (a test without the stand-in, M16) or failed: said, never "Removed."
-        return @{ ok = $true; was = $was; said = $(if ($was) { 'Removed.' } else { 'No key was saved.' }) }
-    }
-    if (-not (Test-ClipIsWindows)) { return @{ ok = $false; was = $false; said = 'Not available on this machine: a place to keep the key safely.' } }
-    if (-not [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User')) { return @{ ok = $true; was = $false; said = 'No key was saved.' } }
-    [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', [NullString]::Value, 'User'); $env:ANTHROPIC_API_KEY = $null      # [NullString]::Value: $null would set an empty variable under PowerShell 7 (Platform.ps1, M16)
-    return @{ ok = $true; was = $true; said = 'Removed.' }
+    $was = Test-HomeKeySaved; $r = Remove-AiKey -Name 'ANTHROPIC_API_KEY'
+    if (($r -is [hashtable] -or $r -is [Collections.Specialized.OrderedDictionary]) -and -not $r.ok) { return @{ ok = $false; was = $was; said = [string]$r.said } }      # refused (a test without the stand-in, M16) or failed: said, never "Removed."
+    return @{ ok = $true; was = $was; said = $(if ($was) { 'Removed.' } else { 'No key was saved.' }) }
 }
 # Moved from Clip-Home.ps1:633-634 (Test, no key typed): the saved key, read only inside this process, or ''.
 function Get-HomeSavedKey {
@@ -258,9 +251,13 @@ function Get-HomeAi {
 # ---------- what this machine can do ----------
 # Platform.ps1's Get-ClipCapabilities when this build has it; until then the plain answer: camera recording and its set-up talk to Streamlabs Desktop through a Windows
 # pipe and record a DirectShow device, so they are Windows-only.
-function Get-HomeMachine {
-    $win = [bool](Test-ClipIsWindows); $cam = $win; $store = [bool](Test-HomeKeyStore)
+function Test-HomeCamRecording {
+    $cam = [bool](Test-ClipIsWindows)
     if (Get-Command Get-ClipCapabilities -ErrorAction SilentlyContinue) { try { $c = Get-ClipCapabilities; if ($null -ne $c.Camera) { $cam = [bool]$c.Camera -and [bool]$c.Streamlabs } } catch { Add-SilentError $_ } }
+    return $cam
+}
+function Get-HomeMachine {
+    $win = [bool](Test-ClipIsWindows); $cam = Test-HomeCamRecording; $store = [bool](Test-HomeKeyStore)
     return [ordered]@{ Windows = $win; CamRecording = $cam; KeyStore = $store; Bin = (Get-ClipBinWord) }      # where a delete goes, the page's word (M7; Platform.ps1)
 }
 
@@ -315,6 +312,16 @@ function Get-RecordingRun([string]$Recording, [string]$Kind = 'after-stream') {
     if (-not $o) { $o = [pscustomobject]@{ pid = $null; recording = $Recording; stage = 'working'; pct = $null; said = 'Working'; started = '' } }
     return $o
 }
+# Whether a process's command line is this app working on this recording: the app folder as a WHOLE path element (the folder, then a separator, a quote or the end; either slash;
+# not the front of a neighbour such as <app>-other, nor the tail of a longer path) and the recording's base name as a WHOLE file name (after a separator, quote or space; then its
+# extension, a quote, a space or the end; not the front of a longer name). Everything is regex-escaped. Pure text, so a made-up command line proves it.
+function Test-RecordingCommandLine([string]$CommandLine, $File, [string]$AppDir) {
+    if (-not $CommandLine -or -not $AppDir) { return $false }
+    $parts = @($AppDir.TrimEnd('\', '/') -split '[\\/]' | ForEach-Object { [regex]::Escape($_) })
+    $app = '(?<![^\s"''=])' + ($parts -join '[\\/]') + '(?=[\\/"'']|$)'
+    $base = '(?:^|[\\/"''=\s])' + [regex]::Escape($File.BaseName) + '(?:\.[A-Za-z0-9]{1,5}(?=["'']|\s|$)|(?=["'']|$))'
+    return ($CommandLine -match $app -and $CommandLine -match $base)
+}
 # Moved from Clip-Home.ps1:650-656 (Test-RecordingBusy): $null when the recording may be deleted, else the reason. Today's two tests, host-neutral: the file opened by nobody
 # else (still being written by Streamlabs, open in a player), and an app process working on it (today a Windows process query; here the run file any run keeps, and the app's
 # PowerShell processes from Platform.ps1's Get-ClipHostProcess, Windows and Mac alike).
@@ -322,8 +329,7 @@ function Test-RecordingBusy($File) {
     try { $fs = [IO.File]::Open($File.FullName, 'Open', 'ReadWrite', 'None'); $fs.Close() } catch { return 'It is in use right now.' }
     if (Get-RecordingRun $File.FullName) { return 'Clip Studio is still working on it.' }
     if (Get-Command Get-ClipJobs -ErrorAction SilentlyContinue) { try { foreach ($j in @(Get-ClipJobs)) { if ($j -and [string]$j.recording -and [IO.Path]::GetFileName([string]$j.recording) -eq $File.Name) { return 'Clip Studio is still working on it.' } } } catch { Add-SilentError $_ } }
-    $root = [regex]::Escape($PSScriptRoot); $base = [regex]::Escape($File.BaseName)
-    $job = $null; try { $job = @(Get-ClipHostProcess) | Where-Object { $_.ProcessId -ne $PID -and [string]$_.CommandLine -match $root -and [string]$_.CommandLine -match $base } | Select-Object -First 1 } catch { Add-SilentError $_ }
+    $job = $null; try { $job = @(Get-ClipHostProcess) | Where-Object { $_.ProcessId -ne $PID -and (Test-RecordingCommandLine ([string]$_.CommandLine) $File $PSScriptRoot) } | Select-Object -First 1 } catch { Add-SilentError $_ }
     if ($job) { return 'Clip Studio is still working on it.' }
     return $null
 }

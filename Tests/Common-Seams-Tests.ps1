@@ -201,12 +201,12 @@ Check 'a Mac: CLIPSTUDIO_RECORDINGS still wins, and then Clip Studio''s own fold
         $env:CLIPSTUDIO_RECORDINGS = $csT; Equal (Get-RecordingFolder) $csT
         if ([IO.Directory]::Exists((Join-Path (Join-Path $h 'Movies') 'Clip Studio'))) { throw 'the own folder was made although CLIPSTUDIO_RECORDINGS names another' } } }
 Check 'the pretend Mac never makes a folder in this PC''s real profile: with the real home it says no (Test-ClipMayMakeOwnFolder); a real Mac (no seam) always may' {
-    $had = @($env:CLIP_PLATFORM, $env:CLIP_PLATFORM_TEST)
+    $had = @($env:CLIP_PLATFORM, $env:CLIP_PLATFORM_TEST, $env:CLIP_UNDER_TESTS)
     try {
         $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'
         & { function Get-ClipDataDir { [Environment]::GetFolderPath('UserProfile') }; Equal (Test-ClipMayMakeOwnFolder) $false }
-        $env:CLIP_PLATFORM_TEST = $null; $env:CLIP_PLATFORM = $null; Equal (Test-ClipMayMakeOwnFolder) $true
-    } finally { $env:CLIP_PLATFORM = $had[0]; $env:CLIP_PLATFORM_TEST = $had[1] } }
+        $env:CLIP_PLATFORM_TEST = $null; $env:CLIP_PLATFORM = $null; $env:CLIP_UNDER_TESTS = $null; Equal (Test-ClipMayMakeOwnFolder) $true      # the real Mac, outside a test run (M20: the run's CLIP_UNDER_TESTS off in here)
+    } finally { $env:CLIP_PLATFORM = $had[0]; $env:CLIP_PLATFORM_TEST = $had[1]; $env:CLIP_UNDER_TESTS = $had[2] } }
 Check 'a Mac: the camera folder is Movies/Clip Studio/Camera, never Movies/Camera (a child that loads Common.ps1 under the Mac seam with a made-up home; nothing is made at load)' {
     $h = Join-Path $csT 'home-cam'; New-Item -ItemType Directory -Force $h | Out-Null
     $o = Read-CsChild (Invoke-CsChild @{ CLIP_PLATFORM_TEST = '1'; CLIP_PLATFORM = 'mac'; USERPROFILE = $h; HOME = $h; CLIPSTUDIO_RECORDINGS = '' } '"$script:CamDir|$(Get-ClipOwnRecordingsDir)"')

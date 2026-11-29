@@ -241,5 +241,37 @@ Check 'item 4, end to end: a real server on the pretend Mac (-TestHooks -Seam Pl
     } finally { if (-not $p.HasExited) { try { $p.Kill(); [void]$p.WaitForExit(5000) } catch { } } }
 }
 
+# ---------- M17 item 10 (M20): a killed server's one-copy file ----------
+# A start that takes the lock cleans an address file whose process is not a running Clip Studio server of that name, so a second start (which cannot take the lock)
+# never reads the dead address while the first boots. Two cases: a process number that runs nothing, and one that runs something else (this test's own process).
+function Test-SlLeftOneCopy([int]$LeftPid, [string]$Why) {
+    $tag = [Guid]::NewGuid().ToString('N').Substring(0, 10); $inst = "m20left-$tag"; $tmpDir = [IO.Path]::GetTempPath()
+    $info = Join-Path $tmpDir "clipstudio-web-$inst.json"; $lock = Join-Path $tmpDir "clipstudio-web-$inst.lock"
+    $dead = 'http://127.0.0.1:9/?t=dead-' + $tag
+    [IO.File]::WriteAllText($info, ([ordered]@{ Url = $dead; Pid = $LeftPid; Port = 9; Started = '2026-11-29T07:50:00' } | ConvertTo-Json -Compress)); [IO.File]::WriteAllText($lock, '')
+    $recs = Join-Path $slTmp "left-recs-$tag"; [void](New-Item -ItemType Directory -Force $recs)
+    $set = Join-Path $slTmp "left-set-$tag.json"; [IO.File]::WriteAllText($set, '{}'); $seen = Join-Path $slTmp "left-seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}'); $log = Join-Path $slTmp "left-log-$tag.log"
+    function Start-SlOne { $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $slExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $slServer, '-PrintUrl', '-TestHooks', '-Recordings', $recs, '-Instance', $inst, '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log)
+        $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '; return [Diagnostics.Process]::Start($psi) }
+    $a = Start-SlOne; $b = $null
+    try {
+        $held = $false; $until = (Get-Date).AddSeconds(60); Start-Sleep -Milliseconds 1500      # the lock is taken before the engine loads; probed rarely, so the probe itself hardly ever stands in its way
+        while (-not $held -and (Get-Date) -lt $until -and -not $a.HasExited) { try { $fs = [IO.File]::Open($lock, 'Open', 'Read', 'ReadWrite'); $fs.Dispose(); Start-Sleep -Milliseconds 300 } catch { $held = $true } }
+        if (-not $held) { throw "$Why : the first start never took the lock ($(if ($a.HasExited) { $a.StandardError.ReadToEnd() }))" }
+        $b = Start-SlOne; $bl = $b.StandardOutput.ReadLineAsync(); if (-not $bl.Wait(60000)) { throw "$Why : the second start said nothing" }
+        if (-not ([string]$bl.Result).StartsWith('RUNNING')) { throw "$Why : the second start did not find the first: $($bl.Result)" }
+        if (([string]$bl.Result).Contains($dead)) { throw "$Why : the second start was given the killed server's address ($($bl.Result))" }
+        $al = $a.StandardOutput.ReadLineAsync(); if (-not $al.Wait(90000) -or -not ([string]$al.Result).StartsWith('URL ')) { throw "$Why : the first start did not go on to its address: $($al.Result)" }
+        $j = [IO.File]::ReadAllText($info) | ConvertFrom-Json; Test-SlSame $j.Pid $a.Id "$Why : the one-copy file names the new server"
+        $r = [string]$bl.Result; if ($r -ne 'RUNNING' -and $r -ne 'RUNNING ' -and $r.Substring(8) -ne $al.Result.Substring(4)) { throw "$Why : the second start was given another address: $r" }
+    } finally { foreach ($p in @($a, $b)) { if ($p -and -not $p.HasExited) { try { $p.Kill(); [void]$p.WaitForExit(5000) } catch { } } }; Remove-Item -LiteralPath $info, $lock -Force -ErrorAction SilentlyContinue }
+}
+Check 'M17 item 10 (M20): a one-copy file left by a killed server (its process number runs nothing now) is cleaned by the next start, which goes on; a second start meanwhile never gets the dead address' {
+    $gone = 0; for ($n = 999989; $n -gt 900000; $n -= 7) { if (-not (Get-Process -Id $n -ErrorAction SilentlyContinue)) { $gone = $n; break } }
+    Test-SlLeftOneCopy $gone 'a process number that runs nothing' }
+Check 'M17 item 10 (M20): the same when the process number now belongs to a program that is not a Clip Studio server (this test''s own process): its command line is read, not only whether it runs' {
+    Test-SlLeftOneCopy $PID 'a process that is not a server' }
+
 try { Remove-Item -LiteralPath $slTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
 if ($wsAlone) { Write-Output "$($script:pass) passed, $($script:fail) failed"; if ($script:fail) { exit 1 } }

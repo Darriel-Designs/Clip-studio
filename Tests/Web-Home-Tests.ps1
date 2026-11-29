@@ -233,11 +233,11 @@ try {
             foreach ($bad in '..\..\settings.json', 'recthumbs/x.jpg', '2026-10-17 22-19-16.jpg') { $r = Invoke-WsRaw $wa.Port ('/api/home/thumb?name=' + [Uri]::EscapeDataString($bad)) @{ 'X-Clip-Token' = $wa.Token }; if ($r.Status -ne 404) { throw "'$bad' answered $($r.Status)" } }
             if ((Invoke-WsRaw $wa.Port ('/api/home/thumb?name=' + [Uri]::EscapeDataString($w.File.Name))).Status -ne 403) { throw 'the picture was served without the token' }
         }
-        Check 'GET /api/home/ai: the key is saved or not as Clip-Home.ps1''s Test-KeySaved says (the key itself is never sent), the Claude tool as Get-ClaudeCliStatus finds it, today''s sentence' {
+        Check 'GET /api/home/ai: a test server never reads the real key store, so the key is not saved whatever Clip-Home.ps1''s Test-KeySaved finds on this PC (R16 ruling 3, M20; the key itself is never sent), the Claude tool as Get-ClaudeCliStatus finds it, today''s sentence' {
             $a = Get-WsJson $wa '/api/home/ai'
-            Test-WsSame $a.KeySaved (Test-KeySaved) 'KeySaved'
+            Test-WsSame $a.KeySaved $false 'KeySaved'      # M20: was (Test-KeySaved), this PC's real user or machine settings
             $cli = Get-ClaudeCliStatus; Test-WsSame $a.Installed $cli.Installed 'Installed'; Test-WsSame $a.LoggedIn $cli.LoggedIn 'LoggedIn'
-            $want = $(if (Test-KeySaved) { 'Using your API key. Claude picks are on.' } elseif ($cli.LoggedIn) { 'Connected with your Claude login.' } elseif (-not $cli.Installed) { 'Claude is not installed here. Use an API key.' } else { 'Not connected. Clips are picked by loudness and speech.' })
+            $want = $(if ($a.KeySaved) { 'Using your API key. Claude picks are on.' } elseif ($cli.LoggedIn) { 'Connected with your Claude login.' } elseif (-not $cli.Installed) { 'Claude is not installed here. Use an API key.' } else { 'Not connected. Clips are picked by loudness and speech.' })
             Test-WsSame $a.Status $want 'Status'
             $txt = (Invoke-WsRaw $wa.Port '/api/home/ai' @{ 'X-Clip-Token' = $wa.Token }).Text; if ($txt -match 'sk-ant-') { throw 'a key was sent to the page' }
         }

@@ -222,10 +222,12 @@ function Get-PostBrowser {
     $prof = [string]$env:CLIP_BROWSER_PROFILE
     if (-not $prof) { $prof = Join-Path (Join-Path (Get-ClipDataDir 'Local') 'ClipStudio') $(if (Test-ClipIsWindows) { 'EdgeProfile' } else { 'BrowserProfile' }) }
     $said = ''
+    # The lead's ruling (M17 item 3, M20): posting is the PC's job. Off Windows Post for me is withdrawn even with Chrome or Edge installed; Post still copies the
+    # caption and opens TikTok there (the hand-post way).
+    if (-not (Test-ClipIsWindows)) { return @{ Exe = $exe; Profile = $prof; Can = $false; Said = 'Posting for you runs on the PC. Post still copies the caption and opens TikTok for you to finish.' } }
     if (-not $exe) {
         $said = $(if ($named) { "Not available on this machine: Post for me. The browser CLIP_BROWSER_EXE names is not there ($named)." }
-            elseif (Test-ClipIsWindows) { 'Not available on this machine: Post for me. It drives Microsoft Edge, which was not found here.' }
-            else { 'Not available on this machine: Post for me. It drives Google Chrome or Microsoft Edge with its own TikTok sign-in, and neither is installed here; Safari cannot be driven that way.' })
+            else { 'Not available on this machine: Post for me. It drives Microsoft Edge, which was not found here.' })
         $said += ' Post still copies the caption and opens TikTok for you to finish.'
     }
     return @{ Exe = $exe; Profile = $prof; Can = [bool]$exe; Said = $said }
