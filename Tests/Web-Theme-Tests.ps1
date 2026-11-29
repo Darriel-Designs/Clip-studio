@@ -149,6 +149,24 @@ else {
             foreach ($b in '{"look":"ocean"}', '{"look":"Violet"}', '{"look":"nope"}', '{"look":3}', '{"look":"forest","ask":false}', '{}', '[1]', '"forest"', '{"look":""}') { $r = Invoke-ThPost $ts $sess '/api/shell/look' $b; if ($r.Status -ne 400) { throw "$b answered $($r.Status)" } }
             Test-ThSame ([IO.File]::ReadAllText($ts.Settings)) $before 'settings.json unchanged'
         }
+        Check 'the font set and the accent (L5): saved by the same route as keys fontSet and accent, any of the three at once, the lists and the footer line answered, a wrong name refuses the whole request and writes nothing' {
+            $r = Invoke-ThPost $ts $sess '/api/shell/look' '{"fonts":"b","accent":"cherry"}'; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $s = [IO.File]::ReadAllText($ts.Settings) | ConvertFrom-Json; Test-ThSame $s.fontSet 'b' 'fontSet'; Test-ThSame $s.accent 'cherry' 'accent'; Test-ThSame $s.skin 'violet' 'the look kept'; Test-ThSame $s.keepMe 'yes' 'another key kept'
+            $d = ($r.Text | ConvertFrom-Json).data; Test-ThSame $d.Looks.FontSet 'b' 'list FontSet'; Test-ThSame $d.Looks.Accent 'cherry' 'list Accent'; Test-ThSame $d.Looks.Worn 'violet' 'Worn is the saved look'; Test-ThSame $d.Looks.Foot 'Look: Violet, font set B' 'Foot'
+            Test-ThSame (@($d.Looks.FontSets | ForEach-Object { $_.Name }) -join ',') 'a,b,c' 'font sets'; Test-ThSame (@($d.Looks.Accents | ForEach-Object { $_.Name }) -join ',') 'own,violet,violetgold,violetpeach,forest,cherry,galactic' 'accents'
+            $before = [IO.File]::ReadAllText($ts.Settings)
+            foreach ($b in '{"fonts":"d"}', '{"fonts":"B"}', '{"accent":"gold"}', '{"look":"forest","fonts":"z"}', '{"fonts":3}', '{"accent":""}') { $r = Invoke-ThPost $ts $sess '/api/shell/look' $b; if ($r.Status -ne 400) { throw "$b answered $($r.Status)" } }
+            Test-ThSame ([IO.File]::ReadAllText($ts.Settings)) $before 'settings.json unchanged'
+            $r = Invoke-ThPost $ts $sess '/api/shell/look' '{"fonts":"b","accent":"cherry"}'; Test-ThSame $r.Status 200 'the same again'; if ((($r.Text | ConvertFrom-Json).data.Said) -notmatch 'already') { throw 'the same again does not say so' }
+        }
+        Check 'every font set and accent the server offers has its block in ui.css with the same colours, and every look its own block; only faces in Fonts\ are named' {
+            $css = [IO.File]::ReadAllText((Join-Path $root 'Web\ui\ui.css'))
+            foreach ($a in $script:AccentList) { if (-not $a.Accent) { continue }; $m = [regex]::Match($css, 'html\[data-accent="' + $a.Name + '"\]\s*\{[^}]*\}'); if (-not $m.Success) { throw "no css block for accent $($a.Name)" }; foreach ($c in $a.Accent, $a.Main) { if ($m.Value -notmatch [regex]::Escape($c)) { throw "accent $($a.Name): $c is not in its block" } } }
+            foreach ($f in $script:FontSetList) { if ($f.Name -ne 'a' -and $css -notmatch ('html\[data-fonts="' + $f.Name + '"\]')) { throw "no css block for font set $($f.Name)" } }
+            foreach ($k in $script:SkinList) { if ($k.Name -ne 'controlroom' -and $css -notmatch ('html\[data-skin="' + $k.Name + '"\]')) { throw "no css block for look $($k.Name)" } }
+            $fonts = @(Get-ChildItem (Join-Path $root 'Fonts') -Filter *.ttf | ForEach-Object { $_.Name })
+            foreach ($f in $script:FontSetList) { foreach ($face in $f.Face, $f.Mono) { $n = $face -replace ' ', ''; if (-not @($fonts | Where-Object { $_ -like "$n*" }).Count) { throw "$face is not in Fonts\" } } }
+        }
         Check 'POST /api/shell/look is guarded: refused without the anti-forgery token or without Origin (403); settings.json unchanged' {
             $before = [IO.File]::ReadAllText($ts.Settings)
             foreach ($d in 'X-Clip-Form', 'Origin') { $r = Invoke-ThPost $ts $sess '/api/shell/look' '{"look":"forest"}' @($d); if ($r.Status -ne 403) { throw "without $d answered $($r.Status)" } }

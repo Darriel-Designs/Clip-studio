@@ -3,8 +3,10 @@
 #   POST /api/shell/fold     { state: 'open' | 'folded' }   Save-MenuFold (Skin-Picker.ps1), the very function the app's window uses
 #   POST /api/shell/page     { page: '<name>' }             the last page shown, key 'webPage' in settings.json (written the way Save-MenuFold writes 'menu')
 #   POST /api/shell/quit     {}                             the server stops cleanly (the window's Close)
-#   GET  /api/shell/looks    the looks a picker offers (Skin-Picker.ps1 $script:SkinList, in its order), each with its colours (Get-ClipTheme), the saved one, the question
-#   POST /api/shell/look     { look: '<name>' }             Save-SkinChoice <name> (Skin-Picker.ps1), the function the app's own look picker saves with: settings.json 'skin'
+#   GET  /api/shell/looks    the looks a picker offers (Skin-Picker.ps1 $script:SkinList, in its order), each with its colours (Get-ClipTheme), the saved one, the question;
+#                            and the font sets and the accents (Skin-Picker.ps1), the ones worn, and Foot, the menu's footer line
+#   POST /api/shell/look     { look: '<name>', fonts: 'a'|'b'|'c', accent: '<name>' }   any one or more: Save-SkinChoice (Skin-Picker.ps1), the function the app's own look picker saves with:
+#                            settings.json 'skin', 'fontSet', 'accent'
 
 # The finished clips in the order the Preview goes through them, the menu's counts, and the window's one status word.
 function Get-ShellFacts {
@@ -35,10 +37,11 @@ function ConvertTo-ShellColour([string]$Hex) {
 # The looks a picker offers, for a page's own picker (the shared dial in Web/ui): what the app's look picker (Skin-Picker.ps1) offers, in its order, with each look's colours by
 # job (Get-ClipTheme <name>: the page, a panel, the words, the quieter words, the selected thing, the main button and its words, an "on" thing) so each choice can show itself.
 # Saved is the look in settings.json (Get-SkinPick: Control room when none is saved); Ask is whether the Windows app asks when it opens (Get-SkinAsk).
-# Worn is the look the web pages wear: always Control room, whatever is saved (the pages have one look). Applies says where a saved look shows: the Windows app's
-# windows read the same key; on a machine without them (a Mac) nothing wears it yet, and the page is told so rather than shown a change that does not happen.
+# Worn is the look the web pages wear: the saved one (L5, 11-29: the pages have six looks now, Web\ui\ui.css). FontSet and Accent are the saved font set and accent, FontSets and Accents their
+# lists, and Foot the menu's footer line, "Look: Control room, font set A" (sentence case, no dots). Applies says where the Windows app wears the saved look: its windows read the same key;
+# on a machine without them (a Mac) the Windows app is not there, and the page is told so rather than shown a change that does not happen (the web pages wear it either way).
 function Get-ShellLooks {
-    $saved = Get-SkinPick
+    $saved = Get-SkinPick; $fonts = Get-FontSetPick; $accent = Get-AccentPick
     $looks = @(foreach ($k in $script:SkinList) {
         $t = @{}; try { $t = Get-ClipTheme ([string]$k.Name) } catch { Add-SilentError $_ }      # a look that cannot be read gives empty colours, never made-up ones
         [ordered]@{
@@ -47,10 +50,14 @@ function Get-ShellLooks {
                 Accent = (ConvertTo-ShellColour $t.Accent); Main = (ConvertTo-ShellColour $t.Main); MainText = (ConvertTo-ShellColour $t.MainText); On = (ConvertTo-ShellColour $t.On) }
         }
     })
+    $fontSets = @(foreach ($f in $script:FontSetList) { [ordered]@{ Name = [string]$f.Name; Label = [string]$f.Label; Words = [string]$f.Words; Face = [string]$f.Face; Mono = [string]$f.Mono; Saved = ([string]$f.Name -eq $fonts) } })
+    $accents = @(foreach ($a in $script:AccentList) { [ordered]@{ Name = [string]$a.Name; Label = [string]$a.Label; Accent = [string]$a.Accent; Main = [string]$a.Main; Saved = ([string]$a.Name -eq $accent) } })
+    $lookLabel = [string](@($script:SkinList | Where-Object { $_.Name -eq $saved })[0].Label); $fontLabel = [string](@($script:FontSetList | Where-Object { $_.Name -eq $fonts })[0].Label)
     $win = [bool](Test-ClipIsWindows)
     return [ordered]@{
-        Looks = $looks; Saved = $saved; Ask = [bool](Get-SkinAsk); Worn = 'controlroom'; Applies = $(if ($win) { 'windows' } else { 'none' })
-        Said = $(if ($win) { 'The web pages stay in Control room. The look you save is the Windows app''s.' } else { 'Not available on this machine: a saved look is worn by the Windows app only. The web pages stay in Control room.' })
+        Looks = $looks; Saved = $saved; Ask = [bool](Get-SkinAsk); Worn = $saved; Applies = $(if ($win) { 'windows' } else { 'none' })
+        FontSet = $fonts; FontSets = $fontSets; Accent = $accent; Accents = $accents; Foot = ('Look: ' + $lookLabel + ', ' + $fontLabel.Substring(0, 1).ToLower() + $fontLabel.Substring(1))
+        Said = $(if ($win) { 'These pages and the Windows app both wear the look you save.' } else { 'Not available on this machine: the Windows app. These pages wear the look you save.' })
     }
 }
 
@@ -95,14 +102,27 @@ Register-ClipRoute -Method POST -Page shell -Path '/api/shell/look' -MaxBody 256
     param($R)
     $b = $R.Body
     if (-not ($b -is [Management.Automation.PSCustomObject])) { return (Out-ClipError 400 'No look was sent.') }
-    foreach ($k in $b.PSObject.Properties.Name) { if ($k -cne 'look') { return (Out-ClipError 400 "'$k' is not part of a look.") } }
-    $want = $b.look
-    if (-not ($want -is [string]) -or (Get-SkinNames) -cnotcontains $want) { return (Out-ClipError 400 "Not one of the looks: $((Get-SkinNames) -join ', ').") }
-    $was = Get-SkinPick
-    $label = [string](@($script:SkinList | Where-Object { $_.Name -eq $want })[0].Label)
-    if ($was -eq $want) { return (Out-ClipDone '' ([ordered]@{ Said = "$label is the saved look already."; Looks = (Get-ShellLooks) })) }
-    $ok = Use-ClipLock { Save-SkinChoice $want }
+    foreach ($k in $b.PSObject.Properties.Name) { if ($k -cnotin 'look', 'fonts', 'accent') { return (Out-ClipError 400 "'$k' is not part of a look.") } }
+    if (-not @($b.PSObject.Properties).Count) { return (Out-ClipError 400 'No look was sent.') }
+    # each of the three, when sent, must be one of the offered names; one wrong name refuses the whole request and writes nothing
+    $parts = @(
+        @{ Key = 'look'; Now = (Get-SkinPick); Names = @(Get-SkinNames); What = 'looks'; Log = "the look: {0} -> {1} (settings.json 'skin')"; Kind = 'look'; Labels = @($script:SkinList) },
+        @{ Key = 'fonts'; Now = (Get-FontSetPick); Names = @(Get-FontSetNames); What = 'font sets'; Log = "the font set: {0} -> {1} (settings.json 'fontSet')"; Kind = 'font set'; Labels = @($script:FontSetList) },
+        @{ Key = 'accent'; Now = (Get-AccentPick); Names = @(Get-AccentNames); What = 'accents'; Log = "the accent: {0} -> {1} (settings.json 'accent')"; Kind = 'accent'; Labels = @($script:AccentList) })
+    $changes = @(); $logs = @(); $said = @(); $want = @{}
+    foreach ($p in $parts) {
+        if ($b.PSObject.Properties.Name -cnotcontains $p.Key) { continue }
+        $v = $b.($p.Key)
+        if (-not ($v -is [string]) -or $p.Names -cnotcontains $v) { return (Out-ClipError 400 "Not one of the $($p.What): $($p.Names -join ', ').") }
+        $want[$p.Key] = $v
+        if ($v -cne $p.Now) {
+            $lab = [string](@($p.Labels | Where-Object { $_.Name -eq $v })[0].Label); $changes += $p.Key; $logs += ($p.Log -f $p.Now, $v)
+            $said += $(if ($p.Key -eq 'look') { "Saved: $lab." } else { "Saved: $($p.Kind) $($lab.Substring(0, 1).ToLower() + $lab.Substring(1))." })
+        }
+    }
+    if (-not $changes.Count) { return (Out-ClipDone '' ([ordered]@{ Said = $(if ($want.ContainsKey('look') -and $want.Count -eq 1) { "$([string](@($script:SkinList | Where-Object { $_.Name -eq $want.look })[0].Label)) is the saved look already." } else { 'That is saved already.' }); Looks = (Get-ShellLooks) })) }
+    $ok = Use-ClipLock { Save-SkinChoice $(if ($want.ContainsKey('look')) { $want.look } else { '' }) $null $(if ($want.ContainsKey('fonts')) { $want.fonts } else { '' }) $(if ($want.ContainsKey('accent')) { $want.accent } else { '' }) }
     if (-not $ok) { return (Out-ClipError 500 'That look could not be saved.') }
-    $said = $(if (Test-ClipIsWindows) { "Saved: $label. The Windows app opens in it next time." } else { "Saved: $label. Not available on this machine: only the Windows app wears it." })
-    Out-ClipDone "the look: $was -> $want (settings.json 'skin')" ([ordered]@{ Said = $said; Looks = (Get-ShellLooks) })
+    $tail = $(if ($changes -contains 'look' -and (Test-ClipIsWindows)) { ' The Windows app opens in it next time.' } else { '' })
+    Out-ClipDone ($logs -join '; ') ([ordered]@{ Said = ($said -join ' ') + $tail; Looks = (Get-ShellLooks) })
 }

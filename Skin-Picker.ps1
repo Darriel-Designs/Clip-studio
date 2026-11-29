@@ -63,15 +63,60 @@ function Save-MenuFold([string]$State) {
     return $true
 }
 
+# --- the web pages' own choices beside the look (L5, 11-29): the font set (W-0592) and the accent (W-0565) ---
+# Each is a key in the same settings.json: fontSet and accent. The Windows app ignores both; the web pages wear them (Web\ui\look.js sets three attributes on <html>, ui.css has a block for each).
+# FONT SETS: only faces already in Fonts\ (no download, no install). The three Google sets he liked (A Archivo Wide and IBM Plex Mono, B Bricolage Grotesque and DM Mono, C Schibsted Grotesk and
+# Fragment Mono) are not in Fonts\, so A, B and C are made from the faces that are: Barlow Condensed and JetBrains Mono (Inter stays out: W-0591 "Inter goes").
+#   a  Barlow Condensed for names, JetBrains Mono for the small labels and the menu: the approved picture's "font A"   (the default)
+#   b  JetBrains Mono for everything
+#   c  Barlow Condensed for everything
+$script:FontSetList = @(
+    @{ Name = 'a'; Label = 'Font set A'; Words = 'Barlow Condensed, JetBrains Mono'; Face = 'Barlow Condensed'; Mono = 'JetBrains Mono' },
+    @{ Name = 'b'; Label = 'Font set B'; Words = 'JetBrains Mono throughout'; Face = 'JetBrains Mono'; Mono = 'JetBrains Mono' },
+    @{ Name = 'c'; Label = 'Font set C'; Words = 'Barlow Condensed throughout'; Face = 'Barlow Condensed'; Mono = 'Barlow Condensed' }
+)
+$script:ClipDefaultFontSet = 'a'
+# ACCENTS: the colour sets of his reel sheet as swaps on whatever look is worn. Accent = the selected thing and the song; Main = the one main button. The first four are Theme.ps1's own
+# values for the looks of the same name; cherry and galactic are the sheet's (palette-options-v2-2026-11-28.png: rose FC395A with yellow F4EB06; true blue 2C83EE with magenta EF1F8E).
+# 'own' swaps nothing: the look's own colours. ui.css has one html[data-accent=...] block per name here (Web-Theme-Tests compares them).
+$script:AccentList = @(
+    @{ Name = 'own';         Label = 'The look''s own';  Accent = ''; Main = '' },
+    @{ Name = 'violet';      Label = 'Violet';           Accent = '#6D4AFF'; Main = '#6D4AFF' },
+    @{ Name = 'violetgold';  Label = 'Violet and gold';  Accent = '#7856FD'; Main = '#F4B93C' },
+    @{ Name = 'violetpeach'; Label = 'Violet and peach'; Accent = '#7856FD'; Main = '#FEB19D' },
+    @{ Name = 'forest';      Label = 'Forest';           Accent = '#00C987'; Main = '#FFFFFF' },
+    @{ Name = 'cherry';      Label = 'Cherry';           Accent = '#FC395A'; Main = '#F4EB06' },
+    @{ Name = 'galactic';    Label = 'Galactic';         Accent = '#2C83EE'; Main = '#EF1F8E' }
+)
+$script:ClipDefaultAccent = 'own'
+function Get-FontSetNames { return @($script:FontSetList | ForEach-Object { $_.Name }) }
+function Get-AccentNames { return @($script:AccentList | ForEach-Object { $_.Name }) }
+function Get-SettingChoice([string]$Key, [string[]]$Valid, [string]$Default, [string]$File = $script:SettingsFile) {
+    $v = ''
+    try {
+        if ($File -and (Test-Path $File)) { $j = Get-Content $File -Raw -Encoding UTF8 | ConvertFrom-Json; if ($j.$Key) { $v = ([string]$j.$Key).Trim().ToLower() } }
+    } catch { Add-SilentError $_; $v = '' }
+    if ($Valid -cnotcontains $v) { $v = $Default }
+    return $v
+}
+# The font set saved in settings.json ('a' when missing, empty or no set) and the accent ('own' likewise).
+function Get-FontSetPick([string]$File = $script:SettingsFile) { return (Get-SettingChoice 'fontSet' (Get-FontSetNames) $script:ClipDefaultFontSet $File) }
+function Get-AccentPick([string]$File = $script:SettingsFile) { return (Get-SettingChoice 'accent' (Get-AccentNames) $script:ClipDefaultAccent $File) }
+
 # Saves the pick and/or the "ask" answer through Save-ClipSettings (Save-TextSafe), keeping every other key as it is.
-# -Skin '' leaves the look alone; -Ask $null leaves the question alone. A name that is no look is refused ($false) and nothing is written.
-function Save-SkinChoice([string]$Skin = '', $Ask = $null) {
+# -Skin '' leaves the look alone; -Ask $null leaves the question alone; -FontSet '' and -Accent '' leave those alone (the web pages' two choices, keys fontSet and accent).
+# A name that is no look, font set or accent is refused ($false) and nothing is written.
+function Save-SkinChoice([string]$Skin = '', $Ask = $null, [string]$FontSet = '', [string]$Accent = '') {
     if ($Skin) { $Skin = $Skin.Trim().ToLower(); if (-not $script:ClipSkins.ContainsKey($Skin)) { return $false } }
+    if ($FontSet) { $FontSet = $FontSet.Trim().ToLower(); if ((Get-FontSetNames) -cnotcontains $FontSet) { return $false } }
+    if ($Accent) { $Accent = $Accent.Trim().ToLower(); if ((Get-AccentNames) -cnotcontains $Accent) { return $false } }
     $o = [ordered]@{}
     $j = $null; try { if (Test-Path $script:SettingsFile) { $j = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json } } catch { Add-SilentError $_ }
     if ($j) { foreach ($p in $j.PSObject.Properties) { $o[$p.Name] = $p.Value } } else { foreach ($p in (Get-ClipSettings).PSObject.Properties) { $o[$p.Name] = $p.Value } }
     if ($Skin) { $o['skin'] = $Skin }
     if ($null -ne $Ask) { $o['askSkin'] = [bool]$Ask }
+    if ($FontSet) { $o['fontSet'] = $FontSet }
+    if ($Accent) { $o['accent'] = $Accent }
     Save-ClipSettings $o
     return $true
 }
