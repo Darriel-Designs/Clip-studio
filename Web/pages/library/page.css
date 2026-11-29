@@ -1,10 +1,12 @@
 /* The Library page (Library-Page.ps1 and Clip-Library.ps1), 1340 x 790. One level of box (the audit, ruling 2): columns divided by one hairline, items as rows; a box
    stays only round the video, a still and a text field. Colours are ui.css's variables only. Every rule is scoped under #page-library. */
-#page-library { position: relative; width: 1340px; height: 790px; }
-#page-library #lb-views { position: absolute; left: 0; top: 0; width: 240px; }
-#page-library .lb-view { position: absolute; left: 0; right: 0; top: 62px; bottom: 0; }
-#page-library .lb-col { position: absolute; top: 0; bottom: 0; }
-#page-library .lb-vrule { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--hair); }
+/* fluid (data-fluid): the switch on top, then the view in the rest of the height; each view's columns share the width the shell gives the page, in today's proportions */
+#page-library { display: grid; grid-template-rows: 62px minmax(0, 1fr); height: 100%; min-height: 640px; }
+#page-library #lb-views { width: 240px; align-self: start; }
+#page-library .lb-view { grid-row: 2; grid-column: 1; min-height: 0; display: grid; column-gap: 15px; }
+#page-library .lb-col { position: relative; min-width: 0; min-height: 0; }
+#page-library .lb-vrule { width: 1px; background: var(--hair); }
+#page-library #lb-fin { grid-template-columns: minmax(300px, 372fr) 1px minmax(320px, 400fr) 1px minmax(330px, 440fr); grid-template-rows: minmax(0, 1fr); }
 
 /* the count: a big figure and its words (the Control room's figure), the filter under it */
 #page-library .lb-head { display: flex; align-items: baseline; height: 46px; }
@@ -25,16 +27,13 @@
 #page-library .ui-chip.lb-faint { border: 0; padding: 2px 0; color: var(--faint); }
 
 /* ---------- Finished ---------- */
-#page-library #lb-fin-list { left: 0; width: 372px; }
 #page-library #lb-fin-filter { margin-top: 4px; }
 #page-library #lb-cards-scroll { position: absolute; left: 0; right: 0; top: 104px; bottom: 0; padding: 0 2px 0 0; }
-#page-library #lb-cards .ui-card { width: 176px; }
+#page-library #lb-cards .ui-card { width: calc(50% - 4px); }
 #page-library #lb-cards .ui-card .title { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }      /* a clip's name is shown whole */
-#page-library .lb-vrule-1 { left: 388px; }
-#page-library #lb-fin-watch { left: 404px; width: 400px; }
+#page-library #lb-fin-watch .ui-video { margin: 0 auto; }
 #page-library #lb-fin-watch .ui-label { margin-top: 2px; }
-#page-library .lb-vrule-2 { left: 820px; }
-#page-library #lb-fin-insp { left: 836px; width: 440px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; padding-right: 4px; }
+#page-library #lb-fin-insp { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; padding-right: 4px; }
 #page-library .lb-insp-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 10px; }
 #page-library .lb-insp-head .ui-label { margin-top: 2px; }
 #page-library .lb-panel { padding-bottom: 6px; }
@@ -62,8 +61,10 @@
 /* ---------- All clips ---------- */
 #page-library .lb-filter { display: flex; align-items: center; height: 52px; }
 #page-library .lb-filter-name { flex: none; width: 86px; font-size: 15px; color: var(--sub); }
-#page-library #lb-all-list { left: 0; width: 640px; top: 160px; }
-#page-library .lb-cols, #page-library .lb-arow { display: grid; grid-template-columns: minmax(0, 1fr) 92px 146px 50px 50px 52px 50px; align-items: center; column-gap: 4px; }
+#page-library #lb-all { grid-template-columns: minmax(440px, 640fr) 1px minmax(260px, 340fr) 1px minmax(240px, 296fr); grid-template-rows: auto auto auto minmax(0, 1fr); }
+#page-library #lb-all > .lb-head, #page-library #lb-all > .lb-filter { grid-column: 1 / -1; }
+#page-library #lb-all > .lb-filter + .lb-filter { margin-bottom: 10px; }
+#page-library .lb-cols, #page-library .lb-arow { display: grid; grid-template-columns: minmax(0, 1fr) 76px 112px 42px 42px 46px 42px; align-items: center; column-gap: 4px; }
 #page-library .lb-cols { height: 26px; padding: 0 13px; font-size: 15px; color: var(--sub); border-bottom: 1px solid var(--hair); }
 #page-library #lb-rows-scroll { position: absolute; left: 0; right: 0; top: 30px; bottom: 0; }
 #page-library .lb-arow { width: 100%; min-height: 52px; margin: 0; border-bottom-color: var(--hair); }
@@ -73,15 +74,13 @@
 #page-library .lb-arow .ui-sub { display: block; font-size: 13px; overflow-wrap: anywhere; }
 #page-library .lb-arow .c2 { font-size: 14px; color: var(--sub); white-space: nowrap; }
 #page-library .lb-arow .c3, #page-library .lb-arow .c4, #page-library .lb-arow .c5, #page-library .lb-arow .c6 { font-family: var(--font-mono); font-size: 12px; color: var(--sub); }
-#page-library .lb-vrule-a1 { left: 656px; top: 160px; }
-#page-library #lb-all-watch { left: 672px; width: 340px; top: 160px; }
 /* the transport takes the whole column: Play and the time on one line, the seek bar under them the full width of the column (340 px; it was 252 beside Play and the time) */
 #page-library #lb-all-watch .ui-transport { flex-wrap: wrap; }
 #page-library #lb-all-watch .ui-transport .ui-pill { width: 100px; }
+#page-library #lb-all-watch .ui-video { margin: 0 auto; }
 #page-library #lb-all-watch .ui-transport .time { margin-left: auto; }
 #page-library #lb-all-watch .ui-transport input[type="range"] { order: 3; flex: 1 0 100%; width: 100%; margin: 4px 0 0; min-width: 0; }
-#page-library .lb-vrule-a2 { left: 1028px; top: 160px; }
-#page-library #lb-all-insp { left: 1044px; width: 296px; top: 160px; }
+#page-library #lb-all-insp { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; padding-right: 4px; }
 #page-library .lb-nums { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-bottom: 10px; }
 #page-library .lb-num .ui-sub { margin: 0 0 3px 2px; }
 #page-library .lb-num .ui-field { display: flex; }
@@ -94,3 +93,7 @@
 /* R4: the house finish's three node ticks in one row under its switch, indented as the switch's words; a timeline whose finish failed says so in red */
 #page-library .lb-hf-nodes { display: flex; flex-wrap: wrap; gap: 0 16px; padding-left: 44px; }
 #page-library .lb-tl-finish.bad { color: var(--bad); }
+
+/* the type split (AMBER 11:15): mono for labels, column heads, dates and short status (--font-label); condensed for titles, buttons, choices and sentences */
+#page-library .ui-label, #page-library .lb-cols, #page-library .lb-filter-name, #page-library .lb-figsub, #page-library .lb-arow .c2, #page-library .lb-num .ui-sub { font-family: var(--font-label, var(--font)); }
+#page-library .lb-figsub { font-size: 13px; white-space: normal; line-height: 15px; }      /* mono is wider: the count line wraps and keeps all its words */

@@ -66,17 +66,17 @@ function Save-MenuFold([string]$State) {
 # --- the web pages' own choices beside the look (L5, 11-29): the font set (W-0592) and the accent (W-0565) ---
 # Each is a key in the same settings.json: fontSet and accent. The Windows app ignores both; the web pages wear them (Web\ui\look.js sets three attributes on <html>, ui.css has a block for each).
 # FONT SETS: his three sets from the take-3 sheet (W-0592; the six files were fetched with his yes, W-0708, and are in Fonts\ with their licences), and the set the app was drawn in, which stays the default.
-# A set is NAMED by its faces (the picker and the footer say 'Archivo Wide with IBM Plex Mono', never 'set A'); the keys are plain words. Face is the sans of the set, Mono its mono. 'Archivo Wide' is
+# The picker names a set 'Control room type' (the default) or 'Set A', 'Set B', 'Set C' (his sheet's letters), with ONE line under it: its two fonts (AMBER 11:57 am). The keys are plain words. Face is the sans of the set, Mono its mono. 'Archivo Wide' is
 # the variable Archivo font at the wide end of its width axis (font-stretch), not a separate family.
 #   a          Barlow Condensed and JetBrains Mono: the approved picture's font A                    (the default)
 #   archivo    Archivo Wide and IBM Plex Mono          (take 3, set A)
 #   bricolage  Bricolage Grotesque and DM Mono         (take 3, set B)
 #   schibsted  Schibsted Grotesk and Fragment Mono     (take 3, set C)
 $script:FontSetList = @(
-    @{ Name = 'a'; Label = 'Barlow Condensed with JetBrains Mono'; Words = 'Mono labels, condensed names'; Face = 'Barlow Condensed'; Mono = 'JetBrains Mono' },
-    @{ Name = 'archivo'; Label = 'Archivo Wide with IBM Plex Mono'; Words = 'Wide and bold, typewriter labels'; Face = 'Archivo'; Mono = 'IBM Plex Mono' },
-    @{ Name = 'bricolage'; Label = 'Bricolage Grotesque with DM Mono'; Words = 'Quirks and character'; Face = 'Bricolage Grotesque'; Mono = 'DM Mono' },
-    @{ Name = 'schibsted'; Label = 'Schibsted Grotesk with Fragment Mono'; Words = 'Tight and newspaper-sharp'; Face = 'Schibsted Grotesk'; Mono = 'Fragment Mono' }
+    @{ Name = 'a'; Label = 'Control room type'; Words = 'Barlow Condensed, JetBrains Mono'; Foot = ''; Face = 'Barlow Condensed'; Mono = 'JetBrains Mono' },
+    @{ Name = 'archivo'; Label = 'Set A'; Words = 'Archivo Wide, IBM Plex Mono'; Foot = 'set A'; Face = 'Archivo'; Mono = 'IBM Plex Mono' },
+    @{ Name = 'bricolage'; Label = 'Set B'; Words = 'Bricolage Grotesque, DM Mono'; Foot = 'set B'; Face = 'Bricolage Grotesque'; Mono = 'DM Mono' },
+    @{ Name = 'schibsted'; Label = 'Set C'; Words = 'Schibsted Grotesk, Fragment Mono'; Foot = 'set C'; Face = 'Schibsted Grotesk'; Mono = 'Fragment Mono' }
 )
 $script:ClipDefaultFontSet = 'a'
 # ACCENTS: the colour sets of his reel sheet as swaps on whatever look is worn. Accent = the selected thing and the song; Main = the one main button. The first four are Theme.ps1's own
