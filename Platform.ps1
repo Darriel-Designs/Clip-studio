@@ -419,6 +419,41 @@ function Get-ClipBrowserExe {
 # Home-Model.ps1 and Clip-Ai.ps1 all come here. Elsewhere: not available.
 # TEST ONLY: with CLIP_PLATFORM_TEST=1 and CLIP_KEYCHAIN_EXE naming a stand-in .ps1 the Keychain way is taken on any machine through that
 # stand-in (Tests\Stand-In-Security.ps1), so no test ever writes the real user environment or a real keychain.
+# TEST ONLY, the Windows way's stand-in (M16): with CLIP_PLATFORM_TEST=1 and CLIP_KEYSTORE_DIR naming a folder, the USER side of the Windows way
+# (Save-AiKey, Remove-AiKey, Test-AiKeyThere, Get-AiKey) is a small file in that folder (user-env.json, name -> key) and never the real user
+# environment; this process's copy (the Process scope) is kept and cleared as today. Tests assert Test-ClipKeyStoreStandIn before they act.
+# The same idea as Remote-View.ps1's CLIP_REMOTE_STORE_DIR (M15).
+# THE GUARD: a test server (-TestHooks: $ClipShared.TestHooks, as Remote-View.ps1 asks it) or any process with the tests' seam on
+# (CLIP_PLATFORM_TEST=1, which only a test sets) may not write the real user environment: without the stand-in Save-AiKey and Remove-AiKey
+# refuse in one plain line and write nothing.
+# A removal is [NullString]::Value, never $null: PowerShell hands a .NET string parameter '' for $null, and under PowerShell 7 (.NET 11)
+# '' SETS an empty variable instead of deleting it (measured at Process scope, M16 11-29); Windows PowerShell 5.1 deleted on '' as well.
+function Test-ClipKeyStoreStandIn { return ([string]$env:CLIP_PLATFORM_TEST -eq '1' -and [bool]$env:CLIP_KEYSTORE_DIR) }
+function Test-ClipKeyStoreRealForbidden { return (([bool]$ClipShared.TestHooks -or [string]$env:CLIP_PLATFORM_TEST -eq '1') -and -not (Test-ClipKeyStoreStandIn)) }
+function Get-ClipKeyStoreFile { return (Join-Path ([string]$env:CLIP_KEYSTORE_DIR) 'user-env.json') }
+function Read-ClipKeyStoreFile {
+    $o = [ordered]@{}; $f = Get-ClipKeyStoreFile; if (-not (Test-Path -LiteralPath $f)) { return $o }
+    $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json; foreach ($p in @($j.PSObject.Properties)) { $o[$p.Name] = [string]$p.Value }
+    return $o
+}
+function Write-ClipKeyStoreFile($Map) {
+    $f = Get-ClipKeyStoreFile; [void](New-Item -ItemType Directory -Force (Split-Path -Parent $f))
+    $t = $(if ($Map.Count) { ([pscustomobject]$Map) | ConvertTo-Json } else { '{}' })
+    [IO.File]::WriteAllText($f, $t, (New-Object Text.UTF8Encoding($false)))
+}
+# The user side of the Windows way: the stand-in's file when it is active, else the real User variable.
+function Get-ClipUserKey([string]$Name) {
+    if (Test-ClipKeyStoreStandIn) { $m = Read-ClipKeyStoreFile; if ($m.Contains($Name)) { return [string]$m[$Name] }; return $null }
+    return [Environment]::GetEnvironmentVariable($Name, 'User')
+}
+function Set-ClipUserKey([string]$Name, [string]$Key) {
+    if (Test-ClipKeyStoreStandIn) { $m = Read-ClipKeyStoreFile; $m[$Name] = $Key; Write-ClipKeyStoreFile $m; return }
+    [Environment]::SetEnvironmentVariable($Name, $Key, 'User')
+}
+function Remove-ClipUserKey([string]$Name) {
+    if (Test-ClipKeyStoreStandIn) { $m = Read-ClipKeyStoreFile; if ($m.Contains($Name)) { $m.Remove($Name) }; Write-ClipKeyStoreFile $m; return }
+    [Environment]::SetEnvironmentVariable($Name, [NullString]::Value, 'User')
+}
 function Test-ClipKeyName([string]$Name) { return ($Name -match '^[A-Za-z_][A-Za-z0-9_]*$') }
 function Test-ClipKeychainTestMode { return ([string]$env:CLIP_PLATFORM_TEST -eq '1' -and [bool]$env:CLIP_KEYCHAIN_EXE) }
 function Test-ClipKeyEnvWay { return ((Test-ClipIsWindows) -and -not (Test-ClipKeychainTestMode)) }
@@ -453,7 +488,8 @@ function Save-AiKey([Parameter(Mandatory = $true)][string]$Name, [string]$Key) {
     if (-not (Test-ClipKeyName $Name)) { return @{ ok = $false; said = "Not a key name: $Name" } }
     $Key = ([string]$Key).Trim(); if (-not $Key) { return @{ ok = $false; said = 'No key was given.' } }
     if (Test-ClipKeyEnvWay) {
-        try { [Environment]::SetEnvironmentVariable($Name, $Key, 'User'); [Environment]::SetEnvironmentVariable($Name, $Key, 'Process') }
+        if (Test-ClipKeyStoreRealForbidden) { return @{ ok = $false; said = 'Not saved: a test may not write the real Windows user settings (no key store stand-in).' } }
+        try { Set-ClipUserKey $Name $Key; [Environment]::SetEnvironmentVariable($Name, $Key, 'Process') }
         catch { return @{ ok = $false; said = "The key was not saved: $($_.Exception.Message)" } }
         return @{ ok = $true; said = 'Saved for your Windows account.' }
     }
@@ -468,14 +504,15 @@ function Save-AiKey([Parameter(Mandatory = $true)][string]$Name, [string]$Key) {
 function Remove-AiKey([Parameter(Mandatory = $true)][string]$Name) {
     if (-not (Test-ClipKeyName $Name)) { return @{ ok = $false; said = "Not a key name: $Name" } }
     if (Test-ClipKeyEnvWay) {
-        try { [Environment]::SetEnvironmentVariable($Name, $null, 'User'); [Environment]::SetEnvironmentVariable($Name, $null, 'Process') }
+        if (Test-ClipKeyStoreRealForbidden) { return @{ ok = $false; said = 'Not removed: a test may not change the real Windows user settings (no key store stand-in).' } }
+        try { Remove-ClipUserKey $Name; [Environment]::SetEnvironmentVariable($Name, [NullString]::Value, 'Process') }
         catch { return @{ ok = $false; said = "The key was not removed: $($_.Exception.Message)" } }
         return @{ ok = $true; said = 'Removed.' }
     }
     if (-not (Test-ClipIsMac) -and -not (Test-ClipKeychainTestMode)) { return @{ ok = $false; said = 'Not available on this machine: a store for the key.' } }
     $sec = Get-ClipKeychainTool; if (-not $sec) { return @{ ok = $false; said = 'Not available on this machine: the Keychain (no "security").' } }
     $r = Invoke-ClipKeychain $sec @('delete-generic-password', '-s', 'ClipStudio', '-a', $Name)
-    if (-not (Test-ClipKeychainTestMode)) { [Environment]::SetEnvironmentVariable($Name, $null, 'Process') }
+    if (-not (Test-ClipKeychainTestMode)) { [Environment]::SetEnvironmentVariable($Name, [NullString]::Value, 'Process') }
     if ($r.Code -eq 44) { return @{ ok = $true; said = 'No key was saved.' } }      # security: "The specified item could not be found in the keychain."
     if ($r.Code -ne 0) { return @{ ok = $false; said = "The key was not removed from the Keychain (security answered $($r.Code))." } }
     return @{ ok = $true; said = 'Removed.' }
@@ -483,7 +520,7 @@ function Remove-AiKey([Parameter(Mandatory = $true)][string]$Name) {
 function Test-AiKeyThere([Parameter(Mandatory = $true)][string]$Name, [switch]$OrMachine) {
     if (-not (Test-ClipKeyName $Name)) { return $false }
     if (Test-ClipKeyEnvWay) {
-        if ([Environment]::GetEnvironmentVariable($Name, 'User')) { return $true }
+        if (Get-ClipUserKey $Name) { return $true }
         return ($OrMachine -and [bool]([Environment]::GetEnvironmentVariable($Name, 'Machine')))
     }
     $sec = Get-ClipKeychainTool; if (-not $sec) { return $false }
@@ -491,7 +528,7 @@ function Test-AiKeyThere([Parameter(Mandatory = $true)][string]$Name, [switch]$O
 }
 function Get-AiKey([Parameter(Mandatory = $true)][string]$Name) {
     if (-not (Test-ClipKeyName $Name)) { return $null }
-    if (Test-ClipKeyEnvWay) { foreach ($scope in 'Process', 'User', 'Machine') { $k = [Environment]::GetEnvironmentVariable($Name, $scope); if ($k) { return $k.Trim() } }; return $null }
+    if (Test-ClipKeyEnvWay) { foreach ($scope in 'Process', 'User', 'Machine') { $k = $(if ($scope -eq 'User') { Get-ClipUserKey $Name } else { [Environment]::GetEnvironmentVariable($Name, $scope) }); if ($k) { return $k.Trim() } }; return $null }
     if (-not (Test-ClipKeychainTestMode)) { $k = [Environment]::GetEnvironmentVariable($Name, 'Process'); if ($k) { return $k.Trim() } }
     $sec = Get-ClipKeychainTool; if (-not $sec) { return $null }
     $r = Invoke-ClipKeychain $sec @('find-generic-password', '-s', 'ClipStudio', '-a', $Name, '-w')

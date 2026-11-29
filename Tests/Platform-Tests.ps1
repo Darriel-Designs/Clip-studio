@@ -85,7 +85,7 @@ Check 'a recording''s path becomes the same timeline address under 5.1 and 7 (ta
 # Each Windows answer is compared with the call the screens make today; each Mac branch runs here through the pretend
 # seam (CLIP_PLATFORM_TEST=1, CLIP_PLATFORM=mac) with stand-ins for security, osascript, open, xcode-select and python3
 # first on the PATH, which record their arguments. Nothing here opens a window, touches the Recycle Bin or the owner's
-# keychain: file actions go through CLIP_FILEOPS_STUB, and the one real Windows key write uses a throwaway name.
+# keychain: file actions go through CLIP_FILEOPS_STUB, and the Windows key store through its stand-in (CLIP_KEYSTORE_DIR): no check writes the real user environment.
 $plSt = Join-Path $plT 'standins'; [void](New-Item -ItemType Directory -Force $plSt)
 $plLog = Join-Path $plT 'standins.log'
 $plRec = '$l = [string]$env:PL_STANDIN_LOG; if ($l) { [IO.File]::AppendAllText($l, ((ConvertTo-Json -Compress -InputObject ([ordered]@{ tool = $plTool; args = @($args | ForEach-Object { [string]$_ }) })) + "`n")) }'
@@ -346,18 +346,66 @@ Check 'the browser: on Windows exactly Hook-Cover''s Get-EdgePath; CLIP_BROWSER_
         Equal $l.Count 4; Equal $l[0] (Join-Path '/Applications' 'Google Chrome.app/Contents/MacOS/Google Chrome'); Equal $l[1] (Join-Path '/Applications' 'Microsoft Edge.app/Contents/MacOS/Microsoft Edge')
         Equal $l[2] (Join-Path (Join-Path $h 'Applications') 'Google Chrome.app/Contents/MacOS/Google Chrome'); if (@($l | Where-Object { $_ -match 'Safari' }).Count) { throw 'Safari is listed' } } }
 
-Check 'the key store on Windows: the User variable and this process, as Clip-Ai saves and removes it; Test-AiKeyThere reads User (and -OrMachine the machine one); a bad name or an empty key is refused and nothing is written' {
-    $n = 'CLIPSTUDIO_P1TEST_' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpperInvariant()
+# The Windows way runs on its stand-in only (M16): CLIP_PLATFORM_TEST=1 with CLIP_KEYSTORE_DIR, the user side a file in this test's own folder. The stand-in is
+# asserted active BEFORE anything is saved; the real user environment is only ever READ here (that the made-up name is not in it). It used to be written
+# directly, and under PowerShell 7 each run left one empty CLIPSTUDIO_P1TEST_ variable in the owner's real user environment.
+function Invoke-PlKeyStoreStandIn([scriptblock]$Body) {
+    $keep = @{}; foreach ($v in 'CLIP_PLATFORM_TEST', 'CLIP_PLATFORM', 'CLIP_KEYSTORE_DIR', 'CLIP_KEYCHAIN_EXE') { $keep[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
     try {
-        $r = Save-AiKey -Name $n -Key '  sk-test-123  '; Equal $r.ok $true
-        Equal ([Environment]::GetEnvironmentVariable($n, 'User')) 'sk-test-123'; Equal ([Environment]::GetEnvironmentVariable($n, 'Process')) 'sk-test-123'
-        Equal (Test-AiKeyThere -Name $n) $true; Equal (Get-AiKey -Name $n) 'sk-test-123'
-        [Environment]::SetEnvironmentVariable($n, $null, 'Process'); Equal (Get-AiKey -Name $n) 'sk-test-123'
-        $r = Remove-AiKey -Name $n; Equal $r.ok $true; Equal ([Environment]::GetEnvironmentVariable($n, 'User')) ''; Equal ([Environment]::GetEnvironmentVariable($n, 'Process')) ''
-        Equal (Test-AiKeyThere -Name $n) $false; Equal (Test-AiKeyThere -Name $n -OrMachine) $false; if ($null -ne (Get-AiKey -Name $n)) { throw 'a removed key came back' }
-        $r = Save-AiKey -Name $n -Key '   '; Equal $r.ok $false; Equal $r.said 'No key was given.'; Equal ([Environment]::GetEnvironmentVariable($n, 'User')) ''
-        $r = Save-AiKey -Name 'A B;C' -Key 'x'; Equal $r.ok $false; Equal (Test-AiKeyThere -Name 'A B;C') $false
-    } finally { [Environment]::SetEnvironmentVariable($n, $null, 'User'); [Environment]::SetEnvironmentVariable($n, $null, 'Process') } }
+        $env:CLIP_PLATFORM = $null; $env:CLIP_KEYCHAIN_EXE = $null; $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_KEYSTORE_DIR = Join-Path $plT 'keystore'
+        if (-not (Test-ClipKeyStoreStandIn)) { throw 'the key store stand-in is not active: nothing was done' }
+        if (-not (Test-ClipKeyEnvWay)) { throw 'not the Windows way: nothing was done' }
+        & $Body
+    } finally { foreach ($v in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($v, $keep[$v], 'Process') } }
+}
+function Test-PlProcessHas([string]$n) { return [Environment]::GetEnvironmentVariables('Process').Contains($n) }
+function Test-PlRealUserHas([string]$n) { return [Environment]::GetEnvironmentVariables('User').Contains($n) }      # read only: an empty entry counts too
+Check 'the key store on Windows, on its stand-in (CLIP_KEYSTORE_DIR): active before anything is done; the user side and this process, as Clip-Ai saves and removes it; Test-AiKeyThere and Get-AiKey read the user side; a removed key leaves no entry, not an empty one, in either; a bad name or an empty key is refused and nothing is written; the real user environment is never written' {
+    $n = 'CLIPSTUDIO_M16TEST_' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpperInvariant()
+    try {
+        Invoke-PlKeyStoreStandIn {
+            $f = Get-ClipKeyStoreFile; Equal $f (Join-Path (Join-Path $plT 'keystore') 'user-env.json')
+            $r = Save-AiKey -Name $n -Key '  sk-test-123  '; Equal $r.ok $true; Equal $r.said 'Saved for your Windows account.'
+            Equal ((Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).$n) 'sk-test-123'; Equal ([Environment]::GetEnvironmentVariable($n, 'Process')) 'sk-test-123'
+            Equal (Test-AiKeyThere -Name $n) $true; Equal (Get-AiKey -Name $n) 'sk-test-123'
+            [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'Process'); Equal (Get-AiKey -Name $n) 'sk-test-123'      # read back from the user side
+            [Environment]::SetEnvironmentVariable($n, 'sk-test-123', 'Process')
+            $r = Remove-AiKey -Name $n; Equal $r.ok $true; Equal $r.said 'Removed.'
+            if (@((Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object Name) -contains $n) { throw 'the user side still holds an entry for the removed key' }
+            if (Test-PlProcessHas $n) { throw "this process still holds an entry for the removed key (value '$([Environment]::GetEnvironmentVariable($n, 'Process'))')" }
+            Equal (Test-AiKeyThere -Name $n) $false; Equal (Test-AiKeyThere -Name $n -OrMachine) $false; if ($null -ne (Get-AiKey -Name $n)) { throw 'a removed key came back' }
+            $r = Remove-AiKey -Name $n; Equal $r.ok $true; if (Test-PlProcessHas $n) { throw 'a second remove left an entry' }
+            $r = Save-AiKey -Name $n -Key '   '; Equal $r.ok $false; Equal $r.said 'No key was given.'; if ((Get-Content -LiteralPath $f -Raw).Contains($n) -or (Test-PlProcessHas $n)) { throw 'an empty key was written' }
+            $r = Save-AiKey -Name 'A B;C' -Key 'x'; Equal $r.ok $false; Equal $r.said 'Not a key name: A B;C'; Equal (Test-AiKeyThere -Name 'A B;C') $false
+            $r = Remove-AiKey -Name 'A B;C'; Equal $r.ok $false; Equal $r.said 'Not a key name: A B;C'
+            if ((Get-Content -LiteralPath $f -Raw).Contains('A B;C')) { throw 'a bad name was written' }
+        }
+        if (Test-PlRealUserHas $n) { throw 'the made-up name is in the real user environment' }
+    } finally { [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'Process') } }
+Check 'the key store''s guard: with the tests'' seam on (CLIP_PLATFORM_TEST=1) or under a test server (-TestHooks) and NO stand-in, Save-AiKey and Remove-AiKey refuse in one plain line and write nothing; neither signal, no refusal (asked only, nothing saved)' {
+    $n = 'CLIPSTUDIO_M16TEST_' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpperInvariant()
+    $keep = @{}; foreach ($v in 'CLIP_PLATFORM_TEST', 'CLIP_PLATFORM', 'CLIP_KEYSTORE_DIR', 'CLIP_KEYCHAIN_EXE') { $keep[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
+    try {
+        & {
+            # were the guard to let a call through, these say so and write nothing (the real user side is reached only through these two: Key-Store-Tests.ps1)
+            function Set-ClipUserKey { throw 'the guard let a save through to the real user side' }; function Remove-ClipUserKey { throw 'the guard let a remove through to the real user side' }
+            $env:CLIP_PLATFORM = $null; $env:CLIP_KEYCHAIN_EXE = $null; $env:CLIP_KEYSTORE_DIR = $null; $env:CLIP_PLATFORM_TEST = '1'
+            Equal (Test-ClipKeyStoreStandIn) $false; Equal (Test-ClipKeyStoreRealForbidden) $true; Equal (Test-ClipKeyEnvWay) $true
+            $r = Save-AiKey -Name $n -Key 'sk-test-guard'; Equal $r.ok $false; Equal $r.said 'Not saved: a test may not write the real Windows user settings (no key store stand-in).'
+            $r = Remove-AiKey -Name $n; Equal $r.ok $false; Equal $r.said 'Not removed: a test may not change the real Windows user settings (no key store stand-in).'
+            if (Test-PlProcessHas $n) { throw 'this process was written' }
+            $env:CLIP_PLATFORM_TEST = $null; $env:CLIP_KEYSTORE_DIR = Join-Path $plT 'keystore-unused'      # the folder without the seam is not the stand-in
+            $ClipShared = $null; Equal (Test-ClipKeyStoreStandIn) $false; Equal (Test-ClipKeyStoreRealForbidden) $false      # neither signal: the app's own way (asked only)
+            $env:CLIP_KEYSTORE_DIR = $null
+            & { $ClipShared = @{ TestHooks = $true }
+                Equal (Test-ClipKeyStoreRealForbidden) $true
+                $r = Save-AiKey -Name $n -Key 'sk-test-guard'; Equal $r.ok $false; if ($r.said -notlike 'Not saved: a test may not write*') { throw $r.said }
+                $r = Remove-AiKey -Name $n; Equal $r.ok $false; if ($r.said -notlike 'Not removed: a test may not change*') { throw $r.said } }
+            if (Test-PlProcessHas $n) { throw 'this process was written' }
+            if (Test-Path -LiteralPath (Join-Path $plT 'keystore-unused')) { throw 'the folder was written without the seam' }
+        }
+        if (Test-PlRealUserHas $n) { throw 'the made-up name is in the real user environment' }
+    } finally { foreach ($v in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($v, $keep[$v], 'Process') }; [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'Process') } }
 Check 'the key store on a Mac (pretend): the login Keychain through security (service ClipStudio, account the key''s name): the key goes on security -i''s STANDARD INPUT and is in no argument, found, read for the engine, removed, a second remove says none was saved; a key the line cannot carry is refused' {
     Invoke-PlAsMac {
         $env:PL_SEC_STORE = Join-Path $plT 'keychain.json'; $n = 'ANTHROPIC_API_KEY_P1TEST'; $keepK = [Environment]::GetEnvironmentVariable($n, 'Process')
