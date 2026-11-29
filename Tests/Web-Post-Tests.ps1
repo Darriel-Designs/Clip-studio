@@ -209,6 +209,8 @@ try {
             $threw = ''; try { [void](Start-PostBrowser 9333 'about:blank') } catch { $threw = $_.Exception.Message }
             Test-WsSame $threw $b.Said 'Start-PostBrowser says why and starts nothing'; if (Test-Path -LiteralPath $env:CLIP_BROWSER_PROFILE) { throw 'a profile folder was made' }
             $c = Get-PostCapability; Test-WsSame $c.PostForMe $false 'PostForMe'; Test-WsSame $c.PostForMeSaid $b.Said 'PostForMeSaid'
+            Test-WsSame $c.CopyKey 'Ctrl+C' 'CopyKey on Windows (M10)'; Test-WsSame $c.OpenEarly $false 'OpenEarly on Windows: the window opens after the answer, as always (M14)'
+            $pcPl = @($env:CLIP_PLATFORM_TEST, $env:CLIP_PLATFORM); try { $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; $c = Get-PostCapability; Test-WsSame $c.CopyKey 'Cmd+C' 'CopyKey on a Mac (the per-test seam)'; Test-WsSame $c.OpenEarly $true 'OpenEarly on a Mac' } finally { $env:CLIP_PLATFORM_TEST = $pcPl[0]; $env:CLIP_PLATFORM = $pcPl[1] }
         } finally { $env:CLIP_BROWSER_EXE = $was; $env:CLIP_BROWSER_PROFILE = $null }
     }
     Check 'on a Mac (Test-ClipIsWindows false, Test-ClipIsMac true, in this check only) with no Chrome or Edge, Post for me is withdrawn in plain words that name Chrome or Edge and Safari; the profile is ~/Library/Application Support/ClipStudio/BrowserProfile' {
@@ -305,6 +307,7 @@ try {
             Test-WsSame $dr.Why 'Searches it should rank for: song reaction, first time hearing.  Best cover: the frame at 0:03.  A pause makes people stay.' 'Why'
             Test-WsSame $d.Queue[0].Draft.Ready $false 'clip 04 has no draft'; Test-WsSame $d.Queue[0].Draft.Note '' 'its note'
             Test-WsSame $d.Can.PostForMe $true 'Can.PostForMe (a browser is named)'; Test-WsSame $d.Can.PostForMeSaid '' 'Can.PostForMeSaid'
+            Test-WsSame $d.Can.CopyKey 'Ctrl+C' 'Can.CopyKey (M10)'; Test-WsSame $d.Can.OpenEarly $false 'Can.OpenEarly (M14: Edge as always)'
         }
         Check 'the clip and its still are served only for a file the queue lists (Range answers 206); any other name, a path or ".." is 404' {
             $len = (Get-Item -LiteralPath (Join-Path (Get-PostedFolder) $poName04)).Length

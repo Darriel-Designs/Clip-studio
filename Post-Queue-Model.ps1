@@ -246,8 +246,10 @@ function Start-PostBrowser([int]$Port, [string]$Url) {
     return [Diagnostics.Process]::Start($psi)
 }
 
-# What the Post page can offer on this machine: @{ PostForMe; PostForMeSaid }. A control whose answer is false is withdrawn (with the sentence), never faked.
+# What the Post page can offer on this machine: @{ PostForMe; PostForMeSaid; CopyKey; OpenEarly }. A control whose answer is false is withdrawn (with the sentence), never faked.
+# CopyKey: the key that copies here, for the page's "press <key>" words (M10). OpenEarly: on a Mac the posting window is opened inside the click (Safari's
+# pop-up blocker, M14); elsewhere it opens after the answer, as always.
 function Get-PostCapability {
-    $b = Get-PostBrowser
-    return [ordered]@{ PostForMe = [bool]$b.Can; PostForMeSaid = [string]$b.Said }
+    $b = Get-PostBrowser; $mac = [bool](Test-ClipIsMac)
+    return [ordered]@{ PostForMe = [bool]$b.Can; PostForMeSaid = [string]$b.Said; CopyKey = $(if ($mac) { 'Cmd+C' } else { 'Ctrl+C' }); OpenEarly = $mac }
 }
