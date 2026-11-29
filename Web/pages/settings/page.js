@@ -3,7 +3,7 @@
 //   Clips          Shape, Layouts to make, Whole picture, the three Reactions choices, Facecam area (7)
 //   Words          Captions, Hook headline (2)
 //   Finding        Finding clips by itself, Where a run waits for you (2; "Who does what", today a button here, is the tab beside it)
-//   Look           Look, Font set and Accent (three dials: each pick is worn at once and saved at once, Web/ui/look.js), then Editing (the CapCut kit), House finish and the Quit
+//   Look           Look, Type and Accent (three lists: each pick is worn at once and saved at once, Web/ui/look.js), then Editing (the CapCut kit), House finish and the Quit
 //                  the guide gives this page. The Preview is not shown on this view: it has nothing to say about a look.
 //   Who does what  today's Clip-Seats.ps1 window
 //   Your AI        today's Clip-Ai.ps1 window
@@ -33,7 +33,7 @@
   ClipStudio.registerPage('settings', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el, self = this;
-      root.setAttribute('data-fluid', '');      // this page fills whatever column it is given: the shell widens #content while it is shown, and the page starts right of the open menu (page.css)
+      root.setAttribute('data-fluid', 'beside');      // this page fills whatever column it is given and starts right of the open menu (the shell's rule for a page beside the menu, app.css)
       var S = { data: null, st: null, seats: null, sp: null, ai: null, ap: null, view: 'clips', dirty: { settings: false, seats: false, ai: false }, marked: {}, wantSeat: null, help: false, said: {}, loginSaid: {} };
       self.S = S;
       window.ClipSettingsPage = { state: S };      // read by the tests' headless probe only
@@ -69,7 +69,7 @@
         if (!views[v]) { v = 'clips'; }
         S.view = v; tabs.set(v);
         Object.keys(views).forEach(function (k) { views[k].hidden = k !== v; });
-        pvCol.hidden = !FORM_VIEWS[v] || v === 'look'; root.classList.toggle('sx-wide', !FORM_VIEWS[v] || v === 'look');      // the Preview has nothing to say on the Look view
+        pvCol.hidden = !FORM_VIEWS[v] || v === 'look'; root.classList.toggle('sx-wide', !FORM_VIEWS[v] || v === 'look'); root.classList.toggle('sx-clipsbig', v === 'clips');      // the Preview has nothing to say on the Look view
         var s = S.said[v]; status.set(s ? s.t : '', s ? s.kind : '');
         if (v === 'seats' && !S.seats) { loadSeats(); }
         if (v === 'ai' && !S.ai) { loadAi(); }
@@ -95,24 +95,33 @@
       var redraw = function () { startPreview(); };
       // Clips
       var clipsA = el('div', 'sx-col'), clipsB = el('div', 'sx-col');
-      views.clips.appendChild(el('div', 'sx-cols', [clipsA, clipsB]));
+      // Shape and Layouts first (finding 13, W-0560; AMBER 12:06 pm); the Reactions choices and the Facecam area sit behind one More fold at the foot of this column, which remembers whether he left it open
+      // (this browser only: localStorage, a convenience, never needed). The Whole picture choice is not in it: it shows under the Whole picture row while that switch is on. The freed middle goes to the Preview.
+      var MORE_KEY = 'clipstudio.settings.clips.more', moreOpen = false;
+      try { moreOpen = localStorage.getItem(MORE_KEY) === '1'; } catch (e) { /* no storage: closed */ }
+      var moreFold = ui.fold('More', function () { }, { open: moreOpen, tip: 'The Reactions choices and the Facecam area.' }); moreFold.root.id = 'sx-clips-more'; var clipsMore = moreFold.body;
+      moreFold.root.querySelector('button').addEventListener('click', function () { try { localStorage.setItem(MORE_KEY, moreFold.body.hidden ? '0' : '1'); } catch (e) { /* not remembered */ } });
+      views.clips.appendChild(el('div', 'sx-cols', [clipsA]));
       clipsA.appendChild(group('Shape', [seg('ratio', [{ value: '9:16', text: '9:16' }, { value: '16:9', text: '16:9' }, { value: '1:1', text: '1:1' }, { value: '4:5', text: '4:5' }], redraw, { id: 'sx-ratio', label: 'Shape' }),
         help('9:16 suits TikTok and Shorts. 16:9 only adds captions.')]));
       clipsA.appendChild(group('Layouts to make', [
-        tog('layoutHook', 'Hook cut', 'A flash of the best moment, then the build-up and your reaction', { id: 'sx-l-hook' }),
+        tog('layoutHook', 'Hook cut', 'The best moment first, then the build-up', { id: 'sx-l-hook' }),
         tog('layoutFill', 'Full screen', 'The picture zoomed to fill the frame, sides cut off', { id: 'sx-l-fill' }),
         tog('layoutFit', 'Whole picture', 'Everything in the middle, blurred background', { id: 'sx-l-fit' }),
         tog('layoutGameplay', 'Camera on top', 'Your camera on top, the picture underneath', { id: 'sx-l-gameplay' }),
         tog('layoutStory', 'Story cut', 'Camera on top, full screen at the big moment', { id: 'sx-l-story' }),
         help('Hook cut and Story cut need clips found automatically.')], { cls: 'sx-layouts' }));
-      clipsA.appendChild(group('Whole picture: how much to show', [seg('fitCrop', [{ value: 'original', text: 'Original' }, { value: '4:3', text: '4:3' }, { value: '1:1', text: '1:1' }], redraw, { id: 'sx-fit', label: 'Whole picture: how much of the picture to show' }),
-        help('4:3 and 1:1 trim the sides so the picture is bigger.')], { tip: 'Whole picture: how much of the picture to show' }));
-      clipsB.appendChild(group('Reactions: the picture', [seg('reactionPicture', [{ value: 'faces', text: 'Faces fill the frame' }, { value: 'camera', text: 'Camera on top' }], null, { id: 'sx-rxpic', label: 'Reactions: the picture' }),
+      var fitWrap = el('div', 'sx-fitcrop', [seg('fitCrop', [{ value: 'original', text: 'Original' }, { value: '4:3', text: '4:3' }, { value: '1:1', text: '1:1' }], redraw, { id: 'sx-fit', label: 'Whole picture: how much of the picture to show' }).root,
+        help('4:3 and 1:1 trim the sides so the picture is bigger.')]);
+      C.layoutFit.root.insertAdjacentElement('afterend', fitWrap);
+      function syncFit() { fitWrap.hidden = !(S.st && S.st.layoutFit); }
+      C.layoutFit.root.addEventListener('click', function () { setTimeout(syncFit, 0); });
+      clipsMore.appendChild(group('Reactions: the picture', [seg('reactionPicture', [{ value: 'faces', text: 'Faces fill the frame' }, { value: 'camera', text: 'Camera on top' }], null, { id: 'sx-rxpic', label: 'Reactions: the picture' }),
         help('Faces: close-ups and a player bar. Camera: over the music app.', 'Faces: close-ups of the people, with the song named in a player bar. Camera on top: your camera over the music app.')]));
-      clipsB.appendChild(group('Reactions: who is on top', [help('Two faces stacked: who is on top. Same as the Designer\'s desk.', 'When two close-ups are stacked, who has the top one. The panels are equal and both faces are made the same size. The same choice is on the Designer\'s desk, on the Stages tab.'),
+      clipsMore.appendChild(group('Reactions: who is on top', [help('Two faces stacked: who is on top. Same as the Designer\'s desk.', 'When two close-ups are stacked, who has the top one. The panels are equal and both faces are made the same size. The same choice is on the Designer\'s desk, on the Stages tab.'),
         seg('reactionTop', [{ value: 'left', text: 'Left person' }, { value: 'right', text: 'Right person' }], null, { id: 'sx-rxtop', label: 'Reactions: who is on top' }),
         help('Left and right as the camera sees you.', 'When two close-ups are stacked. Left and right as the camera sees you.')]));
-      clipsB.appendChild(group('Reactions: words when you lean in', [seg('lowChinWords', [{ value: 'above', text: 'Over your hair' }, { value: 'below', text: 'Under your chin' }], null, { id: 'sx-low', label: 'Reactions: where the words go when you lean in' }),
+      clipsMore.appendChild(group('Reactions: words when you lean in', [seg('lowChinWords', [{ value: 'above', text: 'Over your hair' }, { value: 'below', text: 'Under your chin' }], null, { id: 'sx-low', label: 'Reactions: where the words go when you lean in' }),
         help('One person, sitting close: where the words go for the whole clip.', 'One person on camera: when you sit close and there is no room under your chin, the words go in one place for the whole clip. Over your hair: every word at the top of the frame. Under your chin: always under it, as before.')],
         { tip: 'Reactions: where the words go when you lean in' }));
       var camFields = {}; var camRow = el('div', 'sx-cam');
@@ -127,7 +136,8 @@
       var detectNote = el('p', { cls: 'sx-note', id: 'sx-detect-note' });
       var detect = ui.button('Detect from Streamlabs', { icon: 'search', onClick: function () { detectCam(); } }); detect.id = 'sx-detect';
       var detectWrap = el('div', 'sx-detect', [detect, detectNote]);
-      clipsB.appendChild(group('Facecam area (for the Gameplay layout)', [camRow, detectWrap], { id: 'sx-facecam' }));
+      clipsMore.appendChild(group('Facecam area (for the Gameplay layout)', [camRow, detectWrap], { id: 'sx-facecam' }));
+      clipsA.appendChild(moreFold.root);
       // Words
       var wordsA = el('div', 'sx-col'), wordsB = el('div', 'sx-col'); views.words.appendChild(el('div', 'sx-cols', [wordsA, wordsB]));
       var capT = tog('captions', 'Burn spoken words into the clips', ' ', { id: 'sx-captions', redraw: true });
@@ -157,7 +167,7 @@
       var askT = ui.toggle({ text: 'Don\'t ask me when opening', tip: 'The Windows app then opens in the look you picked, without asking. The picker stays here.', onChange: function (on) {
         api.postJson('/api/settings/ask-look', { ask: !on }).then(function (a) { say(a.data.Said); }, function (e) { askT.set(!on); say(String(e.message), 'bad'); });
       } }); askT.root.id = 'sx-asklook';
-      // The look, the font set and the accent the whole app wears (W-0578, W-0592, W-0565; AMBER 10:35 am: settings of the app, so here, as dials). A pick is worn at once (ClipLook) and saved at once
+      // The look, the type and the accent the whole app wears (W-0578, W-0592, W-0565; AMBER 10:35 am: settings of the app, so here; 11:57 am: as lists). A pick is worn at once (ClipLook) and saved at once
       // (POST /api/shell/look): no Save press, no reload. The lists, their colours and the saved names come from /api/shell/looks; a colour is only drawn when it is the server's own #rrggbb or rgba().
       var LK = { data: null, cur: { look: 'controlroom', fonts: 'a', accent: 'own' }, dials: null, seq: 0, own: [] };
       var lookRow = el('div', { id: 'sx-looks' });
@@ -185,22 +195,20 @@
         LK.data = d; LK.cur = { look: d.Worn || d.Saved, fonts: d.FontSet, accent: d.Accent };
         askT.root.hidden = d.Applies !== 'windows';      // only the Windows app asks which look when it opens: withdrawn where there is none, never faked
         if (LK.dials) { LK.dials.look.set(LK.cur.look); LK.dials.fonts.set(LK.cur.fonts); LK.dials.accent.set(LK.cur.accent); paintOwn(); wear(); return; }
+        // Three LISTS, each choice seen at once (AMBER 11:57 am: the dial stays only where a dropdown would be). A font row is drawn in its own face: the name of the set, then ONE line with its two fonts.
         LK.dials = {};
-        LK.dials.look = ui.dial({ label: 'Look', rows: 6, rowH: 56, value: LK.cur.look, onChange: function (v) { choose('look', v); },
-          items: (d.Looks || []).map(function (k) { return { value: k.Name, text: k.Label, k: k }; }),
-          make: function (n, it) { n.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [chip(it.k.Colours.Page, 'sx-sw'), chip(it.k.Colours.Accent, 'sx-sw'), chip(it.k.Colours.Main, 'sx-sw')]), el('span', 'text', it.text)])); } });
-        LK.dials.fonts = ui.dial({ label: 'Font set', rows: 4, rowH: 100, value: LK.cur.fonts, onChange: function (v) { choose('fonts', v); },
-          items: (d.FontSets || []).map(function (f) { return { value: f.Name, text: f.Label, f: f, tip: f.Words }; }),
-          make: function (n, it) { var a = el('span', 'text', it.text), w = el('span', 'ui-sub', it.f.Words); a.style.fontFamily = '"' + it.f.Face + '", sans-serif'; if (it.f.Name === 'archivo') { a.style.fontStretch = '125%'; } w.style.fontFamily = '"' + it.f.Mono + '", monospace'; n.appendChild(a); n.appendChild(w); } });
-        LK.dials.accent = ui.dial({ label: 'Accent', rows: 7, rowH: 52, value: LK.cur.accent, onChange: function (v) { choose('accent', v); },
-          items: (d.Accents || []).map(function (x) { return { value: x.Name, text: x.Label, x: x }; }),
-          make: function (n, it) { var c1 = chip(it.x.Accent, 'sx-sw'), c2 = chip(it.x.Main, 'sx-sw'); if (!it.x.Accent) { LK.own = [c1, c2]; } n.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [c1, c2]), el('span', 'text', it.text)])); } });
-        LK.dials.look.root.id = 'sx-dial-look'; LK.dials.fonts.root.id = 'sx-dial-fonts'; LK.dials.accent.root.id = 'sx-dial-accent';
-        lookRow.appendChild(lookColumn('Look', LK.dials.look)); lookRow.appendChild(lookColumn('Font set', LK.dials.fonts)); lookRow.appendChild(lookColumn('Accent', LK.dials.accent));
+        LK.dials.look = ui.pickGrid((d.Looks || []).map(function (k) { return { value: k.Name, text: k.Label, k: k }; }), { label: 'Look', cls: 'sx-lklist', value: LK.cur.look, onChange: function (v) { choose('look', v); },
+          make: function (b, it) { b.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [chip(it.k.Colours.Page, 'sx-sw'), chip(it.k.Colours.Accent, 'sx-sw'), chip(it.k.Colours.Main, 'sx-sw')]), el('span', 'text', it.text)])); } });
+        LK.dials.fonts = ui.pickGrid((d.FontSets || []).map(function (f) { return { value: f.Name, text: f.Label, f: f }; }), { label: 'Type', cls: 'sx-lklist sx-lkfonts', value: LK.cur.fonts, onChange: function (v) { choose('fonts', v); },
+          make: function (b, it) { var a = el('span', 'text', it.text), w = el('span', 'ui-sub', it.f.Words); a.style.fontFamily = '"' + it.f.Face + '", sans-serif'; if (it.f.Name === 'archivo') { a.style.fontStretch = '125%'; } w.style.fontFamily = '"' + it.f.Mono + '", monospace'; b.appendChild(a); b.appendChild(w); } });
+        LK.dials.accent = ui.pickGrid((d.Accents || []).map(function (x) { return { value: x.Name, text: x.Label, x: x }; }), { label: 'Accent', cls: 'sx-lklist', value: LK.cur.accent, onChange: function (v) { choose('accent', v); },
+          make: function (b, it) { var c1 = chip(it.x.Accent, 'sx-sw'), c2 = chip(it.x.Main, 'sx-sw'); if (!it.x.Accent) { LK.own = [c1, c2]; } b.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [c1, c2]), el('span', 'text', it.text)])); } });
+        LK.dials.look.root.id = 'sx-list-look'; LK.dials.fonts.root.id = 'sx-list-fonts'; LK.dials.accent.root.id = 'sx-list-accent';
+        lookRow.appendChild(lookColumn('Look', LK.dials.look)); lookRow.appendChild(lookColumn('Type', LK.dials.fonts)); lookRow.appendChild(lookColumn('Accent', LK.dials.accent));
         paintOwn(); wear();
       }
       function loadLooks() { return api.fetchJson('/api/shell/looks').then(drawLooks, function (e) { say(String(e.message || e), 'bad'); }); }
-      lookA.appendChild(group('', [lookRow, askT.root]));      // each dial carries its own label
+      lookA.appendChild(group('', [lookRow, askT.root]));      // each list carries its own label
       var kitT = tog('editKit', 'Also save a CapCut kit', 'Separate camera, game and captions', { id: 'sx-kit' });
       var kitGroup = group('Editing', [kitT]); lookB.appendChild(kitGroup);
       // R4 (W-0626): House finish in Resolve, the three choices one under another and the finish pack's line under them (Clip-Settings.glass.ps1, skin 7e16d06)
@@ -231,7 +239,7 @@
       var pvNext = ui.button('Another frame', { onClick: function () { startPreview(Math.max(0, pv.at) + 6); } }); pvNext.id = 'sx-pv-next';
       pvCol.appendChild(el('div', 'sx-pvbtns', [pvRefresh, pvNext]));
       function setNote(t, full) { var s = shortText(t); pvNote.textContent = s.text; if (full || s.tip) { ui.tip(pvNote, full || s.tip); } else { pvNote.removeAttribute('title'); pvNote.removeAttribute('aria-description'); } }
-      setNote('A still from your newest clip, with these settings, saved or not.', 'A still from your newest clip, drawn with the settings on the left, saved or not.');
+      setNote('A still of your newest clip with these settings.', 'A still from your newest clip, drawn with the settings on the left, saved or not.');
       function clockOf(t) { return ui.formatTime(Number(t) || 0); }
       // COPIED FROM Clip-Settings.glass.ps1:415-441 (Show-PreviewImage): which still, and what is said under it
       function madeName(which, info) {
@@ -251,7 +259,7 @@
           pvImg.src = '/api/settings/preview-image?name=' + encodeURIComponent(name) + '&v=' + pv.stamp;
         } else {
           pvImg.hidden = true; pvImg.removeAttribute('src');
-          pvStatus.textContent = info ? 'This layout is not made with the current shape or facecam area.' : (pv.tried ? 'The preview could not be made. See Activity on Recordings.' : '');
+          pvStatus.textContent = info ? 'Not made with this shape or facecam area.' : (pv.tried ? 'The preview could not be made. See Activity on Recordings.' : '');
           if (!info && pv.tried) { ui.tip(pvStatus, 'The preview could not be made. The details are in the Activity list on Recordings.'); }
         }
         if (info) {
@@ -265,11 +273,10 @@
       function startPreview(at) {
         if (!S.data) { return; }
         if (at === undefined) { at = pv.at; }
-        if (!S.data.PreviewClip) { pvStatus.textContent = 'No clip to preview yet. Record or clip something first.'; return; }
+        if (!S.data.PreviewClip) { pvStatus.textContent = 'No clip to preview yet.'; ui.tip(pvStatus, 'Record or clip something first.'); return; }
         if (pv.running) { pv.pending = true; pv.pendingAt = at; return; }
         pv.running = true; pv.pending = false; pv.tried = true;
-        if (pvImg.hidden) { pvStatus.textContent = 'Making preview...'; }
-        setNote('Updating preview...');
+        pvStatus.textContent = pvImg.hidden ? 'Making preview...' : 'Updating preview...';      // the one status line, in one place
         var body = { settings: collect() }; if (at >= 0) { body.at = at; }
         api.startJob('/api/settings/preview', body, function (j) {
           if (j.State === 'running' || j.State === 'unknown') { return; }
@@ -302,6 +309,7 @@
         C.resolveFinish.set(st.resolveFinish || 'all');
         var fp = d.FinishPack || {}; finLine.textContent = fp.Line || ''; if (fp.Tip) { ui.tip(finLine, fp.Tip); } else { finLine.removeAttribute('title'); finLine.removeAttribute('aria-description'); }
         askT.set(!d.AskLook);
+        syncFit();
         pvWhich.set(pv.which);
       }
       function collect() {

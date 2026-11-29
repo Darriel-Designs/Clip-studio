@@ -38,7 +38,7 @@ function ConvertTo-ShellColour([string]$Hex) {
 # job (Get-ClipTheme <name>: the page, a panel, the words, the quieter words, the selected thing, the main button and its words, an "on" thing) so each choice can show itself.
 # Saved is the look in settings.json (Get-SkinPick: Control room when none is saved); Ask is whether the Windows app asks when it opens (Get-SkinAsk).
 # Worn is the look the web pages wear: the saved one (L5, 11-29: the pages have six looks now, Web\ui\ui.css). FontSet and Accent are the saved font set and accent, FontSets and Accents their
-# lists, and Foot the menu's footer line, "Look: Control room, Barlow Condensed with JetBrains Mono" (sentence case, no dots; the fonts are named by what they are). Applies says where the Windows app wears the saved look: its windows read the same key;
+# lists, and Foot the menu's footer line, "Look: Control room" with the default type, "Look: Control room, set A" when one of his sets is worn (sentence case, no dots). Applies says where the Windows app wears the saved look: its windows read the same key;
 # on a machine without them (a Mac) the Windows app is not there, and the page is told so rather than shown a change that does not happen (the web pages wear it either way).
 function Get-ShellLooks {
     $saved = Get-SkinPick; $fonts = Get-FontSetPick; $accent = Get-AccentPick
@@ -52,11 +52,11 @@ function Get-ShellLooks {
     })
     $fontSets = @(foreach ($f in $script:FontSetList) { [ordered]@{ Name = [string]$f.Name; Label = [string]$f.Label; Words = [string]$f.Words; Face = [string]$f.Face; Mono = [string]$f.Mono; Saved = ([string]$f.Name -eq $fonts) } })
     $accents = @(foreach ($a in $script:AccentList) { [ordered]@{ Name = [string]$a.Name; Label = [string]$a.Label; Accent = [string]$a.Accent; Main = [string]$a.Main; Saved = ([string]$a.Name -eq $accent) } })
-    $lookLabel = [string](@($script:SkinList | Where-Object { $_.Name -eq $saved })[0].Label); $fontLabel = [string](@($script:FontSetList | Where-Object { $_.Name -eq $fonts })[0].Label)
+    $lookLabel = [string](@($script:SkinList | Where-Object { $_.Name -eq $saved })[0].Label); $fontFoot = [string](@($script:FontSetList | Where-Object { $_.Name -eq $fonts })[0].Foot)
     $win = [bool](Test-ClipIsWindows)
     return [ordered]@{
         Looks = $looks; Saved = $saved; Ask = [bool](Get-SkinAsk); Worn = $saved; Applies = $(if ($win) { 'windows' } else { 'none' })
-        FontSet = $fonts; FontSets = $fontSets; Accent = $accent; Accents = $accents; Foot = ('Look: ' + $lookLabel + ', ' + $fontLabel)
+        FontSet = $fonts; FontSets = $fontSets; Accent = $accent; Accents = $accents; Foot = ('Look: ' + $lookLabel + $(if ($fontFoot) { ', ' + $fontFoot } else { '' }))
         Said = $(if ($win) { 'These pages and the Windows app both wear the look you save.' } else { 'Not available on this machine: the Windows app. These pages wear the look you save.' })
     }
 }
@@ -117,7 +117,7 @@ Register-ClipRoute -Method POST -Page shell -Path '/api/shell/look' -MaxBody 256
         $want[$p.Key] = $v
         if ($v -cne $p.Now) {
             $lab = [string](@($p.Labels | Where-Object { $_.Name -eq $v })[0].Label); $changes += $p.Key; $logs += ($p.Log -f $p.Now, $v)
-            $said += $(if ($p.Key -eq 'accent') { "Saved: accent $($lab.Substring(0, 1).ToLower() + $lab.Substring(1))." } elseif ($p.Key -eq 'fonts') { "Saved: font $lab." } else { "Saved: $lab." })
+            $said += $(if ($p.Key -eq 'accent') { "Saved: accent $($lab.Substring(0, 1).ToLower() + $lab.Substring(1))." } elseif ($p.Key -eq 'fonts') { "Saved: type $($lab.Substring(0, 1).ToLower() + $lab.Substring(1))." } else { "Saved: $lab." })
         }
     }
     if (-not $changes.Count) { return (Out-ClipDone '' ([ordered]@{ Said = $(if ($want.ContainsKey('look') -and $want.Count -eq 1) { "$([string](@($script:SkinList | Where-Object { $_.Name -eq $want.look })[0].Label)) is the saved look already." } else { 'That is saved already.' }); Looks = (Get-ShellLooks) })) }
