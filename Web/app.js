@@ -92,10 +92,11 @@
   // ---------- the side menu ----------
   function buildMenu() {
     $('menu-toggle').querySelector('.ico').appendChild(icon('menu'));
-    var box = $('menu-rows'), approved = shell.look === 'approved', lastGroup = 1;
+    var box = $('menu-rows'), sbox = $('strip-rows'), approved = shell.look === 'approved', lastGroup = 1;
+    $('menu-fold').appendChild(foldArrow());
     var order = approved ? TODAY_ORDER.map(function (k) { return PAGES.filter(function (p) { return p.key === k; })[0]; }) : PAGES;
     order.forEach(function (p) {
-      if (!approved && (p.group || 1) !== lastGroup) { box.appendChild(el('div', { cls: 'menu-hair', attrs: { 'aria-hidden': 'true' } })); lastGroup = p.group || 1; }
+      if (!approved && (p.group || 1) !== lastGroup) { box.appendChild(el('div', { cls: 'menu-hair', attrs: { 'aria-hidden': 'true' } })); sbox.appendChild(el('div', { cls: 'menu-hair', attrs: { 'aria-hidden': 'true' } })); lastGroup = p.group || 1; }
       var b = el('button', 'menu-row'); b.type = 'button'; b.dataset.page = p.key;
       b.title = p.tip ? (p.name + ': ' + p.tip) : p.name;
       b.setAttribute('aria-label', p.name);
@@ -105,20 +106,53 @@
       var dot = el('span', 'dot'); dot.hidden = true; b.appendChild(dot);
       b.addEventListener('click', function () { showPage(p.key, p.params); });
       box.appendChild(b);
-      menu.rows[p.key] = { button: b, cnt: cnt, dot: dot, page: p };
+      // the strip: the same page as one icon, always there; the names open beside it
+      var sb = el('button', 'strip-btn'); sb.type = 'button'; sb.dataset.strip = p.key; sb.title = b.title; sb.setAttribute('aria-label', p.name); sb.tabIndex = -1;
+      var sic = el('span', 'ico'); sic.appendChild(icon(p.icon)); sb.appendChild(sic);
+      var sdot = el('span', 'dot'); sdot.hidden = true; sb.appendChild(sdot);
+      sb.addEventListener('click', function () { showPage(p.key, p.params); });
+      sbox.appendChild(sb);
+      menu.rows[p.key] = { button: b, strip: sb, cnt: cnt, dot: dot, sdot: sdot, page: p };
     });
-    $('menu-toggle').addEventListener('click', function () { setMenuOpen(!menu.open, true); if (shell.saveWanted) { postJson('/api/shell/fold', { state: menu.open ? 'open' : 'folded' }).catch(function () { /* not remembered: nothing else is wrong */ }); } });
+    $('menu-toggle').addEventListener('click', function () { chooseFold(!menu.open); });
+    $('menu-fold').addEventListener('click', function () { chooseFold(false); $('menu-toggle').focus(); });
+    // Escape folds the menu only while the focus is in the strip or the menu itself (never from the page)
+    function escFold(e) { if (e.key === 'Escape' && menu.open) { chooseFold(false); $('menu-toggle').focus(); } }
+    $('side-menu').addEventListener('keydown', escFold); $('menu-strip').addEventListener('keydown', escFold);
+  }
+  // The fold arrow of the menu's head: two chevrons pointing left (drawn here; no character outside ASCII in a web file)
+  function foldArrow() {
+    var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('focusable', 'false'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor');
+    s.setAttribute('stroke-width', '1.6'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
+    ['M12.5 6l-6 6 6 6', 'M19 6l-6 6 6 6'].forEach(function (d) { var p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); s.appendChild(p); });
+    return s;
+  }
+  // His own open or fold (the arrow, or Escape in the menu): it moves the menu and is remembered, as settings.json 'menu' (the server's /api/shell/fold). A page pick or a press on the page never does this.
+  function chooseFold(open) {
+    setMenuOpen(open, true);
+    if (shell.saveWanted) { postJson('/api/shell/fold', { state: open ? 'open' : 'folded' }).catch(function () { /* not remembered: nothing else is wrong */ }); }
+  }
+  // How the menu rests at a start: the way he left it. The server says whether he ever chose (FoldSaved); a menu nobody set rests OPEN, the first start ever.
+  function restingFold(f) { return f.Fold === 'open' || f.FoldSaved === false; }
+  // The look's name for the menu's footer, from where the app already knows it (/api/shell/looks: the look the web pages wear). The font set is not known anywhere yet, so only the look is shown.
+  function setFooter() {
+    fetchJson('/api/shell/looks').then(function (j) {
+      var name = '', worn = j && j.Worn;
+      ((j && j.Looks) || []).forEach(function (k) { if (k.Name === worn) { name = k.Label; } });
+      if (name) { $('menu-foot').textContent = 'Look: ' + name; }
+    }, function () { /* no footer: nothing else is wrong */ });
   }
   function setCounts(d) {
     PAGES.forEach(function (p) {
       var r = menu.rows[p.key];
       var n = p.count ? Number(d[p.count] || 0) : 0;
       r.cnt.textContent = n > 0 ? '[' + n + ']' : '';
-      if (p.dot) { r.dot.hidden = !(Number(d[p.dot] || 0) > 0); }
+      if (p.dot) { r.dot.hidden = r.sdot.hidden = !(Number(d[p.dot] || 0) > 0); }
     });
     if (d.Status !== undefined) { $('status-line').textContent = d.Status || ''; }
   }
-  // The mark: ONE element (the warm fill and its 2 px gold edge) that slides from the old page's row to the new one, 220 ms, ease in and out. The first time it is simply in place.
+  // The mark: ONE element (the warm fill, and its glow) that slides from the old page's row to the new one, 220 ms, ease in and out. The first time it is simply in place.
   function placeMark(animate) {
     var mark = $('menu-mark'), r = menu.rows[ROW_OF[menu.page] || menu.page];
     if (!r) { mark.style.visibility = 'hidden'; menu.markPlaced = false; return; }
@@ -143,20 +177,22 @@
     m.classList.toggle('open', open);
     if (!animate) { void m.offsetWidth; m.style.transition = ''; }
     $('menu-toggle').title = open ? 'Fold the menu' : 'Open the menu';
+    $('menu-strip').classList.toggle('menu-is-open', open);
     $('menu-toggle').setAttribute('aria-expanded', open ? 'true' : 'false');
     setMenuReach();
   }
-  // The open menu never sits over a control he is using: it is a navigator. It folds itself when a page is picked, when he presses on the page or tabs into it,
-  // and on Escape; the web window always opens with it folded (?menu=open opens it, for a picture). Folding this way is not remembered: only the toggle is.
-  function foldIfOpen() { if (menu.open) { setMenuOpen(false, true); } }
-  // The open menu stops above whatever the page says (the Preview's timeline: Clip-Home.ps1 Set-MenuReach). Everywhere else it is as tall as the window.
+  // The menu rests the way he left it and only he moves it: its own arrow, or Escape while the focus is in it. Picking a page or pressing on the page leaves it as it is.
+  // An address that names a page or a fold (a picture, a test) starts as the address says, folded unless ?menu=open, and saves nothing.
+  // The strip is always there, the full height. The open menu is a panel beside it: it starts at the top of the page area and stops above whatever the page says (the Preview's timeline:
+  // Clip-Home.ps1 Set-MenuReach); on a page that says nothing it ends where the page area ends.
   function setMenuReach() {
     var m = $('side-menu'), def = shell.defs[menu.page], stop = (menu.open && def && def.menuStop && shell.mounted[menu.page]) ? def.menuStop() : null;
-    if (stop) {
-      var win = $('win').getBoundingClientRect(), tl = stop.getBoundingClientRect();
-      var y = tl.top - win.top - 1;
-      m.style.bottom = 'auto'; m.style.height = Math.max(120, y - 14 - 1) + 'px';
-    } else { m.style.height = ''; m.style.bottom = ''; }
+    var win = $('win').getBoundingClientRect(), host = $('host').getBoundingClientRect(), top = host.top - win.top;
+    m.style.top = top + 'px';
+    // --menu-over (on #win): how many px the OPEN panel covers over the page column's left edge (its right edge, 56 + 265, less #content's left); 0px folded. A page keeps its words clear of it with calc(var(--menu-over, 0px) + 30px).
+    $('win').style.setProperty('--menu-over', (menu.open ? Math.max(0, Math.round(56 + 265 - ($('content').getBoundingClientRect().left - win.left))) : 0) + 'px');
+    if (stop) { m.style.bottom = 'auto'; m.style.height = Math.max(120, stop.getBoundingClientRect().top - win.top - top - 1) + 'px'; }
+    else { m.style.height = ''; m.style.bottom = Math.max(0, win.bottom - host.bottom) + 'px'; }
   }
 
   // ---------- the pages ----------
@@ -197,11 +233,11 @@
   function showPage(key, params) {
     if (ALIAS[key]) { var al = ALIAS[key]; key = al.page; params = Object.assign({}, al.params, params || {}); }
     var before = menu.page, seq = ++showSeq;
-    if (before !== null) { foldIfOpen(); }      // a pick folds the open menu; the first page of a start does not (?menu=open shows it open)
     if (before !== key) { leaveCurrent(); }
     menu.page = key;
     var row = ROW_OF[key] || key;
-    PAGES.forEach(function (p) { var b = menu.rows[p.key].button; if (p.key === row) { b.setAttribute('aria-current', 'page'); } else { b.removeAttribute('aria-current'); } });
+    $('first-screen').hidden = true;
+    PAGES.forEach(function (p) { var rr = menu.rows[p.key]; if (p.key === row) { rr.button.setAttribute('aria-current', 'page'); rr.strip.setAttribute('aria-current', 'page'); } else { rr.button.removeAttribute('aria-current'); rr.strip.removeAttribute('aria-current'); } });
     placeMark(before !== null && before !== key);
     var note = $('page-note');
     if (!shell.exists[key]) {
@@ -225,6 +261,20 @@
       return null;
     });
   }
+  // The first screen of a start with nothing made: no page is current, so no row is marked. Any page shown after it takes its place.
+  function showFirstScreen() {
+    var box = $('first-screen');
+    showSeq++; leaveCurrent(); menu.page = null;
+    PAGES.forEach(function (p) { menu.rows[p.key].button.removeAttribute('aria-current'); menu.rows[p.key].strip.removeAttribute('aria-current'); });
+    placeMark(false);
+    $('page-note').hidden = true;
+    if (!box.firstChild) {
+      box.appendChild(el('p', 'first-line', 'Nothing is made yet. Pick a recording to start.'));
+      box.appendChild(UI.button('Open Recordings', { size: 'big', onClick: function () { showPage('home'); } }));
+    }
+    box.hidden = false; setMenuReach();
+    return Promise.resolve(null);
+  }
   // The last page shown is remembered in settings.json (webPage). Not when the address chose the page or the fold (a picture, a test).
   function remember(key) { if (shell.saveWanted && key !== shell.lastSaved && key !== 'demo') { shell.lastSaved = key; postJson('/api/shell/page', { page: key }).catch(function () { /* not remembered */ }); } }
   function refreshShell() { return fetchJson('/api/shell').then(function (f) { shell.facts = f; setCounts(f); return f; }, function () { return null; }); }
@@ -245,19 +295,18 @@
     document.documentElement.setAttribute('data-look', shell.look);
     buildMenu();
     shell.facts = f; (f.Pages || []).forEach(function (k) { shell.exists[k] = true; }); setCounts(f);
-    setMenuOpen(q.get('menu') === 'open', false);
-    var first = q.get('page') || f.LastPage || f.Opening || 'preview';
+    setMenuOpen(q.get('menu') ? q.get('menu') === 'open' : (shell.saveWanted ? restingFold(f) : false), false);
+    setFooter();
     shell.lastSaved = f.LastPage;
+    // The first page: the address (?page=) wins. Otherwise the server's Opening (Get-OpeningPage): 'preview' when a finished clip exists, else 'home' (nothing made yet), which shows the first
+    // screen, one line that says what to do first. The last page used is not read.
+    var first = q.get('page') || (f.Opening === 'preview' ? 'preview' : null);
+    if (!first) { return showFirstScreen(); }
     return showPage(first, { clip: q.get('clip') });
   }).then(function () {
     setMenuReach(); document.documentElement.setAttribute('data-ready', '1'); document.dispatchEvent(new CustomEvent('cs-ready'));
   }, function (err) { var n = $('page-note'); n.textContent = String(err && err.message ? err.message : err); n.hidden = false; });
   window.addEventListener('resize', function () { setMenuReach(); placeMark(false); });
-  $('host').addEventListener('pointerdown', foldIfOpen);
-  var tabAt = 0;      // focus that Tab moved into the page folds the menu; focus a page's own script moves does not
-  document.addEventListener('keydown', function (e) { if (e.key === 'Tab') { tabAt = Date.now(); } }, true);
-  $('host').addEventListener('focusin', function () { if (Date.now() - tabAt < 600) { foldIfOpen(); } });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && menu.open) { foldIfOpen(); $('menu-toggle').focus(); } });
   // The window is closing: each page shown so far gets its close hook (My socials saves what is unsaved, as today's Close-Page does).
   window.addEventListener('pagehide', function () { Object.keys(shell.mounted).forEach(function (k) { var d = shell.defs[k]; if (d && d.close) { try { d.close(); } catch (e) { /* closing */ } } }); });
   setInterval(function () { if (!document.hidden) { refreshShell(); } }, 15000);

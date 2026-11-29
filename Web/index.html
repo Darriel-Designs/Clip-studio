@@ -23,14 +23,19 @@
 
     <main id="host">
       <p id="page-note" hidden></p>
+      <section id="first-screen" aria-label="First steps" hidden></section>
     </main>
   </div>
 
-  <nav id="side-menu" aria-label="Pages">
+  <nav id="menu-strip" aria-label="Pages">
+    <button id="menu-toggle" class="strip-btn" type="button" title="Open the menu" aria-expanded="false" aria-controls="side-menu"><span class="ico" data-icon="menu"></span></button>
+    <div id="strip-rows"></div>
+  </nav>
+  <nav id="side-menu" aria-label="Page names">
     <div id="menu-mark" aria-hidden="true"><span class="mark-edge"></span></div>
-    <button id="menu-toggle" class="menu-row" type="button" title="Open the menu" aria-expanded="false"><span class="ico" data-icon="menu"></span><span class="name">Menu</span></button>
-    <div class="menu-hair" aria-hidden="true"></div>
+    <div id="menu-head"><span class="wordmark">CLIP STUDIO</span><button id="menu-fold" type="button" title="Fold the menu" aria-label="Fold the menu"></button></div>
     <div id="menu-rows"></div>
+    <p id="menu-foot" class="menu-foot" aria-hidden="true"></p>
   </nav>
 </div>
 <!--probe-->

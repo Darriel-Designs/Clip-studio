@@ -44,6 +44,14 @@ function Get-MenuFold([string]$File = $script:SettingsFile) {
     } catch { Add-SilentError $_; $m = 'folded' }
     return $m
 }
+# Whether he has ever chosen the fold: the "menu" key holds open or folded. Get-MenuFold answers 'folded' for a missing key too, so the web page asks this to tell a menu nobody set (it opens
+# on the first start ever) from one he folded himself (L1, 11-29).
+function Test-MenuFoldSaved([string]$File = $script:SettingsFile) {
+    try {
+        if ($File -and (Test-Path $File)) { $j = Get-Content $File -Raw -Encoding UTF8 | ConvertFrom-Json; if ($j.menu -and ([string]$j.menu).Trim().ToLower() -in 'open', 'folded') { return $true } }
+    } catch { Add-SilentError $_ }
+    return $false
+}
 # Saves the menu's state the way Save-SkinChoice saves the look: through Save-ClipSettings, keeping every other key as it is. Anything but open or folded is refused ($false).
 function Save-MenuFold([string]$State) {
     $State = $State.Trim().ToLower(); if ($State -notin 'open', 'folded') { return $false }
