@@ -10,6 +10,7 @@
 param([string]$Preview, [switch]$Embedded)
 
 . (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'Settings-Model.ps1')      # the presets, the key store and the two checks, shared with the web Settings page
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [ai] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
@@ -17,7 +18,7 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 $c = Get-ClipTheme; $light = [bool]$c.Light
-$presets = [ordered]@{ openai = @{ label = 'OpenAI'; base = 'https://api.openai.com/v1' }; gemini = @{ label = 'Gemini'; base = 'https://generativelanguage.googleapis.com/v1beta/openai' }; local = @{ label = 'On this PC'; base = 'http://localhost:11434/v1' }; custom = @{ label = 'Custom'; base = '' } }
+$presets = $script:SmPresets
 
 function Get-SeatCard([string]$x, [string]$title, [string]$what, [bool]$allowNone) {
     $field = { param($name, $tip, $max) "<Border CornerRadius=`"9`" Background=`"$($c.Field)`" BorderBrush=`"$($c.FieldBorder)`" BorderThickness=`"1`" Height=`"34`"><TextBox x:Name=`"$name`" Background=`"Transparent`" BorderThickness=`"0`" Foreground=`"$($c.Text)`" CaretBrush=`"$($c.Text)`" VerticalContentAlignment=`"Center`" Margin=`"8,0`" MaxLength=`"$max`" ToolTip=`"$tip`"/></Border>" }
@@ -194,11 +195,7 @@ function Test-Seat([string]$x) {
     if ($s.kind -eq 'other' -and (-not $s.base -or -not $s.model)) { (N "${x}Status").Text = 'Fill in the address and the model name first.'; return }
     (N "${x}Status").Text = 'Asking it one short question...'; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     $seat = [pscustomobject]@{ kind = $s.kind; base = $s.base; model = $s.model; keyEnv = $(if ($x -eq 'P') { 'CLIPSTUDIO_PILOT_KEY' } else { 'CLIPSTUDIO_COPILOT_KEY' }); name = $(if ($s.model) { $s.model } else { 'Claude' }) }
-    try {
-        $sw = [Diagnostics.Stopwatch]::StartNew()
-        $a = Invoke-AiSeat $seat 'You are a connection test. Reply with the single word READY.' @(@{ role = 'user'; content = 'Are you there?' }) 90
-        (N "${x}Status").Text = "It answered in $([Math]::Round($sw.Elapsed.TotalSeconds, 1)) s: `"$((([string]$a) -replace '\s+', ' ').Trim().Substring(0, [Math]::Min(40, (([string]$a) -replace '\s+', ' ').Trim().Length)))`""
-    } catch { (N "${x}Status").Text = "No answer: $((([string]$_.Exception.Message) -replace '\s+', ' '))" }
+    (N "${x}Status").Text = (Invoke-SmAiTest $seat).Said
 }
 
 # ---------- Claude logins: the sign-ins the app takes in turn (settings.json "claudeLogins", Common.ps1) ----------
@@ -303,12 +300,12 @@ foreach ($x in 'P', 'C') {
     (N "${x}KeySave").Add_Click({ param($src, $e)
         $xx = ([string]$src.Name).Substring(0, 1); $k = ([string](N "${xx}Key").Password).Trim()
         if (-not $k) { (N "${xx}Status").Text = 'Paste the key in the box first.'; return }
-        $name = Get-KeyName $xx; [Environment]::SetEnvironmentVariable($name, $k, 'User'); [Environment]::SetEnvironmentVariable($name, $k, 'Process')
-        (N "${xx}Key").Clear(); Write-Log "key saved for the $(if ($xx -eq 'P') { 'pilot' } else { 'co-pilot' })"; (N "${xx}Status").Text = 'Key saved. Press Test this AI to check it.'; Show-Seat $xx })
+        $a = Save-SmAiKey (Get-KeyName $xx) $k; if (-not $a.Ok) { (N "${xx}Status").Text = $a.Said; return }
+        (N "${xx}Key").Clear(); Write-Log "key saved for the $(if ($xx -eq 'P') { 'pilot' } else { 'co-pilot' })"; (N "${xx}Status").Text = $a.Said; Show-Seat $xx })
     (N "${x}KeyRemove").Add_Click({ param($src, $e)
         $xx = ([string]$src.Name).Substring(0, 1); $name = Get-KeyName $xx
-        [Environment]::SetEnvironmentVariable($name, $null, 'User'); [Environment]::SetEnvironmentVariable($name, $null, 'Process')
-        Write-Log "key removed for the $(if ($xx -eq 'P') { 'pilot' } else { 'co-pilot' })"; (N "${xx}Status").Text = 'Key removed.'; Show-Seat $xx })
+        $a = Remove-SmAiKey $name; if (-not $a.Ok) { (N "${xx}Status").Text = $a.Said; Show-Seat $xx; return }
+        Write-Log "key removed for the $(if ($xx -eq 'P') { 'pilot' } else { 'co-pilot' })"; (N "${xx}Status").Text = $a.Said; Show-Seat $xx })
 }
 (N 'RoleBackup').Add_Click({ Show-Seat 'C'; Mark-Dirty }); (N 'RoleCheck').Add_Click({ Show-Seat 'C'; Mark-Dirty })
 (N 'SaveButton').Add_Click({ [void](Save-Seats) })

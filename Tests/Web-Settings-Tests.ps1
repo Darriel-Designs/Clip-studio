@@ -101,11 +101,17 @@ function Stop-SxEdge($e) { Stop-WebEdge $e; $script:sxE = $null }
 # ---------- the fixture ----------
 $sxAppSettings = Join-Path $root 'settings.json'; $sxAppBefore = Get-SxBytes $sxAppSettings
 $sxAppSeats = Join-Path $root 'Feedback\seats.json'; $sxSeatsBefore = Get-SxBytes $sxAppSeats
-$sxEnv = @{}; foreach ($k in 'CLIP_LOGINS_STATE', 'CLIP_LOGINS_HOME', 'CLIP_CLAUDE_EXE', 'CLIPSTUDIO_RECORDINGS') { $sxEnv[$k] = [Environment]::GetEnvironmentVariable($k) }
+$sxEnv = @{}; foreach ($k in 'CLIP_LOGINS_STATE', 'CLIP_LOGINS_HOME', 'CLIP_CLAUDE_EXE', 'CLIPSTUDIO_RECORDINGS', 'CLIP_PLATFORM_TEST', 'CLIP_KEYCHAIN_EXE', 'CLIP_KEYCHAIN_STATE', 'CLIP_KEYCHAIN_LOG') { $sxEnv[$k] = [Environment]::GetEnvironmentVariable($k) }
 $sxSeatsFile = Join-Path $wsTmp 'seats.json'; $sxSeatsWas = $script:CrewSeatsFile; $script:CrewSeatsFile = $sxSeatsFile      # the engine in this process reads the same file the server is given with -Seam SeatsFile
 $env:CLIP_LOGINS_STATE = Join-Path $wsTmp 'claude-logins.json'
 $env:CLIP_LOGINS_HOME = Join-Path $wsTmp 'home'; New-Item -ItemType Directory -Force (Join-Path $env:CLIP_LOGINS_HOME '.claude-team') | Out-Null; [IO.File]::WriteAllText((Join-Path $env:CLIP_LOGINS_HOME '.claude-team\.credentials.json'), 'stand-in')
 $env:CLIP_CLAUDE_EXE = Join-Path $wsTmp 'no-such-claude.exe'
+# The key store's test mode: the Mac way (the login keychain through `security`) taken through Tests\Stand-In-Security.ps1 and a scratch file, on any machine. No check
+# writes the real user environment or a real keychain, or reads a real key: the only key anywhere here is this made-up one.
+$sxKcState = Join-Path $wsTmp 'keychain.json'; $sxKcLog = Join-Path $wsTmp 'keychain.log'; $sxKcExe = Join-Path $root 'Tests\Stand-In-Security.ps1'
+$sxFakeKey = 'sk-test-' + [Guid]::NewGuid().ToString('N') + '-madeup'
+function Set-SxKeyTestMode([bool]$on) { if ($on) { $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_KEYCHAIN_EXE = $sxKcExe; $env:CLIP_KEYCHAIN_STATE = $sxKcState; $env:CLIP_KEYCHAIN_LOG = $sxKcLog } else { foreach ($k in 'CLIP_PLATFORM_TEST', 'CLIP_KEYCHAIN_EXE', 'CLIP_KEYCHAIN_STATE', 'CLIP_KEYCHAIN_LOG') { [Environment]::SetEnvironmentVariable($k, $null) } } }
+function Get-SxSha([string]$t) { $sh = [Security.Cryptography.SHA256]::Create(); try { return (($sh.ComputeHash([Text.Encoding]::UTF8.GetBytes($t)) | ForEach-Object { $_.ToString('x2') }) -join '') } finally { $sh.Dispose() } }
 # The scratch recordings: one tiny made-up clip (4 s of ffmpeg's test pattern), where Find-PreviewClip looks for the newest found clip.
 $sxRecs = Join-Path $wsTmp 'recs'; $sxRec = '2026-11-28 10-00-00'; $sxClipDir = Join-Path $sxRecs "Highlights\$sxRec"; New-Item -ItemType Directory -Force $sxClipDir | Out-Null
 $sxClip = Join-Path $sxClipDir "$sxRec highlight 01 at 0-00-05.mp4"
@@ -121,6 +127,7 @@ function New-SxBody($over) { $o = [ordered]@{}; foreach ($k in $sxGood.Keys) { $
 
 try {
     . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Theme.ps1'); . (Join-Path $root 'Skin-Picker.ps1'); . (Join-Path $root 'Stages.ps1')      # the engine, to compare against
+    . (Join-Path $root 'Settings-Model.ps1')
     $ff = Get-ClipFfmpeg
     $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', $sxClip)
     if ($r.ExitCode -ne 0) { throw "the tiny clip could not be made: $($r.Error)" }
@@ -132,15 +139,99 @@ try {
     [void]$wsNotes.Add("Convert-Clip.ps1 -PreviewDir runs under this PowerShell: $sxPvWorks")
 
     Check 'the Settings page''s files are there and ASCII; its scripts build no HTML from text; its route file and its worker make no Windows-only call and run nothing but the app''s own scripts' {
-        foreach ($f in 'Routes\settings.ps1', 'Workers\Settings-Ai-Worker.ps1', 'Web\pages\settings\page.js', 'Web\pages\settings\page.css') { $p = Join-Path $root $f; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
+        foreach ($f in 'Routes\settings.ps1', 'Settings-Model.ps1', 'Ai-Check.ps1', 'Tests\Stand-In-Security.ps1', 'Web\pages\settings\page.js', 'Web\pages\settings\page.css') { $p = Join-Path $root $f; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
         foreach ($f in 'Web\pages\settings\page.js') { $js = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(') { if ($js.Contains($bad)) { throw "$f uses $bad" } } }
-        foreach ($f in 'Routes\settings.ps1', 'Workers\Settings-Ai-Worker.ps1') { $rt = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'WindowStyle', 'System.Windows', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'HKCU:', 'SetEnvironmentVariable') { if ($rt.Contains($bad)) { throw "$f uses $bad" } } }
+        foreach ($f in 'Routes\settings.ps1', 'Ai-Check.ps1') { $rt = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'WindowStyle', 'System.Windows', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'HKCU:', 'SetEnvironmentVariable') { if ($rt.Contains($bad)) { throw "$f uses $bad" } } }
         $css = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\settings\page.css')); foreach ($l in ($css -split "`n")) { if ($l -match '^\s*[.#a-z]' -and $l -match '\{' -and $l -notmatch '^#page-settings') { throw "a style not scoped under #page-settings: $l" } }; if ($css -match '#[0-9A-Fa-f]{3,6}\b(?![^{]*\{)' -and $css -match ':\s*#[0-9A-Fa-f]{3,6}') { throw 'a colour of its own' }
+    }
+
+    # ---------- the Settings model (Settings-Model.ps1), Ai-Check.ps1 and the key store, in this process ----------
+    Check 'the copied blocks have a home: none is left in Routes\settings.ps1, the page''s own worker is gone, the route calls Settings-Model.ps1 and runs Ai-Check.ps1; the model''s one Windows-only call is the key store''s, behind Get-SmKeyStore' {
+        $rt = [IO.File]::ReadAllText((Join-Path $root 'Routes\settings.ps1'))
+        if ($rt.Contains('COPIED FROM')) { throw 'a copied block is still in the route' }
+        if (Test-Path -LiteralPath (Join-Path $root 'Workers\Settings-Ai-Worker.ps1')) { throw 'the copied worker is still there' }
+        if ($rt -notmatch "SxWorker = 'Ai-Check\.ps1'") { throw 'the jobs do not run Ai-Check.ps1' }
+        foreach ($fn in 'Get-SmChoices', 'Find-SmPreviewClip', 'Get-SmSettingsToSave', 'Get-SmSeatsView', 'Save-SmSeatChoices', 'Get-SmAiView', 'Save-SmAiSeats', 'Get-SmLoginEdit', 'Get-SmLoginNewName', 'Save-SmAiKey', 'Remove-SmAiKey', 'Get-SmCan') { if (-not $rt.Contains($fn)) { throw "the route does not call $fn" } }
+        $m = [IO.File]::ReadAllText((Join-Path $root 'Settings-Model.ps1'))
+        foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'HKCU:', 'APPDATA', 'WINDIR', 'C:\') { if ($m.Contains($bad)) { throw "Settings-Model.ps1 uses $bad" } }
+        $sxEnvLines = @($m -split "`n" | Where-Object { $_ -match 'SetEnvironmentVariable' }); if ($sxEnvLines.Count -ne 2 -or @($sxEnvLines | Where-Object { $_ -notmatch '^function (Set|Clear)-SmEnvKey' }).Count) { throw "SetEnvironmentVariable outside the env way: $($sxEnvLines -join ' | ')" }
+        foreach ($f in 'Clip-Ai.ps1', 'Clip-Seats.ps1', 'Clip-Settings.glass.ps1') { if (-not ([IO.File]::ReadAllText((Join-Path $root $f))).Contains("'Settings-Model.ps1'")) { throw "$f does not share the model" } }
+        $ai = [IO.File]::ReadAllText((Join-Path $root 'Clip-Ai.ps1')); if ($ai.Contains('SetEnvironmentVariable')) { throw 'Clip-Ai.ps1 still writes the key itself' }; foreach ($fn in 'Save-SmAiKey', 'Remove-SmAiKey', 'Invoke-SmAiTest', 'SmPresets') { if (-not $ai.Contains($fn)) { throw "Clip-Ai.ps1 does not call $fn" } }
+    }
+    Check 'the key store: on Windows (not in test mode) it is the user environment, as Clip-Ai.ps1 always wrote it; the env way sets, finds and clears a made-up name in this process only' {
+        Set-SxKeyTestMode $false
+        $ks = Get-SmKeyStore
+        if (Test-ClipIsWindows) { Test-WsSame $ks.Kind 'env' 'the store'; Test-WsSame ($script:SmKeyWriteScopes -join ',') 'User,Process' 'what Save key wrote'; Test-WsSame ($script:SmKeyReadScopes -join ',') 'Process,User,Machine' 'what Get-AiSeatKey reads' }
+        elseif (Test-ClipIsMac) { Test-WsSame $ks.Kind 'keychain' 'the store'; Test-WsSame $ks.Exe '/usr/bin/security' 'the tool' } else { Test-WsSame $ks.Kind 'none' 'the store' }
+        $n = 'CLIPSTUDIO_P10_TEST_' + [Guid]::NewGuid().ToString('N')
+        try {
+            Test-WsSame (Test-SmEnvKey $n @('Process')) $false 'not there at first'
+            Set-SmEnvKey $n 'made-up-value' @('Process'); Test-WsSame (Test-SmEnvKey $n @('Process')) $true 'set'
+            Clear-SmEnvKey $n @('Process'); Test-WsSame (Test-SmEnvKey $n @('Process')) $false 'cleared'
+        } finally { [Environment]::SetEnvironmentVariable($n, $null) }
+    }
+    Check 'the key store refuses a name it does not keep and a paste that is not a key, and never says the key back' {
+        foreach ($k in '', 'short', 'has space inside it', ('x' * 401), 'quote"inside1234', "new`nline12345", 'semi;colon12345') { $r = Save-SmAiKey 'CLIPSTUDIO_PILOT_KEY' $k; Test-WsSame $r.Ok $false "refused: $($k.Length) letters"; if ($k -and $r.Said.Contains($k)) { throw 'the key was said back' } }
+        $r = Save-SmAiKey 'PATH' $sxFakeKey; Test-WsSame $r.Ok $false 'a name it does not keep'; Test-WsSame $r.Said 'Not a key this app keeps.' 'its words'
+        $r = Remove-SmAiKey 'PATH'; Test-WsSame $r.Ok $false 'remove: a name it does not keep'
+        Test-WsSame (Test-SmAiKeySaved 'PATH') $false 'a name it does not keep is never saved'
+        Test-WsSame (Test-SmKeyText "  $sxFakeKey  ") $true 'a pasted key with spaces around it'
+    }
+    Check 'the Mac way (the login keychain through security, on the stand-in): Save key gives the key on standard input only, the item is found, Remove deletes it, a second Remove says none was saved; Platform answers are not asked in test mode' {
+        Remove-Item -LiteralPath $sxKcState, $sxKcLog -ErrorAction SilentlyContinue
+        Set-SxKeyTestMode $true
+        try {
+            $ks = Get-SmKeyStore; Test-WsSame $ks.Kind 'keychain' 'the store'; Test-WsSame (Get-SmCan).SaveKey $true 'Can.SaveKey'
+            Test-WsSame (Test-SmAiKeySaved 'CLIPSTUDIO_COPILOT_KEY') $false 'none at first'
+            $r = Save-SmAiKey 'CLIPSTUDIO_COPILOT_KEY' "  $sxFakeKey  "; Test-WsSame $r.Ok $true "saved: $($r.Said)"; Test-WsSame $r.Said 'Key saved. Press Test this AI to check it.' 'the words'
+            Test-WsSame (Test-SmAiKeySaved 'CLIPSTUDIO_COPILOT_KEY') $true 'found'; Test-WsSame (Test-SmAiKeySaved 'CLIPSTUDIO_PILOT_KEY') $false 'another is not'
+            $it = (Get-Content -LiteralPath $sxKcState -Raw | ConvertFrom-Json).'ClipStudio|CLIPSTUDIO_COPILOT_KEY'
+            Test-WsSame $it.sha256 (Get-SxSha $sxFakeKey) 'the key the keychain got (trimmed), compared by its hash'; Test-WsSame $it.label 'Clip Studio CLIPSTUDIO_COPILOT_KEY' 'its label'
+            $lg = [IO.File]::ReadAllText($sxKcLog)
+            if ($lg.Contains($sxFakeKey)) { throw 'the key is in the stand-in''s log: it went on a command line or was echoed' }
+            foreach ($l in @($lg -split "`n" | Where-Object { $_ -like 'ARGV *' })) { if ($l -match '-w') { throw "a command line carries -w: $l" } }
+            if ($lg -notmatch "STDIN add-generic-password -U -s ClipStudio -a CLIPSTUDIO_COPILOT_KEY -l Clip Studio CLIPSTUDIO_COPILOT_KEY -w <$($sxFakeKey.Length) letters>") { throw "the -i line: $lg" }
+            if ($lg -notmatch 'ARGV find-generic-password -s ClipStudio -a CLIPSTUDIO_COPILOT_KEY') { throw 'not looked up without -w' }
+            $r = Save-SmAiKey 'CLIPSTUDIO_COPILOT_KEY' ($sxFakeKey + 'b'); Test-WsSame $r.Ok $true 'saved over (-U)'; Test-WsSame ((Get-Content -LiteralPath $sxKcState -Raw | ConvertFrom-Json).'ClipStudio|CLIPSTUDIO_COPILOT_KEY'.sha256) (Get-SxSha ($sxFakeKey + 'b')) 'the new one'
+            $r = Remove-SmAiKey 'CLIPSTUDIO_COPILOT_KEY'; Test-WsSame $r.Ok $true 'removed'; Test-WsSame $r.Said 'Key removed.' 'the words'; Test-WsSame (Test-SmAiKeySaved 'CLIPSTUDIO_COPILOT_KEY') $false 'gone'
+            $r = Remove-SmAiKey 'CLIPSTUDIO_COPILOT_KEY'; Test-WsSame $r.Ok $false 'again'; Test-WsSame $r.Said 'No key was saved.' 'its words'
+            function Save-AiKey { throw 'Platform.ps1''s Save-AiKey was asked in test mode' }
+            try { Test-WsSame (Save-SmAiKey 'CLIPSTUDIO_PILOT_KEY' $sxFakeKey).Ok $true 'test mode keeps to the stand-in'; [void](Remove-SmAiKey 'CLIPSTUDIO_PILOT_KEY') } finally { Remove-Item Function:\Save-AiKey -ErrorAction SilentlyContinue }
+        } finally { Set-SxKeyTestMode $false }
+    }
+    Check 'the two checks through Settings-Model.ps1 and Ai-Check.ps1 on the app''s dry stand-in Claude (no AI is asked): the window''s words; Ai-Check.ps1 writes { Ok, Said } and refuses a -Do it does not know' {
+        $a = Invoke-SmAiTest ([pscustomobject]@{ kind = 'claude-login'; base = ''; model = ''; keyEnv = 'CLIPSTUDIO_PILOT_KEY'; name = 'Claude' }); Test-WsSame $a.Ok $false 'no answer'; if ($a.Said -notmatch '^No answer: ') { throw "said: $($a.Said)" }
+        $b = Invoke-SmSignInCheck ''; Test-WsSame $b.LoggedIn $false 'not signed in'; Test-WsSame $b.Said 'The Claude tool was not found on this PC.' 'its words'
+        $res = Join-Path $wsTmp 'ai-check.json'; $lf = Join-Path $wsTmp 'ai-check.log'
+        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Ai-Check.ps1') -Do signin -Name 'Usual' -ResultFile $res -LogFile $lf *> $null
+        Test-WsSame $LASTEXITCODE 0 'exit'; $j = Get-Content -LiteralPath $res -Raw | ConvertFrom-Json; Test-WsSame $j.Ok $false 'Ok'; Test-WsSame $j.Said 'The Claude tool was not found on this PC.' 'Said'
+        if ((Get-Content -LiteralPath $lf -Raw) -notmatch 'Check sign-in for Usual: not signed in') { throw 'not logged' }
+        $sf = Join-Path $wsTmp 'ai-check-seat.json'; [IO.File]::WriteAllText($sf, '{"kind":"claude-login","base":"","model":"","keyEnv":"CLIPSTUDIO_PILOT_KEY","name":"Claude"}')
+        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Ai-Check.ps1') -Do test -SeatFile $sf -ResultFile $res *> $null
+        $j = Get-Content -LiteralPath $res -Raw | ConvertFrom-Json; Test-WsSame $j.Ok $false 'test Ok'; if ($j.Said -notmatch '^No answer: ') { throw "said: $($j.Said)" }; if (Test-Path -LiteralPath $sf) { throw 'the seat file was left' }
+        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Ai-Check.ps1') -Do nothing *> $null; Test-WsSame $LASTEXITCODE 2 'a -Do it does not know'
+    }
+    Check 'the window''s pieces now asked of the model give its old answers: what leaves this PC for every seat and way (Clip-Seats.ps1 Show-Leaves), the presets (Clip-Ai.ps1:20)' {
+        foreach ($id in $script:CrewOrder) { $s = Get-CrewSeat $id; foreach ($who in $(if (@($s.may).Count) { @($s.may) } else { @('') })) { foreach ($st in $false, $true) {
+            $t = $s.PSObject.Copy(); if ($who) { $t.who = $who }; if (@($s.may).Count) { $t.stays = $st }; $w = Get-CrewSeatWorker $id $t
+            # the window's own lines, as they were before they moved
+            $bold = 'Nothing.'; $rest = ''
+            if ($w.Sends) { $bold = [string]$t.leaves; $rest = 'No video and no sound.' } elseif (-not $t.may.Count) { $rest = [string]$t.leaves } elseif ($t.who -eq 'you') { $rest = $(if ($id -eq 'poster') { 'You write the captions. Nothing is ever posted without your yes.' } else { 'You do this job, at its desk.' }) } elseif ($t.who -eq 'rules') { $rest = 'The rules do this job.' } elseif ($t.stays) { $rest = 'It stays on this PC: the rules do this job.' } elseif ($w.NotBuilt) { $rest = $(if ($id -eq 'poster') { 'Not built yet: captions are drafted on the Post page, as before.' } else { 'Not built yet: the rules do this job. The AI has no call for this job.' }) } else { $rest = '"Let the AI pick and trim" is off in Settings, so no AI is asked.' }
+            $lv = Get-SmLeaves $id $t $w; Test-WsSame "$($lv.Bold)|$($lv.Rest)" "$bold|$rest" "$id $who $st" } } }
+        Test-WsSame (@($script:SmPresets.Keys) -join ',') 'openai,gemini,local,custom' 'the presets'; Test-WsSame $script:SmPresets.gemini.base 'https://generativelanguage.googleapis.com/v1beta/openai' 'Gemini''s address'
+    }
+    Check 'Claude-Picker.ps1''s stamped stills: on Windows the filter is exactly the line it always was; elsewhere the font comes from the machine''s font folders, or the still goes without a stamp' {
+        . (Join-Path $root 'Claude-Picker.ps1')
+        $f = Get-PickerStampFilter '12 s'
+        if (Test-ClipIsWindows) { Test-WsSame $f "scale=640:-2,drawtext=fontfile='C\:/Windows/Fonts/arialbd.ttf':text='12 s':x=12:y=10:fontsize=34:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=8" 'Windows' }
+        elseif ($f -ne 'scale=640:-2' -and $f -notmatch "^scale=640:-2,drawtext=fontfile='/[^']+\.ttf':text='12 s':") { throw "the filter: $f" }
+        $src = [IO.File]::ReadAllText((Join-Path $root 'Claude-Picker.ps1')); if (([regex]::Matches($src, 'Windows/Fonts')).Count -ne 1) { throw 'a Windows font path outside Get-PickerStampFont' }
     }
 
     $w = $null
     try {
-        $w = Start-WsServer $sxRecs $sxStartJson
+        Remove-Item -LiteralPath $sxKcState, $sxKcLog -ErrorAction SilentlyContinue; Set-SxKeyTestMode $true      # this server keeps keys on the stand-in keychain
+        try { $w = Start-WsServer $sxRecs $sxStartJson } finally { Set-SxKeyTestMode $false }
         $sess = Get-WsSession $w
         $script:SettingsFile = $w.Settings      # the engine in this process reads the server's own copy
         Check 'GET /api/settings equals the engine, field by field (Get-ClipSettings, the keys only the file has, Get-RunWaits, Test-CaptionSupport, Get-SkinAsk, the newest found clip)' {
@@ -191,7 +282,7 @@ try {
         }
         Check 'every action is a guarded POST: refused without the form token and without Origin (403), and none answers a GET; nothing is changed' {
             $before = Get-SxBytes $w.Settings
-            foreach ($a in 'save', 'detect', 'ask-look', 'preview', 'seats-save', 'seats-rule-add', 'seats-rule-remove', 'ai-save', 'logins-change', 'logins-add', 'ai-test', 'logins-check') {
+            foreach ($a in 'save', 'detect', 'ask-look', 'preview', 'seats-save', 'seats-rule-add', 'seats-rule-remove', 'ai-save', 'logins-change', 'logins-add', 'ai-test', 'logins-check', 'key-save', 'key-remove') {
                 $p = "/api/settings/$a"
                 $r = Invoke-WsPost $w $sess $p (New-SxBody @{}) -Drop @('X-Clip-Form'); Test-WsSame $r.Status 403 "$a without the form token"
                 $r = Invoke-WsPost $w $sess $p (New-SxBody @{}) -Drop @('Origin'); Test-WsSame $r.Status 403 "$a without Origin"
@@ -285,6 +376,25 @@ try {
             $log = Get-Content -LiteralPath $w.Log -Raw; if ($log -notmatch 'a rule for the Editor added by you: Never cut mid-word\.' -or $log -notmatch 'a rule of the Editor deleted by you: Never cut mid-word\.') { throw 'the log' }
         }
 
+        Check 'Save key and Remove key (POST /api/settings/key-save, key-remove) keep the key where this machine keeps keys (here the stand-in keychain): never sent back, never in the log; a bad name or paste is 400, removing none is 404' {
+            $d = Get-SxJson $w '/api/settings/ai'; Test-WsSame $d.KeyStore.Can $true 'KeyStore.Can'; Test-WsSame $d.KeySaved.CLIPSTUDIO_PILOT_KEY $false 'none at first'
+            $r = Invoke-WsPost $w $sess '/api/settings/key-save' (@{ name = 'CLIPSTUDIO_PILOT_KEY'; key = $sxFakeKey } | ConvertTo-Json -Compress); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            Test-WsSame (($r.Text | ConvertFrom-Json).data.Said) 'Key saved. Press Test this AI to check it.' 'the words'
+            if ($r.Text.Contains($sxFakeKey)) { throw 'the key came back' }
+            $d = Get-SxJson $w '/api/settings/ai'; Test-WsSame $d.KeySaved.CLIPSTUDIO_PILOT_KEY $true 'saved'; Test-WsSame $d.KeySaved.ANTHROPIC_API_KEY $false 'another is not'
+            if ((Get-SxJson $w '/api/settings/ai' | ConvertTo-Json -Depth 6).Contains($sxFakeKey) -or (Get-SxJson $w '/api/settings' | ConvertTo-Json -Depth 6).Contains($sxFakeKey)) { throw 'the key went to the page' }
+            Test-WsSame ((Get-Content -LiteralPath $sxKcState -Raw | ConvertFrom-Json).'ClipStudio|CLIPSTUDIO_PILOT_KEY'.sha256) (Get-SxSha $sxFakeKey) 'the keychain got it'
+            $bad = @(@{ name = 'PATH'; key = $sxFakeKey }, @{ name = 'CLIPSTUDIO_PILOT_KEY'; key = 'short' }, @{ name = 'CLIPSTUDIO_PILOT_KEY'; key = 'with spaces in it ok' }, @{ name = 'CLIPSTUDIO_PILOT_KEY'; key = 12345678 }, @{ name = 'CLIPSTUDIO_PILOT_KEY' }, @{ key = $sxFakeKey })
+            foreach ($b in $bad) { $r = Invoke-WsPost $w $sess '/api/settings/key-save' ($b | ConvertTo-Json -Compress); Test-WsSame $r.Status 400 "refused: $(@($b.Keys) -join ',')" }
+            $r = Invoke-WsPost $w $sess '/api/settings/key-remove' '{"name":"CLIPSTUDIO_PILOT_KEY"}'; Test-WsSame $r.Status 200 'removed'; Test-WsSame (Get-SxJson $w '/api/settings/ai').KeySaved.CLIPSTUDIO_PILOT_KEY $false 'gone'
+            $r = Invoke-WsPost $w $sess '/api/settings/key-remove' '{"name":"CLIPSTUDIO_PILOT_KEY"}'; Test-WsSame $r.Status 404 'none to remove'; Test-WsSame $r.Text 'No key was saved.' 'its words'
+            $r = Invoke-WsPost $w $sess '/api/settings/key-remove' '{"name":"HOME"}'; Test-WsSame $r.Status 400 'a name it does not keep'
+            $log = Get-Content -LiteralPath $w.Log -Raw
+            if ($log.Contains($sxFakeKey)) { throw 'the key is in the app''s log' }
+            if ($log -notmatch 'settings\.key-save : a key saved for CLIPSTUDIO_PILOT_KEY \(the login keychain \(test stand-in\)\)' -or $log -notmatch 'settings\.key-remove : the key for CLIPSTUDIO_PILOT_KEY removed') { throw "the log: $log" }
+            if ([IO.File]::ReadAllText($sxKcLog).Contains($sxFakeKey)) { throw 'the key was on a command line' }
+        }
+
         # ---------- Your AI ----------
         Check 'GET /api/settings/ai equals the engine: the pilot and co-pilot as saved (nothing chosen: the Claude login), no key itself, the logins (Get-ClaudeLoginStates) and the sign-ins found (Find-ClaudeSignInFolders)' {
             $d = Get-SxJson $w '/api/settings/ai'
@@ -336,7 +446,19 @@ try {
             if ((Get-Content -LiteralPath $w.Log -Raw) -notmatch 'Check sign-in for Your Claude login: not signed in') { throw 'not logged' }
             $r = Invoke-WsPost $w $sess '/api/settings/logins-check' '{"key":"nobody"}'; Test-WsSame $r.Status 404 'not on the list'
         }
-    } finally { Stop-WsServer $w }
+    } finally { Stop-WsServer $w; Set-SxKeyTestMode $false }
+
+    $wk = $null
+    try {
+        $wk = Start-WsServer $sxRecs $sxStartJson; $sk = Get-WsSession $wk; $script:SettingsFile = $wk.Settings      # no key test mode: the real store (on Windows the user environment)
+        Check 'a test server (-TestHooks) without the key store''s test mode never writes the real store: Save key and Remove key are 403 (or 501 where there is no store), and say why' {
+            $want = $(if ((Get-SmKeyStore).Kind -eq 'none') { 501 } else { 403 })
+            $r = Invoke-WsPost $wk $sk '/api/settings/key-save' (@{ name = 'CLIPSTUDIO_COPILOT_KEY'; key = $sxFakeKey } | ConvertTo-Json -Compress); Test-WsSame $r.Status $want 'save'
+            if ($want -eq 403) { Test-WsSame $r.Text 'Not saved: test mode never writes the real key store.' 'its words' }
+            $r = Invoke-WsPost $wk $sk '/api/settings/key-remove' '{"name":"CLIPSTUDIO_COPILOT_KEY"}'; Test-WsSame $r.Status $want 'remove'
+            if ((Get-Content -LiteralPath $wk.Log -Raw).Contains($sxFakeKey)) { throw 'the key is in the log' }
+        }
+    } finally { Stop-WsServer $wk }
 
     # ---------- the page itself, in headless Edge ----------
     if (-not $sxEdge) { Skip 'the Settings page in headless Edge: Microsoft Edge is not on this PC' }
@@ -344,7 +466,7 @@ try {
         Remove-Item -LiteralPath $sxSeatsFile -ErrorAction SilentlyContinue
         $wq = $null; $edge = $null
         try {
-            $wq = Start-WsServer $sxRecs $sxStartJson; $script:SettingsFile = $wq.Settings
+            Set-SxKeyTestMode $true; try { $wq = Start-WsServer $sxRecs $sxStartJson } finally { Set-SxKeyTestMode $false }; $script:SettingsFile = $wq.Settings      # keys on the stand-in: the page never asks the real store
             $edge = Start-SxEdge ($wq.Url + '&page=settings&menu=folded')
             Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { var s = window.ClipSettingsPage && window.ClipSettingsPage.state; if ((document.documentElement.getAttribute(''data-ready'') === ''1'' && s && s.st && s.pv && !s.pv.running && s.pv.tried) || n++ > 600) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
             $v = 'function (id) { return document.getElementById(id); }'

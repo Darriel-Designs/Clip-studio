@@ -13,6 +13,7 @@ param([string]$Preview, [switch]$Embedded)
 
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Stages.ps1')
+. (Join-Path $PSScriptRoot 'Settings-Model.ps1')      # Get-SmLeaves, shared with the web Settings page
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [seats] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
@@ -191,14 +192,7 @@ function Get-PageSeat([string]$id) {
 }
 function Show-Leaves([string]$id) {
     $s = Get-PageSeat $id; $w = Get-CrewSeatWorker $id $s; $t = N "Leaves_$id"; $t.Inlines.Clear()
-    $bold = 'Nothing.'; $rest = ''
-    if ($w.Sends) { $bold = [string]$s.leaves; $rest = 'No video and no sound.' }
-    elseif (-not $s.may.Count) { $rest = [string]$s.leaves }
-    elseif ($s.who -eq 'you') { $rest = $(if ($id -eq 'poster') { 'You write the captions. Nothing is ever posted without your yes.' } else { 'You do this job, at its desk.' }) }
-    elseif ($s.who -eq 'rules') { $rest = 'The rules do this job.' }
-    elseif ($s.stays) { $rest = 'It stays on this PC: the rules do this job.' }
-    elseif ($w.NotBuilt) { $rest = $(if ($id -eq 'poster') { 'Not built yet: captions are drafted on the Post page, as before.' } else { 'Not built yet: the rules do this job. The AI has no call for this job.' }) }
-    else { $rest = '"Let the AI pick and trim" is off in Settings, so no AI is asked.' }
+    $lv = Get-SmLeaves $id $s $w; $bold = $lv.Bold; $rest = $lv.Rest
     $r1 = New-Object Windows.Documents.Run $bold; $r1.FontWeight = 'SemiBold'; $r1.Foreground = Get-Brush $c.Text; [void]$t.Inlines.Add($r1)
     if ($rest) { $r2 = New-Object Windows.Documents.Run (' ' + $rest); $r2.Foreground = Get-Brush $c.Sub; [void]$t.Inlines.Add($r2) }
 }
