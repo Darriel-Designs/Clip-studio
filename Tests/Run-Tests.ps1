@@ -1295,6 +1295,7 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Web-Words-Tests.ps1')      # the three pages' words are true on the machine (M7, 11-29)
 . (Join-Path $PSScriptRoot 'Web-Home-Tests.ps1')      # Recordings as a web page (11-28): the recordings, the After stream settings, the jobs through a stand-in
 . (Join-Path $PSScriptRoot 'Home-Model-Tests.ps1')      # P4: the Recordings model, After-Stream -NoDialog, the run and stop files
+. (Join-Path $PSScriptRoot 'Home-AnyName-Tests.ps1')      # M23: a recording of any name on a Mac; the same folder on Windows as today
 . (Join-Path $PSScriptRoot 'Web-Stages-Tests.ps1')      # Stages as a web page (11-28): the seven jobs, the rail, what needs you, the desks, the jobs through a stand-in
 . (Join-Path $PSScriptRoot 'Web-Brand-Tests.ps1')      # Brand as a web page (11-28): the brand and its covers drawn by the page, the logo upload, Save-Brand
 . (Join-Path $PSScriptRoot 'Web-Review-Tests.ps1')      # Found clips as a web page (11-28): the record, the formats, the make job on a made-up recording

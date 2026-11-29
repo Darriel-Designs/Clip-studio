@@ -12,7 +12,7 @@ function Get-ShellFacts {
     $unseen = @($rows | Where-Object { -not $_.Seen }).Count
     $posted = @(Get-ReadyToPostClips).Count
     $folder = Get-RecordingFolder; $found = 0
-    foreach ($r in @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.(mp4|mkv|mov)$' })) {
+    foreach ($r in @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { Test-HomeRecordingFile $_ })) {      # M23: the list's own rule (Home-Model.ps1)
         $found += @(Get-ChildItem -LiteralPath (Get-RecordingClipsFolder $r.FullName) -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue).Count
     }
     # Today's status word (Clip-Home.ps1 Refresh-Status) without its first and last parts, which read Windows processes: what is running now, and whether the background part is on.

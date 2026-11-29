@@ -74,8 +74,15 @@ function Get-RvSongTitle($Meta) {
 # ---------- words and times, in the page's one format (the audit, ruling 20) ----------
 # Clip-Review.ps1:290 (Fmt) and 799 (Get-RecLabel)
 function Format-RvTime([double]$sec) { if ($sec -lt 0 -or [double]::IsNaN($sec)) { $sec = 0 }; return [TimeSpan]::FromSeconds($sec).ToString('m\:ss') }
-function Get-RvRecLabel([string]$Rec) { try { return [DateTime]::ParseExact($Rec, 'yyyy-MM-dd HH-mm-ss', $script:RvInv).ToString('ddd d MMM, h:mm tt', $script:RvInv) } catch { return $Rec } }
-function Get-RvRecDay([string]$Rec) { try { return [DateTime]::ParseExact($Rec, 'yyyy-MM-dd HH-mm-ss', $script:RvInv).ToString('ddd d MMM', $script:RvInv) } catch { return $Rec } }
+function Get-RvRecLabel([string]$Rec) { try { return [DateTime]::ParseExact($Rec, 'yyyy-MM-dd HH-mm-ss', $script:RvInv).ToString('ddd d MMM, h:mm tt', $script:RvInv) } catch { $t = Get-RvRecFileTime $Rec; if ($t) { return $t.ToString('ddd d MMM, h:mm tt', $script:RvInv) }; return $Rec } }
+function Get-RvRecDay([string]$Rec) { try { return [DateTime]::ParseExact($Rec, 'yyyy-MM-dd HH-mm-ss', $script:RvInv).ToString('ddd d MMM', $script:RvInv) } catch { $t = Get-RvRecFileTime $Rec; if ($t) { return $t.ToString('ddd d MMM', $script:RvInv) }; return $Rec } }
+# M23: off Windows a recording of any name (Home-Model.ps1 Test-HomeRecordingFile) has no time in its name: the film's own LastWriteTime, by its base name in the
+# recordings folder. $null on Windows (today's label: the name) or when no film of that name is there.
+function Get-RvRecFileTime([string]$Rec) {
+    if (-not $Rec -or (Test-ClipIsWindows)) { return $null }
+    foreach ($f in @(Get-ChildItem -LiteralPath (Get-RecordingFolder) -File -ErrorAction SilentlyContinue)) { if ($f.BaseName -ceq $Rec -and @('.mp4', '.mov', '.mkv', '.m4v') -contains $f.Extension.ToLowerInvariant()) { return $f.LastWriteTime } }
+    return $null
+}
 # "0:09:47" (where in the recording) as m:ss, or h:mm:ss past an hour
 function Format-RvAt([string]$At) {
     $t = 0.0; foreach ($x in ($At -split ':')) { $d = 0.0; [void][double]::TryParse($x, [Globalization.NumberStyles]::Float, $script:RvInv, [ref]$d); $t = $t * 60 + $d }

@@ -83,7 +83,9 @@ function Get-MzStubLines($s) { if (-not (Test-Path -LiteralPath $s.Stub)) { retu
 
 # ---------- the made-up recordings folder: one recording, three films not named like one, a Mac ._ file, a picture ----------
 $mzRecs = Join-Path $mzTmp 'recs'; [void](New-Item -ItemType Directory -Force $mzRecs)
-foreach ($n in '2026-10-17 22-19-16.mkv', 'Grammys review.mov', 'IMG_1234.MOV', 'holiday.m4v', '._Grammys review.mov', 'cover.png') { [IO.File]::WriteAllBytes((Join-Path $mzRecs $n), [byte[]](1, 2, 3)) }
+foreach ($n in '2026-10-17 22-19-16.mkv', 'Grammys review.mov', 'IMG_1234.MOV', 'holiday.m4v', '._Grammys review.mov', 'cover.png', 'x highlight 01 at 0-10.mp4', 'half.mov.part') { [IO.File]::WriteAllBytes((Join-Path $mzRecs $n), [byte[]](1, 2, 3)) }
+$mzGrammysTime = New-Object DateTime 2026, 3, 4, 17, 6, 7; [IO.File]::SetLastWriteTime((Join-Path $mzRecs 'Grammys review.mov'), $mzGrammysTime)      # M23: its row's time is the file's own
+$mzGd = Join-Path (Join-Path $mzRecs 'Highlights') 'Grammys review'; [void](New-Item -ItemType Directory -Force $mzGd); [IO.File]::WriteAllBytes((Join-Path $mzGd 'Grammys review highlight 01 at 0-05.mp4'), [byte[]](1, 2, 3))      # M23: one found clip, for the menu's count
 # and one made clip of that recording (3 bytes: no picture can be made of it by anyone), for the stills of C
 $mzMade = Join-Path (Join-Path (Join-Path $mzRecs 'Highlights') '2026-10-17 22-19-16') 'Formatted'; [void](New-Item -ItemType Directory -Force $mzMade)
 [IO.File]::WriteAllBytes((Join-Path $mzMade '2026-10-17 22-19-16 highlight 01 at 0-05 hook 1080x1920.mp4'), [byte[]](1, 2, 3))
@@ -98,18 +100,22 @@ try {
     # ---------- A1: the door to the recordings folder (finding 1) ----------
     Check 'A1 a Mac: /api/home carries the folder, that it can be opened, the films not named like a recording (count and names), the name it expects, and the hint for no recordings' {
         $h = Get-MzJson $mzMac '/api/home'
-        Test-MzSame $h.Folder $mzRecs 'Folder'; Test-MzSame $h.Count 1 'Count (the one recording)'
-        Test-MzSame $h.CanOpenFolder $true 'CanOpenFolder'; Test-MzSame $h.Skipped 3 'Skipped (the ._ file and the picture are not counted)'
-        Test-MzSame (@($h.SkippedNames) -join '|') 'Grammys review.mov|holiday.m4v|IMG_1234.MOV' 'SkippedNames'
-        Test-MzSame $h.ExpectedName 'A recording is named with its date and time, like 2026-10-17 22-19-16' 'ExpectedName'
+        Test-MzSame $h.Folder $mzRecs 'Folder'; Test-MzSame $h.Count 4 'Count (M23: every film of any name)'
+        Test-MzSame (@($h.Recordings | ForEach-Object { $_.Name }) -join '|') 'IMG_1234.MOV|holiday.m4v|Grammys review.mov|2026-10-17 22-19-16.mkv' 'the rows (M23)'
+        $g = @($h.Recordings | Where-Object { $_.Name -eq 'Grammys review.mov' })[0]; Test-MzSame $g.When $mzGrammysTime.ToString('ddd d MMM, h:mm tt') 'its time is the file''s own (M23)'; Test-MzSame $g.Highlights 1 'its found clip'
+        Test-MzSame $h.CanOpenFolder $true 'CanOpenFolder'; Test-MzSame $h.Skipped 2 'Skipped (M23: only the found-clip look-alike and the partial; the ._ file and the picture are not counted)'
+        Test-MzSame (@($h.SkippedNames) -join '|') 'half.mov.part|x highlight 01 at 0-10.mp4' 'SkippedNames'
+        Test-MzSame $h.ExpectedName 'A film still being copied, or named like a found clip (with "highlight 01 at" in it), is not listed' 'ExpectedName'
+        Test-MzSame (Get-MzJson $mzMac '/api/shell').Found 1 'the menu''s found count reads the same rule (M23)'
+        Test-MzSame (Invoke-MzRaw $mzMac.Port ('/api/home/rec?name=' + [Uri]::EscapeDataString('Grammys review.mov')) @{ 'X-Clip-Token' = $mzMac.Token }).Status 200 'one recording of any name (M23)'
         Test-MzSame $h.EmptyHint 'No recordings yet. Put a recording in the folder to see it here.' 'EmptyHint'
         if ($h.EmptyHint -match 'Streamlabs') { throw 'the Mac hint names Streamlabs' }
     }
     Check 'A1 a Mac: at most 20 names are sent, the count is all of them' {
         $many = Join-Path $mzTmp 'recs-many'; [void](New-Item -ItemType Directory -Force $many)
-        for ($i = 1; $i -le 23; $i++) { [IO.File]::WriteAllBytes((Join-Path $many ('film {0:D2}.mp4' -f $i)), [byte[]](1)) }
+        for ($i = 1; $i -le 23; $i++) { [IO.File]::WriteAllBytes((Join-Path $many ('film {0:D2} highlight 01 at 0-10.mp4' -f $i)), [byte[]](1)) }      # M23: names a Mac still skips
         $s2 = Start-MzServer -Mac -NoTools -Recs $many -Tag 'mac-many'
-        try { $h = Get-MzJson $s2 '/api/home'; Test-MzSame $h.Skipped 23 'Skipped'; Test-MzSame @($h.SkippedNames).Count 20 'names sent'; Test-MzSame @($h.SkippedNames)[0] 'film 01.mp4' 'first name' }
+        try { $h = Get-MzJson $s2 '/api/home'; Test-MzSame $h.Skipped 23 'Skipped'; Test-MzSame @($h.SkippedNames).Count 20 'names sent'; Test-MzSame @($h.SkippedNames)[0] 'film 01 highlight 01 at 0-10.mp4' 'first name' }
         finally { Stop-MzServer $s2 }
     }
     Check 'A1 a Mac: POST /api/home/open-folder opens the recordings folder with the Mac''s own call (open <folder>), through the stand-in; it takes no path from the page' {
@@ -126,6 +132,9 @@ try {
         Test-MzSame $h.EmptyHint 'No recordings yet. They appear when Streamlabs finishes one.' 'EmptyHint'
         Test-MzSame $h.CanOpenFolder $false 'CanOpenFolder'; Test-MzSame $h.Skipped 0 'Skipped'; Test-MzSame @($h.SkippedNames).Count 0 'SkippedNames'; Test-MzSame $h.ExpectedName '' 'ExpectedName'
         Test-MzSame $h.Machine.Bin 'the Recycle Bin' 'the bin word on Windows'
+        Test-MzSame (@($h.Recordings | ForEach-Object { $_.Name }) -join '|') '2026-10-17 22-19-16.mkv' 'only the date-named one (M23: Windows as today)'
+        Test-MzSame (Get-MzJson $mzWin '/api/shell').Found 0 'the menu''s count on Windows: the any-name film''s clip is not counted (M23)'
+        Test-MzSame (Invoke-MzRaw $mzWin.Port ('/api/home/rec?name=' + [Uri]::EscapeDataString('Grammys review.mov')) @{ 'X-Clip-Token' = $mzWin.Token }).Status 404 'no recording of any name on Windows (M23)'
     }
     Check 'B the bin word on a Mac is the Trash (M7''s field, read at this head)' { Test-MzSame (Get-MzJson $mzMac '/api/home').Machine.Bin 'the Trash' 'Machine.Bin' }
     Check 'A1 the films in the folder were only read: same names, same sizes, nothing added, moved or removed' {
