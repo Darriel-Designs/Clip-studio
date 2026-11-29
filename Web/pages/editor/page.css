@@ -1,7 +1,7 @@
 /* The clip editor (Clip-Editor.ps1): the head row (back, the clip's name, the four actions), three columns divided by hairlines (your sounds and the caption lines; the clip
    and its transport; what is selected), the tools, the timeline with its three tracks, the keys line. One level of box: a box only round the video, the text fields and the
    timeline's lanes (the audit, ruling 2). Gold only on the main button (ruling 5). Every click target at least 44 px (ruling 6). Colours are the shared variables only. */
-#page-editor { position: relative; width: 100%; height: 100%; min-height: 700px; padding-left: calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px)); }
+#page-editor { position: relative; width: 100%; height: 100%; min-height: 700px; }
 
 /* ---------- the head row ---------- */
 #page-editor #ed-head { display: flex; align-items: center; height: 56px; }

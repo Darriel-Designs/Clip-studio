@@ -5,8 +5,7 @@
   ClipStudio.registerPage('demo', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
-      root.setAttribute('data-fluid', '');      // fills the column the shell gives it; keeps clear of the open menu with --menu-over (page.css)
-      if (!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) { root.style.transition = 'padding-left var(--menu-fold) var(--ease)'; }      // it moves with the menu's fold, but never under reduced motion
+      root.setAttribute('data-fluid', 'beside');      // fills the column and starts beside the open menu: the shell pads it by --menu-beside and moves it with the fold (app.css)
       var col = [el('div', 'demo-col'), el('div', 'demo-col'), el('div', 'demo-col'), el('div', 'demo-col')];
       col.forEach(function (c) { root.appendChild(c); });
       var status = ui.statusLine();
