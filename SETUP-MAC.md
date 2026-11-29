@@ -2,6 +2,17 @@
 
 Written on the PC on 2026-11-29 from the code, and not yet tried on a Mac. If something here is wrong, the words on your screen are right: tell whoever gave you this folder what it said.
 
+## Make it an app
+
+Double-click `Make-ClipStudioApp.command` once. Clip Studio then sits in your own Applications folder (in Finder: Go, Home, Applications). Drag it to the Dock. No developer account is needed, and nothing is downloaded or installed: the app is made on your Mac, from this folder.
+
+- Clicking it opens Clip Studio in a window of its own, with its own name in the Dock and no Terminal window.
+- Closing the window, or Quit, stops Clip Studio. If it is still working on something (finding clips, making a clip), it asks first: keep working and stop when done, stop it now, or cancel.
+- If you move this Clip Studio folder, double-click `Make-ClipStudioApp.command` again from its new place. The app tells you if you forget.
+- If your Mac has Apple's Command Line Tools, the app is a small program made just for Clip Studio. Without them it is a simpler one, which cannot use the logo picker on the Brand page. This file never installs anything to get there.
+
+The first double-click of a `.command` file that came from a download may be stopped by the Mac ("cannot be opened because it is from an unidentified developer"). This may happen; it has not yet been seen on a real Mac. The way round it: right-click (or Control-click) the file, choose **Open**, then **Open** again.
+
 Clip Studio runs on your Mac as a small program that you reach in your web browser. Nothing leaves your Mac. It is only ever open to your own computer.
 
 ## What the Mac needs
@@ -14,7 +25,7 @@ You need three things. Two are installs, and installing is your decision: this p
    - then wherever your Terminal finds `ffmpeg`;
    - then `/opt/homebrew/bin` and `/usr/local/bin`, where Homebrew keeps them.
    It looks for `ffprobe` only beside the `ffmpeg` it found.
-3. **A browser.** Safari is already on your Mac and is what opens by default. Clip Studio has only been tested in Microsoft Edge on the PC, never in Safari, so if a page looks wrong, say so.
+3. **A browser**, only for `Start-ClipStudioWeb.command`: it opens Clip Studio in whichever browser your Mac opens web links in (your default browser; that is Safari only if you never chose another). Clip Studio has only been tested in Microsoft Edge on the PC, so if a page looks wrong, say so.
 
 Without ffmpeg the pages still open, but anything that needs a picture, a length or a clip will say so instead of working.
 
@@ -32,7 +43,7 @@ Closing the Terminal window does **not** stop Clip Studio. To stop it, type this
 
 - **"cannot be opened because it is from an unidentified developer"**: right-click (or Control-click) the file, choose **Open**, then **Open** again. Once is enough. Or in Terminal: `xattr -d com.apple.quarantine Start-ClipStudioWeb.command`
 - **"permission denied"**: the file lost its "can be run" mark on the way to your Mac (a zip file or a cloud folder can do this). In Terminal: `chmod +x Start-ClipStudioWeb.command`, then double-click again.
-- **A window says PowerShell 7 is not on this Mac**: do step 1 under "What the Mac needs". If `pwsh` is somewhere unusual, set `CLIP_PWSH` to its full path before you start it.
+- **A window says PowerShell 7 is not on this Mac**: do step 1 under "What the Mac needs". Clip Studio looks for it in `CLIP_PWSH`, then your PATH, then `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/local/microsoft/powershell/7`, and last in a `tools/powershell-<version>` folder inside, beside or one level above the Clip Studio folder (newest first). If `pwsh` is somewhere else, set `CLIP_PWSH` to its full path before you start it.
 - **The window says the server did not start**: the last lines it printed are on the screen and the whole text is in the file `clipstudio-web-start.log` in your temporary folder. Send those lines to whoever gave you this folder.
 
 You can start it from Terminal instead, in the Clip Studio folder: `./Start-ClipStudioWeb.command`

@@ -76,16 +76,19 @@ Check 'the start file names no path that exists only on one person''s machine' {
     foreach ($bad in '/Users/', '/Volumes/', '/home/', '/private/var', 'C:\', 'D:\', 'E:\', '\Users\', 'stevi', 'Darriel', 'titan') {
         if ($text.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "it contains '$bad'" } }
     # the only absolute folders it may name are the ones every Mac has, or Homebrew's two
-    $ok = '/bin/zsh', '/tmp', '/usr/local/bin', '/opt/homebrew/bin', '/usr/local/bin/pwsh', '/opt/homebrew/bin/pwsh', '/dev/null'
-    foreach ($m in [regex]::Matches(((((Get-MsCodeLines) -join "`n") -replace '\$\{[^}]*\}', 'VAR') -replace '\$[A-Za-z_]+', 'VAR'), '(?<![\w$.}])/[A-Za-z][\w./-]*')) {
+    # (M18: and the Mac's own tools by full path, Microsoft's pwsh folder, and the browsers' place in /Applications)
+    $ok = '/bin/zsh', '/tmp', '/usr/local/bin', '/opt/homebrew/bin', '/usr/local/bin/pwsh', '/opt/homebrew/bin/pwsh', '/dev/null', '/usr/bin', '/bin', '/usr/local/microsoft/powershell/7', '/Applications'
+    foreach ($m in [regex]::Matches(((((Get-MsCodeLines) -join "`n") -replace '\$\{[^}]*\}', 'VAR') -replace '\$[A-Za-z_]+', 'VAR'), '(?<![\w$.}*])/[A-Za-z][\w./-]*')) {
         $p = $m.Value.TrimEnd('/', '.')
         if ($p -notin $ok -and -not ($ok | Where-Object { $p.StartsWith($_ + '/') -or $p -eq $_ })) { throw "it names the path '$p'" } } }
 
-Check 'pwsh is looked for in this order: CLIP_PWSH, the PATH, /usr/local/bin, /opt/homebrew/bin; and a missing pwsh is said in plain words with the setup page named' {
+Check 'pwsh is looked for in this order: CLIP_PWSH, the PATH, /opt/homebrew/bin, /usr/local/bin, /usr/local/microsoft/powershell/7, a tools/powershell-* folder in, beside and above the clone (newest first); and a missing pwsh is said in plain words with the setup page named' {
     $text = (Get-MsCodeLines) -join "`n"
-    $i1 = $text.IndexOf('CLIP_PWSH'); $i2 = $text.IndexOf('command -v pwsh'); $i3 = $text.IndexOf('/usr/local/bin/pwsh'); $i4 = $text.IndexOf('/opt/homebrew/bin/pwsh')
-    if ($i1 -lt 0 -or $i2 -lt 0 -or $i3 -lt 0 -or $i4 -lt 0) { throw "a place is missing ($i1 $i2 $i3 $i4)" }
-    if (-not ($i1 -lt $i2 -and $i2 -lt $i3 -and $i3 -lt $i4)) { throw "wrong order ($i1 $i2 $i3 $i4)" }
+    $places = 'CLIP_PWSH', 'command -v pwsh', '/opt/homebrew/bin/pwsh', '/usr/local/bin/pwsh', '/usr/local/microsoft/powershell/7/pwsh', '/tools/powershell-*/pwsh(N*nOn)'
+    $at = @($places | ForEach-Object { $text.IndexOf($_) })
+    for ($k = 0; $k -lt $places.Count; $k++) { if ($at[$k] -lt 0) { throw "'$($places[$k])' is missing" }; if ($k -and $at[$k] -le $at[$k - 1]) { throw "'$($places[$k])' comes before '$($places[$k - 1])'" } }
+    # in, beside and one level above the clone: $HERE, its parent and its parent's parent, in that order
+    if ($text -notmatch [regex]::Escape('for TOOLS_UNDER in "$HERE" "${HERE:h}" "${HERE:h:h}"; do')) { throw 'the three tools folders are not $HERE, ${HERE:h}, ${HERE:h:h} in that order' }
     if ($text -notmatch 'PowerShell 7' -or $text -notmatch 'SETUP-MAC\.md') { throw 'the message does not name PowerShell 7 and SETUP-MAC.md' }
     if ($text -notmatch 'read -k 1') { throw 'it does not wait for a key, so the window would vanish' } }
 
@@ -120,7 +123,7 @@ Check 'it keeps the one-copy file where the server writes it (clipstudio-web-mai
     if ($text -notmatch '\$\{TMPDIR:-/tmp\}') { throw 'the temp folder is not $TMPDIR (what .NET''s GetTempPath returns on a Mac)' }
     if ($text -notmatch '"Pid"' -or $text -notmatch '"Url"') { throw 'it does not read Url and Pid from the file' }
     if ($text -notmatch 'kill -0') { throw 'it does not check that the first copy is still alive' }
-    if ($text -notmatch '(?m)^\s*open "\$URL"') { throw 'it does not open the address with open' }
+    if ($text -notmatch '(?m)^\s*(/usr/bin/)?open "\$URL"') { throw 'it does not open the address with open' }
     # the server writes exactly the keys it reads
     if ($serve -notmatch 'Url = \$url; Pid = \$PID') { throw 'the server no longer writes Url and Pid into its address file' }
     # the page name is held to the same rule as the Windows start file
