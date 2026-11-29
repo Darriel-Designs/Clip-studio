@@ -54,6 +54,22 @@
       right.appendChild(checkFold.root);
       root.appendChild(right);
 
+      // ---------- fluid: fit the page to the width the shell gives it, clear of the open menu ----------
+      root.setAttribute('data-fluid', '');
+      var shellWin = document.getElementById('win'), shellContent = document.getElementById('content');
+      function fitFluid() {
+        if (!shellWin || !shellContent || root.hidden) { return; }
+        var over = parseFloat(shellWin.style.getPropertyValue('--menu-over')) || 0; over = over > 0 ? over + 6 : 0;
+        var avail = shellContent.clientWidth - over;
+        var s = avail >= 1340 ? 1 : Math.max(0.6, Math.min(1, (avail - 24 - 560) / 700));
+        root.style.setProperty('--br-over', over + 'px'); root.style.setProperty('--br-s', String(s)); root.style.setProperty('--br-lw', Math.round(700 * s) + 'px');
+      }
+      self._fit = fitFluid;
+      if (window.ResizeObserver && shellContent) { new ResizeObserver(fitFluid).observe(shellContent); }
+      if (window.MutationObserver && shellWin) { new MutationObserver(fitFluid).observe(shellWin, { attributes: true, attributeFilter: ['style'] }); }
+      if (window.MutationObserver) { new MutationObserver(fitFluid).observe(root, { attributes: true, attributeFilter: ['hidden'] }); if (shellContent) { new MutationObserver(fitFluid).observe(shellContent, { attributes: true, attributeFilter: ['class'] }); } }
+      window.addEventListener('resize', fitFluid); document.addEventListener('cs-ready', fitFluid);
+
       function showTab(v) { S.tab = v; tabs.set(v); TABS.forEach(function (t) { panels[t.value].hidden = t.value !== v; }); body.scrollTop = 0; }
 
       // ---------- App look: the look, the font set and the accent the whole app wears (W-0578, W-0592, W-0565) ----------
@@ -424,7 +440,7 @@
         }, function (e) { save.disabled = false; status.set(String(e.message || e), 'bad'); return null; });
       }
 
-      this._enter = function () { alLoad(); if (S.dirty) { return null; } return reload(''); };
+      this._enter = function () { alLoad(); setTimeout(fitFluid, 0); if (S.dirty) { return null; } return reload(''); };
       this._leave = function () { Object.keys(timers).forEach(function (k) { clearTimeout(timers[k]); }); if (S.dirty) { saveBrand(true); } };      // leaving keeps the brand you designed (Clip-Brand.ps1:437)
       this._state = S;
       self._ready = true;
