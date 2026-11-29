@@ -227,6 +227,7 @@ else {
             [IO.File]::WriteAllText($ws.Settings, '{"skin":"controlroom","highlightCount":8}')
             $r = Invoke-WsPost $ws $sess '/api/shell/fold' '{"state":"open"}'; if ($r.Status -ne 200) { throw "fold answered $($r.Status): $($r.Text)" }
             $r = Invoke-WsPost $ws $sess '/api/shell/page' '{"page":"brand"}'; if ($r.Status -ne 200) { throw "page answered $($r.Status): $($r.Text)" }
+            foreach ($np in 'nosuchpage', 'brandx') { $r = Invoke-WsPost $ws $sess '/api/shell/page' ('{"page":"' + $np + '"}'); if ($r.Status -ne 400 -or $r.Text -ne 'Not a page.') { throw "a page the shell does not have ($np) answered $($r.Status): $($r.Text)" } }      # JOIN 3: only the shell's own pages are saved
             $s = Get-Content $ws.Settings -Raw | ConvertFrom-Json
             Test-WsSame $s.menu 'open' 'menu'; Test-WsSame $s.webPage 'brand' 'webPage'; Test-WsSame $s.skin 'controlroom' 'skin kept'; Test-WsSame $s.highlightCount 8 'highlightCount kept'
             $j = (Invoke-WsRaw $ws.Port '/api/shell' $tokH).Text | ConvertFrom-Json; Test-WsSame $j.Fold 'open' 'Fold read back'; Test-WsSame $j.LastPage 'brand' 'LastPage read back'
