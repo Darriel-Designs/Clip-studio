@@ -69,7 +69,7 @@
         if (!views[v]) { v = 'clips'; }
         S.view = v; tabs.set(v);
         Object.keys(views).forEach(function (k) { views[k].hidden = k !== v; });
-        pvCol.hidden = !FORM_VIEWS[v] || v === 'look'; root.classList.toggle('sx-wide', !FORM_VIEWS[v] || v === 'look');      // the Preview has nothing to say on the Look view
+        pvCol.hidden = !FORM_VIEWS[v] || v === 'look'; root.classList.toggle('sx-wide', !FORM_VIEWS[v] || v === 'look'); root.classList.toggle('sx-clipsbig', v === 'clips');      // the Preview has nothing to say on the Look view
         var s = S.said[v]; status.set(s ? s.t : '', s ? s.kind : '');
         if (v === 'seats' && !S.seats) { loadSeats(); }
         if (v === 'ai' && !S.ai) { loadAi(); }
@@ -95,20 +95,27 @@
       var redraw = function () { startPreview(); };
       // Clips
       var clipsA = el('div', 'sx-col'), clipsB = el('div', 'sx-col');
-      // CANDIDATE (finding 13, W-0560): Shape and Layouts first; everything else behind one More fold, in the second column. Not shipped until AMBER says so.
-      var moreFold = ui.fold('More', function () { }, { open: false }); moreFold.root.id = 'sx-clips-more'; clipsB.appendChild(moreFold.root); var clipsMore = moreFold.body;
-      views.clips.appendChild(el('div', 'sx-cols', [clipsA, clipsB]));
+      // Shape and Layouts first (finding 13, W-0560; AMBER 12:06 pm); the Reactions choices and the Facecam area sit behind one More fold at the foot of this column, which remembers whether he left it open
+      // (this browser only: localStorage, a convenience, never needed). The Whole picture choice is not in it: it shows under the Whole picture row while that switch is on. The freed middle goes to the Preview.
+      var MORE_KEY = 'clipstudio.settings.clips.more', moreOpen = false;
+      try { moreOpen = localStorage.getItem(MORE_KEY) === '1'; } catch (e) { /* no storage: closed */ }
+      var moreFold = ui.fold('More', function () { }, { open: moreOpen, tip: 'The Reactions choices and the Facecam area.' }); moreFold.root.id = 'sx-clips-more'; var clipsMore = moreFold.body;
+      moreFold.root.querySelector('button').addEventListener('click', function () { try { localStorage.setItem(MORE_KEY, moreFold.body.hidden ? '0' : '1'); } catch (e) { /* not remembered */ } });
+      views.clips.appendChild(el('div', 'sx-cols', [clipsA]));
       clipsA.appendChild(group('Shape', [seg('ratio', [{ value: '9:16', text: '9:16' }, { value: '16:9', text: '16:9' }, { value: '1:1', text: '1:1' }, { value: '4:5', text: '4:5' }], redraw, { id: 'sx-ratio', label: 'Shape' }),
         help('9:16 suits TikTok and Shorts. 16:9 only adds captions.')]));
       clipsA.appendChild(group('Layouts to make', [
-        tog('layoutHook', 'Hook cut', 'A flash of the best moment, then the build-up and your reaction', { id: 'sx-l-hook' }),
+        tog('layoutHook', 'Hook cut', 'The best moment first, then the build-up', { id: 'sx-l-hook' }),
         tog('layoutFill', 'Full screen', 'The picture zoomed to fill the frame, sides cut off', { id: 'sx-l-fill' }),
         tog('layoutFit', 'Whole picture', 'Everything in the middle, blurred background', { id: 'sx-l-fit' }),
         tog('layoutGameplay', 'Camera on top', 'Your camera on top, the picture underneath', { id: 'sx-l-gameplay' }),
         tog('layoutStory', 'Story cut', 'Camera on top, full screen at the big moment', { id: 'sx-l-story' }),
         help('Hook cut and Story cut need clips found automatically.')], { cls: 'sx-layouts' }));
-      clipsMore.appendChild(group('Whole picture: how much to show', [seg('fitCrop', [{ value: 'original', text: 'Original' }, { value: '4:3', text: '4:3' }, { value: '1:1', text: '1:1' }], redraw, { id: 'sx-fit', label: 'Whole picture: how much of the picture to show' }),
-        help('4:3 and 1:1 trim the sides so the picture is bigger.')], { tip: 'Whole picture: how much of the picture to show' }));
+      var fitWrap = el('div', 'sx-fitcrop', [seg('fitCrop', [{ value: 'original', text: 'Original' }, { value: '4:3', text: '4:3' }, { value: '1:1', text: '1:1' }], redraw, { id: 'sx-fit', label: 'Whole picture: how much of the picture to show' }).root,
+        help('4:3 and 1:1 trim the sides so the picture is bigger.')]);
+      C.layoutFit.root.insertAdjacentElement('afterend', fitWrap);
+      function syncFit() { fitWrap.hidden = !(S.st && S.st.layoutFit); }
+      C.layoutFit.root.addEventListener('click', function () { setTimeout(syncFit, 0); });
       clipsMore.appendChild(group('Reactions: the picture', [seg('reactionPicture', [{ value: 'faces', text: 'Faces fill the frame' }, { value: 'camera', text: 'Camera on top' }], null, { id: 'sx-rxpic', label: 'Reactions: the picture' }),
         help('Faces: close-ups and a player bar. Camera: over the music app.', 'Faces: close-ups of the people, with the song named in a player bar. Camera on top: your camera over the music app.')]));
       clipsMore.appendChild(group('Reactions: who is on top', [help('Two faces stacked: who is on top. Same as the Designer\'s desk.', 'When two close-ups are stacked, who has the top one. The panels are equal and both faces are made the same size. The same choice is on the Designer\'s desk, on the Stages tab.'),
@@ -130,6 +137,7 @@
       var detect = ui.button('Detect from Streamlabs', { icon: 'search', onClick: function () { detectCam(); } }); detect.id = 'sx-detect';
       var detectWrap = el('div', 'sx-detect', [detect, detectNote]);
       clipsMore.appendChild(group('Facecam area (for the Gameplay layout)', [camRow, detectWrap], { id: 'sx-facecam' }));
+      clipsA.appendChild(moreFold.root);
       // Words
       var wordsA = el('div', 'sx-col'), wordsB = el('div', 'sx-col'); views.words.appendChild(el('div', 'sx-cols', [wordsA, wordsB]));
       var capT = tog('captions', 'Burn spoken words into the clips', ' ', { id: 'sx-captions', redraw: true });
@@ -231,7 +239,7 @@
       var pvNext = ui.button('Another frame', { onClick: function () { startPreview(Math.max(0, pv.at) + 6); } }); pvNext.id = 'sx-pv-next';
       pvCol.appendChild(el('div', 'sx-pvbtns', [pvRefresh, pvNext]));
       function setNote(t, full) { var s = shortText(t); pvNote.textContent = s.text; if (full || s.tip) { ui.tip(pvNote, full || s.tip); } else { pvNote.removeAttribute('title'); pvNote.removeAttribute('aria-description'); } }
-      setNote('A still from your newest clip, with these settings, saved or not.', 'A still from your newest clip, drawn with the settings on the left, saved or not.');
+      setNote('A still of your newest clip with these settings.', 'A still from your newest clip, drawn with the settings on the left, saved or not.');
       function clockOf(t) { return ui.formatTime(Number(t) || 0); }
       // COPIED FROM Clip-Settings.glass.ps1:415-441 (Show-PreviewImage): which still, and what is said under it
       function madeName(which, info) {
@@ -251,7 +259,7 @@
           pvImg.src = '/api/settings/preview-image?name=' + encodeURIComponent(name) + '&v=' + pv.stamp;
         } else {
           pvImg.hidden = true; pvImg.removeAttribute('src');
-          pvStatus.textContent = info ? 'This layout is not made with the current shape or facecam area.' : (pv.tried ? 'The preview could not be made. See Activity on Recordings.' : '');
+          pvStatus.textContent = info ? 'Not made with this shape or facecam area.' : (pv.tried ? 'The preview could not be made. See Activity on Recordings.' : '');
           if (!info && pv.tried) { ui.tip(pvStatus, 'The preview could not be made. The details are in the Activity list on Recordings.'); }
         }
         if (info) {
@@ -265,11 +273,10 @@
       function startPreview(at) {
         if (!S.data) { return; }
         if (at === undefined) { at = pv.at; }
-        if (!S.data.PreviewClip) { pvStatus.textContent = 'No clip to preview yet. Record or clip something first.'; return; }
+        if (!S.data.PreviewClip) { pvStatus.textContent = 'No clip to preview yet.'; ui.tip(pvStatus, 'Record or clip something first.'); return; }
         if (pv.running) { pv.pending = true; pv.pendingAt = at; return; }
         pv.running = true; pv.pending = false; pv.tried = true;
-        if (pvImg.hidden) { pvStatus.textContent = 'Making preview...'; }
-        setNote('Updating preview...');
+        pvStatus.textContent = pvImg.hidden ? 'Making preview...' : 'Updating preview...';      // the one status line, in one place
         var body = { settings: collect() }; if (at >= 0) { body.at = at; }
         api.startJob('/api/settings/preview', body, function (j) {
           if (j.State === 'running' || j.State === 'unknown') { return; }
@@ -302,6 +309,7 @@
         C.resolveFinish.set(st.resolveFinish || 'all');
         var fp = d.FinishPack || {}; finLine.textContent = fp.Line || ''; if (fp.Tip) { ui.tip(finLine, fp.Tip); } else { finLine.removeAttribute('title'); finLine.removeAttribute('aria-description'); }
         askT.set(!d.AskLook);
+        syncFit();
         pvWhich.set(pv.which);
       }
       function collect() {

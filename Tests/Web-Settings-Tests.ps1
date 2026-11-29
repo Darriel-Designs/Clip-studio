@@ -495,11 +495,12 @@ try {
                 if ([Math]::Abs($at1 - [Math]::Round($want, 1)) -gt 0.11) { throw "another frame: $at0 then $at1, wanted $want" }
             }
             Check 'keyboard: Tab goes tabs, the Shape choice, the layout switches, ... SAVE, each with a visible focus ring; Right on the tabs opens Words; Space flips a switch; Enter on SAVE saves it to the file' {
+                Invoke-SxJs '(function () { var b = document.querySelector(''#sx-clips-more > button''); if (b && b.getAttribute(''aria-expanded'') !== ''true'') { b.click(); } return 1; })()' | Out-Null; Start-Sleep -Milliseconds 300
                 Invoke-SxJs 'document.activeElement && document.activeElement.blur(); document.body.focus(); 1' | Out-Null
                 $seen = @(); $rings = @()
-                for ($i = 0; $i -lt 40; $i++) { Send-SxKey 'Tab'; $seen += (Invoke-SxJs '(function (a) { return a ? ((a.id || (a.closest(''[id]'') ? a.closest(''[id]'').id : a.tagName)) + '':'' + (a.getAttribute(''role'') || a.tagName) + '':'' + (a.textContent || a.value || '''').trim().slice(0, 18)) : ''''; })(document.activeElement)'); $rings += (Invoke-SxJs 'getComputedStyle(document.activeElement).outlineStyle') }
+                for ($i = 0; $i -lt 50; $i++) { Send-SxKey 'Tab'; $seen += (Invoke-SxJs '(function (a) { return a ? ((a.id || (a.closest(''[id]'') ? a.closest(''[id]'').id : a.tagName)) + '':'' + (a.getAttribute(''role'') || a.tagName) + '':'' + (a.textContent || a.value || '''').trim().slice(0, 18)) : ''''; })(document.activeElement)'); $rings += (Invoke-SxJs 'getComputedStyle(document.activeElement).outlineStyle') }
                 $ids = @($seen | ForEach-Object { ($_ -split ':')[0] })
-                $want = @('sx-tabs', 'sx-ratio', 'sx-l-hook', 'sx-l-story', 'sx-fit', 'sx-rxpic', 'sx-camx', 'sx-pv-which', 'sx-pv-refresh', 'sx-help', 'sx-save')
+                $want = @('sx-tabs', 'sx-ratio', 'sx-l-hook', 'sx-fit', 'sx-l-story', 'sx-rxpic', 'sx-camx', 'sx-pv-which', 'sx-pv-refresh', 'sx-help', 'sx-save')
                 $at = -1; foreach ($x in $want) { $k = [Array]::IndexOf($ids, $x, $at + 1); if ($k -lt 0) { throw "Tab never reached $x after position ${at}: $($seen -join ' | ')" }; $at = $k }
                 for ($i = 0; $i -lt $ids.Count; $i++) { if ($rings[$i] -match '^none' -and $ids[$i] -ne 'BODY') { throw "no focus ring on $($seen[$i])" } }
                 [void](Invoke-WebCdp $script:sxE 'Page.bringToFront' @{})      # the last Tab leaves the page for the browser's own bar; hand the keys back
@@ -514,6 +515,7 @@ try {
                 Test-WsSame (Invoke-SxJs 'document.getElementById(''sx-save'').textContent') 'Saved' 'the button says Saved'
             }
             Check 'Show what each choice means opens the longer lines (each 12 words or fewer, the full sentence in its tooltip); every shown line of the page is 12 words or fewer' {
+                Invoke-SxJs '(function () { var b = document.querySelector(''#sx-clips-more > button''); if (b && b.getAttribute(''aria-expanded'') !== ''true'') { b.click(); } return 1; })()' | Out-Null; Start-Sleep -Milliseconds 300
                 Invoke-SxJs 'document.querySelector(''#sx-help [role=switch]'').click(); 1' | Out-Null
                 $o = Invoke-SxJs '(function () { var vis = Array.prototype.filter.call(document.querySelectorAll(''#sx-view-clips .sx-help''), function (e) { return e.offsetParent; }); var long = []; Array.prototype.forEach.call(document.querySelectorAll(''#page-settings p, #page-settings .ui-sub, #page-settings .ui-label, #page-settings .ui-status''), function (e) { var n = e.textContent.split(/\s+/).filter(function (x) { return x; }).length; if (e.offsetParent && n > 12) { long.push(e.textContent); } }); return { n: vis.length, long: long }; })()'
                 if ($o.n -lt 5) { throw "only $($o.n) help lines show" }

@@ -142,3 +142,10 @@
 #page-settings .sx-lkfonts .ui-sub { font-size: 12px; line-height: 16px; }
 /* the column heads are small labels: the label face (mono in the default type), like every other page's (the reviewer's fault 4) */
 #page-settings .ui-label { font-family: var(--font-label, var(--font-mono)); font-size: 14px; }
+
+/* Clips: one column of controls (Shape, Layouts, More) and the Preview grown into the middle that the Reactions choices and the Facecam area left (AMBER 12:06 pm) */
+#page-settings.sx-clipsbig .sx-views { flex: none; width: 400px; }
+#page-settings.sx-clipsbig .sx-preview { flex: 1; width: auto; min-width: 0; }
+#page-settings .sx-fitcrop { margin: 0 0 4px; border-top: 1px solid var(--hair); padding-top: 8px; }
+#page-settings .sx-fitcrop .ui-seg { border-bottom: 0; }
+#page-settings #sx-clips-more { margin-top: 4px; }
