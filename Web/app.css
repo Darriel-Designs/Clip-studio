@@ -82,7 +82,7 @@ button { font: inherit; color: inherit; }
 
 /* ---------- the menu's footer (the look's name, kept in sentence case), and the first screen when nothing is made yet ---------- */
 .menu-foot { position: absolute; left: 22px; right: 12px; bottom: 14px; margin: 0; font-family: var(--font-menu, var(--font)); font-size: 12px; line-height: 16px; color: var(--faint); white-space: normal; overflow-wrap: anywhere; }      /* the look's name and the font set wrap onto a second line inside the panel */
-#first-screen { padding: 96px 0 0 calc(var(--menu-beside, 0px) + 24px); transition: padding-left var(--menu-fold) var(--ease); }
+#first-screen { padding: 96px 0 0 var(--menu-beside, 0px); transition: padding-left var(--menu-fold) var(--ease); }
 #first-screen .first-line { margin: 0 0 20px 0; font-family: var(--font); font-size: 26px; line-height: 32px; color: var(--text); }
 /* the page column: a fluid page (data-fluid on its root) fills the window; any other page, while the open menu would cover its left edge, starts to the right of the menu (6 px clear) and scrolls
    sideways where 1340 no longer fits. app.js sets the classes and --menu-over. The column moves with the fold. */

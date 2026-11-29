@@ -124,7 +124,7 @@
       var camLine = ui.statusLine(); camLine.root.id = 'rc-cam-line'; camBox.appendChild(camLine.root);
       P.appendChild(camBox);
       P.appendChild(el('div', 'rc-hair'));
-      P.appendChild(ui.sectionLabel('Split the full recording into parts under 1 GB', { tag: 'div' }));
+      var splitLabel = ui.sectionLabel('Split the full recording into parts under 1\u00a0GB', { tag: 'div' }); splitLabel.classList.add('rc-sentence'); P.appendChild(splitLabel);
       var split = ui.segmented([{ value: 'ask', text: 'Ask me' }, { value: 'always', text: 'Always' }, { value: 'never', text: 'Never' }],
         { value: 'ask', fill: true, label: 'Split the full recording into parts under 1 GB', onChange: function (v) { var was = st.data ? st.data.After.SplitMode : 'ask'; saveAfter('splitAfterStream', v, function () { split.set(was); }); } });
       split.root.id = 'rc-splitmode'; P.appendChild(split.root);

@@ -12,6 +12,8 @@
       var ui = api.ui, el = api.el, self = this;
       var st = { listKey: '', data: null, clip: null, rec: null, version: 'raw', hear: 'both', startAt: 0, loadSeq: 0, dirty: false, makeJob: null, aiJob: null, fmtJob: null, chatJob: null, chatFor: '', tab: 'info', fmtStamp: 0 };
       function short(node, text, tip) { node.textContent = text || ''; if (tip) { ui.tip(node, tip); } else { node.removeAttribute('title'); node.removeAttribute('aria-description'); } return node; }
+      // no word stands alone on a line: the last two words of a short line (a number and its unit, 'on Recordings.') are held together by a no-break space
+      function glue(t) { return String(t === undefined || t === null ? '' : t).replace(/ (\S+)$/, '\u00a0$1'); }
       function msg(e) { return String(e && e.message ? e.message : e); }
 
       // ---------- left: the stream stepper and the list ----------
@@ -152,7 +154,7 @@
       // ---------- drawing ----------
       function showTab(v) { st.tab = v; Object.keys(panes).forEach(function (k) { panes[k].hidden = k !== v; }); if (tabs.get() !== v) { tabs.set(v); } if (v === 'chat') { loadChat(); } }
       function drawList(d) {
-        head.textContent = d.Head; recLabel.textContent = d.RecLabel;
+        head.textContent = glue(d.Head); recLabel.textContent = d.RecLabel;
         newer.disabled = !d.CanNewer; older.disabled = !d.CanOlder; allB.disabled = !d.CanAll;
         // the rows are made again only when what they show changed, so a choice made with Up or Down keeps its focus
         var key = (d.Rows || []).map(function (r) { return [r.Rel, r.Title, r.Sub, r.StatusLabel].join('|'); }).join('/');
@@ -166,7 +168,7 @@
         }
         var i = -1; (d.Rows || []).forEach(function (r, k) { if (d.Clip && r.Rel === d.Clip.Rel) { i = k; } });
         if (i >= 0) { list.choose(i); if (hadFocus) { list.root.children[i].focus(); } }
-        empty.hidden = !d.Empty; short(empty, d.Empty, d.EmptyTip);
+        empty.hidden = !d.Empty; short(empty, glue(d.Empty), d.EmptyTip);
       }
       function setFormats(fs) { Object.keys(fmtBox).forEach(function (k) { fmtBox[k].set(fs.indexOf(k) >= 0); }); }
       function getFormats() { return (st.data ? st.data.Layouts : []).map(function (l) { return l.Key; }).filter(function (k) { return fmtBox[k] && fmtBox[k].get(); }); }
