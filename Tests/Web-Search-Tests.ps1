@@ -1,7 +1,7 @@
 # The search box (Web\ui\search.js, search.css): Ctrl+K / Cmd+K opens it, Escape closes it, the arrow keys and Enter go to a result through the shell's own ClipStudio.showPage.
 # It reads only the app's existing GET routes (no route of its own). The page check drives headless Microsoft Edge through its DevTools port with its own temporary profile; no
 # window is shown. The server has its own settings.json, seen-clips.json and log in a temp folder and a made-up recording (one 12 s clip made with ffmpeg); the app's own files are never touched.
-# Until the shell loads search.js (index.html), the check injects it into the page, as the pictures do. Runs on its own under both hosts:
+# The shell loads search.js (index.html); where a page does not have it yet the check injects it, once. Runs on its own under both hosts:
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Search-Tests.ps1
 #     D:\Tools\pwsh7\7.7.0\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Search-Tests.ps1
 # ASCII-only source.
@@ -60,7 +60,7 @@ else {
         $t = $ssProc.StandardOutput.ReadLineAsync(); if (-not $t.Wait(90000) -or -not $t.Result -or -not $t.Result.StartsWith('URL ')) { throw "the server did not start: $($t.Result)" }
         $ssUrl = $t.Result.Substring(4)
         $ed = Start-WebEdge ($ssUrl + '&page=preview&menu=folded') -TmpDir $ssTmp; Wait-WebReady $ed 'preview' 60
-        [void](Invoke-WebJs $ed "(function(){ var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/static/ui/search.css'; document.head.appendChild(l); var s = document.createElement('script'); s.src = '/static/ui/search.js'; document.body.appendChild(s); return 1; })()")
+        [void](Invoke-WebJs $ed "(function(){ if (window.ClipSearch) { return 0; } var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/static/ui/search.css'; document.head.appendChild(l); var s = document.createElement('script'); s.src = '/static/ui/search.js'; document.body.appendChild(s); return 1; })()")
         if (-not (Wait-WebJs $ed 'window.ClipSearch' 10000)) { throw 'search.js did not load from /static/ui/' }
         $key = "function key(k, o) { (document.activeElement || document).dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, o || {}))); } function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }"
         Check 'Ctrl+K opens the box with the cursor in its field, Escape closes it (hidden within 300 ms), and Cmd+K opens it again' {

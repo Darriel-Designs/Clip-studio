@@ -30,7 +30,7 @@
       var ui = api.ui, el = api.el, approved = api.look === 'approved';
       root.setAttribute('data-fluid', '');      // this page fills whatever column it is given: the shell widens #content while it is shown
       var DOT = String.fromCharCode(183);      // the middle dot the approved look put between words (the engine's labels use a comma now)
-      var pv = { clip: null, idx: 0, count: 0, drag: false, at: 0, loadSeq: 0 };
+      var pv = { clip: null, idx: 0, count: 0, drag: false, at: 0, loadSeq: 0, checksOpen: false };
       function $(id) { return document.getElementById(id); }
 
       // ---------- the structure (ids as the proof's, so its measurements still hold) ----------
@@ -54,7 +54,7 @@
       var f2 = el('div'); f2.appendChild(el('div', { id: 'pv-len-fig', cls: 'fig' })); f2.appendChild(el('div', 'fig-sub', approved ? 'LENGTH' : 'Length')); figs.appendChild(f2);
       insp.appendChild(figs);
       if (approved) { var hc = ui.sectionLabel('CHECKS'); hc.classList.add('head-checks'); insp.appendChild(hc); }
-      var scroll = el('div', { id: 'pv-checks-scroll', cls: 'ui-scroll' }); scroll.appendChild(el('div', { id: 'pv-checks' })); insp.appendChild(scroll);
+      var scroll = el('div', { id: 'pv-checks-scroll' }); scroll.appendChild(el('div', { id: 'pv-checks' })); insp.appendChild(scroll);
       var play = ui.mainButton('PLAY CLIP', { hint: 'SPACE', tip: 'Play or pause this clip (Space).', onClick: togglePlay }); play.id = 'pv-play'; play.querySelector('.words').id = 'pv-play-text'; insp.appendChild(play);
       var pn = el('div', 'prevnext');
       // Previous and Next: the words and the Left and Right keys say it; no chevrons (ruling 13). The approved look had them.
@@ -90,18 +90,14 @@
         if (!blurCtx || !(sw > 0) || !(sh > 0)) { return; }
         blurFit(); var cw = blurCv.width, ch = blurCv.height, k = Math.max(cw / sw, ch / sh), dw = sw * k, dh = sh * k;
         try {
-          // the whole width carries the clip's warmth, in any state of the menu: the canvas is first washed with the frame's own light-weighted average colour (the skin and the lit wall count, a black title
-          // card hardly does), then the frame itself is laid over it, so a dark edge of the frame never leaves the side near black
+          // a lit frame is drawn as it is, so the side is a soft blur of the clip in every state; only a black frame (a clip fading up from black) is not drawn over a lit one
           if (!blurAvg) { blurAvg = document.createElement('canvas'); blurAvg.width = blurAvg.height = 8; }
           var ax = blurAvg.getContext('2d', { willReadFrequently: true }); ax.drawImage(src, 0, 0, 8, 8);
-          var px = ax.getImageData(0, 0, 8, 8).data, r = 0, g = 0, b = 0, wsum = 0;
-          for (var i = 0; i < px.length; i += 4) { var lum = px[i] + px[i + 1] + px[i + 2] + 1, w = lum * lum; r += px[i] * w; g += px[i + 1] * w; b += px[i + 2] * w; wsum += w; }
-          // a frame that is black (a clip fading up from black) is not drawn over a good one: the sides keep the last lit frame, or the still, until the clip has light
-          var mean = 0; for (var j = 0; j < px.length; j += 4) { mean += px[j] + px[j + 1] + px[j + 2]; } mean = mean / (px.length / 4) / 3;
-          if (mean < 12 && blurGood) { return; }
+          var px = ax.getImageData(0, 0, 8, 8).data, mean = 0;
+          for (var j = 0; j < px.length; j += 4) { mean += px[j] + px[j + 1] + px[j + 2]; } mean = mean / (px.length / 4) / 3;
+          if (mean < 12 && blurGood) { return; }      // a black frame never replaces a lit one: the sides keep the last lit frame, or the still
           blurGood = mean >= 12;
-          blurCtx.globalAlpha = 1; blurCtx.fillStyle = 'rgb(' + Math.round(r / wsum) + ',' + Math.round(g / wsum) + ',' + Math.round(b / wsum) + ')'; blurCtx.fillRect(0, 0, cw, ch);
-          blurCtx.globalAlpha = 0.6; blurCtx.drawImage(src, (cw - dw) / 2, (ch - dh) / 2, dw, dh); blurCtx.globalAlpha = 1; blurCv.hidden = false;
+          blurCtx.globalAlpha = 1; blurCtx.drawImage(src, (cw - dw) / 2, (ch - dh) / 2, dw, dh); blurCv.hidden = false;
         } catch (x) { /* a frame not ready yet */ }
       }
       function blurFrame() { var v = block.video; if (v.readyState >= 2) { blurDraw(v, v.videoWidth, v.videoHeight); } }
@@ -121,11 +117,17 @@
         ['loadeddata', 'seeked', 'pause', 'ended'].forEach(function (n) { bv.addEventListener(n, blurFrame); });
         bv.addEventListener('play', blurRun);
         block.poster.addEventListener('load', function () { if (block.video.readyState < 2 || !blurGood) { blurDraw(block.poster, block.poster.naturalWidth, block.poster.naturalHeight); } });
-        if (window.ResizeObserver) { new ResizeObserver(function () { if (blurFit()) { if (block.video.readyState >= 2) { blurFrame(); } else if (block.poster.naturalWidth) { blurDraw(block.poster, block.poster.naturalWidth, block.poster.naturalHeight); } } }).observe(mon); }
+        if (window.ResizeObserver) { new ResizeObserver(function () { fitTitle(); if (blurFit()) { if (block.video.readyState >= 2) { blurFrame(); } else if (block.poster.naturalWidth) { blurDraw(block.poster, block.poster.naturalWidth, block.poster.naturalHeight); } } }).observe(mon); }
       }
 
       // ---------- drawing one clip ----------
       function setPlayLook() { $('pv-play-text').textContent = block.playing() ? 'PAUSE CLIP' : 'PLAY CLIP'; }
+      // The title stays on ONE line in its own face: from 52 px it steps down (1 px a step, never under 20 px) until it fits the side's width; it never wraps and never ends in dots.
+      function fitTitle() {
+        var t = $('pv-title'); if (!t || t.hidden) { return; }
+        var size = 52; t.style.fontSize = size + 'px';
+        while (t.scrollWidth > t.clientWidth + 0.5 && size > 20) { size -= 1; t.style.fontSize = size + 'px'; }
+      }
       function setWhich() {
         var w = $('pv-which');
         if (!pv.clip) { w.textContent = ''; return; }
@@ -193,7 +195,11 @@
       function buildChecks(c) {
         var box = $('pv-checks'); ui.clear(box);
         if (!c || !(c.Checks && c.Checks.length)) { box.appendChild(el('p', 'nochecks', 'No checks on record for this clip.')); return; }
-        c.Checks.forEach(function (ck) {
+        // No list that scrolls: every check that failed or was not checked shows, always, at the top; the passed ones fill what is left up to 8 rows in all; then ONE line, 'N more passed',
+        // which opens the rest in place (AMBER 12:18).
+        var bad = c.Checks.filter(function (k) { return k.Result !== 'pass'; }), good = c.Checks.filter(function (k) { return k.Result === 'pass'; });
+        var room = Math.max(0, 8 - bad.length), shown = bad.concat(pv.checksOpen ? good : good.slice(0, room));
+        shown.forEach(function (ck) {
           var row = el('div', 'check');
           row.appendChild(el('span', 'name', ck.Name ? String(ck.Name).replace(/ (\S+)$/, '\u00a0$1') : 'A check with no name'));      // the last two words stay together
           if (ck.Result === 'pass') { var p = el('span', 'pass'); p.appendChild(api.icon('check', 2)); p.setAttribute('aria-label', 'passed'); row.appendChild(p); }
@@ -204,6 +210,11 @@
           }
           box.appendChild(row);
         });
+        if (!pv.checksOpen && good.length > room) {
+          var more = el('button', 'pv-more', (good.length - room) + ' more passed'); more.type = 'button'; more.id = 'pv-more';
+          more.addEventListener('click', function () { pv.checksOpen = true; buildChecks(pv.clip); });
+          box.appendChild(more);
+        }
       }
       function showNone() {
         pv.clip = null; pv.idx = -1; emptyRoom(true);
@@ -224,13 +235,14 @@
         api.setCounts(d);
         var c = d.Clip;
         if (!c) { showNone(); return; }
-        pv.clip = c; pv.idx = c.Index; pv.at = 0;
+        pv.clip = c; pv.idx = c.Index; pv.at = 0; pv.checksOpen = false;
         $('pv-empty').hidden = true; $('pv-picture').hidden = false; $('pv-lower').hidden = false;
         setWhich();
         var where = $('pv-where'); where.textContent = c.RecClock ? (c.RecClock + (approved ? ' IN THE RECORDING' : ' in the recording')) : ''; where.hidden = !c.RecClock;
         // The big title: the written headline; with none, the song's name from the record (the approved picture's big title is a song name). Never a filler.
         var title = $('pv-title'), big = c.Title || (approved ? '' : (c.Shown || c.SongTitle));      // Shown: Get-PreviewModel's name (Get-ClipShownName), as the Windows Preview shows it
         title.textContent = big ? big.toUpperCase() : (approved ? 'NO HEADLINE YET' : '');
+        fitTitle();
         title.hidden = !big && !approved;
         if (c.Title) { title.title = c.Title; } else if (big) { title.title = 'No headline is written for this clip: this is the song\'s name.'; } else { title.removeAttribute('title'); }
         var sep = approved ? (' ' + DOT + ' ') : ', ';
@@ -287,6 +299,7 @@
       cvs.addEventListener('pointerup', endDrag);
       cvs.addEventListener('pointercancel', function () { pv.drag = false; });
 
+      if (document.fonts && document.fonts.addEventListener) { document.fonts.addEventListener('loadingdone', fitTitle); }      // a font set that loads late refits the title
       this._load = load; this._pause = function () { block.pause(); };
       // what the test probe reads (the proof's names)
       window.ClipStudioPage = { timecode: timecode, state: pv, menu: ClipStudio.menu, showPage: ClipStudio.showPage, setMenuOpen: ClipStudio.setMenuOpen, setPosition: setPosition };

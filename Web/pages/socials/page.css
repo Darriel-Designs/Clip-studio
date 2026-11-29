@@ -12,7 +12,7 @@
 #page-socials .so-handle { margin-bottom: 8px; }
 #page-socials .so-handle .ui-field-label { width: 104px; color: var(--text); font-family: var(--font-label, var(--font)); font-size: 13px; }
 #page-socials .ui-rule { margin: 12px 0; }
-#page-socials .so-label { display: block; font-family: var(--font-label, var(--font)); font-size: 13px; line-height: 19px; color: var(--sub); margin: 0 0 6px 0; }
+#page-socials .so-label { display: block; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); margin: 0 0 6px 0; }
 #page-socials .so-typesub { margin-top: 10px; }
 
 /* the tag: a label, then its choice row */
