@@ -310,12 +310,14 @@ function Write-ClipFileOpStub([string]$Op, [string]$Path, [string]$Exe, $CallArg
 # Clip-Review: OnlyErrorDialogs; Clip-Home: AllDialogs with No keeping the file, i.e. 'DoNothing'). A Mac: the Finder
 # deletes it (osascript; the Finder's own Trash, so Put Back works), else it is moved into ~/.Trash (CLIP_TRASH_DIR in a
 # test). Anything else: not available. ok is true only when the file is gone from its place.
+# The word for that place, for the pages (M7): 'the Recycle Bin' on Windows, 'the Trash' elsewhere (the word Remove-ClipFileToBin says).
+function Get-ClipBinWord { if (Test-ClipIsWindows) { return 'the Recycle Bin' }; return 'the Trash' }
 function Get-ClipTrashDir { if ($env:CLIP_TRASH_DIR) { return [string]$env:CLIP_TRASH_DIR }; return (Join-Path (Get-ClipDataDir 'Home') '.Trash') }
 function ConvertTo-ClipAppleScriptText([string]$Text) { return ($Text -replace '\\', '\\' -replace '"', '\"') }
 function Remove-ClipFileToBin {
     param([Parameter(Mandatory = $true)][string]$Path, [ValidateSet('OnlyErrorDialogs', 'AllDialogs')][string]$Dialogs = 'OnlyErrorDialogs')
     $win = Test-ClipIsWindows; $mac = Test-ClipIsMac
-    $bin = $(if ($win) { 'the Recycle Bin' } else { 'the Trash' })
+    $bin = Get-ClipBinWord
     if (-not $win -and -not $mac) { return @{ ok = $false; said = 'Not available on this machine: moving a file to the bin.' } }
     if (-not [IO.File]::Exists($Path)) { return @{ ok = $false; said = "It is not there any more: $Path" } }
     if ($env:CLIP_FILEOPS_STUB) {

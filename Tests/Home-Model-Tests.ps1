@@ -118,7 +118,7 @@ try {
         Test-HmSame (Test-ClipIsWindows) ([IO.Path]::DirectorySeparatorChar -eq '\') 'the shadow ended with its scope'
     }
     Check 'Connect with my Claude login: no Claude tool, no window, today''s words; with one, Windows opens a PowerShell window running "claude auth login --claudeai" (asked with -DryRun only: nothing is opened)' {
-        $s = Start-ClaudeSignIn; Test-HmSame $s.ok $false 'ok without the tool'; Test-HmSame $s.said 'The Claude tool was not found on this PC.' 'said'
+        $s = Start-ClaudeSignIn; Test-HmSame $s.ok $false 'ok without the tool'; Test-HmSame $s.said "The Claude tool was not found on this $(if (Test-ClipIsMac) { 'Mac' } else { 'PC' })." 'said'
         $fake = Join-Path $hmTmp 'claude.exe'; [IO.File]::WriteAllText($fake, ''); $env:CLIP_CLAUDE_EXE = $fake
         try { $c = Start-ClaudeSignIn -DryRun -Platform windows } finally { $env:CLIP_CLAUDE_EXE = Join-Path $hmTmp 'no-claude-here.exe' }
         if (-not $c.command.StartsWith((Get-ClipHostExe) + ' -NoProfile -ExecutionPolicy Bypass -Command ')) { throw "the command: $($c.command)" }
@@ -126,6 +126,11 @@ try {
         if ($c.command -notmatch [regex]::Escape("Where-Object { `$_.Name -match '^(CLAUDE|ANTHROPIC)' }")) { throw 'this app''s Claude settings are not cleared first, as today' }
         Test-HmSame $c.said 'Finish signing in, in the browser.' 'said'
     }
+    Check 'no Claude tool: the words name this machine, "this Mac" on a Mac and "this PC" on Windows (the per-test seam; M7''s words, JOIN 3)' {
+        $hmPl = @($env:CLIP_PLATFORM_TEST, $env:CLIP_PLATFORM)
+        try { $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; Test-HmSame (Start-ClaudeSignIn).said 'The Claude tool was not found on this Mac.' 'a Mac'
+              $env:CLIP_PLATFORM = 'windows'; Test-HmSame (Start-ClaudeSignIn).said 'The Claude tool was not found on this PC.' 'Windows' }
+        finally { $env:CLIP_PLATFORM_TEST = $hmPl[0]; $env:CLIP_PLATFORM = $hmPl[1] } }
 
     # ---------- the run file and the stop file ----------
     Check 'a recording''s run file: one run per recording (a second Enter gets nothing), readable while held, gone at the end; a lock held by ANOTHER process is seen as busy, and not once it ends' {

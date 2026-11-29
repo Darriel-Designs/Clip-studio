@@ -742,7 +742,7 @@ function Get-ClaudeSignInHowTo([string]$folder) {
 # creator presses the button; never when a page opens, never when a page is drawn. Returns LoggedIn, Method and Said.
 function Test-ClaudeLoginSignIn([string]$folder) {
     $exe = Get-ClaudeCli
-    if (-not $exe) { return [pscustomobject]@{ LoggedIn = $false; Method = 'none'; Said = 'The Claude tool was not found on this PC.' } }
+    if (-not $exe) { return [pscustomobject]@{ LoggedIn = $false; Method = 'none'; Said = "The Claude tool was not found on this $(if (Test-ClipIsMac) { 'Mac' } else { 'PC' })." } }
     $j = $null; $r = $null
     try { $r = Invoke-ClaudeCliRun $exe @('auth', 'status') $null 30 $folder; $j = $r.Out | ConvertFrom-Json } catch { $j = $null }
     if ($j -and [bool]$j.loggedIn) { return [pscustomobject]@{ LoggedIn = $true; Method = [string]$j.authMethod; Said = "Signed in$(if ([string]$j.authMethod) { " ($([string]$j.authMethod))" })." } }

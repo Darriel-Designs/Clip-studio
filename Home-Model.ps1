@@ -260,7 +260,7 @@ function Get-HomeAi {
 function Get-HomeMachine {
     $win = [bool](Test-ClipIsWindows); $cam = $win; $store = [bool](Test-HomeKeyStore)
     if (Get-Command Get-ClipCapabilities -ErrorAction SilentlyContinue) { try { $c = Get-ClipCapabilities; if ($null -ne $c.Camera) { $cam = [bool]$c.Camera -and [bool]$c.Streamlabs } } catch { Add-SilentError $_ } }
-    return [ordered]@{ Windows = $win; CamRecording = $cam; KeyStore = $store }
+    return [ordered]@{ Windows = $win; CamRecording = $cam; KeyStore = $store; Bin = (Get-ClipBinWord) }      # where a delete goes, the page's word (M7; Platform.ps1)
 }
 
 # ---------- Process stream, Find clips, Split into parts ----------
@@ -377,7 +377,7 @@ function New-RecordingThumb([string]$Path) {
 # running the same command (osascript). -> @{ ok; said; command }. -DryRun says what it would run and opens nothing (the tests); -Platform picks the branch for a test.
 function Start-ClaudeSignIn([switch]$DryRun, [ValidateSet('', 'windows', 'mac')][string]$Platform = '') {
     $exe = Get-ClaudeCli
-    if (-not $exe) { return @{ ok = $false; said = 'The Claude tool was not found on this PC.'; command = '' } }
+    if (-not $exe) { return @{ ok = $false; said = "The Claude tool was not found on this $(if (Test-ClipIsMac) { 'Mac' } else { 'PC' })."; command = '' } }
     $mac = $(if ($Platform) { $Platform -eq 'mac' } else { [bool](Test-ClipIsMac) })
     $win = $(if ($Platform) { $Platform -eq 'windows' } else { [bool](Test-ClipIsWindows) })
     if ($win) {

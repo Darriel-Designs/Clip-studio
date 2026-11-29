@@ -319,6 +319,10 @@ Check 'the bin on a Mac (pretend): the Finder deletes it through osascript (the 
         $in = @(Get-ChildItem -LiteralPath $tr | Sort-Object Name); Equal $in.Count 2; Equal ([IO.File]::ReadAllText((Join-Path $tr 'mac clip.mp4'))) 'v1'
         if (@($in | Where-Object { $_.Name -match '^mac clip \d\d-\d\d-\d\d-\d\d\d\.mp4$' }).Count -ne 1) { throw "the second is $(@($in | ForEach-Object Name) -join ' / ')" } } }
 
+Check 'the word for where a delete goes (M7, the pages take it from the server): the Recycle Bin on Windows, the Trash on a Mac (pretend), the same word Remove-ClipFileToBin says' {
+    Equal (Get-ClipBinWord) $(if (Test-ClipIsWindows) { 'the Recycle Bin' } else { 'the Trash' })
+    Invoke-PlAsMac { Equal (Get-ClipBinWord) 'the Trash' }
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Platform.ps1')); if ($t -notmatch '\$bin = Get-ClipBinWord') { throw 'Remove-ClipFileToBin has a word of its own' } }
 Check 'show a file on Windows (recorded): explorer.exe /select,"<file>" exactly as the screens start it; -Folder opens the folder (a file''s own); a file that is gone is said, not shown' {
     $was = $env:CLIP_FILEOPS_STUB; $log = Join-Path $plT 'fileops-show.log'; $env:CLIP_FILEOPS_STUB = $log
     try {
