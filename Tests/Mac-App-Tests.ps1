@@ -521,5 +521,10 @@ Check 'bash -n (Git for Windows) on the two zsh files and the launcher: REPORTED
             if ($pr.ExitCode -eq 0) { $script:maBashNotes += "        bash -n $($pair[0]): no complaint (bash, not zsh)" } else { $script:maBashNotes += "        bash -n $($pair[0]): bash says: $said (bash, not zsh: expected where zsh-only syntax is)" }
         } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } } }
 
+Check 'M22 E: the Swift host reads the start file''s OLD line (an engine from older code was kept) and says so under the window''s title' {
+    $s = (Get-MaCode $maSwift) -join "`n"
+    foreach ($w in 'if let old = Engine.value(lines, "OLD") {', 'window.subtitle = "An older engine is running. Quit and open Clip Studio again when its work is done."') { if ($s.IndexOf($w) -lt 0) { throw "the host is missing: $w" } }
+    if ((Get-MaText $maStart).IndexOf('[[ -n "$OLD_SAID" ]] && print -r -- "OLD $OLD_SAID"') -lt 0) { throw 'the start file does not print OLD' } }
+
 foreach ($maNote in @($script:maBashNotes)) { Write-Output $maNote }      # what bash said (the row above cannot print from inside its check)
 if ($maAlone) { Write-Output ''; Write-Output "  $($script:pass) passed, $($script:fail) failed, $(@($script:skipNotes).Count) skipped"; if ($script:fail) { exit 1 } }

@@ -164,7 +164,9 @@ Invoke-ClipServe $ctx
     # A tool the app cannot do without is missing here (ffmpeg, ffprobe): worked out once, before the address, so /api/shell can send it to the pages (M22) from the first request
     $toolsLine = ''; try { $toolsLine = [string](Get-ClipToolsMissingLine) } catch { Add-SilentError $_ }
     $ClipShared.ToolsMissing = $toolsLine
-    try { [IO.File]::WriteAllText($infoPath, ([ordered]@{ Url = $url; Pid = $PID; Port = $Port; Started = (Get-Date).ToString('s') } | ConvertTo-Json -Compress)) } catch { Add-SilentError $_ }
+    # The code's version (M22): VERSION and the commit, read once now; in the one-copy file and in /api/shell, so a start can tell an engine left from older code
+    $ClipShared.Version = ''; try { $ClipShared.Version = [string](Get-ClipCodeVersion $PSScriptRoot) } catch { Add-SilentError $_ }
+    try { [IO.File]::WriteAllText($infoPath, ([ordered]@{ Url = $url; Pid = $PID; Port = $Port; Started = (Get-Date).ToString('s'); Version = [string]$ClipShared.Version } | ConvertTo-Json -Compress)) } catch { Add-SilentError $_ }
     if ($PrintUrl) { [Console]::Out.WriteLine("URL $url"); [Console]::Out.Flush() }
     Write-ClipLog "web server started on 127.0.0.1:$Port ($Workers at a time, PowerShell $($PSVersionTable.PSVersion))$(if ($seams.Count) { '; test seams: ' + ((@($seams.Keys) | Sort-Object) -join ', ') })"
     if ($Lan) {      # one plain line (and the same in the log), only with -Lan; the pass code is in neither

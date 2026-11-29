@@ -76,6 +76,41 @@ info_pid() {
   /usr/bin/sed -n 's/.*"Pid":\([0-9][0-9]*\).*/\1/p' "$INFO"
 }
 
+# The code's version the one-copy file names (the running server wrote it at its start; an engine from before M22 writes none), or nothing.
+info_version() {
+  [[ -f "$INFO" ]] || return 1
+  /usr/bin/sed -n 's/.*"Version":"\([^"]*\)".*/\1/p' "$INFO"
+}
+
+# The version of the code on disk, worked out as the server works it out (Serve-Core.ps1 Get-ClipCodeVersion): VERSION's text with every space taken out, then
+# " (<the first 7 of HEAD's commit>)" when this folder is a git checkout. The commit is READ from the .git files, never asked of git: on a Mac without the
+# Command Line Tools /usr/bin/git opens an install dialog.
+code_version() {
+  local v="" g="$HERE/.git" head="" ref sha="" common
+  [[ -f "$HERE/VERSION" ]] && v="$(/usr/bin/tr -d ' \t\r\n' < "$HERE/VERSION")"
+  if [[ -f "$g" ]]; then
+    g="$(/usr/bin/sed -n 's|^gitdir: ||p' "$g" | /usr/bin/head -n 1)"
+    [[ -n "$g" && "$g" != /* ]] && g="$HERE/$g"
+  fi
+  if [[ -n "$g" && -f "$g/HEAD" ]]; then
+    head="$(<"$g/HEAD")"
+    common="$g"
+    if [[ -f "$g/commondir" ]]; then common="$(<"$g/commondir")"; [[ "$common" == /* ]] || common="$g/$common"; fi
+    if [[ "$head" == "ref: "* ]]; then
+      ref="${head#ref: }"
+      if [[ -f "$g/$ref" ]]; then sha="$(<"$g/$ref")"
+      elif [[ -f "$common/$ref" ]]; then sha="$(<"$common/$ref")"
+      elif [[ -f "$common/packed-refs" ]]; then sha="$(/usr/bin/awk -v r="$ref" '$2 == r { print $1; exit }' "$common/packed-refs")"
+      fi
+    else
+      sha="$head"
+    fi
+  fi
+  sha="${sha[1,7]}"
+  if [[ "$sha" =~ '^[0-9a-f]{7}$' ]]; then v="$v ($sha)"; fi
+  print -r -- "$v"
+}
+
 # True when <pid> is alive and is Clip Studio's own server of the instance main (so nothing else is ever stopped by this file).
 is_our_server() {
   [[ "$1" == <-> ]] || return 1
@@ -187,6 +222,26 @@ if [[ -n "$URL" && "$MODE" != plain && -f "$WATCH" ]]; then
     OURS="${W[2]}"
   fi
 fi
+# An engine left running from OLDER code (M22, the fresh review's finding 7b): its version (the one-copy file) is not the code's on disk. With no job of his
+# running on it (the jobs answer says so; one the pages start by themselves on a visit does not count), it is stopped and a new one is started from the code
+# on disk. With a job of his running, or when it cannot be asked, it is kept and used, and the start says so (OLD, for the app). Only Clip Studio's own
+# server of the instance main is ever stopped (stop_server checks is_our_server).
+OLD_SAID=""
+if [[ -n "$URL" ]]; then
+  RUN_PID="$(info_pid)"; RUN_VER="$(info_version)"; CODE_VER="$(code_version)"
+  if [[ -n "$CODE_VER" && "$RUN_VER" != "$CODE_VER" ]] && is_our_server "$RUN_PID"; then
+    OLD_OUT="$(list_running_jobs "$RUN_PID")"; OLD_RC=$?
+    OLD_HIS=( ${(M)${(f)OLD_OUT}:#JOB *} )
+    if [[ $OLD_RC -eq 0 ]] && (( ${#OLD_HIS} == 0 )); then
+      stop_server "$RUN_PID"
+      if ! kill -0 "$RUN_PID" 2>/dev/null; then URL=""; OURS=""; [[ "$MODE" == plain ]] && print "The Clip Studio that was running was older code (${RUN_VER:-no version}): it was stopped, and the new one is starting."; fi
+    elif [[ $OLD_RC -eq 0 ]]; then
+      OLD_SAID="The engine running is older code (${RUN_VER:-no version}; the code here is $CODE_VER), and it is kept: $(jobs_words $OLD_HIS) Quit Clip Studio when it is done, and open it again."
+    else
+      OLD_SAID="The engine running is older code (${RUN_VER:-no version}; the code here is $CODE_VER). It could not be asked whether it is working, so it is kept. Quit Clip Studio and open it again."
+    fi
+  fi
+fi
 if [[ -z "$URL" ]]; then
   # 1. PowerShell 7, in this order: the CLIP_PWSH variable; pwsh on the PATH; Homebrew's two folders; Microsoft's installer folder; then a portable copy in
   #    a tools/powershell-<version> folder inside, beside or one level above this Clip Studio folder (the newest version first in each).
@@ -241,6 +296,7 @@ if [[ "$MODE" == plain ]]; then
   /usr/bin/open "$URL"
 
   print ""
+  [[ -n "$OLD_SAID" ]] && print -r -- "$OLD_SAID"
   print "Clip Studio is open in your browser."
   print "Closing this window does not stop it. To stop it: run   pkill -f Serve-ClipStudio.ps1   in Terminal."
   print "To open it again, double-click this file again: it opens the same copy."
@@ -250,6 +306,7 @@ fi
 if [[ "$MODE" == serve-only ]]; then
   print -r -- "URL $URL"
   if [[ -n "$OURS" ]]; then print -r -- "OURS $OURS"; else print -r -- "FOUND $(info_pid)"; fi
+  [[ -n "$OLD_SAID" ]] && print -r -- "OLD $OLD_SAID"
   exit 0
 fi
 

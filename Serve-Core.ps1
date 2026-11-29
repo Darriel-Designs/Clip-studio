@@ -67,6 +67,31 @@ function Get-ClipToolsMissingSaid {
     if ($ClipShared -and $ClipShared.ContainsKey('ToolsMissing')) { return [string]$ClipShared.ToolsMissing }
     try { return [string](Get-ClipToolsMissingLine) } catch { Add-SilentError $_; return '' }
 }
+# The code's version (M22, the fresh review's finding 7b): VERSION's text (every space taken out) and, when this folder is a git checkout, " (<the first 7 of HEAD's
+# commit>)", e.g. "2026.11.21.6 (cbaacd2)". The commit is READ from the .git files (HEAD, the branch's ref file or packed-refs; a worktree's "gitdir:" file and its
+# commondir), never asked of git: on a Mac without the Command Line Tools /usr/bin/git opens an install dialog. Start-ClipStudioWeb.command code_version reads the same
+# files the same way, so a start can tell an engine left from older code. Serve-ClipStudio.ps1 reads it once, at the start.
+function Get-ClipCodeVersion([string]$Root = $script:CoreRoot) {
+    $v = ''; try { $vf = Join-Path $Root 'VERSION'; if ([IO.File]::Exists($vf)) { $v = ([IO.File]::ReadAllText($vf)) -replace '\s', '' } } catch { Add-SilentError $_ }
+    $sha = ''
+    try {
+        $g = Join-Path $Root '.git'
+        if ([IO.File]::Exists($g)) { $m = [regex]::Match([IO.File]::ReadAllText($g), '(?m)^gitdir: (.+?)\s*$'); $g = $(if ($m.Success) { $p = $m.Groups[1].Value; if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $Root $p } } else { '' }) }
+        if ($g -and [IO.File]::Exists((Join-Path $g 'HEAD'))) {
+            $head = ([IO.File]::ReadAllText((Join-Path $g 'HEAD'))).Trim()
+            $common = $g; $cf = Join-Path $g 'commondir'
+            if ([IO.File]::Exists($cf)) { $c = ([IO.File]::ReadAllText($cf)).Trim(); $common = $(if ([IO.Path]::IsPathRooted($c)) { $c } else { Join-Path $g $c }) }
+            if ($head.StartsWith('ref: ')) {
+                $ref = $head.Substring(5).Trim()
+                foreach ($d in $g, $common) { $rf = Join-Path $d $ref; if (-not $sha -and [IO.File]::Exists($rf)) { $sha = ([IO.File]::ReadAllText($rf)).Trim() } }
+                $pr = Join-Path $common 'packed-refs'
+                if (-not $sha -and [IO.File]::Exists($pr)) { foreach ($l in [IO.File]::ReadAllLines($pr)) { $parts = $l.Split(' '); if ($parts.Count -eq 2 -and $parts[1] -ceq $ref) { $sha = $parts[0]; break } } }
+            } else { $sha = $head }
+        }
+    } catch { Add-SilentError $_; $sha = '' }
+    if ($sha.Length -ge 7 -and $sha.Substring(0, 7) -cmatch '^[0-9a-f]{7}$') { $v = "$v ($($sha.Substring(0, 7)))" }
+    return $v
+}
 # A still or thumbnail that cannot be made because ffmpeg is missing is answered with a small plain dark picture (16 x 9, the page's own dark #0C0C0C, a PNG held here),
 # so a page shows a dark tile and never the browser's broken-picture icon. It carries X-Clip-Still: no-ffmpeg, and the server's own Cache-Control: no-store (Set-SafeHeaders),
 # so once ffmpeg is there the real picture is asked again. A still that is missing for any other reason keeps its plain 404.

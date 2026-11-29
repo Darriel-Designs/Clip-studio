@@ -79,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     var quitWhenStarted = false // Quit came while starting: the engine is stopped as soon as the start answers (M18's "quit during Starting" fault)
     var engineError: String?   // what went wrong at the start, in the words the window shows (read by the self-test)
     var selfTest: SelfTest?    // nil on every normal start: set only when the self-test's variable is set (see the bottom of this file)
+    var oldEngineSaid: String? // M22: the start file's OLD line (an engine from older code was kept), shown under the window's title
 
     func applicationDidFinishLaunching(_ note: Notification) {
         buildMenu()
@@ -140,6 +141,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             st.markOnce("engine-address", "the start file answered: port \(port), \(whose)", ["engine_pid": oursPid ?? ""], ok: oursPid != nil)
         }
         baseURL = URL(string: "http://127.0.0.1:\(port)/")
+        // M22: the start kept an engine from older code (a job of his runs on it, or it could not be asked): the window says so under its title.
+        if let old = Engine.value(lines, "OLD") {
+            oldEngineSaid = old
+            window.subtitle = "An older engine is running. Quit and open Clip Studio again when its work is done."
+            selfTest?.note("the start kept an older engine: " + old)
+        }
         if quitting { return }
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []          // a clip plays when the page says play, as in a browser

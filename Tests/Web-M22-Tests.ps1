@@ -60,7 +60,8 @@ function Start-MzServer([switch]$Mac, [switch]$NoTools, [string]$Recs, [string]$
     $e['CLIP_FEEDBACK_DIR'] = Join-Path $d 'feedback'; $e['CLIP_TRASH_DIR'] = Join-Path $d 'trash'; $e['CLIP_FILEOPS_STUB'] = Join-Path $d 'fileops.log'
     $e['CLIP_CLAUDE_EXE'] = Join-Path $d 'no-claude-here.exe'
     if ($NoTools) { $e['PATH'] = $mzNoToolsPath }
-    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $mzServerFile, '-PrintUrl', '-TestHooks', '-Recordings', $Recs, '-Instance', ("m22-$Tag-" + [Guid]::NewGuid().ToString('N').Substring(0, 8)),
+    $inst = "m22-$Tag-" + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $mzServerFile, '-PrintUrl', '-TestHooks', '-Recordings', $Recs, '-Instance', $inst,
         '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', (Join-Path $d 'server.log'))
     if ($Mac) { $argv += @('-Seam', 'Platform=mac') }
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
@@ -69,7 +70,7 @@ function Start-MzServer([switch]$Mac, [switch]$NoTools, [string]$Recs, [string]$
     $t = $p.StandardOutput.ReadLineAsync(); if (-not $t.Wait(90000) -or -not $t.Result) { try { $p.Kill() } catch { }; throw "the server did not start: $($t.Result) $(if ($errTask.Wait(3000)) { $errTask.Result })" }
     $first = $t.Result; if (-not $first.StartsWith('URL ')) { try { $p.Kill() } catch { }; throw "the server did not start: $first" }
     $u = [Uri]$first.Substring(4)
-    $s = [pscustomobject]@{ Process = $p; Port = $u.Port; Token = ($u.Query -replace '^\?t=', ''); Dir = $d; Stub = (Join-Path $d 'fileops.log'); Recs = $Recs; Cookie = ''; Form = '' }
+    $s = [pscustomobject]@{ Process = $p; Port = $u.Port; Token = ($u.Query -replace '^\?t=', ''); Dir = $d; Instance = $inst; Stub = (Join-Path $d 'fileops.log'); Recs = $Recs; Cookie = ''; Form = '' }
     $pg = Invoke-MzRaw $s.Port ('/?t=' + $s.Token); $m = [regex]::Match($pg.Text, '<meta name="cs-form" content="([0-9a-f]{64})">'); if (-not $m.Success) { throw 'the page carries no anti-forgery token' }
     $s.Cookie = "cs_token=$($s.Token)"; $s.Form = $m.Groups[1].Value
     return $s
@@ -163,6 +164,22 @@ try {
             $r = Invoke-MzRaw $mzWin.Port $u @{ 'X-Clip-Token' = $mzWin.Token }
             if ([string](Get-MzJson $mzWin '/api/shell').Missing -match '^Missing tool: ffmpeg') { Skip 'this PC has no ffmpeg the engine finds: the tool-there branch is not seen here'; return }
             Test-MzSame $r.Status 404 "the answer ($($r.Text))"; if ($r.Headers.ContainsKey('x-clip-still')) { throw 'a dark tile was sent though ffmpeg is there' }
+        }
+    }
+
+    # ---------- E: the engine's version, in /api/shell and in the one-copy file (finding 7b) ----------
+    $mzGit = @("$env:ProgramFiles\Git\cmd\git.exe", "$env:LOCALAPPDATA\Programs\Git\cmd\git.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    foreach ($srv in @(@('a Mac', $mzMac), @('this PC', $mzWin))) {
+        $who = $srv[0]; $sv = $srv[1]
+        Check "E $($who): /api/shell carries Version, VERSION's text and the commit git names for this checkout (read by the server from the .git files), and the one-copy file names the same" {
+            $want = ([IO.File]::ReadAllText((Join-Path $root 'VERSION'))) -replace '\s', ''
+            if ($mzGit) { $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; $h = [string](& $mzGit -C $root rev-parse --short=7 HEAD 2>$null); $ok = $LASTEXITCODE -eq 0; $ErrorActionPreference = $ea; if ($ok -and $h.Trim()) { $want = "$want ($($h.Trim()))" } }
+            else { Skip 'no git on this PC to name the commit: only VERSION is compared' }
+            $sh = Get-MzJson $sv '/api/shell'
+            Test-MzSame $sh.Version $want 'Version'
+            if ($want -notmatch '^\S+ \([0-9a-f]{7}\)$') { throw "this checkout gave no commit to compare: '$want'" }
+            $info = Join-Path (Join-Path $sv.Dir 'temp') "clipstudio-web-$($sv.Instance).json"
+            Test-MzSame ([IO.File]::ReadAllText($info) | ConvertFrom-Json).Version $want 'the one-copy file''s Version'
         }
     }
 } finally {

@@ -162,3 +162,23 @@ Check 'the setup page says the Resolve page and the timeline file are written fo
     $t = Get-MsText 'SETUP-MAC.md'
     if ($t.IndexOf('- **DaVinci Resolve steps.** The Resolve page and the timeline file are written for a Mac but have never been tried on one.') -lt 0) { throw 'the Resolve line is not the new one' }
     if ($t.IndexOf('not written for a Mac yet') -ge 0) { throw 'it still says the Resolve steps are not written for a Mac yet' } }
+Check 'the code''s version (M22): code_version reads VERSION and the commit from the .git files as the server does (Get-ClipCodeVersion), and never runs git (on a Mac without the Command Line Tools /usr/bin/git opens a dialog)' {
+    $code = (Get-MsCodeLines) -join "`n"
+    foreach ($w in 'code_version() {', '/usr/bin/tr -d '' \t\r\n'' < "$HERE/VERSION"', '/usr/bin/sed -n ''s|^gitdir: ||p'' "$g"', '"$g/commondir"', '"$common/packed-refs"', 'sha="${sha[1,7]}"', '''^[0-9a-f]{7}$''', 'v="$v ($sha)"',
+                   'info_version() {', '/usr/bin/sed -n ''s/.*"Version":"\([^"]*\)".*/\1/p'' "$INFO"') { if ($code.IndexOf($w) -lt 0) { throw "the start file is missing: $w" } }
+    foreach ($l in Get-MsCodeLines) { if ($l -match '(^|[\s;|&(])(/usr/bin/)?git\s') { throw "the start file runs git: $($l.Trim())" } }
+    $core = [IO.File]::ReadAllText((Join-Path $root 'Serve-Core.ps1'))
+    foreach ($w in 'function Get-ClipCodeVersion', "-replace '\s', ''", "Join-Path `$g 'commondir'", "Join-Path `$common 'packed-refs'", "`$v = `"`$v (`$(`$sha.Substring(0, 7)))`"") { if ($core.IndexOf($w) -lt 0) { throw "Serve-Core.ps1 is missing: $w" } }
+    $srv = [IO.File]::ReadAllText($msServe)
+    if ($srv.IndexOf("Version = [string]`$ClipShared.Version }") -lt 0) { throw 'the server does not write its Version into the one-copy file' } }
+Check 'a start that finds an engine from older code (M22): replaced only when its version differs, it is Clip Studio''s own server, and the jobs answer came back with no job of his; otherwise kept, and the app is told (OLD)' {
+    $t = Get-MsText $msCmdName
+    $i = $t.IndexOf('OLD_SAID=""'); $j = $t.IndexOf('if [[ -z "$URL" ]]; then', [Math]::Max(0, $i)); if ($i -lt 0 -or $j -lt 0) { throw 'the older-engine block is not before the start' }
+    $b = $t.Substring($i, $j - $i)
+    foreach ($w in 'RUN_VER="$(info_version)"; CODE_VER="$(code_version)"', 'if [[ -n "$CODE_VER" && "$RUN_VER" != "$CODE_VER" ]] && is_our_server "$RUN_PID"; then', 'OLD_OUT="$(list_running_jobs "$RUN_PID")"; OLD_RC=$?',
+                   'OLD_HIS=( ${(M)${(f)OLD_OUT}:#JOB *} )', 'if [[ $OLD_RC -eq 0 ]] && (( ${#OLD_HIS} == 0 )); then', 'stop_server "$RUN_PID"', 'if ! kill -0 "$RUN_PID" 2>/dev/null; then URL=""; OURS=""') { if ($b.IndexOf($w) -lt 0) { throw "the block is missing: $w" } }
+    if (([regex]::Matches($b, 'stop_server ')).Count -ne 1) { throw 'the block stops more than once' }
+    if ($b.IndexOf('stop_server') -lt $b.IndexOf('(( ${#OLD_HIS} == 0 ))')) { throw 'it stops before asking about jobs' }
+    if ($t.IndexOf('[[ -n "$OLD_SAID" ]] && print -r -- "OLD $OLD_SAID"') -lt 0) { throw '--serve-only does not say OLD' }
+    # the rule that an app stops at quit only the engine it started: a kept older engine is never OURS (OURS is set only by the take-back or the new start)
+    if ([regex]::Matches($t, '(?m)^\s*(OURS="[^"]+"|.*; then OURS=)').Count -ne 2) { throw 'OURS is set somewhere new' } }
