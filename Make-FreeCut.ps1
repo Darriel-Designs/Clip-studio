@@ -11,12 +11,15 @@
 # The app's own tools (editor, chat, markers) cannot change a free-hand clip, because it was not made from settings.
 # Needs the Claude login (Settings tab). Slower and heavier on your Claude usage than the AI's cut.
 # ASCII-only source.
-param([Parameter(Mandatory = $true)][string]$Path, [double]$PeakOffset = -1, [string]$ResultFile, [switch]$Quiet)
+param([Parameter(Mandatory = $true)][string]$Path, [double]$PeakOffset = -1, [string]$ResultFile, [switch]$Quiet,
+      [string]$StopFile = '')      # Cancel: when this file appears the free cut stops (Claude and its ffmpeg end too), says so in the result and exits 3 (Jobs.ps1)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Picker.ps1')
 . (Join-Path $PSScriptRoot 'Caption-Styles.ps1'); . (Join-Path $PSScriptRoot 'Reaction-Layers.ps1'); . (Join-Path $PSScriptRoot 'Check-Clip.ps1')      # the check every finished clip gets
+. (Join-Path $PSScriptRoot 'Jobs.ps1')      # the stop file, the progress file, the sounds folder and the font files
+Start-ClipStopWatch $StopFile
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $utf8 = New-Object Text.UTF8Encoding($false)
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
@@ -24,17 +27,26 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 function Finish([bool]$ok, [string]$summary, [string]$file = '') {
     if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, (ConvertTo-Json ([ordered]@{ ok = $ok; summary = $summary; file = $file })), $utf8) } catch { Add-SilentError $_ } }
     if (-not $Quiet) { $summary }
+    Remove-ClipJobFile
     exit $(if ($ok) { 0 } else { 1 })
+}
+function Stop-FreeCutIfAsked {
+    if (-not (Test-ClipStop)) { return }
+    $said = Get-ClipCancelledSaid 'AI free hand'; Write-Log "$([IO.Path]::GetFileName($Path)): $said"
+    if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, (ConvertTo-Json ([ordered]@{ ok = $false; summary = $said; file = ''; cancelled = $true })), $utf8) } catch { Add-SilentError $_ } }
+    if (-not $Quiet) { $said }
+    Remove-ClipJobFile; exit $script:ClipCancelledCode      # the finally below removes the work folder
 }
 $work = $null
 try {
     $found = Get-Item -LiteralPath $Path; $base = $found.BaseName
+    Set-ClipJobFile 'starting' 0 "AI free hand on $($found.Name)." 'freecut' $found.FullName
     $srcDir = if ((Split-Path $found.DirectoryName -Leaf) -eq 'AI cuts') { Split-Path $found.DirectoryName } else { $found.DirectoryName }
     $aiDir = Join-Path $srcDir 'AI cuts'; $outDir = Join-Path $aiDir 'Formatted'; New-Item -ItemType Directory -Force $outDir | Out-Null
     $settings = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json
     $tag = ([string]$settings.ratio) -replace ':', 'x'; if (-not $tag) { $tag = '9x16' }
     $outFile = Join-Path $outDir "$base alt $tag.mp4"
-    if (Test-Path $outFile) { try { $fs = [IO.File]::Open($outFile, 'Open', 'ReadWrite', 'None'); $fs.Close() } catch { Finish $false 'The free-hand clip of this moment is open somewhere (the player or CapCut). Close it and try again.' } }
+    if (-not (Test-ClipFileFree $outFile)) { Finish $false 'The free-hand clip of this moment is open somewhere (the player or CapCut). Close it and try again.' }
     $cli = $null; try { $st = Get-ClaudeCliStatus; if ($st.LoggedIn) { $cli = $st.Exe } } catch { Add-SilentError $_ }
     if (-not $cli) { Finish $false 'AI free hand needs the Claude login. Sign in on the Settings tab first.' }
     function Read-From([string]$dir) { $f = Join-Path $dir 'clips.json'; if (Test-Path $f) { try { return @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
@@ -58,10 +70,15 @@ try {
         $k = 0; $srt = foreach ($sg in $segs) { $k++; $a = [TimeSpan]::FromSeconds([double]$sg.Start); $b = [TimeSpan]::FromSeconds([double]$sg.End); "$k`n$($a.ToString('hh\:mm\:ss\,fff')) --> $($b.ToString('hh\:mm\:ss\,fff'))`n$([string]$sg.Text)`n" }
         [IO.File]::WriteAllText((Join-Path $work 'captions.srt'), ($srt -join "`n"), $utf8)
     }
-    $fontDir = Join-Path (Join-Path $PSScriptRoot 'tools') 'fonts'; $soundDir = Join-Path (Join-Path $PSScriptRoot 'tools') 'sounds'
+    $fontDir = Join-Path (Join-Path $PSScriptRoot 'tools') 'fonts'; $soundDir = Get-ClipSoundsDir
     New-Item -ItemType Directory -Force (Join-Path $work 'fonts'), (Join-Path $work 'sounds') | Out-Null
     $fonts = @(Get-ChildItem $fontDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(otf|ttf)$' }); foreach ($f in $fonts) { Copy-Item $f.FullName (Join-Path $work 'fonts') -Force }
-    foreach ($wf in 'arialbd.ttf', 'impact.ttf', 'seguisb.ttf') { $p = Join-Path $env:WINDIR "Fonts\$wf"; if (Test-Path $p) { Copy-Item $p (Join-Path $work 'fonts') -Force } }
+    # the three system faces it may use, under the same names on every machine (Get-ClipFontFile: a face this machine has not got is left out and said)
+    # (P1's Get-ClipFontFile, when loaded, takes -Fallback: a face this machine lacks is stood in for by one it has, under the same name, and said)
+    $fb = @{}; $ff = Get-Command Get-ClipFontFile -ErrorAction SilentlyContinue; if ($ff -and $ff.Parameters.ContainsKey('Fallback')) { $fb = @{ Fallback = $true } }
+    $noFace = @(); foreach ($wf in 'arialbd', 'impact', 'seguisb') { $p = Get-ClipFontFile $wf @fb; if ($p) { Copy-Item -LiteralPath $p (Join-Path (Join-Path $work 'fonts') "$wf.ttf") -Force } else { $noFace += $wf }
+        if (Get-Command Get-ClipFontFileSaid -ErrorAction SilentlyContinue) { $said = [string](Get-ClipFontFileSaid $wf); if ($said) { Write-Log "$base : $said" } } }
+    if ($noFace) { Write-Log "$base : not available on this machine: the font file(s) $(($noFace | ForEach-Object { "$_.ttf" }) -join ', '), so the free cut cannot use them" }
     $sounds = @(Get-ChildItem $soundDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(mp3|wav|m4a|ogg)$' }); foreach ($f in $sounds) { Copy-Item $f.FullName (Join-Path $work 'sounds') -Force }
     $step = $dur / 12.0
     function New-Sheet([string]$video, [string]$name, [double]$length) { $st = $length / 12.0; [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ($st / 2).ToString('0.###', $inv), '-i', $video, '-vf', "fps=$((12.0 / $length).ToString('0.####', $inv)),scale=-2:300,tile=4x3", '-frames:v', '1', '-update', '1', '-q:v', '4', (Join-Path $work $name)) 'Normal'); return (Test-Path (Join-Path $work $name)) }
@@ -84,7 +101,7 @@ Rules for the commands:
 - Each step is the argument list for one ffmpeg run, one argument per list item, exactly as ffmpeg should receive it. No shell: no quotes around arguments, no pipes, no variables. Do not include the word ffmpeg. "-hide_banner -y -nostdin" is added for you.
 - Use only relative file names in this folder (source.mp4, fonts/..., sounds/..., and files your earlier steps made). Never an absolute path, a drive letter, ".." or an address of any kind. Use ordinary editing options and filters only: a step with an option or filter that is not on the allowed list is refused, and you are told which one.
 - Intermediate files are fine (part1.mp4, held.png). The last step must write final.mp4.
-- final.mp4 must be 1080x1920, 30 or 60 frames a second, H.264 video (libx264 -preset veryfast -crf 19 -pix_fmt yuv420p, or h264_nvenc) with AAC audio, and normally 10 to 45 seconds. Sound and picture must stay in sync: whatever you do to the video's timing, do the same to the audio.
+- final.mp4 must be 1080x1920, 30 or 60 frames a second, H.264 video (libx264 -preset veryfast -crf 19 -pix_fmt yuv420p$(if (Test-ClipIsWindows) { ', or h264_nvenc' })) with AAC audio, and normally 10 to 45 seconds. Sound and picture must stay in sync: whatever you do to the video's timing, do the same to the audio.
 - Inside a filter, a file name must not contain a colon or a backslash, which is another reason to keep names simple and relative. You cannot create text files, so on-screen text goes straight into drawtext: keep it simple, escape : % and \ in it, and avoid apostrophes and commas in on-screen text altogether (reword instead).
 - Captions: burning captions.srt uses the source clock, so burn them onto the source timing BEFORE you trim or cut, or write the lines yourself with drawtext and enable='between(t,a,b)'. Keep captions and headline inside the middle of the frame: the top 10 percent and bottom 20 percent of a phone screen are covered by the app's buttons.
 - Keep the number of steps small (usually 1 to 6). Long filter graphs are fine.
@@ -131,7 +148,8 @@ Also return:
             $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true
             $p = [Diagnostics.Process]::Start($psi); try { $p.PriorityClass = 'BelowNormal' } catch { Add-SilentError $_ }
             $errTask = $p.StandardError.ReadToEndAsync()
-            if (-not $p.WaitForExit(600000)) { try { $p.Kill() } catch { Add-SilentError $_ }; return "Step $n ($([string]$s.what)) ran for more than 10 minutes and was stopped. Make it lighter." }
+            $waited = 0; while (-not $p.WaitForExit(500)) { $waited += 500; if (Test-ClipStop) { try { $p.Kill() } catch { Add-SilentError $_ }; Stop-FreeCutIfAsked }; if ($waited -ge 600000) { break } }
+            if (-not $p.HasExited) { try { $p.Kill() } catch { Add-SilentError $_ }; return "Step $n ($([string]$s.what)) ran for more than 10 minutes and was stopped. Make it lighter." }
             [void]$errTask.Wait(5000); $err = [string]$errTask.Result
             if ($p.ExitCode -ne 0) { $tail = ($err -split "`r?`n" | Where-Object { $_ -and $_ -notmatch '^\s*(frame=|size=|\[libx264|\[aac)' } | Select-Object -Last 14) -join "`n"; return "Step $n ($([string]$s.what)) failed. ffmpeg said:`n$tail" }
         }
@@ -145,15 +163,19 @@ Also return:
     }
 
     # ---------- 2 and 3. write the edit, run it, fix it, then look at it once ----------
+    Stop-FreeCutIfAsked; Set-ClipJobFile 'planning' 10 "Claude is writing the edit of $($found.Name)."
     $plan = Ask-Editor $request 'Read request.md and frames.jpg in the current folder with the Read tool, then write your edit, following your instructions. Set approve to false.'
+    Stop-FreeCutIfAsked
     if (-not $plan) { Finish $false 'Claude did not come back with an edit. Nothing was made. Try again in a minute.' }
+    Set-ClipJobFile 'making' 40 "Running the AI's edit of $($found.Name)."
     $problem = Run-Steps $plan; $tries = 1
     while ($problem -and $tries -lt 3) {
-        $tries++; Write-Log "$base : attempt $($tries - 1) did not work ($(($problem -split "`n")[0])); asking for a fix"
+        Stop-FreeCutIfAsked; $tries++; Write-Log "$base : attempt $($tries - 1) did not work ($(($problem -split "`n")[0])); asking for a fix"
         $fix = Ask-Editor ($request + "`n`n---`nYour last edit was:`n" + ($plan | ConvertTo-Json -Depth 8) + "`n`nIt did not work:`n$problem`n`nGive the complete edit again with that fixed. If one idea keeps failing, do it a simpler way.") 'Read request.md in the current folder with the Read tool (frames.jpg is still there if you need it), then give the complete corrected edit. Set approve to false.'
         if (-not $fix) { break }
         $plan = $fix; $problem = Run-Steps $plan
     }
+    Stop-FreeCutIfAsked
     if ($problem) { Write-Log "FAILED: free hand for $base - $(($problem -split "`n")[0])"; Finish $false "The AI's free-hand edit did not run after $tries tries, so nothing was made. Last problem: $(($problem -split "`n")[0])" }
     $good = Join-Path $work 'good.mp4'; Copy-Item (Join-Path $work 'final.mp4') $good -Force; $goodPlan = $plan; $passes = 1
     $gd = [double]::Parse((Probe $good 'format=duration'), $inv)
@@ -169,6 +191,7 @@ Also return:
     # The AI's render is finished the way the clip maker finishes its own (Complete-MadeClip in Common.ps1): levelled to
     # -14 LUFS on a side file, put in place only when it is good, then checked. Its notes are written first, through
     # Update-ClipMeta like everyone else's, so the check has a clip to write its result to.
+    Stop-FreeCutIfAsked; Set-ClipJobFile 'finishing' 90 "Putting the free-hand clip of $($found.Name) in place."
     $metaFile = Join-Path $aiDir 'clips.json'; $had = Read-From $aiDir | Where-Object { $_.clip -eq $base } | Select-Object -First 1
     $noteNow = ([string]$goodPlan.note).Trim(); $headNow = ([string]$goodPlan.headline).Trim()
     $vals = @{ freeNote = $noteNow; freeHeadline = $headNow; freeWishes = @($goodPlan.wishes | ForEach-Object { $_ } | Where-Object { ([string]$_).Trim() } | ForEach-Object { ([string]$_).Trim() }); freeMade = (Get-Date -Format 'yyyy-MM-dd HH:mm'); freeSteps = @($goodPlan.steps | ForEach-Object { [string]$_.what }) }
@@ -190,6 +213,7 @@ Also return:
     Write-Log "$base : free-hand clip made, $($len.ToString('0.0', $inv)) s, $tries tr$(if ($tries -eq 1) { 'y' } else { 'ies' }), $passes pass(es). $note"
     Finish $true "AI free hand made a $($len.ToString('0', $inv)) second clip. $note$(if ($fin.NeedsLook) { ' It needs a look before posting: the reasons are on its card in the Library, under Finished.' })" $outFile
 } catch {
+    Stop-FreeCutIfAsked
     Write-Log "FAILED free hand for $([IO.Path]::GetFileName($Path)): $($_.Exception.Message)"
     Finish $false "AI free hand did not work: $($_.Exception.Message)"
 } finally {

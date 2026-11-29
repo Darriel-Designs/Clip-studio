@@ -4,26 +4,34 @@
 # that the Library (Finished) offers as a button (it goes into the Ask for changes box).
 # Who answers: Claude through a saved API key, else Claude through the Claude login.
 # ASCII-only source.
-param([Parameter(Mandatory = $true)][string]$File, [string]$MessageFile, [string]$ResultFile, [switch]$PrepareOnly)
+param([Parameter(Mandatory = $true)][string]$File, [string]$MessageFile, [string]$ResultFile, [switch]$PrepareOnly,
+      [string]$StopFile = '')      # Cancel: when this file appears the chat stops (Claude ends too), says so in the result and exits 3 (Jobs.ps1)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Caption-Styles.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Picker.ps1')
+. (Join-Path $PSScriptRoot 'Jobs.ps1')      # the stop file, the progress file and the chat folder
+Start-ClipStopWatch $StopFile
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $utf8 = New-Object Text.UTF8Encoding($false)
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [chat] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
 function Finish([bool]$ok, [string]$reply, [string]$apply = '', [string]$err = '') {
+    $code = $(if ($ok) { 0 } else { 1 })
     $r = [pscustomobject]@{ ok = $ok; reply = $reply; apply = $apply; error = $err; saved = @($script:savedNotes | Where-Object { $_ }); do = [string]$script:doNow; fill = [string]$script:fill; fillNow = [bool]$script:fillNow }
+    # a chat that went wrong because Cancel ended its Claude is said as cancelled
+    if (-not $ok -and (Test-ClipStop)) { $code = $script:ClipCancelledCode; $r = [pscustomobject]@{ ok = $false; reply = ''; apply = ''; error = (Get-ClipCancelledSaid 'the chat'); saved = @(); do = ''; fill = ''; fillNow = $false; cancelled = $true } }
     if ($ResultFile) { [IO.File]::WriteAllText($ResultFile, ($r | ConvertTo-Json), $utf8) } else { $r | Format-List | Out-String | Write-Output }
-    exit $(if ($ok) { 0 } else { 1 })
+    Remove-ClipJobFile
+    exit $code
 }
 $LayoutName = @{ hook = 'Hook cut'; gameplay = 'Gameplay'; story = 'Story cut'; fill = 'Fill'; fit = 'Fit'; mix = 'Story mix'; alt = 'Alternate'; captioned = 'Captioned'; raw = 'Found clip, not made yet' }
 
 try {
     if (-not (Test-Path -LiteralPath $File)) { Finish $false '' '' 'That clip file is gone.' }
     $made = Get-Item -LiteralPath $File
+    Set-ClipJobFile 'asking' 10 "Asking Claude about $($made.Name)." 'chat' $made.FullName
     $mm = [regex]::Match($made.BaseName, '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$')
     # Two kinds of clip can be talked about: a finished one (the Library, under Finished), or a found one that has not been made yet (Found clips tab).
     $review = $false
@@ -31,7 +39,7 @@ try {
     elseif ($made.BaseName -match '^.+ highlight \d+ at [\d-]+$' -and $made.DirectoryName -notmatch '[\\/](Formatted|Posted|CapCut)$') { $review = $true; $base = $made.BaseName; $layout = 'raw'; $dir = $made.DirectoryName; $src = $made.FullName }
     else { Finish $false '' '' 'This file is not a clip from Clip Studio.' }
     $metaFile = Join-Path $dir 'clips.json'
-    $chatDir = Join-Path (Get-ClipTempDir) 'clip-chat'; New-Item -ItemType Directory -Force $chatDir | Out-Null
+    $chatDir = Get-ClipChatDir; New-Item -ItemType Directory -Force $chatDir | Out-Null
     $safe = $made.BaseName -replace '[^\w\- ]', '_'
     $histFile = Join-Path $chatDir "$safe.json"
 

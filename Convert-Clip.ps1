@@ -11,7 +11,8 @@ param([Parameter(Mandatory = $true)][string]$Path, [switch]$Quiet,
       [string]$PreviewDir,        # instead of converting: draw one still of every layout into this folder (used by Settings)
       [double]$PreviewAt = -1,    # which second of the clip the preview stills come from (-1 = a third of the way in)
       [string]$SettingsOverride,  # read settings from this file instead of settings.json (lets Settings preview unsaved choices)
-      [string]$HisWord = '')      # his own word (a W-number or what he said): the only way an approved, rendered or posted clip is made again, and then as a NEW VERSION beside the old files (Clip-Record.ps1)
+      [string]$HisWord = '',      # his own word (a W-number or what he said): the only way an approved, rendered or posted clip is made again, and then as a NEW VERSION beside the old files (Clip-Record.ps1)
+      [string]$StopFile = '')     # Cancel: when this file appears the make stops, ends its ffmpeg and exits 3 ("cancelled"); the clip made before is kept (Jobs.ps1)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
@@ -23,13 +24,15 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Check-Clip.ps1')
 . (Join-Path $PSScriptRoot 'Stages.ps1')
 . (Join-Path $PSScriptRoot 'Clip-Record.ps1')
+. (Join-Path $PSScriptRoot 'Jobs.ps1')      # the stop file, the progress file, the make queue's lock, the work and sounds folders, the encoder
+Start-ClipStopWatch $StopFile
 if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $script:SettingsFile = $SettingsOverride }
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$msg) {
     try { Add-Content -Path $LogFile -Value ("{0}  [format] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) -Encoding utf8 } catch { Add-SilentError $_ }
 }
 function Show-Tip([string]$text, [bool]$isError = $false) {
-    if ($Quiet) { return }
+    if ($Quiet -or -not (Test-ClipIsWindows)) { return }      # the tray balloon is a Windows thing: off Windows it is not even tried
     try {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         $n = New-Object Windows.Forms.NotifyIcon
@@ -39,6 +42,8 @@ function Show-Tip([string]$text, [bool]$isError = $false) {
         Start-Sleep -Seconds 5; $n.Visible = $false; $n.Dispose()
     } catch { Add-SilentError $_ }
 }
+# Cancel (Jobs.ps1): asked between the steps of a make and right after each render; the finally at the end lets the queue go and removes the work files.
+function Stop-ClipMakeIfAsked { if (Test-ClipStop) { Write-Log "$($clip.Name): cancelled; nothing more is made, and what was finished before is kept"; exit $script:ClipCancelledCode } }
 function Even([double]$x) { return [int]([Math]::Floor($x / 2) * 2) }
 # What a finished version leaves on the clip's record (Clip-Record.ps1): the build stamp and the stage. A failure is said plainly and never loses the made file.
 function Save-RecordBuild([string]$file, [string]$layoutName) {
@@ -52,7 +57,8 @@ $soc = $null; $socialText = ''; $socialRaw = ''; try { $soc = Get-Socials; $soci
 # one boxed line for the subtitle file: the socials tag, for the last few seconds or the whole clip
 function Get-SocialCue([double]$length) {
     if (-not $socialText -or $length -le 0) { return $null }
-    $from = if ([string]$soc.show -eq 'whole') { 0.0 } else { [Math]::Max(0.0, $length - [double]$soc.seconds) }
+    $tagSec = [double]$soc.seconds; if (Get-Command Get-SocialSeconds -ErrorAction SilentlyContinue) { try { $tagSec = [double](Get-SocialSeconds -Saved $soc.seconds) } catch { Add-SilentError $_ } }      # P12: the seconds the Socials form shows (3, 4, 6 or 8; a value the form saved is unchanged)
+    $from = if ([string]$soc.show -eq 'whole') { 0.0 } else { [Math]::Max(0.0, $length - $tagSec) }
     return [pscustomobject]@{ Start = $from; End = $length; Text = $socialText; Align = $(if ([string]$soc.position -eq 'top') { 8 } else { 2 }); MarginV = $(if ($H -gt $W) { if ([string]$soc.position -eq 'top') { [int]($H * 0.075) } else { [int]($H * 0.185) } } else { 44 }); Style = 'Social'; Raw = $socialRaw }      # vertical: clear of TikTok's own caption and buttons, and just under the spoken captions
 }
 # Settings that Get-ClipSettings may not know about yet are read straight from the file.
@@ -299,7 +305,8 @@ if ($PreviewDir) {
     $at = if ($PreviewAt -ge 0) { $PreviewAt } else { $dur / 3 }
     if ($dur -gt 2) { $at = $at % ($dur - 1) }
     $atS = $at.ToString('0.00', $invP)
-    $work = Join-Path $ToolsDir 'work'; New-Item -ItemType Directory -Force $work | Out-Null
+    $work = Get-ClipWorkFolder
+    Set-ClipJobFile 'stills' 0 "Drawing a still of every layout from $($clip.Name)." 'stills' $clip.FullName
     $images = @()
     # The untouched frame, with the facecam area outlined.
     $box = ''
@@ -309,23 +316,37 @@ if ($PreviewDir) {
     if ($r.ExitCode -eq 0) { $images += 'source' }
     # The headline is shown the way clips really get it: the hook cover in your brand look.
     $pvBrand = $null; $pvCover = $null
-    if ($full -and $s.hook) { try { $pvBrand = Get-Brand; $pvCover = New-HookCover $(if ($s.hookText) { [string]$s.hookText } else { 'Your HEADLINE goes here' }) $W $work $pvBrand; if ($pvCover) { $pvCover.Rel = 'work/' + (Split-Path $pvCover.Path -Leaf) } } catch { Add-SilentError $_ } }
+    if ($full -and $s.hook) { try { $pvBrand = Get-Brand; $pvCover = New-HookCover $(if ($s.hookText) { [string]$s.hookText } else { 'Your HEADLINE goes here' }) $W $work $pvBrand; if ($pvCover) { $pvCover.Rel = Get-ClipWorkRel (Split-Path $pvCover.Path -Leaf) } } catch { Add-SilentError $_ } }
     foreach ($job in $jobs) {
+        if (Test-ClipStop) { Write-Log "$($clip.Name): the layout stills were cancelled"; if ($pvCover) { Remove-Item (Get-ClipWorkFull $pvCover.Rel) -Force -ErrorAction SilentlyContinue }; Remove-ClipJobFile; exit $script:ClipCancelledCode }
         $filter = $job.Filter; $assRel = $null
         if ($full -and ($s.captions -or $s.hook)) {
-            $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"
+            $assRel = Get-ClipWorkRel "$([Guid]::NewGuid().ToString('N')).ass"
             $sample = if ($s.captions -and -not $job.Complex) { @([pscustomobject]@{ Start = 0; End = 5; Text = 'This is how your captions look' }) } else { @() }   # the Hook cut opens with the headline only
             $sampleHook = if ($pvCover) { $null } elseif ($s.hook) { if ($s.hookText) { [string]$s.hookText } else { 'Your headline goes here' } } else { $null }
-            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $sample -Style ([string]$s.captionStyle) -W $W -H $H -Align $(if ($job.Align -eq 6) { 8 } else { 2 }) -MarginV ([int]$job.Margin) -Hook $sampleHook -HookAlign ([int]$job.HookAlign) -HookMarginV ([int]$job.HookMargin) -NoFade
+            New-AssFile -OutPath (Get-ClipWorkFull $assRel) -Cues $sample -Style ([string]$s.captionStyle) -W $W -H $H -Align $(if ($job.Align -eq 6) { 8 } else { 2 }) -MarginV ([int]$job.Margin) -Hook $sampleHook -HookAlign ([int]$job.HookAlign) -HookMarginV ([int]$job.HookMargin) -NoFade
             $filter += ",subtitles=f=$assRel"
         }
         if ($pvCover) { $pa = [int]$job.HookAlign; $withCover = Add-HookCoverToGraph ($filter + '[v]') $pvCover.Rel $pvCover.Height $H 0 5 $pa $(if ($pa -eq 8) { Get-HookCoverMargin $H $pvBrand } else { [int]$job.HookMargin }) -OnFirstFrame; if ($withCover.EndsWith('[v]') -and $withCover -ne ($filter + '[v]')) { $filter = $withCover.Substring(0, $withCover.Length - 3) } }
         $filter += ',scale=540:-2[v]'
         $r = Invoke-ClipFfmpeg $pf @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $atS, '-i', $clip.FullName, '-filter_complex', $filter, '-map', '[v]', '-frames:v', '1', (Join-Path $PreviewDir "$($job.Name).png")) 'BelowNormal' $ToolsDir
-        if ($assRel) { Remove-Item (Join-Path $ToolsDir $assRel) -Force -ErrorAction SilentlyContinue }
+        if ($assRel) { Remove-Item (Get-ClipWorkFull $assRel) -Force -ErrorAction SilentlyContinue }
         if ($r.ExitCode -eq 0) { $images += $job.Name } else { Write-Log "preview of $($job.Name) failed: $($r.Error)" }
     }
-    [IO.File]::WriteAllText((Join-Path $PreviewDir 'preview.json'), ([pscustomobject]@{ clip = $clip.Name; at = [Math]::Round($at, 1); duration = [Math]::Round($dur, 1); ratio = $ratio; images = $images; captions = [bool]$full } | ConvertTo-Json))
+    # a layout with no still says why, in words a page can show (Camera on top, the Story cut and the Hook cut are built on the camera's
+    # place in the picture: with none set the real make skips them too, so no still is drawn that would promise a clip that cannot be made)
+    $pvWhy = [ordered]@{}
+    foreach ($ln in 'fill', 'fit', 'gameplay', 'story', 'hook') {
+        if ($images -contains $ln) { continue }
+        $pvWhy[$ln] = $(if (@('gameplay', 'story', 'hook') -contains $ln -and -not $camOk) { "Not made: $(Get-ClipLayoutWords $ln) needs to know where the camera is in the picture, and none is set. Set it in Settings (Detect from Streamlabs)." }
+                       elseif (@($jobs | Where-Object { $_.Name -eq $ln }).Count) { "Not made: ffmpeg could not draw this still (the activity log says why)." }
+                       else { "Not made for this clip." })
+    }
+    $pvInfo = [ordered]@{ clip = $clip.Name; at = [Math]::Round($at, 1); duration = [Math]::Round($dur, 1); ratio = $ratio; images = $images; captions = [bool]$full }
+    if ($pvWhy.Count) { $pvInfo['notMade'] = [pscustomobject]$pvWhy }      # only when a still is missing: otherwise preview.json is as it always was
+    [IO.File]::WriteAllText((Join-Path $PreviewDir 'preview.json'), ([pscustomobject]$pvInfo | ConvertTo-Json))
+    if ($pvCover) { Remove-Item (Get-ClipWorkFull $pvCover.Rel) -Force -ErrorAction SilentlyContinue }      # the stills' cover picture was left in the work folder before
+    Remove-ClipJobFile
     exit 0
 }
 
@@ -338,8 +359,10 @@ $videoEnc = @('-c:v', 'h264_nvenc', '-preset', 'p5', '-rc', 'vbr', '-cq', '21', 
 $encode = $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart')
 
 # One conversion at a time across all clips.
-$mutex = New-Object Threading.Mutex($false, 'StreamClipVerticalQueue')
-[void]$mutex.WaitOne()
+Set-ClipJobFile 'waiting' 0 'Waiting for the make before it to finish.' 'convert' $clip.FullName
+$queueLock = Enter-ClipFileLock 'StreamClipVerticalQueue'      # (was a named mutex: Windows only, and an abandoned one made the next make throw)
+if (-not $queueLock -or (Test-ClipStop)) { Exit-ClipFileLock $queueLock; Write-Log "$($clip.Name): cancelled before it started"; Remove-ClipJobFile; exit $script:ClipCancelledCode }
+Set-ClipJobFile 'starting' 0 "Making $($clip.Name)."
 $srtRel = $null; $hasOwn = $false
 try {
     # ---------- a clip from a Reactions recording ----------
@@ -383,24 +406,23 @@ try {
             $ownCues = @(); try { $tfO = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfO) { $tO = @((Get-Content $tfO -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; if ($tO -and $tO.PSObject.Properties['captionCues'] -and $null -ne $tO.captionCues) { $ownCues = @($tO.captionCues | ForEach-Object { $_ } | Where-Object { $_ -and ([string]$_.text).Trim() -and [double]$_.end -gt [double]$_.start }) ; $hasOwn = $true } } } catch { Add-SilentError $_ }
             if ($hasOwn) {
                 if ($ownCues) {
-                    New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
-                    $srtRel = "work/$([Guid]::NewGuid().ToString('N')).srt"; $n0 = 0
+                    $srtRel = Get-ClipWorkRel "$([Guid]::NewGuid().ToString('N')).srt"; $n0 = 0
                     $tc = { param([double]$x) $ts = [TimeSpan]::FromSeconds([Math]::Max(0.0, $x)); '{0:00}:{1:00}:{2:00},{3:000}' -f [int]$ts.TotalHours, $ts.Minutes, $ts.Seconds, $ts.Milliseconds }
                     $sbO = New-Object Text.StringBuilder
                     foreach ($oc in ($ownCues | Sort-Object { [double]$_.start })) { $n0++; [void]$sbO.Append("$n0`n$(& $tc ([double]$oc.start)) --> $(& $tc ([double]$oc.end))`n$((([string]$oc.text) -replace '\s+', ' ').Trim())`n`n") }
-                    [IO.File]::WriteAllText((Join-Path $ToolsDir $srtRel), $sbO.ToString())
+                    [IO.File]::WriteAllText((Get-ClipWorkFull $srtRel), $sbO.ToString())
                 }
                 Write-Log ("{0}: captions from your edited lines ({1})" -f $clip.Name, $ownCues.Count)
             } elseif ($rx) {
                 # only the creator's own words, as the recording was understood. None of their own: no captions at all,
                 # never "everything that was said" (on a reaction that is the song).
-                $listen = { $relL = New-ClipCaptions $clip.FullName $capFrom; if ($relL) { $pL = Join-Path $ToolsDir $relL; try { Read-Srt $pL } finally { Remove-Item $pL -Force -ErrorAction SilentlyContinue } } }
+                $listen = { $relL = New-ClipCaptions $clip.FullName $capFrom; if ($relL) { $pL = Get-ClipWorkFull $relL; try { Read-Srt $pL } finally { Remove-Item $pL -Force -ErrorAction SilentlyContinue } } }
                 if ($rx.U.PSObject.Properties['transcript'] -and $rx.U.transcript -and [string]$rx.U.transcript.track -eq 'mic' -and -not $rx.PSObject.Properties['MicDb']) { try { Add-Member -InputObject $rx -NotePropertyName MicDb -NotePropertyValue @(Get-MicLevels $clip.FullName) } catch { Add-SilentError $_ } }
                 $rc = Get-ReactionCaptions $rx $rxLyrics $rxLineChars $listen $rxOverSong
                 $rxCues = @($rc.Cues)
                 # a line whose speaker the understanding knows is shown in that person's colour (from the brand); the rest keep the usual look
                 try { $nTint = Set-CueSpeakerColours $rxCues $rxBrand; if ($nTint) { Write-Log "$($clip.Name): captions: $nTint of $($rxCues.Count) line(s) show who speaks: the word being said lights up in that person's colour (person 1 in the brand's accent, person 2 in its companion); a line whose speaker is not told lights up in plain white" } } catch { Add-SilentError $_ }
-                if ($rxCues) { New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null; $srtRel = "work/$([Guid]::NewGuid().ToString('N')).srt"; [IO.File]::WriteAllText((Join-Path $ToolsDir $srtRel), (ConvertTo-SrtText $rxCues)) }
+                if ($rxCues) { $srtRel = Get-ClipWorkRel "$([Guid]::NewGuid().ToString('N')).srt"; [IO.File]::WriteAllText((Get-ClipWorkFull $srtRel), (ConvertTo-SrtText $rxCues)) }
                 Write-Log ("{0}: captions: {1} ({2:N0}s)" -f $clip.Name, $rc.Said, $sw2.Elapsed.TotalSeconds)
             } else {
             $srtRel = New-ClipCaptions $clip.FullName $capFrom
@@ -414,7 +436,7 @@ try {
     # Captions need the full ffmpeg build; without captions the one Streamlabs ships is enough.
     # Use the graphics card's encoder when this ffmpeg supports the installed driver, otherwise the processor.
     # Headline for the first seconds: the title written for the clip, else the text the creator typed. Never what was heard.
-    $cues = @(); if ($srtRel) { $cues = @(Read-Srt (Join-Path $ToolsDir $srtRel)) }
+    $cues = @(); if ($srtRel) { $cues = @(Read-Srt (Get-ClipWorkFull $srtRel)) }
     if ($rxCues) { $cues = $rxCues }      # the same lines, with each word's own time
     # Words the streamer corrected for this clip (kept in clips.json) replace what was heard.
     try {
@@ -485,8 +507,8 @@ try {
         try {
             $artBox = $null; $artKnown = ($rx.Meta -and $rx.Meta.PSObject.Properties['art'] -and $rx.Meta.art)
             if ($rx.Song.PSObject.Properties['art'] -and $rx.Song.art) { $artBox = $rx.Song.art } elseif ($artKnown) { if (-not $rx.Meta.art.none) { $artBox = $rx.Meta.art } }
-            else { $artBox = Get-SongArtBox $clip.FullName $rx.Song.player $sw $sh $rx.Length (Join-Path $ToolsDir 'work'); Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ art = $(if ($artBox) { $artBox } else { [pscustomobject]@{ none = $true } }) } -OnlyIfExists }
-            if ($artBox) { $kT = $W / 1080.0; if ($H -lt $W) { $kT = $H / 1080.0 }; $tileF = New-SongArtTile $clip.FullName $artBox $sw $sh ($rx.Length / 2) ([int][Math]::Round(86 * $kT)) ([int][Math]::Round(18 * $kT)) (Join-Path $ToolsDir 'work'); if ($tileF) { $rxArtRel = 'work/' + (Split-Path $tileF -Leaf) } }
+            else { $artBox = Get-SongArtBox $clip.FullName $rx.Song.player $sw $sh $rx.Length (Get-ClipWorkFolder); Update-ClipMeta (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName @{ art = $(if ($artBox) { $artBox } else { [pscustomobject]@{ none = $true } }) } -OnlyIfExists }
+            if ($artBox) { $kT = $W / 1080.0; if ($H -lt $W) { $kT = $H / 1080.0 }; $tileF = New-SongArtTile $clip.FullName $artBox $sw $sh ($rx.Length / 2) ([int][Math]::Round(86 * $kT)) ([int][Math]::Round(18 * $kT)) (Get-ClipWorkFolder); if ($tileF) { $rxArtRel = Get-ClipWorkRel (Split-Path $tileF -Leaf) } }
         } catch { Add-SilentError $_ }
     }
     # What a Reactions clip adds to the subtitle file of one version: bigger captions kept inside the safe edges, and the
@@ -585,7 +607,7 @@ try {
     }
     $assFiles = @()
 # The headline is drawn once as a picture (the hook cover) and laid over each version. No picture: the plain box is used.
-$cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand; $cover = New-HookCover $hookText $W (Join-Path $ToolsDir 'work') $brand } catch { Add-SilentError $_ }; if ($cover) { $cover.Rel = 'work/' + (Split-Path $cover.Path -Leaf); $assFiles += $cover.Rel } else { Write-Log "$($clip.Name): the hook cover could not be drawn, so the plain headline box is used" } }
+$cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand; $cover = New-HookCover $hookText $W (Get-ClipWorkFolder) $brand } catch { Add-SilentError $_ }; if ($cover) { $cover.Rel = Get-ClipWorkRel (Split-Path $cover.Path -Leaf); $assFiles += $cover.Rel } else { Write-Log "$($clip.Name): the hook cover could not be drawn, so the plain headline box is used" } }
     # A version that keeps faces or a player bar where a template's headline would go gives the headline a band of its
     # own (Get-RxLayer's Slot), and the cover is drawn for that band: once per band, kept for the versions that share it.
     # A trimmed (Classic) cover is not redrawn: it is placed in the band and made smaller if it is taller than it.
@@ -594,8 +616,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         if (-not $cover -or -not $slot -or -not $cover.Layer) { return $cover }
         $key = "$([int]$slot.Top)-$([int]$slot.Bottom)"
         if (-not $script:slotCovers.ContainsKey($key)) {
-            $cv = $null; try { $cv = New-HookCover $hookText $W (Join-Path $ToolsDir 'work') $brand -NoRecord -Slot $slot } catch { Add-SilentError $_ }
-            if ($cv) { $cv.Rel = 'work/' + (Split-Path $cv.Path -Leaf); $script:assFilesMore += $cv.Rel } else { $cv = $cover }
+            $cv = $null; try { $cv = New-HookCover $hookText $W (Get-ClipWorkFolder) $brand -NoRecord -Slot $slot } catch { Add-SilentError $_ }
+            if ($cv) { $cv.Rel = Get-ClipWorkRel (Split-Path $cv.Path -Leaf); $script:assFilesMore += $cv.Rel } else { $cv = $cover }
             Write-Log "$($clip.Name): the headline's band is $([int]$slot.Top) to $([int]$slot.Bottom) down the frame ($(if ($slot.PSObject.Properties['MaxLines']) { 'above his face: from 250 px to his face box as seen less 30 px, in at most two lines' } elseif ($script:bandChin) { "under the chin as it is while the headline is up, which is $([int]$script:bandChin) px down, above the lower face and the player card" } else { 'the room kept for it by the layout, away from every face it knows of' }))"
             if ($cv -and $cv.ContainsKey('InSlot') -and $cv.InSlot) {
                 Write-Log "$($clip.Name): the headline is set in $([int]$cv.FontSize) px letters (the brand's own size for it: $([int]$cv.MaxFs)), $([int]$cv.Lines) line(s), capital letters about $([int]$cv.CapPx) px tall$(if ($cv.Level) { ", with the $($cv.Level) above it to win room" })"
@@ -614,9 +636,9 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         if ($after -eq $before -or -not $layer -or -not $layer.Slim -or -not $layer.Slim.PSObject.Properties['Style'] -or -not $layer.Slim.Style) { return $after }
         if (([regex]::Matches($after, '\[v\]')).Count -ne 1) { return $after }
         try {
-            $rel = "work/$([Guid]::NewGuid().ToString('N'))-slim.ass"; $script:assFilesMore += $rel
-            New-AssFile -OutPath (Join-Path $ToolsDir $rel) -Cues @() -W $W -H $H -RawStyles @([string]$layer.Slim.Style) -RawEvents @([string]$layer.Slim.Event)
-            $enc = New-Object Text.UTF8Encoding($false); $main = Join-Path $ToolsDir $mainRel
+            $rel = Get-ClipWorkRel "$([Guid]::NewGuid().ToString('N'))-slim.ass"; $script:assFilesMore += $rel
+            New-AssFile -OutPath (Get-ClipWorkFull $rel) -Cues @() -W $W -H $H -RawStyles @([string]$layer.Slim.Style) -RawEvents @([string]$layer.Slim.Event)
+            $enc = New-Object Text.UTF8Encoding($false); $main = Get-ClipWorkFull $mainRel
             $kept = @([IO.File]::ReadAllLines($main, $enc) | Where-Object { $_ -ne [string]$layer.Slim.Style -and $_ -ne [string]$layer.Slim.Event })
             [IO.File]::WriteAllText($main, (($kept -join [Environment]::NewLine) + [Environment]::NewLine), $enc)
             return $after.Replace('[v]', ",subtitles=f=$rel[v]")
@@ -730,7 +752,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         Write-Log ("{0}: caption lines whose box reaches the eye line less 20 px at any moment: {1}; lines whose box touches his face box (forehead and hair): {2}, the worst by {3:N0} px" -f $clip.Name, $atEye, $touch, $worst)
     }
     if (-not $srtRel -and -not $hookText -and -not $socialText -and -not $rx) { $b = Get-BundledFfmpeg; if ($b) { $ffmpeg = $b } }
-    if (-not (Test-Nvenc $ffmpeg)) { $videoEnc = @('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'); $encode = $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart') }
+    if (-not (Test-ClipNvenc $ffmpeg)) { $videoEnc = @(Get-ClipSoftEncoder $ffmpeg); $encode = $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart') }
 
     # Caption text size is set in units of 1/288 of the picture height; keep it about 64 px tall.
     $u = 288.0 / $H
@@ -861,7 +883,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $mic = ''; if ($rx.U.PSObject.Properties['transcript'] -and $rx.U.transcript -and [string]$rx.U.transcript.track -eq 'mic' -and (Get-AudioTrackCount $clip.FullName) -ge 2) { $mic = '0:a:1' }
             $bed = ''; $bedRange = $null; $bedFile = ''
             $opt = Get-ClipMusicUnderTalk (Get-ClipMetaEntry $clip)
-            if ($opt) { $bed = $opt.Mode; if ($bed -eq 'song') { $sp1 = @($spansS | Where-Object { $_.Playing } | Select-Object -First 1); if ($sp1) { $bedRange = @([double]$sp1.A, [double]$sp1.B) } } else { $bedFile = 'sounds/' + $opt.File } }
+            if ($opt) { $bed = $opt.Mode; if ($bed -eq 'song') { $sp1 = @($spansS | Where-Object { $_.Playing } | Select-Object -First 1); if ($sp1) { $bedRange = @([double]$sp1.A, [double]$sp1.B) } } else { $bedFile = Get-ClipSoundRel ([string]$opt.File) } }
             $m = Get-ClipMixGraph $in $mic $trimM $outL $overM $onlyM $shiftM -1.0 $bed $bedRange $bedFile
             if (-not $script:mixSaid.ContainsKey($layoutM)) {
                 $script:mixSaid[$layoutM] = 1; Write-Log "$($clip.Name): sound of the $layoutM version: $($m.Said)"
@@ -893,10 +915,10 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $real = Get-RealCoverImage $rx.Meta
             $note = [pscustomobject]@{ shown = $false; kind = 'none'; why = $pl.Why }
             if ($pl.Ok) {
-                $png = Join-Path (Join-Path $ToolsDir 'work') ('card-' + [Guid]::NewGuid().ToString('N') + '.png'); New-Item -ItemType Directory -Force (Split-Path $png) | Out-Null
+                $pngLeaf = 'card-' + [Guid]::NewGuid().ToString('N') + '.png'; $pngRel = Get-ClipWorkRel $pngLeaf; $png = Get-ClipWorkFull $pngRel
                 [void](New-FirstFrameCardPng $png $pl.Fit $look ($H / 1920.0))
                 $len = [double]($pl.To - $pl.From); if ($pl.Mode -eq 'stacked') { $len = (Get-StackedOpeningEnd $outFrom $cutAts) - $outFrom }; $hf = $null; if ($null -ne $pl.Handoff) { $hf = $outFrom + [double]$pl.Handoff }
-                $res = [pscustomobject]@{ Plan = $pl; Rel = 'work/' + (Split-Path $png -Leaf); From = $outFrom; To = ($outFrom + $len); HeadFrom = $hf; Real = $real }; $script:assFilesMore += $res.Rel
+                $res = [pscustomobject]@{ Plan = $pl; Rel = $pngRel; From = $outFrom; To = ($outFrom + $len); HeadFrom = $hf; Real = $real }; $script:assFilesMore += $res.Rel
                 $script:artCoverRec[$layoutM] = [pscustomobject]@{ x = [int]$pl.X; y = [int]$pl.Y; w = [int]$pl.Width; h = [int]$pl.Height; from = 0.0; to = [Math]::Round($len, 2); mode = [string]$pl.Mode; kind = 'song card'; bandPx = $(if ($pl.Mode -eq 'stacked') { [int]$pl.Band } else { $null }) }
                 $note = [pscustomobject]@{ shown = $true; kind = 'song card'; mode = $pl.Mode; from = 0.0; to = [Math]::Round($len, 2); headlineLandsAt = $(if ($null -ne $pl.Handoff) { [double]$pl.Handoff } else { $null }); widthPx = $pl.Width; heightPx = $pl.Height; x = $pl.X; y = $pl.Y; roomPx = $pl.Room; faceTopPx = $pl.FaceTop; titleCapsPx = $pl.Fit.CapsPx; artistPx = $pl.Fit.ArtistPx; titleLines = @($pl.Fit.Lines).Count; bandPx = $(if ($pl.Mode -eq 'stacked') { [int]$pl.Band } else { $null })
                     why = $(if ($real) { 'a real cover image is on top' } else { 'song card on top: no real cover image yet (the picture cut from the player on screen is never used as a cover: it looks broken)' }) + $(if ($pl.Mode -eq 'under') { "; it is on from the first frame for $($script:ArtCoverHold) seconds with a 0.25 s fade, with him underneath" } elseif ($pl.Mode -eq 'stacked') { "; there was no room above his head for even 48 px capitals (his head is at the top edge), so the opening is STACKED: a band of $($pl.Band) px (30 percent of the height) holds the card and his whole picture, scaled so nothing is cut off, sits under it; it stays up $([Math]::Round($len, 1)) s, $(if ((Get-StackedOpeningEnd $outFrom $cutAts) -lt $outFrom + $script:ArtCoverHold - 0.01 -or (Get-StackedOpeningEnd $outFrom $cutAts) -gt $outFrom + $script:ArtCoverHold + 0.01) { 'to the first cut, where the change of framing hides' } else { 'for the hold line of 3 s (no cut falls 2 to 4 s in)' }), and then it is the normal framing" } else { "; it is on from the first frame, the headline comes in at $($pl.Handoff) s while the card fades out over 0.25 s, gone at $($pl.To - $pl.From) s ($(if ($pl.Mode -eq 'two') { 'across the seam between the two faces' } else { 'in the slot over his head' })), and the ordinary song card takes over" }) }
@@ -934,13 +956,13 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     if (-not $PreviewDir) { try { $tfS = Join-Path $clip.DirectoryName 'clips.json'; if (Test-Path $tfS) { $tS = @((Get-Content $tfS -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $clip.BaseName } | Select-Object -First 1; $sounds = @($tS.sounds | ForEach-Object { $_ } | Where-Object { $_ -and ($null -ne $_.at -or $null -ne $_.atClip) -and [string]$_.file }) } } catch { Add-SilentError $_ } }
     # Mixes sounds into a finished clip. $items: At (seconds into the finished clip), File, Volume. The picture is copied untouched.
     function Add-ClipSounds([string]$file, $items) {
-        $use = @($items | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path (Join-Path $ToolsDir 'sounds') ([string]$_.File))) }); if (-not $use) { return }
+        $use = @($items | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path (Get-ClipSoundsDir) ([string]$_.File))) }); if (-not $use) { return }
         $full = Get-FullFfmpeg; if (-not $full) { $full = $ffmpeg }; $probe = Join-Path (Split-Path $full) (Get-ClipToolName 'ffprobe')
         $aud = [bool](& $probe -v error -select_streams a -show_entries stream=index -of csv=p=0 $file | Select-Object -First 1)
         $len = 0.0; try { $len = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $file | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
         $in = @('-i', $file); $g = if ($aud) { '[0:a:0]aresample=48000,aformat=channel_layouts=stereo[m0];' } else { "anullsrc=r=48000:cl=stereo,atrim=0:$($len.ToString('0.###', $inv))[m0];" }
         $labels = '[m0]'; $k = 0
-        foreach ($it in $use) { $k++; $in += @('-i', (Join-Path (Join-Path $ToolsDir 'sounds') ([string]$it.File)))
+        foreach ($it in $use) { $k++; $in += @('-i', (Join-Path (Get-ClipSoundsDir) ([string]$it.File)))
             $vol = [Math]::Min(2.0, [Math]::Max(0.05, [double]$it.Volume)); if ([double]$it.Volume -le 0) { $vol = 0.8 }
             $g += "[$($k):a:0]aresample=48000,aformat=channel_layouts=stereo,volume=$($vol.ToString('0.##', $inv)),adelay=$([int]([Math]::Max(0.0, [double]$it.At) * 1000)):all=1[s$k];"; $labels += "[s$k]" }
         $g += "$($labels)amix=inputs=$($k + 1):duration=first:normalize=0[a]"
@@ -958,10 +980,9 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $aud = [bool](& $probe -v error -select_streams a -show_entries stream=index -of csv=p=0 $file | Select-Object -First 1)
         $hold = 2.8; $f3 = { param([double]$x) $x.ToString('0.000', $inv) }
         # Your own sound: a file named wasted (mp3, wav, m4a or ogg) in tools\sounds replaces the built-in hit.
-        $snd = $null; try { $snd = Get-ChildItem (Join-Path $ToolsDir 'sounds') -File -ErrorAction Stop | Where-Object { $_.BaseName -eq 'wasted' -and $_.Extension -match '^\.(mp3|wav|m4a|ogg)$' } | Select-Object -First 1 } catch { Add-SilentError $_ }
+        $snd = $null; try { $snd = Get-ChildItem (Get-ClipSoundsDir) -File -ErrorAction Stop | Where-Object { $_.BaseName -eq 'wasted' -and $_.Extension -match '^\.(mp3|wav|m4a|ogg)$' } | Select-Object -First 1 } catch { Add-SilentError $_ }
         if ($snd -and $aud) { try { $sd = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $snd.FullName | Select-Object -First 1), $inv); $hold = [Math]::Min(6.0, [Math]::Max(2.8, $sd + 0.2)) } catch { Add-SilentError $_ } } else { $snd = $null }
-        New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
-        $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"
+        $assRel = Get-ClipWorkRel "$([Guid]::NewGuid().ToString('N')).ass"
         # GTA's own lettering is the Pricedown font (free from its maker, Typodermic; the licence is kept next to it). Without the file, Impact is used.
         $hasPd = Test-Path (Join-Path (Join-Path $ToolsDir 'fonts') 'Pricedown Bl.otf')
         $wFont = if ($hasPd) { 'Pricedown Black' } else { 'Impact' }; $wSize = if ($hasPd) { 0.125 } else { 0.105 }; $wSpace = if ($hasPd) { 3 } else { 6 }
@@ -973,7 +994,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
                  'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
                  "Dialogue: 0,$(ConvertTo-AssTime ($len + 0.25)),$(ConvertTo-AssTime ($len + $hold)),Band,,0,0,0,,{\pos(0,$bandY)\1a&H50&\fad(200,0)\p1}m 0 0 l $W 0 $W $bandH 0 $bandH{\p0}",
                  "Dialogue: 1,$(ConvertTo-AssTime ($len + 0.35)),$(ConvertTo-AssTime ($len + $hold)),Wasted,,0,0,0,,{\fad(180,0)\fscx125\fscy125\t(0,260,\fscx100\fscy100)}WASTED")
-        [IO.File]::WriteAllLines((Join-Path $ToolsDir $assRel), $ass, (New-Object Text.UTF8Encoding($false)))
+        [IO.File]::WriteAllLines((Get-ClipWorkFull $assRel), $ass, (New-Object Text.UTF8Encoding($false)))
         $tmpOut = [IO.Path]::Combine((Split-Path $file), ('~ending ' + [Guid]::NewGuid().ToString('N') + '.mp4'))
         $g = "gte(t,$(& $f3 $len))"
         $filter = "[0:v]tpad=stop_mode=clone:stop_duration=$(& $f3 $hold),hue=s=0:enable='$g',eq=contrast=1.12:brightness=-0.07:enable='$g',subtitles=f=$assRel$(if ($hasPd) { ':fontsdir=fonts' })[v]"
@@ -983,7 +1004,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $maps += @('-map', '[a]', '-c:a', 'aac', '-b:a', '192k')
         }
         $r = Invoke-ClipFfmpeg $full (@('-hide_banner', '-loglevel', 'error', '-y', '-i', $file) + $(if ($snd) { @('-i', $snd.FullName) } else { @() }) + @('-filter_complex', $filter) + $maps + $videoEnc + @('-movflags', '+faststart', $tmpOut)) 'Idle' $ToolsDir
-        Remove-Item (Join-Path $ToolsDir $assRel) -Force -ErrorAction SilentlyContinue
+        Remove-Item (Get-ClipWorkFull $assRel) -Force -ErrorAction SilentlyContinue
         if ($r.ExitCode -eq 0 -and (Test-Path $tmpOut) -and (Get-Item $tmpOut).Length -gt 0) { Move-Item -LiteralPath $tmpOut -Destination $file -Force; Write-Log "$(Split-Path $file -Leaf): WASTED ending added ($([Math]::Round($hold, 1)) s)" }
         else { Remove-Item $tmpOut -Force -ErrorAction SilentlyContinue; Write-Log "FAILED WASTED ending for $(Split-Path $file -Leaf): exit $($r.ExitCode): $($r.Error)" }
     }
@@ -1062,7 +1083,10 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         # the record of stages (Stages.ps1): this version's sound level before and after, then where the clip is now and its history
         try { Save-ClipStageNotes (Join-Path $clip.DirectoryName 'clips.json') $clip.BaseName $layoutName } catch { Add-SilentError $_ }
     }
+    $jobAt = 0
     foreach ($job in $jobs) {
+        $jobAt++; Stop-ClipMakeIfAsked
+        Set-ClipJobFile 'making' ([int](100 * ($jobAt - 1) / [Math]::Max(1, @($jobs).Count))) "Making $(Get-ClipLayoutWords ([string]$job.Name)) ($jobAt of $(@($jobs).Count)) from $($clip.Name)."
         Set-ExactCut ([string]$job.Name); $exactStart = $script:exactStart; $exactEnd = $script:exactEnd
         $out = Join-Path $outDir ("{0} {1} {2}.mp4" -f $clip.BaseName, $job.Name, $tag)
         if ($verN -gt 0) { $out = Join-Path $outDir ((Get-ClipVersionName $outDir ("{0} {1} {2}" -f $clip.BaseName, $job.Name, $tag) $verN) + '.mp4') }      # a new version: the name the files below are all made from (the check pictures, the side files) carries it
@@ -1160,12 +1184,11 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $hookSeconds = if ($tease) { $T0 } else { 3.2 }
             $hookAlign = if ($tease -or -not $camOk -or $cut) { 8 } else { 2 }; $hookMargin = if ($tease -or -not $camOk -or $cut) { [int]$job.HookMargin } else { [int]($H - $th + 28) }
             if ($rxPic) { $hookAlign = 2; $hookMargin = $rxSlotMargin; if ($hookText) { $shifted = @(Get-CuesClearOfCover $shifted 0 $hookSeconds) } }      # the headline goes between the faces, and the words wait for it
-            New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
-            $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
+            $assRel = Get-ClipWorkRel "$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
             $script:artHideEnd = Get-ArtCardEnd $(if ($tease) { $co0 } else { $s0 }) 0.0 @($script:mCuts | ForEach-Object { $T0 + [double]$_.from - $s0 })
             $rxL = Get-RxLayer (@($(if ($tease) { @{ Out = 0.0; Src = $co0; Len = $T0 } })) + @(@{ Out = $T0; Src = $s0; Len = ($e - $s0) })) 2 ([int]$job.Margin) ([bool]$rxPic) $shifted $(if ($hookText) { , @(0.0, [double]$hookSeconds) }); $rxA = $rxL.Args
             $coverJ = Get-CoverFor $rxL.Slot; Add-Member -InputObject $rxL -NotePropertyName HeadCapPx -NotePropertyValue $(if ($coverJ -and $coverJ -is [hashtable] -and $coverJ.ContainsKey('CapPx')) { [int]$coverJ.CapPx } else { $null }) -Force
-            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$rxL.MarginV) -Hook $(if ($coverJ) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra @rxA
+            New-AssFile -OutPath (Get-ClipWorkFull $assRel) -Cues $shifted -Style ([string]$s.captionStyle) -W $W -H $H -Align 2 -MarginV ([int]$rxL.MarginV) -Hook $(if ($coverJ) { $null } else { $hookText }) -HookAlign $hookAlign -HookMarginV $hookMargin -HookSeconds $hookSeconds -Extra $extra @rxA
 
             $full = "crop=$($hfw):$($hfh),scale=$($W):$($H):flags=lanczos,setsar=1"
             $body = "trim=start=$(& $f $s0):end=$(& $f $e),setpts=PTS-STARTPTS"
@@ -1245,6 +1268,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
             $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs + @('-filter_complex', $filter) + $maps + $videoEnc + @('-movflags', '+faststart', $outTmp)
             $sw2 = [Diagnostics.Stopwatch]::StartNew()
             $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
+            if (Test-ClipStop) { Remove-Item -LiteralPath $outTmp -Force -ErrorAction SilentlyContinue; Stop-ClipMakeIfAsked }
             # sound to -14 LUFS (Set-ClipLoudness in Common.ps1): done on the side file, so the clip that takes the finished clip's place is already levelled
             if ($r.ExitCode -eq 0) { Write-Log "$(Split-Path $out -Leaf): $((Set-StageLevel $outTmp (Set-ClipLoudness $outTmp)).Said)" }
             if (Complete-ClipRender $outTmp $out $r.ExitCode) {
@@ -1335,9 +1359,8 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $coverJ = Get-CoverFor $rxL.Slot; Add-Member -InputObject $rxL -NotePropertyName HeadCapPx -NotePropertyValue $(if ($coverJ -and $coverJ -is [hashtable] -and $coverJ.ContainsKey('CapPx')) { [int]$coverJ.CapPx } else { $null }) -Force
         if ($srtRel -or $hookText -or $extra2 -or $rxL.Bar) {
             # Captions in the chosen style plus the headline, as one subtitle file sized for this layout.
-            New-Item -ItemType Directory -Force (Join-Path $ToolsDir 'work') | Out-Null
-            $assRel = "work/$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
-            New-AssFile -OutPath (Join-Path $ToolsDir $assRel) -Cues $cuesJ -Style ([string]$s.captionStyle) -W $W -H $H -Align $capAlign -MarginV ([int]$rxL.MarginV) @rxA -Hook $(if ($trimmed -or $cover) { $null } else { $hookText }) -HookAlign ([int]$job.HookAlign) -HookMarginV ([int]$job.HookMargin) -Extra $extra2
+            $assRel = Get-ClipWorkRel "$([Guid]::NewGuid().ToString('N')).ass"; $assFiles += $assRel
+            New-AssFile -OutPath (Get-ClipWorkFull $assRel) -Cues $cuesJ -Style ([string]$s.captionStyle) -W $W -H $H -Align $capAlign -MarginV ([int]$rxL.MarginV) @rxA -Hook $(if ($trimmed -or $cover) { $null } else { $hookText }) -HookAlign ([int]$job.HookAlign) -HookMarginV ([int]$job.HookMargin) -Extra $extra2
             $filter += "$(Get-SongBarBlend $rxL.Bar),subtitles=f=$assRel$(Get-SongBarArt $rxL.Bar)"
         }
         $filter += '[v]'
@@ -1353,6 +1376,7 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
         $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName) + $camArgs2 + @('-filter_complex', $filter, '-map', '[v]', '-map', $(if ($mixN) { '[amx]' } else { '0:a:0?' })) + $encodeJ + $(if ($trimmed) { @('-ss', $cutA.ToString('0.###', $inv)) + $(if ($null -ne $cutB) { @('-to', $cutB.ToString('0.###', $inv)) } else { @() }) } else { @() }) + @($outTmp)
         $sw2 = [Diagnostics.Stopwatch]::StartNew()
         $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
+        if (Test-ClipStop) { Remove-Item -LiteralPath $outTmp -Force -ErrorAction SilentlyContinue; Stop-ClipMakeIfAsked }
         # the render above copies the sound as it is; here it is brought to -14 LUFS, on the side file, before the swap (Set-ClipLoudness in Common.ps1)
         if ($r.ExitCode -eq 0) { Write-Log "$(Split-Path $out -Leaf): $((Set-StageLevel $outTmp (Set-ClipLoudness $outTmp)).Said)" }
         if (Complete-ClipRender $outTmp $out $r.ExitCode) {
@@ -1375,10 +1399,11 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     }
     # CapCut edit kit: the same clip as separate pieces, so each can be moved, resized and restyled in an editor.
     if ($s.editKit) {
+        Stop-ClipMakeIfAsked; Set-ClipJobFile 'making' 90 "Making the CapCut kit of $($clip.Name)."
         $kitDir = Join-Path (Join-Path $clip.DirectoryName 'CapCut') ($clip.BaseName + $(if ($verN -gt 0) { " v$verN" } else { '' }))
         New-Item -ItemType Directory -Force $kitDir | Out-Null
         $made = @()
-        if ($srtRel) { Copy-Item (Join-Path $ToolsDir $srtRel) (Join-Path $kitDir 'captions.srt') -Force; $made += 'captions.srt' }
+        if ($srtRel) { Copy-Item (Get-ClipWorkFull $srtRel) (Join-Path $kitDir 'captions.srt') -Force; $made += 'captions.srt' }
         $kc = $s.cam; $hasCam = $kc -and [int]$kc.w -gt 20 -and [int]$kc.h -gt 20
         $gameFilter = $null
         if ($hasCam) {
@@ -1429,8 +1454,9 @@ $cover = $null; if ($hookText -and -not $PreviewDir) { try { $brand = Get-Brand;
     elseif ($done.Count + $skipped.Count -eq $jobs.Count) { Show-Tip ("Formatted versions ready: {0}" -f $clip.BaseName) }
     else { Show-Tip ("Formatting had a problem for {0}. The details are in the app's activity list on Home." -f $clip.Name) $true }
 } finally {
-    if ($srtRel) { Remove-Item (Join-Path $ToolsDir $srtRel) -Force -ErrorAction SilentlyContinue }
+    if ($srtRel) { Remove-Item (Get-ClipWorkFull $srtRel) -Force -ErrorAction SilentlyContinue }
     if ($rxArtRel) { $assFiles += $rxArtRel }
-    foreach ($a in (@($assFiles) + @($script:assFilesMore))) { if ($a) { Remove-Item (Join-Path $ToolsDir $a) -Force -ErrorAction SilentlyContinue } }
-    $mutex.ReleaseMutex()
+    foreach ($a in (@($assFiles) + @($script:assFilesMore))) { if ($a) { Remove-Item (Get-ClipWorkFull $a) -Force -ErrorAction SilentlyContinue } }
+    Exit-ClipFileLock $queueLock
+    Remove-ClipJobFile
 }
