@@ -120,6 +120,17 @@ function Get-ClipHostProcess {
     }
     return @($out)
 }
+# The command line of one running process, or '' when it is gone or cannot be read (M20, after the freeze: the server's stale one-copy file). Windows:
+# Win32_Process. Elsewhere /bin/ps -o command= -ww -p <pid> by its full path (never the PATH). TEST ONLY: with CLIP_PLATFORM_TEST=1 and CLIP_PS_EXE naming a
+# stand-in (a .ps1), that stand-in is asked instead, so the Mac way can be proven on a PC.
+function Get-ClipProcessCommandLine([int]$ProcessId) {
+    if ($ProcessId -le 0) { return '' }
+    try { if (-not (Get-Process -Id $ProcessId -ErrorAction Stop)) { return '' } } catch { return '' }
+    if (Test-ClipIsWindows) { try { return [string](Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction Stop).CommandLine } catch { return '' } }
+    $ps = $(if ([string]$env:CLIP_PLATFORM_TEST -eq '1' -and $env:CLIP_PS_EXE) { [string]$env:CLIP_PS_EXE } else { '/bin/ps' })
+    if (-not [IO.File]::Exists($ps)) { return '' }
+    try { $r = Invoke-ClipToolTimed $ps @('-o', 'command=', '-ww', '-p', [string]$ProcessId) 5000; if ($r.Code -ne 0 -or $r.TimedOut) { return '' }; return ([string]$r.Out).Trim() } catch { return '' }
+}
 # Stops a process and everything it started. Windows: taskkill /F /T (what the app always did); elsewhere .NET's own.
 function Stop-ClipProcessTree([Diagnostics.Process]$Process) {
     if (-not $Process) { return }

@@ -119,20 +119,15 @@ if (-not $lock) {
 }
 # M17 item 10 (M20): this start holds the lock now. An address file still beside it was left by a server that was killed (it could not clean up): when the process it
 # names is not a running Clip Studio server of this name (its command line is read, as Start-ClipStudioWeb.command's is_our_server does), the file is removed first,
-# so a second start never reads the dead address while this one boots, and this start goes on. The real machine's process table is asked, whatever the per-test seam says.
-function Get-ClipServeCommandLine([int]$ProcessId) {
-    if ($ProcessId -le 0) { return '' }
-    try { if (-not (Get-Process -Id $ProcessId -ErrorAction Stop)) { return '' } } catch { return '' }      # not running at all
-    if ($PSVersionTable.PSEdition -ne 'Core' -or $IsWindows) { try { return [string](Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction Stop).CommandLine } catch { return '' } }
-    try { return [string](@(& /bin/ps -p $ProcessId -o 'command=' 2>$null) -join ' ') } catch { return '' }
-}
+# so a second start never reads the dead address while this one boots, and this start goes on. The command line is Platform.ps1's Get-ClipProcessCommandLine (Windows or /bin/ps).
 function Test-ClipServeProcessIsOurs([int]$ProcessId, [string]$Name) {
-    $c = Get-ClipServeCommandLine $ProcessId
+    $c = Get-ClipProcessCommandLine $ProcessId      # Platform.ps1: Win32_Process on Windows, /bin/ps elsewhere (the server makes no Windows-only call of its own)
     if ($c -notmatch '(?i)Serve-ClipStudio\.ps1') { return $false }
     if ($c -match '(?i)-Instance\s+"?([A-Za-z0-9-]+)') { return ($Matches[1] -ceq $Name) }
     return ($Name -ceq 'main')      # no -Instance on its command line: the default name
 }
 if (Test-Path -LiteralPath $infoPath) {
+    if (-not (Get-Command Get-ClipProcessCommandLine -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Platform.ps1') }      # only when there is a file to judge; the engine loads it again later
     $leftPid = 0; try { $leftPid = [int](([IO.File]::ReadAllText($infoPath) | ConvertFrom-Json).Pid) } catch { $leftPid = 0 }
     if (-not (Test-ClipServeProcessIsOurs $leftPid $Instance)) { try { [IO.File]::Delete($infoPath) } catch { } }
 }

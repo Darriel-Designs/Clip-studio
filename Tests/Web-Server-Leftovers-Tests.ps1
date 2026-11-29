@@ -246,7 +246,7 @@ Check 'item 4, end to end: a real server on the pretend Mac (-TestHooks -Seam Pl
 # ---------- M17 item 10 (M20): a killed server's one-copy file ----------
 # A start that takes the lock cleans an address file whose process is not a running Clip Studio server of that name, so a second start (which cannot take the lock)
 # never reads the dead address while the first boots. Two cases: a process number that runs nothing, and one that runs something else (this test's own process).
-function Test-SlLeftOneCopy([int]$LeftPid, [string]$Why) {
+function Test-SlLeftOneCopy([int]$LeftPid, [string]$Why, [switch]$Mac) {
     $tag = [Guid]::NewGuid().ToString('N').Substring(0, 10); $inst = "m20left-$tag"; $tmpDir = [IO.Path]::GetTempPath()
     $info = Join-Path $tmpDir "clipstudio-web-$inst.json"; $lock = Join-Path $tmpDir "clipstudio-web-$inst.lock"
     $dead = 'http://127.0.0.1:9/?t=dead-' + $tag
@@ -255,6 +255,7 @@ function Test-SlLeftOneCopy([int]$LeftPid, [string]$Why) {
     $set = Join-Path $slTmp "left-set-$tag.json"; [IO.File]::WriteAllText($set, '{}'); $seen = Join-Path $slTmp "left-seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}'); $log = Join-Path $slTmp "left-log-$tag.log"
     function Start-SlOne { $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $slExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
         $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $slServer, '-PrintUrl', '-TestHooks', '-Recordings', $recs, '-Instance', $inst, '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log)
+        if ($Mac) { $argv += @('-Seam', 'Platform=mac'); $psi.EnvironmentVariables['CLIP_PS_EXE'] = $slPsStandIn; $psi.EnvironmentVariables['CLIP_PS_LOG'] = $slPsLog }      # the per-test Mac seam in the server only; ps is a stand-in
         $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '; return [Diagnostics.Process]::Start($psi) }
     $a = Start-SlOne; $b = $null
     try {
@@ -274,6 +275,15 @@ Check 'M17 item 10 (M20): a one-copy file left by a killed server (its process n
     Test-SlLeftOneCopy $gone 'a process number that runs nothing' }
 Check 'M17 item 10 (M20): the same when the process number now belongs to a program that is not a Clip Studio server (this test''s own process): its command line is read, not only whether it runs' {
     Test-SlLeftOneCopy $PID 'a process that is not a server' }
+# After the freeze (M20): on a Mac the command line comes from /bin/ps (Platform.ps1 Get-ClipProcessCommandLine), never Get-CimInstance. A pretend-Mac server (the per-test
+# seam in the server only) with a stand-in ps that answers "not a server" and records how it was asked.
+$slPsStandIn = Join-Path $slTmp 'ps-standin.ps1'; $slPsLog = Join-Path $slTmp 'ps-standin.log'
+[IO.File]::WriteAllText($slPsStandIn, "[IO.File]::AppendAllText(`$env:CLIP_PS_LOG, (`$args -join ' ') + [Environment]::NewLine); Write-Output 'pwsh -NoProfile -File /Users/someone/other-script.ps1'; exit 0`r`n")
+Check 'after the freeze (M20): on a Mac (the per-test seam, a stand-in ps) a stale one-copy file is cleaned the same way, its command line asked of ps as -o command= -ww -p <pid>' {
+    if (Test-Path -LiteralPath $slPsLog) { Remove-Item -LiteralPath $slPsLog -Force }
+    Test-SlLeftOneCopy $PID 'a pretend Mac, a process that is not a server' -Mac
+    $l = @(Get-Content -LiteralPath $slPsLog -ErrorAction SilentlyContinue | Where-Object { $_ }); if (-not $l.Count) { throw 'ps was never asked' }
+    Test-SlSame $l[0] "-o command= -ww -p $PID" 'how ps was asked' }
 
 try { Remove-Item -LiteralPath $slTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
 if ($wsAlone) { Write-Output "$($script:pass) passed, $($script:fail) failed"; if ($script:fail) { exit 1 } }

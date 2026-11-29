@@ -486,6 +486,20 @@ Check 'CLIP_PLATFORM is a per-test seam: the whole suite started with it set ref
     Equal $p.ExitCode 2; $lines = @($out -split "`r?`n" | Where-Object { $_ }); Equal $lines.Count 1
     if ($lines[0] -notmatch '^REFUSED: CLIP_PLATFORM=mac is set for the whole run; it is a per-test seam\.') { throw "it said: $($lines[0])" }
 }
+Check 'after the freeze (M20): Get-ClipProcessCommandLine: on Windows this process''s own command line through Win32_Process; on a Mac (pretend) /bin/ps by full path, here its stand-in (CLIP_PS_EXE), asked -o command= -ww -p <pid>; '''' for a process that is gone or a ps that fails' {
+    if (Test-ClipIsWindows) { $c = Get-ClipProcessCommandLine $PID; if ($c -notmatch '(?i)(powershell|pwsh)') { throw "this process's command line: $c" } }
+    Equal (Get-ClipProcessCommandLine 0) ''
+    $st = Join-Path $plT 'ps-standin.ps1'; $lg = Join-Path $plT 'ps-standin.log'
+    [IO.File]::WriteAllText($st, "[IO.File]::AppendAllText('$($lg -replace "'", "''")', (`$args -join ' ') + [Environment]::NewLine); if (`$args[-1] -eq '1') { exit 1 }; Write-Output '  /usr/local/bin/pwsh -File Serve-ClipStudio.ps1 -Instance x  '; exit 0`r`n")
+    $keep = @{}; foreach ($v in 'CLIP_PLATFORM_TEST', 'CLIP_PLATFORM', 'CLIP_PS_EXE') { $keep[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
+    try {
+        $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; $env:CLIP_PS_EXE = $st
+        Equal (Get-ClipProcessCommandLine $PID) '/usr/local/bin/pwsh -File Serve-ClipStudio.ps1 -Instance x'
+        Equal ((Get-Content -LiteralPath $lg | Select-Object -First 1)) "-o command= -ww -p $PID"
+        $gone = 0; for ($n = 999989; $n -gt 900000; $n -= 7) { if (-not (Get-Process -Id $n -ErrorAction SilentlyContinue)) { $gone = $n; break } }; Equal (Get-ClipProcessCommandLine $gone) ''
+        $env:CLIP_PS_EXE = Join-Path $plT 'no-ps-here.ps1'; Equal (Get-ClipProcessCommandLine $PID) ''
+        $env:CLIP_PLATFORM_TEST = $null; $t = [IO.File]::ReadAllText((Join-Path $root 'Platform.ps1')); if ($t -notmatch [regex]::Escape("else { '/bin/ps' }")) { throw 'the Mac way is not /bin/ps by its full path' }
+    } finally { foreach ($v in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($v, $keep[$v], 'Process') } } }
 # JOIN 3, the real-tools guard (Platform.ps1 Test-ClipNoRealTools / Get-ClipMacTool, Common.ps1 Get-ClaudeCli) and Run-Tests.ps1's own two safety lines, under the per-test seam.
 Check 'JOIN 3, the real-tools guard: under a test (CLIP_PLATFORM_TEST=1, CLIP_TESTS_NO_REAL_TOOLS=1, a -TestHooks server) security, osascript, open and xcode-select are only a <name>.ps1 stand-in on the PATH, never a program of the machine''s own; without a test signal the first program on the PATH, as before; the Keychain way then has no tool' {
     $keep = @{}; foreach ($v in 'CLIP_PLATFORM_TEST', 'CLIP_PLATFORM', 'CLIP_TESTS_NO_REAL_TOOLS', 'CLIP_UNDER_TESTS', 'PATH') { $keep[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
