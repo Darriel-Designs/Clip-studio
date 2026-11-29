@@ -103,10 +103,10 @@ Register-ClipJob -Page library -Name change -Key { param($Body) [string]$Body.pa
     if ($null -ne $Body.fromChat -and -not ($Body.fromChat -is [bool])) { return (Out-ClipError 400 'fromChat is true or false.') }
     $res = Get-LibTempFile 'change'
     $a = Get-LibChangeArgs $m $undo ([string]$Body.ask) $res; if ($a.Error) { return (Out-ClipError 400 $a.Error) }
-    $r = Start-ClipJobChild 'Change-Clip.ps1' $a.Args
+    $r = Start-ClipJobWithStop 'Change-Clip.ps1' $a.Args $res      # Routes\jobs.ps1: with -StopFile, which Cancel writes
     $r.ResultFile = $res; $r.Note = $(if ($undo) { "undo $($m.File.Name)" } else { "change $($m.File.Name)" }) + $(if ($Body.fromChat -eq $true) { $script:LibFromChat } else { '' })
     return $r
-} -Progress { param($Job) '' } -OnEnd {
+} -Progress { param($Job) '' } -Cancel { param($Job) Stop-ClipJobWithStop $Job } -OnEnd {
     param($Job, $Result)
     # after a change the chat asked for, what happened goes into the chat (Add-ClipChatNote), so Claude reads it next time. Done here, when the job ends, whichever
     # request sees it end: the page does not have to be there.
@@ -121,10 +121,10 @@ Register-ClipJob -Page library -Name chat -Key { param($Body) [string]$Body.path
     $m = Get-LibMadeByRel ([string]$Body.path); if (-not $m) { return (Out-ClipError 404 'Not a finished clip.') }
     $res = Get-LibTempFile 'chat'
     $a = Get-ClipChatArgs $m.File.FullName ([string]$Body.text) $res; if ($a.Error) { return (Out-ClipError 400 $a.Error) }
-    $r = Start-ClipJobChild 'Chat-Clip.ps1' $a.Args
+    $r = Start-ClipJobWithStop 'Chat-Clip.ps1' $a.Args $res
     $r.ResultFile = $res; $r.Note = "chat about $($m.File.Name)"
     return $r
-}
+} -Cancel { param($Job) Stop-ClipJobWithStop $Job }
 Register-ClipRoute -Method GET -Page library -Path '/api/library/chat' -Handler {
     param($R)
     $m = Get-LibMadeByRel (Get-ClipQuery $R 'path'); if (-not $m) { return (Out-ClipError 404 'Not a finished clip.') }

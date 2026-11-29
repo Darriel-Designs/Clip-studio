@@ -139,11 +139,18 @@ Check 'the route file, the Found clips model and the +15 s script make no Window
 Check 'every block the route had COPIED FROM Clip-Review.ps1 has its home in the engine: none is left in the route, each is a Review-Model.ps1 function the route calls, +15 s is Extend-FoundClip.ps1' {
     $x = [IO.File]::ReadAllText((Join-Path $root 'Routes\review.ps1')); $m = [IO.File]::ReadAllText((Join-Path $root 'Review-Model.ps1'))
     if ($x.Contains('COPIED FROM')) { throw 'a copied block is still in the route' }
-    $moved = 'Read-RvMeta', 'Get-RvMadeFiles', 'Format-RvTime', 'Get-RvRecLabel', 'Get-RvPayoffText', 'Get-RvSeconds', 'Save-RvFields', 'Get-RvThumb', 'Read-RvChat', 'Get-RvChatItems', 'New-RvSoloCopy',
+    $moved = 'Read-RvMeta', 'Get-RvMadeFiles', 'Format-RvTime', 'Get-RvRecLabel', 'Get-RvPayoffText', 'Get-RvSeconds', 'Save-RvFields', 'Get-RvThumb', 'Get-RvChatItems', 'New-RvSoloCopy',
         'Send-RvToPost', 'Send-RvToCapCut', 'Remove-RvFoundClip', 'Add-RvChatNote', 'Set-RvFormFromChat', 'Get-RvMakePlan', 'Complete-RvMake', 'Get-RvFormatArgs', 'New-RvChatRequest', 'Get-RvPage', 'Test-RvExtend'
     foreach ($fn in $moved) { if ($m -notmatch "(?m)^function $fn\b") { throw "Review-Model.ps1 has no $fn" }; if ($x -match "(?m)^\s*function $fn\b") { throw "the route still defines $fn" } }
     foreach ($fn in 'Get-RvPage', 'Get-RvThumb', 'New-RvSoloCopy', 'Send-RvToPost', 'Send-RvToCapCut', 'Remove-RvFoundClip', 'Add-RvChatNote', 'Set-RvFormFromChat', 'Get-RvMakePlan', 'Complete-RvMake', 'Get-RvFormatArgs', 'New-RvChatRequest', 'Test-RvExtend') { if (-not $x.Contains($fn)) { throw "the route does not call $fn" } }
     if (-not $x.Contains("Start-ClipJobChild 'Extend-FoundClip.ps1'")) { throw 'the route does not run Extend-FoundClip.ps1' }
+}
+Check 'one copy of the chat: Found clips reads, keeps and adds to the chat through Chat-Model.ps1 (Get-ClipChatFile, Read-ClipChat, Add-ClipChatNote), the Library''s own; Review-Model.ps1 has no chat file rule or reader of its own' {
+    $m = [IO.File]::ReadAllText((Join-Path $root 'Review-Model.ps1'))
+    foreach ($fn in 'Get-ClipChatFile', 'Read-ClipChat', 'Add-ClipChatNote') { if (-not $m.Contains($fn)) { throw "Review-Model.ps1 does not call $fn" } }
+    if ($m -match "(?m)^function Read-RvChat\b") { throw 'Review-Model.ps1 still has its own reader (Read-RvChat)' }
+    if ($m.Contains("'clip-chat'")) { throw 'Review-Model.ps1 still names the chat folder itself' }
+    & { . (Join-Path $root 'Review-Model.ps1'); $rc = [pscustomobject]@{ Base = '2026-11-01 10-00-00 highlight 01 at 0-00-20' }; Test-RvSame (Get-RvChatFile $rc) (Get-ClipChatFile $rc.Base) 'the chat file' }
 }
 
 # ---------- the fresh recordings: read only ----------
@@ -343,8 +350,21 @@ else {
         # Delete goes through Platform.ps1's Remove-ClipFileToBin (piece P1). Until this engine has it, the route says so and deletes nothing; with it, the test does not
         # send a file to the bin of this PC here (that is P1's own test's, with its stand-ins): it checks only that the route no longer answers "not available".
         $rvHasBin = [bool](Get-Command Remove-ClipFileToBin -ErrorAction SilentlyContinue)
-        Check "Delete clip: $(if ($rvHasBin) { 'the engine has Remove-ClipFileToBin, so the route goes to it' } else { 'this engine has no Remove-ClipFileToBin yet, so it says plainly it is not available on this machine (501) and deletes nothing' })" {
-            if ($rvHasBin) { Skip 'Delete clip into the bin: Remove-ClipFileToBin is there; not run here, so no file goes to this PC''s bin (P1''s tests prove the call)'; return }
+        Check "Delete clip: $(if ($rvHasBin) { 'the engine has Remove-ClipFileToBin, so the route sends the found clip to the bin THROUGH THE FILE-OPS STAND-IN (the server is asked first that it runs with it: never this PC''s Recycle Bin): gone from its place, said, recorded as the bin call' } else { 'this engine has no Remove-ClipFileToBin yet, so it says plainly it is not available on this machine (501) and deletes nothing' })" {
+            if ($rvHasBin) {
+                $stub = Join-Path $rvTmp 'fileops.log'
+                $s = (Invoke-WsRaw $ss.Port '/api/test/fileops' @{ 'X-Clip-Token' = $ss.Token }).Text | ConvertFrom-Json
+                if (-not [string]$s.Stub -or [string]$s.Stub -cne $stub) { throw "the server does not run with the file-ops stand-in ('$($s.Stub)'): the delete was NOT sent" }
+                $r = Invoke-RvPost $ss $sess '/api/review/delete' @{ path = $rA2 }; Test-RvSame $r.Status 200 $r.Text
+                Test-RvSame (($r.Text | ConvertFrom-Json).data.Said) 'Sent to the bin. Versions made from it stay in the Library, under Finished.' 'the answer'
+                if (Test-Path -LiteralPath $c2) { throw 'the clip is still in its place' }
+                $op = @(Get-Content -LiteralPath $stub | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.path -eq $c2 }) | Select-Object -Last 1
+                if (-not $op) { throw 'the stand-in has no line for the delete' }; Test-RvSame $op.op 'bin' 'the action'
+                if (Test-ClipIsWindows) { Test-RvSame $op.exe 'Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile' 'the Windows call' }
+                $b = @(Get-ChildItem -LiteralPath ($stub + '.bin') -File | Where-Object { $_.Name -like ('*-' + [IO.Path]::GetFileName($c2)) }); Test-RvSame $b.Count 1 'in the stand-in bin'
+                [IO.File]::Move($b[0].FullName, $c2)      # put back: the checks after this one make it
+                return
+            }
             $r = Invoke-RvPost $ss $sess '/api/review/delete' @{ path = $rA2 }; Test-RvSame $r.Status 501 $r.Text
             if ($r.Text -notmatch '^Not available on this machine yet: sending a clip to the bin\. Nothing was deleted\.$') { throw "said '$($r.Text)'" }; if (-not (Test-Path -LiteralPath $c2)) { throw 'the clip is gone' }
         }

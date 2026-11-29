@@ -536,14 +536,30 @@ try {
                 Invoke-SxJs 'document.querySelector(''#sx-rules .ui-stop'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 1500
                 if (@((Get-CrewSeat 'editor').rules).Count) { throw 'two presses did not delete it' }
             }
-            Check 'Your AI (reached with ClipStudio.showPage of ai, as the shell maps it): the pilot as saved, the key fields say they are not available yet, Test this AI asks the dry stand-in and shows its words' {
+            Check 'Your AI (reached with ClipStudio.showPage of ai, as the shell maps it): the pilot as saved; Save key keeps a pasted key in the key store (the stand-in keychain here) and the page empties its field, the key never comes back to the page or into the log; Remove takes two presses; Test this AI asks the dry stand-in and shows its words' {
                 Invoke-SxJs 'ClipStudio.showPage(''ai''); 1' | Out-Null
                 Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if ((document.getElementById(''sx-kind-P'') && !document.getElementById(''sx-view-ai'').hidden) || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
                 $o = Invoke-SxJs '({ sel: document.querySelector(''#sx-tabs [aria-selected="true"]'').textContent, kind: document.querySelector(''#sx-kind-P [aria-checked="true"]'').textContent, co: document.querySelector(''#sx-kind-C [aria-checked="true"]'').textContent, rows: document.querySelectorAll(''#sx-login-rows .sx-login'').length, found: document.getElementById(''sx-login-found'').textContent })'
                 Test-WsSame $o.sel 'Your AI' 'the view'; Test-WsSame $o.kind 'Claude login' 'pilot'; Test-WsSame $o.co 'Nobody' 'co-pilot'; Test-WsSame $o.rows 1 'one login'; if ($o.found -notmatch 'Add \.claude-team') { throw "found: $($o.found)" }
                 Invoke-SxJs 'document.querySelector(''#sx-kind-P [data-value="anthropic"]'').click(); 1' | Out-Null
-                $o = Invoke-SxJs '({ dis: document.getElementById(''sx-keysave-P'').disabled, inp: document.getElementById(''sx-key-P'').disabled, said: document.querySelector(''#sx-ai-P .sx-keypanel .sx-note'').textContent })'
-                Test-WsSame $o.dis $true 'Save key off'; Test-WsSame $o.inp $true 'the key field off'; if ($o.said -notmatch '^Not available yet') { throw $o.said }
+                $o = Invoke-SxJs '({ dis: document.getElementById(''sx-keysave-P'').disabled, inp: document.getElementById(''sx-key-P'').disabled, rm: document.getElementById(''sx-keyremove-P'').disabled, type: document.getElementById(''sx-key-P'').type, said: document.getElementById(''sx-keysaid-P'').textContent })'
+                Test-WsSame $o.dis $false 'Save key on'; Test-WsSame $o.inp $false 'the key field on'; Test-WsSame $o.rm $true 'Remove off while none is saved'; Test-WsSame $o.type 'password' 'the field hides what is typed'; Test-WsSame $o.said '' 'nothing said yet'
+                if ((Get-SxJson $wq '/api/settings/ai').KeySaved.ANTHROPIC_API_KEY) { throw 'a Claude key is saved before the check' }
+                Invoke-SxJs "document.getElementById('sx-key-P').value = '$sxFakeKey'; document.getElementById('sx-keysave-P').click(); 1" | Out-Null
+                Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if (document.getElementById(''sx-keysaid-P'').textContent || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
+                $o = Invoke-SxJs '({ said: document.getElementById(''sx-keysaid-P'').textContent, val: document.getElementById(''sx-key-P'').value, label: document.querySelector(''#sx-ai-P .sx-keypanel .ui-sub'').textContent, rm: document.getElementById(''sx-keyremove-P'').disabled, html: document.documentElement.outerHTML, vals: Array.prototype.map.call(document.querySelectorAll(''input, textarea''), function (e) { return e.value; }).join(''|''), st: JSON.stringify(window.ClipSettingsPage.state.ai || {}) })'
+                Test-WsSame $o.said 'Key saved. Press Test this AI to check it.' 'the words'; Test-WsSame $o.val '' 'the field emptied'; Test-WsSame $o.label 'Anthropic API key (one is saved)' 'the label'; Test-WsSame $o.rm $false 'Remove on'
+                Test-WsSame (Get-SxJson $wq '/api/settings/ai').KeySaved.ANTHROPIC_API_KEY $true 'kept by the key store (stand-in keychain)'
+                foreach ($k in 'html', 'vals', 'st') { if ([string]$o.$k -and ([string]$o.$k).Contains($sxFakeKey)) { throw "the key is still on the page ($k)" } }
+                if ((Get-SxJson $wq '/api/settings/ai' | ConvertTo-Json -Depth 6).Contains($sxFakeKey)) { throw 'the key came back from the server' }
+                Invoke-SxJs 'document.getElementById(''sx-keyremove-P'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
+                Test-WsSame (Get-SxJson $wq '/api/settings/ai').KeySaved.ANTHROPIC_API_KEY $true 'one press removed nothing'
+                Invoke-SxJs 'document.getElementById(''sx-keyremove-P'').click(); 1' | Out-Null
+                Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if (/none saved/.test(document.querySelector(''#sx-ai-P .sx-keypanel .ui-sub'').textContent) || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
+                Test-WsSame (Get-SxJson $wq '/api/settings/ai').KeySaved.ANTHROPIC_API_KEY $false 'two presses removed it'
+                Test-WsSame (Invoke-SxJs 'document.querySelector(''#sx-ai-P .sx-keypanel .ui-sub'').textContent') 'Anthropic API key (none saved yet)' 'the label after Remove'
+                $lg = Get-Content -LiteralPath $wq.Log -Raw; if ($lg.Contains($sxFakeKey)) { throw 'the key is in the app''s log' }
+                if ($lg -notmatch 'settings\.key-save : a key saved for ANTHROPIC_API_KEY' -or $lg -notmatch 'settings\.key-remove : the key for ANTHROPIC_API_KEY removed') { throw "the log has no line of the save and the remove: $lg" }
                 Invoke-SxJs 'document.querySelector(''#sx-kind-P [data-value="claude-login"]'').click(); document.getElementById(''sx-test-P'').click(); 1' | Out-Null
                 Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if (/^No answer/.test(document.getElementById(''sx-aistatus-P'').textContent) || n++ > 1200) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
                 $t = Invoke-SxJs 'document.getElementById(''sx-aistatus-P'').textContent'; if ($t -notmatch '^No answer') { throw "the test said: $t" }

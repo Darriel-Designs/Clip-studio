@@ -168,7 +168,7 @@
         if (d.Posting && !st.posting) { watchPost(d.Posting.JobId, find(d.Posting.Name)); }
       }
       function load(keep) {
-        return api.fetchJson('/api/post').then(function (d) { draw(d, keep); return d; }, function (e) { setStatus('The page could not read the post queue: ' + String(e.message || e), null, 'bad'); });
+        return api.fetchJson('/api/post').then(function (d) { draw(d, keep); predraft(d.Queue || []); return d; }, function (e) { setStatus('The page could not read the post queue: ' + String(e.message || e), null, 'bad'); });
       }
       // Today's 3 s timer: a draft shows as soon as it lands, new clips and changed checks redraw the list.
       function poll() {
@@ -184,6 +184,7 @@
             st.data = d; st.items = items; drawSummary(d);
             if (st.cur) { var q = find(st.cur.Name); if (q) { st.cur = q; drawDraft(); } }
           }
+          predraft(items);
         }, function () { /* the next poll tries again */ });
       }
 
@@ -211,6 +212,18 @@
           if (st.postWhenReady === q.Name) { st.postWhenReady = null; setStatus('No caption to post yet. Write one, then press Post.'); }
           return null;
         });
+      }
+      // Pre-drafting (Post-Queue.ps1:396-399, today's 3 s timer, J2 11-29): while this page is open, a clip that may go on and has no caption yet starts ONE background
+      // job (POST /api/post/predraft: Draft-Post.ps1 -Predraft drafts them one at a time, oldest first). Never two at once; a refusal other than "already working"
+      // (the engine's own reason, e.g. a test without the dry Claude) stops asking for this visit; "nothing to draft" starts nothing.
+      function wantsPredraft(items) { return items.some(function (q) { return q.Gate && q.Gate.Ok && q.Draft && !q.Draft.Ready && !q.Draft.Writing && !st.drafts[q.Name]; }); }
+      function predraft(items) {
+        if (st.predraft || st.predraftOff || !wantsPredraft(items || [])) { return; }
+        st.predraft = { job: null };
+        api.postJson('/api/post/predraft', {}).then(function (a) {
+          var id = a && a.data && a.data.JobId; if (!id) { st.predraft = null; return; }
+          st.predraft.job = api.watchJob(id, function (j) { if (j.State !== 'running') { if (st.predraft && st.predraft.job) { st.predraft.job.stop(); } st.predraft = null; poll(); } }, 3000);
+        }, function (e) { st.predraft = null; if (!(e.status === 409 && /already/i.test(String(e.message || '')))) { st.predraftOff = true; } });
       }
       function redraft() { var q = st.cur; if (!q) { return; } st.dirty = false; startDraft(q, true, ''); setStatus(''); }
       function answerRedraft() {
@@ -325,7 +338,7 @@
       }
 
       this._load = function () { return load(st.cur ? st.cur.Name : null); };
-      this._start = function () { if (!st.poll) { st.poll = setInterval(poll, POLL_MS); } };
+      this._start = function () { st.predraftOff = false; if (!st.poll) { st.poll = setInterval(poll, POLL_MS); } };
       this._stop = function () {
         if (st.poll) { clearInterval(st.poll); st.poll = 0; } block.pause();
         if (st.cur) { savePrefs({ always: tags.get() }); }      // today's Leave-Page saves the preferences

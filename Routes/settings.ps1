@@ -125,10 +125,10 @@ Register-ClipJob -Page settings -Name preview -Key { param($Body) 'preview' } -S
     Remove-Item -LiteralPath (Join-Path $out 'preview.json') -ErrorAction SilentlyContinue      # an old answer must never pass for this one
     $sf = Join-Path $dir 'settings.json'
     [IO.File]::WriteAllText($sf, ((Get-SmSettingsToSave $c.Values) | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
-    $r = Start-ClipJobChild 'Convert-Clip.ps1' @('-Path', $clip.FullName, '-PreviewDir', $out, '-PreviewAt', $at.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture), '-SettingsOverride', $sf, '-Quiet')
+    $r = Start-ClipJobWithStop 'Convert-Clip.ps1' @('-Path', $clip.FullName, '-PreviewDir', $out, '-PreviewAt', $at.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture), '-SettingsOverride', $sf, '-Quiet')      # Routes\jobs.ps1: with -StopFile, which Cancel writes
     $r.ResultFile = Join-Path $out 'preview.json'; $r.Note = "settings preview of $($clip.Name)"
     return $r
-}
+} -Cancel { param($Job) Stop-ClipJobWithStop $Job }
 Register-ClipRoute -Method GET -Page settings -Path '/api/settings/preview-image' -Handler {
     param($R)
     $n = [string](Get-ClipQuery $R 'name')

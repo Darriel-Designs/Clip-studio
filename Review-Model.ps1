@@ -256,17 +256,13 @@ function Get-RvFormatStill($Clip, [string]$Layout) {
 }
 
 # ---------- the chat (Chat-Clip.ps1's history file) ----------
-# Clip-Review.ps1:585 (Get-ChatFile) and 632-648 (Load-Chat): the chat so far, kept by Chat-Clip.ps1 beside the app's other temp files. (P6's Chat-Model.ps1 is to hold this
-# for the Library and Found clips together; until it is merged it is here.)
-function Get-RvChatFile($Clip) { return (Join-Path (Join-Path (Get-ClipTempDir) 'clip-chat') (($Clip.Base -replace '[^\w\- ]', '_') + '.json')) }
-function Read-RvChat($Clip) {
-    $f = Get-RvChatFile $Clip; $hist = @()
-    if (Test-Path -LiteralPath $f) { try { $hist = @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
-    return @($hist)
-}
-# The chat as the page shows it: who said each line (you, Claude, or a note the app kept), its words, and the plan of the last answer.
+# The chat itself is P6's Chat-Model.ps1, the one copy the Library and Found clips share (J2, 11-29): its file (Get-ClipChatFile: Chat-Clip.ps1's rule, <temp>\clip-chat
+# or the CLIP_CHAT_DIR seam), its reading (Read-ClipChat) and a note from Clip Studio (Add-ClipChatNote). What stays here is only how Found clips shows it.
+if (-not (Get-Command Get-ClipChatFile -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Chat-Model.ps1') }
+function Get-RvChatFile($Clip) { return (Get-ClipChatFile ([string]$Clip.Base)) }
+# The chat as the page shows it (Clip-Review.ps1:632-648 Load-Chat): who said each line (you, Claude, or a note the app kept), its words, and the plan of the last answer.
 function Get-RvChatItems($Clip) {
-    $hist = @(Read-RvChat $Clip); $last = $hist.Count - 1; $k = 0
+    $hist = @(Read-ClipChat (Get-RvChatFile $Clip)); $last = $hist.Count - 1; $k = 0
     $items = @(foreach ($h in $hist) {
         $txt = [string]$h.text
         $who = $(if ($h.role -eq 'user') { 'user' } elseif ($txt -like '[[]Clip Studio]*') { 'note' } else { 'bot' })
@@ -283,12 +279,7 @@ function Clear-RvChat($Clip) {
 # Clip-Review.ps1:586-594 (Add-ChatNote): what the app did with a plan, kept in the chat as a "[Clip Studio]" line.
 function Add-RvChatNote($Clip, [string]$Text) {
     $f = Get-RvChatFile $Clip
-    Invoke-RvLocked {
-        $hist = @(Read-RvChat $Clip)
-        $hist += [pscustomobject]@{ role = 'bot'; text = "[Clip Studio] $Text"; apply = ''; fill = '' }
-        [void](New-Item -ItemType Directory -Force (Split-Path $f))
-        Save-TextSafe $f (ConvertTo-Json @($hist) -Depth 4)
-    }
+    Invoke-RvLocked { Add-ClipChatNote $f "[Clip Studio] $Text" }
     return (New-RvDone "a note in the chat of $($Clip.Base) (temp clip-chat)")
 }
 # Clip-Review.ps1:596-616 (Set-FormFromChat): the chat's plan into the form and the record. Nothing is made here: the page then presses Make clip, as today.

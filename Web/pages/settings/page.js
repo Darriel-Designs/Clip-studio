@@ -454,17 +454,30 @@
         u.model = ui.textField({ label: 'Model name', maxLength: 80, onInput: function (v) { S.ap[x].Model = v; markDirty('ai'); } }); u.model.input.id = 'sx-model-' + x; ui.tip(u.model.input, 'The model, written exactly as the service lists it. It must be one that can look at pictures, because Clip Studio sends frames from your video.');
         [u.svc.root, u.base.root, u.model.root].forEach(function (c) { u.other.appendChild(c); }); col.appendChild(u.other);
         u.keyPanel = el('div', 'sx-keypanel');
-        u.keyLabel = el('p', 'ui-sub'); u.key = ui.textField({ type: 'password', ariaLabel: title + ': key' }); u.key.input.disabled = true; u.key.input.id = 'sx-key-' + x;
-        u.keySave = ui.button('Save key', { tip: 'Paste the key here and press Save key. It is stored in your user settings, not in a file.' }); u.keySave.disabled = true; u.keySave.id = 'sx-keysave-' + x;
-        u.keyRemove = ui.button('Remove'); u.keyRemove.disabled = true; u.keyRemove.id = 'sx-keyremove-' + x;
-        u.keyNot = sline('p', 'sx-note', 'Not available yet: saving or removing a key on this page.', 'Not available yet: saving or removing a key on this page. Today the key is kept in the Windows user settings, which this page cannot write; it needs an engine function.');
-        [u.keyLabel, el('div', 'sx-keyrow', [u.key.root, u.keySave, u.keyRemove]), u.keyNot].forEach(function (c) { u.keyPanel.appendChild(c); }); col.appendChild(u.keyPanel);
+        // the key (engine list item 20, J2 11-29): sent once to /api/settings/key-save and kept where this machine keeps keys (Settings-Model.ps1's one store); the page
+        // never holds it after the answer (the field is emptied) and the server never sends it back. Remove is the two-press delete.
+        u.keyLabel = el('p', 'ui-sub'); u.key = ui.textField({ type: 'password', ariaLabel: title + ': key', maxLength: 400 }); u.key.input.id = 'sx-key-' + x; u.key.input.autocomplete = 'off'; u.key.input.spellcheck = false;
+        u.keySave = ui.button('Save key', { tip: 'Paste the key here and press Save key. It is kept where this computer keeps keys, never in a file of the app.', onClick: function () { saveKey(x); } }); u.keySave.id = 'sx-keysave-' + x;
+        u.keyRemove = ui.confirmButton('Remove', { ask: 'Press again to remove the saved key.', tip: 'Removes the saved key from this computer.', onConfirm: function () { removeKey(x); } }); u.keyRemove.button.id = 'sx-keyremove-' + x;
+        u.keyNot = el('p', { cls: 'sx-note', id: 'sx-keysaid-' + x });
+        [u.keyLabel, el('div', 'sx-keyrow', [u.key.root, u.keySave, u.keyRemove.root]), u.keyNot].forEach(function (c) { u.keyPanel.appendChild(c); }); col.appendChild(u.keyPanel);
         u.status = el('p', { cls: 'sx-note sx-aistatus', id: 'sx-aistatus-' + x });
         u.test = ui.button('Test this AI', { tip: 'Sends one short question and shows whether an answer came back.', onClick: function () { testSeat(x); } }); u.test.id = 'sx-test-' + x;
         col.appendChild(el('div', 'sx-testrow', [u.status, u.test]));
         seatUi[x] = u; return col;
       }
       function keyName(x) { return S.ap[x].Kind === 'anthropic' ? 'ANTHROPIC_API_KEY' : (x === 'P' ? 'CLIPSTUDIO_PILOT_KEY' : 'CLIPSTUDIO_COPILOT_KEY'); }
+      function keySay(x, t, kind) { var e = seatUi[x].keyNot; e.textContent = t || ''; e.classList.toggle('bad', kind === 'bad'); }
+      function keyDone(x, a) { S.ai.KeySaved[keyName(x)] = !!a.data.Saved; drawSeatCard(x); keySay(x, a.data.Said); }
+      function saveKey(x) {
+        var u = seatUi[x], k = String(u.key.input.value).trim();
+        if (!k) { keySay(x, 'Paste the key first.', 'bad'); return; }
+        u.keySave.disabled = true;
+        api.postJson('/api/settings/key-save', { name: keyName(x), key: k }).then(function (a) { u.key.input.value = ''; u.keySave.disabled = false; keyDone(x, a); },
+          function (e) { u.key.input.value = ''; u.keySave.disabled = false; keySay(x, String(e.message), 'bad'); });
+        k = '';
+      }
+      function removeKey(x) { api.postJson('/api/settings/key-remove', { name: keyName(x) }).then(function (a) { keyDone(x, a); }, function (e) { keySay(x, String(e.message), 'bad'); }); }
       // COPIED FROM Clip-Ai.ps1:150-159 (Show-Seat): which parts show for the kind chosen
       function drawSeatCard(x) {
         var u = seatUi[x], a = S.ap[x], k = a.Kind;
@@ -472,6 +485,9 @@
         u.other.hidden = k !== 'other'; u.keyPanel.hidden = !(k === 'anthropic' || k === 'other');
         var have = !!S.ai.KeySaved[keyName(x)];
         u.keyLabel.textContent = k === 'anthropic' ? 'Anthropic API key ' + (have ? '(one is saved)' : '(none saved yet)') : 'Key ' + (have ? '(one is saved)' : '(none saved; a model on this PC needs none)');
+        var can = !S.ai.KeyStore || S.ai.KeyStore.Can !== false;
+        u.key.input.disabled = !can; u.keySave.disabled = !can; u.keyRemove.button.disabled = !can || !have;
+        if (!can) { keySay(x, S.ai.KeyStore.Said || 'Keys cannot be kept on this computer.'); }
         u.test.disabled = k === 'none';
         if (x === 'C') { roleRow.classList.toggle('sx-off', k === 'none'); role.buttons.forEach(function (b) { b.disabled = k === 'none'; }); }
         var rn = S.ap.role === 'check' ? 'Every answer is read a second time by the co-pilot against the same material, and corrected if something is clearly wrong. Slower, and it uses both AIs every time.' : 'The co-pilot is only used when the pilot cannot answer: signed out, out of usage, or offline.';

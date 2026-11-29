@@ -3,6 +3,8 @@
 #   POST /api/test/sleep    { seconds, exit }  a long job (Tests\Web-Test-Job.ps1 as a child PowerShell): start, status, cancel, result file
 #   GET  /api/test/slow?ms= answers after waiting (the concurrency test)
 #   POST /api/test/upload   the bytes of a png, jpg or wav (Register-ClipUpload), stored only in the UploadDir seam
+#   GET  /api/test/fileops  { Stub } the file-ops stand-in this server runs with (Platform.ps1 CLIP_FILEOPS_STUB), '' when none: a test asserts it BEFORE any
+#                           Delete or Show file, so nothing can reach this PC's Recycle Bin or open a window (J2, 11-29)
 # ASCII-only source.
 
 Register-ClipRoute -Method POST -Page test -Path '/api/test/echo' -MaxBody 4096 -Handler {
@@ -31,6 +33,7 @@ Register-ClipUpload -Page test -Name upload -Types png, jpg, wav -Folder 'upload
     if ($Stored.Name -like 'refuse*') { return (Out-ClipError 400 'Refused by the handler.') }
     Out-ClipDone "stored $($Stored.Name) ($($Stored.Kind), $($Stored.Bytes) bytes)" @{ Name = $Stored.Name; Kind = $Stored.Kind; Bytes = $Stored.Bytes; Full = $Stored.Full }
 }
+Register-ClipRoute -Method GET -Page test -Path '/api/test/fileops' -Handler { param($R) Out-ClipJson @{ Stub = [string]$env:CLIP_FILEOPS_STUB } }
 Register-ClipRoute -Method GET -Page test -Path '/api/test/slow' -Handler {
     param($R)
     $ms = 0; [void][int]::TryParse((Get-ClipQuery $R 'ms'), [ref]$ms); Start-Sleep -Milliseconds ([Math]::Max(0, [Math]::Min(10000, $ms)))

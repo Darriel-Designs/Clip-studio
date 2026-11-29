@@ -280,8 +280,21 @@ else {
         # Where Platform.ps1 has them, the real move to the bin and the real file window are NOT run here (one would fill his Recycle Bin, the other opens a window
         # he would see): Library-Model-Tests.ps1 runs both through stand-ins.
         $lbPlat = [IO.File]::ReadAllText((Join-Path $root 'Platform.ps1'))
-        Check 'Delete clip goes through the engine (Remove-MadeClip): refused in plain words (501) while this machine has no move to the bin, and the file stays; a bad path is 404' {
-            if ($lbPlat -match 'function Remove-ClipFileToBin') { [void]$wsNotes.Add('Platform.ps1 has Remove-ClipFileToBin: the live delete was not run here (Library-Model-Tests runs Remove-MadeClip through a stand-in bin)') }
+        Check 'Delete clip goes through the engine (Remove-MadeClip): with Platform.ps1''s Remove-ClipFileToBin it goes to the bin THROUGH THE FILE-OPS STAND-IN (the server is asked first that it runs with it: never this PC''s Recycle Bin), the file is gone from its place and the answer says so; without it, refused in plain words (501) and the file stays; a bad path is 404' {
+            if ($lbPlat -match 'function Remove-ClipFileToBin') {
+                $stub = Join-Path $wsTmp 'fileops.log'
+                $s = (Invoke-WsRaw $ws.Port '/api/test/fileops' @{ 'X-Clip-Token' = $ws.Token }).Text | ConvertFrom-Json
+                if (-not [string]$s.Stub -or [string]$s.Stub -cne $stub) { throw "the server does not run with the file-ops stand-in ('$($s.Stub)'): the delete was NOT sent" }
+                $full = $c1.File.FullName
+                $r = Invoke-WsPost $ws $sess '/api/library/delete' (ConvertTo-Json -Compress @{ path = $c1.Rel }); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+                Test-WsSame (($r.Text | ConvertFrom-Json).data.Said) $(if (Test-ClipIsWindows) { 'Sent to the Recycle Bin.' } else { 'Sent to the Trash.' }) 'the answer'
+                if (Test-Path -LiteralPath $full) { throw 'the file is still in its place' }
+                $op = @(Get-Content -LiteralPath $stub | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.path -eq $full }) | Select-Object -Last 1
+                if (-not $op) { throw 'the stand-in has no line for the delete' }; Test-WsSame $op.op 'bin' 'the action'
+                if (Test-ClipIsWindows) { Test-WsSame $op.exe 'Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile' 'the Windows call'; Test-WsSame (@($op.args) -join '|') "$full|OnlyErrorDialogs|SendToRecycleBin|ThrowException" 'its arguments' }
+                $b = @(Get-ChildItem -LiteralPath ($stub + '.bin') -File | Where-Object { $_.Name -like ('*-' + [IO.Path]::GetFileName($full)) }); Test-WsSame $b.Count 1 'in the stand-in bin'
+                [IO.File]::Move($b[0].FullName, $full)      # put back for the checks after this one
+            }
             else { $r = Invoke-WsPost $ws $sess '/api/library/delete' (ConvertTo-Json -Compress @{ path = $c1.Rel }); if ($r.Status -ne 501 -or $r.Text -notmatch '^Not available yet') { throw "answered $($r.Status): $($r.Text)" } }
             if (-not (Test-Path -LiteralPath $c1.File.FullName)) { throw 'the file is gone' }
             $r = Invoke-WsPost $ws $sess '/api/library/delete' '{"path":"../../Common.ps1"}'; if ($r.Status -ne 404) { throw "a bad path answered $($r.Status)" }

@@ -187,12 +187,12 @@ Register-ClipJob -Page review -Name make -Key { param($Body) $(if ([string]$Body
     $plan = Get-RvMakePlan $c $f $who (Join-Path (Get-RvTemp) ("make-" + [Guid]::NewGuid().ToString('N') + '.json'))
     if (-not $plan.Ok) { return (Out-ClipError $plan.Code $plan.Error) }
     $p = $plan.Data
-    $r = Start-ClipJobChild $p.Script $p.Args
+    $r = Start-ClipJobWithStop $p.Script $p.Args ([string]$p.ResultFile)      # Routes\jobs.ps1: with -StopFile, which Cancel writes
     if ($p.ResultFile) { $r.ResultFile = $p.ResultFile }
     (Get-RvShared)[[string]$r.Process.Id] = [hashtable]::Synchronized(@{ Path = $c.Path; Rel = $c.Rel; Base = $c.Base; Dir = $c.Dir; Who = $who; Kinds = @($p.Kinds); Mixed = $p.Mixed; Started = (Get-Date); Done = $false; Said = ''; Tip = ''; Made = '' })
     $r.Note = $p.Note
     return $r
-} -Progress {
+} -Cancel { param($Job) Stop-ClipJobWithStop $Job } -Progress {
     param($Job)
     $x = (Get-RvShared)[[string]$Job.Pid]; if (-not $x) { return '' }
     if ($Job.State -eq 'running') { return (Get-RvMakeProgress $x ([int]([DateTime]::UtcNow - $Job.Started).TotalSeconds)) }
@@ -213,10 +213,10 @@ Register-ClipJob -Page review -Name formats -Start {
     $c = Get-RvPostClip $R; if ($c -is [hashtable]) { return $c }
     try { $at = Get-RvBodyNumber $Body 'at' 0 21600 } catch { return (Out-ClipError 400 $_.Exception.Message) }
     foreach ($old in @($ClipShared.Jobs.Values | Where-Object { $_.Kind -eq 'review.formats' })) { if (Stop-ClipJob $old) { Write-ClipLog "review: stopped the format stills before ($($old.Note))" } }
-    $r = Start-ClipJobChild 'Convert-Clip.ps1' (Get-RvFormatArgs $c $at)
+    $r = Start-ClipJobWithStop 'Convert-Clip.ps1' (Get-RvFormatArgs $c $at)
     $r.Note = "format stills of $($c.Base) at $([Math]::Round($at, 1)) s"
     return $r
-}
+} -Cancel { param($Job) Stop-ClipJobWithStop $Job }
 # A chat message (Clip-Review.ps1:658-668 Start-Chat), one at a time per clip.
 Register-ClipJob -Page review -Name chat -Key { param($Body) [string]$Body.path } -Start {
     param($Body)
@@ -225,10 +225,10 @@ Register-ClipJob -Page review -Name chat -Key { param($Body) [string]$Body.path 
     try { $f = Get-RvFields $Body; $t = Get-RvBodyText $Body 'text' 600 } catch { return (Out-ClipError 400 $_.Exception.Message) }
     if (-not $t) { return (Out-ClipError 400 'Type a message first.') }
     $res = Join-Path (Get-RvTemp) ("chat-" + [Guid]::NewGuid().ToString('N') + '.json')
-    $r = Start-ClipJobChild 'Chat-Clip.ps1' (New-RvChatRequest $c $f $t $res)
+    $r = Start-ClipJobWithStop 'Chat-Clip.ps1' (New-RvChatRequest $c $f $t $res) $res
     $r.ResultFile = $res; $r.Note = "chat about $($c.Base)"
     return $r
-}
+} -Cancel { param($Job) Stop-ClipJobWithStop $Job }
 # +15 s start / +15 s end (item 36): Extend-FoundClip.ps1 as a job, keyed by the clip, so a long recording never holds a request and Stop works. Refused while the clip
 # is being made, or while the other side is being added; what can be said at once (the recording is gone, the clip starts at its start) is said before anything starts.
 # Cancel writes the job's stop file: the script ends its ffmpeg, leaves the clip as it was and answers "cancelled"; if it has not ended in 5 s, its process tree is ended.

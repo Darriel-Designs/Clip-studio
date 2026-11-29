@@ -535,6 +535,24 @@ try {
                 if (@($o.small).Count) { throw "under 44 px: $($o.small -join ', ')" }
                 Test-WsSame (@($o.gold) -join ',') 'po-post' "gold (the main button's colour: $(Invoke-PoJs 'getComputedStyle(document.getElementById(''po-post'')).backgroundColor + '' '' + document.getElementById(''po-post'').className'))"
             }
+            Check 'pre-drafting from the page (Post-Queue.ps1''s 3 s timer): while the page is open, clips that may go on and have no caption make it start ONE background job (POST /api/post/predraft), which drafts them (the dry setting: the plain caption) into the seam''s postdrafts.json; never two at once' {
+                $before = [IO.File]::ReadAllText($poDraftsFile); $lg0 = ([regex]::Matches((Get-Content -LiteralPath $wq.Log -Raw), 'started job post\.predraft')).Count
+                try {
+                    $q = @((Get-PoJson $wq '/api/post').Queue | Where-Object { $_.Gate.Ok }); if (-not $q.Count) { throw 'the fixture has no clip that may go on' }
+                    [IO.File]::WriteAllText($poDraftsFile, '{}', (New-Object Text.UTF8Encoding($false)))      # no caption for any clip
+                    $until = (Get-Date).AddSeconds(30); $most = 0
+                    do {
+                        Start-Sleep -Milliseconds 500
+                        $run = @((Get-PoJson $wq '/api/jobs') | Where-Object { $_.Kind -eq 'post.predraft' -and $_.State -eq 'running' }).Count; if ($run -gt $most) { $most = $run }
+                        $d = Get-Content -LiteralPath $poDraftsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                        $done = @($q | Where-Object { $d.PSObject.Properties[$_.Name] -and [string]$d.($_.Name).caption }).Count
+                    } while ($done -lt $q.Count -and (Get-Date) -lt $until)
+                    Test-WsSame $done $q.Count 'every clip that may go on has a caption'
+                    $lg1 = ([regex]::Matches((Get-Content -LiteralPath $wq.Log -Raw), 'started job post\.predraft')).Count; if ($lg1 -le $lg0) { throw 'the page started no predraft job' }
+                    if ($most -gt 1) { throw "$most predraft jobs ran at once" }
+                    foreach ($c in $q) { if ([string]$d.($c.Name).status -notin 'fallback', 'ready') { throw "$($c.Name): $($d.($c.Name) | ConvertTo-Json -Compress)" } }
+                } finally { [IO.File]::WriteAllText($poDraftsFile, $before, (New-Object Text.UTF8Encoding($false))) }
+            }
         } finally { if ($edge) { Stop-WebEdge $edge; $script:poE = $null }; Stop-WsServer $wq; $wsRecs = $wsRecsWas }
     }
 } finally {
