@@ -3,7 +3,8 @@
 //   Clips          Shape, Layouts to make, Whole picture, the three Reactions choices, Facecam area (7)
 //   Words          Captions, Hook headline (2)
 //   Finding        Finding clips by itself, Where a run waits for you (2; "Who does what", today a button here, is the tab beside it)
-//   Look           Look (one look: a fact), Editing (the CapCut kit), and the Quit the guide gives this page
+//   Look           Look, Font set and Accent (three dials: each pick is worn at once and saved at once, Web/ui/look.js), then Editing (the CapCut kit), House finish and the Quit
+//                  the guide gives this page. The Preview is not shown on this view: it has nothing to say about a look.
 //   Who does what  today's Clip-Seats.ps1 window
 //   Your AI        today's Clip-Ai.ps1 window
 // The Preview stays on the right of the first four views. SAVE is the one gold action: it saves every part changed on the page (settings, the seats, your AI).
@@ -32,6 +33,7 @@
   ClipStudio.registerPage('settings', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el, self = this;
+      root.setAttribute('data-fluid', '');      // this page fills whatever column it is given: the shell widens #content while it is shown, and the page starts right of the open menu (page.css)
       var S = { data: null, st: null, seats: null, sp: null, ai: null, ap: null, view: 'clips', dirty: { settings: false, seats: false, ai: false }, marked: {}, wantSeat: null, help: false, said: {}, loginSaid: {} };
       self.S = S;
       window.ClipSettingsPage = { state: S };      // read by the tests' headless probe only
@@ -67,7 +69,7 @@
         if (!views[v]) { v = 'clips'; }
         S.view = v; tabs.set(v);
         Object.keys(views).forEach(function (k) { views[k].hidden = k !== v; });
-        pvCol.hidden = !FORM_VIEWS[v]; root.classList.toggle('sx-wide', !FORM_VIEWS[v]);
+        pvCol.hidden = !FORM_VIEWS[v] || v === 'look'; root.classList.toggle('sx-wide', !FORM_VIEWS[v] || v === 'look');      // the Preview has nothing to say on the Look view
         var s = S.said[v]; status.set(s ? s.t : '', s ? s.kind : '');
         if (v === 'seats' && !S.seats) { loadSeats(); }
         if (v === 'ai' && !S.ai) { loadAi(); }
@@ -152,13 +154,55 @@
         help('After Story: you approve first. Never: checked clips queue themselves.', 'After Story: you approve the clips before anything is cut. Before Post: the usual. Never: checked clips go straight to the post queue. A clip that fails a check always stops, and nothing is posted without your yes.')]));
       // Look
       var lookA = el('div', 'sx-col'), lookB = el('div', 'sx-col'); views.look.appendChild(el('div', 'sx-cols', [lookA, lookB]));
-      var lookFact = el('p', { cls: 'sx-fact', id: 'sx-look' });
-      var askT = ui.toggle({ text: 'Don\'t ask me when opening', tip: 'Clip Studio then opens in the look you picked, without asking. The picker stays here.', onChange: function (on) {
+      var askT = ui.toggle({ text: 'Don\'t ask me when opening', tip: 'The Windows app then opens in the look you picked, without asking. The picker stays here.', onChange: function (on) {
         api.postJson('/api/settings/ask-look', { ask: !on }).then(function (a) { say(a.data.Said); }, function (e) { askT.set(!on); say(String(e.message), 'bad'); });
       } }); askT.root.id = 'sx-asklook';
-      lookA.appendChild(group('Look', [lookFact, askT.root]));
+      // The look, the font set and the accent the whole app wears (W-0578, W-0592, W-0565; AMBER 10:35 am: settings of the app, so here, as dials). A pick is worn at once (ClipLook) and saved at once
+      // (POST /api/shell/look): no Save press, no reload. The lists, their colours and the saved names come from /api/shell/looks; a colour is only drawn when it is the server's own #rrggbb or rgba().
+      var LK = { data: null, cur: { look: 'controlroom', fonts: 'a', accent: 'own' }, dials: null, seq: 0, own: [] };
+      var lookRow = el('div', { id: 'sx-looks' });
+      function cssColour(c) { return /^(#[0-9A-Fa-f]{6}|rgba\(\d{1,3}, \d{1,3}, \d{1,3}, [0-9.]+\))$/.test(String(c || '')) ? String(c) : ''; }
+      function chip(c, cls) { var s = el('span', cls); var v = cssColour(c); if (v) { s.style.backgroundColor = v; } return s; }
+      function wear() {
+        if (window.ClipLook) { window.ClipLook.set(LK.cur); return; }
+        var h = document.documentElement; h.setAttribute('data-skin', LK.cur.look); h.setAttribute('data-fonts', LK.cur.fonts); h.setAttribute('data-accent', LK.cur.accent);
+      }
+      function paintOwn() {      // "The look's own" shows the accent and the main button of the look worn now
+        var k = ((LK.data && LK.data.Looks) || []).filter(function (x) { return x.Name === LK.cur.look; })[0];
+        if (k && LK.own.length) { [[LK.own[0], k.Colours.Accent], [LK.own[1], k.Colours.Main]].forEach(function (p) { var v = cssColour(p[1]); if (v) { p[0].style.backgroundColor = v; } }); }
+      }
+      function choose(key, value) {
+        var prev = LK.cur[key]; if (prev === value) { return; }
+        LK.cur[key] = value; wear(); paintOwn();
+        var body = {}; body[key] = value; var n = ++LK.seq;
+        api.postJson('/api/shell/look', body).then(function (a) {
+          say(a.data.Said || '');
+          if (n === LK.seq && a.data.Looks) { LK.data = a.data.Looks; if (window.ClipLook) { window.ClipLook.apply(a.data.Looks); } }
+        }, function (e) { LK.cur[key] = prev; LK.dials[key].set(prev); wear(); paintOwn(); say(String(e.message || e), 'bad'); });
+      }
+      function lookColumn(label, dial) { var c = el('div', 'sx-lkcol'); c.appendChild(ui.sectionLabel(label)); c.appendChild(dial.root); return c; }
+      function drawLooks(d) {
+        LK.data = d; LK.cur = { look: d.Worn || d.Saved, fonts: d.FontSet, accent: d.Accent };
+        askT.root.hidden = d.Applies !== 'windows';      // only the Windows app asks which look when it opens: withdrawn where there is none, never faked
+        if (LK.dials) { LK.dials.look.set(LK.cur.look); LK.dials.fonts.set(LK.cur.fonts); LK.dials.accent.set(LK.cur.accent); paintOwn(); wear(); return; }
+        LK.dials = {};
+        LK.dials.look = ui.dial({ label: 'Look', rows: 6, rowH: 56, value: LK.cur.look, onChange: function (v) { choose('look', v); },
+          items: (d.Looks || []).map(function (k) { return { value: k.Name, text: k.Label, k: k }; }),
+          make: function (n, it) { n.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [chip(it.k.Colours.Page, 'sx-sw'), chip(it.k.Colours.Accent, 'sx-sw'), chip(it.k.Colours.Main, 'sx-sw')]), el('span', 'text', it.text)])); } });
+        LK.dials.fonts = ui.dial({ label: 'Font set', rows: 4, rowH: 100, value: LK.cur.fonts, onChange: function (v) { choose('fonts', v); },
+          items: (d.FontSets || []).map(function (f) { return { value: f.Name, text: f.Label, f: f, tip: f.Words }; }),
+          make: function (n, it) { var a = el('span', 'text', it.text), w = el('span', 'ui-sub', it.f.Words); a.style.fontFamily = '"' + it.f.Face + '", sans-serif'; if (it.f.Name === 'archivo') { a.style.fontStretch = '125%'; } w.style.fontFamily = '"' + it.f.Mono + '", monospace'; n.appendChild(a); n.appendChild(w); } });
+        LK.dials.accent = ui.dial({ label: 'Accent', rows: 7, rowH: 52, value: LK.cur.accent, onChange: function (v) { choose('accent', v); },
+          items: (d.Accents || []).map(function (x) { return { value: x.Name, text: x.Label, x: x }; }),
+          make: function (n, it) { var c1 = chip(it.x.Accent, 'sx-sw'), c2 = chip(it.x.Main, 'sx-sw'); if (!it.x.Accent) { LK.own = [c1, c2]; } n.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [c1, c2]), el('span', 'text', it.text)])); } });
+        LK.dials.look.root.id = 'sx-dial-look'; LK.dials.fonts.root.id = 'sx-dial-fonts'; LK.dials.accent.root.id = 'sx-dial-accent';
+        lookRow.appendChild(lookColumn('Look', LK.dials.look)); lookRow.appendChild(lookColumn('Font set', LK.dials.fonts)); lookRow.appendChild(lookColumn('Accent', LK.dials.accent));
+        paintOwn(); wear();
+      }
+      function loadLooks() { return api.fetchJson('/api/shell/looks').then(drawLooks, function (e) { say(String(e.message || e), 'bad'); }); }
+      lookA.appendChild(group('', [lookRow, askT.root]));      // each dial carries its own label
       var kitT = tog('editKit', 'Also save a CapCut kit', 'Separate camera, game and captions', { id: 'sx-kit' });
-      var kitGroup = group('Editing', [kitT]); lookA.appendChild(kitGroup);
+      var kitGroup = group('Editing', [kitT]); lookB.appendChild(kitGroup);
       // R4 (W-0626): House finish in Resolve, the three choices one under another and the finish pack's line under them (Clip-Settings.glass.ps1, skin 7e16d06)
       var finSeg = ui.segmented([
         { value: 'all', text: 'Every clip', tip: 'The house finish (curve, edge fade, grain) goes on every clip\'s Resolve timeline, unless a clip is turned off in the Library.' },
@@ -166,7 +210,7 @@
         { value: 'off', text: 'Off', tip: 'No clip gets the house finish in Resolve.' }], { value: null, vertical: true, label: 'House finish in Resolve', onChange: function (v) { S.st.resolveFinish = v; markDirty('settings'); } });
       finSeg.root.id = 'sx-finish'; C.resolveFinish = { set: function (v) { finSeg.set(v); }, root: finSeg.root };
       var finLine = el('p', { cls: 'sx-help', id: 'sx-finish-line' });
-      lookA.appendChild(group('House finish in Resolve', [finSeg.root, finLine]));
+      lookB.appendChild(group('House finish in Resolve', [finSeg.root, finLine]));
       var quit = ui.confirmButton('Quit Clip Studio', { plain: true, icon: '', ask: 'Press again to stop Clip Studio.', armedText: 'Quit: press again', tip: 'Stops Clip Studio\'s server. Closing the window does not.', onConfirm: function () {
         api.postJson('/api/shell/quit', {}).then(function () { say('Clip Studio is stopping. You can close this window.'); }, function (e) { say(String(e.message), 'bad'); });
       } }); quit.button.id = 'sx-quit';
@@ -257,8 +301,6 @@
         kitGroup.hidden = !d.Can.CapCut;
         C.resolveFinish.set(st.resolveFinish || 'all');
         var fp = d.FinishPack || {}; finLine.textContent = fp.Line || ''; if (fp.Tip) { ui.tip(finLine, fp.Tip); } else { finLine.removeAttribute('title'); finLine.removeAttribute('aria-description'); }
-        lookFact.textContent = 'Clip Studio here has one look: ' + d.Look + '.';
-        ui.tip(lookFact, 'The look picker is not built for this page yet.' + (d.WindowsLook ? ' The Windows app opens in ' + d.WindowsLook + '.' : ''));
         askT.set(!d.AskLook);
         pvWhich.set(pv.which);
       }
@@ -601,6 +643,7 @@
         var p = (S.dirty.settings || !S.data) ? Promise.resolve() : null;
         var first = !S.data;
         var go = (S.dirty.settings && S.data) ? Promise.resolve() : loadSettings();
+        loadLooks();      // the three dials, as saved now (another window may have changed them)
         return go.then(function () {
           if (!S.dirty.seats && S.seats) { loadSeats(); }
           if (!S.dirty.ai && S.ai) { loadAi(); }

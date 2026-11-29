@@ -1,7 +1,10 @@
 /* The Settings page (Clip-Settings.glass.ps1, Clip-Seats.ps1, Clip-Ai.ps1): 1340 x 790. The tab strip on top, the view under it, the Preview on the right of the four
    form views, and the foot with SAVE. One level of box: groups are divided by hairlines, never boxed (the audit, ruling 2); a box stays only round the preview picture
    and the text fields. Every rule is scoped under #page-settings and uses only ui.css's colours. */
-#page-settings { position: relative; width: 1340px; height: 790px; display: flex; flex-direction: column; }
+/* Fluid (data-fluid on its root): it fills the column the shell gives it, and while the menu rests open it starts right of the panel (--menu-over is the shell's, on #win; 6 px clear), moving
+   with the fold and not at all under reduced motion. Nothing is cut and nothing scrolls sideways. */
+#page-settings { position: relative; width: 100%; height: 790px; display: flex; flex-direction: column; box-sizing: border-box; padding-left: calc(var(--menu-over, 0px) + min(6px, var(--menu-over, 0px))); transition: padding-left var(--menu-fold) var(--ease); }
+@media (prefers-reduced-motion: reduce) { #page-settings { transition: none; } }
 #page-settings .sx-top { flex: none; }
 #page-settings .sx-main { flex: 1; min-height: 0; display: flex; margin-top: 16px; }
 #page-settings .sx-views { flex: 1; min-width: 0; overflow-y: auto; padding-right: 6px; }
@@ -25,12 +28,12 @@
 #page-settings .sx-from { margin-top: 2px; }
 #page-settings .sx-note { margin: 6px 0 0 0; font-size: 14px; line-height: 18px; color: var(--sub); }
 #page-settings .sx-fact { margin: 0 0 6px 0; font-size: 15px; line-height: 19px; color: var(--text); }
-#page-settings .sx-fieldlabel { margin: 0 0 6px 0; font-size: 14px; color: var(--sub); }
+#page-settings .sx-fieldlabel { margin: 0 0 6px 0; font-family: var(--font-label, var(--font-mono)); font-size: 14px; color: var(--sub); }
 #page-settings .sx-cam { display: flex; }
 #page-settings .sx-camf { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #page-settings .sx-camf + .sx-camf { margin-left: 8px; }
 #page-settings .sx-camf .ui-sub { margin: 0 0 4px 2px; }
-#page-settings .sx-camf .ui-input { flex: none; text-align: center; font-family: var(--font-mono); font-size: 14px; }
+#page-settings .sx-camf .ui-input { flex: none; text-align: center; font-family: var(--font-label, var(--font-mono)); font-size: 14px; }
 #page-settings .sx-detect { margin-top: 10px; }
 #page-settings .sx-detect .ui-pill { width: 100%; }
 #page-settings .sx-captions .ui-seg button { flex: 1 0 30%; }
@@ -57,7 +60,7 @@
 #page-settings .sx-seatleft { flex: 1; min-width: 0; }
 #page-settings .sx-seatright { flex: none; width: 380px; margin-left: 24px; padding-left: 24px; border-left: 1px solid var(--hair); }
 #page-settings .sx-tr { display: flex; align-items: center; min-height: 52px; border-top: 1px solid var(--hair); }
-#page-settings .sx-th { min-height: 28px; border-top: 0; font-size: 13px; color: var(--sub); align-items: flex-end; padding-bottom: 4px; }
+#page-settings .sx-th { min-height: 28px; border-top: 0; font-family: var(--font-label, var(--font-mono)); font-size: 13px; color: var(--sub); align-items: flex-end; padding-bottom: 4px; }
 #page-settings .sx-tr.sx-open { background: var(--sel-page); }
 #page-settings .sx-c0 { flex: none; width: 128px; }
 #page-settings .sx-c1 { flex: none; width: 232px; }
@@ -78,7 +81,7 @@
 #page-settings .sx-cost { flex: none; width: 340px; margin-left: 24px; padding-left: 24px; border-left: 1px solid var(--hair); }
 #page-settings .sx-fact2 { display: flex; justify-content: space-between; margin-top: 6px; font-size: 14px; }
 #page-settings .sx-fact2 .ui-sub { margin: 0 12px 0 0; }
-#page-settings .sx-val { font-weight: 600; text-align: right; }
+#page-settings .sx-val { font-family: var(--font-label, var(--font-mono)); font-weight: 600; text-align: right; }
 #page-settings .sx-briefhead { display: flex; align-items: center; justify-content: space-between; }
 #page-settings .sx-brieftitle, #page-settings .sx-aititle { margin: 0; font-size: 17px; font-weight: 600; color: var(--text); }
 #page-settings #sx-brief-text { min-height: 150px; font-size: 14px; }
@@ -119,3 +122,16 @@
 #page-settings .sx-folderrow .ui-field { flex: 1; min-width: 0; }
 #page-settings .sx-folderrow .ui-field-label { width: 110px; }
 #page-settings .sx-folderrow .ui-pill { margin-left: 8px; }
+
+/* the Look view's three dials side by side, each under its label; a swatch is drawn in the server's own colours, so it shows the choice it names, not the look worn now. A name he reads is
+   never cut with dots: it wraps inside its row. */
+#page-settings #sx-looks { display: flex; margin: 4px 0 8px; }
+#page-settings .sx-lkcol { flex: 1 1 0; min-width: 0; padding: 0 16px; border-left: 1px solid var(--hair); }
+#page-settings .sx-lkcol:first-child { padding-left: 0; border-left: 0; }
+#page-settings .sx-lkcol:last-child { padding-right: 0; }
+#page-settings .sx-lkrow { display: flex; align-items: center; height: 100%; min-width: 0; }
+#page-settings .sx-swpair { display: inline-flex; flex: none; margin-right: 10px; }
+#page-settings .sx-sw { display: block; width: 12px; height: 22px; border: 1px solid var(--hair); }
+#page-settings .sx-sw + .sx-sw { margin-left: -1px; }
+#page-settings #sx-looks .text { line-height: 18px; min-width: 0; overflow-wrap: anywhere; }
+#page-settings #sx-looks .ui-sub { font-size: 11px; line-height: 14px; }
