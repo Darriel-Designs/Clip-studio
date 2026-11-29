@@ -145,8 +145,9 @@ build_b() {
   BUILD_IS_OURS=1
   write_plist "$BUILD/Contents/Info.plist"
   local arch; arch="$(/usr/bin/uname -m)"
+  # -swift-version 5: the host is written for Swift 5's rules (Swift 6's strict concurrency checks would refuse its plain main-queue hand-offs)
   print "Compiling Clip Studio's window (swiftc; this takes up to a minute)..."
-  if ! "$SWIFTC" -O -target "${arch}-apple-macos11.0" -framework Cocoa -framework WebKit -o "$BUILD/Contents/MacOS/Clip Studio" "$HERE/Mac/ClipStudioHost.swift" > "$TO/.Clip Studio-compile.log" 2>&1; then
+  if ! "$SWIFTC" -O -swift-version 5 -target "${arch}-apple-macos11.0" -framework Cocoa -framework WebKit -o "$BUILD/Contents/MacOS/Clip Studio" "$HERE/Mac/ClipStudioHost.swift" > "$TO/.Clip Studio-compile.log" 2>&1; then
     WHY_NOT="swiftc could not compile Mac/ClipStudioHost.swift (what it said is in $TO/.Clip Studio-compile.log)"
     /bin/rm -rf -- "$BUILD"; return 1
   fi
