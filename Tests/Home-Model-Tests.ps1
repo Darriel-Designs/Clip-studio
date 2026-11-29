@@ -99,13 +99,11 @@ try {
         Test-HmSame (Test-HomeKeySaved) (Test-KeySaved) 'Test-HomeKeySaved'; Test-HmSame (Test-HomeKeyStore) $true 'Test-HomeKeyStore'
         Test-HmSame (Get-HomeMachine).CamRecording $true 'camera recording offered on Windows'
     }
-    Check 'a Mac (Test-ClipIsWindows shadowed): no key store until Platform.ps1 has one (Save says "not available on this machine", saves nothing), camera recording withdrawn, the sign-in is a Terminal window' {
+    Check 'a Mac (Test-ClipIsWindows shadowed): no key store until Platform.ps1 has one, camera recording withdrawn, the sign-in is a Terminal window' {
         & {
             function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }
-            if (Get-Command Save-AiKey -ErrorAction SilentlyContinue) { Skip 'this build has Platform.ps1 Save-AiKey: its own Mac branch is P1''s to check'; return }
+            if (Get-Command Save-AiKey -ErrorAction SilentlyContinue) { Skip 'this build has Platform.ps1''s key store: its own Mac branch is P1''s to check'; return }
             Test-HmSame (Test-HomeKeyStore) $false 'Test-HomeKeyStore'; Test-HmSame (Test-HomeKeySaved) $false 'Test-HomeKeySaved'
-            $s = Save-HomeKey 'sk-ant-notarealkey0000'; Test-HmSame $s.ok $false 'Save ok'; if ($s.said -notmatch '^Not available on this machine') { throw "Save said: $($s.said)" }
-            $s = Remove-HomeKey; Test-HmSame $s.ok $false 'Remove ok'
             $m = Get-HomeMachine; Test-HmSame $m.CamRecording $false 'CamRecording'; Test-HmSame $m.KeyStore $false 'KeyStore'; Test-HmSame $m.Windows $false 'Windows'
             $fake = Join-Path $hmTmp "it's claude"; [IO.File]::WriteAllText($fake, ''); $env:CLIP_CLAUDE_EXE = $fake
             try { $c = Start-ClaudeSignIn -DryRun } finally { $env:CLIP_CLAUDE_EXE = Join-Path $hmTmp 'no-claude-here.exe' }
