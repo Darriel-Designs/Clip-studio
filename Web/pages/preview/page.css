@@ -1,58 +1,67 @@
-/* The Preview page (Preview-Monitor.ps1): 1340 x 790, the monitor 880 x 560, a 20 px gap, the inspector 440; the timeline 230 under them. The look's rules are the audit's
-   (data/ops/amber/ai-tells-audit-control-room-2026-11-28.md); the html[data-look="approved"] rules at the foot redraw the look as he approved it, for the before/after only. */
-#page-preview { position: relative; width: 1340px; height: 790px; }
-#monitor { position: absolute; left: 0; top: 0; width: 880px; height: 560px; background: var(--stage); overflow: hidden; }
-/* the sides of the clip are the plain stage colour (ruling 5) */
-#pv-picture { position: absolute; left: 282.5px; top: 0; width: 315px; height: 560px; background: #000; }
+/* The Preview page (Preview-Monitor.ps1), fluid: it fills whatever the shell's #content gives it. At today's 1340 x 760 column it is the monitor 880 wide, a 20 px gap, the inspector 440
+   (a third of the width, 400 to 520), and the timeline 200 under them; a taller window lengthens the monitor and the timeline (to 260), a wider column widens the monitor and the inspector.
+   The picture inside the monitor is always a true 9:16, as large as the monitor allows. The look's rules are the audit's (data/ops/amber/ai-tells-audit-control-room-2026-11-28.md);
+   the html[data-look="approved"] rules at the foot redraw the look as he approved it, for the before/after only. */
+#page-preview { position: relative; width: 100%; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 20px clamp(400px, 32.8%, 520px); grid-template-rows: minmax(0, 1fr) clamp(200px, 26%, 260px); }
+#monitor { grid-column: 1; grid-row: 1; position: relative; min-width: 0; min-height: 0; container-type: size; background: var(--stage); overflow: hidden; }
+/* the sides of the clip: a warm, blurred copy of the clip's own frame, drawn small on a canvas (page.js) and blown up here, dim, behind the picture; it follows play, pause and seeks */
+#pv-blur { position: absolute; inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px); opacity: 0.8; filter: blur(14px) sepia(0.3) saturate(1.2) brightness(0.62); pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse closest-side at 50% 50%, #000 50%, transparent 100%); mask-image: radial-gradient(ellipse closest-side at 50% 50%, #000 50%, transparent 100%); }      /* dim and warm, fading to the stage colour at the outer edges; the picture's own shadow darkens it toward the frame */
+/* the picture: a true 9:16, the largest the monitor holds, centred (315 x 560 in today's 880 x 560); the first pair is for a browser without container units */
+#pv-picture { position: absolute; inset: 0; margin: auto; width: 315px; height: 560px; width: min(100cqw, 56.25cqh); height: min(100cqh, 177.7778cqw); background: #000; box-shadow: 0 0 40px 10px rgba(0, 0, 0, 0.5); }
 #pv-poster, #media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #pv-top { position: absolute; left: 16px; right: 16px; top: 14px; height: 35px; pointer-events: none; }
 .tally-row { position: absolute; left: 134px; top: 0; height: 35px; display: flex; align-items: center; }
 #pv-tally { background: var(--tally); color: #fff; font-family: var(--font-mono); font-weight: 700; font-size: 12px; line-height: 17px; padding: 3px 9px; }      /* the red tally keeps its capitals: a state light */
 #pv-which { font-family: var(--font); font-size: 16px; color: var(--text); margin-left: 10px; white-space: nowrap; }
 #pv-timecode { position: absolute; right: 0; top: 0; height: 35px; line-height: 35px; font-family: var(--font-mono); font-size: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
-#pv-lower { position: absolute; left: 150px; bottom: 22px; max-width: 640px; background: rgba(0, 0, 0, 0.45); padding: 8px 14px 10px 12px; pointer-events: none; }
+#pv-lower { position: absolute; left: 150px; bottom: 22px; max-width: min(640px, calc(100% - 166px)); padding: 8px 14px 10px 12px; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.6); }      /* no slab: the words sit on the dimmed picture, a soft shadow keeps them readable */
 #pv-where { font-family: var(--font); font-size: 16px; color: var(--sub); margin-bottom: 2px; }      /* grey: gold is for three things only (ruling 9) */
 #pv-title { font-weight: 700; font-size: 52px; line-height: 62px; max-height: 109px; overflow: hidden; color: var(--text); overflow-wrap: anywhere; }
 #pv-nohead { font-size: 17px; line-height: 22px; color: var(--sub); }
 #pv-numbers { font-size: 19px; line-height: 25px; margin-top: 2px; color: var(--text); }
 #pv-empty { position: absolute; left: 16px; right: 16px; top: 64px; font-size: 16px; color: var(--sub); margin: 0; }      /* top left, where the content would be: nothing centred */
-.vrule { position: absolute; left: 889.5px; top: 0; width: 1px; height: 560px; background: var(--hair); }
+.vrule { grid-column: 2; grid-row: 1; justify-self: center; width: 1px; background: var(--hair); }
 
-/* the inspector: "This clip", its two figures, the checks; "Checks" over the list is gone (it repeated the heading) and the list takes its room */
-#inspector { position: absolute; left: 900px; top: 2px; width: 440px; }
+/* the inspector: "This clip", its two figures, the checks; "Checks" over the list is gone (it repeated the heading) and the list takes the room it needs, then scrolls */
+#inspector { grid-column: 3; grid-row: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding-top: 2px; }
 #inspector .ui-label { margin: -2px 0 8px 0; }
-.figures { display: flex; height: 92px; }
+.figures { display: flex; height: 92px; flex: none; }
 .figures > div + div { margin-left: 28px; }
 .fig { font-weight: 700; font-size: 58px; line-height: 64px; height: 64px; color: var(--text); }
 .fig-sub { font-family: var(--font); font-size: 15px; color: var(--sub); margin: 2px 0 0 2px; line-height: 17px; }
-#pv-checks-scroll { height: 273px; }
+#pv-checks-scroll { flex: 0 1 auto; min-height: 0; max-height: 273px; }
 .check { display: flex; align-items: center; height: 34px; border-bottom: 1px solid var(--hair); }
 .check .name { flex: 1; min-width: 0; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .check .pass { width: 14px; height: 14px; margin: 0 6px 0 12px; color: var(--good); flex: none; }
-.check .state { font-family: var(--font); font-size: 14px; color: var(--text); margin: 0 6px 0 12px; }
+.check .state { font-family: var(--font); font-size: 14px; color: var(--accent); margin: 0 6px 0 12px; }
 .nochecks { font-size: 14px; color: var(--sub); margin: 6px 0 0 0; }
-#pv-play { margin-top: 12px; }
-.prevnext { display: flex; margin-top: 8px; }
+#pv-play { margin-top: 12px; flex: none; }
+.prevnext { display: flex; margin-top: 8px; flex: none; }
 .prevnext .ui-pill { flex: 1; }
+/* sentence case at the body size, quiet: no small capitals (W-0617, W-0618) */
+.prevnext button.ui-pill { font-family: var(--font); font-weight: 400; font-size: 16px; text-transform: none; color: var(--text); }
 .prevnext .ui-pill + .ui-pill { margin-left: 8px; }
 
-/* the timeline: a hairline over a 1340 x 230 canvas; the lane and its marks start 24 in and are 1292 wide */
-#timeline-wrap { position: absolute; left: 0; top: 560px; width: 1340px; height: 230px; border-top: 1px solid var(--hair); }
-#pv-timeline { position: absolute; left: 0; top: 0; width: 1340px; height: 229px; overflow: hidden; cursor: pointer; touch-action: none; }
+/* the timeline: a hairline over the whole width; the lane and its marks sit 24 in from each side, and are placed in percent of today's 1292 px lane (the engine measures x against 1292) */
+#timeline-wrap { grid-column: 1 / -1; grid-row: 2; position: relative; border-top: 1px solid var(--hair); min-height: 0; }
+#pv-timeline { position: absolute; inset: 0; overflow: hidden; cursor: pointer; touch-action: none; }
 #pv-timeline:focus-visible { outline-offset: -2px; }
+.lane { position: absolute; left: 24px; right: 24px; top: 0; bottom: 0; }
 .tick { position: absolute; top: 10px; font-family: var(--font-mono); font-size: 11px; line-height: 15px; color: var(--sub); white-space: nowrap; }
-.tick.end { width: 60px; text-align: right; }
+.tick.end { transform: translateX(-100%); }
 .block { position: absolute; top: 36px; height: 50px; display: flex; align-items: center; overflow: hidden; }
 .block span { margin: 0 6px 0 10px; font-family: var(--font); font-size: 15px; white-space: nowrap; }
 .block.song { background: var(--accent); color: var(--accent-text); }
 .block.you { background: var(--seg-on); color: var(--text); }
 .tl-note { position: absolute; font-family: var(--font); font-size: 15px; color: var(--sub); white-space: nowrap; }
-.bar { position: absolute; width: 3px; }
+/* the waveform sits centred in what is left under the blocks */
+.bar { position: absolute; top: calc(94px + (100% - 108px) / 2); transform: translateY(-50%); }      /* the waveform fills what is left under the blocks, 14 px short of the foot; its height is set in page.js as a share of that */
 .bar.song { background: var(--accent); opacity: 0.62; }
 .bar.you { background: var(--faint); opacity: 0.7; }
-.marker { position: absolute; top: 29px; width: 10px; height: 10px; background: var(--good); transform: rotate(45deg); }
-#playhead { position: absolute; top: 8px; width: 2px; height: 214px; background: var(--tally); pointer-events: none; }
-#playhead-top { position: absolute; top: 4px; width: 12px; height: 9px; background: var(--tally); clip-path: polygon(0 0, 100% 0, 50% 100%); pointer-events: none; }
+.marker { position: absolute; top: 29px; width: 10px; height: 10px; margin-left: -5px; background: var(--good); transform: rotate(45deg); }
+#playhead { position: absolute; top: 8px; bottom: 8px; width: 2px; margin-left: -1px; background: var(--tally); pointer-events: none; }
+#playhead-top { position: absolute; top: 4px; width: 12px; height: 9px; margin-left: -6px; background: var(--tally); clip-path: polygon(0 0, 100% 0, 50% 100%); pointer-events: none; }
 
 /* ---------- the look as he approved it (TEST ONLY, ?look=approved): the proof's exact rules ---------- */
 html[data-look="approved"] #pv-blur { position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); object-fit: cover; opacity: 0.5; filter: blur(10px); pointer-events: none; }
@@ -65,5 +74,6 @@ html[data-look="approved"] .fig-sub { font-family: var(--font-mono); font-size: 
 html[data-look="approved"] #pv-checks-scroll { height: 236px; }
 html[data-look="approved"] .check .state { font-family: var(--font-button); font-weight: 600; font-size: 13px; }
 html[data-look="approved"] .prevnext .ui-pill { height: 36px; }
+html[data-look="approved"] .prevnext button.ui-pill { font-family: var(--font-button); font-weight: 600; font-size: 13px; text-transform: uppercase; }
 html[data-look="approved"] .block span { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; }
 html[data-look="approved"] .tl-note { font-family: var(--font-mono); font-size: 12px; text-transform: uppercase; }
