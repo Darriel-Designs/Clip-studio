@@ -63,7 +63,7 @@ try {
         $lines = @('2026-11-28 09:01:02  [stream] 2026-10-17 22-19-16.mkv: finished (7.3 GB)', '2026-11-28 09:01:03  [stream] 2026-10-17 22-19-16.mkv: finding highlights',
             '2026-11-28 09:30:00  [format] x highlight 03 at 0-11-10.mp4 -> C:\v\Formatted\x highlight 03 at 0-11-10 mix 9x16.mp4', '2026-11-28 09:31:00  [check] highlight 03 at 0-11-10 CHECK: passed all',
             '2026-11-28 09:31:30  [check] highlight 03 at 0-11-10 CHECK: passed all', '2026-11-28 13:15:00  [resolve] fitted to the window', '2026-11-28 13:16:00  [home] something only the window needs',
-            '2026-11-28 14:02:00  [stream] 2026-10-17 22-19-16.mkv: done - 5 highlights found, 5 edited versions made.', '2026-11-28 14:03:00  [highlights] FAILED finding highlights in a.mkv: Recording is too short to analyse.',
+            '2026-11-28 14:02:00  [stream] 2026-10-17 22-19-16.mkv: done - 5 highlights found, 5 edited versions made.',      # the FAILED line is not here: the model no longer shows the exception's text (Engine-Leftovers-Tests.ps1)
             '2026-11-28 14:04:00  [highlights] a.mkv: the run waits after Story, as Settings asks: 3 moment(s) picked and written down', '2026-11-28 14:05:00  [seats] clip sent back to the Editor by you, with the note "tighter"',
             '2026-11-28 14:06:00  [highlights] something new happened to 4 clips in C:\x\y.mp4 at 12:30', '2026-11-28 23:59:00  Saved last 2 minutes', 'not a log line')
         foreach ($l in $lines) { Test-HmSame (ConvertTo-HomeActivityLine $l) (ConvertTo-ActivityLine $l) $l }

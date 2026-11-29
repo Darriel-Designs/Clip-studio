@@ -100,7 +100,7 @@ function ConvertTo-HomeActivityLine([string]$line) {
     elseif ($msg -match 'made again on his word, as version (\d+)') { $say = "$of made again (version $($Matches[1]))" }
     elseif ($msg -match 'This clip has no record yet') { $say = "$of was not made: it has no record yet" }
     elseif ($msg -match 'is approved, so it is not made again') { $say = "$of is approved, so it was not made again" }
-    elseif ($msg -match 'FAILED finding highlights in .*?\.(mp4|mkv|mov): (.*)$') { $why = ([string]$Matches[2] -replace 'highlights?', 'clip' -replace 'moments?', 'clip').TrimEnd('.'); $say = "Finding clips failed: $why." }
+    elseif ($msg -match 'FAILED finding highlights in .*?\.(mp4|mkv|mov): (.*)$') { $say = 'Finding clips failed. The reason is in the log.' }      # the log line holds the exception's own text, which can name a full path: never shown here
     elseif ($msg -match ': highlights done$') { $say = 'Finished finding clips' }
     elseif ($msg -match 'cut (\d+) highlight clips') { $k = [int]$Matches[1]; $say = "$k clip$(if ($k -ne 1) { 's' }) cut from the recording" }
     elseif ($msg -match 'understood first: (\d+) song') { $k = [int]$Matches[1]; $say = "Listened to the whole recording first: $k song$(if ($k -ne 1) { 's' }) found" }

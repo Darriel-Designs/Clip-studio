@@ -786,7 +786,8 @@ function Set-ClipMusicUnderTalk([string]$MetaFile, [string]$ClipBase, [string]$M
     if ($Mode -notin 'off', 'song', 'library') { throw "Music under talk is 'song', 'library' or 'off', not ""$Mode""." }
     if ($Mode -eq 'library') {
         if (-not $File -or $File -ne [IO.Path]::GetFileName($File)) { throw 'Name one sound from the app''s sounds folder (a file name, not a path).' }
-        if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $script:ToolsDir 'sounds') $File))) { throw "There is no sound called ""$File"" in the app's sounds folder." }
+        $soundsHere = $(if (Get-Command Get-ClipSoundsDir -ErrorAction SilentlyContinue) { Get-ClipSoundsDir } else { Join-Path $script:ToolsDir 'sounds' })      # CLIP_SOUNDS_DIR (Jobs.ps1) or tools\sounds, as the maker looks for it
+        if (-not (Test-Path -LiteralPath (Join-Path $soundsHere $File))) { throw "There is no sound called ""$File"" in the app's sounds folder." }
     }
     if (-not (Get-Command Edit-ClipRecord -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Clip-Record.ps1') }
     $change = { param($rc, $en)

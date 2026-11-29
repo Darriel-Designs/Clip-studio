@@ -154,11 +154,11 @@ try {
         foreach ($fn in 'Get-SmChoices', 'Find-SmPreviewClip', 'Get-SmSettingsToSave', 'Get-SmSeatsView', 'Save-SmSeatChoices', 'Get-SmAiView', 'Save-SmAiSeats', 'Get-SmLoginEdit', 'Get-SmLoginNewName', 'Save-SmAiKey', 'Remove-SmAiKey', 'Get-SmCan') { if (-not $rt.Contains($fn)) { throw "the route does not call $fn" } }
         $m = [IO.File]::ReadAllText((Join-Path $root 'Settings-Model.ps1'))
         foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'HKCU:', 'APPDATA', 'WINDIR', 'C:\') { if ($m.Contains($bad)) { throw "Settings-Model.ps1 uses $bad" } }
-        $sxEnvLines = @($m -split "`n" | Where-Object { $_ -match 'SetEnvironmentVariable' }); if ($sxEnvLines.Count -ne 2 -or @($sxEnvLines | Where-Object { $_ -notmatch '^function (Set|Clear)-SmEnvKey' }).Count) { throw "SetEnvironmentVariable outside the env way: $($sxEnvLines -join ' | ')" }
+        $sxEnvLines = @($m -split "`n" | Where-Object { $_ -match 'SetEnvironmentVariable' }); if ($sxEnvLines.Count) { throw "SetEnvironmentVariable in the model (the one key store is Platform.ps1's): $($sxEnvLines -join ' | ')" }
         foreach ($f in 'Clip-Ai.ps1', 'Clip-Seats.ps1', 'Clip-Settings.glass.ps1') { if (-not ([IO.File]::ReadAllText((Join-Path $root $f))).Contains("'Settings-Model.ps1'")) { throw "$f does not share the model" } }
         $ai = [IO.File]::ReadAllText((Join-Path $root 'Clip-Ai.ps1')); if ($ai.Contains('SetEnvironmentVariable')) { throw 'Clip-Ai.ps1 still writes the key itself' }; foreach ($fn in 'Save-SmAiKey', 'Remove-SmAiKey', 'Invoke-SmAiTest', 'SmPresets') { if (-not $ai.Contains($fn)) { throw "Clip-Ai.ps1 does not call $fn" } }
     }
-    Check 'the key store: on Windows (not in test mode) it is the user environment, as Clip-Ai.ps1 always wrote it; the env way sets, finds and clears a made-up name in this process only' {
+    Check 'the key store: on Windows (not in test mode) it is the user environment, as Clip-Ai.ps1 always wrote it; the env way finds, and stops finding, a made-up name in this process only' {
         Set-SxKeyTestMode $false
         $ks = Get-SmKeyStore
         if (Test-ClipIsWindows) { Test-WsSame $ks.Kind 'env' 'the store'; Test-WsSame ($script:SmKeyWriteScopes -join ',') 'User,Process' 'what Save key wrote'; Test-WsSame ($script:SmKeyReadScopes -join ',') 'Process,User,Machine' 'what Get-AiSeatKey reads' }
@@ -166,8 +166,8 @@ try {
         $n = 'CLIPSTUDIO_P10_TEST_' + [Guid]::NewGuid().ToString('N')
         try {
             Test-WsSame (Test-SmEnvKey $n @('Process')) $false 'not there at first'
-            Set-SmEnvKey $n 'made-up-value' @('Process'); Test-WsSame (Test-SmEnvKey $n @('Process')) $true 'set'
-            Clear-SmEnvKey $n @('Process'); Test-WsSame (Test-SmEnvKey $n @('Process')) $false 'cleared'
+            [Environment]::SetEnvironmentVariable($n, 'made-up-value', 'Process'); Test-WsSame (Test-SmEnvKey $n @('Process')) $true 'set'
+            [Environment]::SetEnvironmentVariable($n, $null, 'Process'); Test-WsSame (Test-SmEnvKey $n @('Process')) $false 'cleared'
         } finally { [Environment]::SetEnvironmentVariable($n, $null) }
     }
     Check 'the key store refuses a name it does not keep and a paste that is not a key, and never says the key back' {

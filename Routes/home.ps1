@@ -25,11 +25,9 @@
 #   POST /api/home/update          { apply }  Update-App.ps1 [-Apply] -ResultFile
 #   POST /api/home/gallery         {}  New-Gallery.ps1 -Open
 # TEST SEAMS (the server's -Seam, only with -TestHooks): StandIn=<the app's script>><a stand-in> runs the stand-in in that script's place with the same arguments (the route just
-# starts the app's own script); FeedbackDir points the engine's Feedback folder (rules, ideas, the review, the setup check) at a test copy.
+# starts the app's own script); FeedbackDir points the engine's Feedback folder (rules, ideas, the review, the setup check) at a test copy: the server turns it into CLIP_FEEDBACK_DIR (Serve-ClipStudio.ps1), which Common.ps1 reads, so this route sets nothing itself.
 
 . (Join-Path $script:CoreRoot 'Home-Model.ps1')      # the page's model: everything Clip-Home.ps1 works out about recordings, After stream, Your AI and Getting better
-$fbSeam = Get-ClipSeam 'FeedbackDir'
-if ($fbSeam) { $script:FeedbackDir = [string]$fbSeam; $script:RulesFile = Join-Path $script:FeedbackDir 'house-rules.txt'; $script:IdeasFile = Join-Path $script:FeedbackDir 'app-ideas.txt' }
 
 # ---------- the server's own jobs on a recording ----------
 # The running job of this page that works on a recording, started by this server. Runs started elsewhere (the WPF window, the hotkeys) are found by their run file
