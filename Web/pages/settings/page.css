@@ -130,8 +130,11 @@
 #page-settings .sx-lkcol:nth-child(2) { flex: 1.5 1 0; }
 #page-settings #sx-view-look .sx-col:first-child { flex: 1.8 1 0; }
 #page-settings .sx-lkcol:last-child { padding-right: 0; }
-#page-settings .sx-lklist { flex-direction: column; flex-wrap: nowrap; gap: 2px; }
-#page-settings .sx-lklist .ui-pick { width: 100%; padding: 4px 10px; }
+#page-settings .sx-lklist { flex-direction: column; flex-wrap: nowrap; gap: 0; }
+/* rows are divided by hairlines, not boxed (W-0617: no cards where a hairline will do); the chosen row is the filled one */
+#page-settings .sx-lklist .ui-pick { width: 100%; padding: 4px 10px; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; background: transparent; }
+#page-settings .sx-lklist .ui-pick:hover { background: var(--sec); }
+#page-settings .sx-lklist .ui-pick[aria-checked="true"] { background: var(--sel-page); border-bottom-color: var(--hair); }
 #page-settings .sx-lkfonts .ui-pick { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 56px; }
 #page-settings .sx-lkrow { display: flex; align-items: center; min-width: 0; min-height: 36px; }
 #page-settings .sx-swpair { display: inline-flex; flex: none; margin-right: 10px; }
@@ -149,3 +152,9 @@
 #page-settings .sx-fitcrop { margin: 0 0 4px; border-top: 1px solid var(--hair); padding-top: 8px; }
 #page-settings .sx-fitcrop .ui-seg { border-bottom: 0; }
 #page-settings #sx-clips-more { margin-top: 4px; }
+
+/* Quit Clip Studio at the left end of the bottom bar (every tab); its ask line follows it */
+#page-settings .sx-foot .ui-confirm { margin-right: auto; display: flex; align-items: center; }
+#page-settings .sx-foot .ui-confirm .ask { margin: 0 0 0 12px; }
+/* the small labels inside the Clips view: How much to show, House finish in Resolve */
+#page-settings .sx-fitlabel, #page-settings .sx-finhead { margin: 0 0 6px 0; font-size: 14px; color: var(--sub); }

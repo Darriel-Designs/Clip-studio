@@ -3,8 +3,9 @@
 //   Clips          Shape, Layouts to make, Whole picture, the three Reactions choices, Facecam area (7)
 //   Words          Captions, Hook headline (2)
 //   Finding        Finding clips by itself, Where a run waits for you (2; "Who does what", today a button here, is the tab beside it)
-//   Look           Look, Type and Accent (three lists: each pick is worn at once and saved at once, Web/ui/look.js), then Editing (the CapCut kit), House finish and the Quit
-//                  the guide gives this page. The Preview is not shown on this view: it has nothing to say about a look.
+//   Look           Look, Type and Accent (three lists: each pick is worn at once and saved at once, Web/ui/look.js) and Don't ask me when opening. Nothing else (AMBER 12:53 pm):
+//                  Editing (the CapCut kit, House finish in Resolve) is on Clips, in the More fold; Quit Clip Studio is at the left end of the bottom bar on every tab.
+//                  The Preview is not shown on this view: it has nothing to say about a look.
 //   Who does what  today's Clip-Seats.ps1 window
 //   Your AI        today's Clip-Ai.ps1 window
 // The Preview stays on the right of the first four views. SAVE is the one gold action: it saves every part changed on the page (settings, the seats, your AI).
@@ -64,6 +65,12 @@
       var saveBox = el('div', 'sx-savebox');
       var save = ui.mainButton('Save', { onClick: function () { saveAll(); } }); save.id = 'sx-save';
       saveBox.appendChild(save); saveBox.appendChild(status.root); foot.appendChild(saveBox);
+      // Quit Clip Studio: not a setting of the look, so it lives in the bottom bar, at its left end, on every tab. A plain two-press button (never gold, never red); the second press says so when anything is unsaved.
+      var quit = ui.confirmButton('Quit Clip Studio', { plain: true, icon: '', ask: 'Press again to stop Clip Studio.', armedText: 'Quit: press again', tip: 'Stops Clip Studio\'s server. Closing the window does not.', onConfirm: function () {
+        api.postJson('/api/shell/quit', {}).then(function () { say('Clip Studio is stopping. You can close this window.'); }, function (e) { say(String(e.message), 'bad'); });
+      } }); quit.button.id = 'sx-quit'; foot.insertBefore(quit.root, foot.firstChild);
+      function refreshQuitAsk() { quit.setAsk((S.dirty.settings || S.dirty.seats || S.dirty.ai) ? 'You have unsaved changes. Press again to stop Clip Studio without saving them.' : 'Press again to stop Clip Studio.'); }
+      refreshQuitAsk();
 
       function showView(v) {
         if (!views[v]) { v = 'clips'; }
@@ -74,9 +81,9 @@
         if (v === 'seats' && !S.seats) { loadSeats(); }
         if (v === 'ai' && !S.ai) { loadAi(); }
       }
-      function markDirty(part) { S.dirty[part] = true; save.setText('Save'); if (part === 'settings') { if (FORM_VIEWS[S.view]) { S.marked[S.view] = true; tabs.markChanged(S.view, true); } } else { S.marked[part] = true; tabs.markChanged(part, true); } }
+      function markDirty(part) { S.dirty[part] = true; refreshQuitAsk(); save.setText('Save'); if (part === 'settings') { if (FORM_VIEWS[S.view]) { S.marked[S.view] = true; tabs.markChanged(S.view, true); } } else { S.marked[part] = true; tabs.markChanged(part, true); } }
       function setClean(part) {
-        S.dirty[part] = false;
+        S.dirty[part] = false; refreshQuitAsk();
         Object.keys(S.marked).forEach(function (k) { var mine = part === 'settings' ? !!FORM_VIEWS[k] : k === part; if (mine) { delete S.marked[k]; tabs.markChanged(k, false); } });
       }
 
@@ -111,7 +118,7 @@
         tog('layoutGameplay', 'Camera on top', 'Your camera on top, the picture underneath', { id: 'sx-l-gameplay' }),
         tog('layoutStory', 'Story cut', 'Camera on top, full screen at the big moment', { id: 'sx-l-story' }),
         help('Hook cut and Story cut need clips found automatically.')], { cls: 'sx-layouts' }));
-      var fitWrap = el('div', 'sx-fitcrop', [seg('fitCrop', [{ value: 'original', text: 'Original' }, { value: '4:3', text: '4:3' }, { value: '1:1', text: '1:1' }], redraw, { id: 'sx-fit', label: 'Whole picture: how much of the picture to show' }).root,
+      var fitWrap = el('div', 'sx-fitcrop', [el('div', 'ui-sub sx-fitlabel', 'How much to show'), seg('fitCrop', [{ value: 'original', text: 'Original' }, { value: '4:3', text: '4:3' }, { value: '1:1', text: '1:1' }], redraw, { id: 'sx-fit', label: 'Whole picture: how much of the picture to show' }).root,
         help('4:3 and 1:1 trim the sides so the picture is bigger.')]);
       C.layoutFit.root.insertAdjacentElement('afterend', fitWrap);
       function syncFit() { fitWrap.hidden = !(S.st && S.st.layoutFit); }
@@ -137,6 +144,17 @@
       var detect = ui.button('Detect from Streamlabs', { icon: 'search', onClick: function () { detectCam(); } }); detect.id = 'sx-detect';
       var detectWrap = el('div', 'sx-detect', [detect, detectNote]);
       clipsMore.appendChild(group('Facecam area (for the Gameplay layout)', [camRow, detectWrap], { id: 'sx-facecam' }));
+      // Editing: what a clip is made into. In the More fold, under one small label; the two controls behave exactly as they did on Look.
+      var kitT = tog('editKit', 'Also save a CapCut kit', 'Separate camera, game and captions', { id: 'sx-kit' });
+      // R4 (W-0626): House finish in Resolve, the three choices one under another and the finish pack's line under them (Clip-Settings.glass.ps1, skin 7e16d06)
+      var finSeg = ui.segmented([
+        { value: 'all', text: 'Every clip', tip: 'The house finish (curve, edge fade, grain) goes on every clip\'s Resolve timeline, unless a clip is turned off in the Library.' },
+        { value: 'clips', text: 'Only clips I turn on', tip: 'Only a clip you turn on in the Library, under All clips, gets the house finish.' },
+        { value: 'off', text: 'Off', tip: 'No clip gets the house finish in Resolve.' }], { value: null, vertical: true, label: 'House finish in Resolve', onChange: function (v) { S.st.resolveFinish = v; markDirty('settings'); } });
+      finSeg.root.id = 'sx-finish'; C.resolveFinish = { set: function (v) { finSeg.set(v); }, root: finSeg.root };
+      var finLine = el('p', { cls: 'sx-help', id: 'sx-finish-line' });
+      var finHead = el('p', 'ui-sub sx-finhead', 'House finish in Resolve');
+      clipsMore.appendChild(group('Editing', [kitT, finHead, finSeg.root, finLine], { id: 'sx-editing' }));
       clipsA.appendChild(moreFold.root);
       // Words
       var wordsA = el('div', 'sx-col'), wordsB = el('div', 'sx-col'); views.words.appendChild(el('div', 'sx-cols', [wordsA, wordsB]));
@@ -163,7 +181,7 @@
         { value: 'never', text: 'Never', tip: 'Clips that pass their check are put in the post queue by themselves. Posting is still yours to press.' }], null, { id: 'sx-waits', label: 'Where a run waits for you' }),
         help('After Story: you approve first. Never: checked clips queue themselves.', 'After Story: you approve the clips before anything is cut. Before Post: the usual. Never: checked clips go straight to the post queue. A clip that fails a check always stops, and nothing is posted without your yes.')]));
       // Look
-      var lookA = el('div', 'sx-col'), lookB = el('div', 'sx-col'); views.look.appendChild(el('div', 'sx-cols', [lookA, lookB]));
+      var lookA = el('div', 'sx-col'); views.look.appendChild(el('div', 'sx-cols', [lookA]));
       var askT = ui.toggle({ text: 'Don\'t ask me when opening', tip: 'The Windows app then opens in the look you picked, without asking. The picker stays here.', onChange: function (on) {
         api.postJson('/api/settings/ask-look', { ask: !on }).then(function (a) { say(a.data.Said); }, function (e) { askT.set(!on); say(String(e.message), 'bad'); });
       } }); askT.root.id = 'sx-asklook';
@@ -209,20 +227,6 @@
       }
       function loadLooks() { return api.fetchJson('/api/shell/looks').then(drawLooks, function (e) { say(String(e.message || e), 'bad'); }); }
       lookA.appendChild(group('', [lookRow, askT.root]));      // each list carries its own label
-      var kitT = tog('editKit', 'Also save a CapCut kit', 'Separate camera, game and captions', { id: 'sx-kit' });
-      var kitGroup = group('Editing', [kitT]); lookB.appendChild(kitGroup);
-      // R4 (W-0626): House finish in Resolve, the three choices one under another and the finish pack's line under them (Clip-Settings.glass.ps1, skin 7e16d06)
-      var finSeg = ui.segmented([
-        { value: 'all', text: 'Every clip', tip: 'The house finish (curve, edge fade, grain) goes on every clip\'s Resolve timeline, unless a clip is turned off in the Library.' },
-        { value: 'clips', text: 'Only clips I turn on', tip: 'Only a clip you turn on in the Library, under All clips, gets the house finish.' },
-        { value: 'off', text: 'Off', tip: 'No clip gets the house finish in Resolve.' }], { value: null, vertical: true, label: 'House finish in Resolve', onChange: function (v) { S.st.resolveFinish = v; markDirty('settings'); } });
-      finSeg.root.id = 'sx-finish'; C.resolveFinish = { set: function (v) { finSeg.set(v); }, root: finSeg.root };
-      var finLine = el('p', { cls: 'sx-help', id: 'sx-finish-line' });
-      lookB.appendChild(group('House finish in Resolve', [finSeg.root, finLine]));
-      var quit = ui.confirmButton('Quit Clip Studio', { plain: true, icon: '', ask: 'Press again to stop Clip Studio.', armedText: 'Quit: press again', tip: 'Stops Clip Studio\'s server. Closing the window does not.', onConfirm: function () {
-        api.postJson('/api/shell/quit', {}).then(function () { say('Clip Studio is stopping. You can close this window.'); }, function (e) { say(String(e.message), 'bad'); });
-      } }); quit.button.id = 'sx-quit';
-      lookB.appendChild(group('Clip Studio', [quit]));
 
       // ---------- the Preview ----------
       var PV = [{ value: 'hook', text: 'Hook cut' }, { value: 'gameplay', text: 'Camera on top' }, { value: 'story', text: 'Story cut' }, { value: 'fill', text: 'Full screen' }, { value: 'fit', text: 'Whole picture' }, { value: 'source', text: 'Before it\'s made' }];
@@ -305,7 +309,7 @@
         // Windows-only things are hidden on a computer that cannot do them, never faked
         detectWrap.hidden = !d.Can.Detect;
         detectNote.textContent = 'Read from your Streamlabs scene.'; ui.tip(detectNote, 'Read from your Streamlabs scene. The Before it\'s made preview shows it in green.');
-        kitGroup.hidden = !d.Can.CapCut;
+        kitT.root.hidden = !d.Can.CapCut;
         C.resolveFinish.set(st.resolveFinish || 'all');
         var fp = d.FinishPack || {}; finLine.textContent = fp.Line || ''; if (fp.Tip) { ui.tip(finLine, fp.Tip); } else { finLine.removeAttribute('title'); finLine.removeAttribute('aria-description'); }
         askT.set(!d.AskLook);
