@@ -190,7 +190,8 @@ Register-ClipJob -Page post -Name draft -Key { param($Body) [string]$Body.name }
 }
 # Pre-drafting (Post-Queue.ps1:396-399, which did it on the window's 3 s timer): ONE background job, Draft-Post.ps1 -Predraft, drafts every clip that may go on
 # and has no caption yet, one at a time, oldest first. Not while a draft of one clip runs; nothing to do is said, not started.
-Register-ClipJob -Page post -Name predraft -Key { param($Body) 'predraft' } -Start {
+# M22: Background: the Post page starts it by itself while it is open (page.js predraft); the quit asks nothing about it
+Register-ClipJob -Page post -Name predraft -Background -Key { param($Body) 'predraft' } -Start {
     param($Body)
     if (@(Get-PostJobs 'post.draft').Count) { return (Out-ClipError 409 'A caption is being written already; the rest are drafted after it.') }
     $next = Get-PostPredraftNext (Get-PostQueue)

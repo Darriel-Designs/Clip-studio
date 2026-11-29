@@ -182,3 +182,17 @@ Check 'a start that finds an engine from older code (M22): replaced only when it
     if ($t.IndexOf('[[ -n "$OLD_SAID" ]] && print -r -- "OLD $OLD_SAID"') -lt 0) { throw '--serve-only does not say OLD' }
     # the rule that an app stops at quit only the engine it started: a kept older engine is never OURS (OURS is set only by the take-back or the new start)
     if ([regex]::Matches($t, '(?m)^\s*(OURS="[^"]+"|.*; then OURS=)').Count -ne 2) { throw 'OURS is set somewhere new' } }
+Check 'the quit asks only about his jobs (M22): list_running_jobs tells BACKGROUND jobs from his (JOB; an engine with no Background mark counts all as his), and --jobs WORDS, the watcher, road c''s quit and the older-engine start count only JOB lines' {
+    $t = Get-MsText $msCmdName
+    foreach ($w in 're=''"Id":"([^"]*)","Kind":"([^"]*)","Page":"[^"]*","State":"running"(,"Background":(true|false))?''',
+                   'if [[ "${match[4]}" == true ]]; then print -r -- "BACKGROUND ${match[2]} ${match[1]}"; else print -r -- "JOB ${match[2]} ${match[1]}"; fi',
+                   'his_jobs() {', 'for l in ${(f)1}; do [[ "$l" == "JOB "* ]] && print -r -- "$l"; done',
+                   'JOBS=( ${(M)ALL:#JOB *} )', '(( ${#JOBS} )) && print -r -- "WORDS $(jobs_words $JOBS)"',
+                   'LINES="$(his_jobs "$LINES")"', 'running=( ${(M)${(f)out}:#JOB *} )', 'if [[ -n "$(his_jobs "$(list_running_jobs "$OURS")")" ]]; then', 'OLD_HIS=( ${(M)${(f)OLD_OUT}:#JOB *} )') {
+        if ($t.IndexOf($w) -lt 0) { throw "the start file is missing: $w" } }
+    # the pattern, as .NET reads it (the same extended regular expression), on the server's own key order: his, a background one, an old engine's job with no mark
+    $re = [regex]::Match($t, "(?m)^\s*re='([^']+)'").Groups[1].Value
+    $json = '[{"Id":"a1","Kind":"home.process","Page":"home","State":"running","Background":false,"Pid":1},{"Id":"b2","Kind":"review.formats","Page":"review","State":"running","Background":true,"Pid":2},' +
+            '{"Id":"c3","Kind":"editor.make","Page":"editor","State":"running","Pid":3},{"Id":"d4","Kind":"review.make","Page":"review","State":"done","Background":false,"Pid":4}]'
+    $got = @([regex]::Matches($json, $re) | ForEach-Object { $(if ($_.Groups[4].Value -eq 'true') { 'BACKGROUND' } else { 'JOB' }) + ' ' + $_.Groups[2].Value + ' ' + $_.Groups[1].Value })
+    Equal ($got -join '|') 'JOB home.process a1|BACKGROUND review.formats b2|JOB editor.make c3' }

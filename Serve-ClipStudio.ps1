@@ -197,12 +197,14 @@ Invoke-ClipServe $ctx
     }
 } finally {
     # A clean stop: no new request is taken; the ones being answered get up to 10 seconds; then the workers, the listener and the instance files go. Long jobs that are
-    # running are left running (as closing the app's window leaves them today): they are the app's own scripts and end by themselves.
+    # running are left running (as closing the app's window leaves them today): they are the app's own scripts and end by themselves. Background ones are stopped (M22).
     $until = [DateTime]::UtcNow.AddSeconds(10)
     while ($busy.Count -and [DateTime]::UtcNow -lt $until) {
         for ($i = $busy.Count - 1; $i -ge 0; $i--) { $b = $busy[$i]; if ($b.Handle.IsCompleted) { try { [void]$b.PS.EndInvoke($b.Handle) } catch { }; $b.PS.Dispose(); $busy.RemoveAt($i) } }
         if ($busy.Count) { Start-Sleep -Milliseconds 50 }
     }
+    # M22: the jobs the pages started by themselves (Register-ClipJob -Background: a still, a preview, a draft) are stopped with the engine; his own are left as before
+    try { foreach ($j in @($ClipShared.Jobs.Values)) { try { $jk = $script:ClipJobKinds[$j.Kind]; if ($j.State -eq 'running' -and $jk -and $jk.Background) { [void](Stop-ClipJob $j) } } catch { } } } catch { }
     if ($listener) { try { $listener.Stop(); $listener.Close() } catch { } }
     foreach ($b in @($busy)) { try { $b.PS.Stop(); $b.PS.Dispose() } catch { } }
     if ($pool) { try { $pool.Close(); $pool.Dispose() } catch { } }

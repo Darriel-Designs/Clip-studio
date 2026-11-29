@@ -129,12 +129,14 @@ function Register-ClipRoute {
 #   -OnEnd    { param($Job, $Result) } runs ONCE when the job has ended (done, failed or cancelled), on whichever request first sees it end (a status poll, /api/jobs, or the
 #             shell's /api/shell, which the page polls every 15 s even when the page that started the job is no longer shown). $Result is the result file's JSON or $null.
 #             Return a short line (it is logged). For what the server must do after a job, not the page: the Library's chat note, for example.
+#   -Background  (M22) a job the pages start BY THEMSELVES on a visit (a still, a preview, a draft), never on his press: GET /api/jobs marks it Background, the quit asks
+#             nothing about it (Start-ClipStudioWeb.command and the Mac host count only the others) and it is stopped quietly with the engine.
 function Register-ClipJob {
     param([Parameter(Mandatory)][string]$Page, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Start,
-          [scriptblock]$Key, [scriptblock]$Progress, [scriptblock]$Cancel, [scriptblock]$OnEnd)
+          [scriptblock]$Key, [scriptblock]$Progress, [scriptblock]$Cancel, [scriptblock]$OnEnd, [switch]$Background)
     $kind = "$Page.$Name"
     if ($script:ClipJobKinds.ContainsKey($kind)) { throw "Register-ClipJob: $kind is registered twice" }
-    $script:ClipJobKinds[$kind] = @{ Page = $Page; Name = $Name; Start = $Start; Key = $Key; Progress = $Progress; Cancel = $Cancel; OnEnd = $OnEnd }
+    $script:ClipJobKinds[$kind] = @{ Page = $Page; Name = $Name; Start = $Start; Key = $Key; Progress = $Progress; Cancel = $Cancel; OnEnd = $OnEnd; Background = [bool]$Background }
     $k = $kind
     Register-ClipRoute -Method POST -Page $Page -Path "/api/$Page/$Name" -Handler ([scriptblock]::Create("param(`$R) Start-ClipJob '$k' `$R.Body"))
 }
@@ -370,7 +372,8 @@ function Get-ClipJobView($j) {
         try { if ((Get-Item -LiteralPath $j.ResultFile).Length -le 1MB) { $result = [IO.File]::ReadAllText($j.ResultFile) | ConvertFrom-ClipJson } } catch { Add-SilentError $_ }
     }
     $end = $(if ($j.Ended) { $j.Ended } else { [DateTime]::UtcNow })
-    return [ordered]@{ Id = $j.Id; Kind = $j.Kind; Page = $j.Page; State = $j.State; Pid = $j.Pid; ExitCode = $j.ExitCode; Started = $j.Started.ToString('o'); Seconds = [Math]::Round(($end - $j.Started).TotalSeconds, 1)
+    # Background (M22) comes right after State: Start-ClipStudioWeb.command reads the four before it and it in this order (its re='...' line)
+    return [ordered]@{ Id = $j.Id; Kind = $j.Kind; Page = $j.Page; State = $j.State; Background = [bool]($k -and $k.Background); Pid = $j.Pid; ExitCode = $j.ExitCode; Started = $j.Started.ToString('o'); Seconds = [Math]::Round(($end - $j.Started).TotalSeconds, 1)
         Progress = $prog; Result = $result; Note = $j.Note }
 }
 function Stop-ClipJob($j) {

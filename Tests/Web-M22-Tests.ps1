@@ -182,6 +182,42 @@ try {
             Test-MzSame ([IO.File]::ReadAllText($info) | ConvertFrom-Json).Version $want 'the one-copy file''s Version'
         }
     }
+
+    # ---------- H: the jobs the pages start by themselves are marked Background, the start file's reading tells them apart, and a clean stop ends them (finding 10) ----------
+    $mzQ = $null
+    try {
+        $mzQ = Start-MzServer -Recs $mzRecs -Tag 'quit'
+        $his = Invoke-MzPost $mzQ '/api/test/sleep' '{"seconds":60,"key":"his"}'; $bg = Invoke-MzPost $mzQ '/api/test/sleep-bg' '{"seconds":60,"key":"bg"}'
+        $hisId = [string]($his.Text | ConvertFrom-Json).data.JobId; $bgId = [string]($bg.Text | ConvertFrom-Json).data.JobId
+        Check 'H GET /api/jobs marks a job the pages start by themselves Background (true) and one he started not (false), right after State, in the order the start file reads' {
+            if (-not $hisId -or -not $bgId) { throw "the jobs did not start: $($his.Status) $($his.Text) / $($bg.Status) $($bg.Text)" }
+            $raw = (Invoke-MzRaw $mzQ.Port '/api/jobs' @{ 'X-Clip-Token' = $mzQ.Token }).Text
+            foreach ($p in @(@($hisId, 'test.sleep', 'false'), @($bgId, 'test.sleep-bg', 'true'))) {
+                if ($raw.IndexOf('{"Id":"' + $p[0] + '","Kind":"' + $p[1] + '","Page":"test","State":"running","Background":' + $p[2] + ',"Pid":') -lt 0) { throw "the job $($p[1]) is not written Id, Kind, Page, State, Background=$($p[2]): $raw" } }
+            # the start file's own pattern (its re='...' line; zsh's =~ is an extended regular expression, the same as .NET's for this one), over the server's own answer
+            $m = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'Start-ClipStudioWeb.command')), "(?m)^\s*re='([^']+)'"); if (-not $m.Success) { throw 'the start file has no re= line' }
+            $lines = @([regex]::Matches($raw, $m.Groups[1].Value) | ForEach-Object { $(if ($_.Groups[4].Value -eq 'true') { 'BACKGROUND' } else { 'JOB' }) + ' ' + $_.Groups[2].Value + ' ' + $_.Groups[1].Value } | Sort-Object)
+            Test-MzSame ($lines -join '|') (@("BACKGROUND test.sleep-bg $bgId", "JOB test.sleep $hisId") -join '|') 'the start file''s lines'
+        }
+        Check 'H the four kinds the pages start by themselves are registered Background (review.formats, settings.preview, post.predraft, editor.cues), and no kind started by a press is' {
+            $bgKinds = @(Get-ChildItem -LiteralPath (Join-Path $root 'Routes') -Filter *.ps1 | ForEach-Object { [regex]::Matches([IO.File]::ReadAllText($_.FullName), 'Register-ClipJob -Page (\S+) -Name (\S+) -Background ') | ForEach-Object { $_.Groups[1].Value + '.' + $_.Groups[2].Value } } | Sort-Object)
+            Test-MzSame ($bgKinds -join '|') 'editor.cues|post.predraft|review.formats|settings.preview|test.sleep-bg' 'the Background kinds'
+        }
+        Check 'H a clean stop (POST /api/shell/quit) ends the Background job with the engine and leaves his job running, as before' {
+            $vj = (Invoke-MzRaw $mzQ.Port '/api/jobs' @{ 'X-Clip-Token' = $mzQ.Token }).Text | ConvertFrom-Json; $view = @($vj | ForEach-Object { $_ })      # 5.1 hands a JSON array over as one object
+            $hisPid = [int](@($view | Where-Object { $_.Id -eq $hisId })[0].Pid); $bgPid = [int](@($view | Where-Object { $_.Id -eq $bgId })[0].Pid)
+            $q = Invoke-MzPost $mzQ '/api/shell/quit' '{}'; Test-MzSame $q.Status 200 'the quit'
+            if (-not $mzQ.Process.WaitForExit(30000)) { throw 'the server did not stop in 30 s' }
+            $until = (Get-Date).AddSeconds(10); while ((Get-Process -Id $bgPid -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }
+            $bgLeft = [bool](Get-Process -Id $bgPid -ErrorAction SilentlyContinue); $hisLeft = [bool](Get-Process -Id $hisPid -ErrorAction SilentlyContinue)
+            try { Stop-Process -Id $hisPid -Force -ErrorAction SilentlyContinue } catch { }      # his test job: ended here, by the test
+            if ($bgLeft) { try { Stop-Process -Id $bgPid -Force -ErrorAction SilentlyContinue } catch { }; throw "the Background job (pid $bgPid) was still running after the stop" }
+            if (-not $hisLeft) { throw "his job (pid $hisPid) was ended by the stop: a stop must leave his work alone" }
+        }
+    } finally {
+        if ($mzQ -and $mzQ.Process -and -not $mzQ.Process.HasExited) { foreach ($id in @($hisId, $bgId)) { if ($id) { try { [void](Invoke-MzPost $mzQ '/api/jobs/cancel' ('{"id":"' + $id + '"}')) } catch { } } } }
+        Stop-MzServer $mzQ
+    }
 } finally {
     Stop-MzServer $mzMac; Stop-MzServer $mzWin
 }

@@ -320,7 +320,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             return
         }
         if timed { stopThen(e, pid, "--stop-when-idle"); return }     // not asked in time: a job may run, so the watcher stops it once none does
-        if code != 0 || running.isEmpty { stopThen(e, pid, "--stop"); return }
+        if code != 0 { stopThen(e, pid, "--stop"); return }
+        if running.isEmpty {
+            // M22: only jobs the pages started by themselves on a visit (BACKGROUND: a still, a preview, a draft) are running, or none: nothing is asked.
+            // The background ones are cancelled from inside the page, the way its Cancel does it, then the engine is stopped.
+            let bg = lines.filter { $0.hasPrefix("BACKGROUND ") }.map { l -> String in let parts = l.split(separator: " ", maxSplits: 2); return parts.count == 3 ? String(parts[2]) : "" }.filter { !$0.isEmpty }
+            if bg.isEmpty { stopThen(e, pid, "--stop"); return }
+            cancelInPage(bg) { self.stopThen(e, pid, "--stop") }
+            return
+        }
         disarmQuitWatch()                                              // the question waits for him, as long as he takes
         let a = NSAlert()
         a.messageText = Engine.value(lines, "WORDS") ?? "Clip Studio is still working."

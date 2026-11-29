@@ -526,5 +526,11 @@ Check 'M22 E: the Swift host reads the start file''s OLD line (an engine from ol
     foreach ($w in 'if let old = Engine.value(lines, "OLD") {', 'window.subtitle = "An older engine is running. Quit and open Clip Studio again when its work is done."') { if ($s.IndexOf($w) -lt 0) { throw "the host is missing: $w" } }
     if ((Get-MaText $maStart).IndexOf('[[ -n "$OLD_SAID" ]] && print -r -- "OLD $OLD_SAID"') -lt 0) { throw 'the start file does not print OLD' } }
 
+Check 'M22 H: the Swift host asks nothing about BACKGROUND jobs (the pages'' own): it cancels them from inside the page and stops the engine; the question counts JOB lines only' {
+    $s = (Get-MaCode $maSwift) -join "`n"
+    foreach ($w in 'let running = lines.filter { $0.hasPrefix("JOB ") }', 'let bg = lines.filter { $0.hasPrefix("BACKGROUND ") }', 'if bg.isEmpty { stopThen(e, pid, "--stop"); return }', 'cancelInPage(bg) { self.stopThen(e, pid, "--stop") }') {
+        if ($s.IndexOf($w) -lt 0) { throw "the host is missing: $w" } }
+    $i = $s.IndexOf('let bg = lines.filter'); $j = $s.IndexOf('let a = NSAlert()'); if ($i -lt 0 -or $j -lt $i) { throw 'the background branch is not before the question' } }
+
 foreach ($maNote in @($script:maBashNotes)) { Write-Output $maNote }      # what bash said (the row above cannot print from inside its check)
 if ($maAlone) { Write-Output ''; Write-Output "  $($script:pass) passed, $($script:fail) failed, $(@($script:skipNotes).Count) skipped"; if ($script:fail) { exit 1 } }

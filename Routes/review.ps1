@@ -207,7 +207,8 @@ Register-ClipJob -Page review -Name make -Key { param($Body) $(if ([string]$Body
 }
 # The format stills (Clip-Review.ps1:357-363 Start-FormatPreview): one preview at a time; a new one stops the one before (any clip), as today. So it has no key: a second
 # start is never refused, it replaces (and Delete stops it).
-Register-ClipJob -Page review -Name formats -Start {
+# M22: Background: Found clips starts it by itself when a clip is shown (page.js startFormatStills); the quit asks nothing about it
+Register-ClipJob -Page review -Name formats -Background -Start {
     param($Body)
     $R = [pscustomobject]@{ Body = $Body }
     $c = Get-RvPostClip $R; if ($c -is [hashtable]) { return $c }
