@@ -12,6 +12,8 @@
 #   Serve-ClipStudio.ps1 [-Port 0] [-Recordings <folder>] [-PrintUrl] [-Once <n>] [-TestHooks] [-Workers 6] [-Instance main] [-SettingsFile f] [-SeenFile f] [-LogFile f]
 #     -PrintUrl   prints one line "URL <address with the token>" first (a script reads it; nothing opens a browser). A second start of the same instance prints
 #                 "RUNNING <the first one's address>" and ends at once, starting nothing.
+#                 Then, once, only if ffmpeg or ffprobe is not found where the engine looks (Common.ps1 Get-ClipFfmpeg; ffprobe beside it): one line "Missing tool: ..." in plain
+#                 words, naming where it looked (Serve-Core.ps1 Get-ClipToolsMissingLine). Nothing is printed when both are there.
 #     -Once n     serves n requests, then stops (the tests)
 #     -TestHooks  also serves Web\test\ and the demo page, loads Routes\test.ps1, and accepts the probe's report at /api/probe-report (the measurements; never in normal use)
 #     -Workers n  how many requests are answered at the same time (1 = one at a time, as the proof did)
@@ -117,6 +119,8 @@ Invoke-ClipServe $ctx
     try { [IO.File]::WriteAllText($infoPath, ([ordered]@{ Url = $url; Pid = $PID; Port = $Port; Started = (Get-Date).ToString('s') } | ConvertTo-Json -Compress)) } catch { Add-SilentError $_ }
     if ($PrintUrl) { [Console]::Out.WriteLine("URL $url"); [Console]::Out.Flush() }
     Write-ClipLog "web server started on 127.0.0.1:$Port ($Workers at a time, PowerShell $($PSVersionTable.PSVersion))$(if ($seams.Count) { '; test seams: ' + ((@($seams.Keys) | Sort-Object) -join ', ') })"
+    # A tool the app cannot do without is missing here (ffmpeg, ffprobe): one plain line, once, after the address (a script reads the first line), and in the log. Never stops the start.
+    try { $toolsLine = Get-ClipToolsMissingLine; if ($toolsLine) { [Console]::Out.WriteLine($toolsLine); [Console]::Out.Flush(); Write-ClipLog $toolsLine } } catch { Add-SilentError $_ }
 
     $served = 0; $pending = $null
     while (-not $ClipShared.Stop -and $listener.IsListening) {

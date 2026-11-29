@@ -9,7 +9,8 @@
 # editor and Recordings keep their own, Routes\editor.ps1 / home.ps1). Start-ClipJobWithStop starts the job's script as Start-ClipJobChild does, and when the script
 # that will run (the app's own, or its test stand-in) takes -StopFile it is given one; Stop-ClipJobWithStop (a kind's -Cancel) writes that file and gives the script
 # $WaitMs to end by itself (P3's makers end their ffmpeg / Claude at once and answer "cancelled"); a script that takes no stop file, or has not ended by then, has its
-# process tree ended as before (Stop-ClipJobProcess). The stop files are kept per process id in $ClipShared.JobStops; nothing else is kept.
+# process tree ended as before (Stop-ClipJobProcess). The stop files are kept per process id in $ClipShared.JobStops; nothing else is kept. A job that ends by itself is
+# cleared from it, and its stop file deleted if nobody consumed it, by Serve-Core.ps1's Clear-ClipJobStop (the job's end step: Update-ClipJobState).
 . (Join-Path $script:CoreRoot 'Editor-Model.ps1')      # Test-EditorScriptTakesStop, Stop-EditorJob (the stop file's write-and-wait, engine list item 9)
 function Get-ClipJobStops { Use-ClipLock { if (-not $ClipShared.ContainsKey('JobStops')) { $ClipShared['JobStops'] = [hashtable]::Synchronized(@{}) } }; return $ClipShared['JobStops'] }
 function Test-ClipJobTakesStop([string]$Script) {
@@ -23,6 +24,7 @@ function Start-ClipJobWithStop([string]$Script, [string[]]$Arguments = @(), [str
     if (Test-ClipJobTakesStop $Script) {
         $stop = $(if ($Near) { "$Near.stop" } else { Join-Path (Get-ClipTempDir) ('clipstudio-web-job-' + [Guid]::NewGuid().ToString('N') + '.stop') })
         $Arguments = @($Arguments) + @('-StopFile', $stop)
+        try { if ([IO.File]::Exists($stop)) { [IO.File]::Delete($stop) } } catch { Add-SilentError $_ }      # one left by an earlier job of this name would stop this one at once
     }
     $r = Start-ClipJobChild $Script $Arguments
     if ($stop) { (Get-ClipJobStops)[[string]$r.Process.Id] = $stop }
