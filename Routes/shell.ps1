@@ -3,6 +3,8 @@
 #   POST /api/shell/fold     { state: 'open' | 'folded' }   Save-MenuFold (Skin-Picker.ps1), the very function the app's window uses
 #   POST /api/shell/page     { page: '<name>' }             the last page shown, key 'webPage' in settings.json (written the way Save-MenuFold writes 'menu')
 #   POST /api/shell/quit     {}                             the server stops cleanly (the window's Close)
+#   GET  /api/shell/looks    the looks a picker offers (Skin-Picker.ps1 $script:SkinList, in its order), each with its colours (Get-ClipTheme), the saved one, the question
+#   POST /api/shell/look     { look: '<name>' }             Save-SkinChoice <name> (Skin-Picker.ps1), the function the app's own look picker saves with: settings.json 'skin'
 
 # The finished clips in the order the Preview goes through them, the menu's counts, and the window's one status word.
 function Get-ShellFacts {
@@ -20,6 +22,36 @@ function Get-ShellFacts {
 function Get-WebLastPage {
     try { if (Test-Path $script:SettingsFile) { $j = Get-Content $script:SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json; if ($j.webPage) { return ([string]$j.webPage).Trim().ToLower() } } } catch { Add-SilentError $_ }
     return ''
+}
+
+# A colour of the app's (WPF '#AARRGGBB') as a page writes it: '#RRGGBB', or rgba() when it is see-through. '' when it is not a colour.
+function ConvertTo-ShellColour([string]$Hex) {
+    if ($Hex -notmatch '^#([0-9A-Fa-f]{2})([0-9A-Fa-f]{6})$') { return '' }
+    $a = [Convert]::ToInt32($Matches[1], 16); $rgb = $Matches[2].ToUpper()
+    if ($a -eq 255) { return "#$rgb" }
+    $r = [Convert]::ToInt32($rgb.Substring(0, 2), 16); $g = [Convert]::ToInt32($rgb.Substring(2, 2), 16); $b = [Convert]::ToInt32($rgb.Substring(4, 2), 16)
+    return ('rgba({0}, {1}, {2}, {3})' -f $r, $g, $b, ([Math]::Round($a / 255.0, 3)).ToString([Globalization.CultureInfo]::InvariantCulture))
+}
+# The looks a picker offers, for a page's own picker (the shared dial in Web/ui): what the app's look picker (Skin-Picker.ps1) offers, in its order, with each look's colours by
+# job (Get-ClipTheme <name>: the page, a panel, the words, the quieter words, the selected thing, the main button and its words, an "on" thing) so each choice can show itself.
+# Saved is the look in settings.json (Get-SkinPick: Control room when none is saved); Ask is whether the Windows app asks when it opens (Get-SkinAsk).
+# Worn is the look the web pages wear: always Control room, whatever is saved (the pages have one look). Applies says where a saved look shows: the Windows app's
+# windows read the same key; on a machine without them (a Mac) nothing wears it yet, and the page is told so rather than shown a change that does not happen.
+function Get-ShellLooks {
+    $saved = Get-SkinPick
+    $looks = @(foreach ($k in $script:SkinList) {
+        $t = @{}; try { $t = Get-ClipTheme ([string]$k.Name) } catch { Add-SilentError $_ }      # a look that cannot be read gives empty colours, never made-up ones
+        [ordered]@{
+            Name = [string]$k.Name; Label = [string]$k.Label; Saved = ([string]$k.Name -eq $saved)
+            Colours = [ordered]@{ Page = (ConvertTo-ShellColour $t.Bottom); Panel = (ConvertTo-ShellColour $t.Group); Text = (ConvertTo-ShellColour $t.Text); Sub = (ConvertTo-ShellColour $t.Sub)
+                Accent = (ConvertTo-ShellColour $t.Accent); Main = (ConvertTo-ShellColour $t.Main); MainText = (ConvertTo-ShellColour $t.MainText); On = (ConvertTo-ShellColour $t.On) }
+        }
+    })
+    $win = [bool](Test-ClipIsWindows)
+    return [ordered]@{
+        Looks = $looks; Saved = $saved; Ask = [bool](Get-SkinAsk); Worn = 'controlroom'; Applies = $(if ($win) { 'windows' } else { 'none' })
+        Said = $(if ($win) { 'The web pages stay in Control room. The look you save is the Windows app''s.' } else { 'Not available on this machine: a saved look is worn by the Windows app only. The web pages stay in Control room.' })
+    }
 }
 
 Register-ClipRoute -Method GET -Page shell -Path '/api/shell' -Handler {
@@ -53,4 +85,23 @@ Register-ClipRoute -Method POST -Page shell -Path '/api/shell/quit' -MaxBody 256
     param($R)
     $ClipShared.Stop = $true
     Out-ClipDone 'the web server was asked to stop'
+}
+Register-ClipRoute -Method GET -Page shell -Path '/api/shell/looks' -Handler {
+    param($R)
+    Out-ClipJson (Get-ShellLooks)
+}
+Register-ClipRoute -Method POST -Page shell -Path '/api/shell/look' -MaxBody 256 -Handler {
+    param($R)
+    $b = $R.Body
+    if (-not ($b -is [Management.Automation.PSCustomObject])) { return (Out-ClipError 400 'No look was sent.') }
+    foreach ($k in $b.PSObject.Properties.Name) { if ($k -cne 'look') { return (Out-ClipError 400 "'$k' is not part of a look.") } }
+    $want = $b.look
+    if (-not ($want -is [string]) -or (Get-SkinNames) -cnotcontains $want) { return (Out-ClipError 400 "Not one of the looks: $((Get-SkinNames) -join ', ').") }
+    $was = Get-SkinPick
+    $label = [string](@($script:SkinList | Where-Object { $_.Name -eq $want })[0].Label)
+    if ($was -eq $want) { return (Out-ClipDone '' ([ordered]@{ Said = "$label is the saved look already."; Looks = (Get-ShellLooks) })) }
+    $ok = Use-ClipLock { Save-SkinChoice $want }
+    if (-not $ok) { return (Out-ClipError 500 'That look could not be saved.') }
+    $said = $(if (Test-ClipIsWindows) { "Saved: $label. The Windows app opens in it next time." } else { "Saved: $label. Not available on this machine: only the Windows app wears it." })
+    Out-ClipDone "the look: $was -> $want (settings.json 'skin')" ([ordered]@{ Said = $said; Looks = (Get-ShellLooks) })
 }
