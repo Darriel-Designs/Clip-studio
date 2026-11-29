@@ -104,7 +104,7 @@ Register-ClipRoute -Method GET -Page home -Path '/api/home/thumb' -Handler {
     param($R)
     $r = Find-HomeRecording (Get-ClipQuery $R 'name'); if (-not $r) { return (Out-ClipError 404 'Not a recording.') }
     $p = New-RecordingThumb $r.File.FullName      # made once with ffmpeg when there is none yet (Home-Model.ps1)
-    if (-not $p -or -not [IO.File]::Exists($p)) { return (Out-ClipError 404 'No picture of this recording yet.') }
+    if (-not $p -or -not [IO.File]::Exists($p)) { return (Out-ClipStillMissing 'No picture of this recording yet.') }      # M22: no ffmpeg, a dark tile (Serve-Core.ps1)
     Out-ClipFile $p
 }
 Register-ClipRoute -Method GET -Page home -Path '/api/home/ai' -Handler { param($R) Out-ClipJson (Get-HomeAi) }

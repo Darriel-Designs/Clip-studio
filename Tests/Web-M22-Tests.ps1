@@ -83,7 +83,11 @@ function Get-MzStubLines($s) { if (-not (Test-Path -LiteralPath $s.Stub)) { retu
 # ---------- the made-up recordings folder: one recording, three films not named like one, a Mac ._ file, a picture ----------
 $mzRecs = Join-Path $mzTmp 'recs'; [void](New-Item -ItemType Directory -Force $mzRecs)
 foreach ($n in '2026-10-17 22-19-16.mkv', 'Grammys review.mov', 'IMG_1234.MOV', 'holiday.m4v', '._Grammys review.mov', 'cover.png') { [IO.File]::WriteAllBytes((Join-Path $mzRecs $n), [byte[]](1, 2, 3)) }
-$mzBefore = @(Get-ChildItem -LiteralPath $mzRecs -File | Sort-Object Name | ForEach-Object { "$($_.Name)|$($_.Length)" }) -join ';'
+# and one made clip of that recording (3 bytes: no picture can be made of it by anyone), for the stills of C
+$mzMade = Join-Path (Join-Path (Join-Path $mzRecs 'Highlights') '2026-10-17 22-19-16') 'Formatted'; [void](New-Item -ItemType Directory -Force $mzMade)
+[IO.File]::WriteAllBytes((Join-Path $mzMade '2026-10-17 22-19-16 highlight 01 at 0-05 hook 1080x1920.mp4'), [byte[]](1, 2, 3))
+$mzMadeRel = 'Highlights/2026-10-17 22-19-16/Formatted/2026-10-17 22-19-16 highlight 01 at 0-05 hook 1080x1920.mp4'
+$mzBefore = @(Get-ChildItem -LiteralPath $mzRecs -File -Recurse | Sort-Object FullName | ForEach-Object { "$($_.FullName)|$($_.Length)" }) -join ';'
 $mzMac = $null; $mzWin = $null
 
 try {
@@ -124,8 +128,42 @@ try {
     }
     Check 'B the bin word on a Mac is the Trash (M7''s field, read at this head)' { Test-MzSame (Get-MzJson $mzMac '/api/home').Machine.Bin 'the Trash' 'Machine.Bin' }
     Check 'A1 the films in the folder were only read: same names, same sizes, nothing added, moved or removed' {
-        Test-MzSame (@(Get-ChildItem -LiteralPath $mzRecs -File | Sort-Object Name | ForEach-Object { "$($_.Name)|$($_.Length)" }) -join ';') $mzBefore 'the folder'
-        if (@(Get-ChildItem -LiteralPath $mzRecs -Directory).Count) { throw 'a folder was made inside the recordings folder' }
+        Test-MzSame (@(Get-ChildItem -LiteralPath $mzRecs -File -Recurse | Sort-Object FullName | ForEach-Object { "$($_.FullName)|$($_.Length)" }) -join ';') $mzBefore 'the folder'
+        Test-MzSame (@(Get-ChildItem -LiteralPath $mzRecs -Directory | ForEach-Object { $_.Name }) -join '|') 'Highlights' 'the folders in the recordings folder'
+    }
+
+    # ---------- C: a missing tool reaches the page, and a still that cannot be made for want of ffmpeg is a plain dark picture (finding 6) ----------
+    Check 'C a Mac with no ffmpeg: /api/shell carries Missing, the start''s own "Missing tool" sentence, the same words the server wrote in its log' {
+        $sh = Get-MzJson $mzMac '/api/shell'
+        if ([string]$sh.Missing -notmatch '^Missing tool: ffmpeg and ffprobe were not found on this machine, so no still, length or clip can be made\. ') { throw "Missing: '$($sh.Missing)'" }
+        $log = [IO.File]::ReadAllText((Join-Path $mzMac.Dir 'server.log')); if ($log.IndexOf([string]$sh.Missing) -lt 0) { throw 'the log does not hold the same sentence' }
+    }
+    Check 'C this PC: Missing is exactly what the start found ('''' when nothing is missing, else the sentence in its log)' {
+        $sh = Get-MzJson $mzWin '/api/shell'
+        if ($null -eq $sh.PSObject.Properties['Missing']) { throw 'there is no Missing field' }
+        $log = [IO.File]::ReadAllText((Join-Path $mzWin.Dir 'server.log')); $m = [regex]::Match($log, '\[web\] (Missing tool: [^\r\n]*)')
+        Test-MzSame ([string]$sh.Missing) $(if ($m.Success) { $m.Groups[1].Value } else { '' }) 'Missing'
+    }
+    Check 'C the other picture routes answer the same way for want of ffmpeg (read in the route files: /api/review/thumb, /api/review/format, /api/post/still, /api/brand/frame, /api/home/thumb)' {
+        foreach ($w in @(@('review.ps1', "Out-ClipStillMissing 'No still could be made of this clip.'"), @('review.ps1', "Out-ClipStillMissing 'No still of this format yet.'"),
+                         @('post.ps1', "Out-ClipStillMissing 'No still could be made of this clip.'"), @('brand.ps1', "Out-ClipStillMissing 'No frame could be made of this clip.'"),
+                         @('home.ps1', "Out-ClipStillMissing 'No picture of this recording yet.'"))) {
+            if ([IO.File]::ReadAllText((Join-Path (Join-Path $root 'Routes') $w[0])).IndexOf($w[1]) -lt 0) { throw "Routes\$($w[0]) does not answer: $($w[1])" } }
+    }
+    $mzPng = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAABAAAAAJCAIAAAC0SDtlAAAAEUlEQVR42mPgIREwjGoYFBoAc9gUQWBGa44AAAAASUVORK5CYII=')
+    foreach ($u in @("/api/home/thumb?name=$([Uri]::EscapeDataString('2026-10-17 22-19-16.mkv'))", "/media/still?path=$([Uri]::EscapeDataString($mzMadeRel))&at=1")) {
+        $uName = ($u -split '\?')[0]
+        Check "C a Mac with no ffmpeg: $uName answers 200 with the plain dark PNG (16 x 9), X-Clip-Still no-ffmpeg and Cache-Control no-store, not an error" {
+            $r = Invoke-MzRaw $mzMac.Port $u @{ 'X-Clip-Token' = $mzMac.Token }
+            Test-MzSame $r.Status 200 "the answer ($($r.Text))"; Test-MzSame $r.Headers['content-type'] 'image/png' 'Content-Type'
+            Test-MzSame $r.Headers['x-clip-still'] 'no-ffmpeg' 'X-Clip-Still'; Test-MzSame $r.Headers['cache-control'] 'no-store' 'Cache-Control'
+            Test-MzSame ([Convert]::ToBase64String($r.Body)) ([Convert]::ToBase64String($mzPng)) 'the picture'
+        }
+        Check "C this PC: $uName still answers 404 in words when no picture can be made and ffmpeg is there (no dark tile)" {
+            $r = Invoke-MzRaw $mzWin.Port $u @{ 'X-Clip-Token' = $mzWin.Token }
+            if ([string](Get-MzJson $mzWin '/api/shell').Missing -match '^Missing tool: ffmpeg') { Skip 'this PC has no ffmpeg the engine finds: the tool-there branch is not seen here'; return }
+            Test-MzSame $r.Status 404 "the answer ($($r.Text))"; if ($r.Headers.ContainsKey('x-clip-still')) { throw 'a dark tile was sent though ffmpeg is there' }
+        }
     }
 } finally {
     Stop-MzServer $mzMac; Stop-MzServer $mzWin

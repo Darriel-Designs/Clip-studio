@@ -92,7 +92,7 @@ Register-ClipRoute -Method GET -Page post -Path '/api/post/still' -Handler {
     param($R)
     $q = Find-PostClip (Get-ClipQuery $R 'name'); if (-not $q) { return (Out-ClipError 404 'Not a clip in the post queue.') }
     $s = Get-PreviewPoster $q.File 0.5
-    if (-not $s) { return (Out-ClipError 404 'No still could be made of this clip.') }
+    if (-not $s) { return (Out-ClipStillMissing 'No still could be made of this clip.') }      # M22: no ffmpeg, a dark tile (Serve-Core.ps1)
     Out-ClipFile $s
 }
 

@@ -161,6 +161,9 @@ if (-not (Get-Command Invoke-ClipServe -ErrorAction SilentlyContinue)) {
 Invoke-ClipServe $ctx
 '@
 
+    # A tool the app cannot do without is missing here (ffmpeg, ffprobe): worked out once, before the address, so /api/shell can send it to the pages (M22) from the first request
+    $toolsLine = ''; try { $toolsLine = [string](Get-ClipToolsMissingLine) } catch { Add-SilentError $_ }
+    $ClipShared.ToolsMissing = $toolsLine
     try { [IO.File]::WriteAllText($infoPath, ([ordered]@{ Url = $url; Pid = $PID; Port = $Port; Started = (Get-Date).ToString('s') } | ConvertTo-Json -Compress)) } catch { Add-SilentError $_ }
     if ($PrintUrl) { [Console]::Out.WriteLine("URL $url"); [Console]::Out.Flush() }
     Write-ClipLog "web server started on 127.0.0.1:$Port ($Workers at a time, PowerShell $($PSVersionTable.PSVersion))$(if ($seams.Count) { '; test seams: ' + ((@($seams.Keys) | Sort-Object) -join ', ') })"
@@ -170,7 +173,7 @@ Invoke-ClipServe $ctx
         if ($ShowRemoteLink) { [Console]::Out.WriteLine("The link for another device (keep it private): http://$(@($lanNames)[-1]):$Port/?t=$($ClipShared.RemoteCode)"); [Console]::Out.Flush() }
     }
     # A tool the app cannot do without is missing here (ffmpeg, ffprobe): one plain line, once, after the address (a script reads the first line), and in the log. Never stops the start.
-    try { $toolsLine = Get-ClipToolsMissingLine; if ($toolsLine) { [Console]::Out.WriteLine($toolsLine); [Console]::Out.Flush(); Write-ClipLog $toolsLine } } catch { Add-SilentError $_ }
+    try { if ($toolsLine) { [Console]::Out.WriteLine($toolsLine); [Console]::Out.Flush(); Write-ClipLog $toolsLine } } catch { Add-SilentError $_ }
 
     $served = 0; $pending = $null
     while (-not $ClipShared.Stop -and $listener.IsListening) {

@@ -61,6 +61,25 @@ function Get-ClipToolsMissingLine {
     if (-not (Test-ClipIsWindows)) { $where += '/opt/homebrew/bin'; $where += '/usr/local/bin' }
     return "Missing tool: $(Get-ClipToolName 'ffmpeg') and $name were not found on this machine, so no still, length or clip can be made. It looked in $($where -join ', '). Put both in one of those folders (together) and start again."
 }
+# The same line for the pages (M22, the fresh review's finding 6): Serve-ClipStudio.ps1 works it out once at the start into $ClipShared.ToolsMissing and /api/shell sends it
+# as Missing ('' when nothing is missing). A worker that has none (a probe) works it out here.
+function Get-ClipToolsMissingSaid {
+    if ($ClipShared -and $ClipShared.ContainsKey('ToolsMissing')) { return [string]$ClipShared.ToolsMissing }
+    try { return [string](Get-ClipToolsMissingLine) } catch { Add-SilentError $_; return '' }
+}
+# A still or thumbnail that cannot be made because ffmpeg is missing is answered with a small plain dark picture (16 x 9, the page's own dark #0C0C0C, a PNG held here),
+# so a page shows a dark tile and never the browser's broken-picture icon. It carries X-Clip-Still: no-ffmpeg, and the server's own Cache-Control: no-store (Set-SafeHeaders),
+# so once ffmpeg is there the real picture is asked again. A still that is missing for any other reason keeps its plain 404.
+$script:ClipNoToolStillPng = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAABAAAAAJCAIAAAC0SDtlAAAAEUlEQVR42mPgIREwjGoYFBoAc9gUQWBGa44AAAAASUVORK5CYII=')
+function Test-ClipNoFfmpeg { try { return (-not (Get-ClipFfmpeg)) } catch { Add-SilentError $_; return $false } }
+function Out-ClipNoToolStill { return @{ ClipReply = 'blank'; Status = 200 } }
+# $Text: the answer when ffmpeg IS there (the route's own 404 words).
+function Out-ClipStillMissing([string]$Text) { if (Test-ClipNoFfmpeg) { return (Out-ClipNoToolStill) }; return (Out-ClipError 404 $Text) }
+function Send-ClipNoToolStill($req, $res) {
+    $b = $script:ClipNoToolStillPng
+    $res.StatusCode = 200; $res.ContentType = 'image/png'; $res.Headers['X-Clip-Still'] = 'no-ffmpeg'; $res.ContentLength64 = $b.Length
+    if ($req.HttpMethod -ne 'HEAD') { $res.OutputStream.Write($b, 0, $b.Length) }
+}
 
 # ---------- registering ----------
 # A page's GET and POST handlers. The path is /api/<page> or /api/<page>/<name> (lower case, letters, digits and dashes): a builder's page owns its own corner of the address
@@ -460,6 +479,7 @@ function Send-ClipReply($req, $res, $reply, [string]$What = '') {
             'json' { Send-Json $res $reply.Status $reply.Data; return }
             'text' { if ($What -and $reply.Status -ge 400) { Write-ClipLog "$What refused ($($reply.Status)): $($reply.Text)" }; Send-Text $res $reply.Status $reply.Text; return }
             'file' { Send-File $req $res $reply.Path; return }
+            'blank' { Send-ClipNoToolStill $req $res; return }      # M22: no ffmpeg here, a plain dark still (Out-ClipNoToolStill)
             'done' { if ($What) { Write-ClipLog "$What : $(if ($reply.Changed) { $reply.Changed } else { 'nothing changed' })" }; Send-Json $res 200 ([ordered]@{ ok = $true; changed = [string]$reply.Changed; data = $reply.Data }); return }
         }
     }
@@ -535,7 +555,7 @@ function Invoke-ClipRequest($ctx) {
         if ($remote) { $at = Get-ClipRemoteStillAt $at $facts.Length }      # another device: a whole second, one ffmpeg at a time, a capped cache of its own (M15)
         elseif ($null -ne $facts.Length -and $at -gt [double]$facts.Length - 0.1) { $at = [Math]::Max(0.0, [double]$facts.Length / 2) }
         $still = $(if ($remote) { Get-ClipRemoteStill $f $at } else { Get-PreviewPoster $f $at })
-        if (-not $still) { Send-Text $res 404 'No still could be made of this clip.'; return }
+        if (-not $still) { if (Test-ClipNoFfmpeg) { Send-ClipNoToolStill $req $res } else { Send-Text $res 404 'No still could be made of this clip.' }; return }      # M22: no ffmpeg, a dark tile
         Send-File $req $res $still; return
     }
     $route = $script:ClipGets[$path]

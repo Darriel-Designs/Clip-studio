@@ -66,7 +66,7 @@ Register-ClipRoute -Method GET -Page review -Path '/api/review' -Handler {
 Register-ClipRoute -Method GET -Page review -Path '/api/review/thumb' -Handler {
     param($R)
     $c = Resolve-RvClip (Get-ClipQuery $R 'path'); if (-not $c) { return (Out-ClipError 404 'Not a found clip.') }
-    $t = Get-RvThumb $c; if (-not $t) { return (Out-ClipError 404 'No still could be made of this clip.') }
+    $t = Get-RvThumb $c; if (-not $t) { return (Out-ClipStillMissing 'No still could be made of this clip.') }      # M22: no ffmpeg, a dark tile (Serve-Core.ps1)
     Out-ClipFile $t
 }
 Register-ClipRoute -Method GET -Page review -Path '/api/review/clip' -Handler {
@@ -84,7 +84,7 @@ Register-ClipRoute -Method GET -Page review -Path '/api/review/format' -Handler 
     param($R)
     $c = Resolve-RvClip (Get-ClipQuery $R 'path'); if (-not $c) { return (Out-ClipError 404 'Not a found clip.') }
     $l = [string](Get-ClipQuery $R 'layout'); if (-not $script:RvLayouts.Contains($l)) { return (Out-ClipError 404 'Not a format.') }
-    $f = Get-RvFormatStill $c $l; if (-not $f) { return (Out-ClipError 404 'No still of this format yet.') }
+    $f = Get-RvFormatStill $c $l; if (-not $f) { return (Out-ClipStillMissing 'No still of this format yet.') }      # M22: no ffmpeg, a dark tile (Serve-Core.ps1)
     Out-ClipFile $f
 }
 Register-ClipRoute -Method GET -Page review -Path '/api/review/chat' -Handler {

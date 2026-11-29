@@ -1,5 +1,5 @@
 # Routes for the shell itself (the menu, the status line, what is remembered between starts, a clean stop). Loaded by Serve-Core.ps1 into every worker. ASCII-only source.
-#   GET  /api/shell          the pages that exist, the menu's counts, the status line, the menu's fold and the last page (settings.json, as the app keeps them)
+#   GET  /api/shell          the pages that exist, the menu's counts, the status line, the menu's fold and the last page (settings.json, as the app keeps them), Missing (a tool)
 #   POST /api/shell/fold     { state: 'open' | 'folded' }   Save-MenuFold (Skin-Picker.ps1), the very function the app's window uses
 #   POST /api/shell/page     { page: '<name>' }             the last page shown, key 'webPage' in settings.json (written the way Save-MenuFold writes 'menu')
 #   POST /api/shell/quit     {}                             the server stops cleanly (the window's Close)
@@ -62,6 +62,7 @@ Register-ClipRoute -Method GET -Page shell -Path '/api/shell' -Handler {
         Pages = @(Get-ClipPageNames); Fold = (Get-MenuFold); LastPage = (Get-WebLastPage); Opening = (Get-OpeningPage $s.Rows.Count)
         Unseen = $s.Unseen; Found = $s.Found; Posted = $s.Posted; Status = $s.Status; Running = $running; TestHooks = [bool]$ClipShared.TestHooks
         Remote = (Get-ClipRemoteView $R)      # Remote-View.ps1 (M8): did this request come from another device, and what may one do; Remote and Lan false without -Lan
+        Missing = (Get-ClipToolsMissingSaid)      # M22: the start's "Missing tool: ..." sentence for the pages to show once ('' when nothing is missing; Serve-Core.ps1)
     })
 }
 Register-ClipRoute -Method POST -Page shell -Path '/api/shell/fold' -MaxBody 256 -Handler {
