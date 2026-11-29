@@ -50,6 +50,7 @@
 
 /* the format tiles and the chat rows are the framework's (ui.formatTile, ui.chatRow) */
 #rv-tiles { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+#page-review .rv-still-note { position: absolute; left: 0; top: 0; right: 0; padding: 6px; font-size: 13px; line-height: 16px; color: var(--sub); text-align: left; }      /* the tile's word until its still is there: Making the still..., or No still */
 #page-review #rv-list .ui-card { width: 100%; }
 #rv-tracks { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 12px; margin-top: 10px; }
 #page-review .rv-rowlabel { font-size: 15px; color: var(--sub); }
