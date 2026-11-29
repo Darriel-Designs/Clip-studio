@@ -144,7 +144,8 @@ Check 'made-up clip: the song card is on top at frame 0, readable (its title rea
     $c0 = & $px 'f0.png' ($plan.X + 8) ($plan.Y + [int]($plan.Height / 2)); $c36 = & $px 'f36.png' ($plan.X + 8) ($plan.Y + [int]($plan.Height / 2))
     if ($c0[2] -gt 60 -or $c0[0] -gt 60) { throw "frame 0 at the card's left edge is $($c0 -join ',') and not the card's dark ink" }; if ($c36[2] -lt 90) { throw "at 3.6 s it is $($c36 -join ',') and not the picture: the card is still up" }
     $above = & $px 'f0.png' 540 120; if ($above[2] -lt 90) { throw "the platform's own bar (the top 250 px) is covered: $($above -join ',')" }
-    if (Get-Command Read-ImageText -ErrorAction SilentlyContinue) { $lines = @(Read-ImageText (Join-Path $wd 'f0.png')); $txt = (($lines | ForEach-Object { [string]$_.Text }) -join ' ').ToUpper(); if ($txt -notmatch 'ASLEEP' -or $txt -notmatch 'MAGNUS') { throw "the title and the artist were not read back off frame 0: '$txt'" } } }
+    if (-not (Test-ClipCan 'ReadText')) { Skip "the song card's title and artist read back off frame 0 (its colours at frame 0 and 3.6 s were checked): $(Get-ClipVisionWhy 'ReadText')" }
+    else { $lines = @(Read-ClipFrameText (Join-Path $wd 'f0.png')); $txt = (($lines | ForEach-Object { [string]$_.Text }) -join ' ').ToUpper(); if ($txt -notmatch 'ASLEEP' -or $txt -notmatch 'MAGNUS') { throw "the title and the artist were not read back off frame 0: '$txt'" } } }
 Check 'the clip maker draws the song card and the sound through these functions, writes the sound out (not a copy) when it mixed it, and says what it did with the clip' {
     $t = [IO.File]::ReadAllText((Join-Path $root 'Convert-Clip.ps1'))
     foreach ($need in 'Get-ArtCoverFor \$\(if \(\$tease\)', 'Get-ArtCoverFor \$cutA \$cutA', 'Add-ArtCover \$filter', 'artCover_\$layoutM', 'Get-HookBodyAudio \$true \$cues \$s0 \$e', 'Get-HookBodyAudio \$false \$cues \$s0 \$e', "Get-RxMixFor \`$cues '0:a:0' '' 'amx' 0\.0", '"sound_\$layoutM"', "\`$encodeJ\[\`$ei \+ 1\] = 'aac'", 'song card on top: no real cover image yet') { if ($t -notmatch $need) { throw "Convert-Clip.ps1 does not have: $need" } }
@@ -247,12 +248,12 @@ foreach ($kind in @(@('over', 1), @('two', 2))) {
         if ($kind[0] -eq 'two' -and ([int]$r.y -gt 960 -or [int]$r.y + [int]$r.h -lt 960)) { throw 'the card does not cross the seam' }
         $px = [int]$r.x + 8; $py = [int]$r.y + [int]([int]$r.h / 2)
         if (-not (Get-R3Ink (Get-R3Frame $c 0.0) $px $py)) { throw "frame 0 is not the card at its left edge ($px, $py)" }
-        if ($kind[0] -eq 'two') { if (Get-Command Read-ImageText -ErrorAction SilentlyContinue) { $ocr = { param($at) ((@(Read-ImageText (Get-R3Frame $c $at 'ocr')) | ForEach-Object { [string]$_.Text }) -join ' ').ToUpper() }; if ((& $ocr 1.0) -notmatch 'SOME ARTIST') { throw 'the artist is not read on the card at 1.0 s' }; if ((& $ocr 2.4) -match 'SOME ARTIST') { throw 'the card is still up at 2.4 s' } } }      # the headline's own shade is dark too, so for two faces the card is told by its artist line
+        if ($kind[0] -eq 'two') { if (Test-ClipCan 'ReadText') { $ocr = { param($at) ((@(Read-ClipFrameText (Get-R3Frame $c $at 'ocr')) | ForEach-Object { [string]$_.Text }) -join ' ').ToUpper() }; if ((& $ocr 1.0) -notmatch 'SOME ARTIST') { throw 'the artist is not read on the card at 1.0 s' }; if ((& $ocr 2.4) -match 'SOME ARTIST') { throw 'the card is still up at 2.4 s' } } }      # the headline's own shade is dark too, so for two faces the card is told by its artist line
         elseif (Get-R3Ink (Get-R3Frame $c 2.4) $px $py) { throw 'the card is still up at 2.4 s' }
         $want = 'HE THOUGHT THIS WAS FROM 1998'
-        if (-not (Get-Command Read-ImageText -ErrorAction SilentlyContinue)) { Skip 'the headline read back off the frame (no text reader here)'; return }
-        $png = Get-R3Frame $c 3.0; $rb = Get-HeadlineReadBack $want @(Read-ImageText $png) $png; if ($rb.N -lt @($rb.Want).Count) { throw "only $($rb.N) of $(@($rb.Want).Count) headline words were read back off the frame at 3.0 s" }
-        $png1 = Get-R3Frame $c 1.0; $rb1 = Get-HeadlineReadBack $want @(Read-ImageText $png1) $png1; if ($rb1.N -gt 0) { throw "the headline is already read at 1.0 s ($($rb1.N) words): it should come in after the card" } }
+        if (-not (Test-ClipCan 'ReadText')) { Skip "the headline read back off the frame (and, for two faces, the artist on the card): $(Get-ClipVisionWhy 'ReadText')"; return }
+        $png = Get-R3Frame $c 3.0; $rb = Get-HeadlineReadBack $want @(Read-ClipFrameText $png) $png; if ($rb.N -lt @($rb.Want).Count) { throw "only $($rb.N) of $(@($rb.Want).Count) headline words were read back off the frame at 3.0 s" }
+        $png1 = Get-R3Frame $c 1.0; $rb1 = Get-HeadlineReadBack $want @(Read-ClipFrameText $png1) $png1; if ($rb1.N -gt 0) { throw "the headline is already read at 1.0 s ($($rb1.N) words): it should come in after the card" } }
 }
 
 Check 'a word the ear ran on through the music is held to 1.2 s, the finder''s clamp, so "crazy." is not captioned for 22 s under the song' {

@@ -245,7 +245,7 @@ Check 'the clip maker records when the card waits and where it steps aside, and 
     $c = [IO.File]::ReadAllText((Join-Path $root 'Check-Clip.ps1')); if ($c -notmatch 'if \(\$bar -and \(Test-BarShownAt \$bar \$lk\.T\)\)' -or $c -notmatch '\$cardLooks') { throw 'the check counts the card where it is not shown' } }
 Check 'the check is in the list of every clip''s checks, for Reactions clips' { $t = [IO.File]::ReadAllText((Join-Path $root 'Check-Clip.ps1')); foreach ($need in "'song-card' = 'The song card shows the song''s title'", "& `$add 'song-card'", '#   song-card ') { if (-not $t.Contains($need)) { throw "Check-Clip.ps1 no longer has: $need" } } }
 if (-not (Get-Command New-CheckClip -ErrorAction SilentlyContinue)) { Skip 'the song-card check on made-up finished clips: ffmpeg was not found on this PC' }
-elseif (-not (Get-ScreenReader)) { Skip 'the song-card check on made-up finished clips: the text reader built into Windows is not available on this PC' }
+elseif (-not (Test-ClipCan 'ReadText')) { Skip "the song-card check on made-up finished clips: $(Get-ClipVisionWhy 'ReadText')" }
 else {
     $cardFont = "fontfile='C\:/Windows/Fonts/arialbd.ttf'"
     $cardVideo = "color=c=0x303840:s=540x960:r=30:d=4,drawtext=$($cardFont):text='Test Song':x=90:y=520:fontsize=54:fontcolor=white,drawtext=$($cardFont):text='Some Artist':x=90:y=600:fontsize=40:fontcolor=white"

@@ -59,6 +59,7 @@ $script:InstalledFontNames = $null
 function Test-BrandFont([string]$family) {
     if (-not $family) { return $true }
     if ($null -eq $script:InstalledFontNames -and $env:CLIP_BRAND_FONTS) { $script:InstalledFontNames = @($env:CLIP_BRAND_FONTS -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }      # lets a test see what a PC with only these faces gets
+    if ($null -eq $script:InstalledFontNames -and -not (Test-ClipDrawingRoute)) { try { $script:InstalledFontNames = @(Get-ClipFontFamilies) } catch { $script:InstalledFontNames = @() } }      # PowerShell 7 and a Mac: the names in the font files of the app's Fonts folder and the machine's (Text.ps1)
     if ($null -eq $script:InstalledFontNames) {
         try { Add-Type -AssemblyName System.Drawing; $script:InstalledFontNames = @((New-Object Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }) } catch { $script:InstalledFontNames = @() }
     }

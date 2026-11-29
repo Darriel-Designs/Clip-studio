@@ -72,7 +72,7 @@ Check 'the headline check counts words of two letters or more (the "r" and "b" o
     Equal @($rb.Want).Count 5; Equal $rb.N 5
     $rb = Get-HeadlineReadBack 'I am back' @([pscustomobject]@{ Text = 'AM BACK'; Y = 0; H = 80 }) ''; Equal @($rb.Want).Count 2; Equal $rb.N 2 }
 Check 'the headline check reads a whole headline under its accent rule, and still fails one with a word covered' {
-    if (-not (Get-ScreenReader)) { Skip 'the text reader built into Windows is not available on this PC'; return }
+    if (-not (Test-ClipCan 'ReadText')) { Skip "the headline read back under its accent rule: $(Get-ClipVisionWhy 'ReadText')"; return }
     Add-Type -AssemblyName System.Drawing
     $draw = { param([string]$file, [bool]$cover)
         $b = New-Object Drawing.Bitmap 1080, 700; $g = [Drawing.Graphics]::FromImage($b)
@@ -84,7 +84,7 @@ Check 'the headline check reads a whole headline under its accent rule, and stil
     $f1 = Join-Path $env:TEMP ("r5-head-" + [Guid]::NewGuid().ToString('N') + '.png'); $f2 = $f1 -replace '\.png$', '-cut.png'
     try { & $draw $f1 $false; & $draw $f2 $true
           foreach ($pair in @(@($f1, $true), @($f2, $false))) {
-              $ls = @(Read-ImageText $pair[0] | ForEach-Object { [pscustomobject]@{ Text = [string]$_.Text; Y = $_.Y * 700; H = $_.H * 700 } })
+              $ls = @(Read-ClipFrameText $pair[0] | ForEach-Object { [pscustomobject]@{ Text = [string]$_.Text; Y = $_.Y * 700; H = $_.H * 700 } })
               $rb = Get-HeadlineReadBack 'He thought this was from 1998' $ls $pair[0]; $ok = ($rb.N -ge [Math]::Ceiling(0.8 * @($rb.Want).Count))
               if ($ok -ne $pair[1]) { throw "$(if ($pair[1]) { 'the whole' } else { 'the covered' }) headline: $($rb.N) of $(@($rb.Want).Count) words read back" } } }
     finally { Remove-Item $f1, $f2 -Force -ErrorAction SilentlyContinue } }

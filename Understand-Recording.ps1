@@ -156,41 +156,10 @@ function Get-SoundMap([string]$file) {
     } finally { if (Test-Path $raw) { Remove-Item $raw -Force } }
 }
 
-# ---------- reading the screen (the text reader and the face finder built into Windows) ----------
-$script:OcrEngine = $null; $script:OcrTried = $false; $script:OcrAsTask = $null
-function Get-ScreenReader {
-    if ($script:OcrTried) { return $script:OcrEngine }
-    $script:OcrTried = $true
-    try {
-        Add-Type -AssemblyName System.Runtime.WindowsRuntime
-        $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
-        $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
-        $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
-        $script:OcrAsTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-        $script:OcrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-    } catch { $script:OcrEngine = $null; Add-SilentError $_ }
-    return $script:OcrEngine
-}
-# The lines of text in a picture: Text, and X, Y, W, H as parts of the picture (0 to 1).
-function Read-ImageText([string]$path) {
-    $eng = Get-ScreenReader; if (-not $eng) { return @() }
-    $wait = { param($op, [Type]$t) $task = $script:OcrAsTask.MakeGenericMethod($t).Invoke($null, @($op)); [void]$task.Wait(20000); $task.Result }
-    $file = & $wait ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
-    $stream = & $wait ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-    try {
-        $decoder = & $wait ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-        $bmp = & $wait ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-        $iw = [double]$bmp.PixelWidth; $ih = [double]$bmp.PixelHeight
-        $res = & $wait ($eng.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
-        $out = @()
-        foreach ($l in $res.Lines) {
-            $x0 = 1e9; $y0 = 1e9; $x1 = 0.0; $y1 = 0.0
-            foreach ($w in $l.Words) { $b = $w.BoundingRect; if ($b.X -lt $x0) { $x0 = $b.X }; if ($b.Y -lt $y0) { $y0 = $b.Y }; if ($b.X + $b.Width -gt $x1) { $x1 = $b.X + $b.Width }; if ($b.Y + $b.Height -gt $y1) { $y1 = $b.Y + $b.Height } }
-            $out += [pscustomobject]@{ Text = ([string]$l.Text).Trim(); X = $x0 / $iw; Y = $y0 / $ih; W = ($x1 - $x0) / $iw; H = ($y1 - $y0) / $ih }
-        }
-        return $out
-    } finally { $stream.Dispose() }
-}
+# ---------- reading the screen (the text reader and the face finder) ----------
+# Read-ClipFrameText and Find-ClipFaces (Vision.ps1, loaded by Common.ps1) read the pictures: the reader and finder built into
+# Windows under Windows PowerShell 5.1 (the code that stood here, moved there unchanged), a Windows PowerShell 5.1 child under
+# PowerShell 7, and on a Mac only a helper. Test-ClipCan 'ReadText' (Platform.ps1) says whether this machine can.
 
 # Looks at the recording every $step seconds: the text on screen and the faces. One list entry per look.
 function Get-ScreenSamples([string]$file, [double]$seconds, [int]$width, [bool]$wantFaces = $true) {
@@ -205,8 +174,8 @@ function Get-ScreenSamples([string]$file, [double]$seconds, [int]$width, [bool]$
             [void](Invoke-ClipFfmpeg $ff (@('-hide_banner', '-loglevel', 'error', '-y', '-ss', $t.ToString('0.###', $script:Inv), '-i', $file, '-frames:v', '1', '-update', '1') + $vf + @('-q:v', '2', $shot)) 'BelowNormal')
             if (-not (Test-Path $shot)) { continue }
             $lines = @(); $faces = @()
-            try { $lines = @(Read-ImageText $shot) } catch { Add-SilentError $_ }
-            if ($wantFaces) { try { $wh = Get-ClipImageSize $shot; $iw = [double]$wh[0]; $ih = [double]$wh[1]; $faces = @(Find-FacesInImage $shot | ForEach-Object { [pscustomobject]@{ X = $_.X / $iw; Y = $_.Y / $ih; W = $_.Width / $iw; H = $_.Height / $ih } }) } catch { Add-SilentError $_ } }
+            try { $lines = @(Read-ClipFrameText $shot) } catch { Add-SilentError $_ }
+            if ($wantFaces) { try { $wh = Get-ClipImageSize $shot; $iw = [double]$wh[0]; $ih = [double]$wh[1]; $faces = @(Find-ClipFaces $shot | ForEach-Object { [pscustomobject]@{ X = $_.X / $iw; Y = $_.Y / $ih; W = $_.Width / $iw; H = $_.Height / $ih } }) } catch { Add-SilentError $_ } }
             [void]$out.Add([pscustomobject]@{ T = [Math]::Round($t, 2); Lines = $lines; Faces = $faces })
         }
     } finally { Remove-Item $shot -Force -ErrorAction SilentlyContinue }
@@ -465,7 +434,7 @@ function Invoke-UnderstandHelper([string[]]$helperArgs, [int]$timeoutSec = 600, 
 # What this PC can do for the understanding stage, in plain words. Changes nothing. The setup check and the tests use it.
 function Get-UnderstandingSupport {
     $o = [ordered]@{ sound = [bool](Get-ClipFfmpeg); screen = $false; python = $false; pythonSays = ''; wordTimes = $false; ears = ''; phrases = [bool](Test-CaptionSupport); songBySound = $false }
-    try { $o.screen = [bool](Get-ScreenReader) } catch { Add-SilentError $_ }
+    try { $o.screen = [bool](Test-ClipCan 'ReadText') } catch { Add-SilentError $_ }
     if (Get-UnderstandPython) {
         $c = Invoke-UnderstandHelper @('check') 60
         if ($c.PSObject.Properties['error'] -and $c.error) { $o.pythonSays = [string]$c.error }
@@ -786,7 +755,7 @@ function Write-UnderstandingFile([string]$path, $u) {
 function Add-MissingSongLength([string]$Recording, $u, [string]$file) {
     $need = @($u.songs | ForEach-Object { $_ } | Where-Object { $_ -and $_.player -and (-not $_.PSObject.Properties['length'] -or $null -eq $_.length) -and @($_.parts | ForEach-Object { $_ } | Where-Object { $_ -and $null -ne $_.from }).Count })
     if (-not $need) { return $false }
-    $reader = $null; try { $reader = Get-ScreenReader } catch { Add-SilentError $_ }; if (-not $reader) { return $false }
+    $reader = $null; try { $reader = Test-ClipCan 'ReadText' } catch { Add-SilentError $_ }; if (-not $reader) { return $false }
     $ff = Get-ClipFfmpeg; if (-not $ff) { return $false }
     $shot = Join-Path (Get-ClipTempDir) ("understand-len-{0}.jpg" -f [Guid]::NewGuid().ToString('N')); $changed = $false
     $vf = @(); if ([int]$u.recording.width -gt 0 -and [int]$u.recording.width -lt 2560) { $vf = @('-vf', 'scale=iw*2:ih*2:flags=lanczos') }
@@ -799,7 +768,7 @@ function Add-MissingSongLength([string]$Recording, $u, [string]$file) {
                     $t = [double]$p.start + $frac * ([double]$p.end - [double]$p.start); Remove-Item $shot -Force -ErrorAction SilentlyContinue
                     [void](Invoke-ClipFfmpeg $ff (@('-hide_banner', '-loglevel', 'error', '-y', '-ss', $t.ToString('0.###', $script:Inv), '-i', $Recording, '-frames:v', '1', '-update', '1') + $vf + @('-q:v', '2', $shot)) 'BelowNormal')
                     if (-not (Test-Path $shot)) { continue }
-                    $lines = @(); try { $lines = @(Read-ImageText $shot) } catch { Add-SilentError $_ }
+                    $lines = @(); try { $lines = @(Read-ClipFrameText $shot) } catch { Add-SilentError $_ }
                     # only what sits in and just under the player's own labels
                     $near = @($lines | Where-Object { $cx = $_.X + $_.W / 2; $cy = $_.Y + $_.H / 2; $cx -ge [double]$bx.x - 0.06 -and $cx -le [double]$bx.x + [double]$bx.w + 0.06 -and $cy -ge [double]$bx.y - 0.03 -and $cy -le [double]$bx.y + [double]$bx.h + 0.08 })
                     foreach ($c in $near) { $e = ConvertFrom-ClockText $c.Text; if ($null -eq $e) { continue }
@@ -850,7 +819,7 @@ function Get-RecordingUnderstanding([string]$Recording, [switch]$Again) {
     $samples = @(); $clock = $null; $step = 0
     if ($set.understandScreen -eq $false) { $tools.screen = 'The screen was not read: switched off in settings ("understandScreen": false).'; $tools.faces = 'Faces were not counted: switched off with the screen reading.' }
     else {
-        $reader = $null; try { $reader = Get-ScreenReader } catch { Add-SilentError $_ }
+        $reader = $null; try { $reader = Test-ClipCan 'ReadText' } catch { Add-SilentError $_ }
         $scr = Get-ScreenSamples $Recording $facts.seconds $facts.width; $samples = @($scr.Samples); $step = $scr.Step
         if (-not $reader) { $tools.screen = 'The text reader built into Windows was not available, so nothing was read off the screen.' }
         else { $clock = Find-PlayerClock $samples; $tools.screen = "Read the screen every $step seconds ($($samples.Count) pictures). " + $(if ($clock) { 'A player with a moving clock was found.' } else { 'No player clock was found on screen.' }) }
@@ -1019,7 +988,7 @@ function ConvertTo-LyricLines($looks, [double]$step) {
 # screen cannot be read on this PC.
 function Get-LyricTimeline([string]$file, $box, [double]$from, [double]$length, [double]$perSecond = 2.0) {
     if (-not $box -or $length -lt 0.5) { return $null }
-    $reader = $null; try { $reader = Get-ScreenReader } catch { Add-SilentError $_ }; if (-not $reader) { return $null }
+    $reader = $null; try { $reader = Test-ClipCan 'ReadText' } catch { Add-SilentError $_ }; if (-not $reader) { return $null }
     $ff = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ff) (Get-ClipToolName 'ffprobe'); $sw = 0; $sh = 0
     try { $wh = [string](& $probe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x $file | Select-Object -First 1); if ($wh -match '^(\d+)x(\d+)') { $sw = [int]$Matches[1]; $sh = [int]$Matches[2] } } catch { Add-SilentError $_ }
     if (-not $sw -or -not $sh) { return $null }
@@ -1035,7 +1004,7 @@ function Get-LyricTimeline([string]$file, $box, [double]$from, [double]$length, 
         $looks = @(); $words = @{}; $i = 0
         foreach ($shot in $shots) {
             $t = $from + $i / $perSecond; $i++
-            $lines = @(); try { $lines = @(Read-ImageText $shot.FullName) } catch { Add-SilentError $_ }
+            $lines = @(); try { $lines = @(Read-ClipFrameText $shot.FullName) } catch { Add-SilentError $_ }
             $lines = @($lines | Where-Object { $_.Text -notmatch '^-?\s?\d{1,2}[:.]\d{2}$' -and $_.H -gt 0 })
             if ($lines) {
                 $wh = Get-ClipImageSize $shot.FullName; $iw = $wh[0]; $ih = $wh[1]

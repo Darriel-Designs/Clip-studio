@@ -45,6 +45,33 @@ function Get-ClipDataDir([ValidateSet('Roaming', 'Local', 'Home')][string]$Kind 
     return [Environment]::GetFolderPath('LocalApplicationData')
 }
 
+# The folders this machine keeps typefaces in (the app's own Fonts folder is added by Text.ps1). Windows: the Fonts
+# folder and the one a font installed for this user alone goes to. A Mac: the system's, its Supplemental set (where
+# Arial, Arial Black and the other classic faces are), the machine's and the user's own.
+function Get-ClipFontDirs {
+    if (Test-ClipIsWindows) {
+        $w = [string]$env:WINDIR; if (-not $w) { $w = 'C:\Windows' }; $o = @(Join-Path $w 'Fonts')
+        $l = [string]$env:LOCALAPPDATA; if ($l) { $o += (Join-Path (Join-Path (Join-Path $l 'Microsoft') 'Windows') 'Fonts') }
+        return $o
+    }
+    $h = Get-ClipDataDir 'Home'
+    if (Test-ClipIsMac) { return @('/System/Library/Fonts', '/System/Library/Fonts/Supplemental', '/Library/Fonts', (Join-Path (Join-Path $h 'Library') 'Fonts')) }
+    return @('/usr/share/fonts', '/usr/local/share/fonts', (Join-Path (Join-Path (Join-Path $h '.local') 'share') 'fonts'))
+}
+
+# ----- what this machine can do -----
+# Test-ClipCan 'ReadText'    a text reader for a picture: the lines of text on it with their boxes
+# Test-ClipCan 'FindFaces'   a face finder for a picture: the faces on it with their boxes
+# Windows has both built in (WinRT OCR and FaceDetector): Windows PowerShell 5.1 asks them itself, PowerShell 7 through a
+# Windows PowerShell 5.1 child (Vision.ps1). A Mac has neither without a helper: a program at helpers/clip-vision (or the
+# one CLIP_VISION_HELPER names) that keeps the contract written in Vision.ps1. CLIP_CAN_NOT (a comma list, e.g.
+# "ReadText,FindFaces") takes abilities away, so a check can see what a machine without them gets.
+function Test-ClipCan([ValidateSet('ReadText', 'FindFaces')][string]$What) {
+    foreach ($n in @(([string]$env:CLIP_CAN_NOT) -split ',')) { if ($n.Trim() -eq $What) { return $false } }
+    if (Get-Command Test-ClipVisionReady -ErrorAction SilentlyContinue) { return [bool](Test-ClipVisionReady $What) }
+    return $false
+}
+
 # ----- starting a child script with no window -----
 # Start-Process -WindowStyle and the -WindowStyle switch of PowerShell itself exist only on Windows; elsewhere a child
 # started without a terminal has no window anyway. Splat this into Start-Process: @{ WindowStyle = 'Hidden' } on

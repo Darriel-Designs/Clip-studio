@@ -123,7 +123,7 @@ Check 'BOTH ROUTES: the headline crop read again by the text reader is the same 
     $p = New-ImScene 1080 1920 10; $f = Join-Path $imT 'h.png'; $p.Save($f); $lines = @([pscustomobject]@{ Text = 'BIG'; Y = 600.0; H = 90.0 }, [pscustomobject]@{ Text = 'TODAY'; Y = 700.0; H = 90.0 })
     $got = @{}
     foreach ($route in 'old', 'raw') { $n = 0
-        & { function Read-ImageText([string]$path) { $script:imN++; Copy-Item -LiteralPath $path (Join-Path $imT "crop-$route-$($script:imN).png") -Force; return @() }
+        & { function Read-ClipFrameText([string]$path) { $script:imN++; Copy-Item -LiteralPath $path (Join-Path $imT "crop-$route-$($script:imN).png") -Force; return @() }
             $script:imN = 0; if ($route -eq 'raw') { Invoke-ImRaw { [void](Get-HeadlineReadBack 'big words today' $lines $f) } } else { Invoke-ImOld { [void](Get-HeadlineReadBack 'big words today' $lines $f) } } } }
     foreach ($k in 1, 2) { $a = Join-Path $imT "crop-old-$k.png"; $b = Join-Path $imT "crop-raw-$k.png"; if (-not (Test-Path $a) -or -not (Test-Path $b)) { throw "crop $k was not made by both" }
         $c = [ClipStudio.Pixels]::Compare((Read-ImGdi $a), [ClipStudio.Pixels]::Read($b)); Equal "$($c[0]) $($c[1])" '0 0' } }

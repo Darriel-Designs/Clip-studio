@@ -12,11 +12,7 @@
 # route everywhere would move numbers on the app that runs today. CLIP_IMAGE_ROUTE=raw forces this route under 5.1 too
 # (for the checks that compare the two routes, and for making a clip with it), and nothing else reads that variable.
 #
-# What is NOT here, on purpose: measuring and drawing TEXT (Reaction-Layers.ps1 Get-CapFontSize, Get-CaptionTextWidth;
-# Reaction-Picture.ps1 Get-TextCapsRatio, Get-FirstFrameCardFit, New-FirstFrameCardPng; Cover-Design.ps1 Test-BrandFont).
-# Those ask the fonts installed on the PC through GDI+ and draw lettering with it; without a library there is nothing that
-# measures a font the same way, so they stay on System.Drawing (which works under PowerShell 7 on Windows) and are the
-# open part of the Mac work.
+# Measuring and drawing TEXT is Text.ps1 (the font files' own tables, and ffmpeg's drawtext), on the same two routes.
 # Dot-sourced by Common.ps1 after Platform.ps1. ASCII-only source.
 
 function Test-ClipDrawingRoute {
@@ -76,6 +72,27 @@ namespace ClipStudio {
       if (raw.Length != p.Bgra.Length) throw new InvalidDataException("ffmpeg gave " + raw.Length + " bytes for a " + s[0] + " x " + s[1] + " picture: " + path);
       p.Bgra = raw; return p;
     }
+    // ---- reading once per run: the picture measures ask about the same frames again and again (Get-SongArtBox reads each of
+    // its two frames up to three times), so they share one decoded copy. Keyed by the file's full path, length and time of
+    // last writing (a frame written again is read again); the most recently used kept up to CacheBytes. The copy is SHARED:
+    // only what reads a picture and never changes it may ask for it this way (PictureMath and LineLight below).
+    public static long CacheBytes = 400L * 1024 * 1024;
+    public static int CacheHits, CacheMisses;
+    static System.Collections.Generic.List<string> cacheKeys = new System.Collections.Generic.List<string>();
+    static System.Collections.Generic.Dictionary<string, Pixels> cache = new System.Collections.Generic.Dictionary<string, Pixels>();
+    public static Pixels ReadShared(string path) {
+      if (CacheBytes <= 0) return Read(path);
+      FileInfo fi = new FileInfo(path); if (!fi.Exists) throw new FileNotFoundException("no picture at " + path, path);
+      string key = fi.FullName.ToLowerInvariant() + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks; Pixels p;
+      lock (cache) { if (cache.TryGetValue(key, out p)) { cacheKeys.Remove(key); cacheKeys.Add(key); CacheHits++; return p; } }
+      p = Read(path);
+      lock (cache) {
+        CacheMisses++; cache[key] = p; cacheKeys.Remove(key); cacheKeys.Add(key); long used = 0; foreach (Pixels q in cache.Values) used += q.Bgra.Length;
+        while (used > CacheBytes && cacheKeys.Count > 1) { string old = cacheKeys[0]; cacheKeys.RemoveAt(0); used -= cache[old].Bgra.Length; cache.Remove(old); }
+      }
+      return p;
+    }
+    public static void ClearCache() { lock (cache) { cache.Clear(); cacheKeys.Clear(); } }
     // The size of the first video stream, asked of ffprobe.
     public static int[] Probe(string path) {
       string probe = Ffprobe; if (string.IsNullOrEmpty(probe) || !File.Exists(probe)) { string ff = Tool(Ffmpeg, "ffmpeg"); string dir = Path.GetDirectoryName(ff); string name = Path.GetFileName(ff).Replace("ffmpeg", "ffprobe"); probe = string.IsNullOrEmpty(dir) ? name : Path.Combine(dir, name); }
@@ -321,16 +338,16 @@ namespace ClipStudio {
     public static double[] ColumnSeams(byte[] raw, int w, int h, int n) { return RawPictureMath.ColumnSeams(raw, w, h, n); }
     public static double[] RowSeams(byte[] raw, int w, int h, int n) { return RawPictureMath.RowSeams(raw, w, h, n); }
     public static double[][] Movement(byte[] raw, int w, int h) { return RawPictureMath.Movement(raw, w, h); }
-    public static int[] ArtBox(string path, int px, int py, int pw, int ph) { return RawPictureMath.ArtBox(Pixels.Read(path), px, py, pw, ph); }
-    public static int[] ArtBoxBeside(string path, int px, int py, int pw, int ph) { return RawPictureMath.ArtBoxBeside(Pixels.Read(path), px, py, pw, ph); }
-    public static double BoxChange(string pathA, string pathB, int x, int y, int w, int h) { return RawPictureMath.BoxChange(Pixels.Read(pathA), Pixels.Read(pathB), x, y, w, h); }
+    public static int[] ArtBox(string path, int px, int py, int pw, int ph) { return RawPictureMath.ArtBox(Pixels.ReadShared(path), px, py, pw, ph); }
+    public static int[] ArtBoxBeside(string path, int px, int py, int pw, int ph) { return RawPictureMath.ArtBoxBeside(Pixels.ReadShared(path), px, py, pw, ph); }
+    public static double BoxChange(string pathA, string pathB, int x, int y, int w, int h) { return RawPictureMath.BoxChange(Pixels.ReadShared(pathA), Pixels.ReadShared(pathB), x, y, w, h); }
   }
 }
 '@
 $script:ClipLineLightForward = @'
 namespace ClipStudio {
   public static class LineLight {
-    public static double[] Of(string path, int[] boxes) { return RawPictureMath.LineLight(Pixels.Read(path), boxes); }
+    public static double[] Of(string path, int[] boxes) { return RawPictureMath.LineLight(Pixels.ReadShared(path), boxes); }
   }
 }
 '@
