@@ -37,6 +37,8 @@ Check 'the page starts the clipboard write from the click with the text as a pro
     $js = [IO.File]::ReadAllText($wcPage)
     foreach ($w in 'new window.ClipboardItem(', 'navigator.clipboard.write(', 'textP.then(function (t) { return new Blob(', 'navigator.clipboard.writeText', "document.execCommand('copy')", 'function canDefer') { if (-not $js.Contains($w)) { throw "page.js lacks: $w" } }
     if ($js -match "postJson\('/api/post/copy', capBody\(\)\)\.then\(function \(r\) \{\s*st\.lastCopy") { throw 'copyCaption still copies after the fetch' }
+    foreach ($w in 'function openBlankTab', "window.open('', '_blank')", 'w.opener = null', 'function goTab', 'function closeTab') { if (-not $js.Contains($w)) { throw "page.js lacks: $w" } }
+    if ($js.Contains("window.open(d.UploadUrl")) { throw 'the posting window is still opened straight after the fetch' }
     if ($js -match 'navigator\.platform|userAgent|appVersion') { throw 'page code does its own platform test; the word must come from the server (Can.CopyKey)' }
 }
 
@@ -65,12 +67,28 @@ else {
         # __arm(mode): 'defer' = ClipboardItem + write present (Safari's way); 'plain' = no ClipboardItem, writeText only; 'refuse' = write rejects, no writeText, execCommand says no
         $standins = @'
 (function () {
-  window.__opened = []; window.open = function (u) { window.__opened.push(String(u)); return null; };
+  // window.open: records every call as { args, beforeAnswer }; __openMode 'fake' answers a stand-in window (location.replace and close recorded), 'blocked' answers null (a pop-up blocker)
+  window.__opened = []; window.__openMode = 'fake'; window.__tab = null;
+  window.open = function () {
+    var a = Array.prototype.slice.call(arguments).map(String); window.__opened.push({ args: a, beforeAnswer: !window.__answered });
+    if (window.__openMode === 'blocked') { return null; }
+    var w = { closed: false, opener: 'parent', navigatedTo: null, location: { replace: function (u) { w.navigatedTo = String(u); } }, close: function () { w.closed = true; } };
+    window.__tab = w; return w;
+  };
   var realFetch = window.fetch.bind(window); window.__answered = false;
-  window.fetch = function (u, o) { var p = realFetch(u, o); if (/\/api\/post\/(copy|manual)/.test(String(u))) { p = p.then(function (r) { window.__answered = true; return r; }); } return p; };
+  // window.__forceUrl: the hand-post answer gets this UploadUrl (the test server has no posting site to name; it says none)
+  window.__forceUrl = '';
+  window.fetch = function (u, o) {
+    var p = realFetch(u, o);
+    if (/\/api\/post\/manual/.test(String(u)) && window.__forceUrl) {
+      p = p.then(function (r) { return r.text().then(function (s) { var j; try { j = JSON.parse(s); } catch (x) { return new Response(s, { status: r.status, headers: r.headers }); } if (r.ok && j.data) { j.data.UploadUrl = window.__forceUrl; } return new Response(JSON.stringify(j), { status: r.status, headers: r.headers }); }); });
+    }
+    if (/\/api\/post\/(copy|manual)/.test(String(u))) { p = p.then(function (r) { window.__answered = true; return r; }); }
+    return p;
+  };
   window.__rec = null;
   window.__arm = function (mode) {
-    window.__answered = false; window.__rec = { writes: 0, writeTexts: 0, beforeAnswer: null, text: null, afterAnswerWriteText: null, exec: 0 };
+    window.__answered = false; window.__opened = []; window.__tab = null; window.__rec = { writes: 0, writeTexts: 0, beforeAnswer: null, text: null, afterAnswerWriteText: null, exec: 0 };
     var cb = navigator.clipboard;
     if (mode === 'plain') { window.ClipboardItem = undefined; } else { window.ClipboardItem = function (o) { this.o = o; }; }
     cb.write = function (items) {
@@ -134,6 +152,43 @@ else {
             if ($o.rec.writes -ne 1) { throw "after the second press: $($o.rec.writes) clipboard writes (first status '$s1', now '$($o.st)')" }
             Test-WcSame $o.rec.beforeAnswer $true 'started before the server answered'; if (-not $o.rec.text) { throw 'no text reached the clipboard' }
             if ($o.st -notmatch '^Caption copied\. Drag the file in') { throw "status: $($o.st)" }
+        }
+        Check 'Post by hand when the server names no upload page: the blank window opened in the click is closed again (today nothing opens), and the caption is still copied' {
+            Invoke-WcJs 'window.ClipPostPage.state.dirty = true; 1' | Out-Null
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 2500
+            $o = Invoke-WcJs '({ n: window.__opened.length, closed: window.__tab.closed, nav: window.__tab.navigatedTo, st: document.getElementById(''po-status'').textContent })'
+            Test-WcSame $o.n 1 'windows opened'; Test-WcSame $o.closed $true 'closed'; Test-WcSame $o.nav $null 'navigated'
+            if ($o.st -notmatch '^Caption copied\. Drag the file in') { throw "status: $($o.st)" }
+            Invoke-WcJs "window.__forceUrl = 'https://upload.example.test/tiktok'; 1" | Out-Null
+        }
+        Check 'Post by hand opens a BLANK window inside the click (before the server answers, once, no noopener so there is a handle), cuts its opener, and sets its address to the upload page when the answer comes; no second window' {
+            Invoke-WcJs 'window.ClipPostPage.state.dirty = true; 1' | Out-Null
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null
+            $inClick = Invoke-WcJs '({ n: window.__opened.length, args: window.__opened.length ? window.__opened[0].args.join(''|'') : '''', before: window.__opened.length ? window.__opened[0].beforeAnswer : null, nav: window.__tab ? window.__tab.navigatedTo : ''none'' })'
+            Test-WcSame $inClick.n 1 'windows opened synchronously in the click'; Test-WcSame $inClick.args '|_blank' 'open arguments (blank address, no noopener)'; Test-WcSame $inClick.before $true 'opened before the server answered'
+            Start-Sleep -Milliseconds 2500
+            $o = Invoke-WcJs '({ n: window.__opened.length, opener: window.__tab.opener, nav: window.__tab.navigatedTo, closed: window.__tab.closed, up: window.ClipPostPage.state.lastManual.UploadUrl })'
+            Test-WcSame $o.n 1 'windows opened in all'; Test-WcSame $o.opener $null 'opener cut'; Test-WcSame $o.closed $false 'window kept'
+            if (-not $o.up) { throw 'the server sent no UploadUrl' }; Test-WcSame $o.nav $o.up 'the address set on the window'
+        }
+        Check 'when the browser refuses the blank window (null), the upload page is opened after the answer the old way: noopener,noreferrer, once' {
+            Invoke-WcJs "window.__openMode = 'blocked'; 1" | Out-Null; Invoke-WcJs 'window.ClipPostPage.state.dirty = true; 1' | Out-Null
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 2500
+            $o = Invoke-WcJs '({ n: window.__opened.length, a0: window.__opened[0].args.join(''|''), a1: window.__opened.length > 1 ? window.__opened[1].args.join(''|'') : '''', up: window.ClipPostPage.state.lastManual.UploadUrl, st: document.getElementById(''po-status'').textContent })'
+            Test-WcSame $o.n 2 'open calls (the blank try, then the old way)'; Test-WcSame $o.a0 '|_blank' 'first call'; Test-WcSame $o.a1 ($o.up + '|_blank|noopener,noreferrer') 'second call'
+            if ($o.st -notmatch '^Caption copied\. Drag the file in') { throw "status: $($o.st)" }
+            Invoke-WcJs "window.__openMode = 'fake'; 1" | Out-Null
+        }
+        Check 'when the server refuses the hand-post (an error answer), the blank window is closed and never given an address, and the words show' {
+            Invoke-WcJs 'window.ClipPostPage.state.dirty = true; window.ClipPostPage.state.cur = Object.assign({}, window.ClipPostPage.state.cur, { Name: ''no-such-clip.mp4'' }); 1' | Out-Null
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 800
+            Invoke-WcJs "__arm('defer')" | Out-Null; Invoke-WcJs 'document.getElementById(''po-post'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 2500
+            $o = Invoke-WcJs '({ n: window.__opened.length, closed: window.__tab ? window.__tab.closed : null, nav: window.__tab ? window.__tab.navigatedTo : ''none'', st: document.getElementById(''po-status'').textContent })'
+            Test-WcSame $o.n 1 'windows opened'; Test-WcSame $o.closed $true 'blank window closed'; Test-WcSame $o.nav $null 'never navigated'
+            if ($o.st -notmatch 'Not a clip in the post queue') { throw "status: $($o.st)" }
         }
         Check 'a server that answers the copy request with an error shows its words, and nothing is claimed copied' {
             Invoke-WcJs "__arm('defer')" | Out-Null

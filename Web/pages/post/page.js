@@ -309,16 +309,29 @@
         }
         // the hand-post step copies too, in the same click: the clipboard write starts now and the server's answer fills it in
         var manualP = api.postJson('/api/post/manual', capBody()).then(function (r) { return r.data; });
+        var tab = openBlankTab();      // the posting window is opened NOW, inside the click (Safari's pop-up blocker refuses one opened after the fetch); its address is set when the answer comes
         copyTextLater(manualP.then(function (d) { return d.Caption; })).then(function (o) {
           return manualP.then(function (d) {
             var how = o.how;
             st.lastCopy = d.Caption; st.lastCopyHow = how; st.lastManual = d;
-            if (d.UploadUrl) { window.open(d.UploadUrl, '_blank', 'noopener,noreferrer'); }
+            if (d.UploadUrl) { goTab(tab, d.UploadUrl); } else { closeTab(tab); }
             setStatus((how === 'none' ? 'Copy the caption, then drag the file in, paste, post.' : 'Caption copied. Drag the file in, paste, post.'),
               'Drag the file into TikTok, paste the caption (Ctrl+V), post it, then click Mark posted (under More). Showing the file is not available here yet: it is ' + d.Path);
           });
-        }).then(null, refused);
+        }).then(null, function (e) { closeTab(tab); refused(e); });
       }
+      // A blank window opened inside the click, so that a pop-up blocker that wants a user gesture (Safari) sees one. Opened WITHOUT 'noopener' (that makes window.open answer null, and then there is nothing to set the address on);
+      // opener is cut right after, which is what noopener does. null when the browser refused it: goTab then opens the address the old way, after the answer, as before.
+      function openBlankTab() {
+        var w = null; try { w = window.open('', '_blank'); } catch (x) { w = null; }
+        if (w) { try { w.opener = null; } catch (x) { } }
+        return w;
+      }
+      function goTab(w, url) {
+        if (w && !w.closed) { try { w.location.replace(url); return; } catch (x) { try { w.close(); } catch (y) { } } }
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      function closeTab(w) { if (w) { try { w.close(); } catch (x) { } } }
       function refused(e) { setStatus(String(e.message || e), null, e.status === 409 ? '' : 'bad'); if (e.status === 409) { more.open(true); } }
       // the autopilot job: Post is off while it runs; its result says what happened (Post-Queue.ps1:239-253 Check-Posting)
       function watchPost(id, q) {
