@@ -9,6 +9,96 @@ $script:ToolsDir = Join-Path $PSScriptRoot 'tools'
 $script:SettingsFile = Join-Path $PSScriptRoot 'settings.json'; if ($env:CLIPSTUDIO_SETTINGS_FILE) { $script:SettingsFile = $env:CLIPSTUDIO_SETTINGS_FILE }      # the web server hands its own settings file to every child it starts (tests point it at a copy); unset, the app's own
 $script:WhisperModelRel = 'models/ggml-small.en.bin'
 
+# ---------- the app's own working folders (each one a seam a test can point elsewhere) ----------
+# Unset, every answer is exactly the folder the app always used. Set, the app writes nothing into tools\ or %TEMP% for it.
+#   CLIP_WORK_DIR   the work folder (subtitle and picture files a make writes and removes)   tools\work
+#   CLIP_CACHE_DIR  the picture caches                                                       per kind, see Get-ClipCacheDir
+#   CLIP_CHAT_DIR   the chats about a clip                                                   <temp>\clip-chat
+# The work folder. Made when it is not there.
+function Get-ClipWorkDir {
+    $d = [string]$env:CLIP_WORK_DIR; if (-not $d) { $d = Join-Path $script:ToolsDir 'work' }
+    if (-not [IO.Directory]::Exists($d)) { New-Item -ItemType Directory -Force $d | Out-Null }
+    return $d
+}
+# True when the work folder is the app's own tools\work (CLIP_WORK_DIR unset, or naming that same folder).
+function Test-ClipWorkDirUsual {
+    $d = [string]$env:CLIP_WORK_DIR; if (-not $d) { return $true }
+    $u = Join-Path $script:ToolsDir 'work'
+    try { return ([IO.Path]::GetFullPath($d).TrimEnd('\', '/') -ieq [IO.Path]::GetFullPath($u).TrimEnd('\', '/')) } catch { return $false }
+}
+# A new file name in the work folder: Path (the file itself) and Rel (what is handed to ffmpeg, run in the tools folder).
+# In tools\work both are what the app always wrote: Rel 'work/<id><ext>', Path the tools folder joined with it. Elsewhere Rel is
+# the full path: hand it to ffmpeg through ConvertTo-ClipFilterPath, and back to a file through Resolve-ClipWorkPath.
+function New-ClipWorkFile([string]$Ext = '') {
+    $name = [Guid]::NewGuid().ToString('N') + $Ext
+    if (Test-ClipWorkDirUsual) { [void](Get-ClipWorkDir); $rel = "work/$name"; return [pscustomobject]@{ Path = (Join-Path $script:ToolsDir $rel); Rel = $rel } }
+    $p = Join-Path (Get-ClipWorkDir) $name
+    return [pscustomobject]@{ Path = $p; Rel = $p }
+}
+# The file a work name stands for: a name relative to the tools folder (as the app always had them), or a full path as it is.
+function Resolve-ClipWorkPath([string]$Rel) { if ([IO.Path]::IsPathRooted($Rel)) { return $Rel }; return (Join-Path $script:ToolsDir $Rel) }
+# A file name written into an ffmpeg filter option (whisper's destination, subtitles' f). A name relative to the tools folder is
+# left exactly as it is. A full path gets forward slashes, its colons escaped and single quotes round it (and a quote inside it
+# escaped for both of ffmpeg's levels), so a drive letter, a space or an apostrophe in the folder cannot break the filter.
+function ConvertTo-ClipFilterPath([string]$Rel) {
+    if (-not [IO.Path]::IsPathRooted($Rel)) { return $Rel }
+    $p = ($Rel -replace '\\', '/') -replace ':', '\:'
+    return ("'" + (($p -split "'") -join "'\\\''") + "'")
+}
+# A picture cache folder, made when it is not there. With CLIP_CACHE_DIR: that folder (and <kind> under it). Unset, where each
+# cache always was: brandframes and recthumbs in tools\, anything else under <temp>\clip-review (facebox, preview, thumbs...).
+function Get-ClipCacheDir([string]$Kind = '') {
+    $base = [string]$env:CLIP_CACHE_DIR
+    if ($base) { $d = $(if ($Kind) { Join-Path $base $Kind } else { $base }) }
+    elseif ($Kind -in 'brandframes', 'recthumbs') { $d = Join-Path $script:ToolsDir $Kind }
+    else { $d = Join-Path (Get-ClipTempDir) 'clip-review'; if ($Kind) { $d = Join-Path $d $Kind } }
+    if (-not [IO.Directory]::Exists($d)) { New-Item -ItemType Directory -Force $d | Out-Null }
+    return $d
+}
+# The folder the chats about each clip are kept in (one <clip>.json each). Not made here: the chat that writes makes it.
+function Get-ClipChatDir { $d = [string]$env:CLIP_CHAT_DIR; if ($d) { return $d }; return (Join-Path (Get-ClipTempDir) 'clip-chat') }
+# The user's own videos folder: Windows' Videos (as the app always asked), a Mac's Movies, elsewhere what .NET says or ~/Videos.
+function Get-ClipVideosDir {
+    if (Test-ClipIsWindows) { return [Environment]::GetFolderPath('MyVideos') }
+    $h = Get-ClipDataDir 'Home'
+    if (Test-ClipIsMac) { return (Join-Path $h 'Movies') }
+    $v = [Environment]::GetFolderPath('MyVideos'); if ($v) { return $v }
+    return (Join-Path $h 'Videos')
+}
+
+# ---------- the clip notes lock ----------
+# One writer at a time on any clips.json, across every process of the app (the web server's runspaces, the jobs, the hotkeys,
+# the windows). The lock is held by this runspace from the outermost call: a call made while it is held (a record write that
+# saves through Update-ClipMeta) just runs. What is taken:
+#   Windows       the named mutex ClipStudioClipNotes, as the app always did (so any copy of the app still running is kept
+#                 out), and, when Platform.ps1 has it, the lock file of Use-ClipFileLock with the same name
+#   elsewhere     the lock file (Use-ClipFileLock); the named mutex only while that is not there
+# -TimeoutMs: how long to wait. Busy after that: -RunIfBusy runs the script anyway (what Update-ClipMeta always did), otherwise
+# it throws and nothing is changed. Returns what the script returns.
+$script:ClipNotesHeld = 0
+function Use-ClipNotesLock([Parameter(Mandatory = $true)][scriptblock]$Script, [int]$TimeoutMs = 15000, [switch]$RunIfBusy) {
+    $cnlBody = $Script; $cnlBusy = 'The clip notes are busy with something else. Nothing was changed; try again in a moment.'
+    if ($script:ClipNotesHeld -gt 0) { return (& $cnlBody) }
+    $cnlFile = [bool](Get-Command Use-ClipFileLock -CommandType Function -ErrorAction SilentlyContinue)
+    $cnlMx = $null; $cnlGot = $false
+    if ((Test-ClipIsWindows) -or -not $cnlFile) {
+        $cnlMx = New-Object Threading.Mutex($false, 'ClipStudioClipNotes')
+        try { $cnlGot = $cnlMx.WaitOne($TimeoutMs) } catch [Threading.AbandonedMutexException] { $cnlGot = $true }      # the last holder was killed: the lock is ours
+        if (-not $cnlGot -and -not $RunIfBusy) { $cnlMx.Dispose(); throw $cnlBusy }
+    }
+    try {
+        if (-not $cnlFile) { $script:ClipNotesHeld++; try { return (& $cnlBody) } finally { $script:ClipNotesHeld-- } }
+        $cnlState = @{ Ran = $false }
+        try {
+            return (Use-ClipFileLock -Name 'ClipStudioClipNotes' -TimeoutMs $TimeoutMs -Script { $cnlState.Ran = $true; $script:ClipNotesHeld++; try { & $cnlBody } finally { $script:ClipNotesHeld-- } })
+        } catch {
+            if ($cnlState.Ran) { throw }      # the script itself failed: its own error
+            if (-not $RunIfBusy) { throw $cnlBusy }
+            $script:ClipNotesHeld++; try { return (& $cnlBody) } finally { $script:ClipNotesHeld-- }
+        }
+    } finally { if ($cnlMx) { if ($cnlGot) { try { $cnlMx.ReleaseMutex() } catch { } }; $cnlMx.Dispose() } }
+}
+
 function Get-ClipSettings {
     # blur / crop are the old names for the Fit / Fill layouts; kept so older scripts keep working.
     $s = [ordered]@{ blur = $true; crop = $true; captions = $true; highlightCount = 8; highlightSeconds = 45
@@ -76,7 +166,7 @@ function Save-TextSafe([string]$Path, [string]$Text) {
 # the creator on their green screen, full frame, no game. The clip maker then removes the green and can put the
 # creator anywhere at any size. Camera files live in Videos\Camera and carry real clock times, so they can be
 # lined up with the recording; the fine alignment is done by matching the sound of the creator's voice.
-$script:CamDir = Join-Path ([Environment]::GetFolderPath('MyVideos')) 'Camera'
+$script:CamDir = Join-Path (Get-ClipVideosDir) 'Camera'      # Videos\Camera on Windows as always; Movies/Camera on a Mac (never an empty folder name at load)
 # One call to Streamlabs Desktop over its control channel. Returns the answer, or $null when Streamlabs is not running.
 function Invoke-SlobsCall([string]$resource, [string]$method, $callArgs = @()) {
     $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', 'slobs', [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
@@ -216,16 +306,17 @@ function Get-CamCutout([string]$in, $pieces, [string]$key, [int]$W, [int]$H, [st
 # -Replace: the clip's notes are started afresh with only these fields (the AI's own cut plans a clip from nothing,
 # so what an earlier plan left must not linger).
 function Update-ClipMeta([string]$MetaFile, [string]$ClipBase, [hashtable]$Values, [switch]$OnlyIfExists, [switch]$Replace) {
-    $mx = New-Object Threading.Mutex($false, 'ClipStudioClipNotes'); $got = $false
-    try {
-        try { $got = $mx.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $got = $true }      # the last holder was killed: the lock is ours
-        $all = @(); if ([IO.File]::Exists($MetaFile)) { try { $all = @((Get-Content -LiteralPath $MetaFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { $all = @() } }
-        $e = $all | Where-Object { $_.clip -eq $ClipBase } | Select-Object -First 1
-        if (-not $e) { if ($OnlyIfExists) { return }; $e = [pscustomobject]@{ clip = $ClipBase }; $all += $e }
-        if ($Replace) { foreach ($old in @($e.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'clip' })) { $e.PSObject.Properties.Remove($old) } }
-        foreach ($k in @($Values.Keys)) { if ($null -eq $Values[$k]) { $e.PSObject.Properties.Remove([string]$k) } else { $e | Add-Member -NotePropertyName ([string]$k) -NotePropertyValue $Values[$k] -Force } }
-        Save-TextSafe $MetaFile (ConvertTo-Json @($all) -Depth 8)
-    } finally { if ($got) { try { $mx.ReleaseMutex() } catch { } }; $mx.Dispose() }
+    # the lock (Use-ClipNotesLock) waits up to 15 s as it always did, and then writes anyway; the script reads only $cumArgs, so no
+    # variable of the lock's own can stand in for one of these
+    $cumArgs = @{ MetaFile = $MetaFile; ClipBase = $ClipBase; Values = $Values; OnlyIfExists = [bool]$OnlyIfExists; Replace = [bool]$Replace }
+    [void](Use-ClipNotesLock -TimeoutMs 15000 -RunIfBusy -Script {
+        $all = @(); if ([IO.File]::Exists($cumArgs.MetaFile)) { try { $all = @((Get-Content -LiteralPath $cumArgs.MetaFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { $all = @() } }
+        $e = $all | Where-Object { $_.clip -eq $cumArgs.ClipBase } | Select-Object -First 1
+        if (-not $e) { if ($cumArgs.OnlyIfExists) { return }; $e = [pscustomobject]@{ clip = $cumArgs.ClipBase }; $all += $e }
+        if ($cumArgs.Replace) { foreach ($old in @($e.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'clip' })) { $e.PSObject.Properties.Remove($old) } }
+        foreach ($k in @($cumArgs.Values.Keys)) { if ($null -eq $cumArgs.Values[$k]) { $e.PSObject.Properties.Remove([string]$k) } else { $e | Add-Member -NotePropertyName ([string]$k) -NotePropertyValue $cumArgs.Values[$k] -Force } }
+        Save-TextSafe $cumArgs.MetaFile (ConvertTo-Json @($all) -Depth 8)
+    })
 }
 
 # ---------- errors that used to vanish ----------
@@ -339,12 +430,9 @@ function Get-AudioTrackIndex([string]$file, [string]$who) {
 function Get-SpeechSegments([string]$file, [int]$startSec, [int]$lengthSec, [string]$who = 'both') {
     if (-not (Test-CaptionSupport)) { return @() }
     $trk = Get-AudioTrackIndex $file $who
-    $work = Join-Path $script:ToolsDir 'work'
-    New-Item -ItemType Directory -Force $work | Out-Null
-    $rel = "work/$([Guid]::NewGuid().ToString('N')).srt"
-    $af = "aresample=16000,whisper=model=$(Get-SpeechModelRel):language=$(Get-SpeechLang):queue=10:destination=$($rel):format=srt:use_gpu=false"
+    $wf = New-ClipWorkFile '.srt'; $path = $wf.Path      # tools\work as always, or CLIP_WORK_DIR
+    $af = "aresample=16000,whisper=model=$(Get-SpeechModelRel):language=$(Get-SpeechLang):queue=10:destination=$(ConvertTo-ClipFilterPath $wf.Rel):format=srt:use_gpu=false"
     $r = Invoke-ClipFfmpeg (Get-FullFfmpeg) @('-hide_banner', '-loglevel', 'error', '-y', '-ss', "$startSec", '-t', "$lengthSec", '-i', $file, '-map', "0:a:$trk", '-vn', '-af', $af, '-f', 'null', '-') 'BelowNormal' $script:ToolsDir
-    $path = Join-Path $script:ToolsDir $rel
     try {
         if ($r.ExitCode -ne 0 -or -not (Test-Path $path)) { return @() }
         $segs = @()
@@ -366,12 +454,9 @@ function Get-SpeechSegments([string]$file, [int]$startSec, [int]$lengthSec, [str
 # Returns the words Whisper hears in one stretch of a recording (sound descriptions removed).
 function Get-SpeechText([string]$file, [int]$startSec, [int]$lengthSec) {
     if (-not (Test-CaptionSupport)) { return '' }
-    $work = Join-Path $script:ToolsDir 'work'
-    New-Item -ItemType Directory -Force $work | Out-Null
-    $rel = "work/$([Guid]::NewGuid().ToString('N')).txt"
-    $af = "aresample=16000,whisper=model=$(Get-SpeechModelRel):language=$(Get-SpeechLang):queue=10:destination=$($rel):format=text:use_gpu=false"
+    $wf = New-ClipWorkFile '.txt'; $path = $wf.Path      # tools\work as always, or CLIP_WORK_DIR
+    $af = "aresample=16000,whisper=model=$(Get-SpeechModelRel):language=$(Get-SpeechLang):queue=10:destination=$(ConvertTo-ClipFilterPath $wf.Rel):format=text:use_gpu=false"
     $r = Invoke-ClipFfmpeg (Get-FullFfmpeg) @('-hide_banner', '-loglevel', 'error', '-y', '-ss', "$startSec", '-t', "$lengthSec", '-i', $file, '-vn', '-af', $af, '-f', 'null', '-') 'BelowNormal' $script:ToolsDir
-    $path = Join-Path $script:ToolsDir $rel
     try {
         if ($r.ExitCode -ne 0 -or -not (Test-Path $path)) { return '' }
         $text = [IO.File]::ReadAllText($path)
@@ -379,18 +464,16 @@ function Get-SpeechText([string]$file, [int]$startSec, [int]$lengthSec) {
     } finally { Remove-Item $path -Force -ErrorAction SilentlyContinue }
 }
 
-# Transcribes a clip with Whisper and returns the path (relative to the tools folder) of a cleaned
-# subtitle file, or $null if nothing was said.
+# Transcribes a clip with Whisper and returns the name of a cleaned subtitle file, or $null if nothing was said. In tools\work
+# (CLIP_WORK_DIR unset) that is the path relative to the tools folder, as it always was ('work/<id>.srt'); with CLIP_WORK_DIR it
+# is the file's full path. Either way: Resolve-ClipWorkPath gives the file, ConvertTo-ClipFilterPath the name for a filter.
 function New-ClipCaptions([string]$clipPath, [string]$who = 'both') {
     if (-not (Test-CaptionSupport)) { return $null }
     $trk = Get-AudioTrackIndex $clipPath $who
-    $work = Join-Path $script:ToolsDir 'work'
-    New-Item -ItemType Directory -Force $work | Out-Null
-    $id = [Guid]::NewGuid().ToString('N')
-    $rawRel = "work/$id.raw.srt"; $cleanRel = "work/$id.srt"
-    $af = "aresample=16000,whisper=model=$(Get-SpeechModelRel):language=$(Get-SpeechLang):queue=6:destination=$($rawRel):format=srt:max_len=22:use_gpu=false"
+    $raw = New-ClipWorkFile '.raw.srt'; $rawPath = $raw.Path
+    $cleanRel = $raw.Rel -replace '\.raw\.srt$', '.srt'
+    $af = "aresample=16000,whisper=model=$(Get-SpeechModelRel):language=$(Get-SpeechLang):queue=6:destination=$(ConvertTo-ClipFilterPath $raw.Rel):format=srt:max_len=22:use_gpu=false"
     $r = Invoke-ClipFfmpeg (Get-FullFfmpeg) @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clipPath, '-map', "0:a:$trk", '-vn', '-af', $af, '-f', 'null', '-') 'Idle' $script:ToolsDir
-    $rawPath = Join-Path $script:ToolsDir $rawRel
     if ($r.ExitCode -ne 0 -or -not (Test-Path $rawPath)) { return $null }
     try {
         $blocks = ([IO.File]::ReadAllText($rawPath) -replace "`r", '') -split "`n\s*`n"
@@ -406,7 +489,7 @@ function New-ClipCaptions([string]$clipPath, [string]$who = 'both') {
             $n++; $out.Add("$n"); $out.Add($lines[$ti]); $out.Add($text); $out.Add('')
         }
         if ($n -eq 0) { return $null }
-        [IO.File]::WriteAllText((Join-Path $script:ToolsDir $cleanRel), ($out -join "`n"))
+        [IO.File]::WriteAllText((Resolve-ClipWorkPath $cleanRel), ($out -join "`n"))
         return $cleanRel
     } finally { Remove-Item $rawPath -Force -ErrorAction SilentlyContinue }
 }
@@ -852,7 +935,12 @@ function Invoke-AiMessages([string]$bodyJson, [int]$timeoutSec = 240) {
 # Makes a project that was just written into CapCut's project folder show up in CapCut.
 # CapCut only reads its project list when it starts, so: start it, or if it is already open, close it
 # the normal way (it saves on its own) and start it again. Returns a line to show the user.
+# Off Windows nothing is started or closed for you (how CapCut is restarted on a Mac is not known): it says what to do.
 function Show-InCapCut {
+    if (-not (Test-ClipIsWindows)) {
+        if ((Test-ClipIsMac) -and [IO.Directory]::Exists('/Applications/CapCut.app')) { return 'Open CapCut (close it first if it is open): the project is first in the list.' }
+        return 'CapCut is not installed, so only the separate pieces were saved.'
+    }
     $exe = Join-Path $env:LOCALAPPDATA 'CapCut\Apps\CapCut.exe'
     if (-not (Test-Path $exe)) { return 'CapCut is not installed, so only the separate pieces were saved.' }
     $running = @(Get-Process CapCut -ErrorAction SilentlyContinue)
@@ -869,7 +957,7 @@ function Show-InCapCut {
 # ---------- learning: the streamer's standing rules, and ideas for the app itself ----------
 # house-rules.txt: one rule per line, in plain words. Every Claude step (picking clips, chat, ask for changes) is told to follow them.
 # app-ideas.txt: things the app could not do or should do better, noted as they come up. Read when the app is next worked on.
-$script:FeedbackDir = Join-Path $PSScriptRoot 'Feedback'
+$script:FeedbackDir = Join-Path $PSScriptRoot 'Feedback'; if ($env:CLIP_FEEDBACK_DIR) { $script:FeedbackDir = [string]$env:CLIP_FEEDBACK_DIR }      # a test points every script (Review-App, Send-Feedback, the setup check) at its own copy
 $script:RulesFile = Join-Path $script:FeedbackDir 'house-rules.txt'
 $script:IdeasFile = Join-Path $script:FeedbackDir 'app-ideas.txt'
 function Initialize-Feedback {
@@ -980,11 +1068,40 @@ function Get-SocialTagAss($o) {
     return "{\q2\fs$fs}" + $(if ($lead) { "$lead\h\h" } else { '' }) + ($bits -join '\h\h\h')
 }
 
-# Puts one finished clip into CapCut exactly as it was made, and returns a line to show the user.
-function Send-ClipToCapCut([string]$file, [string]$name) {
-    if (-not (Test-Path (Join-Path $env:LOCALAPPDATA 'CapCut\User Data\Projects\com.lveditor.draft'))) { return 'CapCut is not installed on this PC, so nothing was sent.' }
-    $out = & (Join-Path $PSScriptRoot 'New-CapCutDraft.ps1') -ClipFile $file -Name $name
-    return "Sent to CapCut as it is, with everything on it. " + (Show-InCapCut)
+# CapCut's own project folder, or $null when it is not there. CLIP_CAPCUT_DIR first (a test's folder); then Windows:
+# %LOCALAPPDATA%\CapCut\User Data\Projects\com.lveditor.draft, as the app always looked; a Mac:
+# ~/Movies/CapCut/User Data/Projects/com.lveditor.draft (where CapCut for Mac is said to keep it: NOT looked up on a Mac yet).
+function Get-CapCutDraftsDir {
+    $d = [string]$env:CLIP_CAPCUT_DIR
+    if (-not $d) {
+        if (Test-ClipIsWindows) { $l = Get-ClipDataDir 'Local'; if (-not $l) { return $null }; $d = Join-Path $l 'CapCut\User Data\Projects\com.lveditor.draft' }
+        elseif (Test-ClipIsMac) { $d = Join-Path (Join-Path (Join-Path (Join-Path (Get-ClipVideosDir) 'CapCut') 'User Data') 'Projects') 'com.lveditor.draft' }
+        else { return $null }
+    }
+    $d = $d.TrimEnd('\', '/'); if ([IO.Directory]::Exists($d)) { return $d }
+    return $null
+}
+# Puts one finished clip into CapCut exactly as it was made, and returns a line to show the user (-AsResult: @{ ok; said }).
+# The project is written by New-CapCutDraft.ps1. While that script only knows the Windows folder (no -DraftsRoot), it is run only
+# for that folder: never for CLIP_CAPCUT_DIR (a test must not write into the real CapCut) and never on a Mac, which says so.
+function Send-ClipToCapCut([string]$file, [string]$name, [switch]$AsResult) {
+    $ok = $false
+    $dir = Get-CapCutDraftsDir
+    if (-not $dir) { $said = $(if (Test-ClipIsWindows) { 'CapCut is not installed on this PC, so nothing was sent.' } else { 'CapCut is not installed on this computer, so nothing was sent.' }) }
+    else {
+        $writer = Join-Path $PSScriptRoot 'New-CapCutDraft.ps1'
+        $takesRoot = $false; try { $takesRoot = [bool](Get-Command $writer -ErrorAction Stop).Parameters.ContainsKey('DraftsRoot') } catch { }
+        $usual = (Test-ClipIsWindows) -and -not $env:CLIP_CAPCUT_DIR
+        if (-not $takesRoot -and -not $usual) { $said = 'Not available on this machine: sending to CapCut (the project writer only knows the Windows CapCut folder yet).' }
+        else {
+            try {
+                if ($takesRoot) { $out = & $writer -ClipFile $file -Name $name -DraftsRoot $dir } else { $out = & $writer -ClipFile $file -Name $name }
+                $ok = $true; $said = "Sent to CapCut as it is, with everything on it. " + (Show-InCapCut)
+            } catch { if (-not $AsResult) { throw }; $said = "CapCut could not take it: $($_.Exception.Message)" }
+        }
+    }
+    if ($AsResult) { return [pscustomobject]@{ ok = $ok; said = $said } }
+    return $said
 }
 
 # ---------- where recordings and clips are kept ----------
@@ -995,14 +1112,18 @@ function Send-ClipToCapCut([string]$file, [string]$name) {
 #   ready to post       Highlights\Posted
 # The environment variable CLIPSTUDIO_RECORDINGS points all of it at another folder (the tests use this, so they
 # never read or write the creator's own clips).
+# Off Windows there is no Streamlabs Desktop of his to ask: the folder is CLIPSTUDIO_RECORDINGS, else the Movies folder (a Mac's
+# own place for videos).
 function Get-RecordingFolder {
     if ($env:CLIPSTUDIO_RECORDINGS) { return [string]$env:CLIPSTUDIO_RECORDINGS }
-    $ini = Join-Path $env:APPDATA 'slobs-client\basic.ini'
-    if (Test-Path $ini) {
-        $line = Get-Content $ini | Where-Object { $_ -match '^FilePath=' } | Select-Object -First 1
-        if ($line) { $p = ($line -replace '^FilePath=', '') -replace '\\\\', '\' -replace '/', '\'; if (Test-Path $p) { return $p } }
+    if (Test-ClipIsWindows) {
+        $ini = Join-Path $env:APPDATA 'slobs-client\basic.ini'
+        if (Test-Path $ini) {
+            $line = Get-Content $ini | Where-Object { $_ -match '^FilePath=' } | Select-Object -First 1
+            if ($line) { $p = ($line -replace '^FilePath=', '') -replace '\\\\', '\' -replace '/', '\'; if (Test-Path $p) { return $p } }
+        }
     }
-    return [Environment]::GetFolderPath('MyVideos')
+    return (Get-ClipVideosDir)
 }
 # The Highlights folder: the one beside the given recording, or with no recording the one in the recordings folder.
 function Get-HighlightsRoot([string]$Recording = '') {
@@ -1449,7 +1570,7 @@ function Get-ClipCheckMark($meta, [string]$layout) {
 
 # ---------- which made clips you have watched ----------
 # A made clip counts as watched once you press Play on it in Clip Studio. Making it again makes it new again.
-$script:SeenFile = Join-Path $PSScriptRoot 'seen-clips.json'
+$script:SeenFile = Join-Path $PSScriptRoot 'seen-clips.json'; if ($env:CLIP_SEEN_FILE) { $script:SeenFile = [string]$env:CLIP_SEEN_FILE }      # the server's -SeenFile, for a child script too
 function Get-MadeClipFiles {
     return @(Get-ChildItem (Get-HighlightsRoot) -Recurse -File -Filter '*.mp4' -ErrorAction SilentlyContinue |
         Where-Object { $_.DirectoryName -match '[\\/]Formatted$' -and $_.BaseName -match ' (hook|gameplay|story|fill|fit|mix|alt|captioned) \d+x\d+( v\d+)?$' })
@@ -1480,7 +1601,7 @@ function Get-FaceCentredCam([string]$clipFile, $cam) {
     try {
         if (-not $cam -or [int]$cam.w -le 20 -or [int]$cam.h -le 20) { return $null }
         $item = Get-Item -LiteralPath $clipFile
-        $cacheDir = Join-Path (Join-Path (Get-ClipTempDir) 'clip-review') 'facebox'; New-Item -ItemType Directory -Force $cacheDir | Out-Null
+        $cacheDir = Get-ClipCacheDir 'facebox'      # <temp>\clip-review\facebox as always, or CLIP_CACHE_DIR\facebox
         $cache = Join-Path $cacheDir ("{0}-{1}-{2}_{3}_{4}_{5}.json" -f ($item.BaseName -replace '[^\w\- ]', '_'), $item.LastWriteTimeUtc.Ticks, [int]$cam.x, [int]$cam.y, [int]$cam.w, [int]$cam.h)
         if (Test-Path $cache) { $j = Get-Content $cache -Raw | ConvertFrom-ClipJson; if ($j.found) { return [pscustomobject]@{ x = [int]$j.x; y = [int]$j.y; w = [int]$j.w; h = [int]$j.h } }; return $null }
         if (-not (Test-ClipCan 'FindFaces')) { return $null }      # no face finder on this machine (Vision.ps1): the saved box is used as it is, no frames cut for nothing
