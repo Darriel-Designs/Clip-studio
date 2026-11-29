@@ -28,6 +28,7 @@
   ClipStudio.registerPage('preview', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el, approved = api.look === 'approved';
+      root.setAttribute('data-fluid', '');      // this page fills whatever column it is given: the shell widens #content while it is shown
       var DOT = String.fromCharCode(183);      // the middle dot the approved look put between words (the engine's labels use a comma now)
       var pv = { clip: null, idx: 0, count: 0, drag: false, at: 0, loadSeq: 0 };
       function $(id) { return document.getElementById(id); }
@@ -151,6 +152,20 @@
         var ph = el('div'); ph.id = 'playhead'; lane.appendChild(ph);
         var hd = el('div'); hd.id = 'playhead-top'; lane.appendChild(hd);
       }
+      // The ruler's labels are the engine's (every 10 s, and the end); at some lengths the last tick lands next to the end label ('00:50 00:53'). Measured, not guessed: left to right,
+      // a label stays only if it clears the one before by TICK_GAP px, and the end label is always kept (so the one before it must clear it). Run after a draw and on every resize.
+      var TICK_GAP = 14;
+      function thinTicks() {
+        var all = cvs.querySelectorAll('.tick'); if (!all.length || !(cvs.clientWidth > 0)) { return; }
+        var list = Array.prototype.slice.call(all), endEl = null, i; list.forEach(function (t) { t.style.visibility = ''; if (t.classList.contains('end')) { endEl = t; } });
+        var rects = list.map(function (t) { return t.getBoundingClientRect(); });
+        var endLeft = endEl ? endEl.getBoundingClientRect().left : Infinity, lastRight = -Infinity;
+        for (i = 0; i < list.length; i++) {
+          if (list[i] === endEl) { continue; }
+          if (rects[i].left >= lastRight + TICK_GAP && rects[i].right + TICK_GAP <= endLeft) { lastRight = rects[i].right; } else { list[i].style.visibility = 'hidden'; }
+        }
+      }
+      if (window.ResizeObserver) { new ResizeObserver(thinTicks).observe(cvs); }
       function buildChecks(c) {
         var box = $('pv-checks'); ui.clear(box);
         if (!c || !(c.Checks && c.Checks.length)) { box.appendChild(el('p', 'nochecks', 'No checks on record for this clip.')); return; }
@@ -202,7 +217,7 @@
         $('pv-len-fig').textContent = c.LengthText || '';
         buildChecks(c);
         play.disabled = false; prevB.disabled = !(pv.idx > 0); nextB.disabled = !(pv.idx < pv.count - 1);
-        buildTimeline(c); setPlayhead(0);
+        buildTimeline(c); thinTicks(); setPlayhead(0);
         block.load(c.Rel);
       }
       function videoError() {

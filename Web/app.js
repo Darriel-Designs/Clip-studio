@@ -178,6 +178,7 @@
     if (!animate) { void m.offsetWidth; m.style.transition = ''; }
     $('menu-toggle').title = open ? 'Fold the menu' : 'Open the menu';
     $('menu-strip').classList.toggle('menu-is-open', open);
+    $('win').classList.toggle('menu-open', open);
     $('menu-toggle').setAttribute('aria-expanded', open ? 'true' : 'false');
     setMenuReach();
   }
@@ -189,10 +190,23 @@
     var m = $('side-menu'), def = shell.defs[menu.page], stop = (menu.open && def && def.menuStop && shell.mounted[menu.page]) ? def.menuStop() : null;
     var win = $('win').getBoundingClientRect(), host = $('host').getBoundingClientRect(), top = host.top - win.top;
     m.style.top = top + 'px';
-    // --menu-over (on #win): how many px the OPEN panel covers over the page column's left edge (its right edge, 56 + 265, less #content's left); 0px folded. A page keeps its words clear of it with calc(var(--menu-over, 0px) + 30px).
-    $('win').style.setProperty('--menu-over', (menu.open ? Math.max(0, Math.round(56 + 265 - ($('content').getBoundingClientRect().left - win.left))) : 0) + 'px');
+    placeContent();
     if (stop) { m.style.bottom = 'auto'; m.style.height = Math.max(120, stop.getBoundingClientRect().top - win.top - top - 1) + 'px'; }
     else { m.style.height = ''; m.style.bottom = Math.max(0, win.bottom - host.bottom) + 'px'; }
+  }
+
+  // The page column. A page that says it is fluid (data-fluid on its root: the Preview monitor) gets class 'fill' on #content: it spans the window, and the page keeps its own words clear of the
+  // panel with --menu-over. Every other page is a fixed 1340 column: while the menu rests open and would cover its left edge, the column starts to the right of the panel (class 'shift', moving
+  // with the fold) and scrolls sideways inside the window where 1340 no longer fits.
+  // --menu-over (on #win): how many px the OPEN panel covers over the page column's left edge (its right edge, 56 + 265, less the column's own default left); 0px folded.
+  function placeContent() {
+    var c = $('content'), w = $('win'), root = shell.roots[menu.page];
+    var fluid = !!(root && !root.hidden && root.hasAttribute('data-fluid'));
+    var left0 = fluid ? 82 : 82 + (w.clientWidth - 1448) / 2;
+    var over = menu.open ? Math.max(0, Math.round(56 + 265 - left0)) : 0;
+    w.style.setProperty('--menu-over', over + 'px');
+    c.classList.toggle('fill', fluid);
+    c.classList.toggle('shift', !fluid && over > 0);
   }
 
   // ---------- the pages ----------
