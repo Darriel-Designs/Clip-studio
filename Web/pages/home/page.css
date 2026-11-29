@@ -70,3 +70,5 @@
 
 /* the type split (AMBER 11:15): mono for names, labels and numbers (--font-label, which the look picker defines; the condensed face until then), condensed for titles, buttons, choices and every sentence */
 #page-home .ui-label, #page-home .rc-flabel, #page-home .ui-field-label { font-family: var(--font-label, var(--font)); }
+#page-home .ui-label.rc-sentence { font-family: var(--font); }      /* a sentence is condensed, not mono */
+#page-home .ui-chip { font-size: 12px; }

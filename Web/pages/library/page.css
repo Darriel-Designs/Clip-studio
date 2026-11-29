@@ -95,5 +95,7 @@
 #page-library .lb-tl-finish.bad { color: var(--bad); }
 
 /* the type split (AMBER 11:15): mono for labels, column heads, dates and short status (--font-label); condensed for titles, buttons, choices and sentences */
-#page-library .ui-label, #page-library .lb-cols, #page-library .lb-filter-name, #page-library .lb-figsub, #page-library .lb-arow .c2, #page-library .lb-num .ui-sub { font-family: var(--font-label, var(--font)); }
+#page-library .ui-label, #page-library .lb-cols, #page-library .lb-filter-name, #page-library .lb-figsub, #page-library .lb-num .ui-sub { font-family: var(--font-label, var(--font)); }
+#page-library .ui-chip { font-size: 12px; }
+#page-library .ui-chip.dot::before { display: none; }      /* the word New says it: no square before it (AMBER 12:18) */      /* mono is never under 12 px (the chips Mixed and New) */
 #page-library .lb-figsub { font-size: 13px; white-space: normal; line-height: 15px; }      /* mono is wider: the count line wraps and keeps all its words */
