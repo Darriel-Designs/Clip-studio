@@ -26,7 +26,7 @@ function Get-ClipJson($Row, [int]$Index) {
         Title = [string]$m.Title; RecClock = [string]$m.RecClock; Opening = [string]$m.Opening; SongPct = $m.SongPct
         Checks = @($m.Checks | ForEach-Object { [ordered]@{ Name = $_.Name; Result = $_.Result; Value = $_.Value; Said = $_.Said } })
         ChecksPassed = [int]$m.ChecksPassed; ChecksTotal = [int]$m.ChecksTotal
-        Blocks = @($m.Blocks | ForEach-Object { [ordered]@{ Kind = [string]$_.Kind; A = [double]$_.A; B = [double]$_.B; Label = [string]$_.Label } })
+        Blocks = @($m.Blocks | ForEach-Object { [ordered]@{ Kind = [string]$_.Kind; A = [double]$_.A; B = [double]$_.B; Label = [string]$_.Label; Part = [string]$_.Part } })
         Markers = @($m.Markers | ForEach-Object { [ordered]@{ T = [double]$_.T; Text = [string]$_.Text } })
         LengthText = $(if ($null -ne $m.Length) { Format-PreviewLength ([double]$m.Length) } else { '' })
         Peaks = $null; Timeline = $null; SongTitle = (Get-ClipSongTitle $f $m.Base); Shown = [string]$m.Shown
@@ -37,7 +37,7 @@ function Get-ClipJson($Row, [int]$Index) {
         $o.Timeline = [ordered]@{
             Width = $script:TimelineW
             Ticks = @(Get-PreviewRulerTicks $len $script:TimelineW | ForEach-Object { [ordered]@{ T = [double]$_.T; X = [int]$_.X; Label = [string]$_.Label } })
-            Rects = @(Get-PreviewBlockRects $m.Blocks $len $script:TimelineW | ForEach-Object { [ordered]@{ Kind = $_.Kind; Label = $_.Label; X = [int]$_.X; Width = [int]$_.Width } })
+            Rects = @(Get-PreviewBlockRects $m.Blocks $len $script:TimelineW | ForEach-Object { [ordered]@{ Kind = $_.Kind; Label = $_.Label; Part = [string]$_.Part; X = [int]$_.X; Width = [int]$_.Width } })
             Bars = @(Get-PreviewWaveBars $peaks $len $script:TimelineW $script:WaveH $m.Blocks 4.0 | ForEach-Object { [ordered]@{ X = [int]$_.X; H = [double]$_.H; Kind = [string]$_.Kind } })
             Markers = @($m.Markers | ForEach-Object { [ordered]@{ X = [double](ConvertTo-PreviewX ([double]$_.T) $script:TimelineW $len); Text = [string]$_.Text } })
         }
