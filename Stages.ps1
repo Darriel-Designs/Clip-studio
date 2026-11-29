@@ -57,7 +57,7 @@ $script:StageInfo = @{
     check = @{ title = 'Check'; scope = 'clip'
         does = 'Tests the finished clip against a fixed list, before you see it as finished.'
         refuses = 'Any failed check, and any check it could not run. The clip is marked Needs a look.'
-        notYet = 'Nobody has listened: the checks measure, they cannot hear a bad join. The check''s own read (does a stranger get it, is the opening the strongest thing) is not built: only the measured checks decide.' }
+        notYet = 'Measured only: a check cannot hear a bad join.' }      # AUDIT L10 (11-28): was 35 words ending "only the measured checks decide"
     post = @{ title = 'Post'; scope = 'clip'
         does = 'Queues the clip to post; you post it from the Post page.'
         refuses = 'A clip whose check failed or was never run, and a clip you held back. Nothing is posted without your yes.'
@@ -299,7 +299,7 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
                 }
             } else { $chkNone += $name }
         }
-        if ($lookNeeds.Count) { $st.look = New-StageState 'needs you' "No headline on $($lookNeeds -join ', '): one is only ever written, never made up. Type one in Found clips, then make the clip again." 'the rules' }
+        if ($lookNeeds.Count) { $st.look = New-StageState 'needs you' 'No headline. Type one in Found clips, then make the clip again.' 'the rules' }      # AUDIT L1 (11-28)
         else { $st.look = New-StageState 'done' (($lookBits -join '; ') + '.') 'the rules' }
         if ($soundBad.Count) { $st.sound = New-StageState 'needs you' ("Not at the level: " + ($soundBad -join '; ') + '.') 'measured' }
         elseif ($soundNone.Count -and -not $soundBits.Count) { $st.sound = New-StageState 'not done yet' (($soundNone -join '; ') + '.') 'measured' }
@@ -342,7 +342,7 @@ function Get-ClipStageRecord($meta, $u, [string]$dir = '', [string[]]$Made = @()
     elseif ($st.story.state -eq 'held' -and -not $yours.Count) { $st.post = New-StageState 'held' 'Held: you held this clip back at Story.' 'you' }
     elseif ($status -eq 'saved') {
         $st.post = New-StageState 'done' $(if ($yours.Count) { 'You saved it as ready to post, and passed it past the rule yourself. It is on the Post page.' } else { 'You saved it as ready to post. It is on the Post page.' }) 'you'
-        if ([string]$meta.savedBy -eq 'the run') { $st.post = New-StageState 'done' 'The run put it in the post queue: runs are set to wait never, and it passed its check.' 'the rules'; $lines += New-StageLine 'post' 'the rules' 'Put in the post queue by the run.' 'Runs are set to wait never (Settings), and it passed its check. Nothing is posted without your yes on the Post page.' '' 'post' }
+        if ([string]$meta.savedBy -eq 'the run') { $st.post = New-StageState 'done' 'Put in the post queue by the run (it passed its check).' 'the rules'; $lines += New-StageLine 'post' 'the rules' 'Put in the post queue by the run.' 'Runs are set to wait never (Settings), and it passed its check. Nothing is posted without your yes on the Post page.' '' 'post' }
         else { $lines += New-StageLine 'post' 'you' 'Saved as ready to post.' 'You pressed Ready to post. The app posts nothing without your yes.' '' 'post' }
     }
     elseif ($yours.Count) { $st.post = New-StageState 'needs you' "You passed it for posting yourself ($((@($yours | ForEach-Object { Get-StageLayoutLabel $_ })) -join ', ')), though the rule had refused it. Save it as ready to post in the Library, under Finished." 'you' }
@@ -374,12 +374,44 @@ function Merge-StageHistory($old, $new, [switch]$Stamp) {
 # Runs a piece of work while holding the same lock Update-ClipMeta takes, so a read and the write that follows it
 # cannot have another writer slip in between. The lock may be taken again by the same thread, so Update-ClipMeta
 # is called from inside as usual.
-function Invoke-StageLocked([scriptblock]$Work) {
+# The lock is the clip notes' lock file (Platform.ps1 Use-ClipFileLock 'ClipStudioClipNotes', the same on Windows and a
+# Mac) when this engine has it, and on Windows also the named mutex every Windows process of the app has always taken
+# (Update-ClipMeta, Clip-Record.ps1, the WPF screens), taken INSIDE the file lock so the order is always file, then
+# mutex. Off Windows, without the lock file, the mutex is the only lock there is (as before). A wait that runs out
+# runs the work anyway, as it always did (15 s).
+function Invoke-StageMutexed([scriptblock]$Work) {
     $mx = New-Object Threading.Mutex($false, 'ClipStudioClipNotes'); $got = $false
     try {
         try { $got = $mx.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $got = $true }
         & $Work
     } finally { if ($got) { try { $mx.ReleaseMutex() } catch { Add-SilentError $_ } }; $mx.Dispose() }
+}
+function Invoke-StageLocked([scriptblock]$Work) {
+    if (-not (Get-Command Use-ClipFileLock -ErrorAction SilentlyContinue)) { return (Invoke-StageMutexed $Work) }
+    $stageLockMark = [bool](Test-ClipIsWindows)      # marks this frame for Set-StageCallerView; true: take the Windows mutex inside the file lock
+    return (Use-ClipFileLock -Name 'ClipStudioClipNotes' -TimeoutMs 15000 -Script { Set-StageCallerView; if ($stageLockMark) { Invoke-StageMutexed $Work } else { & $Work } })
+}
+# The work handed to Invoke-StageLocked reads its caller's variables (Post-Rule.ps1 reads $name, the saved file's name). Run
+# from inside Use-ClipFileLock it would see that function's own variables first ($Name is the lock's name), so before it
+# runs, every variable the lock's frames define is set back, in the block that runs the work, to the value the caller
+# sees (or to nothing, when the caller has none). Called first thing in that block; changes nothing anywhere else.
+function Set-StageCallerView {
+    $skip = @('_', 'PSItem', 'args', 'input', 'this', 'Matches', 'MyInvocation', 'PSBoundParameters', 'PSCmdlet', 'PSScriptRoot', 'PSCommandPath', 'foreach', 'switch', 'Work', 'stageLockMark', 'true', 'false', 'null')
+    $names = @{}; $mark = 0
+    for ($i = 2; $i -lt 500; $i++) {      # scope 1 is the block that runs the work; above it the lock's frames, then Invoke-StageLocked's
+        $vs = $null; try { $vs = @(Get-Variable -Scope $i -ErrorAction Stop) } catch { break }
+        foreach ($v in $vs) { $names[$v.Name] = $true }
+        if (@($vs | Where-Object { $_.Name -eq 'stageLockMark' }).Count) { $mark = $i; break }
+    }
+    if (-not $mark) { return }
+    foreach ($n in @($names.Keys)) {
+        if ($skip -contains $n) { continue }
+        $val = $null; $found = $false
+        for ($i = $mark + 1; $i -lt 500 -and -not $found; $i++) {
+            try { $val = (Get-Variable -Name $n -Scope $i -ErrorAction Stop).Value; $found = $true } catch [Management.Automation.ItemNotFoundException] { } catch { break }
+        }
+        try { Set-Variable -Name $n -Value $val -Scope 1 -ErrorAction Stop } catch { }      # a read-only automatic variable stays as it is
+    }
 }
 function Read-StageMeta([string]$MetaFile, [string]$ClipBase) {
     $all = Read-StageJson $MetaFile
@@ -635,12 +667,13 @@ function Get-RecordingStages([string]$Dir) {
             'look' { $rail.look = & $mk $state $(if ($need) { "$need with no headline" } else { "$done of $n done" }) $(if ($need) { "$done of $n done" } elseif ($done -lt $n) { "$($n - $done) not made yet" } else { 'in your Brand' }) 'What was put on each version is noted as it is made: the caption lines, the headline, the player bar. Check then reads them back off the frames.' }
             'sound' { $rail.sound = & $mk $state "$done of $n levelled" $(if ($need) { "$need not at the level" } elseif ($done -lt $n) { "$($n - $done) not made yet" } else { 'to -14, measured' }) 'Measured with the broadcast loudness meter, before and after, on the finished file.' }
             'check' { $rail.check = & $mk $state $(if ($need) { "$need stopped here" } else { "$done passed" }) $(if ($need -and $done) { "$done passed every check" } elseif ($done -lt $n -and -not $need) { "$($n - $done) not checked yet" } else { 'measured only' }) 'A fixed list measured on the finished file. A check that could not run counts as not passed.' }
-            'post' { $saved = @(Get-ReadyToPostClips $Dir).Count; $rail.post = & $mk $(if ($need) { 'needs you' } else { $state }) $(if ($need) { "$need ready to watch" } elseif ($saved) { "$saved ready to post" } else { 'none ready' }) $(if ($hold) { "$hold held" } elseif ($need -and $saved) { "$saved ready to post" } else { 'posted by you' }) 'A clip waits here once it has passed Check, and Look has nothing left for you. Saving it as ready to post is your yes.' }
+            'post' { $saved = @(Get-ReadyToPostClips $Dir).Count; $watch = @($clips | Where-Object { $_.Stages.post.state -eq 'needs you' -and $_.Stages.look.state -ne 'needs you' }).Count
+                $rail.post = & $mk $(if ($need) { 'needs you' } else { $state }) $(if ($need -and $watch) { "$watch ready to watch" } elseif ($need) { 'None ready to watch' } elseif ($saved) { "$saved ready to post" } else { 'none ready' }) $(if ($hold) { "$hold held" } elseif ($need -and $saved) { "$saved ready to post" } else { 'posted by you' }) 'A clip waits here once it has passed Check, and Look has nothing left for you. Saving it as ready to post is your yes.' }
         }
     }
     if ($story) { $needs += [pscustomobject]@{ Stage = 'story'; Clip = ''; Kind = 'story'; Head = 'Story is waiting for you.'; Text = "$(Get-StagePlural $waiting.Count 'clip was' 'clips were') picked and nothing is cut yet. Look at them under Story: hold one back, or keep one the rules held back. Then press Hand on to the Editor.$(if ($n) { ' The clips listed here are from an earlier search; they are set aside, not deleted, when the new ones are cut.' })" } }
     foreach ($c in $clips) {
-        $t = if ($c.Title) { $c.Title } else { "Clip $($c.Rank)" }
+        $t = Get-ClipShownName $c ([string]$c.Clip) -WithTime; if (-not $t) { $t = "Clip $($c.Rank)" }      # AUDIT 7: the headline, else the song and its time (Common.ps1), not "Clip 3"
         if ($c.Meta.PSObject.Properties['seatWait'] -and $c.Meta.seatWait) { continue }      # waiting at a desk of yours: said once for the recording, below
         foreach ($id in 'check', 'sound', 'look') { if ($c.Stages.$id.state -eq 'needs you') { $needs += [pscustomobject]@{ Stage = $id; Clip = $c.Clip; Kind = 'stopped'; Head = $(if ($id -eq 'check') { 'The check stopped a clip.' } else { "$(Get-CrewSeatName (Get-CrewSeatOfStage $id)) needs you." }); Text = "In `"$t`": $(Get-StageShort ([string]$c.Stages.$id.line) 130)" } } }
     }
@@ -650,11 +683,46 @@ function Get-RecordingStages([string]$Dir) {
     if ($crewWait.Seat -and $crewWait.Seat -ne 'story') { $needs += [pscustomobject]@{ Stage = (Get-CrewStageOfSeat $crewWait.Seat); Clip = ''; Kind = 'seat'; Head = "$(Get-CrewSeatName $crewWait.Seat)'s desk is waiting for you."; Text = "$(Get-StagePlural $crewWait.Clips.Count 'clip is' 'clips are') stopped there. Do the job at its desk, then hand on to $(Get-CrewThe (Get-CrewNextSeat $crewWait.Seat))." } }
     if ($crewWait.Dirty.Count) { $needs += [pscustomobject]@{ Stage = 'cut'; Clip = [string]$crewWait.Dirty[0]; Kind = 'seat'; Head = "$(Get-StagePlural $crewWait.Dirty.Count 'clip was' 'clips were') changed by you."; Text = 'Not made again yet. Hand on at the desk to make it with your changes.' } }
     if ($crewWait.Seat -and $crewWait.Seat -ne 'story') { $ws = Get-CrewStageOfSeat $crewWait.Seat; $rail[$ws] = & $mk 'needs you' "$($crewWait.Clips.Count) waiting for you" 'at this desk, until you hand on' ([string]$rail[$ws].knows) }
-    $ready = @($clips | Where-Object { $_.Stages.post.state -eq 'needs you' })
+    # ruling 15: ready to WATCH is a clip at Post that passed Check, with Look not needing you (a clip you passed anyway whose headline is still missing is not);
+    # ready to POST is only what you saved with Ready to post (Get-ReadyToPostClips, Common.ps1: the same count Recordings and the menu show)
+    $ready = @($clips | Where-Object { $_.Stages.post.state -eq 'needs you' -and $_.Stages.look.state -ne 'needs you' })
+    $readyPost = 0; try { $readyPost = @(Get-ReadyToPostClips $Dir).Count } catch { Add-SilentError $_ }
     if ($ready.Count) { $needs += [pscustomobject]@{ Stage = 'post'; Clip = $ready[0].Clip; Kind = 'ready'; Head = "$(Get-StagePlural $ready.Count 'clip is' 'clips are') ready to watch."; Text = 'Watch it in the Library, under Finished, then press Ready to post, or leave it.' } }
 
     return [pscustomobject]@{ Dir = $Dir; Name = $name; When = $when; Understood = $uf; Clips = $clips; Held = @($held); DecidedBy = $decided; Notes = $notes; Waiting = @($waiting); IsWaiting = [bool]$story; RecordingFile = $recFile
-                              Rail = ([pscustomobject]$rail); Needs = @($needs); Kind = $(if ($uf) { 'Reactions' } else { 'found by loudness' }); CrewWait = $crewWait }
+                              Rail = ([pscustomobject]$rail); Needs = @($needs); Kind = $(if ($uf) { 'Reactions' } else { 'found by loudness' }); CrewWait = $crewWait
+                              ReadyToWatch = @($ready); ReadyToPost = [int]$readyPost }
+}
+
+# ---------- words older versions of the app wrote into the record ----------
+# The app's own lines are written in today's words (the AI-tells audit of 11-28: no middle dots, no slogans, no "quiet
+# point" or "real sound", the long lines L1, L8, L10, L11 said short). The RECORDS on disk were not rewritten: clips.json
+# (history, stage lines, the seats' notes), moments.json and story.json keep the words of the version that wrote them
+# (measured 11-28 on one recording's clips.json: "nobody judged it" 15 times, "You post, not the app" 5, "Nobody has
+# listened" 46, "only ever written, never made up" 25). A page that shows a stored line shows it through this, so an
+# old record reads in today's words; the file itself is left as it is. A line in today's words comes out unchanged.
+$script:StageOldDot = [string][char]0xB7
+$script:StageOldWords = @(
+    @('Ready for you: watch it, then press Ready to post. You post, not the app.', 'Watch it, then press Ready to post.'),
+    @('The run put it in the post queue: runs are set to wait never, and it passed its check. You post, not the app.', 'Put in the post queue by the run (it passed its check).'),
+    @('The run put it in the post queue: runs are set to wait never, and it passed its check.', 'Put in the post queue by the run (it passed its check).'),
+    @('Queues the clip to post. You post, not the app.', 'Queues the clip to post.'),
+    @("Nobody has listened: the checks measure, they cannot hear a bad join. The check's own read (does a stranger get it, is the opening the strongest thing) is not built: only the measured checks decide.", 'Measured only: a check cannot hear a bad join.'),
+    @('Cuts are moved to a quiet point of the real sound.', 'Cuts are moved to a pause in the sound.'), @('moved to a quiet point of the real sound.', 'moved to a pause in the sound.'),
+    @('could not be moved to a quiet point.', 'could not be moved to a pause.'),
+    @('not on a quiet point', 'not on a pause'),
+    @('Ready for you, at Post', 'Ready to watch, at Post'),
+    @('The rules did this job. Nobody judged it.', 'The rules did this job.'), @("he rules did this seat's job: nobody judged it", 'he rules did this job'),
+    @(' Nobody judged it.', ''), @(' Nobody has listened.', ''), @('Nobody has listened. ', ''), @('Nobody has listened: ', 'Measured only: '), @('Never "passed" without "nobody has listened".', 'Never "passed" without "measured only".'), @('. You post, not the app.', '.'), @('a quiet point', 'a pause'), @('the real sound', 'the sound')
+)
+function ConvertTo-StageShownWords([string]$Text) {
+    if (-not $Text) { return '' }
+    $d = $script:StageOldDot
+    $s = $Text.Replace("  $d  ", ', ').Replace(" $d ", ', ').Replace($d, ',')
+    foreach ($p in $script:StageOldWords) { $s = $s.Replace($p[0], $p[1]) }
+    $s = [regex]::Replace($s, '(?i):\s*nobody judged it', '')
+    $s = [regex]::Replace($s, 'No headline on [^:."]+: one is only ever written, never made up\. Type one in Found clips, then make the clip again\.', 'No headline. Type one in Found clips, then make the clip again.')
+    return $s.Trim()
 }
 
 # One clip's history as plain text, oldest first: for the log, a test, or reading in a console.

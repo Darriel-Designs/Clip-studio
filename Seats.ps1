@@ -34,7 +34,8 @@ $script:CrewSeatStage = @{ labeller = 'understand'; story = 'story'; editor = 'c
 $script:CrewWhoWord = @{ ai = 'The AI'; rules = 'The rules'; you = 'You' }
 $script:CrewWaitable = @('story', 'editor', 'designer', 'gate')      # the seats a run can stop at today
 $script:CrewLimitDefault = @{ clips = 5; sendBacks = 2; calls = 40 }
-$script:CrewRulesLine = 'the rules did this seat''s job: nobody judged it'
+$script:CrewRulesLine = 'the rules did this job'      # AUDIT 14 (11-28): was "the rules did this seat's job: nobody judged it"
+$script:CrewRulesLineOld = 'the rules did this seat''s job: nobody judged it'      # what notes written before 11-28 carry
 
 # ---------- the briefs: the app's version of each seat's text (seat-briefs.md of the design) ----------
 $script:CrewBrief = @{}
@@ -510,7 +511,7 @@ function Get-CrewNow($meta, [string]$stage, $stages) {
     if ($wait) { $o.Seat = $wait; $o.Kind = 'wait'; $o.Head = "Waiting for you, at $(Get-CrewThe $wait)'s desk"; $o.Sub = "$(if ((Get-CrewSeat $wait).who -eq 'you') { 'This job is yours.' } else { 'This job is set to wait for you.' }) Hand on when you are done."; return $o }
     if ($meta -and $meta.PSObject.Properties['seatDirty'] -and $meta.seatDirty) { $ds = [string]$meta.seatDirty.seat; $o.Seat = $ds; $o.Kind = 'again'; $o.Head = 'Changed by you, not made again yet'; $o.Sub = "Hand on at the desk to make it again from $(Get-CrewThe $ds) on, with your changes."; return $o }
     if ($stage -eq 'post' -and $state -eq 'done') { $o.Kind = 'saved'; $o.Head = 'Saved to post'; return $o }
-    if ($stage -eq 'post' -and $state -eq 'needs you') { $o.Kind = 'ready'; $o.Head = 'Ready for you, at Post'; $o.Sub = "The check passed it$(if ($r.All.Count) { " on its $(Get-CrewTryWord ($r.All.Count + 1))" }), measured only."; return $o }
+    if ($stage -eq 'post' -and $state -eq 'needs you') { $o.Kind = 'ready'; $o.Head = 'Ready to watch, at Post'; $o.Sub = "The check passed it$(if ($r.All.Count) { " on its $(Get-CrewTryWord ($r.All.Count + 1))" }), measured only."; return $o }
     if ($state -eq 'to do again') {
         $o.Kind = 'again'; $n = $r.All.Count + 1; $o.Head = "With $the, $(Get-CrewTryWord $n)"
         if ($last) { $lw = [string]$last.reason; if (-not $lw) { $lw = [string]$last.note }; $o.Sub = "Sent back by $(if ([string]$last.by -eq 'you') { 'you' } else { 'the check' }): $(Get-StageShort $lw 90)$(if ([string]$last.by -ne 'you') { " Round $([int]$last.round) of $($r.Limit)." })" }
@@ -539,7 +540,7 @@ function Get-CrewNotesPassed($clips, [int]$max = 4) {
         foreach ($id in $script:CrewOrder[1..5]) {
             $s = $c.Seats.$id; if (-not $s -or -not [string]$s.note.did) { continue }; $nx = Get-CrewNextSeat $id
             if ([string]$s.note.keep) { $out += [pscustomobject]@{ From = (Get-CrewSeatName $id); To = (Get-CrewSeatName $nx); Clip = $title; Text = ('Keep: ' + [string]$s.note.keep); Kind = 'keep'; Order = 1; Seq = ($seq++) } }
-            $un = ([string]$s.note.unsure) -replace [regex]::Escape((Get-CrewSentence $script:CrewRulesLine)), ''
+            $un = ([string]$s.note.unsure) -replace [regex]::Escape((Get-CrewSentence $script:CrewRulesLine)), '' -replace [regex]::Escape((Get-CrewSentence $script:CrewRulesLineOld)), ''
             if ($un.Trim() -and $id -in 'story', 'editor') { $out += [pscustomobject]@{ From = (Get-CrewSeatName $id); To = (Get-CrewSeatName $nx); Clip = $title; Text = ((Get-StageShort ([string]$s.note.did) 110) + ' Unsure: ' + $un.Trim()); Kind = 'note'; Order = 2; Seq = ($seq++) } }
         }
     }

@@ -117,7 +117,7 @@ function Edit-MomentForNote($moment, $u, $actions, [double]$recStart, [double]$c
                 $n2 = [Math]::Min($n, $room); $old = [double]$ps[0].start; $ps[0].start = [Math]::Round($old + $n2, 2)
                 if ($m.songSpan -and [double]$m.songSpan.start -lt [double]$ps[0].start) { $m.songSpan.start = [double]$ps[0].start }
                 $m.cuts = @($m.cuts) + @([pscustomobject][ordered]@{ start = [Math]::Round($old, 2); end = [double]$ps[0].start; seconds = [Math]::Round($n2, 2); why = "${whose}: start later by $(Format-SendBackNumber $n) s"; kind = 'yours'; by = $cutBy; words = ''; quiet = $false })
-                $did += "It now opens $(Format-SendBackNumber $n2) s later, at $(Format-MomentClock ([double]$ps[0].start)) of the recording$(if ($n2 -lt $n - 0.05) { " (you asked for $(Format-SendBackNumber $n) s; any more and the opening piece would be under a second)" }). The cut is where you put it, not on a quiet point."; $changed = $true
+                $did += "It now opens $(Format-SendBackNumber $n2) s later, at $(Format-MomentClock ([double]$ps[0].start)) of the recording$(if ($n2 -lt $n - 0.05) { " (you asked for $(Format-SendBackNumber $n) s; any more and the opening piece would be under a second)" }). The cut is where you put it, not on a pause."; $changed = $true
             }
             'startEarlier' {
                 $n = [double]$a.Seconds; $room = [double]$ps[0].start - $recStart
@@ -215,7 +215,7 @@ function Edit-PlainCutForNote($meta, $actions, [string[]]$layouts) {
             }
             $vals["clipStart_$lay"] = [Math]::Round($s0, 2); $vals["clipEnd_$lay"] = [Math]::Round($e, 2); $done += (Get-StageLayoutLabel $lay)
         }
-        if ($done.Count) { $did += "$($a.Said): done on $($done -join ', '). The cut is where you put it, not on a quiet point." } else { $not += "$($a.Said): no finished version of this clip says what it shows, so there is nothing to move it from. Make the clip once first" }
+        if ($done.Count) { $did += "$($a.Said): done on $($done -join ', '). The cut is where you put it, not on a pause." } else { $not += "$($a.Said): no finished version of this clip says what it shows, so there is nothing to move it from. Make the clip once first" }
     }
     return [pscustomobject]@{ Values = $vals; Did = @($did); NotDone = @($not) }
 }
@@ -277,7 +277,7 @@ function Invoke-SendBack([string]$MetaFile, [string]$ClipBase, [string]$Stage, [
     if (-not $parsed.Note) { $why += 'No note was written.' }
     $does = switch ($Stage) { 'cut' { 'The clip is made, levelled and checked again.' } 'look' { 'The clip is made again in your Brand, then levelled and checked again.' } 'sound' { 'Every finished version is levelled again, then checked again.' } default { 'Every finished version is checked again.' } }
     if (-not $layouts.Count) { $does = 'There is no finished version yet, so nothing was made again.' }
-    $why += $does; if ($res.Aside) { $why += "The version before this is kept: Earlier\$(Split-Path $res.Aside -Leaf), and it still plays in the Library, under Finished." }
+    $why += $does; if ($res.Aside) { $why += "The version before this is kept: $(Join-Path Earlier (Split-Path $res.Aside -Leaf)), and it still plays in the Library, under Finished." }
     $vals['sendBack'] = [pscustomobject][ordered]@{ stage = $Stage; note = $parsed.Note; by = $who; at = (Get-Date).ToString('s'); try = $res.Try; state = 'running'; said = ''; needsAi = @($parsed.NeedsAi); aside = $(if ($res.Aside) { Split-Path $res.Aside -Leaf } else { '' }) }
     Update-ClipMeta $MetaFile $ClipBase $vals -OnlyIfExists
     if ($byApp) { Add-ClipHistory $MetaFile $ClipBase $Stage 'the rules' "Answering ${From}: $(if ($did.Count) { $did -join ' ' } else { $does })" (($why | Where-Object { $_ -notlike 'Done without the AI:*' -and $_ -ne 'No note was written.' }) -join ' ') '' "sentback:$Stage" $res.Try }

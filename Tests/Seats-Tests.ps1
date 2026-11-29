@@ -99,7 +99,7 @@ Check 'the seat record of a clip: who sat in every seat, and the note each left,
     $txt = (Format-CrewRecord $s) -join "`n"; if ($txt -notmatch 'Story writer\s+\[the rules\]' -or $txt -notmatch 'Poster\s+\[nobody yet\]') { throw $txt } }
 Check 'a note is never invented: a seat the rules worked leaves "keep" empty and says the rules did its job' {
     $c = Add-StVersion (New-StClip) 'hook'; $s = Get-ClipCrewRecord $c $stU (Get-ClipStageRecord $c $stU)
-    foreach ($id in 'story', 'editor', 'designer') { Equal $s.$id.note.keep ''; if ($s.$id.note.unsure -notmatch 'The rules did this seat''s job: nobody judged it') { throw "$id unsure: $($s.$id.note.unsure)" } }
+    foreach ($id in 'story', 'editor', 'designer') { Equal $s.$id.note.keep ''; if ($s.$id.note.unsure -notmatch 'The rules did this job\.') { throw "$id unsure: $($s.$id.note.unsure)" } }
     $c.moment | Add-Member -NotePropertyName reaction -NotePropertyValue ([pscustomobject]@{ what = 'not written' }) -Force; $s = Get-ClipCrewRecord $c $stU (Get-ClipStageRecord $c $stU)
     if ($s.story.note.unsure -notmatch 'What the reaction is, is not written') { throw "the missing reaction is not said: $($s.story.note.unsure)" } }
 Check 'when the AI judged the moment the Story writer and the Editor say the AI, and that it did not listen' {
@@ -116,7 +116,7 @@ Check 'your own seats file is kept by an update and is not in the shared project
 
 Write-Output 'Seats, step 2: who has it now, the notes passed along, this run:'
 Check 'who has a clip now is said as a seat: ready at Post, stopped by the Gate, waiting at a desk of yours' {
-    $d = New-SeDir 'now1'; $r = Get-RecordingStages $d; Equal $r.Clips[0].Now.Head 'Ready for you, at Post'; Equal $r.Clips[0].Now.Kind 'ready'; if ($r.Clips[0].Now.Sub -notmatch 'The check passed it, measured only') { throw $r.Clips[0].Now.Sub }
+    $d = New-SeDir 'now1'; $r = Get-RecordingStages $d; Equal $r.Clips[0].Now.Head 'Ready to watch, at Post'; Equal $r.Clips[0].Now.Kind 'ready'; if ($r.Clips[0].Now.Sub -notmatch 'The check passed it, measured only') { throw $r.Clips[0].Now.Sub }
     Set-SeFail $d @('song-first'); $r = Get-RecordingStages $d; Equal $r.Clips[0].Now.Head 'Stopped by the check'; Equal $r.Clips[0].Now.Kind 'bad'; Equal $r.Clips[0].Now.Seat 'gate'
     Set-CrewClipWait (Join-Path $d 'clips.json') $seClip 'editor'; $r = Get-RecordingStages $d; Equal $r.Clips[0].Now.Head 'Waiting for you, at the Editor''s desk'; Equal $r.Clips[0].Now.Kind 'wait'; Equal $r.CrewWait.Seat 'editor' }
 Check 'the notes passed along are read from the clips'' own seat records, a send-back note first' {
@@ -296,7 +296,7 @@ Check 'a clip that opens on talk is stopped, goes back to the Editor, and the ru
     $n = (Get-RecordingStages $d).Clips[0].Now; if ($n.Head -notmatch 'Stopped by the check|With the Editor') { throw $n.Head } }
 Check 'the second try passes: the Gate lets it through, and who has it now says it passed on its second try' {
     $d = Join-Path $seT 'back1'; Set-SeFail $d @(); $out = @(Invoke-CrewOps $d @() '' $false); Equal $out.Count 0; $m = Get-SeMeta $d; Equal @($m.sendBacks).Count 1; Equal $m.stage 'post'
-    $n = (Get-RecordingStages $d).Clips[0].Now; Equal $n.Head 'Ready for you, at Post'; if ($n.Sub -notmatch 'on its second try') { throw $n.Sub } }
+    $n = (Get-RecordingStages $d).Clips[0].Now; Equal $n.Head 'Ready to watch, at Post'; if ($n.Sub -notmatch 'on its second try') { throw $n.Sub } }
 Check 'a clip that cannot be fixed stops after two rounds and waits for you, with the reason, and is not sent a third time' {
     Reset-Seats; $d = New-SeDir 'back2' 'needs a look' @('song-first') 236; $mf = Join-Path $d 'clips.json'
     [void](Invoke-CrewOps $d @() '' $false); Set-SeFail $d @('sentence-end', 'said:It stops in the middle of a sentence.'); [void](Invoke-CrewOps $d @() '' $false); Equal @((Get-SeMeta $d).sendBacks).Count 2; Equal (Get-SeMeta $d).sendBacks[1].round 2
