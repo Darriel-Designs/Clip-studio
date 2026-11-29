@@ -18,7 +18,7 @@
 /* ---------- the head ---------- */
 #br-head { position: absolute; left: var(--br-over); right: 0; top: 0; height: 60px; transition: left var(--menu-fold) var(--ease); }
 #br-head .br-words { position: absolute; left: 4px; top: 0; }
-#br-title { margin: 0; font-family: var(--font); font-weight: 600; font-size: 24px; line-height: 30px; color: var(--text); }
+#br-title { font-stretch: var(--display-stretch, 100%); margin: 0; font-family: var(--font); font-weight: 600; font-size: 24px; line-height: 30px; color: var(--text); }
 #br-head .br-sub { display: block; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); margin-top: 2px; }
 #br-status { position: absolute; right: 404px; top: 2px; width: 340px; height: 56px; display: flex; align-items: center; overflow: hidden; }
 #br-undo { position: absolute; right: 228px; top: 6px; width: 160px; }

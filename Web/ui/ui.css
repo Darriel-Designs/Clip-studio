@@ -6,6 +6,19 @@
 /* Today's buttons use the SemiBold file as its own family, asked for in Bold (WPF thickens it). The same here: one face, asked for at 700. */
 @font-face { font-family: "Barlow Condensed SemiBold"; src: url("/static/fonts/BarlowCondensed-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; }
 @font-face { font-family: "JetBrains Mono"; src: url("/static/fonts/JetBrainsMono%5Bwght%5D.ttf") format("truetype"); font-weight: 100 800; font-style: normal; }
+/* the three font sets he chose on the take-3 sheet (W-0592; files and licences from Google Fonts, his yes W-0708): variable fonts declare their axes so a page can ask for a weight or a width.
+   Archivo Wide is Archivo at the wide end of its width axis (font-stretch: 125%). Bricolage Grotesque's optical size follows the text size by itself (font-optical-sizing). */
+@font-face { font-family: "Archivo"; src: url("/static/fonts/Archivo%5Bwdth%2Cwght%5D.ttf") format("truetype"); font-weight: 100 900; font-stretch: 62% 125%; font-style: normal; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/static/fonts/IBMPlexMono-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/static/fonts/IBMPlexMono-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/static/fonts/IBMPlexMono-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/static/fonts/IBMPlexMono-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Bricolage Grotesque"; src: url("/static/fonts/BricolageGrotesque%5Bopsz%2Cwdth%2Cwght%5D.ttf") format("truetype"); font-weight: 200 800; font-stretch: 75% 100%; font-style: normal; }
+@font-face { font-family: "DM Mono"; src: url("/static/fonts/DMMono-Light.ttf") format("truetype"); font-weight: 300; font-style: normal; }
+@font-face { font-family: "DM Mono"; src: url("/static/fonts/DMMono-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "DM Mono"; src: url("/static/fonts/DMMono-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; }
+@font-face { font-family: "Schibsted Grotesk"; src: url("/static/fonts/SchibstedGrotesk%5Bwght%5D.ttf") format("truetype"); font-weight: 400 900; font-style: normal; }
+@font-face { font-family: "Fragment Mono"; src: url("/static/fonts/FragmentMono-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
 
 :root {
   /* Theme.ps1 controlroom: the skin's own values */
@@ -21,7 +34,7 @@
   --font: "Barlow Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif;
   --font-button: "Barlow Condensed SemiBold", "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-mono: "JetBrains Mono", "Menlo", "Consolas", monospace;
-  --font-label: var(--font-mono);      /* the small labels, tags, clocks, numbers and menu rows (AMBER 11:15 am): mono under font set A and B, condensed under C, because C redefines --font-mono */
+  --font-label: var(--font-mono);      /* the small labels, tags, clocks, numbers and menu rows (AMBER 11:15 am): the mono of the set worn, because each set redefines --font-mono */
   --font-menu: var(--font-mono); --menu-size: 14px;      /* the menu's rows and footer: the approved picture sets them in the mono face (font set A), a size smaller than the condensed face needs; app.css reads both */
   --menu-fold: 180ms; --mark-slide: 220ms;
   --ease: cubic-bezier(0.645, 0.045, 0.355, 1);      /* a cubic ease in and out, as WPF's CubicEase EaseInOut: a fast middle, a settle, no overshoot */
@@ -81,10 +94,12 @@ html[data-accent="violetpeach"] { --accent: #7856FD; --accent-hover: #8A6EFF; --
 html[data-accent="forest"]      { --accent: #00C987; --accent-hover: #16DF9E; --accent-text: #01281D; --main: #FFFFFF; --main-hover: #E4F4EC; --main-text: #01281D; --sel: color-mix(in srgb, #00C987 14%, var(--top)); }
 html[data-accent="cherry"]      { --accent: #FC395A; --accent-hover: #FF5C78; --accent-text: #1C0509; --main: #F4EB06; --main-hover: #FFF34D; --main-text: #1B1805; --sel: color-mix(in srgb, #FC395A 14%, var(--top)); }
 html[data-accent="galactic"]    { --accent: #2C83EE; --accent-hover: #5BA0F5; --accent-text: #04153E; --main: #EF1F8E; --main-hover: #F55AAE; --main-text: #FFFFFF; --sel: color-mix(in srgb, #2C83EE 14%, var(--top)); }
-/* the font sets (W-0592): only faces already in Fonts\ . A is :root (Barlow Condensed for names, JetBrains Mono for the menu and the small labels). B is JetBrains Mono throughout, C Barlow
-   Condensed throughout. The faces are the @font-face lines at the top; no file is added. */
-html[data-fonts="b"] { --font: "JetBrains Mono", "Menlo", "Consolas", monospace; --font-button: "JetBrains Mono", "Menlo", "Consolas", monospace; --font-mono: "JetBrains Mono", "Menlo", "Consolas", monospace; --font-menu: "JetBrains Mono", "Menlo", "Consolas", monospace; }
-html[data-fonts="c"] { --menu-size: 17px; --font-mono: "Barlow Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif; --font-menu: "Barlow Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif; }
+/* the font sets (W-0592). The set the app was drawn in (a: Barlow Condensed names, JetBrains Mono small text) is :root. The three he chose on the take-3 sheet are below: each gives the sans (--font,
+   --font-button: names, sentences, buttons) and the mono (--font-mono, which --font-label and --font-menu follow: small labels, tags, clocks, numbers, the menu). --display-stretch is the width a big title
+   may ask for with font-stretch: Archivo Wide is Archivo at 125 percent. No italic of any of these was fetched, and no page asks for one. */
+html[data-fonts="archivo"] { --font: "Archivo", "Arial", sans-serif; --font-button: "Archivo", "Arial", sans-serif; --font-mono: "IBM Plex Mono", "Menlo", "Consolas", monospace; --display-stretch: 125%; }
+html[data-fonts="bricolage"] { --font: "Bricolage Grotesque", "Arial", sans-serif; --font-button: "Bricolage Grotesque", "Arial", sans-serif; --font-mono: "DM Mono", "Menlo", "Consolas", monospace; }
+html[data-fonts="schibsted"] { --font: "Schibsted Grotesk", "Arial", sans-serif; --font-button: "Schibsted Grotesk", "Arial", sans-serif; --font-mono: "Fragment Mono", "Menlo", "Consolas", monospace; }
 
 /* ---------- section label: the mono small caps over a group (SHAPE, CAPTIONS, THIS CLIP) ---------- */
 /* sentence case, the regular condensed face, grey (the audit, ruling 1: no forced capitals, no mono for words) */

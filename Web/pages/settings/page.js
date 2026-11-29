@@ -189,9 +189,9 @@
         LK.dials.look = ui.dial({ label: 'Look', rows: 6, rowH: 56, value: LK.cur.look, onChange: function (v) { choose('look', v); },
           items: (d.Looks || []).map(function (k) { return { value: k.Name, text: k.Label, k: k }; }),
           make: function (n, it) { n.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [chip(it.k.Colours.Page, 'sx-sw'), chip(it.k.Colours.Accent, 'sx-sw'), chip(it.k.Colours.Main, 'sx-sw')]), el('span', 'text', it.text)])); } });
-        LK.dials.fonts = ui.dial({ label: 'Font set', rows: 3, rowH: 76, value: LK.cur.fonts, onChange: function (v) { choose('fonts', v); },
+        LK.dials.fonts = ui.dial({ label: 'Font set', rows: 4, rowH: 100, value: LK.cur.fonts, onChange: function (v) { choose('fonts', v); },
           items: (d.FontSets || []).map(function (f) { return { value: f.Name, text: f.Label, f: f, tip: f.Words }; }),
-          make: function (n, it) { var a = el('span', 'text', it.text), w = el('span', 'ui-sub', it.f.Words); a.style.fontFamily = '"' + it.f.Face + '", sans-serif'; w.style.fontFamily = '"' + it.f.Mono + '", monospace'; n.appendChild(a); n.appendChild(w); } });
+          make: function (n, it) { var a = el('span', 'text', it.text), w = el('span', 'ui-sub', it.f.Words); a.style.fontFamily = '"' + it.f.Face + '", sans-serif'; if (it.f.Name === 'archivo') { a.style.fontStretch = '125%'; } w.style.fontFamily = '"' + it.f.Mono + '", monospace'; n.appendChild(a); n.appendChild(w); } });
         LK.dials.accent = ui.dial({ label: 'Accent', rows: 7, rowH: 52, value: LK.cur.accent, onChange: function (v) { choose('accent', v); },
           items: (d.Accents || []).map(function (x) { return { value: x.Name, text: x.Label, x: x }; }),
           make: function (n, it) { var c1 = chip(it.x.Accent, 'sx-sw'), c2 = chip(it.x.Main, 'sx-sw'); if (!it.x.Accent) { LK.own = [c1, c2]; } n.appendChild(el('span', 'sx-lkrow', [el('span', 'sx-swpair', [c1, c2]), el('span', 'text', it.text)])); } });

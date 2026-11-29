@@ -150,14 +150,14 @@ else {
             Test-ThSame ([IO.File]::ReadAllText($ts.Settings)) $before 'settings.json unchanged'
         }
         Check 'the font set and the accent (L5): saved by the same route as keys fontSet and accent, any of the three at once, the lists and the footer line answered, a wrong name refuses the whole request and writes nothing' {
-            $r = Invoke-ThPost $ts $sess '/api/shell/look' '{"fonts":"b","accent":"cherry"}'; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
-            $s = [IO.File]::ReadAllText($ts.Settings) | ConvertFrom-Json; Test-ThSame $s.fontSet 'b' 'fontSet'; Test-ThSame $s.accent 'cherry' 'accent'; Test-ThSame $s.skin 'violet' 'the look kept'; Test-ThSame $s.keepMe 'yes' 'another key kept'
-            $d = ($r.Text | ConvertFrom-Json).data; Test-ThSame $d.Looks.FontSet 'b' 'list FontSet'; Test-ThSame $d.Looks.Accent 'cherry' 'list Accent'; Test-ThSame $d.Looks.Worn 'violet' 'Worn is the saved look'; Test-ThSame $d.Looks.Foot 'Look: Violet, JetBrains Mono' 'Foot'
-            Test-ThSame (@($d.Looks.FontSets | ForEach-Object { $_.Name }) -join ',') 'a,b,c' 'font sets'; Test-ThSame (@($d.Looks.Accents | ForEach-Object { $_.Name }) -join ',') 'own,violet,violetgold,violetpeach,forest,cherry,galactic' 'accents'
+            $r = Invoke-ThPost $ts $sess '/api/shell/look' '{"fonts":"archivo","accent":"cherry"}'; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $s = [IO.File]::ReadAllText($ts.Settings) | ConvertFrom-Json; Test-ThSame $s.fontSet 'archivo' 'fontSet'; Test-ThSame $s.accent 'cherry' 'accent'; Test-ThSame $s.skin 'violet' 'the look kept'; Test-ThSame $s.keepMe 'yes' 'another key kept'
+            $d = ($r.Text | ConvertFrom-Json).data; Test-ThSame $d.Looks.FontSet 'archivo' 'list FontSet'; Test-ThSame $d.Looks.Accent 'cherry' 'list Accent'; Test-ThSame $d.Looks.Worn 'violet' 'Worn is the saved look'; Test-ThSame $d.Looks.Foot 'Look: Violet, Archivo Wide with IBM Plex Mono' 'Foot'
+            Test-ThSame (@($d.Looks.FontSets | ForEach-Object { $_.Name }) -join ',') 'a,archivo,bricolage,schibsted' 'font sets'; Test-ThSame (@($d.Looks.Accents | ForEach-Object { $_.Name }) -join ',') 'own,violet,violetgold,violetpeach,forest,cherry,galactic' 'accents'
             $before = [IO.File]::ReadAllText($ts.Settings)
-            foreach ($b in '{"fonts":"d"}', '{"fonts":"B"}', '{"accent":"gold"}', '{"look":"forest","fonts":"z"}', '{"fonts":3}', '{"accent":""}') { $r = Invoke-ThPost $ts $sess '/api/shell/look' $b; if ($r.Status -ne 400) { throw "$b answered $($r.Status)" } }
+            foreach ($b in '{"fonts":"d"}', '{"fonts":"b"}', '{"fonts":"B"}', '{"accent":"gold"}', '{"look":"forest","fonts":"z"}', '{"fonts":3}', '{"accent":""}') { $r = Invoke-ThPost $ts $sess '/api/shell/look' $b; if ($r.Status -ne 400) { throw "$b answered $($r.Status)" } }
             Test-ThSame ([IO.File]::ReadAllText($ts.Settings)) $before 'settings.json unchanged'
-            $r = Invoke-ThPost $ts $sess '/api/shell/look' '{"fonts":"b","accent":"cherry"}'; Test-ThSame $r.Status 200 'the same again'; if ((($r.Text | ConvertFrom-Json).data.Said) -notmatch 'already') { throw 'the same again does not say so' }
+            $r = Invoke-ThPost $ts $sess '/api/shell/look' '{"fonts":"archivo","accent":"cherry"}'; Test-ThSame $r.Status 200 'the same again'; if ((($r.Text | ConvertFrom-Json).data.Said) -notmatch 'already') { throw 'the same again does not say so' }
         }
         Check 'every font set and accent the server offers has its block in ui.css with the same colours, and every look its own block; only faces in Fonts\ are named' {
             $css = [IO.File]::ReadAllText((Join-Path $root 'Web\ui\ui.css'))
