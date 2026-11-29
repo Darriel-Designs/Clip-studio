@@ -25,10 +25,9 @@ $rvTmp = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-review-tests-' + [Gui
 $rvScratch = $(if ($env:CLIPSTUDIO_REVIEW_SCRATCH) { $env:CLIPSTUDIO_REVIEW_SCRATCH } else { Join-Path $rvTmp 'recs' })
 $rvNotes = New-Object Collections.ArrayList
 $rvInv = [Globalization.CultureInfo]::InvariantCulture
-# Convert-Clip.ps1 (the format stills and Make clip) does not load under PowerShell 7: Reaction-Picture.ps1:38 compiles C# against System.Drawing, which .NET moved out
-# (error CS1069). That is the engine's to fix; under 7 these jobs are checked to start, end failed with the script's exit code, and be said plainly.
-# (one 11-28: with branch mac's Image.ps1 merged, Convert-Clip.ps1 loads under PowerShell 7 too, so the flag is MEASURED: the picture code is loaded in a child
-# of this PowerShell, as Convert-Clip.ps1 loads it; a host where it still does not compile keeps the honest failed-job checks.)
+# Does Convert-Clip.ps1 (the format stills and Make clip) load under this PowerShell? Under 5.1 it always has. Under 7 it has since branch mac's Image.ps1 (22523b1,
+# merged into one): before that Reaction-Picture.ps1 compiled C# against System.Drawing, which .NET moved out (error CS1069). The flag is MEASURED, not assumed: the
+# picture code is loaded in a child of this PowerShell, as Convert-Clip.ps1 loads it. A host where it does not load keeps the honest failed-job checks.
 $rvConvertRuns = ($PSVersionTable.PSVersion.Major -lt 6)
 if (-not $rvConvertRuns) { $rvLoad = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'Stop'; . '$(Join-Path $root 'Common.ps1')'; . '$(Join-Path $root 'Reaction-Picture.ps1')'; 'picture code loaded'" 2>&1); $rvConvertRuns = ((@($rvLoad) -join ' ') -match 'picture code loaded') }
 
@@ -116,23 +115,35 @@ $rvWasRecs = $env:CLIPSTUDIO_RECORDINGS
 . (Join-Path $root 'Common.ps1')
 
 # ---------- the files ----------
-$rvFiles = @('Routes\review.ps1', 'Web\pages\review\page.js', 'Web\pages\review\page.css', 'Web\test\review-probe.js', 'Tests\Web-Review-Tests.ps1')
+$rvFiles = @('Routes\review.ps1', 'Review-Model.ps1', 'Extend-FoundClip.ps1', 'Web\pages\review\page.js', 'Web\pages\review\page.css', 'Web\test\review-probe.js', 'Tests\Web-Review-Tests.ps1')
 Check 'the page''s files are there, ASCII only, with LF line endings in what is committed; no script builds HTML from text; no outside address' {
     foreach ($f in $rvFiles) {
         $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }
         $b = [IO.File]::ReadAllBytes($p); foreach ($x in $b) { if ($x -gt 127) { throw "$f has a byte over 127" } }
+        if ([Array]::IndexOf($b, [byte]13) -ge 0) { throw "$f has a CR (its line endings are LF)" }
         $x = [IO.File]::ReadAllText($p)
         if ($f.EndsWith('.js')) { foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(') { if ($x.Contains($bad)) { throw "$f uses $bad" } } }
         if ($f -notlike 'Tests*' -and $x -match 'https?://(?!www\.w3\.org/2000/svg)') { throw "$f names an outside address" }
     }
 }
-Check 'the route file makes no Windows-only call and has no generic "run this" (the shell test''s word lists), and every rule in page.css is scoped under #page-review' {
-    $x = [IO.File]::ReadAllText((Join-Path $root 'Routes\review.ps1'))
-    foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'ClipXaml', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'iex ', 'ScriptBlock]::Create', 'Add-Type', 'VisualBasic') { if ($x.Contains($bad)) { throw "review.ps1 uses $bad" } }
-    if ($x -match "'[A-Za-z]:\\") { throw 'a drive path is written into review.ps1' }
+Check 'the route file, the Found clips model and the +15 s script make no Windows-only call and have no generic "run this" (the shell test''s word lists), and every rule in page.css is scoped under #page-review' {
+    foreach ($rf in 'Routes\review.ps1', 'Review-Model.ps1', 'Extend-FoundClip.ps1') {
+        $x = [IO.File]::ReadAllText((Join-Path $root $rf))
+        foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'ClipXaml', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'iex ', 'ScriptBlock]::Create', 'Add-Type', 'VisualBasic', '$env:APPDATA', '$env:LOCALAPPDATA', '$env:WINDIR', 'explorer.exe', 'ffmpeg.exe', 'ffprobe.exe') { if ($x.Contains($bad)) { throw "$rf uses $bad" } }
+        if ($x -match "'[A-Za-z]:\\") { throw "a drive path is written into $rf" }
+    }
     $css = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\review\page.css')) -replace '/\*[\s\S]*?\*/', ''
     foreach ($m in [regex]::Matches($css, '(?m)^([^{}@]+)\{')) { foreach ($sel in $m.Groups[1].Value.Split(',')) { $t = $sel.Trim(); if ($t -and $t -notmatch '^#(page-review|rv-)') { throw "page.css rule '$t' is not scoped to the page" } } }
     if ($css -match '#[0-9A-Fa-f]{3,8}\b(?![\w-]*\s*\{)' -and $css -match ':\s*#[0-9A-Fa-f]{3,8}') { throw 'page.css types a colour of its own' }
+}
+Check 'every block the route had COPIED FROM Clip-Review.ps1 has its home in the engine: none is left in the route, each is a Review-Model.ps1 function the route calls, +15 s is Extend-FoundClip.ps1' {
+    $x = [IO.File]::ReadAllText((Join-Path $root 'Routes\review.ps1')); $m = [IO.File]::ReadAllText((Join-Path $root 'Review-Model.ps1'))
+    if ($x.Contains('COPIED FROM')) { throw 'a copied block is still in the route' }
+    $moved = 'Read-RvMeta', 'Get-RvMadeFiles', 'Format-RvTime', 'Get-RvRecLabel', 'Get-RvPayoffText', 'Get-RvSeconds', 'Save-RvFields', 'Get-RvThumb', 'Read-RvChat', 'Get-RvChatItems', 'New-RvSoloCopy',
+        'Send-RvToPost', 'Send-RvToCapCut', 'Remove-RvFoundClip', 'Add-RvChatNote', 'Set-RvFormFromChat', 'Get-RvMakePlan', 'Complete-RvMake', 'Get-RvFormatArgs', 'New-RvChatRequest', 'Get-RvPage', 'Test-RvExtend'
+    foreach ($fn in $moved) { if ($m -notmatch "(?m)^function $fn\b") { throw "Review-Model.ps1 has no $fn" }; if ($x -match "(?m)^\s*function $fn\b") { throw "the route still defines $fn" } }
+    foreach ($fn in 'Get-RvPage', 'Get-RvThumb', 'New-RvSoloCopy', 'Send-RvToPost', 'Send-RvToCapCut', 'Remove-RvFoundClip', 'Add-RvChatNote', 'Set-RvFormFromChat', 'Get-RvMakePlan', 'Complete-RvMake', 'Get-RvFormatArgs', 'New-RvChatRequest', 'Test-RvExtend') { if (-not $x.Contains($fn)) { throw "the route does not call $fn" } }
+    if (-not $x.Contains("Start-ClipJobChild 'Extend-FoundClip.ps1'")) { throw 'the route does not run Extend-FoundClip.ps1' }
 }
 
 # ---------- the fresh recordings: read only ----------
@@ -144,6 +155,14 @@ else {
         $env:CLIPSTUDIO_RECORDINGS = $rvFresh; $script:SettingsFile = $fs.Settings
         $found = @(Get-FoundClipFiles); $set = Get-ClipSettings
         $d = Get-RvJson $fs '/api/review'
+        Check 'GET /api/review is the engine''s Get-RvPage (Review-Model.ps1, called in this test process): the same head line, rows and chosen clip' {
+            . (Join-Path $root 'Review-Model.ps1')
+            $e = Get-RvPage '' '' ''
+            Test-RvSame $d.Head $e.Head 'Head'; Test-RvSame @($d.Rows).Count @($e.Rows).Count 'rows'
+            for ($i = 0; $i -lt @($e.Rows).Count; $i++) { foreach ($k in 'Rel', 'Title', 'Sub', 'Status', 'StatusLabel') { Test-RvSame $d.Rows[$i].$k $e.Rows[$i].$k "row $i $k" } }
+            foreach ($k in 'Rel', 'Title', 'Story', 'Rehook', 'Payoff', 'PayoffText', 'Info', 'Why', 'HookNote', 'PayoffNote', 'MadeCount', 'HasTracks') { Test-RvSame $d.Clip.$k $e.Clip.$k "Clip.$k" }
+            Test-RvSame (@($d.Clip.Versions | ForEach-Object { $_.Rel }) -join '|') (@($e.Clip.Versions | ForEach-Object { $_.Rel }) -join '|') 'versions'
+        }
         Check "GET /api/review lists exactly Get-FoundClipFiles' clips, each with its record's headline (else the song's name), its rank, where it was found and its state; the head line and the stream's date" {
             Test-RvSame @($d.Rows).Count $found.Count 'rows'
             $recs = @($found | ForEach-Object { ([regex]::Match($_.BaseName, '^(.+) highlight')).Groups[1].Value } | Sort-Object -Unique -Descending)
@@ -321,28 +340,60 @@ else {
             Test-RvSame (Read-RvRecord $hA $b2).status 'skipped' 'status'; if (-not (Test-Path -LiteralPath $c2)) { throw 'the clip is gone' }
             $row = @((Get-RvJson $ss ('/api/review?rec=' + [Uri]::EscapeDataString($recA))).Rows | Where-Object { $_.Base -eq $b2 })[0]; Test-RvSame $row.StatusLabel 'Not a clip' 'chip'
         }
-        Check 'Delete clip says plainly it is not available yet (501) and deletes nothing' {
+        # Delete goes through Platform.ps1's Remove-ClipFileToBin (piece P1). Until this engine has it, the route says so and deletes nothing; with it, the test does not
+        # send a file to the bin of this PC here (that is P1's own test's, with its stand-ins): it checks only that the route no longer answers "not available".
+        $rvHasBin = [bool](Get-Command Remove-ClipFileToBin -ErrorAction SilentlyContinue)
+        Check "Delete clip: $(if ($rvHasBin) { 'the engine has Remove-ClipFileToBin, so the route goes to it' } else { 'this engine has no Remove-ClipFileToBin yet, so it says plainly it is not available on this machine (501) and deletes nothing' })" {
+            if ($rvHasBin) { Skip 'Delete clip into the bin: Remove-ClipFileToBin is there; not run here, so no file goes to this PC''s bin (P1''s tests prove the call)'; return }
             $r = Invoke-RvPost $ss $sess '/api/review/delete' @{ path = $rA2 }; Test-RvSame $r.Status 501 $r.Text
-            if ($r.Text -notmatch '^Not available yet') { throw "said '$($r.Text)'" }; if (-not (Test-Path -LiteralPath $c2)) { throw 'the clip is gone' }
+            if ($r.Text -notmatch '^Not available on this machine yet: sending a clip to the bin\. Nothing was deleted\.$') { throw "said '$($r.Text)'" }; if (-not (Test-Path -LiteralPath $c2)) { throw 'the clip is gone' }
         }
         Check 'Ready to post and Send to CapCut before anything is made are refused (409) with what to do' {
             $r = Invoke-RvPost $ss $sess '/api/review/ready' (Get-Fields $rB1); Test-RvSame $r.Status 409 'ready'; Test-RvSame $r.Text 'Make the clip first, then press Ready to post.' 'words'
             $r = Invoke-RvPost $ss $sess '/api/review/capcut' ((Get-Fields $rB1) + @{ version = '' }); Test-RvSame $r.Status 409 'capcut'
         }
-        Check '+15 s start pulls 15 s of the full recording onto the start (the clip is replaced; leadAdded and the payoff move with it); +15 s end the same at the end; the stream''s start and end are said' {
+        # +15 s start / end are jobs (Extend-FoundClip.ps1): started by the POST, watched, their answer the job's Result
+        function Invoke-RvExtendJob([string]$Which, $Body) {
+            $r = Invoke-RvPost $ss $sess "/api/review/$Which" $Body; if ($r.Status -ne 200) { return [pscustomobject]@{ Status = $r.Status; Text = $r.Text; View = $null } }
+            $v = Wait-RvJob $ss (($r.Text | ConvertFrom-Json).data.JobId) 120; return [pscustomobject]@{ Status = 200; Text = $r.Text; View = $v }
+        }
+        Check '+15 s start is a job (Extend-FoundClip.ps1) that pulls 15 s of the full recording onto the start (the clip is replaced; leadAdded and the payoff move with it); +15 s end the same at the end; the stream''s start and end are said' {
             $d0 = Get-RvProbeDur $c1; $p0 = [double](Read-RvRecord $hA $b1).payoff
-            $r = Invoke-RvPost $ss $sess '/api/review/earlier' (Get-Fields $rA1 @{ payoff = $p0; title = 'A tone that changes' }); Test-RvSame $r.Status 200 $r.Text
+            $x = Invoke-RvExtendJob 'earlier' (Get-Fields $rA1 @{ payoff = $p0; title = 'A tone that changes' }); Test-RvSame $x.Status 200 $x.Text; Test-RvSame $x.View.State 'done' "State ($($x.View.Result | ConvertTo-Json -Compress))"
             $d1 = Get-RvProbeDur $c1; if ([Math]::Abs(($d1 - $d0) - 15) -gt 1.2) { throw "the clip went from $d0 to $d1 s" }
             $m = Read-RvRecord $hA $b1; if ([Math]::Abs([double]$m.leadAdded - 15) -gt 1.2) { throw "leadAdded $($m.leadAdded)" }; if ([Math]::Abs([double]$m.payoff - ($p0 + ($d1 - $d0))) -gt 0.2) { throw "payoff $($m.payoff)" }
-            Test-RvSame (($r.Text | ConvertFrom-Json).data.Said) 'Added 15 seconds to the start. Press again for more.' 'Said'
-            $r = Invoke-RvPost $ss $sess '/api/review/earlier' (Get-Fields $rA1 @{ payoff = [double]$m.payoff }); Test-RvSame $r.Status 200 'again: the last 5 s'
-            $r = Invoke-RvPost $ss $sess '/api/review/earlier' (Get-Fields $rA1 @{ payoff = 10 }); Test-RvSame $r.Status 409 'at the start of the recording'
+            Test-RvSame $x.View.Result.said 'Added 15 seconds to the start. Press again for more.' 'said'; Test-RvSame $x.View.Result.ok $true 'ok'; Test-RvSame $x.View.Result.at 0 'at'
+            $x = Invoke-RvExtendJob 'earlier' (Get-Fields $rA1 @{ payoff = [double]$m.payoff }); Test-RvSame $x.View.State 'done' 'again: the last 5 s'
+            $x = Invoke-RvExtendJob 'earlier' (Get-Fields $rA1 @{ payoff = 10 }); Test-RvSame $x.Status 409 'at the start of the recording'; Test-RvSame $x.Text 'This clip already starts at the start of the recording.' 'words'
             $d2 = Get-RvProbeDur $c1
-            $r = Invoke-RvPost $ss $sess '/api/review/later' (Get-Fields $rA1 @{ payoff = 10 }); Test-RvSame $r.Status 200 $r.Text
+            $x = Invoke-RvExtendJob 'later' (Get-Fields $rA1 @{ payoff = 10 }); Test-RvSame $x.View.State 'done' $x.Text
             $d3 = Get-RvProbeDur $c1; if ([Math]::Abs(($d3 - $d2) - 15) -gt 1.2) { throw "the end went from $d2 to $d3 s" }; if (-not (Read-RvRecord $hA $b1).tailAdded) { throw 'no tailAdded' }
-            $r = Invoke-RvPost $ss $sess '/api/review/later' (Get-Fields $rA1 @{ payoff = 10 }); Test-RvSame $r.Status 200 'to the end of the recording'
-            $r = Invoke-RvPost $ss $sess '/api/review/later' (Get-Fields $rA1 @{ payoff = 10 }); Test-RvSame $r.Status 409 'the recording ends here'
-            [void]$rvNotes.Add("+15 s: $([Math]::Round($d0,2)) -> $([Math]::Round($d1,2)) -> $([Math]::Round($d2,2)) (start) -> $([Math]::Round($d3,2)) s (end)")
+            $x = Invoke-RvExtendJob 'later' (Get-Fields $rA1 @{ payoff = 10 }); Test-RvSame $x.View.State 'done' 'to the end of the recording'
+            $d4 = Get-RvProbeDur $c1
+            $x = Invoke-RvExtendJob 'later' (Get-Fields $rA1 @{ payoff = 10 }); Test-RvSame $x.View.State 'failed' 'the recording ends here'; Test-RvSame $x.View.ExitCode 2 'exit 2: nothing to add'
+            Test-RvSame $x.View.Result.said 'The recording ends here: no later footage to add.' 'said'; if ([Math]::Abs((Get-RvProbeDur $c1) - $d4) -gt 0.05) { throw 'the clip changed' }
+            if ((Get-LogText) -notmatch 'review\.later ended \(failed\): \+15 s end of .*The recording ends here') { throw 'the end is not in the log' }
+            [void]$rvNotes.Add("+15 s: $([Math]::Round($d0,2)) -> $([Math]::Round($d1,2)) -> $([Math]::Round($d2,2)) (start) -> $([Math]::Round($d3,2)) -> $([Math]::Round($d4,2)) s (end)")
+        }
+        Check '+15 s can be stopped: the stop file ends Extend-FoundClip.ps1 with "cancelled" and the clip unchanged (run alone), and POST /api/jobs/cancel on the job writes it (state cancelled, clip, record and process as before)' {
+            $d0 = Get-RvProbeDur $c2; $before = [IO.File]::ReadAllText((Join-Path $hA 'clips.json'))
+            $res = Join-Path $rvTmp 'extend-alone.json'; $stop = "$res.stop"; [IO.File]::WriteAllText($stop, 'stop')
+            $env:CLIPSTUDIO_RECORDINGS = $rvScratch
+            $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Extend-FoundClip.ps1') -Path $c2 -Side start -ResultFile $res -StopFile $stop 2>&1); $code = $LASTEXITCODE
+            Test-RvSame $code 3 "exit code ($($out -join ' '))"; $a = Get-Content -LiteralPath $res -Raw | ConvertFrom-Json
+            Test-RvSame $a.cancelled $true 'cancelled'; Test-RvSame $a.ok $false 'ok'; Test-RvSame $a.said 'Stopped. The clip is unchanged.' 'said'
+            if ([Math]::Abs((Get-RvProbeDur $c2) - $d0) -gt 0.05) { throw 'the clip changed' }; if ([IO.File]::ReadAllText((Join-Path $hA 'clips.json')) -ne $before) { throw 'the record changed' }
+            $r = Invoke-RvPost $ss $sess '/api/review/earlier' (Get-Fields $rA2 @{ title = 'Second clip headline'; payoff = 6 }); Test-RvSame $r.Status 200 $r.Text; $id = ($r.Text | ConvertFrom-Json).data.JobId
+            $v0 = Get-RvJson $ss "/api/jobs/status?id=$id"; if ($v0.State -eq 'running' -and $v0.Progress -notmatch '^Adding earlier footage, \d+ s so far\.$') { throw "Progress '$($v0.Progress)'" }
+            $r2 = Invoke-RvPost $ss $sess '/api/review/later' (Get-Fields $rA2 @{ title = 'Second clip headline'; payoff = 6 }); if ($v0.State -eq 'running' -and $r2.Status -ne 409) { throw "the other side while it runs answered $($r2.Status)" }
+            $before = [IO.File]::ReadAllText((Join-Path $hA 'clips.json'))      # the form is saved when the job starts, as today: what must not change is what the job itself writes
+            $r = Invoke-RvPost $ss $sess '/api/jobs/cancel' @{ id = $id }; Test-RvSame $r.Status 200 $r.Text
+            $v = Get-RvJson $ss "/api/jobs/status?id=$id"; Test-RvSame $v.State 'cancelled' 'State'; if (Get-Process -Id $v.Pid -ErrorAction SilentlyContinue) { throw "process $($v.Pid) still runs" }
+            if ($v.Result) { Test-RvSame $v.Result.cancelled $true "Result ($($v.Result | ConvertTo-Json -Compress))"; Test-RvSame $v.Result.said 'Stopped. The clip is unchanged.' 'said' } else { [void]$rvNotes.Add('+15 s cancel: the process was ended before it wrote its answer') }
+            if ([Math]::Abs((Get-RvProbeDur $c2) - $d0) -gt 0.05) { throw 'the clip changed' }; if ((Read-RvRecord $hA $b2).leadAdded) { throw 'leadAdded was written' }
+            if ([IO.File]::ReadAllText((Join-Path $hA 'clips.json')) -ne $before) { throw 'the record changed after the start' }
+            if (@(Get-ChildItem -LiteralPath (Join-Path ([IO.Path]::GetTempPath()) 'clip-review') -Filter 'start-*.mp4' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-2) }).Count) { throw 'a part-made file was left in the temp folder' }
+            [void]$rvNotes.Add("+15 s cancel: the job was $($v0.State) when asked, ended $($v.State) in $($v.Seconds) s, result $(if ($v.Result) { $v.Result | ConvertTo-Json -Compress } else { 'none' })")
         }
         Check 'the chat: a note is kept, read back, the plan of a chat is put into the form and the record (Set-FormFromChat), and Clear forgets it' {
             $r = Invoke-RvPost $ss $sess '/api/review/chat-note' @{ path = $rB1; text = 'A test note.' }; Test-RvSame $r.Status 200 $r.Text
@@ -462,6 +513,32 @@ else {
                     $g = @($probe.goldThings | Where-Object { $_ -notmatch '^(menu-row|name|cnt|ico|rv-make|words|ui-main)$' }); if ($g.Count) { throw "gold on: $($g -join ', ')" }
                     if (@($probe.middleDots).Count) { throw "middle dots: $($probe.middleDots -join '; ')" }; if (@($probe.inlineHandlersOrScripts).Count) { throw 'inline handlers' }
                     $n = 0; foreach ($t in 'info', 'edit', 'formats', 'chat') { $n += @($probe.inventory.$t).Count }; [void]$rvNotes.Add("probe inventory: $n controls listed over the four tabs (More open)")
+                }
+                # The format tiles' stills come from a job that takes seconds: until they are there each tile says "Making the still..." (never an empty frame), and they fill in.
+                # Two pictures of the Formats tab in headless Edge: while the job runs, and after the stills have arrived (kept when CLIPSTUDIO_REVIEW_SHOT_DIR is set).
+                Check 'the page in headless Edge: the format tiles say "Making the still..." while their stills are made, then each fills in, or says No still where the job made none (a picture of each state)' {
+                    $shotDir = $(if ($env:CLIPSTUDIO_REVIEW_SHOT_DIR) { $env:CLIPSTUDIO_REVIEW_SHOT_DIR } else { $rvTmp }); [void](New-Item -ItemType Directory -Force $shotDir)
+                    $e2 = $null
+                    try {
+                        $e2 = Start-WebEdge ($ss.Url + '&page=review&menu=folded&rvtab=formats&clip=' + [Uri]::EscapeDataString($rB1)) -TmpDir $rvTmp
+                        Wait-WebReady $e2 'review'
+                        if (-not (Wait-WebJs $e2 "document.querySelectorAll('#rv-tiles [data-still=making]').length === 5" 20000)) { throw "the tiles never said they were making: $(Invoke-WebJs $e2 "Array.prototype.map.call(document.querySelectorAll('#rv-tiles .ui-tile'), function (t) { return t.getAttribute('data-still'); }).join(',')")" }
+                        $words = Invoke-WebJs $e2 "Array.prototype.map.call(document.querySelectorAll('#rv-tiles .rv-still-note'), function (n) { return n.hidden ? '' : n.textContent; }).join('|')"
+                        Test-RvSame $words (@(1..5 | ForEach-Object { 'Making the still...' }) -join '|') 'the tiles'' words while making'
+                        $f1 = Join-Path $shotDir 'review-formats-making.png'; Save-WebShot $e2 $f1
+                        $t0 = Get-Date
+                        # every tile leaves "making": a still the job made is shown, a format it made none of says No still (Convert-Clip.ps1 -PreviewDir makes what it can)
+                        if (-not (Wait-WebJs $e2 "document.querySelectorAll('#rv-tiles [data-still=making]').length === 0" 240000)) { throw "the tiles stayed on making: $(Invoke-WebJs $e2 "Array.prototype.map.call(document.querySelectorAll('#rv-tiles .ui-tile'), function (t) { return t.getAttribute('data-still') + ':' + t.textContent; }).join(', ')")" }
+                        $sec = [Math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+                        $states = @((Invoke-WebJs $e2 "Array.prototype.map.call(document.querySelectorAll('#rv-tiles .ui-tile'), function (t) { return t.getAttribute('data-still'); }).join(',')") -split ',')
+                        $keys = @('gameplay', 'fill', 'fit', 'hook', 'story'); $served = @($keys | ForEach-Object { (Invoke-WsRaw $ss.Port ("/api/review/format?path=$([Uri]::EscapeDataString($rB1))&layout=$_") @{ 'X-Clip-Token' = $ss.Token }).Status -eq 200 })
+                        for ($i = 0; $i -lt 5; $i++) { Test-RvSame $states[$i] $(if ($served[$i]) { 'shown' } else { 'none' }) "tile $($keys[$i]) (still served: $($served[$i]))" }
+                        if (-not ($served -contains $true)) { throw 'no still was made at all' }
+                        $px = Invoke-WebJs $e2 "Array.prototype.map.call(document.querySelectorAll('#rv-tiles .ui-tile'), function (t) { var i = t.querySelector('.pic img'), n = t.querySelector('.rv-still-note'); return t.getAttribute('data-still') + ' ' + (i.hidden ? 'no picture' : i.naturalWidth + 'x' + i.naturalHeight) + ' ' + (n.hidden ? '' : n.textContent); }).join('|')"
+                        foreach ($t in ($px -split '\|')) { if ($t -match '^shown' -and $t -notmatch '^shown \d+x\d+ $') { throw "a shown tile has no picture or still has words: $t" }; if ($t -match '^none' -and $t -notmatch '^none no picture No still$') { throw "a tile with no still does not say so: $t" } }
+                        $f2 = Join-Path $shotDir 'review-formats-stills.png'; Save-WebShot $e2 $f2
+                        [void]$rvNotes.Add("format tiles: 'Making the still...' on all five, then about $sec s later: $px; pictures $f1 and $f2")
+                    } finally { if ($e2) { Stop-WebEdge $e2 } }
                 }
             }
         }

@@ -165,9 +165,24 @@
         if (tiles.childNodes.length) { return; }
         layouts.forEach(function (l) {
           var t = ui.formatTile({ text: l.Name, on: false, onChange: fieldChanged }); t.button.id = 'rv-fmt-' + l.Key;
-          tiles.appendChild(t.root); fmtBox[l.Key] = t;
+          // the still comes from a job that takes a while: until it is there the tile says so in plain words, never an empty frame
+          var pic = t.root.querySelector('.pic'), img = pic ? pic.querySelector('img') : null;
+          t.note = el('span', { cls: 'rv-still-note' }); if (pic) { pic.appendChild(t.note); }
+          if (img) {
+            img.addEventListener('load', function () { if (img.getAttribute('src')) { stillState(l.Key, 'shown'); } });
+            img.addEventListener('error', function () { if (img.getAttribute('src')) { stillState(l.Key, 'none', 'No still', 'No still of this format could be made at the payoff.'); } });
+          }
+          tiles.appendChild(t.root); fmtBox[l.Key] = t; stillState(l.Key, 'none', '', '');
         });
       }
+      // a tile's still: 'making' (the job is on it), 'shown' (the picture is there) or 'none' (no clip, or it could not be made: said in the tile, the whole reason its tooltip)
+      function stillState(k, state, text, tip) {
+        var t = fmtBox[k]; if (!t) { return; }
+        t.root.setAttribute('data-still', state);
+        t.note.hidden = state === 'shown' || !text; t.note.textContent = state === 'shown' ? '' : (text || '');
+        if (tip) { ui.tip(t.note, tip); } else { t.note.removeAttribute('title'); t.note.removeAttribute('aria-description'); }
+      }
+      function allStills(state, text, tip) { Object.keys(fmtBox).forEach(function (k) { stillState(k, state, text, tip); }); }
       function drawVersions(c) {
         ui.clear(verBox);
         verSeg = ui.segmented(c.Versions.map(function (v) { return { value: v.Key, text: v.Name }; }), { value: 'raw', label: 'Version', onChange: function (k) { playVersion(k); } });
@@ -195,7 +210,7 @@
         readyB.disabled = !(has && c.MadeCount > 0); chatBox.input.disabled = !has;
         if (!c) {
           block.loadUrl(''); block.note.textContent = 'Nothing to watch yet. A found clip plays here.'; block.note.hidden = false; setWatch(st.data ? "Before it's made" : '');
-          payText.textContent = ''; ui.clear(verBox); verSeg = null; infoLine.textContent = ''; return;
+          payText.textContent = ''; ui.clear(verBox); verSeg = null; infoLine.textContent = ''; allStills('none', '', ''); return;
         }
         block.note.hidden = true;
         fTitle.set(c.Title); fStory.set(c.Story); fRehook.set(c.Rehook);
@@ -262,14 +277,17 @@
       function startFormatStills() {
         var c = st.clip; if (!c) { return; }
         Object.keys(fmtBox).forEach(function (k) { fmtBox[k].setStill(''); });
+        allStills('making', 'Making the still...', 'The still of each format is being made at the payoff. It takes a few seconds.');
         var prev = st.fmtJob; st.fmtJob = null; var stamp = ++st.fmtStamp;
+        var noStill = function () { if (stamp === st.fmtStamp) { allStills('none', 'No still', 'The stills could not be made. The formats can still be ticked and made.'); } };
         (prev ? prev.cancel().catch(function () { return null; }).then(function () { prev.stop(); }) : Promise.resolve()).then(function () {
           if (stamp !== st.fmtStamp) { return; }
           return api.startJob('/api/review/formats', { path: c.Rel, at: c.Payoff }, function (j) {
             if (j.State === 'running' || stamp !== st.fmtStamp || !st.clip || st.clip.Rel !== c.Rel) { return; }
             if (j.State === 'done') { Object.keys(fmtBox).forEach(function (k) { fmtBox[k].setStill('/api/review/format?path=' + encodeURIComponent(c.Rel) + '&layout=' + k + '&n=' + stamp); }); }
+            else { noStill(); }
           }, 1000).then(function (h) { if (stamp === st.fmtStamp) { st.fmtJob = h; } else { h.cancel().catch(function () { return null; }); h.stop(); } });
-        }).catch(function () { /* the stills are a help, not the page: none is shown */ });
+        }).catch(noStill);      // the stills are a help, not the page: the tiles say there is none
       }
       function setHear(v) {
         var c = st.clip; if (!c) { return; }
@@ -280,13 +298,20 @@
         var c = st.clip; if (!c) { return; }
         api.postJson('/api/review/caption-from', { path: c.Rel, who: v }).then(function (a) { c.CaptionFrom = v; status(a.data.Said); }, function (e) { cap.set(c.CaptionFrom || 'both'); status(msg(e), 'bad', e.status === 409 ? 'This clip has one mixed sound track, so captions cannot be limited to you or the game. It was recorded before separate tracks were turned on. Clips from recordings made from now on can be.' : ''); });
       }
+      // +15 s start / end: a job (Extend-FoundClip.ps1); its answer is the job's Result { ok, cancelled, said, tip, at }
       function more(which) {
         var c = st.clip; if (!c) { return; }
-        status('Working...'); earlier.disabled = later.disabled = true; block.pause();
-        api.postJson('/api/review/' + which, fields()).then(function (a) {
-          st.dirty = false; status(a.data.Said, '', a.data.Tip);
-          return load(st.rec || null, c.Rel).then(function () { st.clip && playRaw(a.data.At || 0); status(a.data.Said, '', a.data.Tip); });
-        }, function (e) { status(msg(e), 'bad'); }).then(function () { earlier.disabled = later.disabled = !st.clip; });
+        var again = function () { earlier.disabled = later.disabled = !st.clip; };
+        status(which === 'earlier' ? 'Adding earlier footage...' : 'Adding later footage...'); earlier.disabled = later.disabled = true; block.pause();
+        api.startJob('/api/review/' + which, fields(), function (j) {
+          if (j.State === 'running') { return; }
+          var r = j.Result || {}, here = st.clip && st.clip.Rel === c.Rel;
+          var said = r.said || (j.State === 'cancelled' ? 'Stopped. The clip is unchanged.' : 'It did not finish. The clip is unchanged.');
+          if (!here) { again(); return; }
+          if (j.State === 'done') {
+            load(st.rec || null, c.Rel).then(function () { if (st.clip) { playRaw(r.at || 0); } status(said, '', r.tip); again(); });
+          } else { status(said, r.cancelled ? '' : 'bad', r.tip); again(); }
+        }, 700).then(function () { st.dirty = false; }, function (e) { status(msg(e), 'bad'); again(); });
       }
 
       // ---------- Make clip (a long job) ----------
@@ -338,7 +363,9 @@
       }
       function del() {
         var c = st.clip; if (!c) { return; }
-        api.postJson('/api/review/delete', { path: c.Rel }).then(function () { return reload(); }, function (e) { status(msg(e), 'bad', e.status === 501 ? 'Sending a found clip to the Recycle Bin is Windows-only today, so the web page cannot do it yet. The clip is still there.' : ''); });
+        block.pause();
+        api.postJson('/api/review/delete', { path: c.Rel }).then(function (a) { st.clip = null; return load(st.rec || null, null).then(function () { status(a.data && a.data.Said ? a.data.Said : ''); }); },
+          function (e) { status(msg(e), 'bad', e.status === 501 ? 'This machine cannot send a found clip to the bin yet, so nothing was deleted. The clip is still there.' : ''); });
       }
 
       // ---------- Chat (a long job per message) ----------
