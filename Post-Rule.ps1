@@ -64,6 +64,12 @@ function Set-PostedAnyway([string]$PostedFile) {
         else { [void](Set-ClipPostAnyway $mf ([string]$e.clip) ([string]$e.layout)) }
         $meta = Read-StageMeta $mf ([string]$e.clip); $ck = $meta."check_$([string]$e.layout)"
         Invoke-StageLocked { $map = Read-PostedMap $dir; $map[$name] = [pscustomobject][ordered]@{ dir = [string]$e.dir; clip = [string]$e.clip; layout = [string]$e.layout; saved = [string]$e.saved; checked = $(if ($ck) { [string]$ck.checked } else { '' }); anyway = ([pscustomobject][ordered]@{ by = 'you'; at = (Get-Date).ToString('s'); why = $g.Why }) }; Save-PostedMap $dir $map }
+    } elseif ($e -and [string]$e.clip) {
+        # The record names a clip, but its folder does not answer here (the recordings are on another machine, or were moved):
+        # it is NOT the same as "nothing on record", so the record is left exactly as it is and your yes is refused in plain words.
+        $g.Line = 'Not recorded: the clip this file came from cannot be found here'
+        $g.Why = "Your yes was not recorded. This file came from the clip '$([string]$e.clip)', but its folder ('$([string]$e.dir)') cannot be read on this machine, so there is nowhere to write your call, and the note of where the file came from is left as it is. Open it on the machine that made it, or save it again in the Library, under Finished."
+        return $g
     } else {
         Invoke-StageLocked { $map = Read-PostedMap $dir; $map[$name] = [pscustomobject][ordered]@{ dir = ''; clip = ''; layout = ''; saved = ''; checked = ''; anyway = ([pscustomobject][ordered]@{ by = 'you'; at = (Get-Date).ToString('s'); why = $g.Why }) }; Save-PostedMap $dir $map }
     }
