@@ -120,7 +120,14 @@ $fbDir = Join-Path $wsTmp 'Feedback'; [void](New-Item -ItemType Directory -Force
 . (Join-Path $root 'Tests\Web-Cdp.ps1')
 $envWas = @{}; foreach ($k in 'CLIPSTUDIO_WEB_HOME_STANDIN_CTRL', 'CLIPSTUDIO_WEB_HOME_STANDIN_LOG', 'CLIP_CLAUDE_EXE', 'CLIP_CACHE_DIR', 'CLIP_JOBS_DIR') { $envWas[$k] = [Environment]::GetEnvironmentVariable($k, 'Process') }
 # the seams: the Feedback copy, and one stand-in per script the page starts (the route starts the app's real script every time; the server runs the stand-in in its place)
-$homeSeam = 'FeedbackDir=' + $fbDir + ';' + ((@('After-Stream.ps1', 'Cam-Setup.ps1', 'Review-App.ps1', 'Check-Setup.ps1', 'Send-Feedback.ps1', 'Update-App.ps1', 'New-Gallery.ps1') | ForEach-Object { "StandIn=$_>Tests/Web-Home-Job.ps1" }) -join ';')
+# and the file-ops stand-in (Platform.ps1 CLIP_FILEOPS_STUB through the server's FileOpsStub seam): a Delete is recorded and the file moved into <log>.bin, never to the real Recycle Bin
+$hoFileOps = Join-Path $wsTmp 'fileops.log'
+function Restore-HoBinned([string]$Path) {
+    $b = @(Get-ChildItem -LiteralPath ($hoFileOps + '.bin') -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like ('*-' + [IO.Path]::GetFileName($Path)) })
+    if ($b.Count -ne 1) { throw "the stand-in bin holds $($b.Count) copies of $([IO.Path]::GetFileName($Path))" }
+    [IO.File]::Move($b[0].FullName, $Path)
+}
+$homeSeam = 'FileOpsStub=' + $hoFileOps + ';FeedbackDir=' + $fbDir + ';' + ((@('After-Stream.ps1', 'Cam-Setup.ps1', 'Review-App.ps1', 'Check-Setup.ps1', 'Send-Feedback.ps1', 'Update-App.ps1', 'New-Gallery.ps1') | ForEach-Object { "StandIn=$_>Tests/Web-Home-Job.ps1" }) -join ';')
 $homeMore = @('-TestHooks', '-Seam', $homeSeam)
 # the stand-in's own (test-side) controls: how long it waits and how it ends; and a log of every call it got (After-Stream.ps1 and New-Gallery.ps1 have no result file)
 $ctrlFile = Join-Path $wsTmp 'standin.json'; $env:CLIPSTUDIO_WEB_HOME_STANDIN_CTRL = $ctrlFile
@@ -384,12 +391,23 @@ try {
             $r = Invoke-WsPost $wb $sb '/api/home/feedback' (ConvertTo-Json -Compress @{ text = 'x' * 601 }); if ($r.Status -ne 400) { throw "601 letters: $($r.Status)" }
             $r = Invoke-WsPost $wb $sb '/api/home/update' '{"apply":"yes"}'; if ($r.Status -ne 400) { throw "apply=yes: $($r.Status)" }
         }
-        Check 'Delete recording: a recording in use is refused (409, today''s words); otherwise the answer says plainly that the Recycle Bin is not available here yet (501), and the file is still there' {
+        Check 'Delete recording: a recording in use is refused (409, today''s words); otherwise it goes to the bin through Platform.ps1 Remove-ClipFileToBin (the file-ops stand-in: recorded as the Windows Recycle Bin call, the file gone from its place, never the real bin) and says so; without Remove-ClipFileToBin, plainly not available (501)' {
             $fs = [IO.File]::Open($tinyA, 'Open', 'Read', 'Read')
             try { $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"2026-11-01 10-00-00.mp4"}'; if ($r.Status -ne 409 -or $r.Text -ne 'Not deleted. It is in use right now.') { throw "in use: $($r.Status) $($r.Text)" } } finally { $fs.Dispose() }
-            if (Get-Command Remove-ClipFileToBin -ErrorAction SilentlyContinue) { Skip 'this build has Remove-ClipFileToBin: the real move to the bin is not run on a scratch recording here (no file-ops stand-in yet)'; return }
-            $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"2026-11-01 10-00-00.mp4"}'; if ($r.Status -ne 501 -or $r.Text -notmatch 'Recycle Bin is not available here yet') { throw "delete: $($r.Status) $($r.Text)" }
-            if (-not (Test-Path -LiteralPath $tinyA)) { throw 'the file is gone' }
+            if (Get-Command Remove-ClipFileToBin -ErrorAction SilentlyContinue) {
+                $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"2026-11-01 10-00-00.mp4"}'
+                try {
+                    if ($r.Status -ne 200) { throw "delete: $($r.Status) $($r.Text)" }
+                    Test-WsSame ($r.Text | ConvertFrom-Json).data.Said 'Sent to the Recycle Bin.' 'the answer'
+                    if (Test-Path -LiteralPath $tinyA) { throw 'the file is still in its place' }
+                    $op = @(Get-Content -LiteralPath $hoFileOps | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.path -eq $tinyA }) | Select-Object -Last 1
+                    if (-not $op) { throw 'the stand-in recorded no delete for the recording' }
+                    Test-WsSame $op.op 'bin' 'the action'; Test-WsSame $op.exe 'Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile' 'the Windows call'; Test-WsSame (@($op.args) -join '|') "$tinyA|OnlyErrorDialogs|SendToRecycleBin|ThrowException" 'its arguments (no dialog from the server)'
+                } finally { if (-not (Test-Path -LiteralPath $tinyA)) { Restore-HoBinned $tinyA } }
+            } else {
+                $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"2026-11-01 10-00-00.mp4"}'; if ($r.Status -ne 501 -or $r.Text -notmatch 'Recycle Bin is not available here yet') { throw "delete: $($r.Status) $($r.Text)" }
+                if (-not (Test-Path -LiteralPath $tinyA)) { throw 'the file is gone' }
+            }
             $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"not a recording.mp4"}'; if ($r.Status -ne 404) { throw "not a recording: $($r.Status)" }
         }
         Check 'a run started elsewhere (the WPF window, the hotkeys: its run file and the lock it holds, Home-Model.ps1 Enter-RecordingRun) makes Process stream refuse (409) and Delete refuse with today''s words; once it ends, neither is refused for that' {
@@ -404,6 +422,7 @@ try {
             if (Get-RecordingRun $tinyA) { throw 'the run is still there after it ended' }
             if (@(Get-ChildItem -LiteralPath $env:CLIP_JOBS_DIR -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*2026-11-01_10-00-00*' }).Count) { throw 'its run file or lock file was left behind' }
             $r = Invoke-WsPost $wb $sb '/api/home/delete' '{"name":"2026-11-01 10-00-00.mp4"}'; if ($r.Status -eq 409) { throw "still refused after the run ended: $($r.Text)" }
+            if ($r.Status -eq 200) { Restore-HoBinned $tinyA }      # it went to the stand-in's bin: put the scratch recording back for the page checks below
         }
 
         $hoE = $null

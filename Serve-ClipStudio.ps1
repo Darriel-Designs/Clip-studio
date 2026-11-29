@@ -21,6 +21,8 @@
 #                 Names: FeedbackDir, BrandFile, SeatsFile, SocialsFile, PostQueueFile, PostDraftsFile, PostedLogFile, SoundsDir, UploadDir, ChatDir, ResolveStub, and
 #                 StandIn=<Script.ps1>><Tests/Stand-In.ps1> (any number: the stand-in runs in that script's place). BrandFile, SeatsFile and SocialsFile also set the
 #                 engine's own seams (CLIP_BRAND_FILE, CLIP_SEATS_FILE, CLIP_SOCIALS_FILE) before it loads, so the engine and every child read the same file.
+#                 FileOpsStub=<log file> sets CLIP_FILEOPS_STUB (Platform.ps1: bin / show / open folder are recorded, never done) and Platform=mac|windows sets
+#                 CLIP_PLATFORM_TEST=1 and CLIP_PLATFORM (Platform.ps1's pretend machine), both before the engine loads, so every child inherits them.
 # ASCII-only source.
 param([int]$Port = 0, [string]$Recordings = '', [switch]$PrintUrl, [int]$Once = 0, [switch]$TestHooks, [int]$Workers = 6, [string]$Instance = 'main',
       [string]$SettingsFile = '', [string]$SeenFile = '', [string]$LogFile = '', [string[]]$Seam = @())
@@ -32,7 +34,7 @@ if ($Instance -cnotmatch '^[A-Za-z0-9-]{1,48}$') { throw "-Instance '$Instance':
 $Workers = [Math]::Max(1, [Math]::Min(16, $Workers))
 # The test seams: Name=Value, split on ';' (a command line gives one string), each name on the allow-list, and only with -TestHooks.
 $seams = @{}
-$seamNames = 'FeedbackDir', 'BrandFile', 'SeatsFile', 'SocialsFile', 'PostQueueFile', 'PostDraftsFile', 'PostedLogFile', 'SoundsDir', 'UploadDir', 'ChatDir', 'ResolveStub', 'FinishDir', 'StandIn'
+$seamNames = 'FeedbackDir', 'BrandFile', 'SeatsFile', 'SocialsFile', 'PostQueueFile', 'PostDraftsFile', 'PostedLogFile', 'SoundsDir', 'UploadDir', 'ChatDir', 'ResolveStub', 'FinishDir', 'StandIn', 'FileOpsStub', 'Platform'
 foreach ($one in @($Seam | ForEach-Object { ([string]$_).Split(';') } | Where-Object { $_.Trim() })) {
     if (-not $TestHooks) { throw '-Seam is for the tests and needs -TestHooks' }
     $ix = $one.IndexOf('='); if ($ix -lt 1) { throw "-Seam '$one': Name=Value" }
@@ -44,6 +46,8 @@ foreach ($one in @($Seam | ForEach-Object { ([string]$_).Split(';') } | Where-Ob
 if ($seams['BrandFile']) { $env:CLIP_BRAND_FILE = $seams['BrandFile'] }
 if ($seams['SeatsFile']) { $env:CLIP_SEATS_FILE = $seams['SeatsFile'] }
 if ($seams['SocialsFile']) { $env:CLIP_SOCIALS_FILE = $seams['SocialsFile'] }
+if ($seams['FileOpsStub']) { $env:CLIP_FILEOPS_STUB = $seams['FileOpsStub'] }
+if ($seams['Platform']) { if ($seams['Platform'] -cnotin 'mac', 'windows') { throw "-Seam Platform=mac|windows" }; $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = $seams['Platform'] }
 
 # ---------- one running copy per instance ----------
 # A lock file held open (no sharing) for the server's whole life, beside it a small JSON with the address. A second start cannot open the lock: it prints the first one's
