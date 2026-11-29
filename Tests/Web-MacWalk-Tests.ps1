@@ -46,6 +46,11 @@ $mwMem = @{ Peak = 0.0 }
 $mwExpected = [ordered]@{
     # empty since JOIN 2 (11-29): 'ffmpeg-lookup-takes-a-windows-path-first' (Common.ps1:369-370, fixed by M4: the Streamlabs path is asked on Windows only) and
     # 'show-file-answers-500-when-this-machine-has-no-open' (Library-Model.ps1 Show-MadeClip, fixed in the join's stitch: 501) are now checks of their own below
+    # Found by the JOIN 2 runs (11-29), each in one run of four on a loaded PC, both in the engine's own errors.log (class (a) by this file's rule), neither made by the join:
+    'clip-stream-write-after-the-browser-hung-up' = @{ Page = '^(bare Mac: )?all$'; Route = '^errors\.log$'; Kind = 'silent-error'; Words = 'Serve-Core\.ps1:\d+ .*network name is no longer available'
+        Where = 'Serve-Core.ps1:376 (the clip stream writes on after the browser closed its video request, and the engine logs that as an error)'; Owner = 'FORGE (Serve-Core.ps1: M3 / M8)' }
+    'seats-file-read-while-another-writes-it' = @{ Page = '^(bare Mac: )?all$'; Route = '^errors\.log$'; Kind = 'silent-error'; Words = 'Seats\.ps1:\d+ .*seats\.json.*being used by another process'
+        Where = 'Seats.ps1:248 (Read-CrewFile reads seats.json with no lock while another request or job writes it: a sharing violation, caught and logged)'; Owner = 'P5 (Seats.ps1)' }
 }
 
 # ---- controls never pressed (they start a job, post, or reach outside); matched on the control's own words ----
@@ -222,7 +227,23 @@ function Start-MwServer([switch]$Bare) {
 }
 function Stop-MwEverything {
     if ($mwEdge) { try { Stop-WebEdge $mwEdge } catch { } ; $script:mwEdge = $null }
-    if ($mwServer -and $mwServer.Process -and -not $mwServer.Process.HasExited) { try { $mwServer.Process.Kill($true) } catch { try { $mwServer.Process.Kill() } catch { } }; try { [void]$mwServer.Process.WaitForExit(8000) } catch { } }
+    if ($mwServer -and $mwServer.Process -and -not $mwServer.Process.HasExited) {
+        # the server AND every process under it (a job it started). Process.Kill($true) is .NET Core's: under Windows PowerShell 5.1 it throws, and Kill() alone left a
+        # job child running a few seconds after (JOIN 2, 11-29: 'left: pwsh.exe' twice under 5.1, never under 7), so there the tree is walked by parent id, deepest first
+        $mwTree = $true; try { $mwServer.Process.Kill($true) } catch { $mwTree = $false }
+        if (-not $mwTree) { foreach ($k in @(Get-MwDescendants $mwServer.Process)) { try { Stop-Process -Id $k -Force -ErrorAction Stop } catch { } }; try { $mwServer.Process.Kill() } catch { } }
+        try { [void]$mwServer.Process.WaitForExit(8000) } catch { } }
+}
+# The processes under $Top (children, their children ...), deepest first: only ones started after $Top itself, so a reused process id is never taken for a child.
+function Get-MwDescendants($Top) {
+    $all = @(); try { $all = @(Get-CimInstance Win32_Process -ErrorAction Stop) } catch { return @() }
+    $since = $Top.StartTime; $out = New-Object Collections.ArrayList; $q = @([int]$Top.Id)
+    while ($q.Count) {
+        $next = @()
+        foreach ($p in $q) { foreach ($c in @($all | Where-Object { $_.ParentProcessId -eq $p -and $_.CreationDate -ge $since })) { if (-not $out.Contains([int]$c.ProcessId)) { [void]$out.Add([int]$c.ProcessId); $next += [int]$c.ProcessId } } }
+        $q = $next
+    }
+    $out.Reverse(); return @($out)
 }
 function Get-MwLeftovers {
     $o = @(); try { $o = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($mwTag) } | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) } catch { }
