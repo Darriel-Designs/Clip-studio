@@ -50,7 +50,7 @@ Check 'a clip that failed a check needs you at Check and is held at Post, with t
     Equal $r.stages.check.state 'needs you'; Equal $r.stages.post.state 'held'; Equal $r.stage 'check'; if ($r.stages.check.line -notmatch 'No face was found') { throw $r.stages.check.line }
     $ln = @($r.lines | Where-Object { $_.key -eq 'check:gameplay' }); Equal $ln.Count 1; Equal $ln[0].mark 'stopped'; Equal $ln[0].who 'measured' }
 Check 'a made clip with no headline needs you at Look: a headline is never made up' {
-    $r = Get-ClipStageRecord (Add-StVersion (New-StClip) 'gameplay') $stU; Equal $r.stages.look.state 'needs you'; Equal $r.stage 'look'; if ($r.stages.look.line -notmatch 'never made up') { throw $r.stages.look.line } }
+    $r = Get-ClipStageRecord (Add-StVersion (New-StClip) 'gameplay') $stU; Equal $r.stages.look.state 'needs you'; Equal $r.stage 'look'; if ($r.stages.look.line -notmatch '^No headline\. Type one in Found clips') { throw $r.stages.look.line } }
 Check 'you saving a clip finishes Post, and the history says you did it' {
     $c = Add-StVersion (New-StClip 'R highlight 01 at 0-03-58' 'A written headline') 'gameplay' 'passed' 'A written headline'; $c | Add-Member -NotePropertyName status -NotePropertyValue 'saved'
     $r = Get-ClipStageRecord $c $stU; Equal $r.stages.post.state 'done'; Equal (@($r.lines | Where-Object { $_.stage -eq 'post' })[0].who) 'you' }
