@@ -1,0 +1,139 @@
+# M22 (the fresh review of 11-29, findings 1, 6, 7, 9 one line, 10): what the engine's answers now carry, against the REAL server (Serve-ClipStudio.ps1 -TestHooks)
+# started as a child of this host, once as a pretend Mac (the per-test seam -Seam Platform=mac, the child's alone) and once as this PC (Windows). Each child has its own
+# temp folder, settings, log, cache, a made-up recordings folder with tiny made-up files, and the file-actions stand-in (CLIP_FILEOPS_STUB), so nothing opens a window,
+# nothing of the app's own is touched and no real tool runs. Run on its own under both hosts:
+#     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-M22-Tests.ps1
+#     D:\Tools\pwsh7\7.7.0\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File Tests\Web-M22-Tests.ps1
+# ASCII-only source.
+$mzAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($mzAlone) {
+    $ErrorActionPreference = 'Stop'
+    $root = Split-Path $PSScriptRoot -Parent
+    $script:pass = 0; $script:fail = 0; $script:skipNotes = @()
+    function Check([string]$name, [scriptblock]$test) { try { $r = & $test; if ($r -eq $false) { throw 'returned false' }; $script:pass++; Write-Output "  ok    $name" } catch { $script:fail++; Write-Output "  FAIL  $name  ->  $($_.Exception.Message)" } }
+    function Skip([string]$why) { $script:skipNotes += $why; Write-Output "  SKIPPED  $why" }
+}
+Write-Output "M22: the engine's answers for the doors, the missing tools, the version and the quit (PowerShell $($PSVersionTable.PSVersion)):"
+if ($env:CLIP_PLATFORM -or $env:CLIP_PLATFORM_TEST) { throw 'CLIP_PLATFORM is set in this process: the Mac seam is the server child''s only, never a whole run''s' }
+
+$mzServerFile = Join-Path $root 'Serve-ClipStudio.ps1'
+$mzTmp = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-m22-tests-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Force $mzTmp)
+$mzExe = (Get-Process -Id $PID).Path
+$mzSys = [string]$env:SystemRoot; if (-not $mzSys) { $mzSys = 'C:\Windows' }
+$mzNoToolsPath = "$mzSys\System32;$mzSys;$mzSys\System32\WindowsPowerShell\v1.0"      # no ffmpeg on it (the PC's own is on the user's PATH)
+
+# ---------- talking to a server (the frame of Tests\Web-Home-Tests.ps1, cut down) ----------
+function Invoke-MzRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [string]$Method = 'GET', [string]$SendBody = $null) {
+    $c = New-Object Net.Sockets.TcpClient; $c.ReceiveTimeout = 60000; $c.SendTimeout = 10000
+    $c.Connect([Net.IPAddress]::Loopback, $Port)
+    try {
+        $s = $c.GetStream()
+        $lines = @("$Method $Path HTTP/1.1", "Host: 127.0.0.1:$Port", 'Connection: close')
+        foreach ($k in $Headers.Keys) { $lines += "${k}: $($Headers[$k])" }
+        $bb = $(if ($null -ne $SendBody) { [Text.Encoding]::UTF8.GetBytes($SendBody) } else { New-Object byte[] 0 })
+        if ($Method -ne 'GET' -or $bb.Length) { $lines += "Content-Length: $($bb.Length)" }
+        $req = [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n`r`n")); $s.Write($req, 0, $req.Length)
+        if ($bb.Length) { $s.Write($bb, 0, $bb.Length) }
+        $ms = New-Object IO.MemoryStream; $buf = New-Object byte[] 65536
+        while (($n = $s.Read($buf, 0, $buf.Length)) -gt 0) { $ms.Write($buf, 0, $n) }
+        $all = $ms.ToArray()
+    } finally { $c.Close() }
+    $sep = -1; for ($i = 0; $i -lt $all.Length - 3; $i++) { if ($all[$i] -eq 13 -and $all[$i + 1] -eq 10 -and $all[$i + 2] -eq 13 -and $all[$i + 3] -eq 10) { $sep = $i; break } }
+    if ($sep -lt 0) { throw 'no HTTP answer came back' }
+    $head = [Text.Encoding]::ASCII.GetString($all, 0, $sep) -split "`r`n"
+    $status = [int](($head[0] -split ' ')[1]); $hd = @{}
+    foreach ($l in $head[1..($head.Count - 1)]) { $ix = $l.IndexOf(':'); if ($ix -gt 0) { $hd[$l.Substring(0, $ix).Trim().ToLower()] = $l.Substring($ix + 1).Trim() } }
+    $body = New-Object byte[] ($all.Length - $sep - 4); [Array]::Copy($all, $sep + 4, $body, 0, $body.Length)
+    return [pscustomobject]@{ Status = $status; Headers = $hd; Body = $body; Text = [Text.Encoding]::UTF8.GetString($body) }
+}
+# A server child. -Mac: the per-test Mac seam (-Seam Platform=mac). Its environment is this process's with its own temp, home, cache and the file-actions stand-in;
+# -NoTools: a PATH with no ffmpeg on it (on the pretend Mac nothing else is asked: the app's tools folder is not in this worktree, Streamlabs' copy is Windows-only).
+function Start-MzServer([switch]$Mac, [switch]$NoTools, [string]$Recs, [string]$Tag) {
+    $d = Join-Path $mzTmp $Tag; foreach ($sub in 'temp', 'home', 'cache', 'jobs', 'work', 'feedback', 'trash') { [void](New-Item -ItemType Directory -Force (Join-Path $d $sub)) }
+    $set = Join-Path $d 'settings.json'; [IO.File]::WriteAllText($set, '{}'); $seen = Join-Path $d 'seen.json'; [IO.File]::WriteAllText($seen, '{}')
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $mzExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $e = $psi.EnvironmentVariables
+    foreach ($k in 'CLIPSTUDIO_RECORDINGS', 'CLIP_PLATFORM', 'CLIP_PLATFORM_TEST', 'ANTHROPIC_API_KEY') { if ($e.ContainsKey($k)) { $e.Remove($k) } }
+    $e['TEMP'] = Join-Path $d 'temp'; $e['TMP'] = Join-Path $d 'temp'; $e['TMPDIR'] = Join-Path $d 'temp'
+    $e['HOME'] = Join-Path $d 'home'; $e['CLIP_CACHE_DIR'] = Join-Path $d 'cache'; $e['CLIP_JOBS_DIR'] = Join-Path $d 'jobs'; $e['CLIP_WORK_DIR'] = Join-Path $d 'work'
+    $e['CLIP_FEEDBACK_DIR'] = Join-Path $d 'feedback'; $e['CLIP_TRASH_DIR'] = Join-Path $d 'trash'; $e['CLIP_FILEOPS_STUB'] = Join-Path $d 'fileops.log'
+    $e['CLIP_CLAUDE_EXE'] = Join-Path $d 'no-claude-here.exe'
+    if ($NoTools) { $e['PATH'] = $mzNoToolsPath }
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $mzServerFile, '-PrintUrl', '-TestHooks', '-Recordings', $Recs, '-Instance', ("m22-$Tag-" + [Guid]::NewGuid().ToString('N').Substring(0, 8)),
+        '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', (Join-Path $d 'server.log'))
+    if ($Mac) { $argv += @('-Seam', 'Platform=mac') }
+    $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $p = [Diagnostics.Process]::Start($psi)
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $t = $p.StandardOutput.ReadLineAsync(); if (-not $t.Wait(90000) -or -not $t.Result) { try { $p.Kill() } catch { }; throw "the server did not start: $($t.Result) $(if ($errTask.Wait(3000)) { $errTask.Result })" }
+    $first = $t.Result; if (-not $first.StartsWith('URL ')) { try { $p.Kill() } catch { }; throw "the server did not start: $first" }
+    $u = [Uri]$first.Substring(4)
+    $s = [pscustomobject]@{ Process = $p; Port = $u.Port; Token = ($u.Query -replace '^\?t=', ''); Dir = $d; Stub = (Join-Path $d 'fileops.log'); Recs = $Recs; Cookie = ''; Form = '' }
+    $pg = Invoke-MzRaw $s.Port ('/?t=' + $s.Token); $m = [regex]::Match($pg.Text, '<meta name="cs-form" content="([0-9a-f]{64})">'); if (-not $m.Success) { throw 'the page carries no anti-forgery token' }
+    $s.Cookie = "cs_token=$($s.Token)"; $s.Form = $m.Groups[1].Value
+    return $s
+}
+function Stop-MzServer($s) { if ($s -and $s.Process -and -not $s.Process.HasExited) { try { $s.Process.Kill(); [void]$s.Process.WaitForExit(8000) } catch { } } }
+function Get-MzJson($s, [string]$Path) { $r = Invoke-MzRaw $s.Port $Path @{ 'X-Clip-Token' = $s.Token }; if ($r.Status -ne 200) { throw "$Path answered $($r.Status): $($r.Text)" }; return ($r.Text | ConvertFrom-Json) }
+function Invoke-MzPost($s, [string]$Path, [string]$Json = '{}') { return (Invoke-MzRaw $s.Port $Path @{ Cookie = $s.Cookie; Origin = "http://127.0.0.1:$($s.Port)"; 'X-Clip-Form' = $s.Form; 'Content-Type' = 'application/json' } 'POST' $Json) }
+function Test-MzSame($a, $b, [string]$what) { if ("$a" -cne "$b") { throw "$what : got '$a', wanted '$b'" } }
+function Get-MzStubLines($s) { if (-not (Test-Path -LiteralPath $s.Stub)) { return @() }; return @([IO.File]::ReadAllLines($s.Stub) | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) }
+
+# ---------- the made-up recordings folder: one recording, three films not named like one, a Mac ._ file, a picture ----------
+$mzRecs = Join-Path $mzTmp 'recs'; [void](New-Item -ItemType Directory -Force $mzRecs)
+foreach ($n in '2026-10-17 22-19-16.mkv', 'Grammys review.mov', 'IMG_1234.MOV', 'holiday.m4v', '._Grammys review.mov', 'cover.png') { [IO.File]::WriteAllBytes((Join-Path $mzRecs $n), [byte[]](1, 2, 3)) }
+$mzBefore = @(Get-ChildItem -LiteralPath $mzRecs -File | Sort-Object Name | ForEach-Object { "$($_.Name)|$($_.Length)" }) -join ';'
+$mzMac = $null; $mzWin = $null
+
+try {
+    $mzMac = Start-MzServer -Mac -NoTools -Recs $mzRecs -Tag 'mac'
+    $mzWin = Start-MzServer -Recs $mzRecs -Tag 'win'
+
+    # ---------- A1: the door to the recordings folder (finding 1) ----------
+    Check 'A1 a Mac: /api/home carries the folder, that it can be opened, the films not named like a recording (count and names), the name it expects, and the hint for no recordings' {
+        $h = Get-MzJson $mzMac '/api/home'
+        Test-MzSame $h.Folder $mzRecs 'Folder'; Test-MzSame $h.Count 1 'Count (the one recording)'
+        Test-MzSame $h.CanOpenFolder $true 'CanOpenFolder'; Test-MzSame $h.Skipped 3 'Skipped (the ._ file and the picture are not counted)'
+        Test-MzSame (@($h.SkippedNames) -join '|') 'Grammys review.mov|holiday.m4v|IMG_1234.MOV' 'SkippedNames'
+        Test-MzSame $h.ExpectedName 'A recording is named with its date and time, like 2026-10-17 22-19-16' 'ExpectedName'
+        Test-MzSame $h.EmptyHint 'No recordings yet. Put a recording in the folder to see it here.' 'EmptyHint'
+        if ($h.EmptyHint -match 'Streamlabs') { throw 'the Mac hint names Streamlabs' }
+    }
+    Check 'A1 a Mac: at most 20 names are sent, the count is all of them' {
+        $many = Join-Path $mzTmp 'recs-many'; [void](New-Item -ItemType Directory -Force $many)
+        for ($i = 1; $i -le 23; $i++) { [IO.File]::WriteAllBytes((Join-Path $many ('film {0:D2}.mp4' -f $i)), [byte[]](1)) }
+        $s2 = Start-MzServer -Mac -NoTools -Recs $many -Tag 'mac-many'
+        try { $h = Get-MzJson $s2 '/api/home'; Test-MzSame $h.Skipped 23 'Skipped'; Test-MzSame @($h.SkippedNames).Count 20 'names sent'; Test-MzSame @($h.SkippedNames)[0] 'film 01.mp4' 'first name' }
+        finally { Stop-MzServer $s2 }
+    }
+    Check 'A1 a Mac: POST /api/home/open-folder opens the recordings folder with the Mac''s own call (open <folder>), through the stand-in; it takes no path from the page' {
+        if (@(Get-MzStubLines $mzMac).Count) { throw 'the stand-in log had lines before the press' }
+        $r = Invoke-MzPost $mzMac '/api/home/open-folder' '{"path":"C:\\Windows"}'
+        Test-MzSame $r.Status 200 "the answer ($($r.Text))"
+        Test-MzSame ($r.Text | ConvertFrom-Json).data.Said 'Opened the folder.' 'Said'
+        $l = @(Get-MzStubLines $mzMac); Test-MzSame $l.Count 1 'stand-in lines'
+        Test-MzSame $l[0].op 'folder' 'op'; Test-MzSame $l[0].path $mzRecs 'path'; Test-MzSame $l[0].exe 'open' 'exe'; Test-MzSame (@($l[0].args) -join '|') $mzRecs 'args'; Test-MzSame $l[0].mac $true 'mac'
+    }
+    Check 'A1 this PC (Windows): /api/home keeps today''s words (EmptyHint is today''s sentence exactly), the door is closed and nothing is counted' {
+        $h = Get-MzJson $mzWin '/api/home'
+        Test-MzSame $h.Folder $mzRecs 'Folder'; Test-MzSame $h.Count 1 'Count'
+        Test-MzSame $h.EmptyHint 'No recordings yet. They appear when Streamlabs finishes one.' 'EmptyHint'
+        Test-MzSame $h.CanOpenFolder $false 'CanOpenFolder'; Test-MzSame $h.Skipped 0 'Skipped'; Test-MzSame @($h.SkippedNames).Count 0 'SkippedNames'; Test-MzSame $h.ExpectedName '' 'ExpectedName'
+        Test-MzSame $h.Machine.Bin 'the Recycle Bin' 'the bin word on Windows'
+    }
+    Check 'B the bin word on a Mac is the Trash (M7''s field, read at this head)' { Test-MzSame (Get-MzJson $mzMac '/api/home').Machine.Bin 'the Trash' 'Machine.Bin' }
+    Check 'A1 the films in the folder were only read: same names, same sizes, nothing added, moved or removed' {
+        Test-MzSame (@(Get-ChildItem -LiteralPath $mzRecs -File | Sort-Object Name | ForEach-Object { "$($_.Name)|$($_.Length)" }) -join ';') $mzBefore 'the folder'
+        if (@(Get-ChildItem -LiteralPath $mzRecs -Directory).Count) { throw 'a folder was made inside the recordings folder' }
+    }
+} finally {
+    Stop-MzServer $mzMac; Stop-MzServer $mzWin
+}
+try { Remove-Item -LiteralPath $mzTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+
+if ($mzAlone) {
+    Write-Output ''
+    Write-Output "$($script:pass) passed, $($script:fail) failed.$(if ($script:skipNotes.Count) { " SKIPPED: $($script:skipNotes.Count)" })"
+    exit $(if ($script:fail) { 1 } else { 0 })
+}

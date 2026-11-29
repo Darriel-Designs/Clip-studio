@@ -14,6 +14,7 @@
 #   POST /api/home/key-save        { key }  the Claude API key into the machine's key store (Home-Model.ps1; the user's environment on Windows, as today); never sent back
 #   POST /api/home/key-test        { key }  asks Anthropic whether the key (typed, or the saved one) works
 #   POST /api/home/key-remove      {}  takes the saved key out of the key store
+#   POST /api/home/open-folder     {}  the recordings folder in this machine's file window (M22; Home-Model.ps1 Open-HomeRecordingFolder, Platform.ps1 Show-ClipFile -Folder)
 #   POST /api/home/connect         {}  "Connect with my Claude login": Home-Model.ps1 Start-ClaudeSignIn opens the sign-in window (Windows: PowerShell; a Mac: Terminal)
 #   Long jobs (Register-ClipJob: start with POST, watch with GET /api/jobs/status, stop with POST /api/jobs/cancel):
 #   POST /api/home/process         { name, what: process | find | split }  After-Stream.ps1 -Path <recording> -Do <highlights|split|highlights,split> -NoDialog -ResultFile
@@ -74,7 +75,7 @@ Register-ClipRoute -Method GET -Page home -Path '/api/home' -Handler {
     $found = [int](($recs | Measure-Object Highlights -Sum).Sum)
     $posted = @(Get-ReadyToPostClips).Count
     $jobs = @(@($ClipShared.Jobs.Values) | Where-Object { $_.Page -eq 'home' } | ForEach-Object { Update-ClipJobState $_; $_ } | Where-Object { $_.State -eq 'running' } | ForEach-Object { [ordered]@{ Id = $_.Id; Kind = $_.Kind; Key = $_.Key } })
-    Out-ClipJson ([ordered]@{
+    $o = [ordered]@{
         Folder = [string](Get-RecordingFolder); Count = $recs.Count
         Recordings = @($recs | ForEach-Object { ConvertTo-HomeRow $_ ([bool]$ff) })
         Found = $found; Posted = $posted
@@ -82,7 +83,17 @@ Register-ClipRoute -Method GET -Page home -Path '/api/home' -Handler {
         After = (Get-HomeAfterStream); Learning = (Get-HomeLearning); Seats = (Get-HomeSeatsText); Activity = @(Get-HomeActivity $ClipShared.LogFile)
         Jobs = @($jobs)
         Machine = (Get-HomeMachine)      # what this machine can do (Home-Model.ps1): camera recording and its set-up are Windows and Streamlabs only
-    })
+    }
+    $door = Get-HomeFolderDoor      # M22 (Home-Model.ps1): CanOpenFolder, Skipped, SkippedNames, ExpectedName, EmptyHint; on Windows the door is closed and the hint is today's sentence
+    foreach ($k in @($door.Keys)) { $o[$k] = $door[$k] }
+    Out-ClipJson $o
+}
+# M22: the recordings folder in this machine's own file window (Home-Model.ps1 Open-HomeRecordingFolder: always Get-RecordingFolder, never a path the page sent)
+Register-ClipRoute -Method POST -Page home -Path '/api/home/open-folder' -MaxBody 256 -Handler {
+    param($R)
+    $o = Open-HomeRecordingFolder
+    if (-not $o.ok) { return (Out-ClipError 409 ([string]$o.said)) }
+    Out-ClipDone '' @{ Said = [string]$o.said }
 }
 Register-ClipRoute -Method GET -Page home -Path '/api/home/rec' -Handler {
     param($R)

@@ -24,6 +24,39 @@ function Find-HomeRecording([string]$Name) {
     foreach ($r in @(Get-HomeRecordings)) { if ([string]::Equals($r.File.Name, $Name, $cmp)) { return $r } }
     return $null
 }
+# The door to the recordings folder off Windows (M22, the fresh review's finding 1): whether this machine can open the folder in its own file window (Platform.ps1
+# Get-ClipShowFileCall), and the films in it that are NOT listed because their name is not a recording's (a name like 2026-10-17 22-19-16.mov). Only names are read:
+# nothing is renamed, moved, copied or opened. A name starting with '.' (the Mac's own ._ files) is not counted. On Windows the page keeps today's words, so there the
+# door is closed (CanOpenFolder false, nothing counted) and EmptyHint is today's sentence exactly.
+$script:HomeFilmExt = @('.mp4', '.mov', '.mkv', '.m4v')
+function Get-HomeEmptyHint { if (Test-ClipIsWindows) { return 'No recordings yet. They appear when Streamlabs finishes one.' }; return 'No recordings yet. Put a recording in the folder to see it here.' }
+function Get-HomeSkippedFilms([string]$Folder) {
+    if (-not $Folder) { return @() }
+    return @(Get-ChildItem -LiteralPath $Folder -File -ErrorAction SilentlyContinue | Where-Object {
+        -not $_.Name.StartsWith('.') -and $script:HomeFilmExt -contains $_.Extension.ToLowerInvariant() -and $_.Name -notmatch $script:HomeRecPattern } | Sort-Object Name | ForEach-Object { $_.Name })
+}
+function Get-HomeFolderDoor {
+    if (Test-ClipIsWindows) { return [ordered]@{ CanOpenFolder = $false; Skipped = 0; SkippedNames = @(); ExpectedName = ''; EmptyHint = (Get-HomeEmptyHint) } }
+    $folder = [string](Get-RecordingFolder)
+    $can = $false
+    try { $can = [bool]$folder -and [IO.Directory]::Exists($folder) -and [bool](Get-ClipShowFileCall -Path $folder -Folder) } catch { Add-SilentError $_; $can = $false }
+    $skipped = @(Get-HomeSkippedFilms $folder)
+    return [ordered]@{
+        CanOpenFolder = $can; Skipped = $skipped.Count; SkippedNames = @($skipped | Select-Object -First 20)
+        ExpectedName = 'A recording is named with its date and time, like 2026-10-17 22-19-16'; EmptyHint = (Get-HomeEmptyHint)
+    }
+}
+# Opens the recordings folder in this machine's own file window (Platform.ps1 Show-ClipFile -Folder; the folder is always Get-RecordingFolder, never a path a page
+# sent). Under the tests (Test-ClipNoRealTools) it opens nothing unless the file-actions stand-in (CLIP_FILEOPS_STUB) is set, so no test can open a real window.
+# -> @{ ok; said }
+function Open-HomeRecordingFolder {
+    $folder = [string](Get-RecordingFolder)
+    if (-not $folder -or -not [IO.Directory]::Exists($folder)) { return @{ ok = $false; said = "The recordings folder is not there: $folder" } }
+    if ((Test-ClipNoRealTools) -and -not $env:CLIP_FILEOPS_STUB) { return @{ ok = $false; said = 'Not opened: a test may not open a real file window (no CLIP_FILEOPS_STUB).' } }
+    $r = Show-ClipFile -Path $folder -Folder
+    if ($r.ok) { return @{ ok = $true; said = 'Opened the folder.' } }
+    return @{ ok = $false; said = [string]$r.said }
+}
 # Moved from Clip-Home.ps1:363 (Get-RecWhen): a recording as the row shows it, its date and time in words, never its file name.
 function Get-HomeRecWhen($file) { try { return [DateTime]::ParseExact($file.BaseName, 'yyyy-MM-dd HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture).ToString('ddd d MMM, h:mm tt') } catch { Add-SilentError $_; return 'that day' } }
 # Moved from Clip-Home.ps1:366 (New-RecItem): the size as the row shows it.
