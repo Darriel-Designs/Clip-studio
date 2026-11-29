@@ -138,7 +138,7 @@ function Save-SmSeatChoices([hashtable]$want, [hashtable]$briefs, $limits) {
 # the Claude logins and the sign-ins found.
 function Get-SmSeatsLine($seats) {
     if (-not $seats) { return '' }
-    return "Pilot: $($seats.pilot.name). Co-pilot: $(if ($seats.copilot) { "$($seats.copilot.name), which $(if ($seats.role -eq 'check') { 'checks the pilot''s work' } else { 'steps in if the pilot fails' })" } else { 'nobody' })."
+    return "Main AI: $($seats.pilot.name). $(if ($seats.copilot) { "Second AI: $($seats.copilot.name), which $(if ($seats.role -eq 'check') { 'checks the main AI''s work' } else { 'takes over if the main AI fails' })" } else { 'No second AI' })."
 }
 function Get-SmAiView {
     $ai = $null; $raw = Get-SmRawSettings; if ($raw) { $ai = $raw.ai }
@@ -163,7 +163,7 @@ function Get-SmAiView {
 # Write settings.json "ai" (was Clip-Ai.ps1:179-191, Save-Seats): the two checks the window makes, then every other key kept. $pilot / $copilot: { kind; base; model }
 # (base without its last slash), $copilot.kind 'none' for nobody, $role 'backup' or 'check'. Returns @{ Error } or @{ Said; Log }.
 function Save-SmAiSeats($pilot, $copilot, [string]$role) {
-    foreach ($pair in @(@('Pilot', $pilot), @('Co-pilot', $copilot))) { if ($pair[1].kind -eq 'other' -and (-not $pair[1].base -or -not $pair[1].model)) { return @{ Error = "$($pair[0]): another AI needs both an address and a model name." } } }
+    foreach ($pair in @(@('Main AI', $pilot), @('Second AI', $copilot))) { if ($pair[1].kind -eq 'other' -and (-not $pair[1].base -or -not $pair[1].model)) { return @{ Error = "$($pair[0]): another AI needs both an address and a model name." } } }
     if ($copilot.kind -ne 'none' -and $copilot.kind -eq $pilot.kind -and $copilot.base -eq $pilot.base -and $copilot.model -eq $pilot.model) { return @{ Error = 'The co-pilot is the same AI as the pilot. Pick a different one, or set the co-pilot to Nobody.' } }
     $o = [ordered]@{}; $j = Get-SmRawSettings
     if ($j) { foreach ($pr in $j.PSObject.Properties) { $o[$pr.Name] = $pr.Value } } else { foreach ($pr in (Get-ClipSettings).PSObject.Properties) { $o[$pr.Name] = $pr.Value } }
