@@ -201,6 +201,17 @@ Check 'the roads: auto tries b, then a, then c; --road takes only auto, a, b, c;
     if ($l -notmatch [regex]::Escape("Clip Studio's folder has moved. Run Make-ClipStudioApp.command again from the new place.")) { throw 'the moved-folder line is not the agreed words' }
     if ($l -notmatch [regex]::Escape('../Resources/clone-path')) { throw 'the launcher does not read the folder from Resources/clone-path' } }
 
+Check 'the designer''s icon Mac/ClipStudio-icon.png is there, is a PNG and is 1024 x 1024 (read from its IHDR bytes), so every .icns size is made from it' {
+    $p = Join-Path $root 'Mac/ClipStudio-icon.png'
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw 'Mac/ClipStudio-icon.png is missing (the Splitter stand-in would be used)' }
+    $b = [IO.File]::ReadAllBytes($p)
+    if ($b.Length -lt 33) { throw "only $($b.Length) bytes" }
+    $sig = [byte[]](0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A); for ($i = 0; $i -lt 8; $i++) { if ($b[$i] -ne $sig[$i]) { throw 'it does not start with the PNG signature' } }
+    if ([Text.Encoding]::ASCII.GetString($b, 12, 4) -cne 'IHDR') { throw 'the first chunk is not IHDR' }
+    $w = ([int]$b[16] -shl 24) -bor ([int]$b[17] -shl 16) -bor ([int]$b[18] -shl 8) -bor [int]$b[19]
+    $h = ([int]$b[20] -shl 24) -bor ([int]$b[21] -shl 16) -bor ([int]$b[22] -shl 8) -bor [int]$b[23]
+    Equal "$w x $h" '1024 x 1024' }
+
 Check 'the start file has every verb the hosts call, and the hosts call only those' {
     $start = (Get-MaCode $maStart) -join "`n"
     foreach ($v in '--serve-only', '--app-window', '--jobs', '--stop', '--stop-when-idle', '--watch-idle') { if ($start -notmatch ('(?m)^\s*' + [regex]::Escape($v) + '\)\s')) { throw "the start file has no case for $v" } }
