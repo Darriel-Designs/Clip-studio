@@ -1,0 +1,121 @@
+# Every page of the menu fits its window: with the menu RESTING OPEN at 1500 x 980 and 1448 x 860 (the Dock app's window and the smallest the app allows), and folded at 1448 x 860, in
+# headless Microsoft Edge (its own temporary profile, no window shown), against a -TestHooks server on a COPY of the fresh test recordings (one finished clip, its record and
+# moments; the recordings folder itself is never touched). For every page, and for the first screen (a server with nothing made), at each size it asserts:
+#   (a) no sideways scroll, on the document or on #content;
+#   (b) no visible text or control has a box that meets the open menu's panel or the strip's;
+#   (c) no visible control is cut off on its right (its box wider than the box that clips it) or reaches past the window's right edge.
+# Each failure names the page, the size, the menu state and the element. This is the test that would have caught the pages cut off at the Dock window's size (the fresh review's finding 16).
+# Needs ffmpeg-free fixtures only (no clip is made), Microsoft Edge, and D:\Projects\clip-studio-skin-fresh-recs (or CLIPSTUDIO_WEB_TEST_RECS); otherwise it skips and says so.
+# Runs on its own under both hosts:
+#     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Menu-Fit-Tests.ps1
+#     D:\Tools\pwsh7\7.7.0\pwsh.exe -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Menu-Fit-Tests.ps1
+# ASCII-only source.
+$mfAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($mfAlone) {
+    $ErrorActionPreference = 'Stop'
+    $root = Split-Path $PSScriptRoot -Parent
+    $script:pass = 0; $script:fail = 0; $script:skipNotes = @()
+    function Check([string]$name, [scriptblock]$test) { try { $r = & $test; if ($r -eq $false) { throw 'returned false' }; $script:pass++; Write-Output "  ok    $name" } catch { $script:fail++; Write-Output "  FAIL  $name  ->  $($_.Exception.Message)" } }
+    function Skip([string]$why) { $script:skipNotes += $why; Write-Output "  SKIPPED  $why" }
+}
+Write-Output "Every page fits its window, menu open and folded (PowerShell $($PSVersionTable.PSVersion)):"
+if (-not $script:WebEdgeExe) { . (Join-Path $PSScriptRoot 'Web-Cdp.ps1') }
+
+$mfFresh = $(if ($env:CLIPSTUDIO_WEB_TEST_RECS) { $env:CLIPSTUDIO_WEB_TEST_RECS } else { 'D:\Projects\clip-studio-skin-fresh-recs' })
+$mfSrc = $null; if (Test-Path -LiteralPath (Join-Path $mfFresh 'Highlights')) { $mfSrc = @(Get-ChildItem -LiteralPath (Join-Path $mfFresh 'Highlights') -Directory | Where-Object { (Test-Path -LiteralPath (Join-Path $_.FullName 'clips.json')) -and @(Get-ChildItem -LiteralPath (Join-Path $_.FullName 'Formatted') -Filter '*.mp4' -ErrorAction SilentlyContinue).Count } | Select-Object -First 1)[0] }
+if (-not $script:WebEdgeExe) { Skip 'the menu-fit checks (Microsoft Edge is not on this PC)' }
+elseif (-not $mfSrc) { Skip "the menu-fit checks (no fresh test recording with a finished clip under $mfFresh)" }
+else {
+    $mfTmp = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-web-menufit-' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Force $mfTmp)
+    $mfRecs = Join-Path $mfTmp 'recs'; $mfEmpty = Join-Path $mfTmp 'empty'; [void](New-Item -ItemType Directory -Force $mfEmpty)
+    $mfDst = Join-Path $mfRecs ('Highlights\' + $mfSrc.Name); [void](New-Item -ItemType Directory -Force (Join-Path $mfDst 'Formatted'))
+    foreach ($f in 'clips.json', 'moments.json') { if (Test-Path -LiteralPath (Join-Path $mfSrc.FullName $f)) { Copy-Item -LiteralPath (Join-Path $mfSrc.FullName $f) -Destination $mfDst } }
+    $mfClip = @(Get-ChildItem -LiteralPath (Join-Path $mfSrc.FullName 'Formatted') -Filter '*.mp4' | Sort-Object Length)[0]; Copy-Item -LiteralPath $mfClip.FullName -Destination (Join-Path $mfDst 'Formatted')      # the smallest finished clip
+    $mfServers = @(); $mfRows = New-Object Collections.ArrayList
+    function Start-MfServer([string]$Recs) {
+        $exe = (Get-Process -Id $PID).Path; $tag = [Guid]::NewGuid().ToString('N').Substring(0, 10)
+        $set = Join-Path $mfTmp "settings-$tag.json"; [IO.File]::WriteAllText($set, '{"menu":"open"}'); $seen = Join-Path $mfTmp "seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}'); $log = Join-Path $mfTmp "log-$tag.log"
+        $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'Serve-ClipStudio.ps1'), '-PrintUrl', '-Recordings', $Recs, '-Instance', "menufit-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log, '-TestHooks')
+        $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+        $p = [Diagnostics.Process]::Start($psi); [void]$p.StandardError.ReadToEndAsync()
+        $t = $p.StandardOutput.ReadLineAsync(); if (-not $t.Wait(90000) -or -not $t.Result -or -not $t.Result.StartsWith('URL ')) { try { $p.Kill() } catch { }; throw "the server did not start: $($t.Result)" }
+        return [pscustomobject]@{ Process = $p; Url = $t.Result.Substring(4) }
+    }
+    # What the page is asked, as one function body: the facts that break a fit. Returns { fails: [text...] }.
+    $mfJs = @'
+var win = document.getElementById('win'), wr = win.getBoundingClientRect(), fails = [], menu = document.getElementById('side-menu'), strip = document.getElementById('menu-strip'), content = document.getElementById('content');
+function name(e) { var t = (e.getAttribute('aria-label') || e.textContent || e.value || e.placeholder || '').replace(/\s+/g, ' ').trim().slice(0, 28); return e.tagName.toLowerCase() + (e.id ? '#' + e.id : (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/)[0] : '')) + (t ? ' "' + t + '"' : ''); }
+function shown(e) { for (var n = e; n && n !== document.body; n = n.parentElement) { var cs = getComputedStyle(n); if (n.hidden || cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') { return false; } } return true; }
+function clipBox(e) { var r = e.getBoundingClientRect(), box = { l: r.left, r: r.right, t: r.top, b: r.bottom }; for (var n = e.parentElement; n && n !== document.body; n = n.parentElement) { var cs = getComputedStyle(n); if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') { var q = n.getBoundingClientRect(); if (cs.overflowX !== 'visible') { box.l = Math.max(box.l, q.left); box.r = Math.min(box.r, q.right); } if (cs.overflowY !== 'visible') { box.t = Math.max(box.t, q.top); box.b = Math.min(box.b, q.bottom); } } } return box; }
+var scrollsX = function (n) { var cs = getComputedStyle(n); return n.scrollWidth > n.clientWidth + 1 && cs.overflowX !== 'hidden' && cs.overflowX !== 'clip'; };
+var de = document.documentElement;
+if (de.scrollWidth > window.innerWidth + 1 || scrollsX(de) && de.scrollWidth > de.clientWidth + 1) { fails.push('the document scrolls sideways (' + de.scrollWidth + ' wide in ' + window.innerWidth + ')'); }
+if (content.scrollWidth > content.clientWidth + 1) { fails.push('#content scrolls sideways (' + content.scrollWidth + ' wide in ' + content.clientWidth + ')'); }
+var panels = []; [menu, strip].forEach(function (p) { if (p && shown(p)) { var q = p.getBoundingClientRect(); if (q.width > 2 && q.height > 2) { panels.push({ n: p.id, l: q.left, r: q.right, t: q.top, b: q.bottom }); } } });
+var CTL = 'button, input, select, textarea, a[href], [role=button], [role=tab], [role=radio], [role=switch], [role=slider], [role=checkbox]';
+var all = content.querySelectorAll('*'), seen = 0;
+for (var i = 0; i < all.length && fails.length < 6; i++) {
+  var e = all[i]; if (e.closest('#ui-toasts')) { continue; }
+  var isCtl = e.matches(CTL), hasText = false; for (var k = 0; k < e.childNodes.length; k++) { if (e.childNodes[k].nodeType === 3 && e.childNodes[k].nodeValue.trim()) { hasText = true; break; } }
+  if (!isCtl && !hasText) { continue; }
+  if (!shown(e)) { continue; }
+  var r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) { continue; }
+  var c = clipBox(e); if (c.r - c.l < 1 || c.b - c.t < 1) { continue; }      // clipped away completely (scrolled out of its box): not on the screen
+  seen++;
+  panels.forEach(function (p) { if (fails.length < 6 && c.l < p.r - 1 && c.r > p.l + 1 && c.t < p.b - 1 && c.b > p.t + 1) { fails.push(name(e) + ' lies under ' + p.n + ' (its box ' + Math.round(c.l) + '-' + Math.round(c.r) + ', the panel to ' + Math.round(p.r) + ')'); } });
+  if (isCtl) {
+    if (r.right > wr.right + 1) { fails.push(name(e) + ' reaches past the window (right edge ' + Math.round(r.right) + ' of ' + Math.round(wr.right) + ')'); }
+    else if (r.width - (c.r - c.l) > 2 && e.type !== 'range') { fails.push(name(e) + ' is cut off (' + Math.round(c.r - c.l) + ' of its ' + Math.round(r.width) + ' px show)'); }
+  }
+}
+return { fails: fails, seen: seen };
+'@
+    function Get-MfFacts($e, [string]$Url, [string]$Page, [int]$W, [int]$H) {
+        [void](Invoke-WebCdp $e 'Emulation.setDeviceMetricsOverride' @{ width = $W; height = $H; deviceScaleFactor = 1; mobile = $false })
+        [void](Invoke-WebCdp $e 'Page.navigate' @{ url = $Url })
+        $cond = $(if ($Page) { "document.documentElement.getAttribute('data-ready') === '1' && window.ClipStudio && ClipStudio.menu.page === '$Page' && !!document.getElementById('page-$Page')" } else { "document.documentElement.getAttribute('data-ready') === '1'" })
+        $ok = Wait-WebJs $e $cond 40000; if (-not $ok) { return [pscustomobject]@{ fails = @('the page did not come up'); seen = 0 } }
+        Start-Sleep -Milliseconds 800      # its data and its first draw
+        return (Invoke-WebJsBody $e $mfJs)
+    }
+    $ed = $null; $edB = $null
+    try {
+        $mfMain = Start-MfServer $mfRecs; $mfServers += $mfMain
+        $mfBlank = Start-MfServer $mfEmpty; $mfServers += $mfBlank
+        $combos = @(@(1500, 980, 'open'), @(1448, 860, 'open'), @(1448, 860, 'folded'))
+        $ed = Start-WebEdge ($mfMain.Url + '&page=preview&menu=open') -TmpDir $mfTmp
+        $edB = Start-WebEdge ($mfBlank.Url + '&menu=open') -TmpDir $mfTmp      # a second browser for the server with nothing made: its own address, its own cookie
+        Wait-WebReady $ed 'preview' 60
+        $pages = @(Invoke-WebJsBody $ed "return Object.keys(ClipStudio.menu.rows);") | ForEach-Object { $_ }
+        if (-not $pages.Count) { throw 'the menu lists no pages' }
+        foreach ($cb in $combos) {
+            $w = $cb[0]; $h = $cb[1]; $mn = $cb[2]
+            foreach ($pg in $pages) {
+                $res = Get-MfFacts $ed ($mfMain.Url + "&page=$pg&menu=$mn") $pg $w $h
+                $f = @($res.fails | ForEach-Object { $_ }); [void]$mfRows.Add([pscustomobject]@{ Page = $pg; Size = "${w}x${h}"; Menu = $mn; Fails = $f.Count })
+                Check "$pg at ${w}x${h}, menu $mn : nothing is cut off, under the menu or scrolled sideways" { if ($f.Count) { throw (($f | Select-Object -First 3) -join ' | ') } }
+            }
+            $res = Get-MfFacts $edB ($mfBlank.Url + "&menu=$mn") '' $w $h
+            $f = @($res.fails | ForEach-Object { $_ }); [void]$mfRows.Add([pscustomobject]@{ Page = 'first screen'; Size = "${w}x${h}"; Menu = $mn; Fails = $f.Count })
+            Check "the first screen at ${w}x${h}, menu $mn : nothing is cut off, under the menu or scrolled sideways" { if ($f.Count) { throw (($f | Select-Object -First 3) -join ' | ') } }
+        }
+    } finally {
+        if ($ed) { Stop-WebEdge $ed }
+        if ($edB) { Stop-WebEdge $edB }
+        foreach ($s in $mfServers) { if ($s.Process -and -not $s.Process.HasExited) { try { $s.Process.Kill(); [void]$s.Process.WaitForExit(5000) } catch { } } }
+        if (Test-Path -LiteralPath $mfTmp) { Remove-Item -LiteralPath $mfTmp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    if ($mfRows.Count) {      # the table: one row per page, one column per size and menu state; "ok" or the number of faults
+        Write-Output ''; Write-Output '  page            1500x980 open   1448x860 open   1448x860 folded'
+        foreach ($pg in @($mfRows | ForEach-Object { $_.Page } | Select-Object -Unique)) {
+            $cells = foreach ($cb in $combos) { $r = @($mfRows | Where-Object { $_.Page -eq $pg -and $_.Size -eq "$($cb[0])x$($cb[1])" -and $_.Menu -eq $cb[2] })[0]; $(if ($r -and $r.Fails -eq 0) { 'ok' } elseif ($r) { "FAIL ($($r.Fails))" } else { '-' }).PadRight(16) }
+            Write-Output ('  ' + $pg.PadRight(16) + ($cells -join ''))
+        }
+    }
+}
+if ($mfAlone) {
+    Write-Output ''
+    Write-Output "$($script:pass) passed, $($script:fail) failed.$(if ($script:skipNotes.Count) { " SKIPPED: $($script:skipNotes.Count)" })"
+    exit $(if ($script:fail) { 1 } else { 0 })
+}
