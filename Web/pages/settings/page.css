@@ -1,12 +1,12 @@
 /* The Settings page (Clip-Settings.glass.ps1, Clip-Seats.ps1, Clip-Ai.ps1): 1340 x 790. The tab strip on top, the view under it, the Preview on the right of the four
    form views, and the foot with SAVE. One level of box: groups are divided by hairlines, never boxed (the audit, ruling 2); a box stays only round the preview picture
    and the text fields. Every rule is scoped under #page-settings and uses only ui.css's colours. */
-#page-settings { position: relative; height: 100%; min-height: 640px; display: flex; flex-direction: column; }      /* fluid (data-fluid): the width the shell gives it */
+#page-settings { position: relative; width: 1340px; height: 790px; display: flex; flex-direction: column; }
 #page-settings .sx-top { flex: none; }
 #page-settings .sx-main { flex: 1; min-height: 0; display: flex; margin-top: 16px; }
 #page-settings .sx-views { flex: 1; min-width: 0; overflow-y: auto; padding-right: 6px; }
 #page-settings .sx-preview { flex: none; width: 320px; margin-left: 24px; padding-left: 24px; border-left: 1px solid var(--hair); overflow-y: auto; }
-#page-settings .sx-foot { flex: none; display: flex; align-items: flex-start; justify-content: flex-end; border-top: 1px solid var(--hair); padding-top: 12px; margin-top: 7px; }
+#page-settings .sx-foot { flex: none; display: flex; align-items: flex-start; justify-content: flex-end; border-top: 1px solid var(--hair); padding-top: 12px; margin-top: 8px; }
 #page-settings .sx-foot .ui-toggle { margin-right: 28px; }
 #page-settings .sx-foot .ui-toggle .words { margin-right: 12px; }
 #page-settings .sx-savebox { width: 320px; }

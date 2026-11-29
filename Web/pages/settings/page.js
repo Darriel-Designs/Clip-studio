@@ -3,7 +3,7 @@
 //   Clips          Shape, Layouts to make, Whole picture, the three Reactions choices, Facecam area (7)
 //   Words          Captions, Hook headline (2)
 //   Finding        Finding clips by itself, Where a run waits for you (2; "Who does what", today a button here, is the tab beside it)
-//   Look           Look (a line that points to Brand, App look), Editing (the CapCut kit), and the Quit the guide gives this page
+//   Look           Look (one look: a fact), Editing (the CapCut kit), and the Quit the guide gives this page
 //   Who does what  today's Clip-Seats.ps1 window
 //   Your AI        today's Clip-Ai.ps1 window
 // The Preview stays on the right of the first four views. SAVE is the one gold action: it saves every part changed on the page (settings, the seats, your AI).
@@ -31,7 +31,6 @@
 
   ClipStudio.registerPage('settings', {
     mount: function (root, api) {
-      root.setAttribute('data-fluid', 'beside');      // a fluid page: it takes the width #content.fill gives it, and starts right of the open menu (app.css)
       var ui = api.ui, el = api.el, self = this;
       var S = { data: null, st: null, seats: null, sp: null, ai: null, ap: null, view: 'clips', dirty: { settings: false, seats: false, ai: false }, marked: {}, wantSeat: null, help: false, said: {}, loginSaid: {} };
       self.S = S;
@@ -258,8 +257,8 @@
         kitGroup.hidden = !d.Can.CapCut;
         C.resolveFinish.set(st.resolveFinish || 'all');
         var fp = d.FinishPack || {}; finLine.textContent = fp.Line || ''; if (fp.Tip) { ui.tip(finLine, fp.Tip); } else { finLine.removeAttribute('title'); finLine.removeAttribute('aria-description'); }
-        lookFact.textContent = 'Choose the look on Brand, under App look.';
-        ui.tip(lookFact, 'The looks are chosen on the Brand page, under App look.' + (d.WindowsLook ? ' The Windows app opens in ' + d.WindowsLook + '.' : ''));
+        lookFact.textContent = 'Clip Studio here has one look: ' + d.Look + '.';
+        ui.tip(lookFact, 'The look picker is not built for this page yet.' + (d.WindowsLook ? ' The Windows app opens in ' + d.WindowsLook + '.' : ''));
         askT.set(!d.AskLook);
         pvWhich.set(pv.which);
       }
