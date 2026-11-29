@@ -9,6 +9,9 @@
 # Windows or a Mac. Windows PowerShell 5.1 only runs on Windows; PowerShell 7 says which with $IsWindows / $IsMacOS.
 # The tests' pretend seam: with CLIP_PLATFORM_TEST=1 AND CLIP_PLATFORM=mac (or windows) both answers follow
 # CLIP_PLATFORM, so the Mac branches below run in the PC's own suite. Without CLIP_PLATFORM_TEST=1 it is never read.
+# It is a PER-TEST seam: a check sets it (with stand-in tools on its own path) and clears it. Set for a whole run it sends every
+# engine call down the Mac's branch on a PC (ffmpeg and python3 by their Mac names, the Keychain), so Tests\Run-Tests.ps1 refuses
+# to start with it set. The whole-suite pretend Mac is pwsh 7 with CLIP_CAN_NOT=ReadText,FindFaces only (FORGE, J2 11-29).
 function Get-ClipPretendPlatform {
     if ([string]$env:CLIP_PLATFORM_TEST -ne '1') { return '' }
     $p = ([string]$env:CLIP_PLATFORM).Trim().ToLowerInvariant(); if ($p -eq 'mac' -or $p -eq 'windows') { return $p }

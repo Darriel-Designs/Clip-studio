@@ -399,6 +399,14 @@ Check 'Python: on Windows the first python.exe on the PATH unless it is the Stor
         Equal (Find-ClipPython) (Join-Path $plSt 'python3.ps1')
         $env:PL_XCS = '0'; try { Equal (Test-ClipMacPythonReal '/usr/bin/python3') $true; $env:PL_XCS = '2'; Equal (Test-ClipMacPythonReal '/usr/bin/python3') $false } finally { $env:PL_XCS = $null }
         Equal (Test-ClipMacPythonReal '/opt/homebrew/bin/python3') $true } }
+Check 'CLIP_PLATFORM is a per-test seam: the whole suite started with it set refuses at once, in one plain line, and runs nothing (exit 2), so no run can count the seam as the app' {
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = (Get-Process -Id $PID).Path; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path (Join-Path $root 'Tests') 'Run-Tests.ps1') + '"'; $psi.EnvironmentVariables['CLIP_PLATFORM'] = 'mac'
+    $p = [Diagnostics.Process]::Start($psi); $err = $p.StandardError.ReadToEndAsync(); $out = $p.StandardOutput.ReadToEnd()
+    if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch { }; throw 'the suite did not stop at once' }
+    Equal $p.ExitCode 2; $lines = @($out -split "`r?`n" | Where-Object { $_ }); Equal $lines.Count 1
+    if ($lines[0] -notmatch '^REFUSED: CLIP_PLATFORM=mac is set for the whole run; it is a per-test seam\.') { throw "it said: $($lines[0])" }
+}
 Remove-Item $plT -Recurse -Force -ErrorAction SilentlyContinue
 if ($plAlone) {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

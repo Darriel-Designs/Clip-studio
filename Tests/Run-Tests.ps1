@@ -5,6 +5,10 @@
 # ASCII-only source.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+# CLIP_PLATFORM is a PER-TEST seam (Platform.ps1): a check sets it, with stand-in tools, and clears it. Set for the whole run it sends every engine call down
+# another machine's branch on this one (Mac tool names, python3, the Keychain), so the run would count the seam, not the app: the suite refuses to start.
+# The whole-suite pretend Mac is pwsh 7 with CLIP_CAN_NOT=ReadText,FindFaces only (J2, 11-29).
+if ($env:CLIP_PLATFORM) { Write-Output "REFUSED: CLIP_PLATFORM=$($env:CLIP_PLATFORM) is set for the whole run; it is a per-test seam. Clear it (the pretend Mac is CLIP_CAN_NOT=ReadText,FindFaces under pwsh 7) and run again. Nothing was run."; exit 2 }
 $env:CLIP_SEATS_FILE = Join-Path $env:TEMP ('clip-tests-seats-' + $PID + '.json')      # the tests never read or change your own seats (Feedback\seats.json)
 $script:pass = 0; $script:fail = 0
 function Check([string]$name, [scriptblock]$test) {
@@ -530,7 +534,7 @@ else {
         # 150 seconds: talk-like bursts of noise to 0:45, two steady tones (the "song") to 1:40, bursts again. On the picture a player:
         # a title, an artist line, a clock that runs only while the song plays, and a lyric line that changes half-way.
         Check 'a made-up reaction recording is made in the temp folder' {
-            $font = "fontfile='C\:/Windows/Fonts/arialbd.ttf'"
+            $font = "fontfile=$(ConvertTo-ClipFilterPath (Get-ClipFontFile arialbd))"      # P14 (J2): the machine's own Arial Bold (Platform.ps1), C:/Windows/Fonts on Windows as before
             $draw = "drawtext=$($font):text='Test Song':x=700:y=520:fontsize=28:fontcolor=white,drawtext=$($font):text='Some Artist - The Album':x=700:y=560:fontsize=24:fontcolor=white," +
                     "drawtext=$($font):text='%{eif\:floor(clip(t-45\,0\,55)/60)\:d}\:%{eif\:mod(floor(clip(t-45\,0\,55))\,60)\:d\:2}':x=640:y=612:fontsize=24:fontcolor=white," +
                     "drawtext=$($font):text='-%{eif\:floor((55-clip(t-45\,0\,55))/60)\:d}\:%{eif\:mod(floor(55-clip(t-45\,0\,55))\,60)\:d\:2}':x=1000:y=612:fontsize=24:fontcolor=white," +
@@ -905,7 +909,7 @@ Check 'the headline band of two followed faces starts under the top chin AS SEEN
     $early = Get-FollowChinMax $plan 0 3.2; $whole = Get-FollowChinMax $plan 0 40; if ($early -le 0 -or $early -ge $whole - 40) { throw "the top chin while the headline is up ($early) is not told from the lowest it ever gets ($whole)" }
     foreach ($row in @($plan.Samples)) { $d = $row.Chin0 - $row.ChinSeen0; if ($d -lt 1 -or $d -gt 0.1 * 350 * $row.S0) { throw "at $($row.T) the chin as seen is $d px above the framing margin" } }
     Equal (Get-FollowChinMax $null 0 3) 0 }
-Check 'the cover art is found BESIDE the title, to its left, when the player keeps it there (the lyric view''s proportions), and never lyric text, a wide banner or a bare window' { Add-Type -AssemblyName System.Drawing
+Check 'the cover art is found BESIDE the title, to its left, when the player keeps it there (the lyric view''s proportions), and never lyric text, a wide banner or a bare window' { if (-not (Test-ClipIsWindows)) { Skip 'finding the cover art beside the title: the made-up player pictures are drawn with System.Drawing, which a Mac does not have (P14)'; return }; Add-Type -AssemblyName System.Drawing
     $mk = { param([string]$name, [int]$aw, [int]$ah, [bool]$text) $bmp = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($bmp); $g.Clear([Drawing.Color]::FromArgb(36, 34, 40)); $g.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAlias; $rnd = New-Object Random 5
         for ($i = 0; $i -lt $(if ($aw -gt 6) { 700 } else { 0 }); $i++) { $br = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb($rnd.Next(40, 255), $rnd.Next(40, 255), $rnd.Next(40, 255))); $g.FillRectangle($br, 28 + $rnd.Next(0, $aw - 6), 26 + $rnd.Next(0, $ah - 6), 6, 6); $br.Dispose() }
         if ($text) { $f1 = New-Object Drawing.Font 'Segoe UI', 17, ([Drawing.FontStyle]::Bold), ([Drawing.GraphicsUnit]::Pixel); $f2 = New-Object Drawing.Font 'Segoe UI', 15, ([Drawing.FontStyle]::Regular), ([Drawing.GraphicsUnit]::Pixel); $f3 = New-Object Drawing.Font 'Segoe UI', 34, ([Drawing.FontStyle]::Bold), ([Drawing.GraphicsUnit]::Pixel)
@@ -981,7 +985,7 @@ Check 'only a Reactions clip gets the faces: every other clip is laid out as bef
     if ($t -notmatch '(?m)^\$rxPic = \$null\r?\nif \(\$rx -and \$ratio -eq ''9:16''\) \{') { throw 'the faces picture is not kept to Reactions clips' }; if ($t -notmatch 'if \(\$rxPic\) \{ return \(Get-FacesChain \$in \$x \$rxPic\.Layout \$W \$H \$script:rxChainZooms\) \}') { throw 'the camera-on-top chain is not left alone for other clips' }
     if ($t -notmatch 'if \(\$rxPic -and \(\$s\.layoutGameplay -or \$s\.layoutStory\)\) \{' -or $t -notmatch '(?m)^    elseif \(\$s\.layoutGameplay\) \{') { throw 'the camera-on-top layout is not kept for other clips' }
     Equal (([regex]::Matches($t, 'Get-RenderTempPath \$out')).Count) 2 }
-Check 'the song''s cover is looked for above the player''s title, and only a still, nearly square picture counts' { Add-Type -AssemblyName System.Drawing; $mk = { param([string]$name, [int]$aw, [int]$ah, [int]$seed)
+Check 'the song''s cover is looked for above the player''s title, and only a still, nearly square picture counts' { if (-not (Test-ClipIsWindows)) { Skip 'finding the song''s cover above the title: the made-up player pictures are drawn with System.Drawing, which a Mac does not have (P14)'; return }; Add-Type -AssemblyName System.Drawing; $mk = { param([string]$name, [int]$aw, [int]$ah, [int]$seed)
         $bmp = New-Object Drawing.Bitmap 800, 450; $g = [Drawing.Graphics]::FromImage($bmp); $g.Clear([Drawing.Color]::FromArgb(40, 40, 44)); $rnd = New-Object Random $seed
         for ($i = 0; $i -lt 900; $i++) { $br = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb($rnd.Next(60, 255), $rnd.Next(60, 255), $rnd.Next(60, 255))); $g.FillRectangle($br, 300 + $rnd.Next(0, $aw - 8), 60 + $rnd.Next(0, $ah - 8), 8, 8); $br.Dispose() }
         $g.Dispose(); $f = Join-Path $tmp $name; $bmp.Save($f, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); $f }
@@ -1272,6 +1276,7 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Web-Review-Tests.ps1')      # Found clips as a web page (11-28): the record, the formats, the make job on a made-up recording
 . (Join-Path $PSScriptRoot 'Web-Editor-Tests.ps1')      # the clip editor as a web page (11-28): the edit model, the sound upload, make and undo through a stand-in
 . (Join-Path $PSScriptRoot 'Web-Settings-Tests.ps1')      # Settings as a web page (11-28): the four views, Who does what, Your AI, the preview job
+. (Join-Path $PSScriptRoot 'Web-Cancel-Tests.ps1')      # Cancel through the stop file on the library, Found clips and settings jobs, and the fallback (J2, 11-29)
 . (Join-Path $PSScriptRoot 'Resolve-Build-Tests.ps1')      # the clip machine, round 2 (11-27, W-0568): a clip's record as a Resolve timeline plan, the FCPXML and the script way from one plan, notes back (a stand-in Resolve, never the real one)
 . (Join-Path $PSScriptRoot 'Resolve-Ui-Tests.ps1')      # round 2 in the Library, under Finished: Open in Resolve builds the timeline, Bring my notes in (a stand-in Resolve)
 . (Join-Path $PSScriptRoot 'Resolve-Finish-Tests.ps1')      # R4: the house finish applied inside Resolve (Resolve-Finish.ps1, helpers/resolve_finish.py): the plan with and without a finish file, the apply against a stand-in graph, the record
