@@ -21,6 +21,10 @@
 #pv-where { font-family: var(--font-label, var(--font)); font-size: 14px; line-height: 18px; color: var(--sub); margin-bottom: 2px; }      /* grey: gold is for three things only (ruling 9) */
 #pv-title { font-weight: 700; font-size: clamp(30px, calc(var(--side) / 8), 52px); line-height: 1.12; max-height: 3.4em; overflow: hidden; color: var(--text); overflow-wrap: anywhere; }
 #pv-numbers { font-size: 19px; line-height: 25px; margin-top: 2px; color: var(--text); }
+/* no finished clip: the first screen's style, one line and one button (app.css #first-screen), clear of the open menu */
+#pv-first { grid-column: 1 / -1; grid-row: 1 / -1; padding: 96px 0 0 calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px) + 24px); }
+#pv-first .first-line { margin: 0 0 20px 0; font-family: var(--font); font-size: 26px; line-height: 32px; color: var(--text); }
+#pv-first button.ui-main { width: auto; padding: 0 34px; }
 #pv-empty { position: absolute; left: 16px; right: 16px; top: 64px; font-size: 16px; color: var(--sub); margin: 0; }      /* top left, where the content would be: nothing centred */
 .vrule { grid-column: 2; grid-row: 1; justify-self: center; width: 1px; background: var(--hair); }
 

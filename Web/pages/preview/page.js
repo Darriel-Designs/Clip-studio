@@ -45,7 +45,7 @@
       lower.appendChild(el('div', { id: 'pv-numbers' })); mon.appendChild(lower);
       root.appendChild(mon);
       if (!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) { mon.style.transition = 'margin-left var(--menu-fold) var(--ease)'; }      // the monitor moves with the menu's fold, never under reduced motion
-      root.appendChild(el('div', { cls: 'vrule', attrs: { 'aria-hidden': 'true' } }));
+      var vrule = el('div', { cls: 'vrule', attrs: { 'aria-hidden': 'true' } }); root.appendChild(vrule);
 
       var insp = el('aside', { id: 'inspector' });
       insp.appendChild(ui.sectionLabel(approved ? 'THIS CLIP' : 'This clip'));
@@ -67,6 +67,16 @@
       var lane = null;
       var cvs = el('div', { id: 'pv-timeline', attrs: { role: 'slider', tabindex: '0', 'aria-label': 'Timeline: click or drag to move the playhead', 'aria-valuemin': '0', 'aria-valuemax': '0', 'aria-valuenow': '0' } });
       tlw.appendChild(cvs); root.appendChild(tlw);
+      // With no finished clip there is nothing to monitor: one line and one button, in the first screen's style (no dead monitor, no red tag, no empty checks)
+      var first = el('div', { id: 'pv-first' }); first.hidden = true;
+      first.appendChild(el('p', 'first-line', 'Nothing is finished yet.'));
+      var goBtn = ui.mainButton('Go to Found clips', { tip: 'A clip you make on Found clips shows up here to watch.', onClick: function () { api.navigate('review'); } }); goBtn.id = 'pv-first-go'; first.appendChild(goBtn);
+      root.appendChild(first);
+      function emptyRoom(on) {
+        if (approved) { return; }
+        [mon, insp, vrule, tlw].forEach(function (n) { n.hidden = on; }); first.hidden = !on;
+        if (api.reachChanged) { api.reachChanged(); }
+      }
       var media = block.video;
 
       // ---------- the blurred sides: a copy of the clip's current frame, 96 px wide, cover-fitted to the monitor's shape, blown up and blurred by page.css ----------
@@ -183,7 +193,7 @@
         });
       }
       function showNone() {
-        pv.clip = null; pv.idx = -1;
+        pv.clip = null; pv.idx = -1; emptyRoom(true);
         var e = $('pv-empty');
         if (approved) { e.textContent = 'No finished clips to preview yet. A clip you make on Found clips shows up here.'; }
         else { e.textContent = 'No finished clips yet. Make one on Found clips.'; ui.tip(e, 'No finished clips to preview yet. A clip you make on Found clips shows up here.'); }
@@ -196,6 +206,7 @@
       }
       function showClip(d) {
         block.pause(); blurClear();
+        if (d.Clip) { emptyRoom(false); }
         pv.count = d.Count;
         api.setCounts(d);
         var c = d.Clip;
@@ -274,6 +285,6 @@
       return this._load(at);
     },
     leave: function () { if (this._pause) { this._pause(); } },
-    menuStop: function () { return document.getElementById('timeline-wrap'); }
+    menuStop: function () { var t = document.getElementById('timeline-wrap'); return t && !t.hidden ? t : null; }
   });
 })();
