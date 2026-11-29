@@ -20,7 +20,7 @@
 #pv-lower { position: absolute; left: 30px; bottom: 22px; width: var(--side); padding: 8px 0 10px 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.6); }      /* no slab: the words sit on the dimmed picture, a soft shadow keeps them readable */
 #pv-where { font-family: var(--font-label, var(--font)); font-size: 14px; line-height: 18px; color: var(--sub); margin-bottom: 2px; }      /* grey: gold is for three things only (ruling 9) */
 #pv-title { font-weight: 700; font-size: clamp(30px, calc(var(--side) / 8), 52px); line-height: 1.12; max-height: 3.4em; overflow: hidden; color: var(--text); overflow-wrap: anywhere; }
-#pv-numbers { font-size: 19px; line-height: 25px; margin-top: 2px; color: var(--text); }
+#pv-numbers { font-size: 19px; line-height: 25px; margin-top: 2px; color: var(--text); overflow-wrap: anywhere; }
 /* no finished clip: the first screen's style, one line and one button (app.css #first-screen), clear of the open menu */
 #pv-first { grid-column: 1 / -1; grid-row: 1 / -1; padding: 96px 0 0 calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px) + 24px); }
 #pv-first .first-line { margin: 0 0 20px 0; font-family: var(--font); font-size: 26px; line-height: 32px; color: var(--text); }
