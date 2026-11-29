@@ -80,7 +80,7 @@
       var media = block.video;
 
       // ---------- the blurred sides: a copy of the clip's current frame, 96 px wide, cover-fitted to the monitor's shape, blown up and blurred by page.css ----------
-      var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), blurCtx = blurCv ? blurCv.getContext('2d') : null, blurLast = 0, blurLoop = 0;
+      var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), blurCtx = blurCv ? blurCv.getContext('2d') : null, blurLast = 0, blurLoop = 0, blurAvg = null, blurGood = false;
       function blurFit() {
         var w = mon.clientWidth, h = mon.clientHeight; if (!blurCv || !(w > 0) || !(h > 0)) { return false; }
         var cw = 96, ch = Math.max(1, Math.round(96 * h / w)); if (blurCv.width !== cw || blurCv.height !== ch) { blurCv.width = cw; blurCv.height = ch; return true; }
@@ -89,10 +89,23 @@
       function blurDraw(src, sw, sh) {
         if (!blurCtx || !(sw > 0) || !(sh > 0)) { return; }
         blurFit(); var cw = blurCv.width, ch = blurCv.height, k = Math.max(cw / sw, ch / sh), dw = sw * k, dh = sh * k;
-        try { blurCtx.drawImage(src, (cw - dw) / 2, (ch - dh) / 2, dw, dh); blurCv.hidden = false; } catch (x) { /* a frame not ready yet */ }
+        try {
+          // the whole width carries the clip's warmth, in any state of the menu: the canvas is first washed with the frame's own light-weighted average colour (the skin and the lit wall count, a black title
+          // card hardly does), then the frame itself is laid over it, so a dark edge of the frame never leaves the side near black
+          if (!blurAvg) { blurAvg = document.createElement('canvas'); blurAvg.width = blurAvg.height = 8; }
+          var ax = blurAvg.getContext('2d', { willReadFrequently: true }); ax.drawImage(src, 0, 0, 8, 8);
+          var px = ax.getImageData(0, 0, 8, 8).data, r = 0, g = 0, b = 0, wsum = 0;
+          for (var i = 0; i < px.length; i += 4) { var lum = px[i] + px[i + 1] + px[i + 2] + 1, w = lum * lum; r += px[i] * w; g += px[i + 1] * w; b += px[i + 2] * w; wsum += w; }
+          // a frame that is black (a clip fading up from black) is not drawn over a good one: the sides keep the last lit frame, or the still, until the clip has light
+          var mean = 0; for (var j = 0; j < px.length; j += 4) { mean += px[j] + px[j + 1] + px[j + 2]; } mean = mean / (px.length / 4) / 3;
+          if (mean < 12 && blurGood) { return; }
+          blurGood = mean >= 12;
+          blurCtx.globalAlpha = 1; blurCtx.fillStyle = 'rgb(' + Math.round(r / wsum) + ',' + Math.round(g / wsum) + ',' + Math.round(b / wsum) + ')'; blurCtx.fillRect(0, 0, cw, ch);
+          blurCtx.globalAlpha = 0.6; blurCtx.drawImage(src, (cw - dw) / 2, (ch - dh) / 2, dw, dh); blurCtx.globalAlpha = 1; blurCv.hidden = false;
+        } catch (x) { /* a frame not ready yet */ }
       }
       function blurFrame() { var v = block.video; if (v.readyState >= 2) { blurDraw(v, v.videoWidth, v.videoHeight); } }
-      function blurClear() { if (blurCtx) { blurCtx.clearRect(0, 0, blurCv.width, blurCv.height); blurCv.hidden = true; } }
+      function blurClear() { blurGood = false; if (blurCtx) { blurCtx.clearRect(0, 0, blurCv.width, blurCv.height); blurCv.hidden = true; } }
       function blurRun() {      // while it plays: on the video's own frames, at most about 15 a second; under reduced motion it stays a still (drawn on load, seek and pause)
         if (!blurCv || calm || blurLoop) { return; }
         var v = block.video, rvfc = typeof v.requestVideoFrameCallback === 'function';
@@ -107,7 +120,7 @@
         var bv = block.video;
         ['loadeddata', 'seeked', 'pause', 'ended'].forEach(function (n) { bv.addEventListener(n, blurFrame); });
         bv.addEventListener('play', blurRun);
-        block.poster.addEventListener('load', function () { if (block.video.readyState < 2) { blurDraw(block.poster, block.poster.naturalWidth, block.poster.naturalHeight); } });
+        block.poster.addEventListener('load', function () { if (block.video.readyState < 2 || !blurGood) { blurDraw(block.poster, block.poster.naturalWidth, block.poster.naturalHeight); } });
         if (window.ResizeObserver) { new ResizeObserver(function () { if (blurFit()) { if (block.video.readyState >= 2) { blurFrame(); } else if (block.poster.naturalWidth) { blurDraw(block.poster, block.poster.naturalWidth, block.poster.naturalHeight); } } }).observe(mon); }
       }
 
