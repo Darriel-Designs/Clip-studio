@@ -113,6 +113,17 @@ Check 'the oldest macOS is said the same in three places: the plist (11.0), the 
     if ((Get-MaText $maSwift) -notmatch 'Oldest macOS: 11\.0') { throw 'the Swift file does not say its oldest macOS is 11.0' }
     Equal (Get-MaPlistValue (Get-MaPlist) 'LSMinimumSystemVersion').InnerText '11.0' }
 
+Check 'swiftc is given the Mac''s SDK (-sdk from xcrun --show-sdk-path, asked once after swiftc was found), and with no SDK road b steps aside and says so' {
+    $all = (Get-MaCode $maMake) -join "`n"
+    $sdk = $all.IndexOf('SDK="$(/usr/bin/xcrun --show-sdk-path 2>/dev/null)"'); $sw = $all.IndexOf('SWIFTC="$(/usr/bin/xcrun --find swiftc 2>/dev/null)"')
+    if ($sdk -lt 0) { throw 'the SDK is not asked of xcrun --show-sdk-path' }
+    if ($sw -lt 0 -or $sdk -lt $sw) { throw 'the SDK is asked before swiftc was found' }
+    if (@([regex]::Matches($all, [regex]::Escape('/usr/bin/xcrun --show-sdk-path'))).Count -ne 1) { throw 'the SDK is asked more than once' }
+    $line = @((Get-MaCode $maMake) | Where-Object { $_.Contains('"$SWIFTC" -') })      # the line that runs swiftc (the others only test the variable)
+    if ($line.Count -ne 1) { throw "$($line.Count) swiftc lines" }
+    if ($line[0] -notmatch [regex]::Escape('"$SWIFTC" -sdk "$SDK" -O -swift-version 5 -target "${arch}-apple-macos11.0"')) { throw "the swiftc line is: $($line[0].Trim())" }
+    if ($all -notmatch [regex]::Escape('if [[ -z "$SDK" ]]; then')) { throw 'road b does not step aside when there is no SDK' } }
+
 Check 'no Mac file names sudo, one person''s home folder, or the real Chrome / Edge profile' {
     foreach ($n in $maMake, $maStart, $maSwift, $maJs) {
         $t = Get-MaText $n; $code = (Get-MaCode $n) -join "`n"

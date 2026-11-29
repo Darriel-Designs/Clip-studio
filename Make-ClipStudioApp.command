@@ -66,6 +66,12 @@ if [[ -n "$DEVDIR" && -d "$DEVDIR" ]]; then
   SWIFTC="$(/usr/bin/xcrun --find swiftc 2>/dev/null)"
   [[ -n "$SWIFTC" && -x "$SWIFTC" ]] || SWIFTC=""
 fi
+# The Mac's SDK, asked once and only when swiftc was found: swiftc run by its full path with no -sdk cannot load Swift's standard library
+# ("unable to load standard library for target 'arm64-apple-macos11.0'", measured on the owner's Mac 11-29). Empty: road b is not used.
+SDK=""
+if [[ -n "$SWIFTC" ]]; then
+  SDK="$(/usr/bin/xcrun --show-sdk-path 2>/dev/null)"
+fi
 
 # ----- the icon: Mac/ClipStudio-icon.png (the designer's, 1024 x 1024) if it is there, else the only picture in the folder big enough to be an icon
 # (Splitter/ClipSplitter.png, 256 x 256: the Splitter tool's picture, used until the designer's arrives), else none. No size is made bigger than the
@@ -141,13 +147,17 @@ CLIPSTUDIO_PLIST
 build_b() {
   [[ -n "$SWIFTC" ]] || { WHY_NOT="the Command Line Tools (swiftc) are not on this Mac"; return 1; }
   [[ -f "$HERE/Mac/ClipStudioHost.swift" ]] || { WHY_NOT="Mac/ClipStudioHost.swift is missing"; return 1; }
+  if [[ -z "$SDK" ]]; then
+    print "The Mac's SDK could not be found (xcrun --show-sdk-path said nothing), so Clip Studio's own compiled window is not made."
+    WHY_NOT="xcrun --show-sdk-path gave no SDK folder"; return 1
+  fi
   /bin/mkdir -p -- "$BUILD/Contents/MacOS" "$BUILD/Contents/Resources" || return 1
   BUILD_IS_OURS=1
   write_plist "$BUILD/Contents/Info.plist"
   local arch; arch="$(/usr/bin/uname -m)"
   # -swift-version 5: the host is written for Swift 5's rules (Swift 6's strict concurrency checks would refuse its plain main-queue hand-offs)
   print "Compiling Clip Studio's window (swiftc; this takes up to a minute)..."
-  if ! "$SWIFTC" -O -swift-version 5 -target "${arch}-apple-macos11.0" -framework Cocoa -framework WebKit -o "$BUILD/Contents/MacOS/Clip Studio" "$HERE/Mac/ClipStudioHost.swift" > "$TO/.Clip Studio-compile.log" 2>&1; then
+  if ! "$SWIFTC" -sdk "$SDK" -O -swift-version 5 -target "${arch}-apple-macos11.0" -framework Cocoa -framework WebKit -o "$BUILD/Contents/MacOS/Clip Studio" "$HERE/Mac/ClipStudioHost.swift" > "$TO/.Clip Studio-compile.log" 2>&1; then
     WHY_NOT="swiftc could not compile Mac/ClipStudioHost.swift (what it said is in $TO/.Clip Studio-compile.log)"
     /bin/rm -rf -- "$BUILD"; return 1
   fi
