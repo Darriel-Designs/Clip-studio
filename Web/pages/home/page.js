@@ -259,7 +259,6 @@
           recList.setItems(d.Recordings);
           recEmpty.hidden = d.Recordings.length > 0; recScroll.hidden = d.Recordings.length === 0;
           ui.tip(recEmpty, 'No recordings yet. They show up here when one lands in ' + (d.Folder || 'your recordings folder') + '.');
-          ui.tip(delWrap.button, 'Move the chosen recording to ' + (api.isMac() ? 'the Trash' : 'the Recycle Bin') + '. Clips and parts already made from it are kept.');
           if (d.EmptyHint) { ui.tip(recEmpty, d.EmptyHint); }
           recDoor.hidden = !d.CanOpenFolder || (d.Recordings.length > 0 && !d.Skipped);
           recWhere.textContent = 'Your recordings folder is ' + d.Folder + '.';

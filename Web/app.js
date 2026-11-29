@@ -137,7 +137,6 @@
   // The look's name for the menu's footer, from where the app already knows it (/api/shell/looks: the look the web pages wear). The font set is not known anywhere yet, so only the look is shown.
   function setFooter() {
     return fetchJson('/api/shell/looks').then(function (j) {
-      shell.mac = !!j && j.Applies !== 'windows';      // the engine's own word for the machine: a page says the Trash on a Mac, the Recycle Bin on Windows
       var name = '', worn = j && j.Worn;
       ((j && j.Looks) || []).forEach(function (k) { if (k.Name === worn) { name = k.Label; } });
       if (j && j.Foot) { $('menu-foot').textContent = j.Foot; } else if (name) { $('menu-foot').textContent = 'Look: ' + name; }
@@ -223,7 +222,6 @@
       fetchJson: fetchJson, postJson: postJson, upload: upload, startJob: startJob, watchJob: watchJob, sendOnClose: sendOnClose,
       navigate: function (k, params) { showPage(k, params); },
       setStatus: function (t) { setStatusText(t); },
-      isMac: function () { return !!shell.mac; },
       setCounts: setCounts,
       refreshShell: refreshShell,
       toast: UI.toast,
