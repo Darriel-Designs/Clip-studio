@@ -114,13 +114,19 @@ function Get-ClipSoftEncoder([string]$Exe) {
 # Enter / Exit and not a script block on purpose: the clip maker's body is a thousand lines of script-scope code, and
 # run inside another function's script block every local of that function (a stopwatch $sw, say) would shadow the
 # body's own variable of the same name ($sw is the source width there).
+# With P1's Platform.ps1 loaded (Get-ClipLockFile, Open-ClipLockStream) this is P1's own lock, file and opening alike, only
+# without the script block, so it excludes Use-ClipFileLock of the same name; without it, the same file path opened the same way.
 function Enter-ClipFileLock([Parameter(Mandatory = $true)][string]$Name, [int]$TimeoutMs = -1, [int]$PollMs = 250) {
-    $dir = Join-Path (Get-ClipTempDir) 'clipstudio-locks'; if (-not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
-    $path = Join-Path $dir (($Name -replace '[^\w\-]', '_') + '.lock')
+    $p1 = [bool]((Get-Command Get-ClipLockFile -ErrorAction SilentlyContinue) -and (Get-Command Open-ClipLockStream -ErrorAction SilentlyContinue))
+    if ($p1) { $path = Get-ClipLockFile $Name } else { $path = Join-Path (Join-Path (Get-ClipTempDir) 'clipstudio-locks') (($Name -replace '[^A-Za-z0-9_.-]', '_') + '.lock') }
+    $dir = Split-Path $path -Parent; if (-not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($true) {
-        try { return [IO.File]::Open($path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
-        catch [IO.IOException] { }
+        if ($p1) { $h = Open-ClipLockStream $path; if ($h) { return $h } }
+        else {
+            try { return [IO.File]::Open($path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
+            catch [IO.IOException] { } catch [UnauthorizedAccessException] { }      # held; or (Windows) being deleted by a holder that opened it DeleteOnClose
+        }
         if (Test-ClipStop) { return $null }
         if ($TimeoutMs -ge 0 -and $clock.ElapsedMilliseconds -ge $TimeoutMs) { throw "the lock $Name is still held by another make after $TimeoutMs ms" }
         Start-Sleep -Milliseconds $PollMs
@@ -136,7 +142,8 @@ function Exit-ClipFileLock($Handle) { if ($Handle) { try { $Handle.Dispose() } c
 # ended 15 seconds later the watcher ends it. With no -StopFile nothing here runs.
 $script:ClipStopFile = ''; $script:ClipStopWatch = $null
 $script:ClipCancelledCode = 3
-function Test-ClipStop { return [bool]($script:ClipStopFile -and [IO.File]::Exists($script:ClipStopFile)) }
+# With -StopFile it asks that file (a caller with its own, as Home-Model's Test-RecordingStop); without, this script's own.
+function Test-ClipStop([string]$StopFile = '') { $f = $(if ($StopFile) { $StopFile } else { $script:ClipStopFile }); return [bool]($f -and [IO.File]::Exists($f)) }
 function Start-ClipStopWatch([string]$StopFile, [int]$GraceMs = 15000) {
     if (-not $StopFile) { return }
     $script:ClipStopFile = [IO.Path]::GetFullPath($StopFile)
@@ -169,15 +176,23 @@ function Get-ClipStopArg { if ($script:ClipStopFile) { return " -StopFile `"$($s
 # <temp>\clipstudio-jobs\<kind>-<key>.json = { pid; kind; recording; clip; stage; pct; said; started }, rewritten at each
 # step and removed when the run ends. Any process can list the running makes with Get-ClipJobs: the web server, the
 # hotkeys, the Windows app, whichever started them. key = the clip's file name (letters, digits, - and _) and the
-# process id, so two runs never share a file. recording = the folder the clip lives under in Highlights, which is the
-# recording's name.
+# process id, so two runs never share a file. recording = the recording's file name ("<name>.mkv") when it is beside the
+# Highlights folder, else the name of the folder the clip lives under in Highlights.
 $script:ClipJobFile = ''; $script:ClipJobInfo = $null
-function Get-ClipJobsDir { return (Join-Path (Get-ClipTempDir) 'clipstudio-jobs') }
+# CLIP_JOBS_DIR moves it (P4's seam, Home-Model.ps1 Get-HomeJobsDir); After-Stream's after-stream-<key>.json files live there too and are listed.
+function Get-ClipJobsDir { $d = [string]$env:CLIP_JOBS_DIR; if ($d) { return $d }; return (Join-Path (Get-ClipTempDir) 'clipstudio-jobs') }
 function Get-ClipRecordingName([string]$ClipPath) {
     $d = Split-Path $ClipPath -Parent
     while ($d -and (Split-Path $d -Leaf) -in @('Formatted', 'AI cuts', 'Previous', 'Vertical', 'Posted', 'CapCut')) { $d = Split-Path $d -Parent }
     if (-not $d) { return '' }
-    return (Split-Path $d -Leaf)
+    $rec = Split-Path $d -Leaf
+    # the recording's own file name when it is there (Highlights sits beside the recordings): what Home-Model's Test-RecordingBusy compares
+    $hl = Split-Path $d -Parent
+    if ($hl -and (Split-Path $hl -Leaf) -eq 'Highlights') {
+        $f = @(Get-ChildItem -LiteralPath (Split-Path $hl -Parent) -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -eq $rec -and $_.Extension -match '^\.(mp4|mkv|flv|mov)$' }) | Select-Object -First 1
+        if ($f) { return $f.Name }
+    }
+    return $rec
 }
 function Set-ClipJobFile([string]$Stage, [int]$Pct = -1, [string]$Said = '', [string]$Kind = '', [string]$ClipPath = '') {
     try {
@@ -214,10 +229,12 @@ function Get-ClipJobs {
         try {
             $p = [Diagnostics.Process]::GetProcessById([int]$j.pid)
             $alive = -not $p.HasExited
-            if ($alive) { try { $st = [datetime]::ParseExact([string]$j.started, 'yyyy-MM-ddTHH:mm:ss', [Globalization.CultureInfo]::InvariantCulture); if ($p.StartTime -gt $st.AddSeconds(5)) { $alive = $false } } catch { } }
+            if ($alive) { try { $st = [datetime]::Parse(([string]$j.started).Substring(0, 19), [Globalization.CultureInfo]::InvariantCulture); if ($p.StartTime -gt $st.AddSeconds(5)) { $alive = $false } } catch { } }
         } catch { $alive = $false }
         if (-not $alive) { try { [IO.File]::Delete($f.FullName) } catch { }; continue }
-        [void]$out.Add([pscustomobject][ordered]@{ kind = [string]$j.kind; pid = [int]$j.pid; recording = [string]$j.recording; clip = [string]$j.clip; stage = [string]$j.stage; pct = [int]$j.pct; said = [string]$j.said; started = [string]$j.started })
+        $kind = [string]$j.kind; if (-not $kind) { $kind = ($f.BaseName -replace '-[^-]*$', '') }      # After-Stream's files name no kind: after-stream
+        $pct = -1; if ($null -ne $j.pct -and [string]$j.pct -ne '') { $pct = [int]$j.pct }
+        [void]$out.Add([pscustomobject][ordered]@{ kind = $kind; pid = [int]$j.pid; recording = [string]$j.recording; clip = [string]$j.clip; stage = [string]$j.stage; pct = $pct; said = [string]$j.said; started = [string]$j.started })
     }
     return @($out | Sort-Object started -Descending)
 }

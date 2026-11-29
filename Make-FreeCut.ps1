@@ -74,7 +74,10 @@ try {
     New-Item -ItemType Directory -Force (Join-Path $work 'fonts'), (Join-Path $work 'sounds') | Out-Null
     $fonts = @(Get-ChildItem $fontDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(otf|ttf)$' }); foreach ($f in $fonts) { Copy-Item $f.FullName (Join-Path $work 'fonts') -Force }
     # the three system faces it may use, under the same names on every machine (Get-ClipFontFile: a face this machine has not got is left out and said)
-    $noFace = @(); foreach ($wf in 'arialbd', 'impact', 'seguisb') { $p = Get-ClipFontFile $wf; if ($p) { Copy-Item -LiteralPath $p (Join-Path (Join-Path $work 'fonts') "$wf.ttf") -Force } else { $noFace += $wf } }
+    # (P1's Get-ClipFontFile, when loaded, takes -Fallback: a face this machine lacks is stood in for by one it has, under the same name, and said)
+    $fb = @{}; $ff = Get-Command Get-ClipFontFile -ErrorAction SilentlyContinue; if ($ff -and $ff.Parameters.ContainsKey('Fallback')) { $fb = @{ Fallback = $true } }
+    $noFace = @(); foreach ($wf in 'arialbd', 'impact', 'seguisb') { $p = Get-ClipFontFile $wf @fb; if ($p) { Copy-Item -LiteralPath $p (Join-Path (Join-Path $work 'fonts') "$wf.ttf") -Force } else { $noFace += $wf }
+        if (Get-Command Get-ClipFontFileSaid -ErrorAction SilentlyContinue) { $said = [string](Get-ClipFontFileSaid $wf); if ($said) { Write-Log "$base : $said" } } }
     if ($noFace) { Write-Log "$base : not available on this machine: the font file(s) $(($noFace | ForEach-Object { "$_.ttf" }) -join ', '), so the free cut cannot use them" }
     $sounds = @(Get-ChildItem $soundDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(mp3|wav|m4a|ogg)$' }); foreach ($f in $sounds) { Copy-Item $f.FullName (Join-Path $work 'sounds') -Force }
     $step = $dur / 12.0

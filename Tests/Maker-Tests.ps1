@@ -131,7 +131,7 @@ Check 'the makers keep no named mutex, no %WINDIR%, no tools\work or tools\sound
 Check 'the tray balloon is only tried on Windows' {
     foreach ($f in 'Convert-Clip.ps1', 'Convert-Vertical.ps1') { if ((Get-MkText $f) -notmatch 'if \(\$Quiet -or -not \(Test-ClipIsWindows\)\) \{ return \}') { throw $f } } }
 Check 'every long maker takes -StopFile and passes it on to the Convert-Clip.ps1 it starts' {
-    foreach ($f in 'Convert-Clip.ps1', 'Convert-Vertical.ps1', 'Make-Story.ps1', 'Make-AiCut.ps1', 'Make-FreeCut.ps1', 'Change-Clip.ps1', 'Chat-Clip.ps1') { $t = Get-MkText $f; if ($t -notmatch '\[string\]\$StopFile' -or $t -notmatch 'Start-ClipStopWatch \$StopFile') { throw $f } }
+    foreach ($f in 'Convert-Clip.ps1', 'Convert-Vertical.ps1', 'Make-Story.ps1', 'Make-AiCut.ps1', 'Make-FreeCut.ps1', 'Change-Clip.ps1', 'Chat-Clip.ps1', 'Get-ClipCues.ps1') { $t = Get-MkText $f; if ($t -notmatch '\[string\]\$StopFile' -or $t -notmatch 'Start-ClipStopWatch \$StopFile') { throw $f } }
     foreach ($f in 'Make-Story.ps1', 'Make-AiCut.ps1', 'Change-Clip.ps1') { if ((Get-MkText $f) -notmatch '-Quiet\$\(Get-ClipStopArg\)') { throw "$f does not pass the stop file on" } } }
 Check 'Change-Clip, the AI''s cut and the free cut ask Test-ClipFileFree, and the chat uses Get-ClipChatDir' {
     foreach ($f in 'Change-Clip.ps1', 'Make-AiCut.ps1', 'Make-FreeCut.ps1') { $t = Get-MkText $f; if ($t -match "'ReadWrite', 'None'" -or $t -notmatch 'Test-ClipFileFree') { throw $f } }
@@ -162,7 +162,25 @@ Check 'a progress file whose process is gone (a make ended hard) is not listed, 
     [IO.File]::WriteAllText($f, (ConvertTo-Json @{ pid = $p.Id; kind = 'convert'; recording = 'r'; clip = 'c'; stage = 'making'; pct = 1; said = ''; started = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss') }))
     if (@(Get-ClipJobs | Where-Object { $_.pid -eq $p.Id }).Count) { throw 'a dead run is listed' }; if (Test-Path -LiteralPath $f) { throw 'its file was left' } }
 
+Check 'CLIP_JOBS_DIR moves the progress files, and After-Stream''s run files there (after-stream-<rec>.json, no kind, pct null) are listed too' {
+    $old = $env:CLIP_JOBS_DIR; $env:CLIP_JOBS_DIR = Join-Path $mkT 'jobs'
+    try {
+        Equal (Get-ClipJobsDir) (Join-Path $mkT 'jobs'); [void](New-Item -ItemType Directory -Force (Get-ClipJobsDir))
+        [IO.File]::WriteAllText((Join-Path (Get-ClipJobsDir) 'after-stream-rec_one.json'), (ConvertTo-Json ([ordered]@{ pid = $PID; recording = (Join-Path $mkT 'rec one.mkv'); stage = 'finding'; pct = $null; said = 'Finding clips'; started = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss') })))
+        $j = @(Get-ClipJobs | Where-Object { $_.kind -eq 'after-stream' }); Equal $j.Count 1; Equal $j[0].pct -1; Equal $j[0].said 'Finding clips'; Equal ([IO.Path]::GetFileName($j[0].recording)) 'rec one.mkv'
+    } finally { if ($old) { $env:CLIP_JOBS_DIR = $old } else { Remove-Item Env:CLIP_JOBS_DIR -ErrorAction SilentlyContinue } } }
+Check 'a run''s recording is the recording''s own file name when it sits beside Highlights (what Home-Model''s Test-RecordingBusy compares)' {
+    $r = Join-Path $mkT 'recname'; $cd = Join-Path (Join-Path (Join-Path $r 'Highlights') '2026-11-28 12-00-00') 'Formatted'; [void](New-Item -ItemType Directory -Force $cd); [IO.File]::WriteAllText((Join-Path $r '2026-11-28 12-00-00.mkv'), 'x')
+    Equal (Get-ClipRecordingName (Join-Path $cd 'c fill 9x16.mp4')) '2026-11-28 12-00-00.mkv' }
+
 # ---------- the lock ----------
+Check 'the make lock excludes P1''s Use-ClipFileLock of the same name: a holder that opened the file the P1 way (DeleteOnClose on Windows) keeps Enter-ClipFileLock out, and it gets in once that one lets go' {
+    $name = 'MakerP1-' + [Guid]::NewGuid().ToString('N').Substring(0, 8); $file = Join-Path (Join-Path (Get-ClipTempDir) 'clipstudio-locks') "$name.lock"; [void](New-Item -ItemType Directory -Force (Split-Path $file))
+    $opt = $(if (Test-ClipIsWindows) { [IO.FileOptions]::DeleteOnClose } else { [IO.FileOptions]::None })
+    $p1 = New-Object IO.FileStream($file, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 1, $opt)
+    try { $held = $false; try { $h = Enter-ClipFileLock $name -TimeoutMs 600; Exit-ClipFileLock $h } catch { $held = $true }; Equal $held $true } finally { $p1.Dispose() }
+    $h = Enter-ClipFileLock $name -TimeoutMs 3000; Exit-ClipFileLock $h
+    if (Get-Command Open-ClipLockStream -ErrorAction SilentlyContinue) { Equal (Get-ClipLockFile $name) $file } }
 Check 'the make lock: a second process waits while it is held, gets it once it is let go, and a holder ended hard lets it go' {
     $name = 'MakerTest-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
     $probe = Join-Path $mkT 'lock-probe.ps1'
@@ -176,7 +194,8 @@ Check 'the make lock: a second process waits while it is held, gets it once it i
     $h2 = Enter-ClipFileLock $name -TimeoutMs 3000; Exit-ClipFileLock $h2 }
 
 # ---------- Cancel ----------
-Check 'no stop file: Test-ClipStop says no and nothing watches; with one, yes once the file is there' {
+Check 'no stop file: Test-ClipStop says no and nothing watches; with one, yes once the file is there; a caller may name its own file' {
+    $own = Join-Path $mkT 'stop-own'; Equal (Test-ClipStop $own) $false; [IO.File]::WriteAllText($own, ''); Equal (Test-ClipStop $own) $true
     $save = $script:ClipStopFile
     try { $script:ClipStopFile = ''; Equal (Test-ClipStop) $false; $script:ClipStopFile = Join-Path $mkT 'stop-x'; Equal (Test-ClipStop) $false; [IO.File]::WriteAllText($script:ClipStopFile, ''); Equal (Test-ClipStop) $true }
     finally { $script:ClipStopFile = $save } }
@@ -197,6 +216,20 @@ Check 'the stop watch ends a running ffmpeg the moment the stop file appears, an
     $script:mkStopMs = $sw.ElapsedMilliseconds }
 
 # ---------- the clip maker itself, on a made-up recording ----------
+Check 'the layout stills: with no camera place set, Camera on top, the Story cut and the Hook cut say in plain words why they have no still; Full screen and Whole picture are drawn' {
+    if (-not $mkHaveFf) { Skip 'no ffmpeg on this PC'; return }
+    $c = New-MkFoundClip 'stills'; $j = Get-Content $c.Settings -Raw | ConvertFrom-Json; $j.cam = [pscustomobject]@{ x = 0; y = 0; w = 0; h = 0 }; [IO.File]::WriteAllText($c.Settings, ($j | ConvertTo-Json -Depth 5))
+    $pv = Join-Path (Join-Path $mkT 'stills') 'out'
+    $p = Start-MkScript 'Convert-Clip.ps1' @('-Path', $c.Clip, '-Quiet', '-SettingsOverride', $c.Settings, '-PreviewDir', $pv, '-PreviewAt', '4'); if (-not $p.WaitForExit(120000)) { Stop-ClipProcessTree $p; throw 'the stills did not finish' }; Equal $p.ExitCode 0
+    $info = [IO.File]::ReadAllText((Join-Path $pv 'preview.json')) | ConvertFrom-Json
+    foreach ($l in 'fill', 'fit') { if (@($info.images) -notcontains $l) { throw "no still of $l" } }
+    foreach ($l in 'gameplay', 'story', 'hook') { if (@($info.images) -contains $l) { throw "a still of $l with no camera place" }; $w = [string]$info.notMade.$l; if ($w -notmatch '^Not made: .*camera') { throw "$l says '$w'" } }
+    if ($info.notMade.PSObject.Properties['fill']) { throw 'fill is said not made' } }
+Check 'Get-ClipCues.ps1 stops on its stop file: the result says cancelled, exit 3' {
+    $c = Join-Path $mkT 'cues.mp4'; [IO.File]::WriteAllText($c, 'x'); $stop = Join-Path $mkT 'cues.stop'; [IO.File]::WriteAllText($stop, ''); $out = Join-Path $mkT 'cues.json'
+    $p = Start-MkScript 'Get-ClipCues.ps1' @('-Path', $c, '-Out', $out, '-Fresh', '-StopFile', $stop); if (-not $p.WaitForExit(60000)) { Stop-ClipProcessTree $p; throw 'it did not end' }
+    Equal $p.ExitCode 3; $r = [IO.File]::ReadAllText($out) | ConvertFrom-Json; Equal $r.cancelled $true; Equal $r.ok $false }
+
 $script:mkToolsWork = Join-Path $script:ToolsDir 'work'
 Check 'a made-up recording made into a clip with the work folder on a temp folder: made, and nothing left in either work folder' {
     if (-not $mkHaveFf) { Skip 'no ffmpeg on this PC'; return }

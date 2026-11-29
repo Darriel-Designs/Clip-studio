@@ -57,7 +57,8 @@ $soc = $null; $socialText = ''; $socialRaw = ''; try { $soc = Get-Socials; $soci
 # one boxed line for the subtitle file: the socials tag, for the last few seconds or the whole clip
 function Get-SocialCue([double]$length) {
     if (-not $socialText -or $length -le 0) { return $null }
-    $from = if ([string]$soc.show -eq 'whole') { 0.0 } else { [Math]::Max(0.0, $length - [double]$soc.seconds) }
+    $tagSec = [double]$soc.seconds; if (Get-Command Get-SocialSeconds -ErrorAction SilentlyContinue) { try { $tagSec = [double](Get-SocialSeconds -Saved $soc.seconds) } catch { Add-SilentError $_ } }      # P12: the seconds the Socials form shows (3, 4, 6 or 8; a value the form saved is unchanged)
+    $from = if ([string]$soc.show -eq 'whole') { 0.0 } else { [Math]::Max(0.0, $length - $tagSec) }
     return [pscustomobject]@{ Start = $from; End = $length; Text = $socialText; Align = $(if ([string]$soc.position -eq 'top') { 8 } else { 2 }); MarginV = $(if ($H -gt $W) { if ([string]$soc.position -eq 'top') { [int]($H * 0.075) } else { [int]($H * 0.185) } } else { 44 }); Style = 'Social'; Raw = $socialRaw }      # vertical: clear of TikTok's own caption and buttons, and just under the spoken captions
 }
 # Settings that Get-ClipSettings may not know about yet are read straight from the file.
@@ -332,7 +333,18 @@ if ($PreviewDir) {
         if ($assRel) { Remove-Item (Get-ClipWorkFull $assRel) -Force -ErrorAction SilentlyContinue }
         if ($r.ExitCode -eq 0) { $images += $job.Name } else { Write-Log "preview of $($job.Name) failed: $($r.Error)" }
     }
-    [IO.File]::WriteAllText((Join-Path $PreviewDir 'preview.json'), ([pscustomobject]@{ clip = $clip.Name; at = [Math]::Round($at, 1); duration = [Math]::Round($dur, 1); ratio = $ratio; images = $images; captions = [bool]$full } | ConvertTo-Json))
+    # a layout with no still says why, in words a page can show (Camera on top, the Story cut and the Hook cut are built on the camera's
+    # place in the picture: with none set the real make skips them too, so no still is drawn that would promise a clip that cannot be made)
+    $pvWhy = [ordered]@{}
+    foreach ($ln in 'fill', 'fit', 'gameplay', 'story', 'hook') {
+        if ($images -contains $ln) { continue }
+        $pvWhy[$ln] = $(if (@('gameplay', 'story', 'hook') -contains $ln -and -not $camOk) { "Not made: $(Get-ClipLayoutWords $ln) needs to know where the camera is in the picture, and none is set. Set it in Settings (Detect from Streamlabs)." }
+                       elseif (@($jobs | Where-Object { $_.Name -eq $ln }).Count) { "Not made: ffmpeg could not draw this still (the activity log says why)." }
+                       else { "Not made for this clip." })
+    }
+    $pvInfo = [ordered]@{ clip = $clip.Name; at = [Math]::Round($at, 1); duration = [Math]::Round($dur, 1); ratio = $ratio; images = $images; captions = [bool]$full }
+    if ($pvWhy.Count) { $pvInfo['notMade'] = [pscustomobject]$pvWhy }      # only when a still is missing: otherwise preview.json is as it always was
+    [IO.File]::WriteAllText((Join-Path $PreviewDir 'preview.json'), ([pscustomobject]$pvInfo | ConvertTo-Json))
     if ($pvCover) { Remove-Item (Get-ClipWorkFull $pvCover.Rel) -Force -ErrorAction SilentlyContinue }      # the stills' cover picture was left in the work folder before
     Remove-ClipJobFile
     exit 0
