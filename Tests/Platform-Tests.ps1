@@ -398,6 +398,10 @@ Check 'the key store''s guard: with the tests'' seam on (CLIP_PLATFORM_TEST=1) o
             $r = Save-AiKey -Name $n -Key 'sk-test-guard'; Equal $r.ok $false; Equal $r.said 'Not saved: a test may not write the real Windows user settings (no key store stand-in).'
             $r = Remove-AiKey -Name $n; Equal $r.ok $false; Equal $r.said 'Not removed: a test may not change the real Windows user settings (no key store stand-in).'
             if (Test-PlProcessHas $n) { throw 'this process was written' }
+            # JOIN 3: and the key is READ from this process only (never the real user side or the machine): the user side's reader says so if it is asked
+            & { function Get-ClipUserKey { throw 'the guard let a READ of the real user side through' }
+                if ($null -ne (Get-AiKey -Name $n)) { throw 'a key came back' }
+                [Environment]::SetEnvironmentVariable($n, 'sk-process-only', 'Process'); try { Equal (Get-AiKey -Name $n) 'sk-process-only' } finally { [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'Process') } }
             $env:CLIP_PLATFORM_TEST = $null; $env:CLIP_KEYSTORE_DIR = Join-Path $plT 'keystore-unused'      # the folder without the seam is not the stand-in
             $ClipShared = $null; Equal (Test-ClipKeyStoreStandIn) $false; Equal (Test-ClipKeyStoreRealForbidden) $false      # neither signal: the app's own way (asked only)
             $env:CLIP_KEYSTORE_DIR = $null

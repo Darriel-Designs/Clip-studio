@@ -530,6 +530,9 @@ function Test-AiKeyThere([Parameter(Mandatory = $true)][string]$Name, [switch]$O
 }
 function Get-AiKey([Parameter(Mandatory = $true)][string]$Name) {
     if (-not (Test-ClipKeyName $Name)) { return $null }
+    # JOIN 3: under a test with no stand-in (the guard above) the key is read from this process only, never from the real user or machine settings, so a
+    # test can never hand the owner's real key to an AI call. Test-AiKeyThere still reads (yes or no only): Web-Home-Tests compares it with the old window's answer.
+    if ((Test-ClipKeyEnvWay) -and (Test-ClipKeyStoreRealForbidden)) { $k = [Environment]::GetEnvironmentVariable($Name, 'Process'); if ($k) { return $k.Trim() }; return $null }
     if (Test-ClipKeyEnvWay) { foreach ($scope in 'Process', 'User', 'Machine') { $k = $(if ($scope -eq 'User') { Get-ClipUserKey $Name } else { [Environment]::GetEnvironmentVariable($Name, $scope) }); if ($k) { return $k.Trim() } }; return $null }
     if (-not (Test-ClipKeychainTestMode)) { $k = [Environment]::GetEnvironmentVariable($Name, 'Process'); if ($k) { return $k.Trim() } }
     $sec = Get-ClipKeychainTool; if (-not $sec) { return $null }

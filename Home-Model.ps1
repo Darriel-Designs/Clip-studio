@@ -225,6 +225,7 @@ function Remove-HomeKey {
 }
 # Moved from Clip-Home.ps1:633-634 (Test, no key typed): the saved key, read only inside this process, or ''.
 function Get-HomeSavedKey {
+    if ((Get-Command Test-ClipKeyStoreRealForbidden -ErrorAction SilentlyContinue) -and (Test-ClipKeyStoreRealForbidden)) { return '' }      # a test with no key store stand-in never reads the real key (JOIN 3, Platform.ps1 Get-AiKey)
     if (Test-ClipIsWindows) { $k = [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User'); if (-not $k) { $k = [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'Machine') }; return [string]$k }
     return [string]$env:ANTHROPIC_API_KEY
 }
