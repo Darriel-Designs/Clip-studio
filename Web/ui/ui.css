@@ -247,3 +247,21 @@ textarea.ui-input { height: auto; min-height: 46px; padding: 8px 10px; resize: v
 .ui-scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
 .ui-scroll::-webkit-scrollbar { width: 6px; }
 .ui-scroll::-webkit-scrollbar-thumb { background: var(--thumb); }
+/* ===== L4, the dial and the feel (W-0641, W-0642): ui.js dial() and its motion. Only this block belongs to it; the rules above are untouched. =====
+/* ---------- the dial (W-0642): a list shown whole with a band that travels to the pick, or (longer than its window) a wheel that never shows an empty row.
+   The pick is sharp in the text colour; the others grey with a light blur and dim set by ui.js, still readable. The band is the chosen-row grey with hairlines:
+   no gold, no glow (gold stays on three things a page). A small pop when the band arrives; none under reduced motion. ---------- */
+.ui-dial { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); box-sizing: content-box; }
+.ui-dial.ui-scroll { overflow: hidden; }
+.ui-dial:active { cursor: grabbing; }
+.ui-dial:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ui-dial .band { position: absolute; left: 0; right: 0; top: 0; background: var(--sel-page); box-shadow: inset 0 1px 0 var(--sel-edge), inset 0 -1px 0 var(--sel-edge); pointer-events: none; }
+.ui-dial .track { position: absolute; left: 0; right: 0; top: 0; }
+.ui-dial-opt { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 0 14px; color: var(--sub); font-family: var(--font); font-size: 16px; line-height: 20px;
+  overflow: hidden; cursor: pointer; transform-origin: 30% 50%; }
+/* a name he reads is never cut with "...": a long one wraps onto a second line inside its row */
+.ui-dial-opt .text { white-space: normal; overflow-wrap: anywhere; }
+.ui-dial-opt.on { color: var(--text); }      /* the pick is told by sharpness and the text colour, not by a heavier weight (the audit: weights 400 and 500 only) */
+.ui-dial-opt.pop { animation: ui-dial-pop 180ms var(--ease); }
+@keyframes ui-dial-pop { 0% { transform: scale(1); } 45% { transform: scale(1.04); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ui-dial-opt.pop { animation: none; } }

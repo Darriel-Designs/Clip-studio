@@ -427,12 +427,221 @@
     return t;
   }
 
+  // ---------- motion: one clock, the reduced-motion setting, a spring that can be turned round, and a flick that carries on (W-0641) ----------
+  // Everything that moves goes through here, so it is interruptible (a new target starts from where the thing IS and keeps its speed), and so the
+  // reduced-motion setting makes every move an instant change of state. motion.now is the one clock (a test may replace it to step frames by hand).
+  var motion = {
+    now: function () { return (window.performance && performance.now) ? performance.now() : Date.now(); },
+    reduced: function () { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } },
+    // fit(distance, near, response, ms): the spring response that brings a move of `distance` to within `near` of its target inside `ms` (never slower than `response`).
+    // A critically damped spring is within near once its angular speed times the time passes about ln(distance / near) + 2.2, so a far move is made a little quicker,
+    // and the move that was promised "under 300 ms" is under 300 ms for a jump of twenty rows as for one.
+    fit: function (distance, near, response, ms) { var x = Math.log(Math.max(2, Math.abs(distance) / near)) + 2.2; return Math.min(response, (ms / 1000) * 2 * Math.PI / x); }
+  };
+  // spring({ value, response: 0.2, damping: 1, onFrame(x), onRest(x) }) -> .to(target, { velocity, damping }), .set(x), .stop(), .response(r), .value(), .velocity(), .target(), .moving()
+  // response is about how long it takes, in seconds (Apple's 'response'); damping 1 settles with no overshoot, below 1 overshoots a little (only after a flick).
+  // .to() while it moves keeps the current place AND speed: that is what lets a closing menu turn round at once from where it is.
+  function spring(opt) {
+    opt = opt || {};
+    var x = Number(opt.value || 0), v = 0, target = x, raf = 0, last = 0, zeta = opt.damping || 1;
+    function k() { var w = 2 * Math.PI / (opt.response || 0.2); return w * w; }
+    function c() { return 4 * Math.PI * zeta / (opt.response || 0.2); }
+    function rest() { x = target; v = 0; raf = 0; if (opt.onFrame) { opt.onFrame(x); } if (opt.onRest) { opt.onRest(x); } }
+    function step() {
+      raf = 0;
+      var now = motion.now(), dt = Math.min(0.064, Math.max(0, (now - last) / 1000)); last = now;
+      var n = Math.max(1, Math.ceil(dt / 0.002)), h = dt / n;
+      for (var i = 0; i < n; i++) { var a = -k() * (x - target) - c() * v; v += a * h; x += v * h; }
+      if (Math.abs(x - target) < (opt.near || 0.3) && Math.abs(v) < (opt.slow || 8)) { rest(); return; }
+      if (opt.onFrame) { opt.onFrame(x); }
+      raf = requestAnimationFrame(step);
+    }
+    function to(t, o) {
+      o = o || {}; target = Number(t); if (o.damping) { zeta = o.damping; } else { zeta = opt.damping || 1; }
+      if (o.velocity !== undefined) { v = Number(o.velocity) || 0; }
+      if (motion.reduced()) { if (raf) { cancelAnimationFrame(raf); } rest(); return; }
+      if (!raf) { last = motion.now(); raf = requestAnimationFrame(step); }
+    }
+    function set(t) { if (raf) { cancelAnimationFrame(raf); raf = 0; } x = target = Number(t); v = 0; if (opt.onFrame) { opt.onFrame(x); } }
+    function stop() { if (raf) { cancelAnimationFrame(raf); raf = 0; } target = x; v = 0; }
+    function response(r) { opt.response = r; }      // change how fast it settles, from where it is now, speed kept
+    return { to: to, set: set, stop: stop, response: response, value: function () { return x; }, velocity: function () { return v; }, target: function () { return target; }, moving: function () { return !!raf; } };
+  }
+  // flick(): a pointer's last moves, to know how fast it was going when it let go. .add(pos, e.timeStamp) on every move, .velocity(release e.timeStamp) in px per
+  // second (0 if it had stopped 60 ms before it let go). The events' own times are used when given, so a busy page (a job at low priority) does not lose the flick.
+  function flick() {
+    var h = [];
+    return {
+      add: function (p, at) { var t = at || motion.now(); h.push({ p: p, t: t }); while (h.length > 2 && t - h[0].t > 100) { h.shift(); } },
+      velocity: function (at) { if (h.length < 2) { return 0; } var a = h[0], b = h[h.length - 1], now = at || motion.now(); if (now - b.t > 60 || b.t <= a.t) { return 0; } return (b.p - a.p) / (Math.max(8, b.t - a.t) / 1000); },      // moves merged into one frame count as 8 ms
+      reset: function () { h = []; }
+    };
+  }
+  // project(v): how far a flick of v px/s carries before it stops (Apple's decay: the further the faster). rate 0.998 is a page scroll; 0.995 is shorter.
+  function project(v, rate) { rate = rate || 0.998; return (v / 1000) * rate / (1 - rate); }
+  // coast(v, onMove(dx) -> false to stop, { rate, slow }): carries on after a flick, slowing as a scroll does, until it is slower than slow px/s. A slow drag
+  // (under slow) does not coast at all, so a careful drag stops exactly where it was let go. Returns { stop() }; nothing moves under reduced motion.
+  function coast(v, onMove, o) {
+    o = o || {}; var rate = o.rate || 0.998, slow = o.slow || 300, raf = 0, last = motion.now(), stopped = false;
+    if (Math.abs(v) < slow || motion.reduced()) { return { stop: function () { } }; }
+    function step() {
+      raf = 0; if (stopped) { return; }
+      var now = motion.now(), ms = Math.min(64, Math.max(0, now - last)); last = now;
+      var v2 = v * Math.pow(rate, ms), dx = (v + v2) / 2 * ms / 1000; v = v2;
+      if (onMove(dx) === false || Math.abs(v) < 20) { return; }
+      raf = requestAnimationFrame(step);
+    }
+    raf = requestAnimationFrame(step);
+    return { stop: function () { stopped = true; if (raf) { cancelAnimationFrame(raf); raf = 0; } } };
+  }
+
+  // ---------- the dial (W-0642), in place of a row or grid of buttons to pick one from ----------
+  // dial({ label, items: [{ value, text | title, sub, tip, ariaLabel }], value, rows: 7, rowH: 44, width, make(node, item), onChange(value, item, index), onPick(item, index), onEnter })
+  //   -> .root, .get(), .set(value), .setItems(items[, value]), .choose(index), .chosen(), .options()
+  // A list that fits (rows or fewer) is shown WHOLE: the window is as tall as the list, nothing scrolls, and the band travels to the pick. A longer list scrolls
+  // under the band like a wheel, but never past its ends: at the first or last choices the band moves to the top or bottom row instead, so no row is ever empty.
+  // One position p (the pick, in rows, on a spring) decides both: the list's offset is p less half the window, held between 0 and (length - rows).
+  // The pick is sharp, full strength, in the text colour. The other choices stay readable: grey (--sub), a light blur (0.5 px at most) and a light dim (to 0.85),
+  // so their words read at arm's length (4.5:1 or better on the page colour; the test measures it) and Brand's type pairs still show each typeface.
+  // Turn it with the mouse wheel, drag it (a fast flick goes further than a slow drag), click a choice, or Up / Down / Page Up / Page Down / Home / End and the first
+  // letters of a choice; Enter settles it at once. A click or Enter picks at once; the wheel, keys and drags report once, when it comes to rest. A small pop when
+  // the band arrives on a new pick. It is a listbox of options (each 44 px or more). Reduced motion: no travel and no pop; the new state at once.
+  // It is for short lists (a dozen or two at most). For a list of hundreds use list() / cardList(): a wheel is the wrong tool there.
+  var dialSeq = 0;
+  function dial(opt) {
+    opt = opt || {};
+    var maxRows = opt.rows || 7, H = Math.max(44, opt.rowH || 44), id = 'ui-dial-' + (++dialSeq);
+    var root = el('div', { cls: 'ui-dial', attrs: { role: 'listbox', tabindex: '0', 'aria-label': opt.label || 'Choices' } });
+    if (opt.width) { root.style.width = opt.width + 'px'; root.style.maxWidth = '100%'; }
+    var band = el('div', { cls: 'band', attrs: { 'aria-hidden': 'true' } }); band.style.height = H + 'px';
+    var track = el('div', 'track'); root.appendChild(band); root.appendChild(track);
+    if (opt.tip) { tip(root, opt.tip); }
+    var items = [], nodes = [], rows = 1, at = -1, fired = -1, popDue = false, typed = '', typedAt = 0, wheelAcc = 0, wheelTimer = 0;
+    var base = opt.response || 0.2, sp = spring({ value: 0, response: base, near: 0.01, slow: 0.08, onFrame: paint, onRest: settle });
+    function aim(i, o) { sp.response(motion.fit(i - sp.value(), 0.01, base, 240)); sp.to(i, o); }      // every travel is at rest inside 300 ms (this aims at 240: the last half pixel and a frame come after), a long jump too
+    function text(it) { return String(it.text !== undefined ? it.text : (it.title !== undefined ? it.title : it.value)); }
+    function clamp(i) { return Math.max(0, Math.min(items.length - 1, i)); }
+    function scrolls() { return items.length > rows; }
+    function offset(p) { return Math.max(0, Math.min(items.length - rows, p - (rows - 1) / 2)); }
+    function paint(p) {
+      var o = offset(p), near = Math.round(p);
+      track.style.transform = o ? 'translateY(' + (-o * H).toFixed(2) + 'px)' : '';
+      band.style.transform = 'translateY(' + ((p - o) * H).toFixed(2) + 'px)';
+      for (var i = 0; i < nodes.length; i++) {
+        var d = Math.abs(i - p), n = nodes[i];
+        n.style.filter = d < 0.05 ? '' : 'blur(' + Math.min(0.5, d * 0.35).toFixed(2) + 'px)';
+        n.style.opacity = d < 0.05 ? '' : String(Math.max(0.85, 1 - d * 0.05).toFixed(3));
+        n.classList.toggle('on', i === near);
+      }
+    }
+    function mark(i) {
+      nodes.forEach(function (n, k) { n.setAttribute('aria-selected', k === i ? 'true' : 'false'); });
+      if (i >= 0 && nodes[i]) { root.setAttribute('aria-activedescendant', nodes[i].id); } else { root.removeAttribute('aria-activedescendant'); }
+    }
+    function pop(n) { if (!n || motion.reduced()) { return; } n.classList.remove('pop'); void n.offsetWidth; n.classList.add('pop'); root.dataset.popped = n.dataset.value; }
+    // pick(i): the choice is made (read out, reported once); its pop waits for the band to arrive
+    function pick(i) { at = i; mark(i); if (i !== fired) { fired = i; popDue = true; if (opt.onChange) { opt.onChange(items[i].value, items[i], i); } if (opt.onPick) { opt.onPick(items[i], i); } } }
+    function settle(p) {
+      var i = clamp(Math.round(p)); if (!items.length) { return; }
+      if (Math.abs(p - i) > 0.001) { aim(i); return; }
+      pick(i);
+      if (popDue && i === fired) { popDue = false; pop(nodes[i]); }
+    }
+    // go(i): move to a choice (read out at once; reported when it rests). go(i, { now: true }): a click is a decision: reported at once while the band travels.
+    function go(i, o) { if (!items.length) { return; } i = clamp(i); at = i; mark(i); if (o && o.now) { pick(i); } aim(i, o); }
+    function setItems(list_, value) {
+      clear(track); items = (list_ || []).slice(); nodes = []; at = -1; fired = -1; popDue = false;
+      rows = Math.max(1, Math.min(maxRows, items.length));
+      root.style.height = items.length ? (rows * H) + 'px' : '0px';
+      root.classList.toggle('scrolls', scrolls());
+      items.forEach(function (it, i) {
+        var n = el('div', { cls: 'ui-dial-opt', id: id + '-' + i, attrs: { role: 'option', 'aria-selected': 'false' } });
+        n.style.height = H + 'px'; n.dataset.value = String(it.value !== undefined ? it.value : i);
+        if (opt.make) { opt.make(n, it); } else { n.appendChild(el('span', 'text', text(it))); if (it.sub) { n.appendChild(el('span', 'ui-sub', it.sub)); } }
+        if (it.ariaLabel) { n.setAttribute('aria-label', it.ariaLabel); }
+        if (it.tip) { tip(n, it.tip); }
+        n.addEventListener('click', function (e) { if (root._dragged) { return; } e.stopPropagation(); go(i, { now: true }); root.focus({ preventScroll: true }); });
+        n.addEventListener('animationend', function () { n.classList.remove('pop'); });
+        nodes.push(n); track.appendChild(n);
+      });
+      band.hidden = !items.length;      // an empty dial has no rows at all (the page says what is missing)
+      var start = 0;
+      if (value !== undefined && value !== null) { items.forEach(function (it, i) { if (String(it.value) === String(value)) { start = i; } }); }
+      sp.set(start); if (items.length && (value === undefined || value === null || String(items[start].value) === String(value))) { at = start; fired = start; mark(start); } else { mark(-1); }
+    }
+    function set(value) {
+      if (drag || sp.moving()) { return; }      // he is turning it: his turn wins; it reports where it rests
+      var i = -1; items.forEach(function (it, k) { if (String(it.value) === String(value)) { i = k; } });
+      if (i < 0) { at = -1; fired = -1; mark(-1); return; }
+      if (i === at && i === fired) { return; }
+      sp.set(i); at = i; fired = i; mark(i);
+    }
+    // the gestures. A list shown whole: the band follows the hand. A list that scrolls: the list follows the hand (and the band, at its ends). A soft edge past the
+    // ends; a flick carries on to the choice nearest where it would stop.
+    var drag = null, fl = flick();
+    root.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || !items.length) { return; }
+      drag = { y: e.clientY, p: sp.value(), id: e.pointerId, moved: false, dir: scrolls() ? -1 : 1 }; root._dragged = false; fl.reset(); fl.add(e.clientY, e.timeStamp); sp.stop();
+      try { root.setPointerCapture(e.pointerId); } catch (x) { }
+    });
+    root.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) { return; }
+      var dy = e.clientY - drag.y; fl.add(e.clientY, e.timeStamp);
+      if (!drag.moved && Math.abs(dy) < 5) { return; }
+      drag.moved = true; root._dragged = true;
+      var p = drag.p + drag.dir * dy / H, hi = items.length - 1;
+      if (p < 0) { p = -rubber(-p); } else if (p > hi) { p = hi + rubber(p - hi); }
+      sp.set(p);
+    });
+    function rubber(over) { return (over * 0.55) / (1 + 0.55 * over); }
+    function release(e) {
+      if (!drag || (e && e.pointerId !== drag.id)) { return; }
+      var d = drag; drag = null; try { root.releasePointerCapture(d.id); } catch (x) { }
+      if (!d.moved) { return; }
+      var v = d.dir * fl.velocity(e ? e.timeStamp : 0) / H, p = sp.value(), fast = Math.abs(v * H) > 300;
+      go(Math.round(p + project(v, 0.995)), { velocity: v, damping: fast ? 0.85 : 1 });
+      setTimeout(function () { root._dragged = false; }, 0);
+    }
+    root.addEventListener('pointerup', release); root.addEventListener('pointercancel', release);
+    root.addEventListener('wheel', function (e) {
+      if (!items.length) { return; }
+      e.preventDefault();
+      wheelAcc += e.deltaMode === 1 ? e.deltaY / 3 : e.deltaMode === 2 ? e.deltaY * rows : e.deltaY / 100;
+      var n = wheelAcc > 0 ? Math.floor(wheelAcc) : Math.ceil(wheelAcc);
+      if (n !== 0) { wheelAcc -= n; go((sp.moving() ? sp.target() : (at < 0 ? Math.round(sp.value()) : at)) + n); }
+      clearTimeout(wheelTimer); wheelTimer = setTimeout(function () { wheelAcc = 0; }, 160);
+    }, { passive: false });
+    root.addEventListener('keydown', function (e) {
+      if (!items.length) { return; }
+      var cur = sp.moving() ? sp.target() : (at < 0 ? Math.round(sp.value()) : at), j = null;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { j = cur + 1; } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { j = cur - 1; }
+      else if (e.key === 'PageDown') { j = cur + rows; } else if (e.key === 'PageUp') { j = cur - rows; }
+      else if (e.key === 'Home') { j = 0; } else if (e.key === 'End') { j = items.length - 1; }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); var t = clamp(Math.round(sp.moving() ? sp.target() : sp.value())); sp.set(t); pick(t); if (popDue) { popDue = false; pop(nodes[t]); } if (opt.onEnter) { opt.onEnter(items[t].value, items[t], t); } return; }
+      else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        var now = Date.now(); typed = (now - typedAt < 700 ? typed : '') + e.key.toLowerCase(); typedAt = now;
+        for (var s = 0; s < items.length; s++) { var k = (cur + (typed.length === 1 ? 1 : 0) + s) % items.length; if (text(items[k]).toLowerCase().indexOf(typed) === 0) { j = k; break; } }
+        if (j === null) { return; }
+      }
+      if (j === null) { return; }
+      e.preventDefault(); e.stopPropagation(); go(j);
+    });
+    setItems(opt.items || [], opt.value);
+    return {
+      root: root, setItems: setItems, set: set, options: function () { return nodes; },
+      get: function () { return at >= 0 && items[at] ? items[at].value : null; },
+      choose: function (i) { if (i >= 0 && i < items.length) { sp.set(i); at = i; fired = i; mark(i); } },
+      chosen: function () { return at; }
+    };
+  }
+
   window.ClipUI = {
     el: el, clear: clear, icon: icon, tip: tip, shortLabel: shortLabel,
     sectionLabel: sectionLabel, panel: panel, rule: rule, emptyLine: emptyLine,
     mainButton: mainButton, button: button, stopButton: stopButton, confirmButton: confirmButton,
     toggle: toggle, tabs: tabs, segmented: segmented, pickGrid: pickGrid, swatchRow: swatchRow, checkbox: checkbox, formatTile: formatTile, textField: textField, stepper: stepper,
     chip: chip, listRow: listRow, list: list, clipCard: clipCard, cardList: cardList, fold: fold, chatRow: chatRow, stageRail: stageRail,
-    videoBlock: videoBlock, transport: transport, statusLine: statusLine, toast: toast, formatTime: fmt
+    videoBlock: videoBlock, transport: transport, statusLine: statusLine, toast: toast, formatTime: fmt,
+    motion: motion, spring: spring, flick: flick, project: project, coast: coast, dial: dial
   };
 })();
