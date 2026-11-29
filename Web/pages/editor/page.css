@@ -1,7 +1,7 @@
 /* The clip editor (Clip-Editor.ps1): the head row (back, the clip's name, the four actions), three columns divided by hairlines (your sounds and the caption lines; the clip
    and its transport; what is selected), the tools, the timeline with its three tracks, the keys line. One level of box: a box only round the video, the text fields and the
    timeline's lanes (the audit, ruling 2). Gold only on the main button (ruling 5). Every click target at least 44 px (ruling 6). Colours are the shared variables only. */
-#page-editor { position: relative; width: 1340px; height: 790px; }
+#page-editor { position: relative; width: 100%; height: 100%; min-height: 700px; padding-left: calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px)); }
 
 /* ---------- the head row ---------- */
 #page-editor #ed-head { display: flex; align-items: center; height: 56px; }
@@ -16,10 +16,13 @@
 #page-editor #ed-make { width: auto; padding: 0 24px; }      /* 56 px and 22 px words like every page's gold button (integration 11-28) */
 
 /* ---------- the three columns ---------- */
-#page-editor #ed-cols { position: relative; display: flex; height: 436px; margin-top: 12px; }
-#page-editor #ed-left { flex: none; width: 330px; padding-right: 20px; border-right: 1px solid var(--hair); display: flex; flex-direction: column; }
-#page-editor #ed-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
-#page-editor #ed-right { flex: none; width: 380px; padding-left: 20px; border-left: 1px solid var(--hair); display: flex; flex-direction: column; }
+#page-editor #ed-cols { position: relative; display: flex; height: calc(100% - 354px); min-height: 300px; margin-top: 12px; }      /* today's 436 in a 790 page; it takes what the window gives */
+#page-editor #ed-left { flex: none; width: clamp(300px, 24.6%, 330px); padding-right: 20px; border-right: 1px solid var(--hair); display: flex; flex-direction: column; }
+#page-editor #ed-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; container-type: size; }
+/* the clip keeps its 9:16 and gives way where the window is short: 372 px tall when there is room (today's), else what is left above the transport row (56 px) */
+#page-editor #ed-mid .ui-video { height: min(372px, calc(100cqh - 56px)) !important; width: calc(min(372px, 100cqh - 56px) * 9 / 16) !important; }
+#page-editor #ed-mid .ui-video .picture { left: 0 !important; width: 100% !important; height: 100% !important; }
+#page-editor #ed-right { flex: none; width: clamp(290px, 28%, 380px); padding-left: 20px; border-left: 1px solid var(--hair); display: flex; flex-direction: column; }
 #page-editor .ui-label { margin-bottom: 6px; }
 #page-editor #ed-sounds { height: 100px; flex: none; }
 #page-editor #ed-sounds .ui-row, #page-editor #ed-caps .ui-row { margin-bottom: 0; border-bottom: 1px solid var(--hair); }
