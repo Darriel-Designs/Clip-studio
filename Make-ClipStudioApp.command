@@ -86,8 +86,11 @@ fi
 # -Instance main (its verbs take no instance, and its tests pin main), so the self-test's engine is told apart by its process number instead.
 # The engine's work, picture-cache and chat folders are pointed into the run folder too (CLIP_WORK_DIR, CLIP_CACHE_DIR, CLIP_CHAT_DIR). Not
 # moved: settings.json in the clone, which the engine reads (the self-test's page saves nothing into it: it opens with menu=folded).
-# It removes nothing: what it made is listed at the end. If the self-test's engine is still running after the app has gone, it is stopped through
-# the start file's own --stop with that process number (which stops only a Serve-ClipStudio.ps1 of instance main, and clears only this run's file).
+# It removes nothing: what it made is listed at the end.
+# The self-test's engine is known by the process number the app's start reported (OURS, in the report) or the one-copy file in this run's own
+# TMPDIR, and is stopped here only if it is still running after the app has gone, through the start file's own --stop with that number (it stops
+# only a Serve-ClipStudio.ps1 of instance main, and clears only a one-copy file naming that number, in this run's TMPDIR).
+# The exit code: the app's; but 1 when the app said 0 and its engine was left running.
 run_selftest() {
   local exe="$APP/Contents/MacOS/Clip Studio" apid code n=0 timed="" epid ipid left="" line lpid said seen=""
   RUN="$TO/selftest-$(/bin/date +%Y%m%d-%H%M%S)"
@@ -124,16 +127,22 @@ run_selftest() {
   for line in "$RUN"/*.png(N); do print -r -- "  $line"; seen=1; done
   [[ -n "$seen" ]] || print "  none"
   print ""
-  # The self-test's engine: its process number from the report (the start file's OURS), and the one-copy file in this run's own TMPDIR.
+  # The self-test's engine: its process number from the report (the start file's OURS), and the one-copy file in this run's own TMPDIR. The app's
+  # stop may still be finishing (the start file waits up to 15 s before KILL): up to 20 seconds are given for the engine to end.
   epid="$(/usr/bin/sed -n -E 's/.*"engine_pid":"([0-9]+)".*/\1/p' "$RUN/report.jsonl" 2>/dev/null | /usr/bin/head -n 1)"
+  n=0
+  while [[ -n "$epid" ]] && kill -0 "$epid" 2>/dev/null && (( n < 80 )); do /bin/sleep 0.25; (( n++ )); done
   ipid=""
   if [[ -f "$RUN/tmp/clipstudio-web-main.json" ]]; then
     ipid="$(/usr/bin/sed -n 's/.*"Pid":\([0-9][0-9]*\).*/\1/p' "$RUN/tmp/clipstudio-web-main.json")"
-    print -r -- "The self-test engine's one-copy file was LEFT: $RUN/tmp/clipstudio-web-main.json (it names pid ${ipid:-none})."
+    print -r -- "ONE-COPY FILE CLEANED: NO. $RUN/tmp/clipstudio-web-main.json is LEFT (it names pid ${ipid:-none})."
   else
-    print -r -- "The self-test engine's one-copy file was cleaned (there is no $RUN/tmp/clipstudio-web-main.json)."
+    print -r -- "ONE-COPY FILE CLEANED: yes (there is no $RUN/tmp/clipstudio-web-main.json)."
   fi
-  print "Clip Studio engines running now (pgrep -fl Serve-ClipStudio.ps1):"
+  if [[ -z "$epid" ]]; then print "ENGINE GONE: the report names no engine of the self-test (it may never have started one)."
+  elif kill -0 "$epid" 2>/dev/null; then print -r -- "ENGINE GONE: NO. The self-test's engine pid $epid is still running."
+  else print -r -- "ENGINE GONE: yes (pid $epid is gone)."; fi
+  print "Clip Studio servers running now (pgrep -fl Serve-ClipStudio.ps1):"
   seen=""
   for line in ${(f)"$(/usr/bin/pgrep -fl Serve-ClipStudio.ps1 2>/dev/null)"}; do
     seen=1; lpid="${line%% *}"
@@ -141,11 +150,7 @@ run_selftest() {
     else print -r -- "  $line   (not the self-test's: left alone)"; fi
   done
   [[ -n "$seen" ]] || print "  none"
-  if [[ -z "$epid" && -z "$ipid" ]]; then
-    print "The report names no engine of the self-test (it may never have started): nothing to check by number."
-  elif [[ -z "$left" ]]; then
-    print -r -- "No Clip Studio engine of the self-test is left (pid ${epid:-$ipid} is gone)."
-  else
+  if [[ -n "$left" ]]; then
     print -r -- "The self-test's engine (pid $left) is still running: it is stopped now through the start file's own --stop."
     TMPDIR="$RUN/tmp/" /bin/zsh "$HERE/Start-ClipStudioWeb.command" --stop "$left"
     if kill -0 "$left" 2>/dev/null; then print -r -- "It is STILL running (pid $left)."; else print -r -- "It has stopped (pid $left is gone)."; fi
@@ -155,6 +160,7 @@ run_selftest() {
   for line in "$RUN" "$RUN"/*(N) "$RUN"/*/*(N); do print -r -- "  $line"; done
   print -r -- "  and the app it ran: $APP"
   [[ -n "$timed" ]] && return 4
+  if (( code == 0 )) && [[ -n "$epid" && -n "$(kill -0 "$epid" 2>/dev/null && print alive)" ]]; then return 1; fi
   return $code
 }
 

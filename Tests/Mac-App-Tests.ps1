@@ -274,7 +274,7 @@ Check 'the Swift host: a real Mac app (menu with Cut / Copy / Paste / Select All
     foreach ($w in 'import Cocoa', 'import WebKit', 'NSApplication.shared', 'setActivationPolicy(.regular)', '"Clip Studio"', 'setFrameAutosaveName', 'applicationShouldTerminate', '.terminateLater',
                    'applicationShouldHandleReopen', 'windowShouldClose', 'runJavaScriptAlertPanelWithMessage', 'runJavaScriptConfirmPanelWithMessage', 'runJavaScriptTextInputPanelWithPrompt',
                    'runOpenPanelWith', 'createWebViewWith', 'decidePolicyFor navigationAction', 'NSWorkspace.shared.open', 'mediaTypesRequiringUserActionForPlayback = []',
-                   'callAsyncJavaScript', 'Starting Clip Studio...', 'URL(fileURLWithPath: "/bin/zsh")') { if ($s.IndexOf($w) -lt 0) { throw "'$w' is missing" } }
+                   'callAsyncJavaScript', 'Starting Clip Studio...', 'Engine.tool("/bin/zsh", [folder + "/Start-ClipStudioWeb.command"] + args') { if ($s.IndexOf($w) -lt 0) { throw "'$w' is missing" } }
     foreach ($k in @(@('Cut', 'x'), @('Copy', 'c'), @('Paste', 'v'), @('Select All', 'a'), @('Quit Clip Studio', 'q'), @('Undo', 'z'), @('Minimize', 'm'))) {
         if ($s -notmatch ('addItem\(withTitle: "' + [regex]::Escape($k[0]) + '", action: [^,]+, keyEquivalent: "' + $k[1] + '"\)')) { throw "the menu has no $($k[0]) on Cmd+$($k[1])" } }
     $m = [regex]::Match($s, 'min\((\d+), room\.width[^)]*\), height: min\((\d+), room\.height'); if (-not $m.Success) { throw 'the window size is not read' }
@@ -321,7 +321,7 @@ Check 'the self-test is reachable only behind CLIPSTUDIO_SELFTEST: one reading o
     if ($p.Host -notmatch 'var selfTest: SelfTest\?') { throw 'the host''s selfTest is not an optional' }
     if ($p.All -match 'selfTest!|startTest!') { throw 'the self-test is force-unwrapped somewhere' }
     # every use of selfTest in the host: selfTest?. / if let st = selfTest / selfTest == nil / selfTest != nil
-    foreach ($m in [regex]::Matches($p.Host, 'selfTest(?!: SelfTest\?)(.{0,8})')) { $after = $m.Groups[1].Value; if ($after -notmatch '^(\?\.|\s*[=!]=\s*nil|\s*\{)') { throw "selfTest is used plainly: selfTest$after" } } }
+    foreach ($m in [regex]::Matches($p.Host, 'selfTest(?!: SelfTest\?)(.{0,8})')) { $after = $m.Groups[1].Value; if ($after -notmatch '^(\?\.|\s*[=!]=\s*nil|\s*\{|\s*,|\s*$)') { throw "selfTest is used plainly: selfTest$after" } } }
 
 Check 'the self-test refuses (exit code 3, one line in the report) without CLIPSTUDIO_RECORDINGS, or with his own folder named there, before anything opens' {
     $t = (Get-MaSelfTestPart).Test
@@ -364,18 +364,57 @@ Check 'the self-test writes one JSON line a step and flushes it (fsync) at once;
     foreach ($x in 'JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])', 'd["step"] = step; d["ok"] = ok; d["detail"] = detail; d["ms"] = t', 'asyncAfter(deadline: .now() + 20)', 'asyncAfter(deadline: .now() + 90)', 'exit(failed ? 1 : 0)', 'exit(3)', 'exit(4)') { if ($t.IndexOf($x) -lt 0) { throw "'$x' is missing" } }
     if ($t -match 'exit\((?!3\)|4\)|failed \? 1 : 0\))') { throw 'an exit code other than 0, 1, 3 or 4' } }
 
-Check 'the self-test quits through the Quit item''s own menu, and the quit rule writes what it did before the exit; quit while starting stops the engine the start began' {
+Check 'the self-test quits through the Quit item''s own menu (from the run loop, not a GCD block), and the quit writes a line at every stage before the exit; quit while starting stops the engine the start began' {
     $p = Get-MaSelfTestPart
-    if ($p.Test -notmatch [regex]::Escape('f.0.performActionForItem(at: f.1)') -or $p.Test -notmatch [regex]::Escape('it.action == #selector(NSApplication.terminate(_:))')) { throw 'the Quit item is not found by its action and performed through its menu' }
-    $q = $p.Host.Substring($p.Host.IndexOf('func applicationShouldTerminate('), $p.Host.IndexOf('func finishQuitAfterStart(') - $p.Host.IndexOf('func applicationShouldTerminate('))
-    foreach ($x in '"quit-entered"', '"quit-jobs"', '"quit-engine-stop-requested"', '"quit-engine-stopped"') { if ($q.IndexOf($x) -lt 0) { throw "the quit rule does not write $x" } }
-    if ($q.IndexOf('"quit-engine-stop-requested"') -gt $q.IndexOf('e.run(["--stop", pid])')) { throw 'the stop is not written down before it is sent' }
-    if ($q.IndexOf('if let st = self.selfTest {') -gt $q.IndexOf('let a = NSAlert()')) { throw 'the self-test answer does not come before the quit question' }
+    if ($p.Test -notmatch [regex]::Escape('AppDelegate.onMain { f.0.performActionForItem(at: f.1) }') -or $p.Test -notmatch [regex]::Escape('it.action == #selector(NSApplication.terminate(_:))')) { throw 'the Quit item is not found by its action and performed through its menu from the run loop' }
+    $q = $p.Host.Substring($p.Host.IndexOf('func replyQuit('), $p.Host.IndexOf('func applicationWillTerminate(') - $p.Host.IndexOf('func replyQuit('))
+    foreach ($x in '"quit-entered"', '"quit-jobs-asked"', '"quit-jobs-answer"', '"quit-replied"', '"quit-watch"') { if ($q.IndexOf($x) -lt 0) { throw "the quit rule does not write $x" } }
+    $so = $p.Test.Substring($p.Test.IndexOf('func stopOwnEngine('), $p.Test.IndexOf('func begin()') - $p.Test.IndexOf('func stopOwnEngine('))
+    foreach ($x in '"quit-stop-sent"', '"quit-stop-result"') { if ($so.IndexOf($x) -lt 0) { throw "the self-test's stop does not write $x" } }
+    if ($so.IndexOf('"quit-stop-sent"') -gt $so.IndexOf('e.run(["--stop", pid]')) { throw 'the stop is not written down before it is sent' }
+    if ($q.IndexOf('if let st = selfTest {') -lt 0 -or $q.IndexOf('if let st = selfTest {') -gt $q.IndexOf('let a = NSAlert()')) { throw 'the self-test answer does not come before the quit question' }
     if ($p.Host -notmatch [regex]::Escape('func applicationWillTerminate(_ note: Notification) {') -or $p.Host -notmatch [regex]::Escape('selfTest?.end()')) { throw 'the exit code is not set as the app ends' }
+    # every reply to the quit goes through replyQuit (once), but the one "Cancel"; every stage that waits arms a watch first
+    $replies = @([regex]::Matches($q, 'NSApp\.reply\(toApplicationShouldTerminate: (true|false)\)') | ForEach-Object { $_.Groups[1].Value }); if (($replies -join ',') -ne 'true,false') { throw "the quit replies other than once through replyQuit and once for Cancel: $($replies -join ',')" }
+    foreach ($w in 'armQuitWatch(75, "the start")', 'armQuitWatch(20, "the jobs question and the stop")', 'armQuitWatch(45, ', 'e.run(["--jobs", pid], timeout: 3)', 'e.run([verb, pid], timeout: 10, endOnTimeout: false)', 'exit(hard)') { if ($q.IndexOf($w) -lt 0) { throw "the quit is missing: $w" } }
+    if ($q -match 'DispatchQueue\.main') { throw 'the quit hands an answer back through GCD''s main queue (run 1''s hang)' }
     # M18's fault: quit while "Starting Clip Studio..." showed left the just-started server running
     if ($q -notmatch [regex]::Escape('if starting && engine != nil {') -or $q.IndexOf('quitWhenStarted = true') -lt 0) { throw 'quit while starting is not held until the start answers' }
     $ea = $p.Host.Substring($p.Host.IndexOf('func engineAnswered('), 400); if ($ea.IndexOf('if quitWhenStarted { finishQuitAfterStart(); return }') -lt 0) { throw 'the start''s answer does not finish a waiting quit' }
-    $fq = $p.Host.Substring($p.Host.IndexOf('func finishQuitAfterStart('), 400); if ($fq.IndexOf('e.run(["--stop", pid])') -lt 0) { throw 'a waiting quit does not stop the engine' } }
+    $fq = $p.Host.Substring($p.Host.IndexOf('func finishQuitAfterStart('), 500); if ($fq.IndexOf('stopThen(e, pid, "--stop")') -lt 0 -or $fq.IndexOf('st.stopOwnEngine(e, pid)') -lt 0) { throw 'a waiting quit does not stop the engine' } }
+
+# The blocks of a piece of Swift, as the thread each runs on: 'bg' (a DispatchQueue.global block), 'main' (a func, or an AppDelegate.onMain block),
+# 'inherit' (any other block: an if, a closure called where it is). Returns, for every blocking call, the thread it runs on.
+function Get-MaBlockingCalls([string]$Code) {
+    $stack = New-Object System.Collections.ArrayList; $out = @(); $last = 0
+    $calls = [regex]::Matches($Code, '\b(e|en)\.run\(|Engine\.tool\(|SelfTest\.servers\(\)|isOwnEngine\(|Thread\.sleep|\.wait\(|waitUntilExit|readDataToEndOfFile')
+    $ci = 0
+    for ($i = 0; $i -lt $Code.Length; $i++) {
+        while ($ci -lt $calls.Count -and $calls[$ci].Index -eq $i) {
+            $kind = 'main'; for ($k = $stack.Count - 1; $k -ge 0; $k--) { if ($stack[$k] -ne 'inherit') { $kind = $stack[$k]; break } }
+            $out += [pscustomobject]@{ Call = $calls[$ci].Value; At = $i; Kind = $kind; Line = ($Code.Substring([Math]::Max(0, $i - 50), [Math]::Min(100, $Code.Length - [Math]::Max(0, $i - 50)))) -replace '\s+', ' ' }; $ci++ }
+        $c = $Code[$i]
+        if ($c -eq '{') {
+            $from = [Math]::Max($Code.LastIndexOf("`n", $i), [Math]::Max($Code.LastIndexOf('{', [Math]::Max(0, $i - 1)), $Code.LastIndexOf('}', [Math]::Max(0, $i - 1))))
+            $head = $Code.Substring($from + 1, $i - $from - 1)
+            if ($head -match 'DispatchQueue\.global') { [void]$stack.Add('bg') } elseif ($head -match 'AppDelegate\.onMain|\bfunc ') { [void]$stack.Add('main') } else { [void]$stack.Add('inherit') }
+        } elseif ($c -eq '}' -and $stack.Count) { $stack.RemoveAt($stack.Count - 1) }
+    }
+    return $out
+}
+
+Check 'no wait on the main thread in the quit: every start-file call, ps, pgrep, sleep or semaphore in the quit and in the self-test''s stop and timeout runs in a DispatchQueue.global block' {
+    $p = Get-MaSelfTestPart
+    $q = $p.Host.Substring($p.Host.IndexOf('func replyQuit('), $p.Host.IndexOf('func applicationWillTerminate(') - $p.Host.IndexOf('func replyQuit('))
+    $so = $p.Test.Substring($p.Test.IndexOf('func stopOwnEngine('), $p.Test.IndexOf('func begin()') - $p.Test.IndexOf('func stopOwnEngine('))
+    $ab = $p.Test.Substring($p.Test.IndexOf('func abort('), $p.Test.IndexOf('func stepWaitEngine(') - $p.Test.IndexOf('func abort('))
+    $n = 0
+    foreach ($part in $q, $so, $ab) { foreach ($b in (Get-MaBlockingCalls $part)) { $n++; if ($b.Kind -ne 'bg') { throw "$($b.Call) runs on the main thread: ...$($b.Line)..." } } }
+    if ($n -lt 6) { throw "only $n blocking calls found: the scan is not reading the quit" }
+    # the waits themselves have limits, and the runner never reads a pipe to its end
+    $h = $p.Host
+    if ($h -notmatch [regex]::Escape('let inTime = ended.wait(timeout: .now() + timeout) == .success') -or $h -match 'readDataToEndOfFile|waitUntilExit|Pipe\(\)') { throw 'the start file is still awaited with no limit, or through a pipe' }
+    if (@([regex]::Matches($h + $p.Test, '\.run\(\[[^\]]*\](?!,)')).Count) { throw 'a start-file call has no time limit of its own (only the start keeps the 70 s default)' } }
 
 Check 'the self-test leaves his app''s saved things alone: no saved window frame, a non-persistent web store, a page that saves no choice' {
     $h = (Get-MaSelfTestPart).Host

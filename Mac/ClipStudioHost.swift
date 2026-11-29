@@ -20,23 +20,44 @@ import WebKit
 struct Engine {
     let folder: String
 
-    // Runs the start file with these arguments, hidden (no Terminal), and returns its exit code and the lines it printed. launched (if given) is told
-    // the start file's own process number as soon as it runs (the self-test's timing mark), on the thread that called run.
-    func run(_ args: [String], launched: ((Int32) -> Void)? = nil) -> (Int32, [String]) {
+    // Runs the start file with these arguments, hidden (no Terminal), and returns its exit code and the lines it printed. NEVER called on the main thread
+    // (it waits). It waits at most timeout seconds: then the code is Engine.timedOut, and the start file is ended (endOnTimeout) or left to finish its
+    // work by itself after the app has gone (a stop: it TERMs, waits, KILLs and clears the one-copy file on its own). launched (if given) is told the
+    // start file's own process number as soon as it runs (the self-test's timing mark), on the thread that called run.
+    func run(_ args: [String], timeout: Double = 70, endOnTimeout: Bool = true, launched: ((Int32) -> Void)? = nil) -> (Int32, [String]) {
+        let (code, text) = Engine.tool("/bin/zsh", [folder + "/Start-ClipStudioWeb.command"] + args, folder: folder, timeout: timeout, endOnTimeout: endOnTimeout, launched: launched)
+        return (code, text.split(separator: "\n").map(String.init))
+    }
+
+    static let timedOut: Int32 = -1
+
+    // One program, its output into a file of its own (not a pipe: a pipe read to its end waits for every process that inherited it), its end awaited
+    // with a limit. NEVER called on the main thread.
+    static func tool(_ path: String, _ args: [String], folder: String?, timeout: Double, endOnTimeout: Bool, launched: ((Int32) -> Void)? = nil) -> (Int32, String) {
+        let outPath = (NSTemporaryDirectory() as NSString).appendingPathComponent("clipstudio-host-\(UUID().uuidString).out")
+        guard FileManager.default.createFile(atPath: outPath, contents: nil), let out = FileHandle(forWritingAtPath: outPath) else {
+            return (127, "ERROR Clip Studio could not make a file for its start file's answer.")
+        }
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        p.arguments = [folder + "/Start-ClipStudioWeb.command"] + args
-        p.currentDirectoryURL = URL(fileURLWithPath: folder)
-        let out = Pipe()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
+        if let f = folder { p.currentDirectoryURL = URL(fileURLWithPath: f) }
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
         p.standardInput = FileHandle.nullDevice
-        do { try p.run() } catch { return (127, ["ERROR Clip Studio could not run its start file: \(error.localizedDescription)"]) }
+        let ended = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in ended.signal() }
+        do { try p.run() } catch {
+            out.closeFile(); try? FileManager.default.removeItem(atPath: outPath)
+            return (127, "ERROR Clip Studio could not run its start file: \(error.localizedDescription)")
+        }
         launched?(p.processIdentifier)
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        let text = String(data: data, encoding: .utf8) ?? ""
-        return (p.terminationStatus, text.split(separator: "\n").map(String.init))
+        let inTime = ended.wait(timeout: .now() + timeout) == .success
+        if !inTime && endOnTimeout { p.terminate() }
+        out.closeFile()
+        let text = (try? String(contentsOfFile: outPath, encoding: .utf8)) ?? ""
+        try? FileManager.default.removeItem(atPath: outPath)
+        return (inTime ? p.terminationStatus : timedOut, text)
     }
 
     static func value(_ lines: [String], _ key: String) -> String? {
@@ -80,10 +101,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         selfTest?.begin()
         DispatchQueue.global(qos: .userInitiated).async {
             let (code, lines) = e.run(["--serve-only"], launched: { zshPid in
-                DispatchQueue.main.async { self.selfTest?.markOnce("engine-launched", "the start file (serve-only) is running, zsh pid \(zshPid)") }
+                AppDelegate.onMain { self.selfTest?.markOnce("engine-launched", "the start file (serve-only) is running, zsh pid \(zshPid)") }
             })
-            DispatchQueue.main.async { self.engineAnswered(code, lines) }
+            AppDelegate.onMain { self.engineAnswered(code, lines) }
         }
+    }
+
+    // Runs block on the main thread through the main run loop itself, in its common modes (default, modal panel, event tracking), never through GCD's
+    // main queue. Real-Mac run 1 (11-29): a quit that returns .terminateLater spins the run loop INSIDE whatever called terminate; when that was a
+    // block on GCD's main queue (the self-test's quit step was), GCD's main queue never runs again until that block returns, so a reply sent with
+    // DispatchQueue.main.async never arrived and the app hung. A run-loop block runs in that inner loop too.
+    static func onMain(_ block: @escaping () -> Void) {
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue, block)
+        CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 
     func engineAnswered(_ code: Int32, _ lines: [String]) {
@@ -195,95 +225,138 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         return false
     }
 
-    // ----- the quit rule (the same on every road): never stop a job silently -----
+    // ----- the quit rule (the same on every road): never stop a job silently, and quitting always quits -----
     // Not our engine (it was running before this app opened): quit, leaving it as it was. Ours with no job running: stop it, quit.
     // Ours with a job running: ask. "Keep working and quit when done": the window goes, and Start-ClipStudioWeb.command --stop-when-idle leaves a
     // small watcher that asks the engine every 5 seconds and stops it once no job runs. "Stop it and quit": the page itself sends its own Cancel for
     // each running job (POST /api/jobs/cancel with the page's form token: the same request its Cancel button sends), then the engine is stopped.
+    // The jobs question has 3 seconds: with no answer a job may be running, so the watcher (--stop-when-idle) is left instead of a stop, and the app
+    // quits. A stop has 10 seconds: then the app quits anyway, and the start file's stop goes on by itself (TERM, then KILL, then the one-copy file).
     // Quit while "Starting Clip Studio..." still shows: the window goes at once and the app waits for the start to answer (the server is started by the
-    // start file with nohup, so stopping the start file's own process would leave the server running), then stops the server it started. A start that
-    // never answers does not keep the app: after 75 seconds (the start file itself gives up after 60) it quits anyway.
+    // start file with nohup, so stopping the start file's own process would leave the server running), then stops the server it started.
+    // Every wait runs off the main thread; every answer comes back through AppDelegate.onMain; and a watch replies anyway if a stage never answers
+    // (75 s for a start, 20 s for the jobs question and the stop, 45 s after "Stop it and quit"). The only wait with no watch is the quit question
+    // itself, which waits for his answer.
+    var quitSeq = 0
+    var quitReplied = false
+
+    func replyQuit(_ why: String) {
+        if quitReplied { return }
+        quitReplied = true
+        quitSeq += 1
+        selfTest?.write("quit-replied", true, "reply(toApplicationShouldTerminate: true): " + why)
+        NSApp.reply(toApplicationShouldTerminate: true)
+    }
+
+    // If the quit has not replied within seconds (and nothing newer has armed or disarmed the watch), it replies anyway; 10 seconds after that, if the
+    // main thread itself never ran the reply, the process ends (0, or the self-test's 4).
+    func armQuitWatch(_ seconds: Double, _ stage: String) {
+        quitSeq += 1
+        let seq = quitSeq
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + seconds) {
+            AppDelegate.onMain {
+                if self.quitSeq != seq || self.quitReplied { return }
+                self.selfTest?.write("quit-watch", false, "\(stage) did not answer in \(Int(seconds)) s: the app quits anyway")
+                self.replyQuit("the quit's own watch (\(stage))")
+            }
+        }
+        let hard = selfTest != nil ? Int32(4) : Int32(0)
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + seconds + 10) {
+            if self.quitSeq == seq && !self.quitReplied { exit(hard) }
+        }
+    }
+
+    func disarmQuitWatch() { quitSeq += 1 }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if quitReplied { return .terminateNow }
         selfTest?.write("quit-entered", true, "applicationShouldTerminate ran (the Quit item's own path); this app's engine: " + (oursPid ?? (starting ? "still starting" : "none")))
         if starting && engine != nil {
             quitting = true
             if quitWhenStarted { return .terminateLater }
             quitWhenStarted = true
             window.orderOut(nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 75) {
-                if self.quitWhenStarted { self.quitWhenStarted = false; NSApp.reply(toApplicationShouldTerminate: true) }
-            }
+            armQuitWatch(75, "the start")
             return .terminateLater
         }
         guard let e = engine, let pid = oursPid else {
-            selfTest?.write("quit-jobs", false, "there is no engine of this app's own to ask or stop (none started, or one that was already running): nothing stopped")
+            selfTest?.write("quit-jobs-answer", false, "there is no engine of this app's own to ask or stop (none started, or one that was already running): nothing stopped")
             return .terminateNow
         }
         quitting = true
+        armQuitWatch(20, "the jobs question and the stop")
+        selfTest?.write("quit-jobs-asked", true, "the start file's jobs verb was sent for engine pid \(pid) (3 s limit)")
         DispatchQueue.global(qos: .userInitiated).async {
-            let (code, lines) = e.run(["--jobs", pid])
-            let running = lines.filter { $0.hasPrefix("JOB ") }
-            DispatchQueue.main.async {
-                if let st = self.selfTest {
-                    // No dialog in a self-test: what the question would say is written down, and the engine is stopped (it is the self-test's own).
-                    let asked = running.isEmpty ? "" : "; with a dialog it would ask: " + (Engine.value(lines, "WORDS") ?? "Clip Studio is still working.")
-                    st.write("quit-jobs", code == 0 && running.isEmpty, "the jobs question answered: exit \(code), \(running.count) job(s) running\(asked); no dialog in a self-test")
-                    st.write("quit-engine-stop-requested", true, "the start file's stop verb was sent for engine pid \(pid)", ["engine_pid": pid])
-                    self.inBackground({ _ = e.run(["--stop", pid]) }) {
-                        var gone = false
-                        if let n = Int32(pid), n > 0 { gone = kill(n, 0) != 0 }
-                        st.write("quit-engine-stopped", gone, gone ? "engine pid \(pid) is gone" : "engine pid \(pid) is STILL alive after the stop verb returned", ["engine_pid": pid])
-                        NSApp.reply(toApplicationShouldTerminate: true)
-                    }
-                    return
-                }
-                if code != 0 || running.isEmpty {
-                    self.inBackground({ _ = e.run(["--stop", pid]) }) { NSApp.reply(toApplicationShouldTerminate: true) }
-                    return
-                }
-                let a = NSAlert()
-                a.messageText = Engine.value(lines, "WORDS") ?? "Clip Studio is still working."
-                a.addButton(withTitle: "Keep working and quit when done")
-                a.addButton(withTitle: "Stop it and quit")
-                a.addButton(withTitle: "Cancel")
-                switch a.runModal() {
-                case .alertFirstButtonReturn:
-                    self.inBackground({ _ = e.run(["--stop-when-idle", pid]) }) { NSApp.reply(toApplicationShouldTerminate: true) }
-                case .alertSecondButtonReturn:
-                    let ids = running.map { l -> String in let parts = l.split(separator: " ", maxSplits: 2); return parts.count == 3 ? String(parts[2]) : "" }.filter { !$0.isEmpty }
-                    self.cancelInPage(ids) {
-                        self.inBackground({
-                            for _ in 0..<30 {                                   // up to 15 seconds for the jobs to end after their Cancel
-                                let (c, l) = e.run(["--jobs", pid])
-                                if c != 0 || !l.contains(where: { $0.hasPrefix("JOB ") }) { break }
-                                Thread.sleep(forTimeInterval: 0.5)
-                            }
-                            _ = e.run(["--stop", pid])
-                        }) { NSApp.reply(toApplicationShouldTerminate: true) }
-                    }
-                default:
-                    self.quitting = false
-                    NSApp.reply(toApplicationShouldTerminate: false)
-                }
-            }
+            let answer = e.run(["--jobs", pid], timeout: 3)
+            AppDelegate.onMain { self.jobsAnswered(e, pid, answer.0, answer.1) }
         }
         return .terminateLater
+    }
+
+    func jobsAnswered(_ e: Engine, _ pid: String, _ code: Int32, _ lines: [String]) {
+        if quitReplied { return }
+        let running = lines.filter { $0.hasPrefix("JOB ") }
+        let timed = code == Engine.timedOut
+        if let st = selfTest {
+            // No dialog in a self-test: what the question would say is written down, and the self-test's own engine is stopped.
+            let asked = running.isEmpty ? "" : "; with a dialog it would ask: " + (Engine.value(lines, "WORDS") ?? "Clip Studio is still working.")
+            st.write("quit-jobs-answer", code == 0 && running.isEmpty, (timed ? "no answer in 3 s" : "exit \(code), \(running.count) job(s) running") + asked + "; no dialog in a self-test")
+            st.stopOwnEngine(e, pid) { why in self.replyQuit(why) }
+            return
+        }
+        if timed { stopThen(e, pid, "--stop-when-idle"); return }     // not asked in time: a job may run, so the watcher stops it once none does
+        if code != 0 || running.isEmpty { stopThen(e, pid, "--stop"); return }
+        disarmQuitWatch()                                              // the question waits for him, as long as he takes
+        let a = NSAlert()
+        a.messageText = Engine.value(lines, "WORDS") ?? "Clip Studio is still working."
+        a.addButton(withTitle: "Keep working and quit when done")
+        a.addButton(withTitle: "Stop it and quit")
+        a.addButton(withTitle: "Cancel")
+        switch a.runModal() {
+        case .alertFirstButtonReturn:
+            armQuitWatch(20, "the watcher's start")
+            stopThen(e, pid, "--stop-when-idle")
+        case .alertSecondButtonReturn:
+            armQuitWatch(45, "the jobs' Cancel and the stop")
+            let ids = running.map { l -> String in let parts = l.split(separator: " ", maxSplits: 2); return parts.count == 3 ? String(parts[2]) : "" }.filter { !$0.isEmpty }
+            cancelInPage(ids) {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    for _ in 0..<30 {                                   // up to 15 seconds for the jobs to end after their Cancel
+                        let (c, l) = e.run(["--jobs", pid], timeout: 3)
+                        if c != 0 || !l.contains(where: { $0.hasPrefix("JOB ") }) { break }
+                        Thread.sleep(forTimeInterval: 0.5)
+                    }
+                    _ = e.run(["--stop", pid], timeout: 10, endOnTimeout: false)
+                    AppDelegate.onMain { self.replyQuit("the jobs were cancelled and the engine stopped") }
+                }
+            }
+        default:
+            disarmQuitWatch()
+            quitting = false
+            NSApp.reply(toApplicationShouldTerminate: false)
+        }
+    }
+
+    // One verb of the start file for this app's engine (--stop, or --stop-when-idle), at most 10 seconds, then the reply.
+    func stopThen(_ e: Engine, _ pid: String, _ verb: String) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let (c, _) = e.run([verb, pid], timeout: 10, endOnTimeout: false)
+            AppDelegate.onMain { self.replyQuit(c == Engine.timedOut ? verb + " is still finishing after 10 s" : verb + " done") }
+        }
     }
 
     // The start answered after a Quit: a server this start began has no job yet, so it is stopped; one that was already running is left as it was.
     func finishQuitAfterStart() {
         if !quitWhenStarted { return }
         quitWhenStarted = false
-        guard let e = engine, let pid = oursPid else { NSApp.reply(toApplicationShouldTerminate: true); return }
-        inBackground({ _ = e.run(["--stop", pid]) }) { NSApp.reply(toApplicationShouldTerminate: true) }
+        guard let e = engine, let pid = oursPid else { replyQuit("the start answered with no server of this app's own"); return }
+        if let st = selfTest { st.stopOwnEngine(e, pid) { why in self.replyQuit(why) }; return }
+        armQuitWatch(20, "the stop after the start")
+        stopThen(e, pid, "--stop")
     }
 
     func applicationWillTerminate(_ note: Notification) {
         selfTest?.end()
-    }
-
-    func inBackground(_ work: @escaping () -> Void, then: @escaping () -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async { work(); DispatchQueue.main.async { then() } }
     }
 
     // The page's own Cancel, sent from inside the page (its cookie, its Origin, its form token), for each job id.
@@ -399,6 +472,8 @@ final class SelfTest {
     let folder: String          // the report's folder: the pictures go there
     let zero: Date              // the process's own start, read from the kernel (else the first line of the program)
     let recordings: String
+    let recordingsRaw: String   // CLIPSTUDIO_RECORDINGS exactly as given: what the engine's environment shows (ps -E), with no /private taken off
+    let tmpDir: String          // this self-test's own TMPDIR: the start file's one-copy file and the engine's lock are kept there
     let json: FileHandle
     var text: FileHandle?
     weak var app: AppDelegate?
@@ -432,6 +507,8 @@ final class SelfTest {
         } else if [home, home + "/Movies", home + "/Movies/Clip Studio"].contains(recStd) {
             refusal = "refused: CLIPSTUDIO_RECORDINGS names the owner's own folder (\(recStd)); a self-test uses a scratch folder only"
         }
+        var tmp = (env["TMPDIR"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        while tmp.count > 1 && tmp.hasSuffix("/") { tmp.removeLast() }
         if !refusal.isEmpty {
             let d: [String: Any] = ["step": "refused", "ok": false, "detail": refusal, "ms": 0]
             if var line = try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys]) { line.append(0x0A); fh.write(line) }
@@ -439,19 +516,21 @@ final class SelfTest {
             FileHandle.standardError.write(Data("Clip Studio self-test \(refusal)\n".utf8))
             exit(3)
         }
-        return SelfTest(report: report, handle: fh, recordings: recStd, mainAt: mainAt)
+        return SelfTest(report: report, handle: fh, recordings: recStd, raw: rec, tmp: tmp, mainAt: mainAt)
     }
 
-    init(report: String, handle: FileHandle, recordings: String, mainAt: Date) {
+    init(report: String, handle: FileHandle, recordings: String, raw: String, tmp: String, mainAt: Date) {
         reportPath = report
         folder = (report as NSString).deletingLastPathComponent
         json = handle
         self.recordings = recordings
+        recordingsRaw = raw
+        tmpDir = tmp
         zero = SelfTest.processStart() ?? mainAt
         let tp = (report as NSString).deletingPathExtension + ".txt"
         _ = FileManager.default.createFile(atPath: tp, contents: nil)
         text = FileHandle(forWritingAtPath: tp)
-        write("mark:process-start", true, "the process started (0 ms, read from the kernel); the program's first line ran at \(SelfTest.ms(mainAt, from: zero)) ms; recordings folder \(recordings)", mark: true)
+        write("mark:process-start", true, "the process started (0 ms, read from the kernel); the program's first line ran at \(SelfTest.ms(mainAt, from: zero)) ms; recordings folder \(recordingsRaw); its own TMPDIR \(tmpDir)", mark: true)
     }
 
     // When the kernel says this process started.
@@ -481,6 +560,8 @@ final class SelfTest {
         fsync(json.fileDescriptor)
         let words = (mark ? (ok ? "MARK " : "FAIL ") : (ok ? "PASS " : "FAIL ")) + String(format: "%6ld ms  ", t) + step + ": " + detail + "\n"
         if let tx = text { tx.write(Data(words.utf8)); fsync(tx.fileDescriptor) }
+        // the same step name on stderr (the maker keeps it in app-output.log), so a message from macOS there shows which step it came during
+        FileHandle.standardError.write(Data("[self-test] \(t) ms \(step)\n".utf8))
     }
 
     func markOnce(_ name: String, _ detail: String, _ extra: [String: Any] = [:], ok: Bool = true) {
@@ -491,10 +572,30 @@ final class SelfTest {
 
     func note(_ detail: String) { write("note", true, detail, mark: true) }
 
+    // The quit of a self-test: stop its engine by the pid its start reported (the start file's --stop pid, at most 10 s), then check it is gone and its
+    // one-copy file cleaned. A line at every stage; then(why) always comes, on the main thread.
+    func stopOwnEngine(_ e: Engine, _ pid: String, _ then: @escaping (String) -> Void) {
+        self.write("quit-stop-sent", true, "the start file's stop verb was sent for engine pid \(pid) (10 s limit)", ["engine_pid": pid])
+        DispatchQueue.global(qos: .userInitiated).async {
+            let (c, _) = e.run(["--stop", pid], timeout: 10, endOnTimeout: false)
+            var alive = false
+            if let n = Int32(pid), n > 0 { alive = kill(n, 0) == 0 }
+            let left = FileManager.default.fileExists(atPath: self.tmpDir + "/clipstudio-web-main.json")
+            AppDelegate.onMain {
+                self.write("quit-stop-result", !alive && !left, (c == Engine.timedOut ? "the stop verb had not ended after 10 s; " : "the stop verb ended (exit \(c)); ")
+                    + (alive ? "engine pid \(pid) is STILL running" : "engine pid \(pid) is gone") + "; its one-copy file " + (left ? "is LEFT" : "is cleaned"), ["engine_pid": pid])
+                then(alive ? "the stop was sent; the engine had not ended yet" : "the engine is stopped")
+            }
+        }
+    }
+
     // ----- the run -----
     func begin() {
         if !steps.isEmpty { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { self.abort("timed out at \(self.current) (the whole self-test has 90 seconds)") }
+        // The 90-second watch is kept off GCD's main queue (run 1: a quit spinning the run loop inside a main-queue block starved it), and if even
+        // the main run loop never runs it, the process ends with 4 at 105 seconds.
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 90) { AppDelegate.onMain { self.abort("timed out at \(self.current) (the whole self-test has 90 seconds)") } }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 105) { if !self.finished { exit(4) } }
         steps = [
             ("wait-engine", self.stepWaitEngine),
             ("page-content", self.stepContent),
@@ -573,12 +674,21 @@ final class SelfTest {
         finished = true
         write("timed-out", false, why)
         if savedClip != nil { let r = restoreClipboard(); write("clipboard-restored-at-end", r.0, r.1) }
-        if let e = app?.engine, let pid = app?.oursPid {
-            write("engine-stop-before-exit", true, "the start file's stop verb is sent for engine pid \(pid) before the exit", ["engine_pid": pid])
-            _ = e.run(["--stop", pid])
+        // Its own engine is stopped off the main thread (10 s at most); the exit comes in 15 s whatever happens.
+        let e = app?.engine
+        let pid = app?.oursPid
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 15) { exit(4) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var said = "no engine of this self-test's own to stop"
+            if let en = e, let p = pid {
+                let (c, _) = en.run(["--stop", p], timeout: 10, endOnTimeout: false); said = "the stop verb was sent for its own engine pid \(p) (" + (c == Engine.timedOut ? "not ended in 10 s" : "exit \(c)") + ")"
+            }
+            AppDelegate.onMain {
+                self.write("engine-stop-before-exit", true, said, ["engine_pid": pid ?? ""])
+                self.write("end", false, "exit code 4: timed out")
+                exit(4)
+            }
         }
-        write("end", false, "exit code 4: timed out")
-        exit(4)
     }
 
     // ----- a. the timing: the engine answered, then the page's own content is there -----
@@ -897,7 +1007,9 @@ final class SelfTest {
         }
         guard let f = found, let item = f.0.item(at: f.1) else { done(false, "there is no Quit item in the menu", [:]); end(); return }
         done(true, "the Quit item '\(item.title)' (key '\(item.keyEquivalent)') is performed through its own menu (NSMenu performActionForItem), the path Cmd+Q takes once the key is matched; the lines below are written by the quit rule itself", [:])
-        f.0.performActionForItem(at: f.1)
+        // From the run loop, as a key press arrives, not from inside a GCD main-queue block (run 1: inside one, the quit's nested run loop starved
+        // GCD's main queue and the app hung).
+        AppDelegate.onMain { f.0.performActionForItem(at: f.1) }
     }
 }
 
