@@ -127,3 +127,17 @@ input.br-nextbox { flex: none; width: 64px; font-family: var(--font-mono); font-
 #br-check { position: relative; margin-top: 8px; border-top: 1px solid var(--hair); }
 #br-check > .body { max-height: 186px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
 #br-count { position: absolute; right: 4px; top: 13px; font-family: var(--font); font-size: 15px; color: var(--sub); pointer-events: none; }
+
+/* App look (the look, the font set and the accent the whole app wears): three dials side by side, each under its label. A swatch is drawn in the server's own colours, so it shows the choice it
+   names, not the look worn now. */
+#br-applook { display: flex; margin-top: 12px; }
+#br-applook .br-alcol { flex: 0 0 176px; min-width: 0; padding: 0 16px; border-left: 1px solid var(--hair); }
+#br-applook .br-alcol:first-child { padding-left: 0; border-left: 0; flex-basis: 164px; }
+#br-applook .br-alcol:nth-child(2) { flex: 1 1 auto; }
+#br-applook .br-alrow { display: flex; align-items: center; height: 100%; }
+#br-applook .ui-sub { font-size: 11px; white-space: nowrap; }
+#br-applook .text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#br-applook .br-alcol:last-child { padding-right: 0; }
+#br-applook .br-swpair { display: inline-flex; flex: none; margin-right: 10px; vertical-align: middle; }
+#br-applook .br-sw { display: block; width: 12px; height: 22px; border: 1px solid var(--hair); }
+#br-applook .br-sw + .br-sw { margin-left: -1px; }

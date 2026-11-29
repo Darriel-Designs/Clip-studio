@@ -41,7 +41,7 @@
 
       // ---------- the right column: the tabs, and the page check ----------
       var right = el('div', { id: 'br-right' });
-      var TABS = [{ value: 'kits', text: 'Kits' }, { value: 'identity', text: 'Identity' }, { value: 'colour', text: 'Colour' }, { value: 'type', text: 'Type' }, { value: 'cover', text: 'Cover' }, { value: 'more', text: 'More' }];
+      var TABS = [{ value: 'kits', text: 'Kits' }, { value: 'identity', text: 'Identity' }, { value: 'colour', text: 'Colour' }, { value: 'type', text: 'Type' }, { value: 'cover', text: 'Cover' }, { value: 'more', text: 'More' }, { value: 'applook', text: 'App look' }];
       var tabs = ui.tabs(TABS, { label: 'Parts of your brand', fill: true, onChange: function (v) { showTab(v); } }); tabs.root.id = 'br-tabs';
       right.appendChild(tabs.root);
       var body = el('div', { id: 'br-body', cls: 'ui-scroll' }); right.appendChild(body);
@@ -55,6 +55,52 @@
       root.appendChild(right);
 
       function showTab(v) { S.tab = v; tabs.set(v); TABS.forEach(function (t) { panels[t.value].hidden = t.value !== v; }); body.scrollTop = 0; }
+
+      // ---------- App look: the look, the font set and the accent the whole app wears (W-0578, W-0592, W-0565) ----------
+      // Three dials (AMBER's ruling, 11-29 10:24 am: the dial is on Brand only). A pick is worn at once (ClipLook, Web/ui/look.js) and saved at once (POST /api/shell/look): no Save press, no reload.
+      // The lists, their colours and the saved names come from /api/shell/looks; a colour is only drawn when it is the server's own #rrggbb or rgba().
+      var AL = { data: null, cur: { look: 'controlroom', fonts: 'a', accent: 'own' }, dials: null, seq: 0, own: [] };
+      function cssColour(c) { return /^(#[0-9A-Fa-f]{6}|rgba\(\d{1,3}, \d{1,3}, \d{1,3}, [0-9.]+\))$/.test(String(c || '')) ? String(c) : ''; }
+      function chip(c, cls) { var s = el('span', cls); var v = cssColour(c); if (v) { s.style.backgroundColor = v; } return s; }
+      function alWear() {
+        if (window.ClipLook) { window.ClipLook.set(AL.cur); return; }
+        var h = document.documentElement; h.setAttribute('data-skin', AL.cur.look); h.setAttribute('data-fonts', AL.cur.fonts); h.setAttribute('data-accent', AL.cur.accent);
+      }
+      function alOwn() {      // "The look's own" shows the accent and the main button of the look worn now
+        var k = ((AL.data && AL.data.Looks) || []).filter(function (x) { return x.Name === AL.cur.look; })[0];
+        if (k && AL.own.length) { [[AL.own[0], k.Colours.Accent], [AL.own[1], k.Colours.Main]].forEach(function (p) { var v = cssColour(p[1]); if (v) { p[0].style.backgroundColor = v; } }); }
+      }
+      function alChoose(key, value) {
+        var prev = AL.cur[key]; if (prev === value) { return; }
+        AL.cur[key] = value; alWear(); alOwn();
+        var body = {}; body[key] = value; var n = ++AL.seq;
+        api.postJson('/api/shell/look', body).then(function (a) {
+          status.set(a.data.Said || '');
+          if (n === AL.seq && a.data.Looks) { AL.data = a.data.Looks; if (window.ClipLook) { window.ClipLook.apply(a.data.Looks); } }
+        }, function (e) { AL.cur[key] = prev; AL.dials[key].set(prev); alWear(); alOwn(); status.set(String(e.message || e), 'bad'); });
+      }
+      function alColumn(label, dial) { var c = el('div', 'br-alcol'); c.appendChild(ui.sectionLabel(label)); c.appendChild(dial.root); return c; }
+      function alDraw(d) {
+        AL.data = d; AL.cur = { look: d.Worn || d.Saved, fonts: d.FontSet, accent: d.Accent };
+        if (AL.dials) { AL.dials.look.set(AL.cur.look); AL.dials.fonts.set(AL.cur.fonts); AL.dials.accent.set(AL.cur.accent); alOwn(); alWear(); return; }
+        AL.dials = {};
+        AL.dials.look = ui.dial({ label: 'Look', rows: 6, rowH: 48, value: AL.cur.look, onChange: function (v) { alChoose('look', v); },
+          items: (d.Looks || []).map(function (k) { return { value: k.Name, text: k.Label, k: k }; }),
+          make: function (n, it) { n.appendChild(el('span', 'br-alrow', [el('span', 'br-swpair', [chip(it.k.Colours.Page, 'br-sw'), chip(it.k.Colours.Accent, 'br-sw'), chip(it.k.Colours.Main, 'br-sw')]), el('span', 'text', it.text)])); } });
+        AL.dials.fonts = ui.dial({ label: 'Font set', rows: 3, rowH: 60, value: AL.cur.fonts, onChange: function (v) { alChoose('fonts', v); },
+          items: (d.FontSets || []).map(function (f) { return { value: f.Name, text: f.Label, f: f, tip: f.Words }; }),
+          make: function (n, it) { var a = el('span', 'text', it.text), w = el('span', 'ui-sub', it.f.Words); a.style.fontFamily = '"' + it.f.Face + '", sans-serif'; w.style.fontFamily = '"' + it.f.Mono + '", monospace'; n.appendChild(a); n.appendChild(w); } });
+        AL.dials.accent = ui.dial({ label: 'Accent', rows: 7, rowH: 44, value: AL.cur.accent, onChange: function (v) { alChoose('accent', v); },
+          items: (d.Accents || []).map(function (x) { return { value: x.Name, text: x.Label, x: x }; }),
+          make: function (n, it) { var c1 = chip(it.x.Accent, 'br-sw'), c2 = chip(it.x.Main, 'br-sw'); if (!it.x.Accent) { AL.own = [c1, c2]; } n.appendChild(el('span', 'br-alrow', [el('span', 'br-swpair', [c1, c2]), el('span', 'text', it.text)])); } });
+        AL.dials.look.root.id = 'br-dial-look'; AL.dials.fonts.root.id = 'br-dial-fonts'; AL.dials.accent.root.id = 'br-dial-accent';
+        var cols = el('div', { id: 'br-applook' }, [alColumn('Look', AL.dials.look), alColumn('Font set', AL.dials.fonts), alColumn('Accent', AL.dials.accent)]);
+        panels.applook.appendChild(sub('Changes the whole app at once, and is kept.', 'The look, the font set and the accent are worn by every page as soon as you pick one, and saved. They are not part of your brand: they do not change a cover.'));
+        panels.applook.appendChild(cols);
+        alOwn(); alWear();
+      }
+      function alLoad() { return api.fetchJson('/api/shell/looks').then(alDraw, function (e) { status.set(String(e.message || e), 'bad'); }); }
+      alLoad();
 
       // ---------- small makers ----------
       function later(key, fn, ms) { clearTimeout(timers[key]); timers[key] = setTimeout(fn, ms); }
@@ -378,7 +424,7 @@
         }, function (e) { save.disabled = false; status.set(String(e.message || e), 'bad'); return null; });
       }
 
-      this._enter = function () { if (S.dirty) { return null; } return reload(''); };
+      this._enter = function () { alLoad(); if (S.dirty) { return null; } return reload(''); };
       this._leave = function () { Object.keys(timers).forEach(function (k) { clearTimeout(timers[k]); }); if (S.dirty) { saveBrand(true); } };      // leaving keeps the brand you designed (Clip-Brand.ps1:437)
       this._state = S;
       self._ready = true;

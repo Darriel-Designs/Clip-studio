@@ -21,9 +21,69 @@
   --font: "Barlow Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif;
   --font-button: "Barlow Condensed SemiBold", "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-mono: "JetBrains Mono", "Menlo", "Consolas", monospace;
+  --font-menu: var(--font-mono); --menu-size: 14px;      /* the menu's rows and footer: the approved picture sets them in the mono face (font set A), a size smaller than the condensed face needs; app.css reads both */
   --menu-fold: 180ms; --mark-slide: 220ms;
   --ease: cubic-bezier(0.645, 0.045, 0.355, 1);      /* a cubic ease in and out, as WPF's CubicEase EaseInOut: a fast middle, a settle, no overshoot */
 }
+
+/* ---------- the looks, the accents and the font sets (W-0578, W-0565, W-0592; L5, 11-29) ----------
+   Control room is :root above, and is what a page wears when nothing else is saved. Web/ui/look.js sets three attributes on <html> from settings.json (/api/shell/looks):
+   data-skin (the look), data-accent (a colour swap over the look) and data-fonts (the font set). Each block below gives the same tokens the :root block gives; a token a block does
+   not name keeps Control room's (the red tally, the on-video white). Values are Theme.ps1's skin tables, read by role (Pal: Top, Text, Sub, Group, Hair, Track, Sec ...); the hairlines are
+   the skin's own white at 12 percent, 16 percent for a field (W-0562). A look wears the same 2 px corners as Control room: corners are not a token here. In a look other than Control room the chosen card or row is the look's selected tone with its accent for the edge
+   (Get-ClipSelFill, Get-ClipSelEdge), so --sel-page and --sel-edge follow --sel and --accent there. */
+html[data-skin="studio"] {
+  --accent: #6D4AFF; --accent-hover: #8266FF; --accent-text: #FFFFFF; --focus: #9D86FF; --sel: #2B2744;
+  --main: #6D4AFF; --main-hover: #8266FF; --main-text: #FFFFFF; --on: #6D4AFF; --on-text: #FFFFFF; --glass: #2A2A32;
+  --top: #17171C; --bottom: #101014; --text: #F4F4F6; --sub: #A3A3AD; --faint: #74747E;
+  --group: #1D1D23; --hair: #2B2B33; --track: #26262D; --seg-on: #3C3C47; --sel-page: var(--sel); --sel-edge: var(--accent);
+  --field: #121216; --field-border: #34343D; --rim: #3A3A44; --sec: #2A2A32; --sec-border: #3A3A44; --stage: #08080A; --switch-off: #3C3C47;
+  --good: #30D158; --bad: #FF6B61; --warn: #FFB020; --thumb: #3A3A44;
+}
+html[data-skin="violet"] {
+  --accent: #6D4AFF; --accent-hover: #8266FF; --accent-text: #FFFFFF; --focus: #9D86FF; --sel: #2B2743;
+  --main: #6D4AFF; --main-hover: #8266FF; --main-text: #FFFFFF; --on: #625DAB; --on-text: #FFFFFF; --glass: #2D2E33;
+  --top: #1E1F24; --bottom: #1E1F24; --text: #F1F1F6; --sub: #AAAAB2; --faint: #9797A0;
+  --group: #242429; --hair: rgba(255, 255, 255, 0.122); --track: #28292E; --seg-on: #3A3B40; --sel-page: var(--sel); --sel-edge: var(--accent);
+  --field: #191A1F; --field-border: rgba(255, 255, 255, 0.161); --rim: rgba(255, 255, 255, 0.122); --sec: #2D2E33; --sec-border: rgba(255, 255, 255, 0.122); --stage: #08080A; --switch-off: #424248;
+  --good: #61CB7C; --bad: #FE8B7F; --warn: #E1A536; --thumb: rgba(255, 255, 255, 0.278);
+}
+html[data-skin="violetgold"] {
+  --accent: #7856FD; --accent-hover: #8A6EFF; --accent-text: #FFFFFF; --focus: #AA99FF; --sel: #2F2758;
+  --main: #F4B93C; --main-hover: #FFC758; --main-text: #1B1405; --on: #7856FD; --on-text: #FFFFFF; --glass: #282739;
+  --top: #1A192A; --bottom: #1A192A; --text: #F1F1F7; --sub: #AAA9B7; --faint: #9797A4;
+  --group: #1F1E2F; --hair: rgba(255, 255, 255, 0.122); --track: #242234; --seg-on: #353447; --sel-page: var(--sel); --sel-edge: var(--accent);
+  --field: #151425; --field-border: rgba(255, 255, 255, 0.161); --rim: rgba(255, 255, 255, 0.122); --sec: #282739; --sec-border: rgba(255, 255, 255, 0.122); --stage: #08080A; --switch-off: #3C3B4F;
+  --good: #61CB7C; --bad: #FE8B7F; --warn: #E1A536; --thumb: rgba(255, 255, 255, 0.278);
+}
+html[data-skin="violetpeach"] {
+  --accent: #7856FD; --accent-hover: #8A6EFF; --accent-text: #FFFFFF; --focus: #AA99FF; --sel: #2F2758;
+  --main: #FEB19D; --main-hover: #FFC4B3; --main-text: #2A1210; --on: #7856FD; --on-text: #FFFFFF; --glass: #282739;
+  --top: #1A192A; --bottom: #1A192A; --text: #F1F1F7; --sub: #AAA9B7; --faint: #9797A4;
+  --group: #1F1E2F; --hair: rgba(255, 255, 255, 0.122); --track: #242234; --seg-on: #353447; --sel-page: var(--sel); --sel-edge: var(--accent);
+  --field: #151425; --field-border: rgba(255, 255, 255, 0.161); --rim: rgba(255, 255, 255, 0.122); --sec: #282739; --sec-border: rgba(255, 255, 255, 0.122); --stage: #08080A; --switch-off: #3C3B4F;
+  --good: #61CB7C; --bad: #FE8B7F; --warn: #E1A536; --thumb: rgba(255, 255, 255, 0.278);
+}
+html[data-skin="forest"] {
+  --accent: #00C987; --accent-hover: #16DF9E; --accent-text: #01281D; --focus: #77E3B7; --sel: #014933;
+  --main: #FFFFFF; --main-hover: #E4F4EC; --main-text: #01281D; --on: #24A479; --on-text: #01281D; --glass: #1A3F33;
+  --top: #01281D; --bottom: #01281D; --text: #EBF7F1; --sub: #AAC5B8; --faint: #9AB1A6;
+  --group: rgba(10, 48, 36, 0.784); --hair: rgba(255, 255, 255, 0.122); --track: #12372B; --seg-on: #2B4F42; --sel-page: var(--sel); --sel-edge: var(--accent);
+  --field: #002016; --field-border: rgba(255, 255, 255, 0.161); --rim: rgba(255, 255, 255, 0.122); --sec: #1A3F33; --sec-border: rgba(255, 255, 255, 0.122); --stage: #08080A; --switch-off: #23483B;
+  --good: #7AC869; --bad: #FE8B7F; --warn: #E1A536; --thumb: rgba(255, 255, 255, 0.278);
+}
+/* the accents: a colour swap over any look. Only the accent (the selected thing, the song, the current page) and the main button change; the warm fill behind the current page is a tint
+   of the accent over the page. 'own' (the look's own colours) has no block. Names and swatches are Skin-Picker.ps1's $script:AccentList. */
+html[data-accent="violet"]      { --accent: #6D4AFF; --accent-hover: #8266FF; --accent-text: #FFFFFF; --main: #6D4AFF; --main-hover: #8266FF; --main-text: #FFFFFF; --sel: color-mix(in srgb, #6D4AFF 14%, var(--top)); }
+html[data-accent="violetgold"]  { --accent: #7856FD; --accent-hover: #8A6EFF; --accent-text: #FFFFFF; --main: #F4B93C; --main-hover: #FFC758; --main-text: #1B1405; --sel: color-mix(in srgb, #7856FD 14%, var(--top)); }
+html[data-accent="violetpeach"] { --accent: #7856FD; --accent-hover: #8A6EFF; --accent-text: #FFFFFF; --main: #FEB19D; --main-hover: #FFC4B3; --main-text: #2A1210; --sel: color-mix(in srgb, #7856FD 14%, var(--top)); }
+html[data-accent="forest"]      { --accent: #00C987; --accent-hover: #16DF9E; --accent-text: #01281D; --main: #FFFFFF; --main-hover: #E4F4EC; --main-text: #01281D; --sel: color-mix(in srgb, #00C987 14%, var(--top)); }
+html[data-accent="cherry"]      { --accent: #FC395A; --accent-hover: #FF5C78; --accent-text: #1C0509; --main: #F4EB06; --main-hover: #FFF34D; --main-text: #1B1805; --sel: color-mix(in srgb, #FC395A 14%, var(--top)); }
+html[data-accent="galactic"]    { --accent: #2C83EE; --accent-hover: #5BA0F5; --accent-text: #04153E; --main: #EF1F8E; --main-hover: #F55AAE; --main-text: #FFFFFF; --sel: color-mix(in srgb, #2C83EE 14%, var(--top)); }
+/* the font sets (W-0592): only faces already in Fonts\ . A is :root (Barlow Condensed for names, JetBrains Mono for the menu and the small labels). B is JetBrains Mono throughout, C Barlow
+   Condensed throughout. The faces are the @font-face lines at the top; no file is added. */
+html[data-fonts="b"] { --font: "JetBrains Mono", "Menlo", "Consolas", monospace; --font-button: "JetBrains Mono", "Menlo", "Consolas", monospace; --font-mono: "JetBrains Mono", "Menlo", "Consolas", monospace; --font-menu: "JetBrains Mono", "Menlo", "Consolas", monospace; }
+html[data-fonts="c"] { --menu-size: 17px; --font-mono: "Barlow Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif; --font-menu: "Barlow Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif; }
 
 /* ---------- section label: the mono small caps over a group (SHAPE, CAPTIONS, THIS CLIP) ---------- */
 /* sentence case, the regular condensed face, grey (the audit, ruling 1: no forced capitals, no mono for words) */
