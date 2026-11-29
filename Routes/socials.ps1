@@ -4,51 +4,12 @@
 #   GET  /api/socials/tag       ?show=&lead=&other=&TikTok=&Instagram=... the tag as it will read for what is typed now (Update-Preview), nothing saved
 #   POST /api/socials/save      { show, seconds, position, lead, other, handles: { TikTok, Instagram, YouTube, Twitch, Kick, X } }   Save-Socials (Save-Form)
 
-# The longest each box takes, the choices each row offers: today's XAML (Clip-Socials.ps1:22 MaxLength 40, :48 MaxLength 60, :90 MaxLength 24, :62-85 the choices).
-$script:SocialsLimits = [ordered]@{ handle = 40; other = 60; lead = 24 }
-$script:SocialsShow = @('end', 'whole', 'off'); $script:SocialsSeconds = @(3, 4, 6, 8); $script:SocialsPositions = @('bottom', 'top')
-# COPIED FROM Clip-Socials.ps1:15 (each handle box's example, shown in its tooltip)
-$script:SocialsHints = [ordered]@{ TikTok = '@yourname'; Instagram = '@yourname'; YouTube = '@yourchannel'; Twitch = 'yourname'; Kick = 'yourname'; X = '@yourname' }
+. (Join-Path $script:CoreRoot 'Socials-Model.ps1')      # the form, the tag, the typed boxes and the line under Save (Socials-Model.ps1, shared with Clip-Socials.ps1)
 
-# The saved socials as today's form shows them. COPIED FROM Clip-Socials.ps1:120-129 (Show-Form): a 'show' or 'position' the form has no choice for falls back to the
-# first choice; the seconds become the nearest of 3, 4, 6, 8 (the first of two equally near).
-function Get-SocialsForm($o) {
-    $show = [string]$o.show; if ($script:SocialsShow -notcontains $show) { $show = 'end' }
-    $pos = [string]$o.position; if ($script:SocialsPositions -notcontains $pos) { $pos = 'bottom' }
-    $secs = $script:SocialsSeconds | Sort-Object { [Math]::Abs([int]$_ - [int]$o.seconds) } | Select-Object -First 1
-    $h = [ordered]@{}; foreach ($p in $script:SocialPlatforms) { $h[$p] = [string]$o.handles[$p] }
-    return [ordered]@{ show = $show; seconds = [int]$secs; position = $pos; lead = [string]$o.lead; other = [string]$o.other; handles = $h }
-}
-# The tag as it will read, for one set of socials. COPIED FROM Clip-Socials.ps1:133-151 (Update-Preview): the lead words when there is a tag, then each filled-in handle with
-# its logo (Get-SocialParts, in the platforms' order), then the extra line; dimmed when there is no tag or the tag is off; the seconds row only counts when shown at the end.
-function Get-SocialsPreview($o) {
-    $tag = Get-SocialTag $o -EvenIfOff
-    $parts = @(Get-SocialParts $o | ForEach-Object { [ordered]@{ Platform = [string]$_.Platform; Handle = [string]$_.Handle; Logo = [string]$_.Logo } })
-    return [ordered]@{
-        Tag = [string]$tag; Shown = [string](Get-SocialTag $o); Lead = ([string]$o.lead).Trim(); Other = ([string]$o.other).Trim(); Parts = $parts
-        Dim = [bool](-not $tag -or [string]$o.show -eq 'off'); SecondsOn = ([string]$o.show -eq 'end')
-    }
-}
-# One text field from a request: a string, no longer than its box takes, no control character. $null when it is not.
-function Test-SocialsText($v, [int]$Max) {
-    if ($null -eq $v) { return '' }
-    if (-not ($v -is [string])) { return $null }
-    if ($v.Length -gt $Max -or $v -match '[\x00-\x1F\x7F]') { return $null }
-    return $v
-}
-# What is typed now, over the saved socials (COPIED FROM Clip-Socials.ps1:111-119, Read-Form: every box trimmed). Returns the socials, or a sentence saying what is wrong.
-function ConvertTo-SocialsFromQuery($R) {
-    $o = Get-Socials
-    $show = Get-ClipQuery $R 'show'; if ($show) { if ($script:SocialsShow -notcontains $show) { return 'Show it at the end, the whole clip, or off.' }; $o.show = $show }
-    $pos = Get-ClipQuery $R 'position'; if ($pos) { if ($script:SocialsPositions -notcontains $pos) { return 'The tag goes at the bottom or the top.' }; $o.position = $pos }
-    $lead = Test-SocialsText (Get-ClipQuery $R 'lead') $script:SocialsLimits.lead; if ($null -eq $lead) { return "The words in front take $($script:SocialsLimits.lead) characters at most." }
-    $other = Test-SocialsText (Get-ClipQuery $R 'other') $script:SocialsLimits.other; if ($null -eq $other) { return "Anything else takes $($script:SocialsLimits.other) characters at most." }
-    $o.lead = $lead.Trim(); $o.other = $other.Trim()
-    foreach ($p in $script:SocialPlatforms) {
-        $h = Test-SocialsText (Get-ClipQuery $R $p) $script:SocialsLimits.handle; if ($null -eq $h) { return "A $p handle takes $($script:SocialsLimits.handle) characters at most." }
-        $o.handles[$p] = $h.Trim()
-    }
-    return $o
+# What is typed now, read from the address (?show=&lead=&TikTok=...): the boxes by name, for Merge-SocialsTyped.
+function Get-SocialsTypedQuery($R) {
+    $t = @{}; foreach ($k in @('show', 'position', 'lead', 'other') + @($script:SocialPlatforms)) { $t[$k] = Get-ClipQuery $R $k }
+    return $t
 }
 
 Register-ClipRoute -Method GET -Page socials -Path '/api/socials' -Handler {
@@ -62,7 +23,7 @@ Register-ClipRoute -Method GET -Page socials -Path '/api/socials' -Handler {
 }
 Register-ClipRoute -Method GET -Page socials -Path '/api/socials/tag' -Handler {
     param($R)
-    $o = ConvertTo-SocialsFromQuery $R
+    $o = Merge-SocialsTyped (Get-SocialsTypedQuery $R)
     if ($o -is [string]) { return (Out-ClipError 400 $o) }
     Out-ClipJson (Get-SocialsPreview $o)
 }
@@ -86,12 +47,6 @@ Register-ClipRoute -Method POST -Page socials -Path '/api/socials/save' -MaxBody
     }
     $o.show = $show; $o.seconds = [int]$secs; $o.position = $pos; $o.lead = $lead.Trim(); $o.other = $other.Trim()
     Use-ClipLock { Save-Socials $o }
-    # COPIED FROM Clip-Socials.ps1:156-160 (Save-Form): the log line, and the line under Save. The third is 24 words: it is shown cut to 12 or fewer (the audit, ruling 17),
-    # the whole sentence goes with it as its tooltip.
-    $tag = Get-SocialTag $o
-    $full = $(if (-not (Get-SocialTag $o -EvenIfOff)) { 'Saved. No handles are filled in, so nothing is shown on clips.' }
-              elseif ([string]$o.show -eq 'off') { 'Saved. The tag is off, so clips are made without it.' }
-              else { 'Saved. Clips made from now on carry this tag. To add it to a clip you already made, make that clip again (Make clip, or Ask for changes).' })
-    $short = $(if ($full.StartsWith('Saved. Clips made from now on')) { 'Saved. Clips made from now on carry this tag.' } else { $full })
-    Out-ClipDone "socials saved (tag: $(if ($tag) { [string]$o.show } else { 'nothing shown' })) (socials.json)" ([ordered]@{ Said = $short; SaidFull = $full; Form = (Get-SocialsForm $o); Preview = (Get-SocialsPreview $o) })
+    $line = Get-SocialsSaveLine $o      # the line under Save, whole and cut to 12 words (Socials-Model.ps1)
+    Out-ClipDone "$($line.Log) (socials.json)" ([ordered]@{ Said = $line.Said; SaidFull = $line.Full; Form = (Get-SocialsForm $o); Preview = (Get-SocialsPreview $o) })
 }

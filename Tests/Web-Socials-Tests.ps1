@@ -100,6 +100,7 @@ function Wait-SoReady($e, [string]$Page) { Wait-WebReady $e $Page }
 
 # ---------- the engine, in this process, for the field-by-field checks ----------
 if (-not (Get-Command Get-Socials -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Common.ps1') }
+. (Join-Path $root 'Socials-Model.ps1')
 $soFile = Join-Path $soTmp 'socials.json'
 $soWasVar = $script:SocialsFile
 $script:SocialsFile = $soFile      # this process's own engine calls; the server gets the same file through -Seam SocialsFile (it sets the engine's env seam itself)
@@ -112,6 +113,45 @@ Check 'the page''s files are there, ASCII only; the page builds no HTML from tex
     $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\socials\page.js')); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(') { if ($js.Contains($bad)) { throw "page.js uses $bad" } }
     $rt = [IO.File]::ReadAllText((Join-Path $root 'Routes\socials.ps1')); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'ClipXaml', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type') { if ($rt.Contains($bad)) { throw "the route uses $bad" } }
     $css = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\socials\page.css')); foreach ($l in ($css -split "`n")) { if ($l -match '^\s*[^/\s].*\{' -and $l -notmatch '^\s*#page-socials') { throw "a rule not scoped under #page-socials: $l" } }; if ($css -match '#[0-9a-fA-F]{3,6}\b') { throw 'page.css types a colour of its own' }
+}
+
+# ---------- the model (Socials-Model.ps1): the same answers on every host ----------
+# Every value socials.json can hold (Get-Socials keeps it within 2 to 15) and the choice the form shows for it. 5 and 7 are ties; both go to 6, which is what the Windows app's
+# own line gave under Windows PowerShell 5.1 (measured 11-28; PowerShell 7 gave 4 for a 5).
+$soSecondsWant = @{ 2 = 3; 3 = 3; 4 = 4; 5 = 6; 6 = 6; 7 = 6; 8 = 8; 9 = 8; 10 = 8; 11 = 8; 12 = 8; 13 = 8; 14 = 8; 15 = 8 }
+Check 'Get-SocialSeconds gives the same choice for every saved value under this host as the table (a saved 5 is 6, a saved 7 is 6); a value that is no number is the default 4' {
+    foreach ($n in $soSecondsWant.Keys) { Test-SoSame (Get-SocialSeconds $n) $soSecondsWant[$n] "saved $n" }
+    Test-SoSame (Get-SocialSeconds 'x') 4 'not a number'; Test-SoSame (Get-SocialSeconds $null) 3 'nothing (0)'
+    Test-SoSame (Get-SocialSeconds 5).GetType().Name 'Int32' 'a whole number'
+}
+if ($PSVersionTable.PSEdition -ne 'Core') {
+    Check 'under Windows PowerShell 5.1 the Windows app does not change: Get-SocialSeconds equals the line Clip-Socials.ps1 used before it (the nearest by Sort-Object) for every saved value' {
+        foreach ($n in 2..15) { $old = 3, 4, 6, 8 | Sort-Object { [Math]::Abs([int]$_ - $n) } | Select-Object -First 1; Test-SoSame (Get-SocialSeconds $n) $old "saved $n" }
+    }
+}
+Check 'the copied blocks have one home: Routes\socials.ps1 has no COPIED FROM block and calls Socials-Model.ps1; Clip-Socials.ps1 calls the same functions (hints, seconds, preview, the line under Save)' {
+    $rt = [IO.File]::ReadAllText((Join-Path $root 'Routes\socials.ps1')); if ($rt -match 'COPIED FROM') { throw 'the route still holds a copied block' }
+    foreach ($w in 'Socials-Model.ps1', 'Get-SocialsForm', 'Get-SocialsPreview', 'Merge-SocialsTyped', 'Get-SocialsSaveLine') { if (-not $rt.Contains($w)) { throw "the route does not use $w" } }
+    if ($rt -match 'function (Get-SocialsForm|Get-SocialsPreview|Test-SocialsText)\b') { throw 'the route defines a model function of its own' }
+    $wp = [IO.File]::ReadAllText((Join-Path $root 'Clip-Socials.ps1'))
+    foreach ($w in "Socials-Model.ps1'", '$hints = $script:SocialsHints', 'Get-SocialSeconds $o.seconds', 'Get-SocialsPreview $o', 'Get-SocialsSaveLine $o') { if (-not $wp.Contains($w)) { throw "Clip-Socials.ps1 does not use: $w" } }
+    if ($wp -match 'Sort-Object \{ \[Math\]::Abs') { throw 'Clip-Socials.ps1 still sorts for the nearest seconds itself' }
+    $md = [IO.File]::ReadAllText((Join-Path $root 'Socials-Model.ps1')); foreach ($bad in 'PresentationFramework', 'Windows.Controls', 'ClipXaml', 'Add-Type', '| Sort-Object') { if ($md.Contains($bad)) { throw "the model uses $bad" } }      # no host's sort decides a choice
+}
+Check 'the line under Save, from the model: the three of today''s Save-Form, each shown at 12 words or fewer, and the log line' {
+    $o = Get-Socials; foreach ($p in $script:SocialPlatforms) { $o.handles[$p] = '' }; $o.show = 'end'
+    $l = Get-SocialsSaveLine $o; Test-SoSame $l.Said 'Saved. No handles are filled in, so nothing is shown on clips.' 'nothing'; Test-SoSame $l.Log 'socials saved (tag: nothing shown)' 'log nothing'
+    $o.handles.X = '@x'; $o.show = 'off'; $l = Get-SocialsSaveLine $o; Test-SoSame $l.Said 'Saved. The tag is off, so clips are made without it.' 'off'; Test-SoSame $l.Log 'socials saved (tag: nothing shown)' 'log off'
+    $o.show = 'whole'; $l = Get-SocialsSaveLine $o; Test-SoSame $l.Said 'Saved. Clips made from now on carry this tag.' 'on'; Test-SoSame $l.Log 'socials saved (tag: whole)' 'log on'
+    if (-not $l.Full.StartsWith($l.Said) -or $l.Full -eq $l.Said) { throw 'the whole sentence does not go with it' }
+    foreach ($t in $l.Said) { if (@($t -split '\s+').Count -gt 12) { throw "over 12 words: $t" } }
+}
+Check 'Merge-SocialsTyped: what is typed over the saved socials, each box trimmed; a box no form takes is refused with a sentence and nothing is written' {
+    [IO.File]::WriteAllText($soFile, '{"show":"end","seconds":4,"position":"bottom","lead":"Follow","handles":{"Twitch":"saved"}}'); $before = [IO.File]::ReadAllText($soFile)
+    $o = Merge-SocialsTyped @{ show = 'whole'; lead = ' Watch '; TikTok = ' @t ' }
+    Test-SoSame $o.show 'whole' 'show'; Test-SoSame $o.position 'bottom' 'position kept'; Test-SoSame $o.lead 'Watch' 'lead'; Test-SoSame $o.handles.TikTok '@t' 'TikTok'; Test-SoSame $o.handles.Twitch '' 'a platform not typed is empty, as an empty box'
+    foreach ($bad in @(@{ show = 'sideways' }, @{ position = 'middle' }, @{ lead = ('a' * 25) }, @{ other = ('a' * 61) }, @{ X = ('a' * 41) }, @{ lead = "a`tb" }, @{ lead = 7 })) { $r = Merge-SocialsTyped $bad; if (-not ($r -is [string])) { throw "$(@($bad.Keys)[0]) was taken" } }
+    Test-SoSame ([IO.File]::ReadAllText($soFile)) $before 'socials.json unchanged'
 }
 
 if (-not (Test-Path -LiteralPath $soRecs)) { Skip "the socials page's live checks (the test recordings folder $soRecs is not on this machine)" }
@@ -143,11 +183,10 @@ else {
             for ($i = 0; $i -lt $parts.Count; $i++) { foreach ($f in 'Platform', 'Handle', 'Logo') { Test-SoSame @($j.Preview.Parts)[$i].$f $parts[$i].$f "part $i $f" } }
             Test-SoSame $j.Preview.Lead 'More on' 'Lead'; Test-SoSame $j.Preview.Other 'Discord: example' 'Other'; Test-SoSame $j.Preview.Dim $false 'Dim'; Test-SoSame $j.Preview.SecondsOn $false 'SecondsOn'
         }
-        Check 'the form shows what today''s Show-Form shows: seconds as the nearest of 3, 4, 6, 8 (a tie as today''s line breaks it), a show or position it has no choice for as the first choice' {
-            # the expected value is worked out by today's own line (Clip-Socials.ps1:127), so a tie goes where today's form puts it
+        Check 'the form shows seconds as the nearest of 3, 4, 6, 8 with a tie (5 or 7) going to 6 under both hosts, as the Windows app always showed; a show or position it has no choice for as the first choice' {
             foreach ($c in @(2, 5, 7, 15, 3)) {
                 [IO.File]::WriteAllText($soFile, ('{"show":"sideways","seconds":' + $c + ',"position":"middle","handles":{}}'))
-                $want = 3, 4, 6, 8 | Sort-Object { [Math]::Abs([int]$_ - [int](Get-Socials).seconds) } | Select-Object -First 1
+                $want = $soSecondsWant[[int](Get-Socials).seconds]
                 $j = & $get '/api/socials'; Test-SoSame $j.Form.seconds $want "seconds $c"; [void]$soNotes.Add("seconds $c in socials.json shows as $($j.Form.seconds)"); Test-SoSame $j.Form.show 'end' 'show'; Test-SoSame $j.Form.position 'bottom' 'position'
             }
         }
