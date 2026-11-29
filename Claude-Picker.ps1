@@ -10,6 +10,23 @@ $script:ClaudeModel = 'claude-opus-5-5'
 
 # Get-AnthropicKey now lives in Common.ps1, with the AI seats.
 
+# The filter for one still of the command-line route: 640 wide, stamped with its second in bold Arial. On Windows exactly the line it always was (the Fonts
+# folder's arialbd.ttf); elsewhere the same face from this machine's font folders (Platform.ps1's Get-ClipFontFile when it is there, else Get-ClipFontDirs: a Mac
+# keeps it as Supplemental/Arial Bold.ttf). A machine with neither gets the still without its stamp rather than no still at all (drawtext fails with no font file).
+function Get-PickerStampFont {
+    if (Test-ClipIsWindows) { return 'C\:/Windows/Fonts/arialbd.ttf' }
+    $f = $null
+    if (Get-Command Get-ClipFontFile -ErrorAction SilentlyContinue) { try { $f = Get-ClipFontFile -Name 'arialbd' } catch { $f = $null } }
+    if (-not $f) { foreach ($d in @(Get-ClipFontDirs)) { foreach ($n in 'Arial Bold.ttf', 'arialbd.ttf', 'Arial.ttf', 'arial.ttf') { $c = Join-Path $d $n; if (Test-Path -LiteralPath $c) { $f = $c; break } }; if ($f) { break } } }
+    if (-not $f) { return '' }
+    return (([string]$f -replace '\\', '/') -replace ':', '\:' -replace "'", '')      # a filter's path: forward slashes, the colon escaped, inside single quotes
+}
+function Get-PickerStampFilter([string]$label) {
+    $font = Get-PickerStampFont
+    if (-not $font) { return 'scale=640:-2' }
+    return "scale=640:-2,drawtext=fontfile='$font':text='$label':x=12:y=10:fontsize=34:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=8"
+}
+
 function Get-FrameBase64([string]$ffmpeg, [string]$file, [double]$atSec) {
     $tmp = Join-Path (Get-ClipTempDir) ("frame-{0}.jpg" -f [Guid]::NewGuid().ToString('N'))
     try {
@@ -240,7 +257,7 @@ function Invoke-ClaudePicker([string]$recording, $candidates, [double]$recording
                 if ($at -lt $ws -or $at -gt $ws + $wl) { continue }
                 $k++
                 $label = "$(($at - $ws).ToString('0', $inv)) s"
-                $vf = "scale=640:-2,drawtext=fontfile='C\:/Windows/Fonts/arialbd.ttf':text='$label':x=12:y=10:fontsize=34:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=8"
+                $vf = Get-PickerStampFilter $label
                 [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([Math]::Max(0, $at)).ToString('0.0', $inv), '-i', $recording, '-frames:v', '1', '-update', '1', '-vf', $vf, '-q:v', '4', (Join-Path $cliDir "c$($tagN)_$k.jpg")))
             }
             if ($k -gt 0) {
@@ -371,7 +388,7 @@ function Invoke-MomentJudge([string]$recording, $understanding, $built, [int]$re
             if ($at -lt 0 -or $at -gt $recSeconds) { continue }
             if ($cli) {
                 $k++; $label = "$($at.ToString('0', $inv)) s"
-                $vf = "scale=640:-2,drawtext=fontfile='C\:/Windows/Fonts/arialbd.ttf':text='$label':x=12:y=10:fontsize=34:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=8"
+                $vf = Get-PickerStampFilter $label
                 [void](Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([Math]::Max(0, $at)).ToString('0.0', $inv), '-i', $recording, '-frames:v', '1', '-update', '1', '-vf', $vf, '-q:v', '4', (Join-Path $cliDir "c$($tagN)_$k.jpg")))
             } else {
                 $b64 = Get-FrameBase64 $ffmpeg $recording $at

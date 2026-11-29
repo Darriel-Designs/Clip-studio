@@ -2,6 +2,7 @@
 # On Save it only changes the settings it shows; any other keys in settings.json are kept as they are.
 # ASCII-only source; glyphs are character codes.
 . (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'Settings-Model.ps1')      # Find-SmPreviewClip, shared with the web Settings page
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
 $script:Embedded = ($args -contains '-Embedded')   # load as a page inside the Clip Studio window instead of opening its own window
@@ -427,13 +428,7 @@ function Get-NewSettings {
 # ---------- Preview: Convert-Clip.ps1 draws a still of every layout from the newest clip, using the choices on screen ----------
 $script:pvDir = Join-Path $env:TEMP 'clip-settings-preview'
 $script:pvProc = $null; $script:pvPending = $false; $script:pvAt = -1.0
-function Find-PreviewClip {
-    $videos = Get-RecordingFolder
-    $c = Get-ChildItem (Get-HighlightsRoot) -Recurse -File -Filter *.mp4 -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch '\\(Formatted|Vertical|CapCut|Posted|AI cuts|Earlier)\\' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $c) { $c = Get-ChildItem $videos -File -Filter *.mp4 -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 }
-    return $c
-}
+function Find-PreviewClip { return (Find-SmPreviewClip) }      # Settings-Model.ps1, shared with the web Settings page
 $script:pvClip = Find-PreviewClip
 function Show-PreviewImage {
     $which = [string]($pvButtons | Where-Object { $_.IsChecked } | Select-Object -First 1).Tag
