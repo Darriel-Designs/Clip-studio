@@ -122,11 +122,11 @@
 
       // ---------- drawing one clip ----------
       function setPlayLook() { $('pv-play-text').textContent = block.playing() ? 'PAUSE CLIP' : 'PLAY CLIP'; }
-      // The title stays on ONE line in its own face: from 52 px it steps down (1 px a step, never under 20 px) until it fits the side's width; it never wraps and never ends in dots.
+      // The title stays on ONE line in its own face: from 52 px it steps down (1 px a step, never under 18 px) until it fits the side's width; it never wraps and never ends in dots.
       function fitTitle() {
         var t = $('pv-title'); if (!t || t.hidden) { return; }
         var size = 52; t.style.fontSize = size + 'px';
-        while (t.scrollWidth > t.clientWidth + 0.5 && size > 20) { size -= 1; t.style.fontSize = size + 'px'; }
+        while (t.scrollWidth > t.clientWidth + 0.5 && size > 18) { size -= 1; t.style.fontSize = size + 'px'; }
       }
       function setWhich() {
         var w = $('pv-which');
