@@ -22,15 +22,22 @@ function Save-ClipToPost([string]$File, [string]$PostedDir, [string]$Name, [stri
     elseif (-not $g.Ok -and $Anyway) { $loose = $true }
     if (-not $g.Ok -and -not $loose) { $o.Said = "Not saved as ready to post. $($g.Why)"; return $o }
     New-Item -ItemType Directory -Force $PostedDir | Out-Null
-    Copy-Item -LiteralPath $File -Destination (Join-Path $PostedDir $Name) -Force
     $ck = $null; if ($meta) { $ck = $meta."check_$Layout" }
     Invoke-StageLocked {
         $map = Read-PostedMap $PostedDir
-        if ($loose) { $map[$Name] = [pscustomobject][ordered]@{ dir = ''; clip = ''; layout = ''; saved = (Get-Date).ToString('s'); checked = ''; anyway = ([pscustomobject][ordered]@{ by = 'you'; at = (Get-Date).ToString('s'); why = $g.Why }) } }
-        else { $map[$Name] = [pscustomobject][ordered]@{ dir = (Split-Path $MetaFile -Parent); clip = $ClipBase; layout = $Layout; saved = (Get-Date).ToString('s'); checked = $(if ($ck) { [string]$ck.checked } else { '' }) } }
+        # Never replace a different clip's video that has the same name (two clips given one title): a free name is picked, " (2)", " (3)" ...,
+        # and used for the file and for the record. The same clip saved again under its own name still replaces its own file.
+        $final = $Name; $old = $map[$Name]
+        if ([IO.File]::Exists((Join-Path $PostedDir $Name)) -and $old -and [string]$old.clip -cne $ClipBase) {
+            $stem = [IO.Path]::GetFileNameWithoutExtension($Name); $ext = [IO.Path]::GetExtension($Name); $n = 2
+            while ($true) { $try = "$stem ($n)$ext"; $e2 = $map[$try]; if (-not [IO.File]::Exists((Join-Path $PostedDir $try)) -or ($e2 -and [string]$e2.clip -ceq $ClipBase)) { $final = $try; break }; $n++ }
+        }
+        Copy-Item -LiteralPath $File -Destination (Join-Path $PostedDir $final) -Force; $o.Name = $final
+        if ($loose) { $map[$final] = [pscustomobject][ordered]@{ dir = ''; clip = ''; layout = ''; saved = (Get-Date).ToString('s'); checked = ''; anyway = ([pscustomobject][ordered]@{ by = 'you'; at = (Get-Date).ToString('s'); why = $g.Why }) } }
+        else { $map[$final] = [pscustomobject][ordered]@{ dir = (Split-Path $MetaFile -Parent); clip = $ClipBase; layout = $Layout; saved = (Get-Date).ToString('s'); checked = $(if ($ck) { [string]$ck.checked } else { '' }) } }
         Save-PostedMap $PostedDir $map
     }
-    if ($loose) { $g = Get-PostedGate (Join-Path $PostedDir $Name); $o.Gate = $g }
+    if ($loose) { $g = Get-PostedGate (Join-Path $PostedDir $o.Name); $o.Gate = $g }
     $o.Ok = $true; $o.Said = $(if ($g.Anyway) { 'Saved as ready to post, on your say: it had not passed its check.' } else { 'Saved as ready to post.' }); return $o
 }
 # The rule, for a file already in the folder of saved clips (the Post page and the queue ask this before anything goes on).
@@ -64,6 +71,12 @@ function Set-PostedAnyway([string]$PostedFile) {
         else { [void](Set-ClipPostAnyway $mf ([string]$e.clip) ([string]$e.layout)) }
         $meta = Read-StageMeta $mf ([string]$e.clip); $ck = $meta."check_$([string]$e.layout)"
         Invoke-StageLocked { $map = Read-PostedMap $dir; $map[$name] = [pscustomobject][ordered]@{ dir = [string]$e.dir; clip = [string]$e.clip; layout = [string]$e.layout; saved = [string]$e.saved; checked = $(if ($ck) { [string]$ck.checked } else { '' }); anyway = ([pscustomobject][ordered]@{ by = 'you'; at = (Get-Date).ToString('s'); why = $g.Why }) }; Save-PostedMap $dir $map }
+    } elseif ($e -and [string]$e.clip) {
+        # The record names a clip, but its folder does not answer here (the recordings are on another machine, or were moved):
+        # it is NOT the same as "nothing on record", so the record is left exactly as it is and your yes is refused in plain words.
+        $g.Line = 'Not recorded: the clip this file came from cannot be found here'
+        $g.Why = "Your yes was not recorded. This file came from the clip '$([string]$e.clip)', but its folder ('$([string]$e.dir)') cannot be read on this machine, so there is nowhere to write your call, and the note of where the file came from is left as it is. Open it on the machine that made it, or save it again in the Library, under Finished."
+        return $g
     } else {
         Invoke-StageLocked { $map = Read-PostedMap $dir; $map[$name] = [pscustomobject][ordered]@{ dir = ''; clip = ''; layout = ''; saved = ''; checked = ''; anyway = ([pscustomobject][ordered]@{ by = 'you'; at = (Get-Date).ToString('s'); why = $g.Why }) }; Save-PostedMap $dir $map }
     }
