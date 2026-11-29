@@ -100,13 +100,13 @@
         AL.data = d; AL.cur = { look: d.Worn || d.Saved, fonts: d.FontSet, accent: d.Accent };
         if (AL.dials) { AL.dials.look.set(AL.cur.look); AL.dials.fonts.set(AL.cur.fonts); AL.dials.accent.set(AL.cur.accent); alOwn(); alWear(); return; }
         AL.dials = {};
-        AL.dials.look = ui.dial({ label: 'Look', rows: 6, rowH: 48, value: AL.cur.look, onChange: function (v) { alChoose('look', v); },
+        AL.dials.look = ui.dial({ label: 'Look', rows: 6, rowH: 56, value: AL.cur.look, onChange: function (v) { alChoose('look', v); },
           items: (d.Looks || []).map(function (k) { return { value: k.Name, text: k.Label, k: k }; }),
           make: function (n, it) { n.appendChild(el('span', 'br-alrow', [el('span', 'br-swpair', [chip(it.k.Colours.Page, 'br-sw'), chip(it.k.Colours.Accent, 'br-sw'), chip(it.k.Colours.Main, 'br-sw')]), el('span', 'text', it.text)])); } });
-        AL.dials.fonts = ui.dial({ label: 'Font set', rows: 3, rowH: 60, value: AL.cur.fonts, onChange: function (v) { alChoose('fonts', v); },
+        AL.dials.fonts = ui.dial({ label: 'Font set', rows: 3, rowH: 76, value: AL.cur.fonts, onChange: function (v) { alChoose('fonts', v); },
           items: (d.FontSets || []).map(function (f) { return { value: f.Name, text: f.Label, f: f, tip: f.Words }; }),
           make: function (n, it) { var a = el('span', 'text', it.text), w = el('span', 'ui-sub', it.f.Words); a.style.fontFamily = '"' + it.f.Face + '", sans-serif'; w.style.fontFamily = '"' + it.f.Mono + '", monospace'; n.appendChild(a); n.appendChild(w); } });
-        AL.dials.accent = ui.dial({ label: 'Accent', rows: 7, rowH: 44, value: AL.cur.accent, onChange: function (v) { alChoose('accent', v); },
+        AL.dials.accent = ui.dial({ label: 'Accent', rows: 7, rowH: 52, value: AL.cur.accent, onChange: function (v) { alChoose('accent', v); },
           items: (d.Accents || []).map(function (x) { return { value: x.Name, text: x.Label, x: x }; }),
           make: function (n, it) { var c1 = chip(it.x.Accent, 'br-sw'), c2 = chip(it.x.Main, 'br-sw'); if (!it.x.Accent) { AL.own = [c1, c2]; } n.appendChild(el('span', 'br-alrow', [el('span', 'br-swpair', [c1, c2]), el('span', 'text', it.text)])); } });
         AL.dials.look.root.id = 'br-dial-look'; AL.dials.fonts.root.id = 'br-dial-fonts'; AL.dials.accent.root.id = 'br-dial-accent';
@@ -349,7 +349,7 @@
         var sh = p.Sheet, sheet = el('div', { id: 'br-sheet' });
         var sw = el('div', 'sw'); [sh.Accent, sh.Ink, sh.Paper].forEach(function (c) { var q = el('p'); q.style.backgroundColor = c; sw.appendChild(q); }); sheet.appendChild(sw);
         var ty = el('div', 'ty'); var hs = el('span', '', 'Headline'); hs.style.fontFamily = sh.Stack; hs.style.fontWeight = String(sh.Weight); if (sh.Stretch) { hs.style.fontStretch = sh.Stretch; } if (sh.Caps) { hs.style.textTransform = 'uppercase'; } hs.style.letterSpacing = sh.Track;
-        var ls = el('small', '', 'Label'); ls.style.cssText = sh.SubCss; ls.style.fontFamily = "'" + sh.Sub + "','Segoe UI',sans-serif";
+        var ls = el('small', '', 'Label'); ls.style.cssText = sh.SubCss; ls.style.fontFamily = "'" + sh.Sub + "','Segoe UI',sans-serif"; ls.style.textTransform = 'none';      // sentence case in this sample: no forced capitals (W-0617)
         ty.appendChild(hs); ty.appendChild(ls); sheet.appendChild(ty);
         sheet.appendChild(el('div', { cls: 'nm', id: 'br-says', text: sh.Says }));
         pv.appendChild(sheet);

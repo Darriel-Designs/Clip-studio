@@ -139,8 +139,12 @@ input.br-nextbox { flex: none; width: 64px; font-family: var(--font-mono); font-
 #br-applook .br-alcol:first-child { padding-left: 0; border-left: 0; flex-basis: 164px; }
 #br-applook .br-alcol:nth-child(2) { flex: 1 1 auto; }
 #br-applook .br-alrow { display: flex; align-items: center; height: 100%; }
-#br-applook .ui-sub { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#br-applook .text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a name he reads is never cut with dots: it wraps inside its row (the rows are tall enough for two lines) */
+#br-applook .ui-sub { font-size: 11px; line-height: 14px; }
+#br-applook .text { line-height: 18px; min-width: 0; overflow-wrap: anywhere; }
+#br-applook .br-alrow { min-width: 0; }
+/* sentence case, not forced capitals (W-0617): Undo changes keeps its size and colour */
+#br-undo { text-transform: none; }
 #br-applook .br-alcol:last-child { padding-right: 0; }
 #br-applook .br-swpair { display: inline-flex; flex: none; margin-right: 10px; vertical-align: middle; }
 #br-applook .br-sw { display: block; width: 12px; height: 22px; border: 1px solid var(--hair); }
