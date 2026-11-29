@@ -408,7 +408,7 @@ try {
             $r = Invoke-WsPost $w $sess '/api/settings/ai-save' '{"pilot":{"kind":"claude-login","base":"","model":""},"copilot":{"kind":"other","base":"http://localhost:11434/v1/","model":"llava"},"role":"check"}'; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
             $a = Get-AiSeats; Test-WsSame $a.pilot.kind 'claude-login' 'pilot'; Test-WsSame $a.copilot.base 'http://localhost:11434/v1' 'co-pilot address'; Test-WsSame $a.role 'check' 'role'
             Test-WsSame ((Get-Content -LiteralPath $w.Settings -Raw | ConvertFrom-Json).ratio) '1:1' 'the other keys kept'
-            Test-WsSame (($r.Text | ConvertFrom-Json).data.Said) 'Saved. Pilot: Claude (your login). Co-pilot: llava, which checks the pilot''s work.' 'the line'
+            Test-WsSame (($r.Text | ConvertFrom-Json).data.Said) 'Saved. Main AI: Claude (your login). Second AI: llava, which checks the main AI''s work.' 'the line'
             $before = Get-SxBytes $w.Settings
             foreach ($b in '{"pilot":{"kind":"other","base":"http://localhost:1/v1","model":""},"copilot":{"kind":"none","base":"","model":""},"role":"backup"}', '{"pilot":{"kind":"anthropic","base":"","model":""},"copilot":{"kind":"anthropic","base":"","model":""},"role":"backup"}',
                 '{"pilot":{"kind":"none","base":"","model":""},"copilot":{"kind":"none","base":"","model":""},"role":"backup"}', '{"pilot":{"kind":"other","base":"ftp://x","model":"m"},"copilot":{"kind":"none","base":"","model":""},"role":"backup"}', '{"pilot":{"kind":"claude-login","base":"","model":""},"copilot":{"kind":"none","base":"","model":""},"role":"both"}') {
@@ -480,7 +480,7 @@ try {
                 Test-WsSame $o.hook 'true' 'Hook cut'; Test-WsSame $o.fill 'false' 'Full screen'; Test-WsSame $o.camx '0' 'cam'; Test-WsSame $o.focus 'police chases' 'focus'; Test-WsSame $o.hooktext 'Big line' 'headline'; Test-WsSame $o.count '8' 'clips per recording'
                 if ($sxPvWorks) { $pw = Invoke-SxJs '(function () { var p = window.ClipSettingsPage.state.pv, imgs = p.info ? [].concat(p.info.images) : []; var first = ["hook", "gameplay", "story", "fill", "fit", "source"].filter(function (k) { return imgs.indexOf(k) >= 0; })[0]; return { which: p.which, first: first, shown: !document.getElementById("sx-pv-img").hidden, status: document.getElementById("sx-pv-status").textContent }; })()'; Test-WsSame $pw.which $pw.first 'the preview opens on the first layout that IS made with these settings'; Test-WsSame $pw.shown $true 'a picture, not the not-made line'; Test-WsSame $pw.status '' 'no not-made line' }
                 if ($sxPvWorks) { if ($o.from -notmatch [regex]::Escape("From $(Split-Path $sxClip -Leaf) at 0:0")) { throw "from: $($o.from)" } }
-                else { Test-WsSame $o.pvstatus 'The preview could not be made. See Activity on Home.' 'where Convert-Clip cannot run'; Test-WsSame $o.from '' 'no clip line' }
+                else { Test-WsSame $o.pvstatus 'The preview could not be made. See Activity on Recordings.' 'where Convert-Clip cannot run'; Test-WsSame $o.from '' 'no clip line' }
                 Test-WsSame $o.detect ([IO.Path]::DirectorySeparatorChar -eq '\') 'Detect shown only where it works'; Test-WsSame $o.look 'dials: Control room|Barlow Condensed with JetBrains Mono|The look''s own' 'the three dials show the saved look, font set and accent'; Test-WsSame $o.main 1 'one main button'
             }
             Check 'the Preview: Whole picture shows its still, served from the job''s answer; Another frame draws again 6 s on' {

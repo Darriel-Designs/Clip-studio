@@ -25,7 +25,7 @@
   function shortText(t, n) {
     t = String(t === undefined || t === null ? '' : t); n = n || 12;
     var w = t.split(/\s+/).filter(function (x) { return x; });
-    if (w.length <= n) { return { text: t, tip: '' }; }
+    if (w.length <= n + 2) { return { text: t, tip: '' }; }
     return { text: w.slice(0, n).join(' ') + '...', tip: t };
   }
   function wordCount(t) { return String(t || '').split(/\s+/).filter(function (x) { return x; }).length; }      // Seats.ps1 Get-CrewWordCount, on the text being typed
@@ -99,7 +99,7 @@
       clipsA.appendChild(group('Shape', [seg('ratio', [{ value: '9:16', text: '9:16' }, { value: '16:9', text: '16:9' }, { value: '1:1', text: '1:1' }, { value: '4:5', text: '4:5' }], redraw, { id: 'sx-ratio', label: 'Shape' }),
         help('9:16 suits TikTok and Shorts. 16:9 only adds captions.')]));
       clipsA.appendChild(group('Layouts to make', [
-        tog('layoutHook', 'Hook cut', 'Payoff flash, build-up, re-hook, payoff, reaction', { id: 'sx-l-hook' }),
+        tog('layoutHook', 'Hook cut', 'A flash of the best moment, then the build-up and your reaction', { id: 'sx-l-hook' }),
         tog('layoutFill', 'Full screen', 'The picture zoomed to fill the frame, sides cut off', { id: 'sx-l-fill' }),
         tog('layoutFit', 'Whole picture', 'Everything in the middle, blurred background', { id: 'sx-l-fit' }),
         tog('layoutGameplay', 'Camera on top', 'Your camera on top, the picture underneath', { id: 'sx-l-gameplay' }),
@@ -144,7 +144,7 @@
       var focusLabel = el('p', 'sx-fieldlabel', 'Clips to include, like: police chases, crashes, when I yell');
       var count = ui.stepper({ text: 'Clips per recording', value: 8, min: 1, max: 30, step: 1, onChange: function (n) { S.st.highlightCount = n; markDirty('settings'); } }); count.root.id = 'sx-count';
       var secs = ui.stepper({ text: 'Length of each clip', sub: 'Seconds', value: 45, min: 15, max: 180, step: 5, onChange: function (n) { S.st.highlightSeconds = n; markDirty('settings'); } }); secs.root.id = 'sx-seconds';
-      var aiT = tog('aiPicks', 'Let Claude pick and trim clips', 'Needs Claude connected', { id: 'sx-ai', tip: 'Needs Claude connected on the Home tab' });
+      var aiT = tog('aiPicks', 'Let Claude pick and trim clips', 'Needs Claude connected', { id: 'sx-ai', tip: 'Needs Claude connected on Recordings' });
       var smartT = tog('smartPicks', 'Without Claude: use what was said', 'Slower', { id: 'sx-smart' });
       findA.appendChild(group('Finding clips by itself in full recordings', [focusLabel, focus.root, count.root, secs.root, aiT, smartT], { cls: 'sx-finding' }));
       findB.appendChild(group('Where a run waits for you', [seg('runWaits', [
@@ -251,8 +251,8 @@
           pvImg.src = '/api/settings/preview-image?name=' + encodeURIComponent(name) + '&v=' + pv.stamp;
         } else {
           pvImg.hidden = true; pvImg.removeAttribute('src');
-          pvStatus.textContent = info ? 'This layout is not made with the current shape or facecam area.' : (pv.tried ? 'The preview could not be made. See Activity on Home.' : '');
-          if (!info && pv.tried) { ui.tip(pvStatus, 'The preview could not be made. The details are in the app\'s activity list on Home.'); }
+          pvStatus.textContent = info ? 'This layout is not made with the current shape or facecam area.' : (pv.tried ? 'The preview could not be made. See Activity on Recordings.' : '');
+          if (!info && pv.tried) { ui.tip(pvStatus, 'The preview could not be made. The details are in the Activity list on Recordings.'); }
         }
         if (info) {
           var what = { hook: ['Opens on a flash of the payoff, with your headline.', 'How the Hook cut opens: a flash of the payoff with your headline. Then the build-up, the re-hook line, the payoff and your reaction.'],
@@ -335,8 +335,8 @@
 
       // ---------- Who does what ----------
       var seatsTop = el('div', 'sx-seatstop');
-      var seatsSub = sline('p', 'sx-lead', 'Who works each stage: the AI, the rules, or you.', 'Who works each stage of a clip. The AI here is your own, as set on the AI page. A job the AI does not do is done by the plain rules, or by you. Today the AI has a call for the Story writer only; the other jobs say "not built yet" when set to the AI.');
-      var toStages = ui.button('See them on Stages', { icon: 'stages', tip: 'The Stages tab shows each job\'s desk and the notes passed along.', onClick: function () { api.navigate('stages'); } }); toStages.id = 'sx-to-stages';
+      var seatsSub = sline('p', 'sx-lead', 'Who works each stage: the AI, the rules, or you.', 'Who works each stage of a clip. The AI here is your own, set under Your AI. A job the AI does not do is done by the plain rules, or by you. Today the AI has a call for the Story writer only; the other jobs say "not built yet" when set to the AI.');
+      var toStages = ui.button('See them on Stages', { icon: 'stages', tip: 'Stages shows each job\'s desk and the notes passed along.', onClick: function () { api.navigate('stages'); } }); toStages.id = 'sx-to-stages';
       seatsTop.appendChild(seatsSub); seatsTop.appendChild(toStages); views.seats.appendChild(seatsTop);
       var seatsCols = el('div', 'sx-seatcols'); views.seats.appendChild(seatsCols);
       var seatsLeft = el('div', 'sx-seatleft'), seatsRight = el('div', { cls: 'sx-seatright', id: 'sx-brief' }); seatsCols.appendChild(seatsLeft); seatsCols.appendChild(seatsRight);
@@ -449,7 +449,7 @@
         d.Seats.forEach(function (s) { sp.who[s.Id] = s.Who; sp.stays[s.Id] = s.Stays; sp.wait[s.Id] = s.Wait; });
         return sp;
       }
-      function seatsLine() { var n = S.seats.HouseRules; return { t: n + ' house rule' + (n === 1 ? '' : 's') + ' go to every AI call. They are on Home.', tip: 'Your house rules still go to every AI call. There ' + (n === 1 ? 'is 1' : 'are ' + n) + ', on Home. A job\'s own rules are for that job alone.' }; }
+      function seatsLine() { var n = S.seats.HouseRules; return { t: n + ' house rule' + (n === 1 ? '' : 's') + ' go to every AI call. They are on Recordings.', tip: 'Your house rules still go to every AI call. There ' + (n === 1 ? 'is 1' : 'are ' + n) + ', on Recordings. A job\'s own rules are for that job alone.' }; }
       function applySeat() { var id = S.wantSeat; S.wantSeat = null; if (id && S.sp && seatById(id)) { S.sp.open = id; } }
       function loadSeats() {
         return api.fetchJson('/api/settings/seats').then(function (d) {
@@ -532,21 +532,21 @@
         if (!can) { keySay(x, S.ai.KeyStore.Said || 'Keys cannot be kept on this computer.'); }
         u.test.disabled = k === 'none';
         if (x === 'C') { roleRow.classList.toggle('sx-off', k === 'none'); role.buttons.forEach(function (b) { b.disabled = k === 'none'; }); }
-        var rn = S.ap.role === 'check' ? 'Every answer is read a second time by the co-pilot against the same material, and corrected if something is clearly wrong. Slower, and it uses both AIs every time.' : 'The co-pilot is only used when the pilot cannot answer: signed out, out of usage, or offline.';
+        var rn = S.ap.role === 'check' ? 'The second AI reads every answer again and corrects it if it is clearly wrong. Slower: both AIs work every time.' : 'The second AI only helps when the main one cannot answer: signed out, out of usage, or offline.';
         var s = shortText(rn); roleNote.textContent = s.text; ui.tip(roleNote, rn);
       }
       var roleRow, role, roleNote, loginRows, loginFound, loginSaidEl, loginFolder;
       function buildAi() {
         ui.clear(aiCols); ui.clear(views.ai); views.ai.appendChild(aiCols);
-        aiCols.appendChild(seatCard('P', 'Pilot', 'Does the work: judges moments, plans edits, writes headlines, chats.', 'Does the work: judges moments, plans the edit, writes headlines, chats with you.', false));
-        aiCols.appendChild(seatCard('C', 'Co-pilot', 'A second, different AI. Nobody: fly with one.', 'A second, different AI beside the pilot. Leave it empty to fly with one.', true));
+        aiCols.appendChild(seatCard('P', 'Main AI', 'Does the work: finds moments, plans edits, writes headlines.', 'Does the work: finds the best moments, plans the edit, writes headlines and chats with you.', false));
+        aiCols.appendChild(seatCard('C', 'Second AI', 'A different AI as a backup. Leave it empty to use one.', 'A different AI that backs up or checks the main one. Leave it empty to use only one AI.', true));
         var under = el('div', 'sx-aiunder'); views.ai.appendChild(under);
         var free = ui.fold('What still needs the Claude login on this PC', function () { }, { open: false });
-        free.body.appendChild(sline('p', 'sx-note', 'AI free hand still needs the Claude login on this PC.', 'One thing still needs Claude through the login on this PC, whichever AI you choose here: AI free hand. Everything else follows your AI and your second AI. Which stage of a clip the AI works is chosen under Seats, in Settings.'));
+        free.body.appendChild(sline('p', 'sx-note', 'AI free hand still needs the Claude login on this PC.', 'One thing still needs Claude through the login on this PC, whichever AI you choose here: AI free hand. Everything else follows your AI and your second AI. Which stage of a clip the AI works is chosen under Who does what.'));
         under.appendChild(el('div', 'sx-aicol', [free.root]));
         roleRow = el('div', 'sx-aicol sx-role');
-        roleRow.appendChild(ui.sectionLabel('What the co-pilot does'));
-        role = ui.segmented([{ value: 'backup', text: 'Steps in if the pilot fails' }, { value: 'check', text: 'Checks the pilot\'s work' }], { value: S.ap.role, fill: true, label: 'What the co-pilot does', onChange: function (v) { S.ap.role = v; markDirty('ai'); drawSeatCard('C'); } });
+        roleRow.appendChild(ui.sectionLabel('What the second AI does'));
+        role = ui.segmented([{ value: 'backup', text: 'Takes over if the main AI fails' }, { value: 'check', text: 'Checks the main AI\'s work' }], { value: S.ap.role, fill: true, label: 'What the second AI does', onChange: function (v) { S.ap.role = v; markDirty('ai'); drawSeatCard('C'); } });
         role.root.id = 'sx-role'; roleRow.appendChild(role.root); roleNote = el('p', 'sx-note'); roleRow.appendChild(roleNote); under.appendChild(roleRow);
         views.ai.appendChild(el('div', 'ui-rule'));
         var lg = el('div', { cls: 'sx-logins', id: 'sx-logins' }); views.ai.appendChild(lg);
