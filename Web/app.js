@@ -208,7 +208,9 @@
     var fluid = !!(root && !root.hidden && root.hasAttribute('data-fluid')) || !$('first-screen').hidden;
     var left0 = fluid ? 82 : 82 + (w.clientWidth - 1448) / 2;
     var over = menu.open ? Math.max(0, Math.round(56 + 265 - left0)) : 0;
+    var gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--menu-gap')) || 20;
     w.style.setProperty('--menu-over', over + 'px');
+    w.style.setProperty('--menu-beside', (over > 0 ? over + gap : 0) + 'px');      // the cover and the one gap: where a page beside the open menu starts
     c.classList.toggle('fill', fluid);
     c.classList.toggle('shift', !fluid && over > 0);
   }

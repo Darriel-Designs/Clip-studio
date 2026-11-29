@@ -81,18 +81,20 @@ button { font: inherit; color: inherit; }
 .mark-edge { display: none; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--accent); }
 
 /* ---------- the menu's footer (the look's name, kept in sentence case), and the first screen when nothing is made yet ---------- */
-.menu-foot { position: absolute; left: 22px; right: 12px; bottom: 14px; margin: 0; font-family: var(--font-menu, var(--font)); font-size: 12px; line-height: 19px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#first-screen { padding: 96px 0 0 calc(var(--menu-over, 0px) + 24px); transition: padding-left var(--menu-fold) var(--ease); }
+.menu-foot { position: absolute; left: 22px; right: 12px; bottom: 14px; margin: 0; font-family: var(--font-menu, var(--font)); font-size: 12px; line-height: 16px; color: var(--faint); white-space: normal; overflow-wrap: anywhere; }      /* the look's name and the font set wrap onto a second line inside the panel */
+#first-screen { padding: 96px 0 0 calc(var(--menu-beside, 0px) + 24px); transition: padding-left var(--menu-fold) var(--ease); }
 #first-screen .first-line { margin: 0 0 20px 0; font-family: var(--font); font-size: 26px; line-height: 32px; color: var(--text); }
 /* the page column: a fluid page (data-fluid on its root) fills the window; any other page, while the open menu would cover its left edge, starts to the right of the menu (6 px clear) and scrolls
    sideways where 1340 no longer fits. app.js sets the classes and --menu-over. The column moves with the fold. */
 #content { transition: left var(--menu-fold) var(--ease); }
 #content.fill { width: auto; left: 82px; right: 26px; }
-#content.shift { width: auto; right: 26px; left: calc(82px + (100% - 1448px) / 2 + var(--menu-over, 0px) + 6px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
+#content.shift { width: auto; right: 26px; left: calc(82px + (100% - 1448px) / 2 + var(--menu-over, 0px) + var(--menu-gap, 20px)); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
 #content.shift > #header, #content.shift > #host { width: 1340px; }
 /* a fluid page that starts to the right of the open menu (data-fluid="beside": Recordings, Found clips, Library, Resolve, Settings): its layout begins --menu-over in, moving with the fold.
    The Preview (plain data-fluid) lays itself out: its blurred sides run under the glass. */
-section.page[data-fluid="beside"] { box-sizing: border-box; padding-left: calc(var(--menu-over, 0px) + min(var(--menu-over, 0px), 1px) * 16); transition: padding-left var(--menu-fold) var(--ease); }
+/* ONE gap for every page: --menu-gap (here), and --menu-beside = the panel's cover plus the gap while the menu is open, 0px folded (app.js sets it). A page that starts beside the open menu pads its layout by var(--menu-beside, 0px). */
+:root { --menu-gap: 20px; }
+section.page[data-fluid="beside"] { box-sizing: border-box; padding-left: var(--menu-beside, 0px); transition: padding-left var(--menu-fold) var(--ease); }
 /* beside an open menu the menu's own wordmark is the only one */
 #win.menu-open #header .logo, #win.menu-open #header .brand { visibility: hidden; }      /* hidden, not removed: the page does not move when the menu opens */
 #engine-note { margin: 0 0 0 auto; font-family: var(--font); font-size: 16px; line-height: 20px; color: var(--bad); }
