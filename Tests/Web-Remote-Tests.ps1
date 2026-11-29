@@ -4,6 +4,8 @@
 # kept in a STAND-IN key store (Platform.ps1's test mode: CLIP_PLATFORM_TEST=1 with CLIP_KEYCHAIN_EXE naming a stand-in this file writes into its own temp folder), set
 # in each server child's environment only; this process's environment, the real user environment and any real keychain are never written (asserted).
 # Files, deletes and shows go to the file-ops stand-in (-Seam FileOpsStub). The recordings are a temp copy of one finished clip of the fresh test recordings.
+# M15 (11-29) makes it safe to switch on, and this file holds a test for each of its 8 items. NO test here reads or writes the real user environment: the pass code's store is a
+# folder of this run's own (CLIP_REMOTE_STORE_DIR, with the old User variable a stand-in file in it), asserted active in a child before anything acts.
 # Run by Tests\Run-Tests.ps1 (dot-sourced: its Check, Skip and $root), or alone:
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Remote-Tests.ps1      (or the same with pwsh)
 # ASCII-only source.
@@ -93,6 +95,7 @@ function Stop-WrServer($s) { if ($s -and $s.Process -and -not $s.Process.HasExit
 function Get-WrStartRefusal([string[]]$More) {
     $exe = (Get-Process -Id $PID).Path
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    foreach ($k in $wrFileEnv.Keys) { $psi.EnvironmentVariables[$k] = [string]$wrFileEnv[$k] }      # the stand-in stores, whatever the server does with them
     $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wrServer, '-PrintUrl', '-Recordings', $script:wrRecs, '-Instance', ('wr-no-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))) + $More
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $p = [Diagnostics.Process]::Start($psi); $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
@@ -159,9 +162,68 @@ exit (Invoke-KsCommand @($args))
 '@)
 $wrKsState = Join-Path $wrTmp 'keystore-state.json'; $wrKsLog = Join-Path $wrTmp 'keystore.log'
 $wrFileOps = Join-Path $wrTmp 'fileops.log'
+# M15: the servers below keep the pass code the way a Windows PC does, in a DPAPI-sealed file, but in THIS folder; the old User variable is a stand-in file in it too
+# (legacy-user-env.json); TEMP and TMP are this run's own, so the remote still cache can be looked at. The keychain stand-in is set as well, so that whatever a build
+# of the server does, nothing here reaches the real user environment or a real keychain. This test never reads or writes the real user environment.
+$wrWin = [bool](Test-ClipIsWindows)
+$wrStoreDir = Join-Path $wrTmp 'remote-store'; $wrTempDir = Join-Path $wrTmp 'temp'; [void](New-Item -ItemType Directory -Force $wrStoreDir, $wrTempDir)
+$wrStoreFile = Join-Path $wrStoreDir 'remote-code.dat'; $wrLegacyFile = Join-Path $wrStoreDir 'legacy-user-env.json'
 $wrKsEnv = @{ CLIP_PLATFORM_TEST = '1'; CLIP_KEYCHAIN_EXE = $wrStandIn; CLIP_KEYCHAIN_STATE = $wrKsState; CLIP_KEYCHAIN_LOG = $wrKsLog }
-function Get-WrStoredCode { if (-not (Test-Path -LiteralPath $wrKsState)) { return '' }; $j = [IO.File]::ReadAllText($wrKsState) | ConvertFrom-Json; return [string]$j."ClipStudio|$wrCodeName" }
-$wrUserCodeBefore = [Environment]::GetEnvironmentVariable($wrCodeName, 'User')      # read only: the test asserts it is the same at the end
+$wrFileEnv = @{ CLIP_PLATFORM_TEST = '1'; CLIP_KEYCHAIN_EXE = $wrStandIn; CLIP_KEYCHAIN_STATE = $wrKsState; CLIP_KEYCHAIN_LOG = $wrKsLog; CLIP_REMOTE_STORE_DIR = $wrStoreDir; TEMP = $wrTempDir; TMP = $wrTempDir }
+$wrMainEnv = $(if ($wrWin) { $wrFileEnv } else { $wrKsEnv })      # a Windows PC: the sealed file; a Mac: the keychain
+$wrCodes = New-Object Collections.ArrayList      # every pass code this run saw: none may appear in an answer or a log
+$wrEntropy = [Text.Encoding]::UTF8.GetBytes('ClipStudio remote pass code v1')
+function Get-WrKeychainCode { if (-not (Test-Path -LiteralPath $wrKsState)) { return '' }; $j = [IO.File]::ReadAllText($wrKsState) | ConvertFrom-Json; return [string]$j."ClipStudio|$wrCodeName" }
+function Get-WrSealedCode {
+    if (-not (Test-Path -LiteralPath $wrStoreFile)) { return '' }
+    Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+    try { return [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($wrStoreFile), $wrEntropy, [Security.Cryptography.DataProtectionScope]::CurrentUser)) } catch { return '' }
+}
+function Get-WrStoredCode { $c = $(if ($wrWin) { Get-WrSealedCode } else { '' }); if (-not $c) { $c = Get-WrKeychainCode }; if ($c -and -not $wrCodes.Contains($c)) { [void]$wrCodes.Add($c) }; return $c }
+# a made-up OLD code in the stand-in for the User variable (with another name beside it, which must be left alone)
+function Set-WrLegacy { [IO.File]::WriteAllText($wrLegacyFile, '{"CLIPSTUDIO_REMOTE_CODE":"abcdefghjkmnpqrstuvwxyz2","SOME_OTHER_VARIABLE":"kept"}') }
+# Another device's session: the pass code is sent once (?t=), the answer is a redirect with a session cookie; then the page is loaded with it, as a browser does.
+function Get-WrRemoteSession($s, [string]$Code, [string]$From, [string]$HostName = '127.0.0.1') {
+    $h = "${HostName}:$($s.Port)"
+    $r = Invoke-WrRaw $s.Port ('/?t=' + $Code) @{} 'GET' $h $null $From
+    if ($r.Status -eq 200) {      # a server that has no sessions (the M8 build): the code is the cookie; this lets the checks that are about something else still run there (the exchange's own check fails)
+        $f0 = [regex]::Match($r.Text, '<meta name="cs-form" content="([0-9a-f]{64})">'); return [pscustomobject]@{ Cookie = "cs_token=$Code"; Token = $Code; Form = $f0.Groups[1].Value; Origin = "http://$h"; Host = $h; From = $From; SetCookie = (($r.Headers['set-cookie']) -join ' | '); Location = '' }
+    }
+    if ($r.Status -ne 302) { throw "the exchange answered $($r.Status)" }
+    $ck = ($r.Headers['set-cookie'] -join ' | '); $m = [regex]::Match($ck, 'cs_token=([0-9a-f]{64})'); if (-not $m.Success) { throw "no session cookie: $ck" }
+    $tok = $m.Groups[1].Value
+    $p = Invoke-WrRaw $s.Port '/' @{ Cookie = "cs_token=$tok" } 'GET' $h $null $From
+    if ($p.Status -ne 200) { throw "the page answered $($p.Status) with the session" }
+    $f = [regex]::Match($p.Text, '<meta name="cs-form" content="([0-9a-f]{64})">'); if (-not $f.Success) { throw 'the page carries no anti-forgery token' }
+    return [pscustomobject]@{ Cookie = "cs_token=$tok"; Token = $tok; Form = $f.Groups[1].Value; Origin = "http://$h"; Host = $h; From = $From; SetCookie = $ck; Location = (($r.Headers['location']) -join '') }
+}
+# The server's arguments for -Lan on 127.0.0.1 under the test seams; $Seam adds seams, $More adds arguments.
+function Get-WrLanArgs([string]$Seam = '', [string[]]$More = @(), [string]$From = '127.0.0.2') {
+    return @('-TestHooks', '-Seam', "RemoteFrom=$From;FileOpsStub=$wrFileOps$(if ($Seam) { ';' + $Seam })", '-Lan', '-LanAddress', '127.0.0.1', '-LanHosts', $wrLanName, '-Port', [string](Get-WrFreePort)) + $More
+}
+# A short-lived child PowerShell (this host) that runs a probe script made of $Prelude and $Body; $Env goes into its environment only. Returns its output lines.
+function Invoke-WrProbe([string]$Body, [hashtable]$Env = @{}, [string]$Prelude = '') {
+    $f = Join-Path $wrTmp ('probe-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.ps1')
+    $text = $wrPrelude + "`n" + $Prelude + "`n" + $Body
+    [IO.File]::WriteAllText($f, $text.Replace('@@RV@@', (Join-Path $root 'Remote-View.ps1')).Replace('@@PLATFORM@@', (Join-Path $root 'Platform.ps1')))
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = (Get-Process -Id $PID).Path; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    foreach ($k in $Env.Keys) { $psi.EnvironmentVariables[$k] = [string]$Env[$k] }
+    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$f`""
+    $p = [Diagnostics.Process]::Start($psi); $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit(120000)) { try { $p.Kill() } catch { }; throw 'the probe did not end' }
+    [void]$o.Wait(5000); [void]$e.Wait(5000)
+    return ,@(([string]$o.Result + [string]$e.Result) -split "`r?`n" | Where-Object { $_ })
+}
+$wrPrelude = @'
+$ErrorActionPreference = 'Stop'
+$ClipShared = [hashtable]::Synchronized(@{ TestHooks = $true; Lan = $true; RemoteLock = (New-Object Object); RemoteFfLock = (New-Object Object); Seams = @{}; RemoteCode = 'abcdefghjkmnpqrstuvwxyz2' })
+function Get-ClipSeam([string]$n) { $v = $ClipShared.Seams[$n]; if ($v) { return [string]$v }; return '' }
+function Test-SameText([string]$a, [string]$b) { return ($a -ceq $b) }
+$script:Logged = New-Object Collections.ArrayList
+function Write-ClipLog([string]$t) { [void]$script:Logged.Add($t) }
+function Add-SilentError($e) { }
+. '@@RV@@'
+'@
 
 # ---------- without a server ----------
 Check 'Remote-View.ps1: a LOCAL request is never refused; a REMOTE one only on the allow-list; a route nobody listed (made up here) is refused for REMOTE, GET and POST (fail closed)' {
@@ -204,6 +266,181 @@ Check '-Lan is all or nothing: -LanAddress, -LanHosts or -ShowRemoteLink without
         if ($r.Out -match '^URL ') { throw "it started with $($bad -join ' ')" }
         if ($r.Code -eq 0) { throw "it ended 0 with $($bad -join ' ')" }
     }
+}
+
+# ---------- M15: what is safe to say without a server (each of these fails on the M8 code, 49b95f9: the function or the rule is not there) ----------
+Check 'M15 item 7: -LanAddress is accepted only in 10/8, 172.16/12, 192.168/16 and 100.64/10 (loopback only for the tests); anything else is refused with one plain line' {
+    $o = Invoke-WrProbe @'
+$yes = '10.0.0.5', '10.255.255.255', '172.16.0.1', '172.31.255.1', '192.168.1.20', '100.64.0.1', '100.127.255.254'
+$no = '8.8.8.8', '11.0.0.1', '9.255.255.255', '172.15.255.1', '172.32.0.1', '192.169.1.1', '192.167.1.1', '100.63.255.1', '100.128.0.1', '169.254.1.1', '0.0.0.0', '255.255.255.255', '127.0.0.1', '127.0.0.2', '1.2.3', '192.168.1.20 ', '::1', 'pc.local', '010.0.0.1', ''
+$bad = @()
+foreach ($a in $yes) { if (Test-ClipLanAddress $a $false) { $bad += "refused $a" } }
+foreach ($a in $no) { $w = Test-ClipLanAddress $a $false; if (-not $w) { $bad += "accepted [$a]" } elseif ($w -match '[\r\n]') { $bad += "two lines for [$a]" } }
+if (Test-ClipLanAddress '127.0.0.1' $true) { $bad += 'loopback refused for the tests' }
+if (-not (Test-ClipLanAddress '127.0.0.2' $true)) { $bad += '127.0.0.2 accepted' }
+if ((Test-ClipLanAddress '8.8.8.8' $true) -notmatch 'not a home-network address') { $bad += 'the line does not say why' }
+if ($bad.Count) { 'BAD ' + ($bad -join '; ') } else { 'ALL' }
+'@
+    if ($o[-1] -ne 'ALL') { throw ($o -join ' | ') }
+}
+Check 'M15 item 7: a server asked to listen on an address outside the home ranges (or on 127.0.0.1 without -TestHooks) does not start, and says why in one line' {
+    foreach ($a in '8.8.8.8', '11.0.0.1', '172.32.0.1', '192.169.1.1', '100.128.0.1', '169.254.1.1', '127.0.0.1') {
+        $r = Get-WrStartRefusal @('-Lan', '-LanAddress', $a)
+        if ($r.Out -match '^URL ' -or $r.Code -eq 0) { throw "it started with $a" }
+        if ($r.Err -notmatch 'home-network address') { throw "no plain line for ${a}: $($r.Err)" }
+    }
+}
+Check 'M15 item 8: the -Lan help and the code say never to point a proxy (Tailscale serve, a tunnel) at this port, and why in one sentence' {
+    $h = [IO.File]::ReadAllText((Join-Path $root 'Serve-ClipStudio.ps1'))
+    if ($h -notmatch 'NEVER point a proxy \(Tailscale serve, a tunnel' -or $h -notmatch 'reaches this port from this PC itself, so every device behind it would\s+#\s+look like the PC and skip the pass code') { throw 'Serve-ClipStudio.ps1 does not say it' }
+    $r = [IO.File]::ReadAllText((Join-Path $root 'Remote-View.ps1')); if ($r -notmatch 'NEVER point a proxy') { throw 'Remote-View.ps1 does not say it' }
+}
+Check 'M15 item 4: another device''s still time is rounded to a whole second and kept inside the clip (1.2 and 1.4 are 1, 1.6 is 2, past the end is the middle)' {
+    $o = Invoke-WrProbe @'
+$bad = @()
+foreach ($c in @(@(1.2, $null, 1), @(1.4, $null, 1), @(1.6, $null, 2), @(0.2, $null, 0), @(2.5, $null, 3), @(0.5, $null, 1), @(5.2, 5.3, 5), @(99.0, 10.0, 5), @(9.95, 10.0, 5))) {
+    $got = Get-ClipRemoteStillAt ([double]$c[0]) $c[1]; if ([double]$got -ne [double]$c[2]) { $bad += "at $($c[0]) length $($c[1]) -> $got, wanted $($c[2])" }
+}
+if ($bad.Count) { 'BAD ' + ($bad -join '; ') } else { 'ALL' }
+'@
+    if ($o[-1] -ne 'ALL') { throw ($o -join ' | ') }
+}
+Check 'M15 item 4: the remote still cache never keeps more than the number asked (60): the oldest pictures go first, other files are left alone' {
+    $d = Join-Path $wrTmp ('cache-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)); [void](New-Item -ItemType Directory -Force $d)
+    for ($i = 1; $i -le 70; $i++) { $f = Join-Path $d ('poster-{0:00}.jpg' -f $i); [IO.File]::WriteAllText($f, 'x'); (Get-Item -LiteralPath $f).LastWriteTimeUtc = [DateTime]::UtcNow.AddMinutes(-100 + $i) }
+    [IO.File]::WriteAllText((Join-Path $d 'notes.txt'), 'keep')
+    $o = Invoke-WrProbe ('Limit-ClipRemoteStillCache ''' + $d + ''' 59; ''LEFT '' + @(Get-ChildItem -LiteralPath ''' + $d + ''' -File -Filter *.jpg).Count; ''CAP '' + $script:ClipRemoteStillCacheMax')
+    if ($o[-2] -ne 'LEFT 59' -or $o[-1] -ne 'CAP 60') { throw ($o -join ' | ') }
+    if (Test-Path -LiteralPath (Join-Path $d 'poster-01.jpg')) { throw 'the oldest picture is still there' }
+    if (-not (Test-Path -LiteralPath (Join-Path $d 'poster-70.jpg')) -or -not (Test-Path -LiteralPath (Join-Path $d 'notes.txt'))) { throw 'a newer picture or another file was removed' }
+}
+Check 'M15 item 4: another device''s ffmpeg runs one at a time (three at once never overlap; three plain runs do overlap, so the check can see it), and a turn that does not come answers nothing' {
+    $o = Invoke-WrProbe @'
+$rv = '@@RV@@'
+$iss = [Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+$iss.Variables.Add((New-Object Management.Automation.Runspaces.SessionStateVariableEntry 'ClipShared', $ClipShared, ''))
+$pool = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspacePool(1, 6, $iss, $Host); $pool.Open()
+function Measure-Overlap([bool]$Gated) {
+    $st = [hashtable]::Synchronized(@{ Now = 0; Max = 0 })
+    $sb = { param($rv, $st, $gated)
+        $work = { [Threading.Monitor]::Enter($st.SyncRoot); $st.Now++; if ($st.Now -gt $st.Max) { $st.Max = $st.Now }; [Threading.Monitor]::Exit($st.SyncRoot); Start-Sleep -Milliseconds 300; [Threading.Monitor]::Enter($st.SyncRoot); $st.Now--; [Threading.Monitor]::Exit($st.SyncRoot) }
+        if ($gated) { function Add-SilentError($e) { }; . $rv; [void](Invoke-ClipRemoteFfmpeg $work) } else { & $work }
+    }
+    $h = @(); foreach ($i in 1..3) { $ps = [PowerShell]::Create(); $ps.RunspacePool = $pool; [void]$ps.AddScript($sb).AddArgument($rv).AddArgument($st).AddArgument($Gated); $h += [pscustomobject]@{ PS = $ps; H = $ps.BeginInvoke() } }
+    foreach ($x in $h) { [void]$x.PS.EndInvoke($x.H); $x.PS.Dispose() }
+    return $st.Max
+}
+'GATED ' + (Measure-Overlap $true)
+'PLAIN ' + (Measure-Overlap $false)
+$holder = [PowerShell]::Create(); $holder.RunspacePool = $pool
+[void]$holder.AddScript({ param($lk) [Threading.Monitor]::Enter($lk); Start-Sleep -Milliseconds 1500; [Threading.Monitor]::Exit($lk) }).AddArgument($ClipShared.RemoteFfLock); $hh = $holder.BeginInvoke()
+Start-Sleep -Milliseconds 300
+'TURN ' + $(if ($null -eq (Invoke-ClipRemoteFfmpeg { 'ran' } 300)) { 'none' } else { 'ran' })
+[void]$holder.EndInvoke($hh)
+'AFTER ' + $(if ($null -eq (Invoke-ClipRemoteFfmpeg { 'ran' } 300)) { 'none' } else { 'ran' })
+'@
+    $t = $o -join '|'
+    if ($t -notmatch 'GATED 1' -or $t -notmatch 'PLAIN [23]' -or $t -notmatch 'TURN none' -or $t -notmatch 'AFTER ran') { throw $t }
+}
+Check 'M15 item 3: a refused request without a session is only COUNTED: 200 of them write one line in the log with a number and no request text, the next minute one more, and a request with a session is not counted' {
+    $o = Invoke-WrProbe @'
+for ($i = 0; $i -lt 200; $i++) { Add-ClipRemoteDenied }
+'LINES1 ' + $script:Logged.Count + ' TOTAL ' + (Get-ClipRemoteDeniedTotal)
+$ClipShared.RemoteDenied.Last = [DateTime]::UtcNow.AddSeconds(-61)
+Add-ClipRemoteDenied
+'LINES2 ' + $script:Logged.Count
+$script:Logged -join ' || '
+'@
+    $t = $o -join ' | '
+    if ($t -notmatch 'LINES1 1 TOTAL 200' -or $t -notmatch 'LINES2 2') { throw $t }
+    if ($t -match '/api|POST|GET|cs_token') { throw "a line holds request text: $t" }
+    if ($t -notmatch '201 time' -and $t -notmatch '200 time') { throw "no number in the second line: $t" }
+}
+Check 'M15 item 5: 10 wrong tries from one address make that address wait (a right one too), another address is free, a right code clears the count, and the wait ends' {
+    $o = Invoke-WrProbe @'
+$ClipShared.Seams['RemoteLockSec'] = '2'
+$bad = @()
+for ($i = 1; $i -le 9; $i++) { Add-ClipRemoteWrong '10.0.0.7' }
+if ((Get-ClipRemoteLockLeft '10.0.0.7') -ne 0) { $bad += 'locked after 9' }
+Clear-ClipRemoteWrong '10.0.0.7'
+for ($i = 1; $i -le 9; $i++) { Add-ClipRemoteWrong '10.0.0.7' }
+if ((Get-ClipRemoteLockLeft '10.0.0.7') -ne 0) { $bad += 'locked after 9 more (the count was not cleared)' }
+Add-ClipRemoteWrong '10.0.0.7'
+$l = Get-ClipRemoteLockLeft '10.0.0.7'; if ($l -lt 1 -or $l -gt 2) { $bad += "wait after 10: $l" }
+if ((Get-ClipRemoteLockLeft '10.0.0.8') -ne 0) { $bad += 'another address waits' }
+Start-Sleep -Milliseconds 2300
+if ((Get-ClipRemoteLockLeft '10.0.0.7') -ne 0) { $bad += 'still waiting after the time' }
+for ($i = 1; $i -le 9; $i++) { Add-ClipRemoteWrong '10.0.0.7' }
+if ((Get-ClipRemoteLockLeft '10.0.0.7') -ne 0) { $bad += 'the count did not start again after the wait' }
+if ($script:ClipRemoteWrongMax -ne 10 -or $script:ClipRemoteLockSeconds -ne 60) { $bad += 'the constants are not 10 and 60' }
+if ($bad.Count) { 'BAD ' + ($bad -join '; ') } else { 'ALL' }
+'@
+    if ($o[-1] -ne 'ALL') { throw ($o -join ' | ') }
+}
+Check 'M15 item 1: a session is a random 64-hex token that lives 12 hours (one constant), only in memory; it ends at its time, 70 sessions keep the newest 64, and a new code (Clear) ends them all' {
+    $o = Invoke-WrProbe @'
+$bad = @()
+if ($script:ClipRemoteSessionSeconds -ne 43200) { $bad += "lifetime $($script:ClipRemoteSessionSeconds)" }
+$a = New-ClipRemoteSession; $b = New-ClipRemoteSession
+if ($a -cnotmatch '^[0-9a-f]{64}$' -or $a -ceq $b) { $bad += 'not random 64 hex' }
+if ($a -ceq $ClipShared.RemoteCode) { $bad += 'the session is the code' }
+if (-not (Test-ClipRemoteSession $a) -or -not (Test-ClipRemoteSession $b)) { $bad += 'a new session is not valid' }
+if (Test-ClipRemoteSession ('0' * 64)) { $bad += 'a made-up session is valid' }
+if (Test-ClipRemoteSession $ClipShared.RemoteCode) { $bad += 'the pass code is valid as a session' }
+$ClipShared.Seams['RemoteSessionSec'] = '1'; $c = New-ClipRemoteSession; Start-Sleep -Milliseconds 1300
+if (Test-ClipRemoteSession $c) { $bad += 'a session did not end' }
+$ClipShared.Seams.Remove('RemoteSessionSec')
+$all = @(1..70 | ForEach-Object { New-ClipRemoteSession })
+if ($ClipShared.Sessions.Count -gt 64) { $bad += "$($ClipShared.Sessions.Count) sessions kept" }
+if (-not (Test-ClipRemoteSession $all[-1])) { $bad += 'the newest was dropped' }
+Clear-ClipRemoteSessions
+if ((Test-ClipRemoteSession $all[-1]) -or (Test-ClipRemoteSession $a)) { $bad += 'a session survived Clear' }
+if ($bad.Count) { 'BAD ' + ($bad -join '; ') } else { 'ALL' }
+'@
+    if ($o[-1] -ne 'ALL') { throw ($o -join ' | ') }
+}
+Check 'M15 item 6: the remote allow-list no longer reads the chats, the documents, the jobs'' status or the seat layout (each answers the 501 sentence for another device, as before for the PC), what stays is still allowed, and Home''s list loses the path, the log tail, the jobs and the seats' {
+    $o = Invoke-WrProbe @'
+$bad = @()
+foreach ($p in '/api/review/chat', '/api/library/chat', '/api/home/doc', '/api/jobs', '/api/jobs/status', '/api/settings/seats', '/api/home/ai', '/api/settings/ai', '/api/library/askhint') {
+    if (-not (Get-ClipRemoteRefusal 'GET' $p $true)) { $bad += "$p is allowed for another device" }
+    if (Get-ClipRemoteRefusal 'GET' $p $false) { $bad += "$p is refused for the PC" }
+}
+foreach ($p in '/api/shell', '/api/home', '/api/home/rec', '/api/home/thumb', '/api/review', '/api/library/finished', '/api/library/rows', '/api/post', '/api/stages', '/api/preview', '/api/settings', '/media/clip', '/media/still', '/static/app.js') {
+    if (Get-ClipRemoteRefusal 'GET' $p $true) { $bad += "$p is refused for another device" }
+}
+$d = [ordered]@{ Folder = 'C:\Users\x\Videos'; Count = 3; Recordings = @(1, 2); Activity = @('a line'); Jobs = @(); Seats = 'one'; Found = 4 }
+$r = Select-ClipRemoteReply '/api/home' @{ ClipReply = 'json'; Status = 200; Data = $d }
+$k = @($r.Data.Keys) -join ','; if ($k -ne 'Count,Recordings,Found') { $bad += "home keys: $k" }
+$r2 = Select-ClipRemoteReply '/api/review' @{ ClipReply = 'json'; Status = 200; Data = [ordered]@{ Folder = 'kept' } }; if ((@($r2.Data.Keys) -join ',') -ne 'Folder') { $bad += 'another page lost a key' }
+if ($bad.Count) { 'BAD ' + ($bad -join '; ') } else { 'ALL' }
+'@
+    if ($o[-1] -ne 'ALL') { throw ($o -join ' | ') }
+}
+Check 'M15 item 2: (stand-in asserted active first) the pass code is kept in a DPAPI-sealed file, not in the environment: written, read back, sealed (not the text), this user only; the OLD variable, a stand-in file, is emptied of it when the new store is first written and its neighbour is left; a new code replaces the code' {
+    if (-not $wrWin) { return }
+    $sd = Join-Path $wrTmp 'store-probe'; [void](New-Item -ItemType Directory -Force $sd)
+    $env1 = @{ CLIP_PLATFORM_TEST = '1'; CLIP_REMOTE_STORE_DIR = $sd; CLIP_KEYCHAIN_EXE = $wrStandIn; CLIP_KEYCHAIN_STATE = (Join-Path $sd 'ks.json'); CLIP_KEYCHAIN_LOG = (Join-Path $sd 'ks.log') }
+    [IO.File]::WriteAllText((Join-Path $sd 'legacy-user-env.json'), '{"CLIPSTUDIO_REMOTE_CODE":"abcdefghjkmnpqrstuvwxyz2","SOME_OTHER_VARIABLE":"kept"}')
+    $o = Invoke-WrProbe @'
+. '@@PLATFORM@@'
+'ACTIVE ' + (Test-ClipRemoteStandIn) + ' ' + (Test-ClipRemoteFileWay) + ' ' + (Test-ClipKeyEnvWay)
+if (-not (Test-ClipRemoteStandIn)) { 'STOP the stand-in is not active'; exit 3 }
+$f = Get-ClipRemoteStoreFile; 'FILE ' + $f + ' LEGACY ' + (Get-ClipRemoteLegacyFile)
+'LEGACYBEFORE ' + (Get-ClipRemoteLegacy)
+$c1 = Get-ClipRemoteCode
+'SHAPE ' + (Test-ClipRemoteCodeShape $c1)
+$raw = [IO.File]::ReadAllBytes($f); 'PLAIN ' + ([Text.Encoding]::ASCII.GetString($raw).Contains($c1))
+'SAME ' + ((Get-ClipRemoteCode) -ceq $c1) + ' ' + ((Read-ClipRemoteSealed) -ceq $c1)
+'LEGACYAFTER [' + (Get-ClipRemoteLegacy) + '] NEIGHBOUR ' + ([IO.File]::ReadAllText((Get-ClipRemoteLegacyFile)).Contains('SOME_OTHER_VARIABLE'))
+$acl = Get-Acl -LiteralPath $f; 'ACL ' + @($acl.Access).Count + ' ' + $acl.AreAccessRulesProtected + ' ' + (@($acl.Access)[0].IdentityReference.Value -ieq [Security.Principal.WindowsIdentity]::GetCurrent().Name)
+$c2 = Get-ClipRemoteCode -New; 'NEW ' + ($c2 -cne $c1) + ' ' + (Test-ClipRemoteCodeShape $c2) + ' ' + ((Read-ClipRemoteSealed) -ceq $c2)
+'KS ' + (Test-Path -LiteralPath $env:CLIP_KEYCHAIN_LOG)
+'PROCENV [' + [Environment]::GetEnvironmentVariable('CLIPSTUDIO_REMOTE_CODE', 'Process') + ']'
+'@ $env1
+    $t = $o -join ' | '
+    foreach ($want in 'ACTIVE True True False', 'LEGACYBEFORE abcdefghjkmnpqrstuvwxyz2', 'SHAPE True', 'PLAIN False', 'SAME True True', 'LEGACYAFTER \[\] NEIGHBOUR True', 'ACL 1 True True', 'NEW True True True', 'KS False', 'PROCENV \[\]') { if ($t -notmatch $want) { throw "missing '$want' in: $t" } }
+    if ($t -notmatch [regex]::Escape((Join-Path $sd 'remote-code.dat'))) { throw "the file is not in the stand-in folder: $t" }
 }
 
 if (-not (Test-Path -LiteralPath $wrSrc)) { Skip "the remote viewer's live checks (the test recordings folder $wrSrc is not on this machine)" }
@@ -267,7 +504,7 @@ else {
     } finally { Stop-WrServer $offr }
 
     # ---------- ON: -Lan on 127.0.0.1, a made-up name, the stand-in key store ----------
-    Check 'the stand-in key store is what the servers below use: Platform.ps1 is in its test mode in a child with that environment, and nothing is in it yet' {
+    Check 'the keychain stand-in is what a Mac-way server below uses: Platform.ps1 is in its test mode in a child with that environment, and nothing is in it yet' {
         $probe = Join-Path $wrTmp 'ks-probe.ps1'
         [IO.File]::WriteAllText($probe, ". '$(Join-Path $root 'Platform.ps1')'`n'' + (Test-ClipKeychainTestMode) + ' ' + (Test-ClipKeyEnvWay) + ' ' + (Get-ClipKeychainTool)")
         $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = (Get-Process -Id $PID).Path; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true
@@ -276,21 +513,41 @@ else {
         $p = [Diagnostics.Process]::Start($psi); $o = $p.StandardOutput.ReadToEnd().Trim(); [void]$p.WaitForExit(30000)
         if ($o -ne "True False $wrStandIn") { throw "got: $o" }
         if (Test-Path -LiteralPath $wrKsState) { throw 'the stand-in store is not empty' }
-        if ($env:CLIP_KEYCHAIN_EXE -or ([string]$env:CLIP_PLATFORM_TEST) -eq '1') { throw 'this process has the key store seam set' }
+        if ($env:CLIP_KEYCHAIN_EXE -or $env:CLIP_REMOTE_STORE_DIR -or ([string]$env:CLIP_PLATFORM_TEST) -eq '1') { throw 'this process has a key store seam set' }
     }
+    Check 'the servers below keep the pass code in the stand-in FILE store of this run (asserted in a child with their environment: the stand-in is active, it is the sealed-file way, the old variable is a stand-in file, the real environment way is off), and nothing is in it yet' {
+        if (-not $wrWin) { return }
+        $o = Invoke-WrProbe @'
+. '@@PLATFORM@@'
+'ACTIVE ' + (Test-ClipRemoteStandIn) + ' ' + (Test-ClipRemoteFileWay) + ' ' + (Test-ClipKeyEnvWay)
+'FILE ' + (Get-ClipRemoteStoreFile) + ' LEGACY ' + (Get-ClipRemoteLegacyFile)
+'@ $wrFileEnv
+        $t = $o -join ' | '
+        if ($t -notmatch 'ACTIVE True True False' -or $t -notmatch [regex]::Escape("FILE $wrStoreFile LEGACY $wrLegacyFile")) { throw "got: $t" }
+        if (Test-Path -LiteralPath $wrStoreFile) { throw 'the stand-in store is not empty' }
+    }
+    if ($wrWin) { Set-WrLegacy }
     $wrPort = Get-WrFreePort
     $wrLanArgs = @('-TestHooks', '-Seam', "RemoteFrom=$wrFrom;FileOpsStub=$wrFileOps", '-Lan', '-LanAddress', '127.0.0.1', '-LanHosts', $wrLanName, '-Port', [string]$wrPort)
     $on = $null; $code = ''
     try {
-        $on = Start-WrServer $wrLanArgs $wrKsEnv 1
+        $on = Start-WrServer $wrLanArgs $wrMainEnv 1
         $code = Get-WrStoredCode
-        Check 'ON: the pass code was made through the stand-in store (its log shows the server asking it), it has the shape, and the real user environment is not touched' {
-            if (-not (Test-Path -LiteralPath $wrKsLog)) { throw 'the stand-in was never asked' }
-            $kl = [IO.File]::ReadAllText($wrKsLog)
-            if ($kl -notmatch "find-generic-password -s ClipStudio -a $wrCodeName" -or $kl -notmatch 'STDIN add-generic-password') { throw "the stand-in log: $kl" }
-            if ($kl.Contains($code)) { throw 'the stand-in log holds the code' }
+        Check 'ON: the pass code was kept the way this machine keeps it (a Windows PC: a DPAPI-sealed file for this user only, never the keychain stand-in or the environment; a Mac: the Keychain), has the shape, is not in the file as text, and the old variable''s stand-in was emptied of it and its neighbour left' {
             if ($code -cnotmatch '^[a-hj-km-np-z2-9]{24}$') { throw "the stored code has the wrong shape ($($code.Length) letters)" }
-            if ([Environment]::GetEnvironmentVariable($wrCodeName, 'User') -ne $wrUserCodeBefore) { throw 'the real user environment changed' }
+            if ($wrWin) {
+                if (-not (Test-Path -LiteralPath $wrStoreFile)) { throw 'there is no sealed file' }
+                if (Test-Path -LiteralPath $wrKsLog) { throw 'the keychain stand-in was asked: the code is not in the sealed file way' }
+                if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($wrStoreFile)).Contains($code)) { throw 'the file holds the code as text' }
+                $lg = [IO.File]::ReadAllText($wrLegacyFile); if ($lg.Contains('abcdefghjkmnpqrstuvwxyz2') -or $lg.Contains($wrCodeName)) { throw "the old variable was not removed: $lg" }
+                if (-not $lg.Contains('SOME_OTHER_VARIABLE')) { throw 'its neighbour was removed too' }
+                $acl = Get-Acl -LiteralPath $wrStoreFile; if (@($acl.Access).Count -ne 1 -or -not $acl.AreAccessRulesProtected) { throw "the file is not for this user only ($(@($acl.Access).Count) rights)" }
+            } else {
+                if (-not (Test-Path -LiteralPath $wrKsLog)) { throw 'the stand-in was never asked' }
+                $kl = [IO.File]::ReadAllText($wrKsLog)
+                if ($kl -notmatch "find-generic-password -s ClipStudio -a $wrCodeName" -or $kl -notmatch 'STDIN add-generic-password') { throw "the stand-in log: $kl" }
+                if ($kl.Contains($code)) { throw 'the stand-in log holds the code' }
+            }
         }
         Check 'ON: one plain line after the address says other devices can reach it and from which names, and the log has the same; the port is the fixed one asked for' {
             if ($on.Port -ne $wrPort) { throw "port $($on.Port), asked $wrPort" }
@@ -318,13 +575,14 @@ else {
             if ($w.Status -ne 403) { throw "a write with the start token from another device answered $($w.Status)" }
             if ([IO.File]::ReadAllText($on.Seen).Trim() -ne '{}') { throw 'the seen file changed' }
         }
-        $rem = Get-WrSession $on $code $wrFrom $wrLanName
-        Check 'ON + REMOTE + the code (under the PC''s network name): the page sets the code as the same HttpOnly SameSite=Strict cookie, and the pages, the scripts, the fonts and the lists answer' {
-            if ($rem.SetCookie -notmatch 'HttpOnly' -or $rem.SetCookie -notmatch 'SameSite=Strict' -or $rem.SetCookie -notmatch ('cs_token=' + $code)) { throw "cookie: $($rem.SetCookie)" }
-            foreach ($p in '/api/shell', '/static/app.js', '/static/ui/ui.js', '/static/pages/library/page.js', '/static/fonts/BarlowCondensed-Regular.ttf', '/api/library/finished', '/api/preview', '/api/post', '/api/home', '/api/stages', '/api/jobs') {
+        $rem = Get-WrRemoteSession $on $code $wrFrom $wrLanName
+        Check 'ON + REMOTE + the code (under the PC''s network name): the page answers a redirect and sets a SESSION as the HttpOnly SameSite=Strict cookie (12 hours), and the pages, the scripts, the fonts and the lists answer with it' {
+            if ($rem.SetCookie -notmatch 'HttpOnly' -or $rem.SetCookie -notmatch 'SameSite=Strict' -or $rem.SetCookie -cnotmatch 'cs_token=[0-9a-f]{64}' -or $rem.SetCookie -notmatch 'Max-Age=43200') { throw "cookie: $($rem.SetCookie)" }
+            if ($rem.SetCookie.Contains($code)) { throw 'the cookie holds the pass code' }
+            foreach ($p in '/api/shell', '/static/app.js', '/static/ui/ui.js', '/static/pages/library/page.js', '/static/fonts/BarlowCondensed-Regular.ttf', '/api/library/finished', '/api/preview', '/api/post', '/api/home', '/api/stages') {
                 $r = Invoke-WrGet $on $rem $p; if ($r.Status -ne 200) { throw "$p answered $($r.Status): $($r.Text)" }
             }
-            $r = Invoke-WrRaw $on.Port '/api/shell' @{ 'X-Clip-Token' = $code } 'GET' "127.0.0.1:$wrPort" $null $wrFrom; if ($r.Status -ne 200) { throw "the header way answered $($r.Status)" }
+            $r = Invoke-WrRaw $on.Port '/api/shell' @{ 'X-Clip-Token' = $rem.Token } 'GET' "127.0.0.1:$wrPort" $null $wrFrom; if ($r.Status -ne 200) { throw "the header way answered $($r.Status)" }
         }
         Check 'ON + REMOTE + code: a clip streams with a Range request (206, Content-Range, the asked bytes), and its still answers' {
             $r = Invoke-WrGet $on $rem "/media/clip?path=$wrRelQ" @{ Range = 'bytes=0-1023' }
@@ -352,7 +610,7 @@ else {
         }
         Check 'ON + REMOTE + code: every refused class answers 501 "Not available from another device" and does NOT act: no file op, the key store and settings unchanged, no child started, the server still up' {
             $stub = (Invoke-WrGet $on $loc '/api/test/fileops'); if ($stub.Status -ne 200 -or [string]($stub.Text | ConvertFrom-Json).Stub -ne $wrFileOps) { throw "the file-ops stand-in is not active: $($stub.Text)" }
-            $ksBefore = Get-WrHash $wrKsState; $setBefore = Get-WrHash $on.Settings; $kslBefore = Get-WrHash $wrKsLog; $kids = Get-WrChildCount
+            $ksBefore = Get-WrHash $wrStoreFile; $setBefore = Get-WrHash $on.Settings; $kslBefore = Get-WrHash $wrLegacyFile; $kids = Get-WrChildCount
             $clipFull = Join-Path (Join-Path $wrHl 'Formatted') $wrClipName
             $p = '{"path":"' + $wrRel + '"}'
             $posts = [ordered]@{
@@ -386,12 +644,11 @@ else {
             Start-Sleep -Milliseconds 800
             if (Test-Path -LiteralPath $wrFileOps) { throw "the file-ops stand-in saw: $([IO.File]::ReadAllText($wrFileOps))" }
             if (-not (Test-Path -LiteralPath $clipFull)) { throw 'the clip is gone' }
-            if ((Get-WrHash $wrKsState) -ne $ksBefore -or (Get-WrHash $wrKsLog) -ne $kslBefore) { throw 'the key store was asked or changed' }
+            if ((Get-WrHash $wrStoreFile) -ne $ksBefore -or (Get-WrHash $wrLegacyFile) -ne $kslBefore) { throw 'the key store was asked or changed' }
             if ((Get-WrHash $on.Settings) -ne $setBefore) { throw 'settings.json changed' }
             $k2 = Get-WrChildCount; if ($k2 -ne $kids) { throw "children: $kids before, $k2 after" }
             if ($on.Process.HasExited) { throw 'the server stopped' }
             $r = Invoke-WrGet $on $loc '/api/shell'; if ($r.Status -ne 200) { throw "the server does not answer the PC ($($r.Status))" }
-            if ([Environment]::GetEnvironmentVariable($wrCodeName, 'User') -ne $wrUserCodeBefore) { throw 'the real user environment changed' }
             $lg = [IO.File]::ReadAllText($on.Log); if ($lg -notmatch 'POST /api/shell/quit refused \(501\): from another device') { throw 'the refusals are not logged' }
         }
         Check 'ON: the PC''s own requests are still answered as today after all that (the same route that was refused remotely runs locally: echo)' {
@@ -403,34 +660,154 @@ else {
                 $r = Invoke-WrRaw $on.Port '/api/library/seen' @{ Cookie = $rem.Cookie; Origin = $rem.Origin; 'X-Clip-Form' = $rem.Form; 'Content-Type' = 'application/json' } 'POST' $hh ('{"path":"' + $wrRel + '"}') $wrFrom; if ($r.Status -ne 421) { throw "a write with Host '$hh' answered $($r.Status)" }
             }
         }
+        Check 'M15 item 3 (live): a device without a session cannot write into the app''s log: 40 refused reads and writes with made-up paths leave no trace of those paths and at most two lines, while the PC''s own refusals are logged by path as before' {
+            $mark = 'zzmarkerpath' + [Guid]::NewGuid().ToString('N').Substring(0, 6)
+            $before = [IO.File]::ReadAllText($on.Log)
+            for ($i = 0; $i -lt 20; $i++) {
+                $r = Invoke-WrRaw $on.Port "/api/$mark/$i" @{} 'GET' '' $null $wrFrom; if ($r.Status -ne 403) { throw "a read answered $($r.Status)" }
+                $r = Invoke-WrRaw $on.Port "/api/$mark/$i" @{ Origin = "http://127.0.0.1:$wrPort"; 'Content-Type' = 'application/json' } 'POST' '' '{}' $wrFrom; if ($r.Status -ne 403) { throw "a write answered $($r.Status)" }
+            }
+            $r = Invoke-WrRaw $on.Port "/api/$mark/local" @{ Origin = "http://127.0.0.1:$wrPort"; 'Content-Type' = 'application/json' } 'POST' '' '{}'      # the PC itself, no cookie
+            $new = [IO.File]::ReadAllText($on.Log).Substring($before.Length)
+            $theirs = @($new -split "`n" | Where-Object { $_ -match 'another device was refused' })
+            if ($theirs.Count -gt 2) { throw "$($theirs.Count) lines about them" }
+            if ($new -match "/api/$mark/\d") { throw "their paths are in the log: $new" }
+            if ($new -notmatch "POST /api/$mark/local refused \(403\)") { throw "the PC's own refusal is no longer logged by path: $new" }
+        }
+        Check 'M15 item 4 (live): another device''s still at 2.2 and at 2.4 is the same picture (a whole second), 2.6 is another, and they are made in the remote cache folder, not the preview cache' {
+            $dir = Join-Path $wrTempDir 'clip-review\preview\remote'; $local = Join-Path $wrTempDir 'clip-review\preview'
+            $n0 = $(if (Test-Path -LiteralPath $dir) { @(Get-ChildItem -LiteralPath $dir -Filter *.jpg).Count } else { 0 })
+            $l0 = $(if (Test-Path -LiteralPath $local) { @(Get-ChildItem -LiteralPath $local -Filter 'poster-*.jpg').Count } else { 0 })
+            foreach ($at in '2.2', '2.4') { $r = Invoke-WrGet $on $rem "/media/still?path=$wrRelQ&at=$at"; if ($r.Status -ne 200) { throw "at $at answered $($r.Status)" } }
+            $n1 = @(Get-ChildItem -LiteralPath $dir -Filter *.jpg).Count; if ($n1 -ne $n0 + 1) { throw "2.2 and 2.4 made $($n1 - $n0) pictures, not 1" }
+            $r = Invoke-WrGet $on $rem "/media/still?path=$wrRelQ&at=2.6"; if ($r.Status -ne 200) { throw "at 2.6 answered $($r.Status)" }
+            $n2 = @(Get-ChildItem -LiteralPath $dir -Filter *.jpg).Count; if ($n2 -ne $n1 + 1) { throw "2.6 made $($n2 - $n1) pictures, not 1" }
+            $l1 = @(Get-ChildItem -LiteralPath $local -Filter 'poster-*.jpg').Count; if ($l1 -ne $l0) { throw 'a picture went into the preview cache' }
+            $r = Invoke-WrGet $on $loc "/media/still?path=$wrRelQ&at=2.2"; if ($r.Status -ne 200) { throw "the PC's still answered $($r.Status)" }
+            if (@(Get-ChildItem -LiteralPath $local -Filter 'poster-*.jpg').Count -ne $l0 + 1) { throw 'the PC''s own still (at 2.2, not rounded) is not made as before' }
+        }
+        Check 'M15 item 6 (live): another device with a session gets the 501 sentence for the chats, the documents, every job''s status and the seat layout; Home''s list comes without the recordings path, the log tail, the jobs and the seats' {
+            foreach ($g in '/api/review/chat?path=x', '/api/library/chat?path=x', '/api/home/doc?which=rules', '/api/jobs', '/api/jobs/status?id=x', '/api/settings/seats') {
+                $r = Invoke-WrGet $on $rem $g; if ($r.Status -ne 501 -or $r.Text -ne 'Not available from another device: this works only on the PC itself.') { throw "$g answered $($r.Status): $($r.Text)" }
+            }
+            $h = Invoke-WrGet $on $rem '/api/home'; if ($h.Status -ne 200) { throw "home answered $($h.Status)" }
+            $j = $h.Text | ConvertFrom-Json; $names = @($j.PSObject.Properties.Name)
+            foreach ($n in 'Folder', 'Activity', 'Jobs', 'Seats') { if ($names -contains $n) { throw "home still has $n" } }
+            if ($names -notcontains 'Recordings' -or $names -notcontains 'Count') { throw "home lost what it should keep: $($names -join ',')" }
+            if ($h.Text.Contains($script:wrRecs) -or $h.Text.Contains($script:wrRecs.Replace('\', '\\'))) { throw 'the recordings path is in the answer' }
+            $own = Invoke-WrGet $on $loc '/api/home'; $oj = $own.Text | ConvertFrom-Json; foreach ($n in 'Folder', 'Activity', 'Jobs', 'Seats') { if (@($oj.PSObject.Properties.Name) -notcontains $n) { throw "the PC's own Home lost $n" } }
+            foreach ($g in '/api/jobs', '/api/home/doc?which=rules') { $r = Invoke-WrGet $on $loc $g; if ($r.Status -ne 200) { throw "the PC's own $g answered $($r.Status)" } }
+        }
     } finally { Stop-WrServer $on }
 
     $on2 = $null
     try {
-        $on2 = Start-WrServer ($wrLanArgs + @('-ShowRemoteLink')) $wrKsEnv 2
-        Check 'the pass code lasts between starts (a second start reads the same code back and makes none), and only -ShowRemoteLink prints it, on the console, never in the log' {
+        $sealedBefore = Get-WrHash $wrStoreFile; if ($wrWin) { Set-WrLegacy }
+        $on2 = Start-WrServer ($wrLanArgs + @('-ShowRemoteLink')) $wrMainEnv 2
+        Check 'the pass code lasts between starts (a second start reads the same code back and makes none; a session of the first start is no longer valid: sessions are in memory only; an old variable that appears again is removed again), and only -ShowRemoteLink prints it, on the console, never in the log' {
             if (-not $code -or (Get-WrStoredCode) -cne $code) { throw 'the stored code changed' }
-            $adds = @([IO.File]::ReadAllLines($wrKsLog) | Where-Object { $_ -match 'add-generic-password' }).Count; if ($adds -ne 1) { throw "$adds codes were saved" }
+            if ($wrWin) {
+                if ((Get-WrHash $wrStoreFile) -ne $sealedBefore) { throw 'the sealed file was written again' }
+                $lg = [IO.File]::ReadAllText($wrLegacyFile); if ($lg.Contains($wrCodeName)) { throw "the old variable came back and stayed: $lg" }
+            } else { $adds = @([IO.File]::ReadAllLines($wrKsLog) | Where-Object { $_ -match 'add-generic-password' }).Count; if ($adds -ne 1) { throw "$adds codes were saved" } }
             $link = [string]$on2.Lines[1]; if ($link -cne "The link for another device (keep it private): http://${wrLanName}:$wrPort/?t=$code") { throw "the link line: $link" }
-            $r = Invoke-WrRaw $on2.Port '/api/shell' @{ Cookie = "cs_token=$code" } 'GET' "${wrLanName}:$wrPort" $null $wrFrom; if ($r.Status -ne 200) { throw "the kept code answered $($r.Status)" }
+            $r = Invoke-WrRaw $on2.Port '/api/shell' @{ Cookie = $rem.Cookie } 'GET' "${wrLanName}:$wrPort" $null $wrFrom; if ($r.Status -ne 403) { throw "the first start's session answered $($r.Status)" }
+            $s2 = Get-WrRemoteSession $on2 $code $wrFrom $wrLanName; $r = Invoke-WrGet $on2 $s2 '/api/shell'; if ($r.Status -ne 200) { throw "the kept code answered $($r.Status)" }
         }
     } finally { Stop-WrServer $on2 }
 
-    Check 'the pass code never appeared in an answer''s body or headers (only in the Set-Cookie the page load sets), nor in a log, nor on a console line but -ShowRemoteLink''s' {
-        if (-not $code) { throw 'no code to look for' }
-        foreach ($x in $wrSaw) {
-            if ($x.Text.Contains($code)) { throw "the body of $($x.Path) holds the code" }
-            if ($x.Head.Contains($code)) { throw "a header of $($x.Path) holds the code" }
-            if ($x.Cookie.Contains($code) -and -not $x.Path.StartsWith('/?t=')) { throw "a cookie set by $($x.Path) holds the code" }
+    # ---------- M15: the sessions, the wrong tries and the new code, on servers of their own ----------
+    $sh = $null
+    try {
+        $shErr = ''; try { $sh = Start-WrServer (Get-WrLanArgs 'RemoteSessionSec=3;RemoteLockSec=3' @() "$wrFrom,127.0.0.3") $wrMainEnv 1 } catch { $shErr = $_.Exception.Message }      # a build without these seams cannot start: its checks below then fail, they do not vanish
+        $shCode = Get-WrStoredCode
+        $shHost = $(if ($sh) { "${wrLanName}:$($sh.Port)" } else { '' })
+        Check 'M15 item 1 (live): the pass code is exchanged ONCE: ?t=<code> answers a redirect to the same address without t and sets a random session cookie (HttpOnly, SameSite=Strict, the session''s life), never the code; the code is no cookie and no header; the session is' {
+            if (-not $sh) { throw "the server did not start with the test seams: $shErr" }
+            $a = Invoke-WrRaw $sh.Port ('/?t=' + $shCode) @{} 'GET' $shHost $null $wrFrom
+            if ($a.Status -ne 302) { throw "the exchange answered $($a.Status), not 302" }
+            if (($a.Headers['location'] -join '') -ne '/') { throw "it redirected to '$($a.Headers['location'] -join '')'" }
+            $ck = ($a.Headers['set-cookie'] -join ' | ')
+            if ($ck -cnotmatch '^cs_token=[0-9a-f]{64}; Path=/; HttpOnly; SameSite=Strict; Max-Age=3$') { throw "the cookie: $ck" }
+            if ($ck.Contains($shCode)) { throw 'the code is in the cookie' }
+            $b = Invoke-WrRaw $sh.Port ('/?t=' + $shCode) @{} 'GET' $shHost $null $wrFrom
+            if (($b.Headers['set-cookie'] -join '') -eq $ck) { throw 'two exchanges gave the same session' }
+            $tok = [regex]::Match($ck, 'cs_token=([0-9a-f]{64})').Groups[1].Value
+            $r = Invoke-WrRaw $sh.Port '/api/shell' @{ Cookie = "cs_token=$tok" } 'GET' $shHost $null $wrFrom; if ($r.Status -ne 200) { throw "the session cookie answered $($r.Status)" }
+            $r = Invoke-WrRaw $sh.Port '/api/shell' @{ 'X-Clip-Token' = $tok } 'GET' $shHost $null $wrFrom; if ($r.Status -ne 200) { throw "the session as a header answered $($r.Status)" }
+            $r = Invoke-WrRaw $sh.Port '/api/shell' @{ Cookie = "cs_token=$shCode" } 'GET' $shHost $null $wrFrom; if ($r.Status -ne 403) { throw "the CODE as a cookie answered $($r.Status)" }
+            $r = Invoke-WrRaw $sh.Port '/api/shell' @{ 'X-Clip-Token' = $shCode } 'GET' $shHost $null $wrFrom; if ($r.Status -ne 403) { throw "the CODE as a header answered $($r.Status)" }
+            $r = Invoke-WrRaw $sh.Port '/' @{ Cookie = "cs_token=$tok" } 'GET' $shHost $null $wrFrom; if ($r.Status -ne 200 -or $r.Headers.ContainsKey('set-cookie')) { throw "the page with a session answered $($r.Status) / set a cookie" }
+            $r = Invoke-WrRaw $sh.Port ('/?t=' + $shCode) @{} 'GET' $shHost $null ''; if ($r.Status -ne 403) { throw "the pass code opened the page for the PC ($($r.Status))" }
         }
-        foreach ($f in @(Get-ChildItem -LiteralPath $wrTmp -Filter 'log-*.log' -File) + @(Get-Item -LiteralPath (Join-Path $root 'errors.log') -ErrorAction SilentlyContinue) + @(Get-Item -LiteralPath $wrKsLog)) {
-            if ($f -and [IO.File]::ReadAllText($f.FullName).Contains($code)) { throw "$($f.Name) holds the code" }
+        Check 'M15 item 5 (live): after 10 wrong codes from one address that address is answered 429 (with Retry-After) even with the right code, another address is not, and when the wait ends the right code works' {
+            if (-not $sh) { throw "the server did not start with the test seams: $shErr" }
+            $w = '?t=abcdefghjkmnpqrstuvwxyz3'
+            for ($i = 1; $i -le 10; $i++) { $r = Invoke-WrRaw $sh.Port "/$w" @{} 'GET' $shHost $null '127.0.0.3'; if ($r.Status -ne 403) { throw "wrong try $i answered $($r.Status)" } }
+            $r = Invoke-WrRaw $sh.Port ('/?t=' + $shCode) @{} 'GET' $shHost $null '127.0.0.3'
+            if ($r.Status -ne 429) { throw "the right code after 10 wrong ones answered $($r.Status)" }
+            if ($r.Headers.ContainsKey('set-cookie')) { throw 'a cookie was set while it waited' }
+            if (-not $r.Headers.ContainsKey('retry-after') -or [int]($r.Headers['retry-after'] -join '') -gt 3) { throw "retry-after: $($r.Headers['retry-after'])" }
+            $o = Invoke-WrRaw $sh.Port ('/?t=' + $shCode) @{} 'GET' $shHost $null $wrFrom; if ($o.Status -ne 302) { throw "another address answered $($o.Status)" }
+            $l = Invoke-WrRaw $sh.Port ('/?t=' + $shCode) @{} 'GET' ($shHost) $null ''; if ($l.Status -ne 403) { throw "the PC answered $($l.Status)" }
+            Start-Sleep -Milliseconds 3600
+            $r = Invoke-WrRaw $sh.Port ('/?t=' + $shCode) @{} 'GET' $shHost $null '127.0.0.3'; if ($r.Status -ne 302) { throw "after the wait the right code answered $($r.Status)" }
+            for ($k = 1; $k -le 2; $k++) { for ($i = 1; $i -le 9; $i++) { [void](Invoke-WrRaw $sh.Port "/$w" @{} 'GET' $shHost $null '127.0.0.3') }; $r = Invoke-WrRaw $sh.Port ('/?t=' + $shCode) @{} 'GET' $shHost $null '127.0.0.3'; if ($r.Status -ne 302) { throw "9 wrong and the right code (round $k) answered $($r.Status): the right code did not clear the count" } }
+        }
+        Check 'M15 item 1 (live): a session ends at its time (3 s here, 12 h without the test seam): the cookie then gets the same 403 as none' {
+            if (-not $sh) { throw "the server did not start with the test seams: $shErr" }
+            $a = Invoke-WrRaw $sh.Port ('/?t=' + $shCode) @{} 'GET' $shHost $null $wrFrom
+            $tok = [regex]::Match(($a.Headers['set-cookie'] -join ' '), 'cs_token=([0-9a-f]{64})').Groups[1].Value
+            $r = Invoke-WrRaw $sh.Port '/api/shell' @{ Cookie = "cs_token=$tok" } 'GET' $shHost $null $wrFrom; if ($r.Status -ne 200) { throw "at once: $($r.Status)" }
+            Start-Sleep -Milliseconds 3600
+            $r = Invoke-WrRaw $sh.Port '/api/shell' @{ Cookie = "cs_token=$tok" } 'GET' $shHost $null $wrFrom; if ($r.Status -ne 403 -or $r.Text -cne $script:wrOffRefusal) { throw "after its time: $($r.Status) $($r.Text)" }
+        }
+    } finally { Stop-WrServer $sh }
+
+    $nc = $null
+    try {
+        $codeBefore = Get-WrStoredCode
+        $ncErr = ''; try { $nc = Start-WrServer (Get-WrLanArgs '' @('-NewRemoteCode')) $wrMainEnv 1 } catch { $ncErr = $_.Exception.Message }
+        $codeNow = Get-WrStoredCode
+        Check 'M15 item 1: -NewRemoteCode makes a new pass code: the old one no longer opens anything, the new one does (and a restart has already ended every session: they are in memory only)' {
+            if (-not $nc) { throw "the server did not start with -NewRemoteCode: $ncErr" }
+            if (-not $codeBefore -or -not $codeNow -or $codeNow -ceq $codeBefore) { throw 'the code did not change' }
+            $r = Invoke-WrRaw $nc.Port ('/?t=' + $codeBefore) @{} 'GET' "${wrLanName}:$($nc.Port)" $null $wrFrom; if ($r.Status -ne 403) { throw "the old code answered $($r.Status)" }
+            $r = Invoke-WrRaw $nc.Port '/api/shell' @{ Cookie = $rem.Cookie } 'GET' "${wrLanName}:$($nc.Port)" $null $wrFrom; if ($r.Status -ne 403) { throw "an old session answered $($r.Status)" }
+            $s = Get-WrRemoteSession $nc $codeNow $wrFrom $wrLanName; $r = Invoke-WrGet $nc $s '/api/shell'; if ($r.Status -ne 200) { throw "the new code answered $($r.Status)" }
+        }
+    } finally { Stop-WrServer $nc }
+
+    $mac = $null
+    try {
+        $hashBefore = Get-WrHash $wrStoreFile; $ksLogBefore = $(if (Test-Path -LiteralPath $wrKsLog) { [IO.File]::ReadAllText($wrKsLog) } else { '' })
+        $mac = Start-WrServer (Get-WrLanArgs) $wrKsEnv 1
+        $macCode = Get-WrKeychainCode; if ($macCode -and -not $wrCodes.Contains($macCode)) { [void]$wrCodes.Add($macCode) }
+        Check 'M15 item 2: the Mac way is as it was: with only the keychain stand-in the code is kept through it (its log shows the server asking, and the text of the code is not in the log), a session opens with it, and the sealed file is not touched' {
+            if (-not (Test-Path -LiteralPath $wrKsLog)) { throw 'the stand-in was never asked' }
+            $kl = [IO.File]::ReadAllText($wrKsLog); if ($kl -notmatch "find-generic-password -s ClipStudio -a $wrCodeName" -or $kl -notmatch 'STDIN add-generic-password') { throw "the stand-in log: $kl" }
+            if ($macCode -cnotmatch '^[a-hj-km-np-z2-9]{24}$' -or $kl.Contains($macCode)) { throw 'the code has the wrong shape or is in the log' }
+            $s = Get-WrRemoteSession $mac $macCode $wrFrom $wrLanName; $r = Invoke-WrGet $mac $s '/api/shell'; if ($r.Status -ne 200) { throw "a session answered $($r.Status)" }
+            if ((Get-WrHash $wrStoreFile) -ne $hashBefore) { throw 'the sealed file changed' }
+        }
+    } finally { Stop-WrServer $mac }
+
+    Check 'the pass code never appeared in an answer''s body or headers (the Set-Cookie of the exchange included: it holds a session, never the code), nor in a log, nor in the sealed file, nor on a console line but -ShowRemoteLink''s' {
+        if (-not $code) { throw 'no code to look for' }
+        [void](Get-WrStoredCode); if ($macCode -and -not $wrCodes.Contains($macCode)) { [void]$wrCodes.Add($macCode) }
+        foreach ($c in $wrCodes) {
+            foreach ($x in $wrSaw) {
+                if ($x.Text.Contains($c)) { throw "the body of $($x.Path) holds a code" }
+                if ($x.Head.Contains($c)) { throw "a header of $($x.Path) holds a code" }
+                if ($x.Cookie.Contains($c)) { throw "a cookie set by $($x.Path) holds a code" }
+            }
+            foreach ($f in @(Get-ChildItem -LiteralPath $wrTmp -Filter 'log-*.log' -File) + @(Get-Item -LiteralPath (Join-Path $root 'errors.log') -ErrorAction SilentlyContinue) + @(Get-Item -LiteralPath $wrKsLog -ErrorAction SilentlyContinue)) {
+                if ($f -and [IO.File]::ReadAllText($f.FullName).Contains($c)) { throw "$($f.Name) holds a code" }
+            }
+            if ((Test-Path -LiteralPath $wrStoreFile) -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($wrStoreFile)).Contains($c)) { throw 'the sealed file holds a code as text' }
         }
         if ([string]$on.Lines[0] -match [regex]::Escape($code)) { throw 'the start line holds the code' }
     }
-}
-Check 'the real user environment variable of the pass code is as it was before the run (read only, never written by a test)' {
-    if ([Environment]::GetEnvironmentVariable($wrCodeName, 'User') -ne $wrUserCodeBefore) { throw 'it changed' }
 }
 foreach ($n in $wrNotes) { Write-Output "  measured: $n" }
 try { Remove-Item -LiteralPath $wrTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }

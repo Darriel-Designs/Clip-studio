@@ -4,7 +4,7 @@
 #   Token, Port, AllowedHosts, AllowedOrigins, TestHooks, Root, Forms (the anti-forgery tokens handed out with the page), Jobs (the long jobs), Lock, LogFile, SettingsFile,
 #   SeenFile, Seams (the test seams, -TestHooks only: Get-ClipSeam), Stop (true asks the server to end), HostExe (the PowerShell the server runs under; jobs run under it too),
 #   Lan (started with -Lan: other devices may reach it) and RemoteCode (their pass code; '' without -Lan). Remote-View.ps1 marks each request LOCAL or REMOTE and holds a
-#   REMOTE one to the pass code and to its allow-list (fail closed); a handler finds the mark in $R.Remote.
+#   REMOTE one to a live session of the pass code and to its allow-list (fail closed); a handler finds the mark in $R.Remote.
 #     Register-ClipUpload -Page brand -Name logo -Types png, jpg -Folder 'uploads/logo' -Handler { param($R, $Stored) Out-ClipDone "stored $($Stored.Name)" }
 # A route file (Routes\<page>.ps1) does only this:
 #     Register-ClipRoute -Method GET  -Page brand -Path '/api/brand'      -Handler { param($R) Out-ClipJson (Get-Brand) }
@@ -403,10 +403,10 @@ function Test-ClipFormToken([string]$t) {
 #   3 the anti-forgery token of one load of the page, in the X-Clip-Form header
 #   4 the action is on the allow-list (a POST path a route file registered)
 #   5 the body is JSON (Content-Type application/json), its length is stated (no chunked body) and is no more than the action's cap (64 KB at most)
-#   (a request from another device, $Remote, is held to the pass code instead of the start token: Remote-View.ps1)
+#   (a request from another device, $Remote, is held to a live session of the pass code instead of the start token: Remote-View.ps1)
 function Test-ClipWriteGuard($req, [string]$Path, [bool]$Remote = $false) {
-    $want = $(if ($Remote) { [string]$ClipShared.RemoteCode } else { $ClipShared.Token })
-    if (-not (Test-SameText (Get-CookieToken $req) $want)) { return @(403, 'Changing anything needs the page Clip Studio opened.') }
+    $tokOk = $(if ($Remote) { Test-ClipRemoteSession (Get-CookieToken $req) } else { Test-SameText (Get-CookieToken $req) $ClipShared.Token })      # another device: a live SESSION (the pass code itself is never a cookie); this PC: the start token
+    if (-not $tokOk) { return @(403, 'Changing anything needs the page Clip Studio opened.') }
     $origin = [string]$req.Headers['Origin']
     if (-not $origin -or -not ($ClipShared.AllowedOrigins -contains $origin.ToLower())) { return @(403, 'Only Clip Studio''s own page can change anything.') }
     $site = [string]$req.Headers['Sec-Fetch-Site']; if ($site -and $site -ne 'same-origin') { return @(403, 'Only Clip Studio''s own page can change anything.') }
@@ -482,6 +482,7 @@ function Invoke-ClipRequest($ctx) {
     # 2. a change: every guard, then the action
     if ($m -eq 'POST') {
         if ($ClipShared.TestHooks -and $path -eq '/api/probe-report') { Invoke-ClipProbeReport $req $res; return }
+        if ($remote) { $gate = Get-ClipRemoteGate $req 'POST' $path (Get-CookieToken $req); if ($gate) { Send-ClipRemoteGate $res $gate; return } }      # no live session: counted, never logged by its path (M15)
         $g = Test-ClipWriteGuard $req $path $remote
         if ($g) { if ($g[0] -ne 404) { Write-ClipLog "POST $path refused ($($g[0])): $($g[1])" }; Send-Text $res $g[0] $g[1]; return }
         $route = $script:ClipPosts[$path]
@@ -494,12 +495,17 @@ function Invoke-ClipRequest($ctx) {
         Send-ClipReply $req $res $reply ($path.Substring(5).Replace('/', '.'))
         return
     }
-    # 3. reading: the token in the header, the cookie, or (for the page itself) the query
-    $tok = [string]$req.Headers['X-Clip-Token']; if (-not $tok) { $tok = Get-CookieToken $req }
-    $viaQuery = $false; if (-not $tok -and $path -eq '/') { $tok = Get-QueryValue $req 't'; $viaQuery = [bool]$tok }
-    $want = $(if ($remote) { [string]$ClipShared.RemoteCode } else { $ClipShared.Token })      # another device: the pass code only; this PC: the start token only
-    if (-not (Test-SameText $tok $want)) { Send-Text $res 403 'This address needs the link Clip Studio printed when it started.'; return }
-    if ($viaQuery) { $res.Headers.Add('Set-Cookie', "cs_token=$want; Path=/; HttpOnly; SameSite=Strict") }
+    # 3. reading: the token in the header, the cookie, or (for the page itself) the query. Another device: a live session (Remote-View.ps1: the pass code is exchanged once, in ?t=, for one)
+    if ($remote) {
+        $rt = [string]$req.Headers['X-Clip-Token']; if (-not $rt) { $rt = Get-CookieToken $req }
+        $gate = Get-ClipRemoteGate $req $m $path $rt; if ($gate) { Send-ClipRemoteGate $res $gate; return }
+    } else {
+        $tok = [string]$req.Headers['X-Clip-Token']; if (-not $tok) { $tok = Get-CookieToken $req }
+        $viaQuery = $false; if (-not $tok -and $path -eq '/') { $tok = Get-QueryValue $req 't'; $viaQuery = [bool]$tok }
+        $want = $ClipShared.Token      # this PC: the start token only
+        if (-not (Test-SameText $tok $want)) { Send-Text $res 403 'This address needs the link Clip Studio printed when it started.'; return }
+        if ($viaQuery) { $res.Headers.Add('Set-Cookie', "cs_token=$want; Path=/; HttpOnly; SameSite=Strict") }
+    }
     if ($remote) { $no = Get-ClipRemoteRefusal $m $path $true; if ($no) { Write-ClipLog "$m $path refused (501): from another device"; Send-Text $res 501 $no; return } }
     if ($path -eq '/') {
         $html = [IO.File]::ReadAllText((Join-Path $script:WebRoot 'index.html'))
@@ -525,15 +531,21 @@ function Invoke-ClipRequest($ctx) {
         if (-not $f) { Send-Text $res 404 'Not a finished clip.'; return }
         if ($path -eq '/media/clip') { Send-File $req $res $f.FullName; return }
         $at = 0.5; $d = 0.0; if ([double]::TryParse([string](Get-QueryValue $req 'at'), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d) -and $d -ge 0) { $at = $d }
-        $facts = Get-PreviewFacts $f; if ($null -ne $facts.Length -and $at -gt [double]$facts.Length - 0.1) { $at = [Math]::Max(0.0, [double]$facts.Length / 2) }
-        $still = Get-PreviewPoster $f $at
+        $facts = Get-PreviewFacts $f
+        if ($remote) { $at = Get-ClipRemoteStillAt $at $facts.Length }      # another device: a whole second, one ffmpeg at a time, a capped cache of its own (M15)
+        elseif ($null -ne $facts.Length -and $at -gt [double]$facts.Length - 0.1) { $at = [Math]::Max(0.0, [double]$facts.Length / 2) }
+        $still = $(if ($remote) { Get-ClipRemoteStill $f $at } else { Get-PreviewPoster $f $at })
         if (-not $still) { Send-Text $res 404 'No still could be made of this clip.'; return }
         Send-File $req $res $still; return
     }
     $route = $script:ClipGets[$path]
     if ($route) {
         $R = [pscustomobject]@{ Path = $path; Request = $req; Body = $null; Page = $route.Page; Remote = $remote }
-        Send-ClipReply $req $res (& $route.Handler $R); return
+        if (-not $remote) { Send-ClipReply $req $res (& $route.Handler $R); return }
+        # another device: the picture-making routes one ffmpeg at a time, and the answer without what it may not see (Remote-View.ps1)
+        $reply = $(if ($script:ClipRemoteFfmpegGets -ccontains $path) { Invoke-ClipRemoteFfmpeg { & $route.Handler $R } } else { & $route.Handler $R })
+        if ($null -eq $reply) { Send-Text $res 503 'Busy making pictures: try again in a moment.'; return }
+        Send-ClipReply $req $res (Select-ClipRemoteReply $path $reply); return
     }
     Send-Text $res 404 'Not here.'
 }
