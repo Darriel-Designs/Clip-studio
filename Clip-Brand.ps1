@@ -23,14 +23,10 @@ $brandPanelH = $(if ($c.Room) { 544 } else { 440 }); $nextH = $(if ($c.Room) { 4
 # Control room: a short label where a sentence stood; the whole sentence is the control's tooltip (nothing is dropped)
 $brandSub = $(if ($c.Room) { 'Your page, as a stranger sees it' } else { 'Your page, as a stranger sees it. Every cover takes its colour, lettering and layout from here.' }); $brandSubTip = $(if ($c.Room) { ' ToolTip="Your page, as a stranger sees it. Every cover takes its colour, lettering and layout from here."' } else { '' })
 $punchSub = $(if ($c.Room) { 'CAPITALS or *stars* mark the punch words' } else { 'Words in CAPITALS, or between *stars*, are the punch words and get the accent.' }); $punchSubTip = $(if ($c.Room) { ' ToolTip="Words in CAPITALS, or between *stars*, are the punch words and get the accent."' } else { '' })
-$swatches = @{
-    accent = '#FFD400', '#FF5A1F', '#C8201A', '#E8336D', '#8B5CFF', '#2F6BFF', '#B8F04A', '#D9B45B'
-    ink    = '#0B0B0F', '#141210', '#0A1A2F', '#1A0B2E', '#10231C', '#2A0F12'
-    paper  = '#FFFFFF', '#F5F3EE', '#F4EFE6', '#FFF7F0', '#F2F0E6', '#EAF2FF'
-}
-$roles = @(@('accent', 'Accent', 'The one colour that is yours: punch words, the series strip, the rule. Use it sparingly and it gets noticed.'),
-           @('ink', 'Ink', 'The dark: the shade behind the words, and the words on a paper card.'),
-           @('paper', 'Paper', 'The light: the headline on a shade, and the card itself.'))
+# The swatches and the three colours' names come from Brand-Model.ps1, shared with the web page (Routesrand.ps1).
+. (Join-Path $PSScriptRoot 'Brand-Model.ps1')
+$swatches = $script:BrandSwatches
+$roles = @($script:BrandRoles | ForEach-Object { , @($_.Key, $_.Label, $_.Tip) })
 $tabs = @(@('kits', 'Kits'), @('identity', 'Identity'), @('colour', 'Colour'), @('type', 'Type'), @('cover', 'Cover'), @('more', 'More'))
 $pairNames = @(Get-BrandPairNames)
 

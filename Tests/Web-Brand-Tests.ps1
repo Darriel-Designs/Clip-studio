@@ -180,7 +180,8 @@ try {
             $bytes = [IO.File]::ReadAllBytes($p); foreach ($x in $bytes) { if ($x -gt 127) { throw "$f has a byte over 127" } }; $cr = @($bytes | Where-Object { $_ -eq 13 }).Count; $lf = @($bytes | Where-Object { $_ -eq 10 }).Count; if ($cr -ne 0 -and $cr -ne $lf) { throw "$f mixes CRLF and LF line ends" }
         }
         $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\brand\page.js')); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(', 'setAttribute(''style''', 'DOMParser', 'createContextualFragment') { if ($js.Contains($bad)) { throw "page.js uses $bad" } }
-        $rt = [IO.File]::ReadAllText((Join-Path $root 'Routes\brand.ps1')); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'WindowStyle', 'System.Windows', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'OpenFileDialog', 'Invoke-EdgeShot', 'New-BrandPreview', 'msedge') { if ($rt.Contains($bad)) { throw "Routes\brand.ps1 uses $bad" } }
+        $rt = [IO.File]::ReadAllText((Join-Path $root 'Routes\brand.ps1')); if ($rt.Contains('# COPIED FROM')) { throw 'a copied block is back in the route (its home is Brand-Model.ps1 / Hook-Cover.ps1)' }
+        foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'WindowStyle', 'System.Windows', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'OpenFileDialog', 'Invoke-EdgeShot', 'New-BrandPreview', 'msedge') { if ($rt.Contains($bad)) { throw "Routes\brand.ps1 uses $bad" } }
         if ($rt -match "'[A-Za-z]:\\") { throw 'a drive path in the route' }
         $css = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\brand\page.css')); foreach ($line in ($css -split "`n")) { if ($line -match '(:\s*|\s|,)#[0-9A-Fa-f]{3,8}(?![-\w])') { throw "page.css types a colour: $line" } }
     }
@@ -233,10 +234,11 @@ try {
                 $g = $d.Look.Checks.Items[$i]; $s = $(if ($want[$i].Ok) { $want[$i].Good } else { $want[$i].Bad })
                 Test-WsSame $g.Ok $want[$i].Ok "check $i Ok"; Test-WsSame $g.Key $want[$i].Key "check $i Key"
                 if (-not $s.StartsWith($g.Short)) { throw "check $i shows '$($g.Short)' for '$s'" }; if ($g.Full -and $g.Full -ne $s) { throw "check $i tooltip '$($g.Full)'" }
+                Test-WsSame $g.Short $want[$i].Short "check $i is the engine's own shown line (Cover-Design.ps1 Add-BrandCheckLine)"; Test-WsSame $g.Full $want[$i].Full "check $i is the engine's own tooltip"
                 if (@($g.Short -split '\s+').Count -gt 12) { throw "check $i shows $(@($g.Short -split '\s+').Count) words" }
             }
             Test-WsSame $d.Look.Checks.Count $(if (@($all | Where-Object { -not $_.Ok }).Count) { "$(@($all | Where-Object { -not $_.Ok }).Count) to fix" } else { "All $($all.Count) pass" }) 'the count'
-            $pal = @(Test-BrandPalette $eb); for ($i = 0; $i -lt $pal.Count; $i++) { Test-WsSame $d.Look.Palette[$i].Ok $pal[$i].Ok "palette $i"; $s = $(if ($pal[$i].Ok) { $pal[$i].Good } else { $pal[$i].Bad }); if (-not $s.StartsWith($d.Look.Palette[$i].Short)) { throw "palette $i" } }
+            $pal = @(Test-BrandPalette $eb); for ($i = 0; $i -lt $pal.Count; $i++) { Test-WsSame $d.Look.Palette[$i].Ok $pal[$i].Ok "palette $i"; $s = $(if ($pal[$i].Ok) { $pal[$i].Good } else { $pal[$i].Bad }); if (-not $s.StartsWith($d.Look.Palette[$i].Short)) { throw "palette $i" }; Test-WsSame $d.Look.Palette[$i].Short $pal[$i].Short "palette $i shown line" }
         }
 
         # ---------- one change, the engine's way ----------

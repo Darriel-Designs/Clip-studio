@@ -80,7 +80,7 @@ function Get-BrandFontFaceCss {
     $dir = Join-Path $PSScriptRoot 'Fonts'; $css = ''
     foreach ($w in @(@(400, 'Regular'), @(500, 'Medium'), @(600, 'SemiBold'), @(700, 'Bold'))) {
         $f = Join-Path $dir "Inter-$($w[1]).ttf"
-        if (Test-Path $f) { $css += "@font-face{font-family:'Inter';font-weight:$($w[0]);src:url('file:///$($f -replace '\\', '/')')}`n" }
+        if (Test-Path $f) { $css += "@font-face{font-family:'Inter';font-weight:$($w[0]);src:url('$(ConvertTo-CoverFileUrl $f)')}`n" }
     }
     return $css
 }
@@ -277,7 +277,17 @@ function Get-CoverTextRect($Brand, [int]$W, [int]$H, [string]$Template) {
 }
 
 # ---------- checks ----------
-# The palette, judged for reading. Each item is @{ Ok; Good; Bad }: one plain sentence either way.
+# A check's sentence as it is shown: its first clause (up to ": ", ". ", ", so " or "; "), 12 words or fewer, with the
+# whole sentence kept for a tooltip. @{ Short; Full } (Full is '' when the sentence is already that short).
+function Get-BrandShortLine([string]$Text) {
+    $t = ([string]$Text).Trim(); $s = $t
+    foreach ($cut in ': ', '. ', ', so ', '; ') { $i = $s.IndexOf($cut); if ($i -gt 0) { $s = $s.Substring(0, $i) } }
+    $s = $s.TrimEnd('.')
+    return [ordered]@{ Short = $s; Full = $(if ($s -ne $t.TrimEnd('.')) { $t } else { '' }) }
+}
+# Every check item gets Short and Full: the shown line and the whole sentence, of Good when it passes and of Bad when not.
+function Add-BrandCheckLine($Item) { $l = Get-BrandShortLine $(if ($Item.Ok) { $Item.Good } else { $Item.Bad }); $Item.Short = $l.Short; $Item.Full = $l.Full; return $Item }
+# The palette, judged for reading. Each item is @{ Ok; Good; Bad; Short; Full }: one plain sentence either way, and the line shown.
 function Test-BrandPalette($Brand) {
     $a = [string]$Brand.accent; $i = [string]$Brand.ink; $p = [string]$Brand.paper; $out = @()
     $ip = Get-ColourContrast $i $p
@@ -286,10 +296,10 @@ function Test-BrandPalette($Brand) {
     $out += @{ Ok = ($best -ge 4.5); Good = 'Words on the accent colour can be read'; Bad = 'The accent is a middle tone: neither ink nor paper reads on it. Go brighter or deeper' }
     $tpl = [string]$Brand.template; $bg = if ($tpl -eq 'card') { $p } else { $i }
     $out += @{ Ok = ((Get-ColourContrast $a $bg) -ge 3); Good = 'The accent stands out where this cover uses it'; Bad = $(if ($tpl -eq 'card') { 'The accent is too pale for the paper card, so punch words are boxed instead of coloured' } else { 'The accent is too dark to show on the shade, so punch words are boxed instead of coloured' }) }
-    return $out
+    return @($out | ForEach-Object { Add-BrandCheckLine $_ })
 }
 # The page, judged as a set. $Titles are the headlines of the covers in the grid; $Recent is what was really drawn
-# lately (the brand's own record, newest last). Each item is @{ Ok; Key; Good; Bad }.
+# lately (the brand's own record, newest last). Each item is @{ Ok; Key; Good; Bad; Short; Full }.
 function Test-BrandCohesion($Brand, [string[]]$Titles, $Recent) {
     $out = @(); $tpl = [string]$Brand.template; $titles = @($Titles | Where-Object { $_ })
     # 1. one look across the grid
@@ -322,7 +332,7 @@ function Test-BrandCohesion($Brand, [string[]]$Titles, $Recent) {
     # 7. the lettering is really on this PC
     $pr = Get-BrandPair $Brand
     if (-not (Test-BrandFont $pr.need)) { $out += @{ Ok = $false; Key = 'font'; Good = ''; Bad = "$($pr.head) is not on this PC, so covers are drawn in a stand-in. Pick another pair" } }
-    return $out
+    return @($out | ForEach-Object { Add-BrandCheckLine $_ })
 }
 
 # ---------- drawing ----------
@@ -497,7 +507,7 @@ function Get-CoverLayer([string]$Text, $Brand, [int]$W, [int]$H, [string]$Scope 
         $mono = Get-BrandMonogram ([string]$Brand.name) ([string]$Brand.handle); $logo = [string]$Brand.logo
         $mx = if ($tpl -eq 'spine') { 150 } else { 72 }; $my = if ($tpl -eq 'masthead') { 176 } elseif ($tpl -eq 'keyline') { 92 } else { 64 }
         $side = if ($tpl -eq 'masthead' -or $tpl -eq 'card' -or $tpl -eq 'keyline') { "right:$(if ($tpl -eq 'keyline') { 92 } else { 72 })px" } else { "left:${mx}px" }
-        if ($logo -and (Test-Path -LiteralPath $logo)) { $mark = "<div style=`"position:absolute;$side;top:${my}px;width:112px;height:112px;background:url('file:///$($logo -replace '\\', '/' -replace "'", '%27')') center/contain no-repeat`"></div>" }
+        if ($logo -and (Test-Path -LiteralPath $logo)) { $mark = "<div style=`"position:absolute;$side;top:${my}px;width:112px;height:112px;background:url('$((ConvertTo-CoverFileUrl $logo) -replace "'", '%27')') center/contain no-repeat`"></div>" }
         elseif ($mono) { $mark = "<div style=`"position:absolute;$side;top:${my}px;width:104px;height:104px;border-radius:52px;background:$cA;color:$onA;display:flex;align-items:center;justify-content:center;$numCss;font-size:$(if ($mono.Length -gt 1) { 46 } else { 58 })px`">$(& $enc $mono)</div>" }
     }
     $css = "$punch`n$emoji`n"; $shadeHtml = ''
@@ -539,12 +549,8 @@ function New-HookCoverLayer([string]$Text, [int]$W, [int]$H, [string]$OutDir, $B
 }
 
 # ---------- the Brand page's picture ----------
-# A stand-in for a clip's first frame when the creator has no clips yet: a head and shoulders against a soft
-# backdrop, a different colour for each tile, so the shade and the tint can be judged on something like a person.
-function Get-CoverStockBackground([int]$i) {
-    $h = (205 + 47 * $i) % 360; $x = 44 + (($i * 5) % 14)
-    return "background:radial-gradient(circle at $x% 39%,hsl($h,24%,70%) 0,hsl($h,24%,60%) 12.5%,transparent 13%),radial-gradient(ellipse 44% 30% at $x% 88%,hsl($h,26%,48%) 0,hsl($h,26%,40%) 99%,transparent 100%),linear-gradient(165deg,hsl($h,38%,38%),hsl($(($h + 35) % 360),42%,17%))"
-}
+# (The stock gradient tiles that stood in for a clip's frame are gone, by the audit's ruling 8: with no clips at all the
+# Brand page shows plain tiles.)
 # One cover on an upright 9:16 clip as a small tile $TileW wide: cropped to the middle 3:4 (a profile grid) or
 # whole (the feed). Returns @{ Css; Html; Height }.
 function Get-CoverTile([string]$Text, $Brand, [string]$Scope, [int]$TileW, [bool]$Cropped, [string]$Background, $Number) {

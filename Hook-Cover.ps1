@@ -6,8 +6,9 @@
 #      and sits inside that crop, in the same place and the same look on every clip. That is what makes a page cohesive.
 #   2. On the For You / Explore feed the first second decides the swipe. So the headline is big, has one highlighted
 #      punch phrase, and keeps clear of TikTok's own buttons and caption.
-# The picture is drawn by Microsoft Edge (already on Windows) running unseen, which gives colour emoji, blocks that
-# hug each line and balanced line breaks. If Edge is missing or drawing fails, the clip maker uses the plain box.
+# The picture is drawn by a Chromium browser running headless and unseen (Microsoft Edge, already on Windows; Edge or
+# Google Chrome on a Mac), which gives colour emoji, blocks that hug each line and balanced line breaks. If there is no
+# such browser or drawing fails, the clip maker uses the plain box.
 # Dot-source after Common.ps1. ASCII-only source.
 
 $script:BrandFile = if ($env:CLIP_BRAND_FILE) { $env:CLIP_BRAND_FILE } else { Join-Path $PSScriptRoot 'brand.json' }
@@ -96,18 +97,50 @@ function Get-HookCoverMargin([int]$H, $Brand) {
     switch ([string]$Brand.position) { 'top' { return [int]($H * 0.11) } 'middle' { return [int]($H * 0.34) } default { return [int]($H * 0.17) } }
 }
 
+# The browser that draws the covers. Get-ClipBrowserExe (Platform.ps1) answers when the engine has it; until then the
+# same places are asked here: CLIP_BROWSER_EXE first (a test, or a browser somewhere else), then on Windows Edge where it
+# always was, on a Mac Microsoft Edge and then Google Chrome, in /Applications or ~/Applications. Safari has no headless
+# mode, so a Mac with neither gets $null: the clip is made with the plain box, and Check-Setup says the browser is missing.
+$script:CoverMacBrowsers = @('Microsoft Edge.app/Contents/MacOS/Microsoft Edge', 'Google Chrome.app/Contents/MacOS/Google Chrome')
+$script:CoverMacAppRoots = $null      # $null: /Applications, then ~/Applications (a test points it at a scratch folder)
 function Get-EdgePath {
-    foreach ($p in "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe", "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe") { if ($p -and (Test-Path $p)) { return $p } }
+    if (Get-Command Get-ClipBrowserExe -ErrorAction SilentlyContinue) { return (Get-ClipBrowserExe) }
+    $own = [string]$env:CLIP_BROWSER_EXE; if ($own -and (Test-Path -LiteralPath $own -PathType Leaf)) { return $own }
+    if (Test-ClipIsWindows) {
+        $exe = Get-ClipToolName 'msedge'
+        foreach ($p in "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\$exe", "$env:ProgramFiles\Microsoft\Edge\Application\$exe", "$(Get-ClipDataDir 'Local')\Microsoft\Edge\Application\$exe") { if ($p -and (Test-Path $p)) { return $p } }
+        return $null
+    }
+    if (Test-ClipIsMac) {
+        $roots = $script:CoverMacAppRoots; if ($null -eq $roots) { $roots = @('/Applications', (Join-Path (Get-ClipDataDir 'Home') 'Applications')) }
+        foreach ($app in $script:CoverMacBrowsers) { foreach ($r in @($roots)) { $p = Join-Path $r $app; if (Test-Path -LiteralPath $p -PathType Leaf) { return $p } } }
+    }
     return $null
 }
+# A file as an address the browser opens: file:///C:/... on Windows (exactly as before), file:///Users/... on a Mac.
+function ConvertTo-CoverFileUrl([string]$Path) {
+    if (Test-ClipIsWindows) { return "file:///$($Path -replace '\\', '/')" }
+    return 'file://' + $Path
+}
+# The colour emoji face the browser draws emoji in: Segoe UI Emoji on Windows (as always), Apple Color Emoji on a Mac,
+# Noto Color Emoji elsewhere. As CSS, quoted.
+function Get-CoverEmojiFace {
+    if (Test-ClipIsWindows) { return "'Segoe UI Emoji'" }
+    if (Test-ClipIsMac) { return "'Apple Color Emoji'" }
+    return "'Noto Color Emoji'"
+}
 # Draws one web page to a picture with a see-through background. $true when the picture was made.
+# The browser is started directly through .NET (the PowerShell cmdlet's -WindowStyle exists on Windows only): no shell, no
+# console window, and headless, so no window on either machine; what it prints is read and thrown away so it can never stall.
 function Invoke-EdgeShot([string]$HtmlPath, [string]$PngPath, [int]$Width, [int]$Height, [double]$Scale = 1, [string]$ProfileName = 'clip-hook-edge', [switch]$NoWait) {
     $edge = Get-EdgePath; if (-not $edge) { return $false }
     Remove-Item $PngPath -Force -ErrorAction SilentlyContinue
     $prof = Join-Path (Get-ClipTempDir) $ProfileName
     $inv = [Globalization.CultureInfo]::InvariantCulture
-    $edgeArgs = "--headless=new --disable-gpu --no-first-run --no-default-browser-check --disable-extensions --hide-scrollbars --allow-file-access-from-files --force-device-scale-factor=$($Scale.ToString('0.##', $inv)) --default-background-color=00000000 --user-data-dir=`"$prof`" --window-size=$Width,$Height --screenshot=`"$PngPath`" `"file:///$($HtmlPath -replace '\\', '/')`""
-    $hs = Get-ClipHiddenStyle; $p = Start-Process $edge -ArgumentList $edgeArgs @hs -PassThru
+    $edgeArgs = "--headless=new --disable-gpu --no-first-run --no-default-browser-check --disable-extensions --hide-scrollbars --allow-file-access-from-files --force-device-scale-factor=$($Scale.ToString('0.##', $inv)) --default-background-color=00000000 --user-data-dir=`"$prof`" --window-size=$Width,$Height --screenshot=`"$PngPath`" `"$(ConvertTo-CoverFileUrl $HtmlPath)`""
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $edge; $psi.Arguments = $edgeArgs
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($psi); $p.BeginOutputReadLine(); $p.BeginErrorReadLine()
     if ($NoWait) { return $p }      # the caller watches for the picture itself, so a window stays responsive
     if (-not $p.WaitForExit(25000)) { try { $p.Kill() } catch { Add-SilentError $_ } }
     for ($i = 0; $i -lt 20 -and -not (Test-Path $PngPath); $i++) { Start-Sleep -Milliseconds 150 }
@@ -157,12 +190,12 @@ function Get-HookCoverCss($Brand, [int]$fs, [string]$scope = '') {
     }
     # Emoji. "sticker": bigger, tilted, richer colour, a dark cartoon edge and a soft drop shadow, so it reads as a sticker
     # slapped on the cover. They are drawn from the system's colour emoji as shapes, so they stay sharp at any size.
-    $inv = [Globalization.CultureInfo]::InvariantCulture; $os = $o.ToString('0.#', $inv)
+    $inv = [Globalization.CultureInfo]::InvariantCulture; $os = $o.ToString('0.#', $inv); $face = Get-CoverEmojiFace
     if ([string]$b.emoji -eq 'sticker') {
-        $css += "$scope .e{display:inline-block;font-family:'Segoe UI Emoji';font-weight:400;-webkit-text-stroke:0;font-size:1.26em;line-height:1;vertical-align:-0.14em;margin:0 0.03em 0 0.08em;transform:rotate(-8deg);text-transform:none;" +
+        $css += "$scope .e{display:inline-block;font-family:$face;font-weight:400;-webkit-text-stroke:0;font-size:1.26em;line-height:1;vertical-align:-0.14em;margin:0 0.03em 0 0.08em;transform:rotate(-8deg);text-transform:none;" +
                 "filter:saturate(1.4) contrast(1.08) brightness(1.04) drop-shadow(${os}px 0 0 #0b0b0d) drop-shadow(-${os}px 0 0 #0b0b0d) drop-shadow(0 ${os}px 0 #0b0b0d) drop-shadow(0 -${os}px 0 #0b0b0d) drop-shadow(0 $([int]($fs * 0.06))px $([int]($fs * 0.05))px rgba(0,0,0,.45))}`n"
     } else {
-        $css += "$scope .e{display:inline-block;font-family:'Segoe UI Emoji';font-weight:400;-webkit-text-stroke:0;line-height:1;vertical-align:-0.06em;text-transform:none}`n"
+        $css += "$scope .e{display:inline-block;font-family:$face;font-weight:400;-webkit-text-stroke:0;line-height:1;vertical-align:-0.06em;text-transform:none}`n"
     }
     return $css
 }
@@ -241,70 +274,133 @@ function Add-HookCoverToGraph([string]$Graph, [string]$RelPath, [int]$CoverH, [i
 }
 
 # ---------- preview for the Brand page ----------
-# Up to $Count of the creator's own clips as sample material: @{ Title; Frame (a 9:16 still, cached) }.
-function Get-BrandSamples([int]$Count = 9) {
-    $out = @(); $cache = Join-Path $script:ToolsDir 'brandframes'; New-Item -ItemType Directory -Force $cache | Out-Null
-    $root = Get-HighlightsRoot
-    $ff = Get-ClipFfmpeg
-    if ($ff -and (Test-Path $root)) {
-        foreach ($tf in (Get-ChildItem $root -Recurse -Filter clips.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {
-            $metas = @(); try { $metas = @((Get-Content $tf.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ }
+# His own clips as sample material (the audit's ruling 8): every clip in a clips.json whose file is there counts, with or
+# without a headline (the song's name stands in for a missing one, as the Preview page does); the newest clips.json first,
+# at most $Count; never padded with stock. Each is [ordered]@{ Title; HasTitle; Song; Clip; Name; Payoff }. No frame is cut here.
+function Get-BrandSongTitle($m) {
+    foreach ($s in @($(if ($m.PSObject.Properties['moment'] -and $m.moment -and $m.moment.PSObject.Properties['song']) { $m.moment.song }), $(if ($m.PSObject.Properties['song']) { $m.song }))) {
+        if ($s -and $s.PSObject.Properties['title'] -and ([string]$s.title).Trim()) { return ([string]$s.title).Trim() }
+    }
+    return ''
+}
+function Find-BrandSamples([int]$Count = 9) {
+    $out = @(); $root = Get-HighlightsRoot
+    if ($root -and (Test-Path -LiteralPath $root)) {
+        foreach ($tf in (Get-ChildItem -LiteralPath $root -Recurse -Filter clips.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {
+            $metas = @(); try { $metas = @((Get-Content -LiteralPath $tf.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ }
             foreach ($m in $metas) {
                 if ($out.Count -ge $Count) { break }
-                if (-not $m.title -or -not $m.clip) { continue }
-                $clip = Join-Path $tf.DirectoryName "$($m.clip).mp4"; if (-not (Test-Path $clip)) { continue }
-                $jpg = Join-Path $cache ((($m.clip -replace '[^\w\- ]', '_')) + '.jpg')
-                if (-not (Test-Path $jpg)) { $at = if ($m.payoff) { [Math]::Max(0, [double]$m.payoff - 1) } else { 5 }; [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([string][int]$at), '-i', $clip, '-frames:v', '1', '-vf', 'crop=ih*9/16:ih,scale=540:960,eq=gamma=1.15', '-q:v', '4', $jpg) 'BelowNormal' $script:ToolsDir) }
-                if (Test-Path $jpg) { $out += @{ Title = [string]$m.title; Frame = $jpg } }
+                if (-not $m -or -not $m.PSObject.Properties['clip'] -or -not $m.clip) { continue }
+                $clip = Join-Path $tf.DirectoryName "$($m.clip).mp4"; if (-not (Test-Path -LiteralPath $clip)) { continue }
+                $title = ''; if ($m.PSObject.Properties['title']) { $title = ([string]$m.title).Trim() }
+                $song = Get-BrandSongTitle $m
+                $pay = $null; if ($m.PSObject.Properties['payoff'] -and $null -ne $m.payoff) { $pay = [double]$m.payoff }
+                $out += [ordered]@{ Title = $(if ($title) { $title } else { $song }); HasTitle = [bool]$title; Song = $song; Clip = $clip; Name = [string]$m.clip; Payoff = $pay }
             }
             if ($out.Count -ge $Count) { break }
         }
     }
-    # No clips yet: headlines of the kind this creator makes (Settings, What you make), short and long, so the page can be judged.
-    $stock = switch (Get-ContentKind) {
-        'reaction' { 'the FINAL CHORUS got him', 'he was NOT ready for that verse', 'this beat switch is CRAZY', 'first time hearing the whole album', 'why did nobody tell me about her', 'that bridge changed EVERYTHING', 'verse of the YEAR', 'I had to pause it', 'the outro broke him' }
-        'talk'     { 'the advice I wish I got at 20', 'nobody talks about THIS part', 'I was WRONG about it', 'three things that actually work', 'the question that changed my mind', 'stop doing this on camera', 'what the numbers REALLY say', 'it took me ten years to learn', 'the honest answer' }
-        'other'    { 'the part nobody shows you', 'I did NOT expect this', 'it finally worked', 'three tries. ONE result.', 'this is why I started', 'the mistake that cost me a week', 'watch what happens NEXT', 'what I would do differently', 'the short version' }
-        default    { 'sold my treasure for SIX BANDS', 'this NPC did NOT see it coming', 'worst getaway driver EVER', 'I should not have opened that door', 'he really tried to be a hero', 'the cops were NOT ready', 'one shot. ONE.', 'the plan lasted nine seconds', 'do NOT trust the bridge' }
-    }
-    for ($i = 0; $out.Count -lt $Count; $i++) { $out += @{ Title = $stock[$i % $stock.Count]; Frame = $null } }
     return $out
 }
+# No clips at all: headlines of the kind this creator makes (Settings, What you make), short and long, so the page can be judged.
+function Get-BrandStockTitles {
+    switch (Get-ContentKind) {
+        'reaction' { return @('the FINAL CHORUS got him', 'he was NOT ready for that verse', 'this beat switch is CRAZY', 'first time hearing the whole album', 'why did nobody tell me about her', 'that bridge changed EVERYTHING', 'verse of the YEAR', 'I had to pause it', 'the outro broke him') }
+        'talk'     { return @('the advice I wish I got at 20', 'nobody talks about THIS part', 'I was WRONG about it', 'three things that actually work', 'the question that changed my mind', 'stop doing this on camera', 'what the numbers REALLY say', 'it took me ten years to learn', 'the honest answer') }
+        'other'    { return @('the part nobody shows you', 'I did NOT expect this', 'it finally worked', 'three tries. ONE result.', 'this is why I started', 'the mistake that cost me a week', 'watch what happens NEXT', 'what I would do differently', 'the short version') }
+        default    { return @('sold my treasure for SIX BANDS', 'this NPC did NOT see it coming', 'worst getaway driver EVER', 'I should not have opened that door', 'he really tried to be a hero', 'the cops were NOT ready', 'one shot. ONE.', 'the plan lasted nine seconds', 'do NOT trust the bridge') }
+    }
+}
+# Where the sample frames are kept: the app's cache folder (Get-ClipCacheDir) when the engine has it, else tools\brandframes as before.
+function Get-BrandFrameDir {
+    if (Get-Command Get-ClipCacheDir -ErrorAction SilentlyContinue) { return (Join-Path (Get-ClipCacheDir) 'brandframes') }
+    return (Join-Path $script:ToolsDir 'brandframes')
+}
+# One sample's 9:16 frame: the moment before the payoff (else 5 s in), cropped 9:16, 540 x 960, lifted a little; cut once into
+# $CacheDir (default Get-BrandFrameDir) under a name that changes when the clip does. The JPEG's path, or $null (no ffmpeg, no file).
+function Get-BrandSampleFrame($Sample, [string]$CacheDir = '') {
+    if (-not $Sample -or -not $Sample.Clip) { return $null }
+    $f = Get-Item -LiteralPath $Sample.Clip -ErrorAction SilentlyContinue; if (-not $f) { return $null }
+    $at = if ($null -ne $Sample.Payoff) { [Math]::Max(0, [double]$Sample.Payoff - 1) } else { 5 }
+    if (-not $CacheDir) { $CacheDir = Get-BrandFrameDir }
+    try { New-Item -ItemType Directory -Force $CacheDir | Out-Null } catch { Add-SilentError $_; return $null }
+    $sha = [Security.Cryptography.SHA1]::Create()
+    try { $key = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$($f.FullName)|$($f.Length)|$($f.LastWriteTimeUtc.Ticks)|$([int]$at)"))) -replace '-', '').Substring(0, 20).ToLower() } finally { $sha.Dispose() }
+    $jpg = Join-Path $CacheDir "brandframe-$key.jpg"
+    if ((Test-Path -LiteralPath $jpg) -and (Get-Item -LiteralPath $jpg).Length -gt 0) { return $jpg }
+    $ff = Get-ClipFfmpeg; if (-not $ff) { return $null }
+    $tmp = $jpg + '.' + [Guid]::NewGuid().ToString('N') + '.jpg'
+    [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([string][int]$at), '-i', $f.FullName, '-frames:v', '1', '-vf', 'crop=ih*9/16:ih,scale=540:960,eq=gamma=1.15', '-q:v', '4', $tmp) 'BelowNormal')
+    if (Test-Path -LiteralPath $tmp) { try { Move-Item -LiteralPath $tmp -Destination $jpg -Force } catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }
+    if ((Test-Path -LiteralPath $jpg) -and (Get-Item -LiteralPath $jpg).Length -gt 0) { return $jpg }
+    return $null
+}
+# Up to $Count of his own clips with their frames, for the Brand page's picture: @{ Title; Frame (a 9:16 still, or $null) }.
+# No clips is an empty list: New-BrandPreview then shows the stock headlines on plain tiles.
+function Get-BrandSamples([int]$Count = 9) { return @(Find-BrandSamples $Count | ForEach-Object { @{ Title = [string]$_.Title; Frame = (Get-BrandSampleFrame $_) } }) }
+# The numbers Count up puts on the covers of the grid (Get-CoverNumber): a headline with its own #n or a number on record keeps
+# it; the others get the numbers Count up would hand out, the oldest tile (the last) first, one per headline (the same
+# headline twice is one number, as the record keys it). Returns @{ tile index = number }; empty unless the brand counts up.
+function Get-BrandPreviewNumbers($Brand, [string[]]$Titles) {
+    $nums = @{}; $auto = ([string]$Brand.numbering -eq 'auto' -and [string]$Brand.template -ne 'classic'); $next = [int]$Brand.nextNumber; $given = @{}
+    for ($i = @($Titles).Count - 1; $i -ge 0; $i--) {
+        $t = [string]$Titles[$i]; if (-not (Test-CoverHasHeadline $t)) { continue }
+        $g = Get-CoverNumber $t $Brand
+        if (-not $g.New) { if ($null -ne $g.Number) { $nums[$i] = [int]$g.Number }; continue }
+        if (-not $auto) { continue }
+        $key = Get-CoverTitleKey $t; if (-not $given.ContainsKey($key)) { $given[$key] = $next; $next++ }; $nums[$i] = $given[$key]
+    }
+    return $nums
+}
+# The app's own condensed face (Web\ui\ui.css), from its Fonts folder, for the words of the Brand page's picture.
+function Get-BrandPageFaceCss {
+    $dir = Join-Path $PSScriptRoot 'Fonts'; $css = ''
+    foreach ($w in @(@(400, 'Regular'), @(600, 'SemiBold'), @(700, 'Bold'))) {
+        $f = Join-Path $dir "BarlowCondensed-$($w[1]).ttf"
+        if (Test-Path $f) { $css += "@font-face{font-family:'Barlow Condensed';font-weight:$($w[0]);src:url('$(ConvertTo-CoverFileUrl $f)')}`n" }
+    }
+    return $css
+}
 # One picture for the Brand page: YOUR PAGE AS A STRANGER SEES IT. A profile with the brand's own mark, name and
-# handle over a grid of nine covers, each cropped the way a profile crops them; beside it a phone showing the newest
-# clip's first frame as the feed shows it (with TikTok's own buttons ghosted in), and the brand on one small sheet.
-# The covers are drawn by the same code the clip maker uses, so what is seen here is what a clip gets.
+# handle over a grid of nine places holding his own covers, each cropped the way a profile crops them (fewer clips leave
+# places empty; no clips at all shows the stock headlines on plain tiles); beside it a phone showing the newest clip's
+# first frame as the feed shows it (with TikTok's own buttons ghosted in), and the brand on one small sheet.
+# The covers are drawn by the same code the clip maker uses, so what is seen here is what a clip gets. No view counts.
 function New-BrandPreview($Brand, [string]$PngPath, $Samples, [string]$SampleText, [switch]$NoWait) {
-    if (-not $Samples) { $Samples = Get-BrandSamples 9 }
+    if ($null -eq $Samples) { $Samples = Get-BrandSamples 9 }
+    $Samples = @(@($Samples) | Where-Object { $_ })
+    if (-not $Samples.Count) { $Samples = @(Get-BrandStockTitles | ForEach-Object { @{ Title = $_; Frame = $null } }) }
+    $n = [Math]::Min(9, $Samples.Count)
     $css = New-Object Text.StringBuilder; $tiles = New-Object Text.StringBuilder
     $enc = { param($s) [Net.WebUtility]::HtmlEncode([string]$s) }
     $pair = Get-BrandPair $Brand; $acc = [string]$Brand.accent; $inkc = [string]$Brand.ink; $pap = [string]$Brand.paper; $onAcc = Get-ReadableOn $acc $inkc $pap
-    $auto = ([string]$Brand.numbering -eq 'auto' -and [string]$Brand.template -ne 'classic'); $first = [Math]::Max([int]$Brand.nextNumber, 9)
-    $titleOf = { param($i) if ($i -eq 0 -and $SampleText) { $SampleText } else { [string]$Samples[$i % $Samples.Count].Title } }
-    $bgOf = { param($i) $s = $Samples[$i % $Samples.Count]; if ($s.Frame) { "background:url('file:///$($s.Frame -replace '\\', '/')') center/cover" } else { Get-CoverStockBackground $i } }
+    $titles = @(for ($i = 0; $i -lt $n; $i++) { if ($i -eq 0 -and $SampleText) { $SampleText } else { [string]$Samples[$i].Title } })
+    $nums = Get-BrandPreviewNumbers $Brand $titles
+    $bgOf = { param($i) $s = $Samples[$i]; if ($s.Frame) { "background:url('$(ConvertTo-CoverFileUrl $s.Frame)') center/cover" } else { 'background:#24242a' } }
     for ($i = 0; $i -lt 9; $i++) {
-        $tile = if ($Brand.firstFrame) { Get-CoverTile (& $titleOf $i) $Brand "g$i" 132 $true (& $bgOf $i) $(if ($auto) { $first - $i } else { $null }) } else { @{ Css = ''; Html = "<div style=`"width:132px;height:176px;$(& $bgOf $i)`"></div>" } }
-        [void]$css.Append($tile.Css); [void]$tiles.Append("<div class=`"tile`">$($tile.Html)<em>&#9655; $((3 + $i * 7) % 40 + 1).$(($i * 3) % 10)K</em></div>")
+        if ($i -ge $n) { [void]$tiles.Append('<div class="tile"></div>'); continue }
+        $num = $(if ($nums.ContainsKey($i)) { $nums[$i] } else { $null })
+        $tile = if ($Brand.firstFrame) { Get-CoverTile $titles[$i] $Brand "g$i" 132 $true (& $bgOf $i) $num } else { @{ Css = ''; Html = "<div style=`"width:132px;height:176px;$(& $bgOf $i)`"></div>" } }
+        [void]$css.Append($tile.Css); [void]$tiles.Append("<div class=`"tile`">$($tile.Html)</div>")
     }
-    $ph = Get-CoverTile (& $titleOf 0) $Brand 'ph' 222 $false (& $bgOf 0) $(if ($auto) { $first } else { $null }); [void]$css.Append($ph.Css)
+    $ph = Get-CoverTile $titles[0] $Brand 'ph' 222 $false (& $bgOf 0) $(if ($nums.ContainsKey(0)) { $nums[0] } else { $null }); [void]$css.Append($ph.Css)
     $ghost = '<div class="ui"><i style="top:214px"></i><i style="top:246px"></i><i style="top:278px"></i><i style="top:310px"></i><u style="width:112px;bottom:44px"></u><u style="width:142px;bottom:30px"></u><u style="width:84px;bottom:16px"></u></div>'
     # who the page belongs to
     $name = ([string]$Brand.name).Trim(); $handle = ([string]$Brand.handle).Trim().TrimStart('@'); $mono = Get-BrandMonogram $name $handle; $logo = [string]$Brand.logo
-    $avatar = if ($logo -and (Test-Path -LiteralPath $logo)) { "<s style=`"background:#fff url('file:///$($logo -replace '\\', '/' -replace "'", '%27')') center/cover`"></s>" }
+    $avatar = if ($logo -and (Test-Path -LiteralPath $logo)) { "<s style=`"background:#fff url('$((ConvertTo-CoverFileUrl $logo) -replace "'", '%27')') center/cover`"></s>" }
               elseif ($mono) { "<s style=`"background:$acc;color:$onAcc;font-family:$($pair.stack);font-weight:$($pair.weight);font-size:$(if ($mono.Length -gt 1) { 22 } else { 27 })px`">$(& $enc $mono)</s>" }
               else { '<s style="background:rgba(255,255,255,.16)"></s>' }
     $who = "<b>$(if ($name) { & $enc $name } else { 'Your page' })</b><span>$(if ($handle) { '@' + (& $enc $handle) } else { 'add your name and handle under Identity' })</span>"
     $tplName = [string]$script:CoverTemplates[$(if ($script:CoverTemplates.Contains([string]$Brand.template)) { [string]$Brand.template } else { 'marquee' })].label
-    $sheet = "<div class=`"sheet`"><div class=`"sw`"><p style=`"background:$acc`"></p><p style=`"background:$inkc`"></p><p style=`"background:$pap`"></p></div><div class=`"ty`"><span style=`"font-family:$($pair.stack);font-weight:$($pair.weight);$(if ($pair.stretch) { "font-stretch:$($pair.stretch);" })$(if ($Brand.caps) { 'text-transform:uppercase;' })letter-spacing:$($pair.track)`">Headline</span><small style=`"font-family:'$($pair.sub)','Segoe UI',sans-serif;$($pair.subCss)`">Label</small></div><div class=`"nm`">$(& $enc $pair.label) type$(if ($c -and $c.Room) { ',' } else { ' &#183;' }) $(& $enc $tplName) cover</div></div>"
+    $sheet = "<div class=`"sheet`"><div class=`"sw`"><p style=`"background:$acc`"></p><p style=`"background:$inkc`"></p><p style=`"background:$pap`"></p></div><div class=`"ty`"><span style=`"font-family:$($pair.stack);font-weight:$($pair.weight);$(if ($pair.stretch) { "font-stretch:$($pair.stretch);" })$(if ($Brand.caps) { 'text-transform:uppercase;' })letter-spacing:$($pair.track)`">Headline</span><small style=`"font-family:'$($pair.sub)','Segoe UI',sans-serif;$($pair.subCss)`">Label</small></div><div class=`"nm`">$(& $enc $pair.label) type, $(& $enc $tplName) cover</div></div>"
     $page = @"
 <!doctype html><html><head><meta charset="utf-8"><style>
-$(Get-BrandFontFaceCss)html,body{margin:0;background:transparent;width:670px;height:608px;overflow:hidden;font-family:'Inter','Segoe UI',sans-serif;color:#fff}
+$(Get-BrandFontFaceCss)$(Get-BrandPageFaceCss)html,body{margin:0;background:transparent;width:670px;height:608px;overflow:hidden;font-family:'Barlow Condensed','Bahnschrift Condensed','Arial Narrow',sans-serif;color:#fff}
 .who{position:absolute;left:0;top:0;width:402px;height:62px;display:flex;align-items:center;gap:12px}
 .who s{flex:none;width:54px;height:54px;border-radius:27px;display:flex;align-items:center;justify-content:center;text-decoration:none}
 .who b{font-size:16px;font-weight:700;display:block;line-height:1.25}.who span{font-size:12px;opacity:.62;display:block}
 .grid{position:absolute;left:0;top:74px;width:402px;display:grid;grid-template-columns:repeat(3,132px);gap:3px}
 .tile{position:relative;width:132px;height:176px;overflow:hidden;border-radius:2px}
-.tile em{position:absolute;left:6px;bottom:5px;font-style:normal;font-size:11px;font-weight:600;color:#fff;text-shadow:0 1px 2px #000}
 .lab{position:absolute;left:444px;top:0;height:62px;display:flex;flex-direction:column;justify-content:center}
 .lab b{font-size:13px;font-weight:600}.lab span{font-size:12px;opacity:.62}
 .phone{position:absolute;left:444px;top:74px;width:222px;height:395px;border-radius:20px;overflow:hidden;box-shadow:0 0 0 3px #2a2a30}
@@ -341,7 +437,7 @@ function Initialize-EmojiImages([string]$text) {
         New-Item -ItemType Directory -Force $script:EmojiDir | Out-Null
         $id = [Guid]::NewGuid().ToString('N'); $html = Join-Path $script:EmojiDir "$id.html"; $shot = Join-Path $script:EmojiDir "$id.png"
         $cells = ($need | ForEach-Object { "<div>$_</div>" }) -join ''
-        [IO.File]::WriteAllText($html, "<!doctype html><html><head><meta charset=`"utf-8`"><style>html,body{margin:0;background:transparent;overflow:hidden}body{display:flex}div{width:96px;height:96px;font:74px/96px 'Segoe UI Emoji';text-align:center;flex:none}</style></head><body>$cells</body></html>", (New-Object Text.UTF8Encoding($false)))
+        [IO.File]::WriteAllText($html, "<!doctype html><html><head><meta charset=`"utf-8`"><style>html,body{margin:0;background:transparent;overflow:hidden}body{display:flex}div{width:96px;height:96px;font:74px/96px $(Get-CoverEmojiFace);text-align:center;flex:none}</style></head><body>$cells</body></html>", (New-Object Text.UTF8Encoding($false)))
         if (Invoke-EdgeShot $html $shot (96 * $need.Count) 96 1 'clip-emoji-edge') {
             if (-not (Test-ClipDrawingRoute)) { $pic = Read-ClipPixels $shot; for ($i = 0; $i -lt $need.Count; $i++) { $pic.Crop(96 * $i, 0, 96, 96).Save((Get-EmojiFile $need[$i])) } } else {      # PowerShell 7 and a Mac: the same cells without System.Drawing (Image.ps1)
             Add-Type -AssemblyName System.Drawing
