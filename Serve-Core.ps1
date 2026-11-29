@@ -42,6 +42,23 @@ function Get-ClipSeam([string]$Name) {
 }
 function Get-ClipStandIn([string]$Script) { return (Get-ClipSeam ('StandIn:' + ($Script -replace '\\', '/').ToLower())) }
 
+# The one line the server prints when it starts if a tool every clip, still and length needs is not on this machine: '' when ffmpeg and ffprobe are both there. It asks the
+# engine's own lookup (Common.ps1 Get-ClipFfmpeg; ffprobe is looked for BESIDE it, as Common.ps1 does at every use), and says where that lookup looks, so nobody has to guess.
+function Get-ClipToolsMissingLine {
+    $ff = Get-ClipFfmpeg
+    $name = Get-ClipToolName 'ffprobe'
+    if ($ff) {
+        $dir = Split-Path $ff
+        if (Test-Path -LiteralPath (Join-Path $dir $name)) { return '' }
+        return "Missing tool: $name was not found. ffmpeg is at $ff, and $name is looked for beside it, so lengths and sound waves cannot be read. Put $name in $dir and start again."
+    }
+    $where = @("the app's own tools folder ($(Join-Path $script:ToolsDir 'ffmpeg'))")
+    if (Test-ClipIsWindows) { $where += "Streamlabs OBS's own copy" }
+    $where += 'the PATH'
+    if (-not (Test-ClipIsWindows)) { $where += '/opt/homebrew/bin'; $where += '/usr/local/bin' }
+    return "Missing tool: $(Get-ClipToolName 'ffmpeg') and $name were not found on this machine, so no still, length or clip can be made. It looked in $($where -join ', '). Put both in one of those folders (together) and start again."
+}
+
 # ---------- registering ----------
 # A page's GET and POST handlers. The path is /api/<page> or /api/<page>/<name> (lower case, letters, digits and dashes): a builder's page owns its own corner of the address
 # space, and two route files that ask for the same path stop the server at its start (never one quietly replacing the other). A POST path is an ACTION: the allow-list of
@@ -109,9 +126,14 @@ function Get-ClipFileKind([byte[]]$B) {
     if ($a.GetString($B, 0, 4) -eq 'fLaC') { return 'flac' }
     return ''
 }
-# The folder an upload action stores into: the seam's (tests only) or the app's own folder joined with -Folder, made if missing; it must lie under the app's folder.
+# The engine's own folder variable for a route's seam (engine list item 14): the sounds upload stores where every reader of the sounds looks, CLIP_SOUNDS_DIR when it is set
+# (Editor-Model.ps1 Get-EditorSoundsDir, Jobs.ps1), and the app's tools/sounds when it is not. It is the user's own named folder, so it is not held to "under the app's folder".
+$script:ClipUploadEnv = @{ SoundsDir = 'CLIP_SOUNDS_DIR' }
+# The folder an upload action stores into: the seam's (tests only), else the engine's own folder variable for it (above), else the app's own folder joined with -Folder,
+# made if missing; the last must lie under the app's folder.
 function Get-ClipUploadDir($Route) {
     $seam = $(if ($Route.Seam) { Get-ClipSeam $Route.Seam } else { '' }); if (-not $seam) { $seam = Get-ClipSeam 'UploadDir'; if ($seam) { $seam = Join-Path $seam ($Route.Folder -replace '[\\/]', '-') } }
+    if (-not $seam -and $Route.Seam -and $script:ClipUploadEnv.ContainsKey([string]$Route.Seam)) { $seam = [string][Environment]::GetEnvironmentVariable($script:ClipUploadEnv[[string]$Route.Seam]) }
     if ($seam) { $dir = [IO.Path]::GetFullPath($seam) }
     else {
         $rootFull = [IO.Path]::GetFullPath($script:CoreRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
@@ -271,7 +293,17 @@ function Update-ClipJobState($j) {
         $j.ExitCode = $code; $j.Ended = [DateTime]::UtcNow
         $j.State = $(if ($j.Cancelled) { 'cancelled' } elseif ($code -eq 0) { 'done' } else { 'failed' })
     }
-    if ($j.State -ne 'running') { Invoke-ClipJobEnd $j }
+    if ($j.State -ne 'running') { Clear-ClipJobStop $j; Invoke-ClipJobEnd $j }
+}
+# The job's end step for its stop file (Routes\jobs.ps1 keeps a stop file's name per process id in $ClipShared.JobStops while a job that takes one runs): the name is dropped
+# when the job has ended, and a stop file nobody consumed (the job ended by itself, or before it looked) is deleted, so neither is left behind. Safe to run twice.
+function Clear-ClipJobStop($j) {
+    try {
+        if (-not $ClipShared.ContainsKey('JobStops')) { return }
+        $stops = $ClipShared['JobStops']; $k = [string]$j.Pid; $f = [string]$stops[$k]
+        $stops.Remove($k)
+        if ($f -and [IO.File]::Exists($f)) { [IO.File]::Delete($f) }
+    } catch { Add-SilentError $_ }
 }
 # The kind's -OnEnd, once per job: whichever worker first sees the job ended takes it (under the lock), then runs it outside the lock. What it says is logged.
 function Invoke-ClipJobEnd($j) {

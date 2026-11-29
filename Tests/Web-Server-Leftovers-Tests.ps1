@@ -1,0 +1,245 @@
+# The web server's leftovers (Mac finish plan M3, 11-29): four small things the server had left open.
+#   1. The add-sound upload stores into CLIP_SOUNDS_DIR when it is set, outside the tests too (Serve-Core.ps1 Get-ClipUploadDir; it stored into tools/sounds whatever the variable said).
+#   2. $ClipShared.JobStops (a job's stop-file name, kept per process id) is cleared when the job ends by itself, and a stop file nobody consumed is deleted (Serve-Core.ps1
+#      Clear-ClipJobStop, run by Update-ClipJobState; Routes\jobs.ps1 also removes a stale one before it starts a job of the same name).
+#   3. (a reading, no check: the report lists every $env:TEMP use in the files the server loads.)
+#   4. On start, ONE plain line when ffmpeg or ffprobe is not where the engine looks (Serve-Core.ps1 Get-ClipToolsMissingLine, printed by Serve-ClipStudio.ps1 after the address).
+# Items 1, 2 and 4 are checked in a CHILD PowerShell that loads Serve-Core.ps1 the way the server's main thread does, so nothing set here (the pretend Mac, the empty PATH, the
+# folder variable) can reach this run or any later test. Item 4 runs the engine's own Mac lookup through the PER-TEST seam (CLIP_PLATFORM=mac with CLIP_PLATFORM_TEST=1, set in
+# the child only) with an EMPTY test PATH and the app's tools folder pointed at an empty folder; "a Mac has no Streamlabs OBS folder" is a stand-in too (Get-ClipFfmpeg looks for
+# the Windows path on every machine, and this PC has Streamlabs). Item 1 is also proved end to end: a real server (no -TestHooks, no seam), started with CLIP_SOUNDS_DIR in its
+# environment, takes one upload and the bytes arrive in that folder. Everything is made up in a temp folder; no AI, no window, no real post, nothing the owner would see.
+#     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Server-Leftovers-Tests.ps1      (or the same with pwsh)
+# ASCII-only source.
+$wsAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($wsAlone) {
+    $ErrorActionPreference = 'Stop'
+    $root = Split-Path $PSScriptRoot -Parent
+    $script:pass = 0; $script:fail = 0; $script:skipNotes = @()
+    function Check([string]$name, [scriptblock]$test) { try { $r = & $test; if ($r -eq $false) { throw 'returned false' }; $script:pass++; Write-Output "  ok    $name" } catch { $script:fail++; Write-Output "  FAIL  $name  ->  $($_.Exception.Message)" } }
+    function Skip([string]$why) { $script:skipNotes += $why; Write-Output "  SKIPPED  $why" }
+}
+Write-Output "The web server's leftovers (PowerShell $($PSVersionTable.PSVersion)):"
+$slTmp = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-web-leftovers-tests-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Force $slTmp)
+$slExe = (Get-Process -Id $PID).Path
+$slServer = Join-Path $root 'Serve-ClipStudio.ps1'
+
+function Test-SlSame($a, $b, [string]$what) { if ("$a" -cne "$b") { throw "$what : got '$a', wanted '$b'" } }
+# Runs $Body in a child PowerShell (the same one this test runs under) that has loaded Serve-Core.ps1 as the server's main thread does. Say 'name' 'value' in the body prints
+# a line name=value; the answer is a hashtable of them. A child that fails says why.
+function Invoke-SlChild([string]$Name, [string]$Body) {
+    $set = Join-Path $slTmp "$Name-settings.json"; [IO.File]::WriteAllText($set, '{}'); $seen = Join-Path $slTmp "$Name-seen.json"; [IO.File]::WriteAllText($seen, '{}')
+    $pre = @"
+`$ErrorActionPreference = 'Stop'
+`$root = '$($root -replace "'", "''")'
+`$tmp = '$($slTmp -replace "'", "''")'
+`$ClipShared = [hashtable]::Synchronized(@{ Root = `$root; Boot = (Join-Path `$root 'Serve-Core.ps1'); TestHooks = `$false; Forms = [hashtable]::Synchronized(@{}); Jobs = [hashtable]::Synchronized(@{})
+    Lock = (New-Object Object); Stop = `$false; LogFile = '$((Join-Path $slTmp "$Name.log") -replace "'", "''")'; SettingsFile = '$($set -replace "'", "''")'; SeenFile = '$($seen -replace "'", "''")'
+    HostExe = (Get-Process -Id `$PID).Path; Instance = 'sl'; Seams = [hashtable]::Synchronized(@{}) })
+. `$ClipShared.Boot
+function Say([string]`$k, `$v) { Write-Output ('SL ' + `$k + '=' + [string]`$v) }
+"@
+    $f = Join-Path $slTmp "$Name.ps1"; [IO.File]::WriteAllText($f, $pre + "`r`n" + $Body, (New-Object Text.UTF8Encoding($false)))
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $slExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    foreach ($n in 'CLIP_PLATFORM', 'CLIP_PLATFORM_TEST', 'CLIP_SOUNDS_DIR') { if ($psi.EnvironmentVariables.ContainsKey($n)) { $psi.EnvironmentVariables.Remove($n) } }      # the child starts as the app does; its body sets what it needs
+    $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $f + '"'
+    $p = [Diagnostics.Process]::Start($psi); $e = $p.StandardError.ReadToEndAsync(); $o = $p.StandardOutput.ReadToEndAsync()
+    if (-not $p.WaitForExit(240000)) { try { $p.Kill() } catch { }; throw "the child $Name did not finish in 240 s" }
+    $out = $o.Result; $h = @{}
+    foreach ($l in ($out -split "`r?`n")) { $m = [regex]::Match($l, '^SL ([A-Za-z0-9_]+)=(.*)$'); if ($m.Success) { $h[$m.Groups[1].Value] = $m.Groups[2].Value } }
+    if ($p.ExitCode -ne 0) { throw "the child $Name ended with $($p.ExitCode): $($e.Result) $out" }
+    return $h
+}
+
+# ---------- 1. the add-sound upload follows CLIP_SOUNDS_DIR ----------
+Check 'item 1: the sounds upload folder is CLIP_SOUNDS_DIR when it is set, and the app''s own tools/sounds when it is not; other uploads are untouched by the variable' {
+    $h = Invoke-SlChild 'i1' @'
+$d = Join-Path $tmp 'sounds-from-env'
+$app = Join-Path $tmp 'app-i1'; [void](New-Item -ItemType Directory -Force $app); $script:CoreRoot = $app
+$route = @{ Seam = 'SoundsDir'; Folder = 'tools/sounds' }; $logo = @{ Seam = ''; Folder = 'uploads/logo' }
+$env:CLIP_SOUNDS_DIR = $d
+Say withEnv (Get-ClipUploadDir $route); Say madeIt ([IO.Directory]::Exists($d)); Say logoWithEnv (Get-ClipUploadDir $logo)
+$env:CLIP_SOUNDS_DIR = $null
+Say noEnv (Get-ClipUploadDir $route)
+$env:CLIP_SOUNDS_DIR = ''
+Say emptyEnv (Get-ClipUploadDir $route)
+Say app $app
+'@
+    $d = Join-Path $slTmp 'sounds-from-env'; $app = Join-Path $slTmp 'app-i1'
+    Test-SlSame $h.withEnv ([IO.Path]::GetFullPath($d)) 'with CLIP_SOUNDS_DIR set'
+    Test-SlSame $h.madeIt 'True' 'the folder is made'
+    Test-SlSame $h.noEnv ([IO.Path]::GetFullPath((Join-Path (Join-Path $app 'tools') 'sounds'))) 'without the variable'
+    Test-SlSame $h.emptyEnv $h.noEnv 'an empty variable is the same as none'
+    Test-SlSame $h.logoWithEnv ([IO.Path]::GetFullPath((Join-Path (Join-Path $app 'uploads') 'logo'))) 'another upload, with the sounds variable set'
+}
+Check 'item 1, end to end: a real server (no test hooks, no seam) with CLIP_SOUNDS_DIR in its environment stores one uploaded WAV in that folder, byte for byte, and nothing in the app''s tools/sounds' {
+    $sd = Join-Path $slTmp 'e2e-sounds'; $recs = Join-Path $slTmp 'e2e-recs'; [void](New-Item -ItemType Directory -Force $sd, $recs)
+    if ($sd -notlike "$([IO.Path]::GetTempPath())*") { throw 'the sounds folder is not under the temp folder' }
+    $appSounds = Join-Path (Join-Path $root 'tools') 'sounds'; $before = $(if (Test-Path -LiteralPath $appSounds) { @(Get-ChildItem -LiteralPath $appSounds -File | ForEach-Object { $_.Name }) -join '|' } else { '<none>' })
+    $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12); $set = Join-Path $slTmp "e2e-set-$tag.json"; [IO.File]::WriteAllText($set, '{}'); $seen = Join-Path $slTmp "e2e-seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}'); $log = Join-Path $slTmp "e2e-log-$tag.log"
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $slExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.EnvironmentVariables['CLIP_SOUNDS_DIR'] = $sd
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $slServer, '-PrintUrl', '-Recordings', $recs, '-Instance', "sl-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log)
+    $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $p = [Diagnostics.Process]::Start($psi); $errTask = $p.StandardError.ReadToEndAsync()
+    try {
+        $t = $p.StandardOutput.ReadLineAsync(); if (-not $t.Wait(90000) -or -not $t.Result) { throw "the server did not start: $($t.Result) $(if ($errTask.Wait(3000)) { $errTask.Result })" }
+        if (-not $t.Result.StartsWith('URL ')) { throw "the server's first line was not its address: $($t.Result)" }
+        $u = [Uri]$t.Result.Substring(4); $port = $u.Port; $tok = ($u.Query -replace '^\?t=', '')
+        $c = New-Object Net.Sockets.TcpClient; $c.ReceiveTimeout = 60000; $c.Connect([Net.IPAddress]::Loopback, $port)
+        try { $st = $c.GetStream(); $q = [Text.Encoding]::ASCII.GetBytes("GET /?t=$tok HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nConnection: close`r`n`r`n"); $st.Write($q, 0, $q.Length); $page = (New-Object IO.StreamReader($st)).ReadToEnd() } finally { $c.Close() }
+        $m = [regex]::Match($page, '<meta name="cs-form" content="([0-9a-f]{64})">'); if (-not $m.Success) { throw 'the page carries no anti-forgery token' }
+        $wav = New-Object byte[] 64; $a = [Text.Encoding]::ASCII; [Array]::Copy($a.GetBytes('RIFF'), 0, $wav, 0, 4); [Array]::Copy([BitConverter]::GetBytes([int]56), 0, $wav, 4, 4); [Array]::Copy($a.GetBytes('WAVEfmt '), 0, $wav, 8, 8); for ($i = 20; $i -lt 64; $i++) { $wav[$i] = [byte](($i * 7) % 256) }
+        $c = New-Object Net.Sockets.TcpClient; $c.ReceiveTimeout = 60000; $c.Connect([Net.IPAddress]::Loopback, $port)
+        try {
+            $st = $c.GetStream()
+            $lines = @('POST /api/editor/addsound HTTP/1.1', "Host: 127.0.0.1:$port", 'Connection: close', "Content-Length: $($wav.Length)", "Cookie: cs_token=$tok", "Origin: http://127.0.0.1:$port", "X-Clip-Form: $($m.Groups[1].Value)", 'Content-Type: application/octet-stream', 'X-Clip-Name: leftover.wav')
+            $q = [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n`r`n")); $st.Write($q, 0, $q.Length); $st.Write($wav, 0, $wav.Length)
+            $ans = (New-Object IO.StreamReader($st)).ReadToEnd()
+        } finally { $c.Close() }
+        $status = [int](($ans -split ' ')[1]); Test-SlSame $status 200 "the upload answered ($ans)"
+    } finally { if (-not $p.HasExited) { try { $p.Kill(); [void]$p.WaitForExit(5000) } catch { } } }
+    $f = Join-Path $sd 'leftover.wav'; if (-not (Test-Path -LiteralPath $f)) { throw "the file is not in CLIP_SOUNDS_DIR ($(@(Get-ChildItem -LiteralPath $sd -File | ForEach-Object { $_.Name }) -join ', '))" }
+    $got = [IO.File]::ReadAllBytes($f); Test-SlSame $got.Length 64 'stored length'; for ($i = 0; $i -lt 64; $i++) { if ($got[$i] -ne $wav[$i]) { throw "byte $i differs" } }
+    $after = $(if (Test-Path -LiteralPath $appSounds) { @(Get-ChildItem -LiteralPath $appSounds -File | ForEach-Object { $_.Name }) -join '|' } else { '<none>' })
+    Test-SlSame $after $before "the app's own tools/sounds changed"
+}
+
+# ---------- 2. .JobStops is cleared when a job ends by itself ----------
+Check 'item 2: a job that takes a stop file and ends by itself is cleared from JobStops, a stale stop file is removed before it starts, an unconsumed one after it ends; a job still running keeps its entry' {
+    $h = Invoke-SlChild 'i2' @'
+$app = Join-Path $tmp 'app-i2'; [void](New-Item -ItemType Directory -Force $app); $script:CoreRoot = $app
+[IO.File]::WriteAllText((Join-Path $app 'tiny.ps1'), "param([string]`$StopFile)`nexit 0`n")
+[IO.File]::WriteAllText((Join-Path $app 'slow.ps1'), "param([string]`$StopFile)`nStart-Sleep -Seconds 120`n")
+function New-Rec($r, [string]$id) { return [hashtable]::Synchronized(@{ Id = $id; Kind = 'test.job'; Key = ''; Page = 'test'; Process = $r.Process; Pid = $r.Process.Id; ResultFile = ''; Note = 't'; Started = [DateTime]::UtcNow; Ended = $null; State = 'running'; ExitCode = $null; Cancelled = $false }) }
+# one that ends by itself
+$near = Join-Path $tmp 'i2-a.json'; $stale = "$near.stop"; [IO.File]::WriteAllText($stale, 'old')
+$r = Start-ClipJobWithStop 'tiny.ps1' @() $near
+Say staleGoneAtStart (-not [IO.File]::Exists($stale))
+$k = [string]$r.Process.Id; Say registered ((Get-ClipJobStops).ContainsKey($k)); Say registeredName ((Get-ClipJobStops)[$k] -eq $stale)
+[void]$r.Process.WaitForExit(60000)
+[IO.File]::WriteAllText($stale, 'late')      # a Cancel that came after the job had gone: written, never read
+$rec = New-Rec $r 'a'
+Update-ClipJobState $rec
+Say stateA $rec.State; Say clearedA (-not (Get-ClipJobStops).ContainsKey($k)); Say lateGone (-not [IO.File]::Exists($stale))
+Update-ClipJobState $rec; Say stateAAgain $rec.State      # asking again changes nothing and fails nothing
+# one still running keeps its entry, then goes the same way once it has ended
+$near2 = Join-Path $tmp 'i2-b.json'
+$r2 = Start-ClipJobWithStop 'slow.ps1' @() $near2
+$k2 = [string]$r2.Process.Id; $rec2 = New-Rec $r2 'b'
+Update-ClipJobState $rec2
+Say stateB $rec2.State; Say keptB ((Get-ClipJobStops).ContainsKey($k2))
+Stop-ClipJobProcess $r2.Process; [void]$r2.Process.WaitForExit(30000)
+Update-ClipJobState $rec2
+Say stateB2 $rec2.State; Say clearedB (-not (Get-ClipJobStops).ContainsKey($k2))
+Say left (@((Get-ClipJobStops).Keys).Count)
+'@
+    Test-SlSame $h.staleGoneAtStart 'True' 'a stale stop file is removed before the job starts'
+    Test-SlSame $h.registered 'True' 'the stop file is registered while the job runs'; Test-SlSame $h.registeredName 'True' 'under the name it was given'
+    Test-SlSame $h.stateA 'done' 'the job that ended by itself'; Test-SlSame $h.clearedA 'True' 'its JobStops entry is cleared'; Test-SlSame $h.lateGone 'True' 'the stop file nobody consumed is deleted'
+    Test-SlSame $h.stateAAgain 'done' 'asked again'
+    Test-SlSame $h.stateB 'running' 'the slow job'; Test-SlSame $h.keptB 'True' 'a running job keeps its entry'
+    Test-SlSame $h.clearedB 'True' 'the slow job, once ended, is cleared too'; Test-SlSame $h.left '0' 'entries left'
+}
+Check 'item 2: the real Cancel still works through the same table (Stop-ClipJobWithStop on a job that takes a stop file: the file is written and read by the script, the entry and the file are gone)' {
+    $h = Invoke-SlChild 'i2b' @'
+$app = Join-Path $tmp 'app-i2b'; [void](New-Item -ItemType Directory -Force $app); $script:CoreRoot = $app
+[IO.File]::WriteAllText((Join-Path $app 'watch.ps1'), "param([string]`$StopFile)`nwhile (-not (Test-Path -LiteralPath `$StopFile)) { Start-Sleep -Milliseconds 100 }`nexit 3`n")
+$near = Join-Path $tmp 'i2b.json'
+$r = Start-ClipJobWithStop 'watch.ps1' @() $near
+$k = [string]$r.Process.Id
+$rec = [hashtable]::Synchronized(@{ Id = 'c'; Kind = 'test.job'; Key = ''; Page = 'test'; Process = $r.Process; Pid = $r.Process.Id; ResultFile = ''; Note = 't'; Started = [DateTime]::UtcNow; Ended = $null; State = 'running'; ExitCode = $null; Cancelled = $false })
+Start-Sleep -Milliseconds 1500
+Stop-ClipJobWithStop $rec 20000
+Say ended ($r.Process.HasExited); Say exitCode $r.Process.ExitCode
+Update-ClipJobState $rec
+Say cleared (-not (Get-ClipJobStops).ContainsKey($k)); Say fileGone (-not [IO.File]::Exists("$near.stop"))
+'@
+    Test-SlSame $h.ended 'True' 'the job ended'; Test-SlSame $h.exitCode '3' 'by reading its own stop file (the script answers 3)'; Test-SlSame $h.cleared 'True' 'entry cleared'; Test-SlSame $h.fileGone 'True' 'stop file gone'
+}
+
+# ---------- 4. the line the server prints when a needed tool is missing ----------
+Check 'item 4: on the pretend Mac with an empty PATH and an empty tools folder the line names ffmpeg and ffprobe by their Mac names, says it looked in the tools folder, the PATH and the two Homebrew folders, and is ONE line without a Windows name' {
+    $h = Invoke-SlChild 'i4a' @'
+$empty = Join-Path $tmp 'i4a-empty'; [void](New-Item -ItemType Directory -Force $empty)
+function Test-Path { param([Parameter(Position = 0)]$Path, $LiteralPath, $PathType, $IsValid)      # stand-in: a Mac has no Streamlabs OBS folder (Get-ClipFfmpeg asks for the Windows one on every machine)
+    $p = $(if ($PSBoundParameters.ContainsKey('LiteralPath')) { $LiteralPath } else { $Path }); if ([string]$p -like '*Streamlabs OBS*') { return $false }
+    $a = @{}; foreach ($k in $PSBoundParameters.Keys) { $a[$k] = $PSBoundParameters[$k] }; Microsoft.PowerShell.Management\Test-Path @a }
+$env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; $env:PATH = $empty; $script:ToolsDir = $empty
+Say isMac (Test-ClipIsMac); Say ffmpegFound ([bool](Get-ClipFfmpeg))
+$line = Get-ClipToolsMissingLine
+Say line $line; Say lines (@($line -split "`n").Count)
+'@
+    Test-SlSame $h.isMac 'True' 'the pretend Mac is on in the child'; Test-SlSame $h.ffmpegFound 'False' 'the engine finds no ffmpeg with an empty PATH'
+    $l = [string]$h.line; $empty = Join-Path $slTmp 'i4a-empty'
+    if ($l -notmatch '^Missing tool: ffmpeg and ffprobe were not found on this machine') { throw "the line says: $l" }
+    foreach ($w in (Join-Path $empty 'ffmpeg'), 'the PATH', '/opt/homebrew/bin', '/usr/local/bin') { if (-not $l.Contains($w)) { throw "the line does not name '$w': $l" } }
+    foreach ($w in '.exe', 'Streamlabs') { if ($l.Contains($w)) { throw "the Mac's line names '$w': $l" } }
+    Test-SlSame $h.lines '1' 'lines'
+}
+Check 'item 4: ffmpeg found but no ffprobe beside it says so and where ffmpeg is; with ffprobe beside it nothing is said' {
+    $h = Invoke-SlChild 'i4b' @'
+$empty = Join-Path $tmp 'i4b-empty'; $bin = Join-Path $tmp 'i4b-bin'; [void](New-Item -ItemType Directory -Force $empty, $bin)
+[IO.File]::WriteAllText((Join-Path $bin 'ffmpeg.cmd'), "@echo off`r`n")      # found by Get-Command ffmpeg through PATHEXT on this PC; on a Mac it is a file named ffmpeg
+function Test-Path { param([Parameter(Position = 0)]$Path, $LiteralPath, $PathType, $IsValid)
+    $p = $(if ($PSBoundParameters.ContainsKey('LiteralPath')) { $LiteralPath } else { $Path }); if ([string]$p -like '*Streamlabs OBS*') { return $false }
+    $a = @{}; foreach ($k in $PSBoundParameters.Keys) { $a[$k] = $PSBoundParameters[$k] }; Microsoft.PowerShell.Management\Test-Path @a }
+$env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; $env:PATH = $bin; $script:ToolsDir = $empty
+Say found (Get-ClipFfmpeg)
+Say noProbe (Get-ClipToolsMissingLine)
+[IO.File]::WriteAllText((Join-Path $bin 'ffprobe'), 'x')
+Say withProbe (Get-ClipToolsMissingLine)
+'@
+    $bin = Join-Path $slTmp 'i4b-bin'
+    if (-not [string]::Equals([string]$h.found, (Join-Path $bin 'ffmpeg.cmd'), [StringComparison]::OrdinalIgnoreCase)) { throw "ffmpeg found through the PATH: got '$($h.found)'" }
+    $l = [string]$h.noProbe
+    if ($l -notmatch '^Missing tool: ffprobe was not found\. ffmpeg is at ') { throw "the line says: $l" }
+    if (-not $l.Contains($bin)) { throw "the line does not name the folder: $l" }
+    Test-SlSame $h.withProbe '' 'with both there'
+}
+Check 'item 4: on the pretend Windows machine the line names the .exe files and the Streamlabs copy it looks in, and not the Homebrew folders' {
+    $h = Invoke-SlChild 'i4c' @'
+$empty = Join-Path $tmp 'i4c-empty'; [void](New-Item -ItemType Directory -Force $empty)
+function Test-Path { param([Parameter(Position = 0)]$Path, $LiteralPath, $PathType, $IsValid)
+    $p = $(if ($PSBoundParameters.ContainsKey('LiteralPath')) { $LiteralPath } else { $Path }); if ([string]$p -like '*Streamlabs OBS*') { return $false }
+    $a = @{}; foreach ($k in $PSBoundParameters.Keys) { $a[$k] = $PSBoundParameters[$k] }; Microsoft.PowerShell.Management\Test-Path @a }
+$env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'windows'; $env:PATH = $empty; $script:ToolsDir = $empty
+Say line (Get-ClipToolsMissingLine)
+'@
+    $l = [string]$h.line
+    if ($l -notmatch '^Missing tool: ffmpeg\.exe and ffprobe\.exe were not found on this machine') { throw "the line says: $l" }
+    foreach ($w in 'Streamlabs OBS', 'the PATH') { if (-not $l.Contains($w)) { throw "the line does not name '$w': $l" } }
+    if ($l.Contains('homebrew')) { throw "the Windows line names Homebrew: $l" }
+}
+Check 'item 4: the server prints the line once, after its address (a script reads the first line), and also writes it to its log, and never lets it stop the start' {
+    $src = [IO.File]::ReadAllText($slServer)
+    $u = $src.IndexOf('if ($PrintUrl) { [Console]::Out.WriteLine("URL $url")'); $m = $src.IndexOf('$toolsLine = Get-ClipToolsMissingLine'); $c = [regex]::Matches($src, [regex]::Escape('$toolsLine = Get-ClipToolsMissingLine;')).Count
+    if ($u -lt 0 -or $m -lt 0) { throw 'the address print or the tools line is not in Serve-ClipStudio.ps1' }
+    if ($m -lt $u) { throw 'the tools line is printed before the address' }
+    Test-SlSame $c 1 'places that print it'
+    if ($src -notmatch '\$toolsLine = Get-ClipToolsMissingLine; if \(\$toolsLine\) \{ \[Console\]::Out\.WriteLine\(\$toolsLine\); \[Console\]::Out\.Flush\(\); Write-ClipLog \$toolsLine \} \} catch \{ Add-SilentError \$_ \}') { throw 'the line is not printed and logged inside a try' }
+}
+
+Check 'item 4, end to end: a real server on the pretend Mac (-TestHooks -Seam Platform=mac, the per-test seam in that server only) prints its address FIRST, then ONE "Missing tool: ..." line, and writes the same line to its log' {
+    $recs = Join-Path $slTmp 'i4e-recs'; [void](New-Item -ItemType Directory -Force $recs)
+    $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12); $set = Join-Path $slTmp "i4e-set-$tag.json"; [IO.File]::WriteAllText($set, '{}'); $seen = Join-Path $slTmp "i4e-seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}'); $log = Join-Path $slTmp "i4e-log-$tag.log"
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $slExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $slServer, '-PrintUrl', '-TestHooks', '-Seam', 'Platform=mac', '-Recordings', $recs, '-Instance', "sl4-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log)
+    $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $p = [Diagnostics.Process]::Start($psi); $errTask = $p.StandardError.ReadToEndAsync()
+    try {
+        $t1 = $p.StandardOutput.ReadLineAsync(); if (-not $t1.Wait(90000) -or -not $t1.Result) { throw "the server did not start: $($t1.Result) $(if ($errTask.Wait(3000)) { $errTask.Result })" }
+        if (-not $t1.Result.StartsWith('URL ')) { throw "the first line was not the address: $($t1.Result)" }
+        $t2 = $p.StandardOutput.ReadLineAsync(); if (-not $t2.Wait(30000)) { throw 'no second line came' }
+        $line = [string]$t2.Result
+        if ($line -notmatch '^Missing tool: (ffmpeg and ffprobe were not found on this machine|ffprobe was not found\. ffmpeg is at )') { throw "the second line was: $line" }
+        $t3 = $p.StandardOutput.ReadLineAsync(); if ($t3.Wait(1500)) { throw "a third line came: $($t3.Result)" }
+        $deadline = (Get-Date).AddSeconds(10); $logText = ''
+        while ((Get-Date) -lt $deadline) { if (Test-Path -LiteralPath $log) { $logText = [IO.File]::ReadAllText($log); if ($logText.Contains($line)) { break } }; Start-Sleep -Milliseconds 200 }
+        if (-not $logText.Contains($line)) { throw 'the log does not hold the line' }
+    } finally { if (-not $p.HasExited) { try { $p.Kill(); [void]$p.WaitForExit(5000) } catch { } } }
+}
+
+try { Remove-Item -LiteralPath $slTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+if ($wsAlone) { Write-Output "$($script:pass) passed, $($script:fail) failed"; if ($script:fail) { exit 1 } }
