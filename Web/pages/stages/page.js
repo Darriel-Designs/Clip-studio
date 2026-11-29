@@ -33,7 +33,8 @@
       var PLAIN = { 'Measured': 'Counted', 'The rules': 'Automatic' };
       function plainWho(t) { return Object.prototype.hasOwnProperty.call(PLAIN, t) ? PLAIN[t] : t; }
       function pchip(t, k) { return ui.chip(plainWho(t), k); }
-      function whole(node, t) { node.textContent = String(t || '').trim().replace(/Hook cut/g, 'Opening cut'); node.removeAttribute('title'); return node; }
+      function tie(t) { return String(t || '').replace(/ (\S+)$/, '\u00a0$1'); }      // the last two words stay together: no word stands alone on a line
+      function whole(node, t) { node.textContent = tie(String(t || '').trim().replace(/Hook cut/g, 'Opening cut')); node.removeAttribute('title'); return node; }
       function line(cls, t, tip) { return whole(el('p', 'st-line' + (cls ? ' ' + cls : '')), t); }
       function help(cls, t, tip) { return say(el('p', 'st-line' + (cls ? ' ' + cls : '')), t, tip); }
       function label(t) { return el('h3', 'st-label', t); }
@@ -117,7 +118,7 @@
       function drawRail(d) {
         rail.setItems(d.Rail.map(function (r) {
           var chips = r.Whos.map(plainWho); if (r.Extra) { chips.push(r.Extra); }
-          return { value: r.Id, num: r.Number, state: r.State, word: r.Word, title: r.Title, name: r.SeatName, chips: chips, head: r.Head, sub: r.Sub,
+          return { value: r.Id, num: r.Number, state: r.State, word: r.Word, title: r.Title, name: r.SeatName, chips: chips, head: tie(r.Head), sub: tie(r.Sub),
             tip: r.SeatName + ': ' + r.Does + ' ' + (r.Id === d.Stage ? 'Its desk is shown below.' : 'Press to see its desk below.'),
             ariaLabel: r.Number + ', ' + r.Title + ', ' + r.SeatName + ': ' + r.Word + '. ' + r.Head };
         }), d.Stage);
@@ -135,7 +136,7 @@
           var thumb = el('span', 'thumb'); if (r.Still) { var im = el('img', { attrs: { alt: '' } }); im.loading = 'lazy'; im.src = '/media/still?path=' + encodeURIComponent(r.Still) + '&at=1'; thumb.appendChild(im); } b.appendChild(thumb);
           var nm = el('span', 'name'); nm.appendChild(el('span', 'n1', r.Name)); b.appendChild(nm);
           b.appendChild(whole(el('span', 'where'), r.Where));
-          b.appendChild(el('span', 'checks', r.Checks || ''));
+          b.appendChild(el('span', 'checks', tie(r.Checks || '')));
           b.appendChild(caret(!!st.open['row|' + r.Key]));
           if (r.Kind === 'clip') {
             ui.tip(b, r.Sub + '. Press to open or close it.');

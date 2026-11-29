@@ -5,6 +5,7 @@
 #page-stages::-webkit-scrollbar { width: 6px; }
 #page-stages::-webkit-scrollbar-thumb { background: var(--thumb); }
 #page-stages p { margin: 0; }
+#page-stages .ui-chip { font-size: 12px; line-height: 16px; }      /* mono is never under 12 px */
 #page-stages .st-line { font-size: 14px; line-height: 19px; color: var(--sub); margin: 4px 0 0 0; }
 #page-stages .st-mono { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
 #page-stages .st-label { margin: 18px 0 6px 0; font-family: var(--font-label, var(--font)); font-size: 14px; font-weight: 400; color: var(--sub); line-height: 19px; }

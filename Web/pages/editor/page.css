@@ -115,3 +115,4 @@
 #page-editor #ed-playhead { top: 0; width: 2px; height: 186px; background: var(--text); box-shadow: 0 0 0 1px rgba(12, 12, 12, 0.6); pointer-events: none; }
 #page-editor #ed-playhead .knob { position: absolute; left: -6px; top: 0; width: 14px; height: 10px; background: var(--text); }
 #page-editor #ed-hint { margin-top: 6px; }
+#page-editor .ui-chip { font-size: 12px; line-height: 16px; }      /* mono is never under 12 px */
