@@ -32,23 +32,43 @@ def say(o, code):
     return code
 
 
+def default_paths(platform=None):
+    """Where Resolve's scripting part is when RESOLVE_SCRIPT_API / RESOLVE_SCRIPT_LIB are not set: (api folder, fusionscript library).
+    Blackmagic's own paths, from the Scripting README that ships with Resolve (Windows and macOS). The Mac ones are NOT looked up on a Mac."""
+    platform = platform or sys.platform
+    if platform == "darwin":
+        return ("/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting",
+                "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion/fusionscript.so")
+    return (os.path.join(os.environ.get("PROGRAMDATA", r"C:\ProgramData"), "Blackmagic Design", "DaVinci Resolve", "Support", "Developer", "Scripting"),
+            r"C:\Program Files\Blackmagic Design\DaVinci Resolve\fusionscript.dll")
+
+
 def load_api():
     try:
         import DaVinciResolveScript as dvr
         return dvr
     except ImportError:
         pass
-    api = os.environ.get("RESOLVE_SCRIPT_API") or os.path.join(
-        os.environ.get("PROGRAMDATA", r"C:\ProgramData"), "Blackmagic Design", "DaVinci Resolve", "Support", "Developer", "Scripting")
+    api_default, lib_default = default_paths()
+    api = os.environ.get("RESOLVE_SCRIPT_API") or api_default
     os.environ.setdefault("RESOLVE_SCRIPT_API", api)
-    os.environ.setdefault("RESOLVE_SCRIPT_LIB", r"C:\Program Files\Blackmagic Design\DaVinci Resolve\fusionscript.dll")
+    os.environ.setdefault("RESOLVE_SCRIPT_LIB", lib_default)
     sys.path.append(os.path.join(api, "Modules"))
     import DaVinciResolveScript as dvr
     return dvr
 
 
 def open_resolve():
-    """The open Resolve, or (None, the answer to print)."""
+    """The open Resolve, or (None, the answer to print).
+    TESTS ONLY: CLIP_RESOLVE_FAKE names a state file; then the stand-in Resolve below answers (every call written to <state>.calls.json) and Resolve's own
+    scripting part is never loaded, so a Resolve that is open on the machine is never reached. A named file that is not there is refused, never the real one."""
+    fake = os.environ.get("CLIP_RESOLVE_FAKE")
+    if fake:
+        if not os.path.isfile(fake):
+            return None, ({"ok": False, "why": "the stand-in Resolve's state file is not there"}, 3)
+        with open(fake, "r", encoding="utf-8-sig") as f:
+            state = json.load(f)
+        return FakeResolve(state, fake + ".calls.json"), None
     try:
         dvr = load_api()
     except Exception as e:  # the scripting files are missing or do not load
@@ -153,6 +173,22 @@ class Recorder(object):
         return True
 
 
+class FakeResolve(Recorder):
+    """The stand-in Resolve for CLIP_RESOLVE_FAKE: a Recorder that writes its calls down after every one, so the test reads them whatever the helper prints."""
+
+    def __init__(self, state, calls_file):
+        Recorder.__init__(self, [], "resolve", state)
+        self._file = calls_file
+        state.setdefault("projects", [])
+        state.setdefault("timelines", [])
+
+
+def save_fake_calls(resolve):
+    if isinstance(resolve, FakeResolve):
+        with open(resolve._file, "w", encoding="utf-8") as f:
+            json.dump({"calls": resolve._calls, "current": resolve._state.get("current")}, f)
+
+
 def _plain(o):
     """Arguments as plain JSON (a media pool item becomes its file path)."""
     if isinstance(o, Recorder):
@@ -214,7 +250,10 @@ def find_or_import(pool, path):
 def build_from_plan(resolve, plan):
     pm = resolve.GetProjectManager()
     project = pm.GetCurrentProject()
-    if not project or project.GetName() != plan["project"]:
+    if project and project.GetName() != plan["project"]:
+        # the guard: he is working in another project. Clip Studio never switches it (that would close his work in front of him): it says so and builds nothing.
+        return {"ok": False, "why": "busy", "project": project.GetName(), "said": "Resolve is busy with %s" % project.GetName()}
+    if not project:
         if plan["project"] in (pm.GetProjectListInCurrentFolder() or []):
             project = pm.LoadProject(plan["project"])
         else:
@@ -369,12 +408,14 @@ def main(argv):
             ans = build_from_plan(resolve, plan)
         except Exception as e:
             ans = {"ok": False, "why": "Resolve stopped the build (%s)" % e}
+        save_fake_calls(resolve)
         return say(ans, 0 if ans.get("ok") else 5)
     if mode == "--notes":
         resolve, bad = open_resolve()
         if bad:
             return say(bad[0], bad[1])
         ans = read_notes(resolve, argv[1])
+        save_fake_calls(resolve)
         return say(ans, 0 if ans.get("ok") else 4)
     if mode == "--fake-build":
         with open(argv[1], "r", encoding="utf-8-sig") as f:

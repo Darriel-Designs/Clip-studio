@@ -140,6 +140,13 @@ else {
     $script:lbFinishDir = Join-Path $wsTmp 'finish'; [void](New-Item -ItemType Directory -Force $script:lbFinishDir)
     Copy-Item -LiteralPath (Join-Path (Join-Path $root 'Finish') 'house-finish.json') -Destination $script:lbFinishDir
     $ws = $null
+    # NO TEST HERE CAN REACH A REAL RESOLVE (one may be open on this PC). The server and every child it starts (the Resolve worker) inherit, from this process:
+    #   CLIP_RESOLVE_STUB  Get-ResolveInfo's answer, from a file this test writes (open or not); no program is looked for
+    #   CLIP_RESOLVE_FAKE  the Resolve helper's stand-in Resolve (helpers\resolve_import.py); the file named is never written, so the helper refuses: Resolve's own
+    #                      scripting part is never loaded. Both are put back at the end.
+    $lbStubWas = $env:CLIP_RESOLVE_STUB; $lbFakeWas = $env:CLIP_RESOLVE_FAKE
+    $script:lbStub = Join-Path $wsTmp 'resolve-stub.json'; [IO.File]::WriteAllText($script:lbStub, '{"installed":true,"running":false,"api":true}')
+    $env:CLIP_RESOLVE_STUB = $script:lbStub; $env:CLIP_RESOLVE_FAKE = Join-Path $wsTmp 'no-resolve-state.json'
     try {
         $env:LOCALAPPDATA = $lbLocal      # the server's CapCut folder: a temp folder (CapCut is "not installed" there; the engine has no seam for it yet)
         $ws = Start-WsServer
@@ -268,15 +275,40 @@ else {
             Test-WsSame ([string](Get-ClipEntry $mf $base).status) $was 'status'
             $r = Invoke-WsPost $ws $sess '/api/library/capcut' '{"path":"nope.mp4"}'; if ($r.Status -ne 404) { throw "a bad path answered $($r.Status)" }
         }
-        Check 'Delete clip is refused in plain words (501) until the engine has a move to the bin, and the file stays; a bad path is 404' {
-            $r = Invoke-WsPost $ws $sess '/api/library/delete' (ConvertTo-Json -Compress @{ path = $c1.Rel }); if ($r.Status -ne 501 -or $r.Text -notmatch '^Not available yet') { throw "answered $($r.Status): $($r.Text)" }
+        # Delete and Show file go through the engine's Remove-MadeClip / Show-MadeClip (Library-Model.ps1), which need Platform.ps1's Remove-ClipFileToBin / Show-ClipFile.
+        # Where Platform.ps1 has them, the real move to the bin and the real file window are NOT run here (one would fill his Recycle Bin, the other opens a window
+        # he would see): Library-Model-Tests.ps1 runs both through stand-ins.
+        $lbPlat = [IO.File]::ReadAllText((Join-Path $root 'Platform.ps1'))
+        Check 'Delete clip goes through the engine (Remove-MadeClip): refused in plain words (501) while this machine has no move to the bin, and the file stays; a bad path is 404' {
+            if ($lbPlat -match 'function Remove-ClipFileToBin') { [void]$wsNotes.Add('Platform.ps1 has Remove-ClipFileToBin: the live delete was not run here (Library-Model-Tests runs Remove-MadeClip through a stand-in bin)') }
+            else { $r = Invoke-WsPost $ws $sess '/api/library/delete' (ConvertTo-Json -Compress @{ path = $c1.Rel }); if ($r.Status -ne 501 -or $r.Text -notmatch '^Not available yet') { throw "answered $($r.Status): $($r.Text)" } }
             if (-not (Test-Path -LiteralPath $c1.File.FullName)) { throw 'the file is gone' }
             $r = Invoke-WsPost $ws $sess '/api/library/delete' '{"path":"../../Common.ps1"}'; if ($r.Status -ne 404) { throw "a bad path answered $($r.Status)" }
         }
-        Check 'Open in Resolve and Bring my notes in are refused in plain words (501) until the engine has its Resolve worker; a kind that is neither is 400' {
-            $r = Invoke-WsPost $ws $sess '/api/library/resolve' (ConvertTo-Json -Compress @{ path = $c1.Rel; kind = 'open' }); if ($r.Status -ne 501 -or $r.Text -notmatch '^Not available yet') { throw "open answered $($r.Status): $($r.Text)" }
-            $r = Invoke-WsPost $ws $sess '/api/library/resolve' (ConvertTo-Json -Compress @{ path = $c1.Rel; kind = 'notes' }); if ($r.Status -ne 501) { throw "notes answered $($r.Status)" }
+        Check 'Show file goes through the engine (Show-MadeClip): while this machine has no Show file it says so (501) and names where the file is; a bad path is 404' {
+            if ($lbPlat -match 'function Show-ClipFile') { [void]$wsNotes.Add('Platform.ps1 has Show-ClipFile: the live Show file was not run here (it opens a window)') }
+            else { $r = Invoke-WsPost $ws $sess '/api/library/show' (ConvertTo-Json -Compress @{ path = $c1.Rel }); if ($r.Status -ne 501 -or $r.Text -notmatch '^Not available yet' -or -not $r.Text.Contains($c1.File.FullName)) { throw "answered $($r.Status): $($r.Text)" } }
+            $r = Invoke-WsPost $ws $sess '/api/library/show' '{"path":"../../Common.ps1"}'; if ($r.Status -ne 404) { throw "a bad path answered $($r.Status)" }
+        }
+        Check 'Open in Resolve and Bring my notes in run the engine''s Resolve worker as a job (a stand-in Resolve): with Resolve not open, Open says in plain words why no timeline was made (this copy holds no footage) and Notes says "DaVinci Resolve is not open."; with it open and no timeline on record, Notes says so; Resolve is asked nothing; a kind that is neither is 400' {
+            $calls = "$($env:CLIP_RESOLVE_FAKE).calls.json"
+            [IO.File]::WriteAllText($script:lbStub, '{"installed":true,"running":false,"api":true}')
+            $r = Invoke-WsPost $ws $sess '/api/library/resolve' (ConvertTo-Json -Compress @{ path = $c1.Rel; kind = 'open' }); if ($r.Status -ne 200) { throw "open answered $($r.Status): $($r.Text)" }
+            $v = Wait-LbJob $ws ($r.Text | ConvertFrom-Json).data.JobId 120; Test-WsSame $v.State 'done' 'open: state'
+            if ($v.Result.ok -ne $false -or [string]$v.Result.said -notmatch '^A timeline could not be planned for this clip: ') { throw "open said: ok $($v.Result.ok), $($v.Result.said)" }
+            $r = Invoke-WsPost $ws $sess '/api/library/resolve' (ConvertTo-Json -Compress @{ path = $c1.Rel; kind = 'notes' }); if ($r.Status -ne 200) { throw "notes answered $($r.Status)" }
+            $v = Wait-LbJob $ws ($r.Text | ConvertFrom-Json).data.JobId 120; Test-WsSame $v.Result.said 'DaVinci Resolve is not open.' 'notes, Resolve not open'; Test-WsSame $v.Result.ok $false 'notes ok'
+            [IO.File]::WriteAllText($script:lbStub, '{"installed":true,"running":true,"api":true,"edition":"Studio"}')
+            $mf = Join-Path (Split-Path $c1.File.DirectoryName) 'clips.json'; $base = $c1.File.BaseName -replace ' (hook|gameplay|story|fill|fit|mix|alt|captioned) \d+x\d+$', ''
+            $e = Get-ClipEntry $mf $base; $tl = @(); if ($e -and $e.PSObject.Properties['record'] -and $e.record -and $e.record.PSObject.Properties['timelines']) { $tl = @($e.record.timelines | Where-Object { $_ }) }
+            $r = Invoke-WsPost $ws $sess '/api/library/resolve' (ConvertTo-Json -Compress @{ path = $c1.Rel; kind = 'notes' }); $v = Wait-LbJob $ws ($r.Text | ConvertFrom-Json).data.JobId 120
+            if ($tl.Count) { if ([string]$v.Result.said -notmatch '^Resolve did not give the notes: the stand-in Resolve''s state file is not there') { throw "notes with a timeline said: $($v.Result.said)" } }
+            else { Test-WsSame $v.Result.said 'No Resolve timeline for this clip yet: press Open in Resolve first.' 'notes, no timeline' }
+            if (Test-Path -LiteralPath $calls) { throw 'the stand-in Resolve was called' }
+            if ((Get-Content $ws.Log -Raw) -notmatch [regex]::Escape("Resolve (notes) for $($c1.File.Name)")) { throw 'the job is not in the log' }
             $r = Invoke-WsPost $ws $sess '/api/library/resolve' (ConvertTo-Json -Compress @{ path = $c1.Rel; kind = 'run' }); if ($r.Status -ne 400) { throw "a bad kind answered $($r.Status)" }
+            $r = Invoke-WsPost $ws $sess '/api/library/resolve' '{"path":"../../Common.ps1","kind":"open"}'; if ($r.Status -ne 404) { throw "a bad path answered $($r.Status)" }
+            [IO.File]::WriteAllText($script:lbStub, '{"installed":true,"running":false,"api":true}')
         }
         Check 'Undo (a job: Change-Clip.ps1 -Undo) with no earlier version fails with Change-Clip''s own sentence; a second start on the same clip while it runs is 409; a change with no words is 400' {
             $r = Invoke-WsPost $ws $sess '/api/library/change' (ConvertTo-Json -Compress @{ path = $c1.Rel; ask = '  ' }); if ($r.Status -ne 400) { throw "no words answered $($r.Status)" }
@@ -386,7 +418,7 @@ else {
         }
         Check 'every action of the page is a guarded POST: refused without the form token (403) and without Origin (403), and changes nothing' {
             $seenBefore = Get-Content $ws.Seen -Raw
-            foreach ($a in @(@('/api/library/seen', @{ path = $c1.Rel }), @('/api/library/ready', @{ path = $c1.Rel }), @('/api/library/capcut', @{ path = $c1.Rel }), @('/api/library/delete', @{ path = $c1.Rel }),
+            foreach ($a in @(@('/api/library/seen', @{ path = $c1.Rel }), @('/api/library/ready', @{ path = $c1.Rel }), @('/api/library/capcut', @{ path = $c1.Rel }), @('/api/library/delete', @{ path = $c1.Rel }), @('/api/library/show', @{ path = $c1.Rel }),
                     @('/api/library/change', @{ path = $c1.Rel; undo = $true }), @('/api/library/chat', @{ path = $c1.Rel; text = 'hi' }), @('/api/library/chat-clear', @{ path = $c1.Rel }),
                     @('/api/library/resolve', @{ path = $c1.Rel; kind = 'open' }), @('/api/library/sync', @{}), @('/api/library/numbers', @{ recording = 'x'; clip = 'y' }), @('/api/library/finish', @{ recording = 'x'; clip = 'y'; default = $true }))) {
                 $r = Invoke-WsPost $ws $sess $a[0] (ConvertTo-Json -Compress $a[1]) -Drop @('X-Clip-Form'); if ($r.Status -ne 403) { throw "$($a[0]) without the form token answered $($r.Status)" }
@@ -515,6 +547,7 @@ else {
             Stop-WsServer $ws2; $env:LOCALAPPDATA = $lbLocalWas; $env:CLIPSTUDIO_RECORDINGS = $lbRecsWas
         }
     }
+    $env:CLIP_RESOLVE_STUB = $lbStubWas; $env:CLIP_RESOLVE_FAKE = $lbFakeWas      # the stand-in Resolve is put back as it was, after the last server here has stopped
 }
 foreach ($n in $wsNotes) { Write-Output "  measured: $n" }
 try { Remove-Item -LiteralPath $wsTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }

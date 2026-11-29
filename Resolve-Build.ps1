@@ -90,7 +90,7 @@ function Get-ClipTimelineTitle($Entry, [string]$ClipBase) {
     $t = ([string]$Entry.title).Trim(); if (-not $t) { $t = $ClipBase }
     return ((($t -replace '[\\/:*?"<>|]', ' ') -replace '\s+', ' ').Trim())
 }
-function Get-ClipResolveDir([string]$MetaFile) { return (Join-Path (Split-Path $MetaFile -Parent) 'Resolve') }
+# Get-ClipResolveDir (the folder a clip's timeline files go to) is in Resolve-Timeline.ps1, loaded above: the Resolve page uses it without this file.
 # the next free timeline number for a clip: one more than the highest v<N> on the record or in the Resolve folder beside its clips.json (1 when none)
 function Get-ClipNextTimelineVersion([string]$MetaFile, [string]$ClipBase) {
     $hi = 0; $en = $null; try { $en = Get-ClipEntry $MetaFile $ClipBase } catch { Add-SilentError $_ }
@@ -445,8 +445,7 @@ function Add-ClipTimelineNote([string]$MetaFile, [string]$ClipBase, [string]$Tim
 function Get-ClipBuildPython {
     if ($env:CLIPSTUDIO_PYTHON -and (Test-Path -LiteralPath $env:CLIPSTUDIO_PYTHON)) { return [string]$env:CLIPSTUDIO_PYTHON }
     $i = Get-ResolveInfo; if ($i.Python) { return [string]$i.Python }
-    try { $c = Get-Command (Get-ClipToolName 'python') -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c -and $c.Source -notmatch '\\WindowsApps\\') { return [string]$c.Source } } catch { Add-SilentError $_ }
-    return ''
+    return [string](Find-ClipResolvePython)      # Resolve-Timeline.ps1: python.exe on Windows as always, python3 on a Mac
 }
 # Runs the helper with $HelperArgs; returns the one JSON line it prints (as an object), or an object with ok = false and why. $Py and $EnvVars are for the tests' stand-in.
 function Invoke-ClipResolveHelper([string[]]$HelperArgs, [string]$Py = '', $EnvVars = @{}, [int]$WaitSeconds = 120) {
@@ -455,7 +454,7 @@ function Invoke-ClipResolveHelper([string[]]$HelperArgs, [string]$Py = '', $EnvV
     try {
         $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $Py; $psi.Arguments = ((@($script:ResolveHelper) + @($HelperArgs) | ForEach-Object { '"' + ([string]$_ -replace '"', '') + '"' }) -join ' ')
         $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-        $psi.EnvironmentVariables['RESOLVE_SCRIPT_API'] = $script:ResolveApiDir; $psi.EnvironmentVariables['RESOLVE_SCRIPT_LIB'] = (Join-Path $script:ResolveDir 'fusionscript.dll')
+        $rp = Get-ClipResolvePaths; $psi.EnvironmentVariables['RESOLVE_SCRIPT_API'] = $rp.Api; $psi.EnvironmentVariables['RESOLVE_SCRIPT_LIB'] = $rp.Lib
         foreach ($k in @($EnvVars.Keys)) { $psi.EnvironmentVariables[[string]$k] = [string]$EnvVars[$k] }
         $p = [Diagnostics.Process]::Start($psi); $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
         if (-not $p.WaitForExit($WaitSeconds * 1000)) { try { $p.Kill() } catch { Add-SilentError $_ }; return [pscustomobject]@{ ok = $false; why = 'no-answer' } }
@@ -496,6 +495,7 @@ function New-ClipTimelineBuild([string]$MetaFile, [string]$ClipBase, [string]$La
                 $o.Said += " House finish: $(if ($fr -and $fr.PSObject.Properties['said']) { [string]$fr.said } else { 'Resolve gave no word on it, so it is recorded as not applied' })."
             }
         }
+        elseif ($r -and [string]$r.why -eq 'busy') { $o.Said = "Resolve is busy with $([string]$r.project), so nothing was added to it and no project was switched. The timeline file is written instead: $(Split-Path $o.Fcpxml -Leaf). In Resolve: File > Import > Timeline." }      # resolve_import.py's guard
         else { $o.Said = "Resolve is open, but the timeline was not built: $([string]$r.why). The timeline file is written instead: $(Split-Path $o.Fcpxml -Leaf)." }
     }
     return $o

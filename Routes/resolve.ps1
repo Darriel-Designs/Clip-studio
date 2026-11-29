@@ -9,9 +9,8 @@
 # Get-ResolveInfo, so the tests can say Resolve is open or not without any program being looked at. Get-ClipSeam answers '' in normal use, so it is never loaded then.
 $resolveStub = Get-ClipSeam 'ResolveStub'; if ($resolveStub -and [IO.File]::Exists($resolveStub)) { . $resolveStub }
 
-# COPIED FROM Resolve-Build.ps1:92 (Get-ClipResolveDir): the folder a clip's timeline files are written to. Resolve-Build.ps1 itself is not loaded here: it loads the face
-# finder (Reaction-Picture.ps1, which compiles code against System.Drawing at load), which this page has no use for.
-function Get-ResolvePageDir([string]$MetaFile) { return (Join-Path (Split-Path $MetaFile -Parent) 'Resolve') }
+# The folder a clip's timeline files are written to is Get-ClipResolveDir, and where a clip starts in its recording Get-ClipStartClock, both in Resolve-Timeline.ps1
+# (moved there from this file, build plan P6). Resolve-Build.ps1 itself is not loaded here: it loads the clip maker's picture code, which this page has no use for.
 
 # Resolve's state in the page's words. Today's tab says only "DaVinci Resolve is not open." (Resolve-Tab.ps1:25); when it is open the tab shows Resolve itself, so the open line
 # is new words for the same fact, with what Get-ResolveInfo knows of it in the tooltip.
@@ -33,12 +32,11 @@ function Get-ResolveSongTitle($e) {
 function Get-ResolveTimelineRows {
     $rows = @()
     foreach ($mf in @(Get-ClipMetaFiles (Get-RecordingFolder))) {
-        $dir = Get-ResolvePageDir $mf
+        $dir = Get-ClipResolveDir $mf
         foreach ($e in @(Read-ClipRecordEntries $mf)) {
             if (-not (Get-ClipHasRecord $e) -or -not $e.record.PSObject.Properties['timelines']) { continue }
             $base = [string]$e.clip
-            # COPIED FROM Resolve-Timeline.ps1:141: where in the recording the clip starts, from its name (" at H-MM-SS")
-            $clock = ''; if ($base -match ' at (\d+)-(\d\d)-(\d\d)$') { $clock = $(if ([int]$Matches[1] -gt 0) { "$([int]$Matches[1]):$($Matches[2]):$($Matches[3])" } else { "$([int]$Matches[2]):$($Matches[3])" }) }
+            $clock = Get-ClipStartClock $base      # where in the recording the clip starts, from its name (" at H-MM-SS")
             foreach ($t in @($e.record.timelines | ForEach-Object { $_ } | Where-Object { $_ })) {
                 $fx = [string]$t.fcpxml
                 $rows += [ordered]@{

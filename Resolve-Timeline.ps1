@@ -19,23 +19,78 @@
 # Nothing here goes anywhere but this PC.
 # Dot-source after Common.ps1. ASCII-only source.
 
-$script:ResolveDir = 'C:\Program Files\Blackmagic Design\DaVinci Resolve'
-$script:ResolveApiDir = Join-Path $(if ($env:PROGRAMDATA) { $env:PROGRAMDATA } else { 'C:\ProgramData' }) 'Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting'
 $script:ResolveHelper = Join-Path (Join-Path $PSScriptRoot 'helpers') 'resolve_import.py'
 $script:ResolveByHand = 'In DaVinci Resolve: open a project, then File > Import > Timeline..., and choose this file. If Resolve asks where the footage is, point it at the folder of the recording.'
 $script:ResolveNotAcross = 'Not carried over: captions, the player bar, the headline, the close-ups of the faces, zooms, the socials tag, an ending, added sounds, the fades at each cut and the levelling of the sound. The pieces show the recording as it was recorded.'
 
-# What this PC has: Installed, Exe, Api (the scripting files are there), Python (the one that comes with Resolve, or
-# ''), Running, Edition ('Studio', 'the free one' or 'not known': it is read from the open window's title, so it is
-# only known while Resolve is open) and Title.
+# Where DaVinci Resolve keeps itself on this machine: Dir (its folder), Exe (the program, or the .app on a Mac), Python (the Python that comes with it, Resolve 21.1 and
+# later), Api (its scripting folder), ApiModule (DaVinciResolveScript.py in it), Lib (fusionscript, the part another app talks through) and Process (its process name).
+# The paths are Blackmagic's own, from the Scripting README that ships with Resolve (read on the PC from Resolve 21's copy: "Developer\Scripting\README.md", the
+# RESOLVE_SCRIPT_API / RESOLVE_SCRIPT_LIB lines for macOS and Windows and the ResolvePython locations). NOT LOOKED UP ON A MAC: the Mac answers are the README's,
+# and the process name "Resolve" on a Mac is not verified. -For windows | mac gives that machine's answer on any machine (the tests); by default this machine's.
+function Get-ClipResolvePaths([ValidateSet('', 'windows', 'mac')][string]$For = '') {
+    if (-not $For) { $For = $(if (Test-ClipIsMac) { 'mac' } else { 'windows' }) }
+    if ($For -eq 'mac') {
+        $app = '/Applications/DaVinci Resolve/DaVinci Resolve.app'; $api = '/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting'
+        return [pscustomobject]@{ For = 'mac'; Dir = '/Applications/DaVinci Resolve'; Exe = $app; Python = "$app/Contents/Applications/ResolvePython"; Api = $api; ApiModule = "$api/Modules/DaVinciResolveScript.py"; Lib = "$app/Contents/Libraries/Fusion/fusionscript.so"; Process = 'Resolve' }
+    }
+    $pf = [string]$env:ProgramFiles; if (-not $pf) { $pf = 'C:\Program Files' }      # Windows only: exactly the folders the app always used
+    $pd = [string]$env:PROGRAMDATA; if (-not $pd) { $pd = 'C:\ProgramData' }
+    $dir = $pf + '\Blackmagic Design\DaVinci Resolve'; $api = $pd + '\Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting'
+    return [pscustomobject]@{ For = 'windows'; Dir = $dir; Exe = "$dir\Resolve.exe"; Python = "$dir\ResolvePython\ResolvePython.exe"; Api = $api; ApiModule = "$api\Modules\DaVinciResolveScript.py"; Lib = "$dir\fusionscript.dll"; Process = 'Resolve' }
+}
+$script:ResolveDir = (Get-ClipResolvePaths).Dir; $script:ResolveApiDir = (Get-ClipResolvePaths).Api      # kept for older callers; the functions below ask Get-ClipResolvePaths
+
+# A stand-in answer for Get-ResolveInfo (the CLIP_RESOLVE_STUB seam): a JSON file { installed, running, edition, api, python, title }. When the variable is set the
+# answer comes ONLY from that file: no program is looked for, so a test never sees a Resolve that is open on the machine. A file that is not there or does not
+# read says "not installed, not open".
+function Read-ClipResolveStub([string]$File) {
+    $j = $null; try { if ([IO.File]::Exists($File)) { $j = [IO.File]::ReadAllText($File) | ConvertFrom-Json } } catch { Add-SilentError $_ }
+    $g = { param($n, $d) if ($j -and $j.PSObject.Properties[$n] -and $null -ne $j.$n) { $j.$n } else { $d } }
+    return [pscustomobject]@{ Installed = [bool](& $g 'installed' $false); Exe = [string](& $g 'exe' ''); Api = [bool](& $g 'api' $false); Python = [string](& $g 'python' ''); Running = [bool](& $g 'running' $false)
+        Edition = [string](& $g 'edition' 'not known'); Title = [string](& $g 'title' ''); Stub = $true }
+}
+
+# What this machine has: Installed, Exe, Api (the scripting files are there), Python (the one that comes with Resolve, or ''), Running, Edition ('Studio', 'the free
+# one' or 'not known': on Windows it is read from the open window's title, so it is only known while Resolve is open; a Mac gives no window title, so it stays
+# 'not known' there) and Title. The CLIP_RESOLVE_STUB seam answers instead (above). Nothing here starts, asks or changes Resolve: it looks at the files and
+# at the list of running programs only.
 function Get-ResolveInfo {
-    $exe = Join-Path $script:ResolveDir 'Resolve.exe'; $py = Join-Path $script:ResolveDir 'ResolvePython\ResolvePython.exe'
-    $o = [pscustomobject]@{ Installed = (Test-Path -LiteralPath $exe); Exe = $exe; Api = (Test-Path -LiteralPath (Join-Path $script:ResolveApiDir 'Modules\DaVinciResolveScript.py')); Python = $(if (Test-Path -LiteralPath $py) { $py } else { '' }); Running = $false; Edition = 'not known'; Title = '' }
+    if ($env:CLIP_RESOLVE_STUB) { return (Read-ClipResolveStub ([string]$env:CLIP_RESOLVE_STUB)) }
+    $p = Get-ClipResolvePaths
+    $o = [pscustomobject]@{ Installed = (Test-Path -LiteralPath $p.Exe); Exe = $p.Exe; Api = (Test-Path -LiteralPath $p.ApiModule); Python = $(if (Test-Path -LiteralPath $p.Python) { $p.Python } else { '' }); Running = $false; Edition = 'not known'; Title = ''; Stub = $false }
     try {
-        $p = @(Get-Process -Name 'Resolve' -ErrorAction SilentlyContinue) | Select-Object -First 1
-        if ($p) { $o.Running = $true; $o.Title = [string]$p.MainWindowTitle; if ($o.Title -match 'Resolve Studio') { $o.Edition = 'Studio' } elseif ($o.Title -match 'DaVinci Resolve') { $o.Edition = 'the free one' } }
+        $pr = @(Get-Process -Name $p.Process -ErrorAction SilentlyContinue) | Select-Object -First 1
+        if ($pr) { $o.Running = $true; $o.Title = [string]$pr.MainWindowTitle; if ($o.Title -match 'Resolve Studio') { $o.Edition = 'Studio' } elseif ($o.Title -match 'DaVinci Resolve') { $o.Edition = 'the free one' } }
     } catch { Add-SilentError $_ }
     return $o
+}
+
+# The Pythons a Resolve helper may be run with, in the order they are tried, after CLIPSTUDIO_PYTHON and Resolve's own: Windows exactly as the app always looked
+# ("python.exe" on the PATH, never the Microsoft Store's stand-in under WindowsApps); a Mac "python3" on the PATH, then Homebrew's (Apple silicon, Intel) and Apple's
+# own /usr/bin/python3 last (on a Mac without Apple's command line tools that one asks to install them: not verified on a Mac). Each is { Name; Path }: a Path
+# is a file to test, a Name a command to look up.
+function Get-ClipPythonCandidates([ValidateSet('', 'windows', 'mac')][string]$For = '') {
+    if (-not $For) { $For = $(if (Test-ClipIsMac) { 'mac' } else { 'windows' }) }
+    if ($For -eq 'mac') { return @([pscustomobject]@{ Name = 'python3'; Path = '' }, [pscustomobject]@{ Name = ''; Path = '/opt/homebrew/bin/python3' }, [pscustomobject]@{ Name = ''; Path = '/usr/local/bin/python3' }, [pscustomobject]@{ Name = ''; Path = '/usr/bin/python3' }) }
+    return @([pscustomobject]@{ Name = 'python.exe'; Path = '' })
+}
+# A Python for the Resolve helpers, or ''. Platform.ps1's Find-ClipPython answers when the engine has it; until then the candidates above.
+function Find-ClipResolvePython([ValidateSet('', 'windows', 'mac')][string]$For = '') {
+    if (-not $For -and (Get-Command Find-ClipPython -ErrorAction SilentlyContinue)) { try { $f = [string](Find-ClipPython); if ($f) { return $f } } catch { Add-SilentError $_ } }
+    foreach ($c in @(Get-ClipPythonCandidates $For)) {
+        if ($c.Path) { if ([IO.File]::Exists($c.Path)) { return [string]$c.Path }; continue }
+        try { $g = Get-Command $c.Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; if ($g -and $g.Source -notmatch '[\\/]WindowsApps[\\/]') { return [string]$g.Source } } catch { Add-SilentError $_ }
+    }
+    return ''
+}
+# The folder a clip's timeline files are written to: "Resolve" beside its clips.json
+function Get-ClipResolveDir([string]$MetaFile) { return (Join-Path (Split-Path $MetaFile -Parent) 'Resolve') }
+# Where in the recording a found clip starts, from its name (" at H-MM-SS"): "M:SS", or "H:MM:SS" past the first hour; '' when the name does not say.
+function Get-ClipStartClock([string]$Base) {
+    if ([string]$Base -notmatch ' at (\d+)-(\d\d)-(\d\d)$') { return '' }
+    if ([int]$Matches[1] -gt 0) { return "$([int]$Matches[1]):$($Matches[2]):$($Matches[3])" }
+    return "$([int]$Matches[2]):$($Matches[3])"
 }
 
 # ---------- whole frames ----------
@@ -139,7 +194,7 @@ function New-ResolveTimeline([string]$File, [string]$OutPath = '') {
     $meta = $null; $mf = Join-Path $clipsDir 'clips.json'
     if (Test-Path -LiteralPath $mf) { try { $meta = @((Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $base } | Select-Object -First 1 } catch { Add-SilentError $_ } }
     $recStart = $null
-    if ($meta -and $meta.PSObject.Properties['recStart'] -and $null -ne $meta.recStart) { $recStart = [double]$meta.recStart } elseif ($base -match ' at (\d+)-(\d\d)-(\d\d)$') { $recStart = [double]([int]$Matches[1] * 3600 + [int]$Matches[2] * 60 + [int]$Matches[3]) }
+    if ($meta -and $meta.PSObject.Properties['recStart'] -and $null -ne $meta.recStart) { $recStart = [double]$meta.recStart } elseif ($base -match ' at (\d+)-(\d\d)-(\d\d)$') { $recStart = [double]([int]$Matches[1] * 3600 + [int]$Matches[2] * 60 + [int]$Matches[3]) }      # the same name rule as Get-ClipStartClock
     $recBase = ''; if ($base -match '^(?<rec>.+) highlight \d+ at [\d-]+$') { $recBase = $Matches['rec'] }
     $recording = Find-ClipRecording $clipsDir $recBase
     # the footage the pieces point at: the recording when it is there (footage either side of every cut), else the found clip
@@ -225,9 +280,10 @@ function Get-ResolveImportCall([string]$timelineFile, [string]$name, $info = $nu
     if (-not $info) { $info = Get-ResolveInfo }
     if (-not $info.Api -or -not (Test-Path -LiteralPath $script:ResolveHelper)) { return $null }
     $py = [string]$info.Python
-    if (-not $py) { try { $c = Get-Command (Get-ClipToolName 'python') -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c -and $c.Source -notmatch '\\WindowsApps\\') { $py = [string]$c.Source } } catch { Add-SilentError $_ } }
+    if (-not $py) { $py = Find-ClipResolvePython }
     if (-not $py) { return $null }
-    return [pscustomobject]@{ Exe = $py; Args = @($script:ResolveHelper, $timelineFile, $name); Env = @{ RESOLVE_SCRIPT_API = $script:ResolveApiDir; RESOLVE_SCRIPT_LIB = (Join-Path $script:ResolveDir 'fusionscript.dll') } }
+    $rp = Get-ClipResolvePaths
+    return [pscustomobject]@{ Exe = $py; Args = @($script:ResolveHelper, $timelineFile, $name); Env = @{ RESOLVE_SCRIPT_API = $rp.Api; RESOLVE_SCRIPT_LIB = $rp.Lib } }
 }
 
 # "Open in Resolve" for one clip. Writes the timeline file, then:
