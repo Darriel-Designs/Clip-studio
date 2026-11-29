@@ -18,7 +18,7 @@
 /* ---------- the head ---------- */
 #br-head { position: absolute; left: var(--br-over); right: 0; top: 0; height: 60px; transition: left var(--menu-fold) var(--ease); }
 #br-head .br-words { position: absolute; left: 4px; top: 0; }
-#br-title { margin: 0; font-family: var(--font); font-weight: 600; font-size: 24px; line-height: 30px; color: var(--text); }
+#br-title { font-stretch: var(--display-stretch, 100%); margin: 0; font-family: var(--font); font-weight: 600; font-size: 24px; line-height: 30px; color: var(--text); }
 #br-head .br-sub { display: block; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); margin-top: 2px; }
 #br-status { position: absolute; right: 404px; top: 2px; width: 340px; height: 56px; display: flex; align-items: center; overflow: hidden; }
 #br-undo { position: absolute; right: 228px; top: 6px; width: 160px; }
@@ -103,7 +103,7 @@ button.ui-pick.br-pair { display: flex; flex-direction: column; align-items: str
 .br-colourrow { min-height: 56px; }
 .br-colourline { display: flex; align-items: center; }
 .br-swatches { flex: 1; }
-input.br-hex { flex: none; width: 92px; font-family: var(--font-mono); font-size: 13px; }
+input.br-hex { flex: none; width: 92px; font-family: var(--font-label, var(--font-mono)); font-size: 13px; }
 
 .br-mark { display: flex; align-items: flex-start; }
 .br-markrow { align-items: flex-start; padding-top: 10px; }
@@ -121,7 +121,7 @@ input.br-hex { flex: none; width: 92px; font-family: var(--font-mono); font-size
 .br-seriesline input { flex: 1; min-width: 0; }
 .br-numline .ui-seg { flex: 1; border-bottom: 0; padding-bottom: 0; }
 .br-nextlabel { font-size: 14px; color: var(--sub); margin: 0 8px 0 12px; }
-input.br-nextbox { flex: none; width: 64px; font-family: var(--font-mono); font-size: 14px; text-align: center; }
+input.br-nextbox { flex: none; width: 64px; font-family: var(--font-label, var(--font-mono)); font-size: 14px; text-align: center; }
 
 /* ---------- the checks ---------- */
 .br-checkrow { display: flex; align-items: flex-start; min-height: 24px; padding: 2px 0; font-size: 15px; line-height: 19px; color: var(--text); }
@@ -132,20 +132,5 @@ input.br-nextbox { flex: none; width: 64px; font-family: var(--font-mono); font-
 #br-check > .body { max-height: 186px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
 #br-count { position: absolute; right: 4px; top: 13px; font-family: var(--font); font-size: 15px; color: var(--sub); pointer-events: none; }
 
-/* App look (the look, the font set and the accent the whole app wears): three dials side by side, each under its label. A swatch is drawn in the server's own colours, so it shows the choice it
-   names, not the look worn now. */
-#br-applook { display: flex; margin-top: 12px; }
-#br-applook .br-alcol { flex: 0 0 176px; min-width: 0; padding: 0 16px; border-left: 1px solid var(--hair); }
-#br-applook .br-alcol:first-child { padding-left: 0; border-left: 0; flex-basis: 164px; }
-#br-applook .br-alcol:nth-child(2) { flex: 1 1 auto; }
-#br-applook .br-alrow { display: flex; align-items: center; height: 100%; }
-/* a name he reads is never cut with dots: it wraps inside its row (the rows are tall enough for two lines) */
-#br-applook .ui-sub { font-size: 11px; line-height: 14px; }
-#br-applook .text { line-height: 18px; min-width: 0; overflow-wrap: anywhere; }
-#br-applook .br-alrow { min-width: 0; }
-/* sentence case, not forced capitals (W-0617): Undo changes keeps its size and colour */
-#br-undo { text-transform: none; }
-#br-applook .br-alcol:last-child { padding-right: 0; }
-#br-applook .br-swpair { display: inline-flex; flex: none; margin-right: 10px; vertical-align: middle; }
-#br-applook .br-sw { display: block; width: 12px; height: 22px; border: 1px solid var(--hair); }
-#br-applook .br-sw + .br-sw { margin-left: -1px; }
+/* the type-pair dial (W-0642): each choice shows its headline and series label in its own faces, then its name and its two faces' names */
+.ui-dial-opt.br-pair { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 0 10px; }
