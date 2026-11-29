@@ -1,10 +1,9 @@
 /* The Settings page (Clip-Settings.glass.ps1, Clip-Seats.ps1, Clip-Ai.ps1): 1340 x 790. The tab strip on top, the view under it, the Preview on the right of the four
    form views, and the foot with SAVE. One level of box: groups are divided by hairlines, never boxed (the audit, ruling 2); a box stays only round the preview picture
    and the text fields. Every rule is scoped under #page-settings and uses only ui.css's colours. */
-/* Fluid (data-fluid on its root): it fills the column the shell gives it, and while the menu rests open it starts right of the panel (--menu-over is the shell's, on #win; 6 px clear), moving
-   with the fold and not at all under reduced motion. Nothing is cut and nothing scrolls sideways. */
-#page-settings { position: relative; width: 100%; height: 790px; display: flex; flex-direction: column; box-sizing: border-box; padding-left: calc(var(--menu-over, 0px) + min(6px, var(--menu-over, 0px))); transition: padding-left var(--menu-fold) var(--ease); }
-@media (prefers-reduced-motion: reduce) { #page-settings { transition: none; } }
+/* Fluid (data-fluid="beside" on its root): it fills the column the shell gives it, and while the menu rests open it starts right of the panel: the shell's rule for a page beside the menu
+   (app.css: padding-left: var(--menu-beside), the cover and the one gap, moving with the fold and not at all under reduced motion). Nothing is cut and nothing scrolls sideways. */
+#page-settings { position: relative; width: 100%; height: 790px; display: flex; flex-direction: column; }
 #page-settings .sx-top { flex: none; }
 #page-settings .sx-main { flex: 1; min-height: 0; display: flex; margin-top: 16px; }
 #page-settings .sx-views { flex: 1; min-width: 0; overflow-y: auto; padding-right: 6px; }

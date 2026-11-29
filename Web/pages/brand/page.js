@@ -55,11 +55,11 @@
       root.appendChild(right);
 
       // ---------- fluid: fit the page to the width the shell gives it, clear of the open menu ----------
-      root.setAttribute('data-fluid', '');
+      root.setAttribute('data-fluid', 'beside');      // beside the open menu: the shell's --menu-beside is where the layout starts (its children are placed from it, fitFluid below)
       var shellWin = document.getElementById('win'), shellContent = document.getElementById('content');
       function fitFluid() {
         if (!shellWin || !shellContent || root.hidden) { return; }
-        var over = parseFloat(shellWin.style.getPropertyValue('--menu-over')) || 0; over = over > 0 ? over + 6 : 0;
+        var over = parseFloat(shellWin.style.getPropertyValue('--menu-beside')) || 0;      // the cover and the one gap, from the shell
         var avail = shellContent.clientWidth - over;
         var s = avail >= 1340 ? 1 : Math.max(0.6, Math.min(1, (avail - 24 - 560) / 700));
         root.style.setProperty('--br-over', over + 'px'); root.style.setProperty('--br-s', String(s)); root.style.setProperty('--br-lw', Math.round(700 * s) + 'px');

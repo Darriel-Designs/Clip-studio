@@ -10,7 +10,7 @@
 @font-face { font-family: "Inter"; src: url("/static/fonts/Inter-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; }
 
 /* Fluid (data-fluid on its root; the shell widens #content while Brand is shown). The head and the right column take the width that is left; the page preview keeps its 700 x 640 and is scaled
-   down (down to 0.6) when the window is narrower than 1340, so nothing is cut and nothing scrolls sideways. --br-over is the px the open menu covers (the shell's --menu-over, plus 6 clear),
+   down (down to 0.6) when the window is narrower than 1340, so nothing is cut and nothing scrolls sideways. --br-over is where the layout starts beside the open menu (the shell's --menu-beside: the cover and the one gap),
    --br-s the preview's scale and --br-lw its width now: page.js sets all three, and the pieces below move with the fold (none under reduced motion). */
 #page-brand { position: relative; width: 100%; height: 790px; --br-over: 0px; --br-s: 1; --br-lw: 700px; }
 @media (prefers-reduced-motion: reduce) { #br-head, #br-left, #br-right { transition: none !important; } }

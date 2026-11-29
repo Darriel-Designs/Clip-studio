@@ -33,7 +33,7 @@
   ClipStudio.registerPage('settings', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el, self = this;
-      root.setAttribute('data-fluid', '');      // this page fills whatever column it is given: the shell widens #content while it is shown, and the page starts right of the open menu (page.css)
+      root.setAttribute('data-fluid', 'beside');      // this page fills whatever column it is given and starts right of the open menu (the shell's rule for a page beside the menu, app.css)
       var S = { data: null, st: null, seats: null, sp: null, ai: null, ap: null, view: 'clips', dirty: { settings: false, seats: false, ai: false }, marked: {}, wantSeat: null, help: false, said: {}, loginSaid: {} };
       self.S = S;
       window.ClipSettingsPage = { state: S };      // read by the tests' headless probe only
