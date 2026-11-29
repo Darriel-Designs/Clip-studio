@@ -4,6 +4,7 @@
 param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$Out, [switch]$Fresh)
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Caption-Styles.ps1')
+. (Join-Path $PSScriptRoot 'Jobs.ps1')      # Get-ClipWorkFull: where the caption file is, wherever the work folder is
 $utf8 = New-Object Text.UTF8Encoding($false)
 try {
     $clip = Get-Item -LiteralPath $Path; $meta = $null; $mf = Join-Path $clip.DirectoryName 'clips.json'
@@ -15,7 +16,7 @@ try {
         $who = if ($meta -and $meta.captionFrom) { [string]$meta.captionFrom } else { 'both' }
         $rel = New-ClipCaptions $clip.FullName $who
         if ($rel) {
-            $file = Join-Path $script:ToolsDir $rel
+            $file = Get-ClipWorkFull $rel
             try { $cues = @(Read-Srt $file | ForEach-Object { [pscustomobject]@{ start = [Math]::Round([double]$_.Start, 2); end = [Math]::Round([double]$_.End, 2); text = [string]$_.Text } }) } finally { Remove-Item $file -Force -ErrorAction SilentlyContinue }
             foreach ($fx in @($meta.captionFixes | ForEach-Object { $_ })) {
                 if (-not $fx -or -not [string]$fx.from) { continue }

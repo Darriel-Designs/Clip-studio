@@ -8,20 +8,27 @@ param([Parameter(Mandatory = $true)][string]$File, [string]$Ask, [string]$Result
       [double]$Bridge = -1, [double]$Resolution = -1, [double]$ExtendStart = 0, [double]$ExtendEnd = 0,
       [double]$StartSecond = -99999, [double]$EndSecond = -99999,      # the clip editor: the exact source second to start and end on
       [string]$EditsFile,
+      [string]$StopFile = '',              # Cancel: when this file appears the change stops (Claude and the make end too), the clip and its notes are left as they were, and it exits 3 (Jobs.ps1)
       [string]$PlanFile)                   # settings chosen by the chat editor itself, as JSON: used as they are, with no second reading by Claude                  # JSON from the clip editor: captionCues and sounds as they should be now
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Caption-Styles.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Picker.ps1')
+. (Join-Path $PSScriptRoot 'Jobs.ps1')      # the stop file, the progress file, the chat folder, Test-ClipFileFree
+Start-ClipStopWatch $StopFile
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $utf8 = New-Object Text.UTF8Encoding($false)
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [change] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
 function Finish([bool]$ok, [string]$summary, [string]$cannot = '', [string]$newFile = '', [string]$how = '') {
+    $code = $(if ($ok) { 0 } else { 1 })
     $r = [pscustomobject]@{ ok = $ok; summary = $summary; cannot = $cannot; file = $newFile; how = $how }
+    # a change that went wrong because Cancel ended its Claude or its make is said as cancelled (the clip and its notes were put back first)
+    if (-not $ok -and (Test-ClipStop)) { $code = $script:ClipCancelledCode; $r = [pscustomobject]@{ ok = $false; summary = (Get-ClipCancelledSaid 'the change'); cannot = ''; file = ''; how = $how; cancelled = $true }; Write-Log "$([IO.Path]::GetFileName($File)): $($r.summary)" }
     if ($ResultFile) { [IO.File]::WriteAllText($ResultFile, ($r | ConvertTo-Json), $utf8) } else { $r | Format-List | Out-String | Write-Output }
-    exit $(if ($ok) { 0 } else { 1 })
+    Remove-ClipJobFile
+    exit $code
 }
 $LayoutName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Other version'; captioned = 'Captioned' }
 $LayoutKey = @{ hook = 'layoutHook'; gameplay = 'layoutGameplay'; story = 'layoutStory'; fill = 'layoutFill'; fit = 'layoutFit' }
@@ -30,6 +37,7 @@ $Kept = 'title', 'rehook', 'payoff', 'captionStyle', 'captions', 'bridgeSeconds'
 try {
     if (-not (Test-Path $File)) { Finish $false 'That clip file is gone.' }
     $made = Get-Item $File
+    Set-ClipJobFile 'starting' 0 "Changing $($made.Name)." 'change' $made.FullName
     $mm = [regex]::Match($made.BaseName, '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$')
     if (-not $mm.Success) { Finish $false 'This file is not a clip made by Clip Studio.' }
     $base = $mm.Groups['base'].Value; $layout = $mm.Groups['layout'].Value; $tag = $mm.Groups['tag'].Value
@@ -48,7 +56,7 @@ try {
     if ($Undo) {
         $old = Join-Path $prevDir $made.Name; $pv = M "prev_$layout"; if (-not $pv -or [string]$pv.file -ne $made.Name) { $pv = M 'prev' }
         if (-not (Test-Path $old) -or -not $pv -or [string]$pv.file -ne $made.Name) { Finish $false 'There is no earlier version of this clip to go back to.' }
-        try { $lk = [IO.File]::Open($made.FullName, 'Open', 'ReadWrite', 'None'); $lk.Close() } catch { Finish $false 'This clip is open somewhere else (another Clip Studio tab, a video player or CapCut), so it cannot be put back yet. Close it there and press Undo again. Nothing was changed.' }
+        if (-not (Test-ClipFileFree $made.FullName)) { Finish $false 'This clip is open somewhere else (another Clip Studio tab, a video player or CapCut), so it cannot be put back yet. Close it there and press Undo again. Nothing was changed.' }
         Copy-Item $old $made.FullName -Force; Remove-Item $old -Force
         $back = @{ prev = $null; "prev_$layout" = $null }; foreach ($k in $Kept) { $back[$k] = $pv.values.$k }; foreach ($pp in $pv.values.PSObject.Properties) { $back[$pp.Name] = $pp.Value }      # everything that was kept, including this version's exact start and end
         Save-Meta $back
@@ -60,7 +68,7 @@ try {
     if ($PlanFile -and -not ([string]$Ask).Trim()) { $Ask = '(set by the chat editor)' }
     if (-not ([string]$Ask).Trim()) { Finish $false 'Type what you want changed first.' }
     # say so now, before any work, if the clip cannot be replaced
-    if (-not $PlanOnly) { try { $lk = [IO.File]::Open($made.FullName, 'Open', 'ReadWrite', 'None'); $lk.Close() } catch { Finish $false 'This clip is open somewhere else (a video player, CapCut or an Explorer preview), so it cannot be replaced. Close it there and ask again. Nothing was changed.' } }
+    if (-not $PlanOnly) { if (-not (Test-ClipFileFree $made.FullName)) { Finish $false 'This clip is open somewhere else (a video player, CapCut or an Explorer preview), so it cannot be replaced. Close it there and ask again. Nothing was changed.' } }
     if (-not (Test-Path $src)) { Finish $false 'The source highlight for this clip is gone, so it cannot be made again.' }
     $settingsRaw = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json
     $ffmpeg = Get-ClipFfmpeg
@@ -101,6 +109,7 @@ try {
     }
 
     # ---------- work out the change ----------
+    Set-ClipJobFile 'planning' 10 "Working out the change to $($made.Name)."
     $plan = $null; $how = ''
     $key = Get-AnthropicKey; $cli = $null
     if (-not $RulesOnly -and -not $key) { $st = Get-ClaudeCliStatus; if ($st.LoggedIn) { $cli = $st.Exe } }
@@ -222,6 +231,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
     function P([string]$k) { if ($plan.PSObject.Properties[$k] -and $null -ne $plan.$k -and [string]$plan.$k -ne '') { return $plan.$k }; return $null }
 
     # ---------- the new values ----------
+    if (Test-ClipStop) { Finish $false '' }
     $new = [ordered]@{}; foreach ($k in $cur.Keys) { $new[$k] = $cur[$k] }
     foreach ($k in @($cur.Keys)) { $v = P $k; if ($null -ne $v) { $new[$k] = $v } }
     if ($styles -notcontains [string]$new.caption_style) { $new.caption_style = $cur.caption_style }
@@ -248,7 +258,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
         $gained = $newDur - $dur; $dur = $newDur
         $new.payoff = [double]$new.payoff + $gained
         Save-Meta @{ leadAdded = [Math]::Round($leadNow + $gained, 1); payoff = [Math]::Round([double]$cur.payoff + $gained, 1) }
-        Remove-Item (Join-Path (Join-Path (Get-ClipTempDir) 'clip-chat') (($base -replace '[^\w\- ]', '_') + '.transcript.txt')) -Force -ErrorAction SilentlyContinue
+        Remove-Item (Join-Path (Get-ClipChatDir) (($base -replace '[^\w\- ]', '_') + '.transcript.txt')) -Force -ErrorAction SilentlyContinue
         Write-Log "$($base): $([Math]::Round($gained, 1)) s of earlier footage pulled from the recording"
     }
     if ($gained -gt 0) {
@@ -366,9 +376,11 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
     $o.hookTease = [bool]$new.open_on_tease; $o.bridgeSeconds = [double]$new.bridge_seconds; $o.resolutionSeconds = [double]$new.resolution_seconds
     $work = Join-Path (Get-ClipTempDir) 'clip-review'; New-Item -ItemType Directory -Force $work | Out-Null
     $sf = Join-Path $work ("change-settings-" + [Guid]::NewGuid().ToString('N') + '.json'); [IO.File]::WriteAllText($sf, ($o | ConvertTo-Json -Depth 5), $utf8)
+    if (Test-ClipStop) { Remove-Item $sf -Force -ErrorAction SilentlyContinue; Finish $false '' }
+    Set-ClipJobFile 'making' 40 "Making $($made.Name) again with the change."
     $started = Get-Date
     Write-Log "$($made.Name): asked `"$($Ask.Trim())`" -> $summary (read by $how)"
-    $proc = Start-ClipChild -Wait -Script (Join-Path $PSScriptRoot 'Convert-Clip.ps1') -More "-Path `"$src`" -PeakOffset $(([double]$new.payoff).ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet"
+    $proc = Start-ClipChild -Wait -Script (Join-Path $PSScriptRoot 'Convert-Clip.ps1') -More "-Path `"$src`" -PeakOffset $(([double]$new.payoff).ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet$(Get-ClipStopArg)"
     Remove-Item $sf -Force -ErrorAction SilentlyContinue
 
     $fresh = (Test-Path $outFile) -and ((Get-Item $outFile).LastWriteTime -ge $started.AddSeconds(-2)) -and ((Get-Item $outFile).Length -gt 0)

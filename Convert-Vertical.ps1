@@ -8,20 +8,23 @@
 # side file, its sound levelled to -14 LUFS, put in place only when it is good, then checked (Check-Clip.ps1), with
 # the result kept in the clip's notes as check_blur / check_crop.
 param([Parameter(Mandatory = $true)][string]$Path, [switch]$Quiet,
-      [string]$SettingsOverride)   # read settings from this file instead of settings.json (the tests use it)
+      [string]$SettingsOverride,   # read settings from this file instead of settings.json (the tests use it)
+      [string]$StopFile = '')      # Cancel: when this file appears the conversion stops, ends its ffmpeg and exits 3; the versions made before are kept (Jobs.ps1)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Caption-Styles.ps1')
 . (Join-Path $PSScriptRoot 'Reaction-Layers.ps1')
 . (Join-Path $PSScriptRoot 'Check-Clip.ps1')
+. (Join-Path $PSScriptRoot 'Jobs.ps1')      # the stop file, the progress file, the make queue's lock, the encoder
+Start-ClipStopWatch $StopFile
 if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $script:SettingsFile = $SettingsOverride }
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$msg) {
     try { Add-Content -Path $LogFile -Value ("{0}  [vertical] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) -Encoding utf8 } catch { Add-SilentError $_ }
 }
 function Show-Tip([string]$text, [bool]$isError = $false) {
-    if ($Quiet) { return }
+    if ($Quiet -or -not (Test-ClipIsWindows)) { return }      # the tray balloon is a Windows thing: off Windows it is not even tried
     try {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         $n = New-Object Windows.Forms.NotifyIcon
@@ -50,8 +53,9 @@ if ($settings.blur) { $jobs += @{ Name = 'blur'; Filter = '[0:v]split[a][b];[a]s
 if ($settings.crop) { $jobs += @{ Name = 'crop'; Filter = '[0:v]crop=trunc(ih*9/16/2)*2:ih,scale=1080:1920:flags=lanczos'; CaptionPos = 'Alignment=2,MarginV=66' } }
 
 # One conversion at a time across all clips.
-$mutex = New-Object Threading.Mutex($false, 'StreamClipVerticalQueue')
-[void]$mutex.WaitOne()
+Set-ClipJobFile 'waiting' 0 'Waiting for the make before it to finish.' 'vertical' $clip.FullName
+$queueLock = Enter-ClipFileLock 'StreamClipVerticalQueue'      # the same lock as the clip maker's (was a named mutex)
+if (-not $queueLock -or (Test-ClipStop)) { Exit-ClipFileLock $queueLock; Write-Log "$($clip.Name): cancelled before it started"; Remove-ClipJobFile; exit $script:ClipCancelledCode }
 $srtRel = $null
 try {
     if ($settings.captions) {
@@ -64,23 +68,28 @@ try {
     # Captions need the full ffmpeg build; without captions the one Streamlabs ships is enough.
     # Use the graphics card's encoder when this ffmpeg supports the installed driver, otherwise the processor.
     if (-not $srtRel) { $b = Get-BundledFfmpeg; if ($b) { $ffmpeg = $b } }
-    if (-not (Test-Nvenc $ffmpeg)) {
-        $encode = @('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart')
+    if (-not (Test-ClipNvenc $ffmpeg)) {
+        $encode = @(Get-ClipSoftEncoder $ffmpeg) + @('-c:a', 'copy', '-movflags', '+faststart')
     }
     $done = @(); $look = @()
     # what goes on the picture, and what part of the clip is shown, for the check: the caption lines (when there are any) and the whole clip
-    $capList = @(); if ($srtRel) { try { $capList = @(Read-Srt (Join-Path $ToolsDir $srtRel) | ForEach-Object { [pscustomobject]@{ s = [Math]::Round([double]$_.Start, 2); e = [Math]::Round([double]$_.End, 2); text = [string]$_.Text } }) } catch { Add-SilentError $_ } }
+    $capList = @(); if ($srtRel) { try { $capList = @(Read-Srt (Get-ClipWorkFull $srtRel) | ForEach-Object { [pscustomobject]@{ s = [Math]::Round([double]$_.Start, 2); e = [Math]::Round([double]$_.End, 2); text = [string]$_.Text } }) } catch { Add-SilentError $_ } }
     $clipLen = 0.0; try { $clipLen = [double]::Parse((& (Join-Path (Split-Path (Get-ClipFfmpeg)) (Get-ClipToolName 'ffprobe')) -v error -show_entries format=duration -of csv=p=0 $clip.FullName | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture) } catch { Add-SilentError $_ }
     $metaFile = Join-Path $clip.DirectoryName 'clips.json'
+    $jobAt = 0
     foreach ($job in $jobs) {
+        $jobAt++
+        if (Test-ClipStop) { Write-Log "$($clip.Name): the vertical versions were cancelled"; exit $script:ClipCancelledCode }
+        Set-ClipJobFile 'making' ([int](100 * ($jobAt - 1) / [Math]::Max(1, @($jobs).Count))) "Making the $($job.Name) version ($jobAt of $(@($jobs).Count)) of $($clip.Name)."
         $final = Join-Path $outDir ("{0} {1}.mp4" -f $clip.BaseName, $job.Name)
         $out = Get-RenderTempPath $final      # rendered to a side file: the version made before is only replaced by one that worked
         $filter = $job.Filter
-        if ($srtRel) { $filter += ",subtitles=f=$($srtRel):force_style='$style,$($job.CaptionPos)'" }
+        if ($srtRel) { $filter += ",subtitles=f=$(ConvertTo-ClipFilterPath $srtRel):force_style='$style,$($job.CaptionPos)'" }
         $filter += '[v]'
         $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $clip.FullName, '-filter_complex', $filter, '-map', '[v]', '-map', '0:a?') + $encode + @($out)
         $sw = [Diagnostics.Stopwatch]::StartNew()
         $r = Invoke-ClipFfmpeg $ffmpeg $ffArgs 'Idle' $ToolsDir
+        if (Test-ClipStop) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue; Write-Log "$($clip.Name): the vertical versions were cancelled"; exit $script:ClipCancelledCode }
         $fin = $null
         if ($r.ExitCode -eq 0) {
             $drawn = [pscustomobject][ordered]@{ captions = @($capList); captionsFrom = $(if ($srtRel) { 'everything heard in the clip' } else { 'none' }); headline = $null; bar = $null; ending = ''; faces = $false; people = 0 }
@@ -102,6 +111,7 @@ try {
     elseif ($done.Count -eq $jobs.Count) { Show-Tip ("Vertical versions ready: {0}" -f $clip.BaseName) }
     else { Show-Tip ("Vertical conversion had a problem for {0}. The details are in the app's activity list on Home." -f $clip.Name) $true }
 } finally {
-    if ($srtRel) { Remove-Item (Join-Path $ToolsDir $srtRel) -Force -ErrorAction SilentlyContinue }
-    $mutex.ReleaseMutex()
+    if ($srtRel) { Remove-Item (Get-ClipWorkFull $srtRel) -Force -ErrorAction SilentlyContinue }
+    Exit-ClipFileLock $queueLock
+    Remove-ClipJobFile
 }

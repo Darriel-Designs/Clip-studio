@@ -8,12 +8,15 @@
 #   4. Anything it wanted to do but has no tool for is sent to the builder's inbox (Feedback\app-ideas.txt).
 # ASCII-only source.
 param([Parameter(Mandatory = $true)][string]$Path, [string]$Formats = '', [double]$PeakOffset = -1, [string]$SettingsOverride,
-      [string]$ResultFile, [string]$PlanFile, [switch]$Quiet)
+      [string]$ResultFile, [string]$PlanFile, [switch]$Quiet,
+      [string]$StopFile = '')      # Cancel: when this file appears the AI's cut stops (Claude and the make end too), says so in the result and exits 3 (Jobs.ps1)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Picker.ps1')
 . (Join-Path $PSScriptRoot 'Clip-Record.ps1')      # the clip machine: every clip has a record; an approved clip is never re-made without his word
+. (Join-Path $PSScriptRoot 'Jobs.ps1')      # the stop file, the progress file and the sounds folder
+Start-ClipStopWatch $StopFile
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $utf8 = New-Object Text.UTF8Encoding($false)
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
@@ -21,12 +24,21 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 function Finish([bool]$ok, [string]$summary, [string]$file = '') {
     if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, (ConvertTo-Json ([ordered]@{ ok = $ok; summary = $summary; file = $file })), $utf8) } catch { Add-SilentError $_ } }
     if (-not $Quiet) { $summary }
+    Remove-ClipJobFile
     exit $(if ($ok) { 0 } else { 1 })
+}
+function Stop-AiCutIfAsked {
+    if (-not (Test-ClipStop)) { return }
+    $said = Get-ClipCancelledSaid "the AI's cut"; Write-Log "$([IO.Path]::GetFileName($Path)): $said"
+    if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, (ConvertTo-Json ([ordered]@{ ok = $false; summary = $said; file = ''; cancelled = $true })), $utf8) } catch { Add-SilentError $_ } }
+    if (-not $Quiet) { $said }
+    Remove-ClipJobFile; exit $script:ClipCancelledCode
 }
 
 try {
     $found = Get-Item -LiteralPath $Path
     $base = $found.BaseName
+    Set-ClipJobFile 'starting' 0 "The AI's cut of $($found.Name)." 'aicut' $found.FullName
     $aiDir = if ((Split-Path $found.DirectoryName -Leaf) -eq 'AI cuts') { $found.DirectoryName } else { Join-Path $found.DirectoryName 'AI cuts' }
     $srcDir = if ($aiDir -eq $found.DirectoryName) { Split-Path $aiDir } else { $found.DirectoryName }
     New-Item -ItemType Directory -Force $aiDir | Out-Null
@@ -40,7 +52,7 @@ try {
     $ffmpeg = Get-ClipFfmpeg; $probe = Join-Path (Split-Path $ffmpeg) (Get-ClipToolName 'ffprobe')
     $tagNow = '9x16'; try { $tg = ([string](Get-Content $(if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $SettingsOverride } else { $script:SettingsFile }) -Raw | ConvertFrom-Json).ratio) -replace ':', 'x'; if ($tg) { $tagNow = $tg } } catch { Add-SilentError $_ }
     $outFile = Join-Path (Join-Path $aiDir 'Formatted') "$base mix $tagNow.mp4"
-    if (Test-Path $outFile) { try { $fs = [IO.File]::Open($outFile, 'Open', 'ReadWrite', 'None'); $fs.Close() } catch { Finish $false 'The AI''s cut of this moment is open somewhere (the player, the editor or CapCut). Close it and try again.' } }
+    if (-not (Test-ClipFileFree $outFile)) { Finish $false 'The AI''s cut of this moment is open somewhere (the player, the editor or CapCut). Close it and try again.' }
     if ($found.FullName -ne $clipPath) {
         $fresh = (Test-Path $clipPath) -and ((Get-Item $clipPath).Length -eq $found.Length) -and ((Get-Item $clipPath).LastWriteTimeUtc -eq $found.LastWriteTimeUtc)
         if (-not $fresh) {
@@ -54,9 +66,10 @@ try {
     $payoff0 = if ($PeakOffset -ge 0) { $PeakOffset } elseif ($null -ne (S 'payoff')) { [double](S 'payoff') } else { [Math]::Min(30.0, $dur / 2) }
 
     # ---------- 2. the plan ----------
-    $soundDir = Join-Path (Join-Path $PSScriptRoot 'tools') 'sounds'
+    $soundDir = Get-ClipSoundsDir
     $soundFiles = @(Get-ChildItem $soundDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(mp3|wav|m4a|ogg)$' -and $_.BaseName -ne 'wasted' } | ForEach-Object Name)
     $plan = $null; $how = ''
+    Set-ClipJobFile 'planning' 10 "Claude is planning the AI's cut of $($found.Name)."
     if ($PlanFile -and (Test-Path $PlanFile)) { $plan = Get-Content $PlanFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; $how = 'a plan handed in' }
     else {
         $key = Get-AnthropicKey; $cli = $null
@@ -132,6 +145,7 @@ You cannot play the video. You have the transcript with times, the reason the mo
                 $how = 'Claude (your API key)'
             }
         } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
+        Stop-AiCutIfAsked
         if (-not $plan) { Finish $false 'Claude did not come back with an edit. Nothing was made. Try again in a minute.' }
     }
 
@@ -177,14 +191,17 @@ You cannot play the video. You have the transcript with times, the reason the mo
     $o.hookText = $headline; $o.rehookText = $rehook; $o.hookTease = [bool]$plan.open_on_tease; $o.ending = $ending
     foreach ($k in 'clipStart', 'clipEnd', 'bridgeSeconds', 'resolutionSeconds') { if ($o.Contains($k)) { $o.Remove($k) } }
     $sf = Join-Path (Get-ClipTempDir) ("clip-aicut-settings-" + [Guid]::NewGuid().ToString('N') + '.json'); [IO.File]::WriteAllText($sf, ($o | ConvertTo-Json -Depth 6), $utf8)
+    Stop-AiCutIfAsked; Set-ClipJobFile 'making' 40 "Making the AI's cut of $($found.Name)."
     $began = Get-Date
-    $proc = Start-ClipChild -Wait -Script (Join-Path $PSScriptRoot 'Convert-Clip.ps1') -More "-Path `"$($clip.FullName)`" -PeakOffset $($payoff.ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet"
+    $proc = Start-ClipChild -Wait -Script (Join-Path $PSScriptRoot 'Convert-Clip.ps1') -More "-Path `"$($clip.FullName)`" -PeakOffset $($payoff.ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet$(Get-ClipStopArg)"
     Remove-Item $sf -Force -ErrorAction SilentlyContinue
+    Stop-AiCutIfAsked
     if (-not (Test-Path $outFile) -or (Get-Item $outFile).LastWriteTime -lt $began.AddSeconds(-2)) { Write-Log "FAILED: the AI's cut of $base was planned but the clip was not made"; Finish $false 'The AI planned its cut, but the clip did not get made. The reason is in the activity log on the Home tab.' }
     $len = 0.0; try { $len = [double]::Parse((& $probe -v error -show_entries format=duration -of csv=p=0 $outFile | Select-Object -First 1), $inv) } catch { Add-SilentError $_ }
     Write-Log "$base : AI's cut made, $($len.ToString('0.0', $inv)) s"
     Finish $true "AI's cut made, $($len.ToString('0', $inv)) seconds. $note$(if ($wishes) { " It also asked for $($wishes.Count) thing$(if ($wishes.Count -ne 1) { 's' }) it has no tool for; those went to the builder." })" $outFile
 } catch {
+    Stop-AiCutIfAsked
     Write-Log "FAILED AI's cut for $([IO.Path]::GetFileName($Path)): $($_.Exception.Message)"
     Finish $false "The AI's cut did not work: $($_.Exception.Message)"
 }

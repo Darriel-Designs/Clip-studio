@@ -6,18 +6,23 @@
 #   3. If the planner suggested a clearly different way to cut it, make that too, as the "Alternate".
 # The shot lists are kept in clips.json next to the clip. ASCII-only source.
 param([Parameter(Mandatory = $true)][string]$Path, [string]$Formats = 'hook,gameplay,fill', [double]$PeakOffset = -1,
-      [string]$SettingsOverride, [switch]$NoPlan, [switch]$Quiet)
+      [string]$SettingsOverride, [switch]$NoPlan, [switch]$Quiet,
+      [string]$StopFile = '')      # Cancel: when this file appears the story mix stops (its planner and its make end too) and exits 3 (Jobs.ps1)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Picker.ps1')
+. (Join-Path $PSScriptRoot 'Jobs.ps1')      # the stop file and the progress file
+Start-ClipStopWatch $StopFile
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $utf8 = New-Object Text.UTF8Encoding($false)
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [story] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
+function Stop-StoryIfAsked { if (Test-ClipStop) { Write-Log "$([IO.Path]::GetFileName($Path)): story mix cancelled"; Remove-ClipJobFile; exit $script:ClipCancelledCode } }
 
 try {
     $clip = Get-Item -LiteralPath $Path
+    Set-ClipJobFile 'planning' 0 "Planning the shots of $($clip.Name)." 'story' $clip.FullName
     $base = $clip.BaseName; $dir = $clip.DirectoryName; $metaFile = Join-Path $dir 'clips.json'
     function Read-All { if (Test-Path $metaFile) { try { return @((Get-Content $metaFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }; return @() }
     function Save-Meta([hashtable]$values) {
@@ -111,6 +116,7 @@ You cannot watch the video. You have the transcript with times, the reason the m
         }
         if (-not $shots) { $how = 'the simple rule (the planner gave nothing usable)' }
     }
+    Stop-StoryIfAsked
     Save-Meta @{ shots = @($shots); shotsNote = $note; mixFormats = @($want); altShots = $(if ($alt) { @($alt.shots) } else { @() }); altWhy = $(if ($alt) { $alt.why } else { '' }) }
     Write-Log "$base : shot list by $how - $($shots.Count) shot(s)$(if ($alt) { ', plus an alternate' })$(if ($note) { ". $note" })"
 
@@ -118,17 +124,22 @@ You cannot watch the video. You have the transcript with times, the reason the m
     $baseSettings = if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $SettingsOverride } else { $script:SettingsFile }
     $j0 = Get-Content $baseSettings -Raw | ConvertFrom-ClipJson
     $tag = ([string]$j0.ratio) -replace ':', 'x'; if (-not $tag) { $tag = '9x16' }
-    foreach ($variant in @('mix') + $(if ($alt) { @('alt') } else { @() })) {
+    $variants = @('mix') + $(if ($alt) { @('alt') } else { @() }); $vAt = 0
+    foreach ($variant in $variants) {
+        $vAt++; Stop-StoryIfAsked; Set-ClipJobFile 'making' ([int](10 + 90 * ($vAt - 1) / $variants.Count)) "Making the $(if ($variant -eq 'alt') { 'other version' } else { 'story mix' }) of $($clip.Name)."
         $o = [ordered]@{}; foreach ($p in $j0.PSObject.Properties) { $o[$p.Name] = $p.Value }
         foreach ($k in 'layoutHook', 'layoutGameplay', 'layoutStory', 'layoutFill', 'layoutFit', 'blur', 'crop', 'editKit') { $o[$k] = $false }
         $o.layoutMix = $true; $o.mixVariant = $variant; $o.mixLayouts = @($palette); $o.mixHook = [bool]$useHook; $o.hook = $true
         $sf = Join-Path (Get-ClipTempDir) ("clip-story-settings-" + [Guid]::NewGuid().ToString('N') + '.json'); [IO.File]::WriteAllText($sf, ($o | ConvertTo-Json -Depth 6), $utf8)
-        $proc = Start-ClipChild -Wait -Script (Join-Path $PSScriptRoot 'Convert-Clip.ps1') -More "-Path `"$($clip.FullName)`" -PeakOffset $($payoff.ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet"
+        $proc = Start-ClipChild -Wait -Script (Join-Path $PSScriptRoot 'Convert-Clip.ps1') -More "-Path `"$($clip.FullName)`" -PeakOffset $($payoff.ToString('0.0', $inv)) -SettingsOverride `"$sf`" -Quiet$(Get-ClipStopArg)"
         Remove-Item $sf -Force -ErrorAction SilentlyContinue
     }
+    Stop-StoryIfAsked
     if (-not $alt) { Remove-Item (Join-Path (Join-Path $dir 'Formatted') "$base alt $tag.mp4") -Force -ErrorAction SilentlyContinue }      # an alternate from an earlier plan no longer applies
+    Remove-ClipJobFile
     exit 0
 } catch {
     Write-Log "FAILED story mix for $([IO.Path]::GetFileName($Path)): $($_.Exception.Message)"
+    Remove-ClipJobFile
     exit 1
 }
