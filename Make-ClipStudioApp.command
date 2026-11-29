@@ -178,6 +178,18 @@ build_a() {
   "$pb" -c "Delete :CFBundleIdentifier" -c "Add :CFBundleIdentifier string com.clipstudio.local" "$pl" >/dev/null 2>&1
   "$pb" -c "Delete :NSAppTransportSecurity" -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$pl" >/dev/null 2>&1
   "$pb" -c "Delete :NSHighResolutionCapable" -c "Add :NSHighResolutionCapable bool true" "$pl" >/dev/null 2>&1
+  # The oldest macOS, said as roads b and c say it (osacompile's applet keeps LSMinimumSystemVersionByArchitecture x86_64 = 10.6 instead).
+  "$pb" -c "Delete :LSMinimumSystemVersionByArchitecture" "$pl" >/dev/null 2>&1
+  "$pb" -c "Delete :LSMinimumSystemVersion" -c "Add :LSMinimumSystemVersion string 11.0" "$pl" >/dev/null 2>&1
+  # osacompile's stock reasons for asking for the camera, the microphone, contacts, photos and the rest: Clip Studio asks for none of them, so every
+  # top-level key whose name ends in UsageDescription is removed (read from the plist itself, not from a list kept here). If one stays, road a is not used.
+  local key
+  for key in ${(f)"$(/usr/bin/plutil -p "$pl" 2>/dev/null | /usr/bin/sed -n -E 's/^  "([A-Za-z0-9_.-]*UsageDescription)" .*/\1/p')"}; do
+    "$pb" -c "Delete :$key" "$pl" >/dev/null 2>&1
+  done
+  if /usr/bin/plutil -p "$pl" 2>/dev/null | /usr/bin/grep -q 'UsageDescription"'; then
+    WHY_NOT="the applet's Info.plist still asks for the camera, microphone or the like after they were removed"; /bin/rm -rf -- "$BUILD"; return 1
+  fi
   /bin/mkdir -p -- "$BUILD/Contents/Resources"
   if make_icns "$BUILD/Contents/Resources/ClipStudio-new.icns"; then
     /bin/mv -f -- "$BUILD/Contents/Resources/ClipStudio-new.icns" "$BUILD/Contents/Resources/applet.icns"
@@ -233,8 +245,8 @@ done
 print -r -- "$HERE" > "$BUILD/Contents/Resources/clone-path"
 : > "$BUILD/Contents/Resources/$MARKER_NAME"
 
-# Signed ad hoc ("-": no developer account, no certificate), after every file is in place, so the Mac sees one sealed app. Road c's launcher is a
-# script, which is not signed.
+# Signed ad hoc ("-": no developer account, no certificate), after every file is in place and after the last Info.plist change (a change after
+# signing breaks the signature), so the Mac sees one sealed app. Road c's launcher is a script, which is not signed.
 SIGN_SAID="not signed (road c is a script)"
 if [[ "$MADE_ROAD" != c ]]; then
   if /usr/bin/codesign -s - --force --deep "$BUILD" >/dev/null 2>&1; then SIGN_SAID="signed ad hoc (codesign -s -)"; else SIGN_SAID="NOT signed: codesign said no (it may still open; if the Mac calls it damaged, tell whoever gave you this folder)"; fi

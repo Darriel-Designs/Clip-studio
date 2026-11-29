@@ -124,6 +124,20 @@ Check 'swiftc is given the Mac''s SDK (-sdk from xcrun --show-sdk-path, asked on
     if ($line[0] -notmatch [regex]::Escape('"$SWIFTC" -sdk "$SDK" -O -swift-version 5 -target "${arch}-apple-macos11.0"')) { throw "the swiftc line is: $($line[0].Trim())" }
     if ($all -notmatch [regex]::Escape('if [[ -z "$SDK" ]]; then')) { throw 'road b does not step aside when there is no SDK' } }
 
+Check 'road a''s applet: LSMinimumSystemVersion 11.0 is set and the ByArchitecture key deleted; every *UsageDescription key is removed by reading the plist (no list kept); signing comes after the last plist change' {
+    $code = @(Get-MaCode $maMake); $all = $code -join "`n"
+    $fa = $all.IndexOf('build_a() {'); $fc = $all.IndexOf('build_c() {'); if ($fa -lt 0 -or $fc -lt $fa) { throw 'build_a is not found before build_c' }
+    $a = $all.Substring($fa, $fc - $fa)
+    foreach ($w in '"$pb" -c "Delete :LSMinimumSystemVersionByArchitecture" "$pl"', '"$pb" -c "Delete :LSMinimumSystemVersion" -c "Add :LSMinimumSystemVersion string 11.0" "$pl"',
+                   'for key in ${(f)"$(/usr/bin/plutil -p "$pl"', 'UsageDescription)', '"$pb" -c "Delete :$key" "$pl"', "/usr/bin/grep -q 'UsageDescription`"'") { if ($a.IndexOf($w) -lt 0) { throw "build_a is missing: $w" } }
+    $listed = @([regex]::Matches($all, 'NS[A-Za-z]+UsageDescription') | ForEach-Object { $_.Value } | Sort-Object -Unique); if ($listed.Count) { throw "the keys are named one by one: $($listed -join ', ')" }
+    # the one sign happens after every plist write and after the files that go in the app (clone-path, the marker), for roads a and b alike
+    $sign = $all.IndexOf('/usr/bin/codesign -s - --force'); if ($sign -lt 0) { throw 'no ad hoc signing' }
+    if (@([regex]::Matches($all, [regex]::Escape('/usr/bin/codesign'))).Count -ne 1) { throw 'codesign is run more than once' }
+    $lastPb = $all.LastIndexOf('"$pb" -c'); $lastPl = $all.LastIndexOf('write_plist "$BUILD'); $cp = $all.IndexOf('> "$BUILD/Contents/Resources/clone-path"'); $mk = $all.IndexOf(': > "$BUILD/Contents/Resources/$MARKER_NAME"')
+    foreach ($p in @(@('the last PlistBuddy change', $lastPb), @('the last write_plist', $lastPl), @('clone-path', $cp), @('the marker', $mk))) { if ($p[1] -lt 0 -or $p[1] -gt $sign) { throw "$($p[0]) ($($p[1])) is not before the signing ($sign)" } }
+    $loop = $all.IndexOf('for R in $TRY; do'); if ($loop -lt 0 -or $loop -gt $sign) { throw 'the roads are not all built before the signing' } }
+
 Check 'no Mac file names sudo, one person''s home folder, or the real Chrome / Edge profile' {
     foreach ($n in $maMake, $maStart, $maSwift, $maJs) {
         $t = Get-MaText $n; $code = (Get-MaCode $n) -join "`n"
