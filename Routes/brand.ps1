@@ -12,43 +12,16 @@
 #   POST /api/brand/save             { brand: {...} }  Save-Brand (brand.json; the server's BrandFile seam redirects it, which the tests use)
 # Nothing here is kept between requests but the sample list in $ClipShared (10 s), so a keystroke does not search the Highlights folder again.
 
-. (Join-Path $script:CoreRoot 'Hook-Cover.ps1')       # Get-Brand, Save-Brand, Get-BrandSamples' rules; it loads Cover-Design.ps1 (the kits, templates, pairs, Get-CoverTile)
+. (Join-Path $script:CoreRoot 'Hook-Cover.ps1')       # Get-Brand, Save-Brand, Find-BrandSamples, Get-BrandSampleFrame; it loads Cover-Design.ps1 (the kits, templates, pairs, Get-CoverTile)
 . (Join-Path $script:CoreRoot 'Caption-Styles.ps1')   # ConvertTo-StarredSwears: the clip maker (Convert-Clip.ps1) stars a swear in a headline, so the preview does too
-
-# COPIED FROM Clip-Brand.ps1:25-29 (the swatches a creator can pick for their own brand; not the app's colours)
-$script:BrSwatches = [ordered]@{
-    accent = @('#FFD400', '#FF5A1F', '#C8201A', '#E8336D', '#8B5CFF', '#2F6BFF', '#B8F04A', '#D9B45B')
-    ink    = @('#0B0B0F', '#141210', '#0A1A2F', '#1A0B2E', '#10231C', '#2A0F12')
-    paper  = @('#FFFFFF', '#F5F3EE', '#F4EFE6', '#FFF7F0', '#F2F0E6', '#EAF2FF')
-}
-# COPIED FROM Clip-Brand.ps1:30-32 (the three colours, their names and what each is for)
-$script:BrRoles = @(
-    [ordered]@{ Key = 'accent'; Label = 'Accent'; Tip = 'The one colour that is yours: punch words, the series strip, the rule. Use it sparingly and it gets noticed.' },
-    [ordered]@{ Key = 'ink'; Label = 'Ink'; Tip = 'The dark: the shade behind the words, and the words on a paper card.' },
-    [ordered]@{ Key = 'paper'; Label = 'Paper'; Tip = 'The light: the headline on a shade, and the card itself.' })
-# COPIED FROM Clip-Brand.ps1:186-187, 202, 206, 209-213, 218-222 (every segmented row: its label, its choices as tag=label, its tooltip)
-$script:BrSegs = [ordered]@{
-    size        = @{ Label = 'Size'; Opts = @('M=Medium', 'L=Large', 'XL=Huge'); Tip = 'The biggest the headline may be. Long headlines step down by themselves so they stay inside the cover.' }
-    caps        = @{ Label = 'Letters'; Opts = @('no=As typed', 'yes=ALL CAPS'); Tip = '' }
-    numbering   = @{ Label = 'Number'; Opts = @('off=Off', 'auto=Count up'); Tip = 'Count up: each new headline gets the next number, and keeps it when the clip is made again. A headline can carry its own by starting with #12.' }
-    treat       = @{ Label = 'Picture'; Opts = @('auto=Default', 'none=Clean', 'scrim=Shade', 'tint=Tint'); Tip = 'What the cover does to the picture behind the words. Default is what the template was designed with. Clean leaves it alone. Shade darkens it in your ink. Tint washes it in your accent.' }
-    shape       = @{ Label = 'Shape'; Opts = @('blocks=Blocks', 'card=Card', 'outline=Outline'); Tip = 'Blocks: a block behind each line. Card: one card with a coloured edge. Outline: big edged letters with no block.' }
-    position    = @{ Label = 'Sits'; Opts = @('top=Top', 'upper=Upper', 'middle=Middle'); Tip = 'Upper is inside the part of the video your profile page shows. Top gets cut off there.' }
-    tilt        = @{ Label = 'Tilt'; Opts = @('-3=Left', '0=Straight', '3=Right'); Tip = '' }
-    round       = @{ Label = 'Corners'; Opts = @('0=Square', '26=Soft', '50=Round'); Tip = '' }
-    captionSize = @{ Label = 'Captions'; Opts = @('S=Small', 'M=Medium', 'L=Large'); Tip = 'How big the words you say are on a clip. Medium is capital letters about 80 pixels tall on a full-height clip. All three stay clear of the buttons the apps draw over a video. Not shown in the preview.' }
-    firstFrame  = @{ Label = 'Appears'; Opts = @('yes=On frame one', 'no=Drops in'); Tip = 'On frame one: the cover is there on the very first frame, which is the picture your profile page shows. Drops in: it arrives a moment after the video starts, so the page shows the bare video.' }
-    emoji       = @{ Label = 'Emoji'; Opts = @('sticker=Sticker', 'plain=Plain'); Tip = 'Sticker: bigger, tilted, richer colour with a dark cartoon edge. Plain: the standard emoji in line with the words.' }
-    camPlace    = @{ Label = 'You'; Opts = @('band=Box', 'left=Left', 'centre=Middle', 'right=Right'); Tip = 'Where you go when your camera was recorded on its own (Home, Record my camera on its own): cut out of your green screen and placed over the full picture. Box keeps the old camera box on top. Not shown in the preview.' }
-    camSize     = @{ Label = 'Your size'; Opts = @('S=Small', 'M=Medium', 'L=Large'); Tip = '' }
-}
+. (Join-Path $script:CoreRoot 'Brand-Model.ps1')      # the screen's swatches, roles and rows, one change made the screen's way, the template diagrams (also Clip-Brand.ps1's)
 # The brand's fields the page edits and sends back, and what each may hold (Get-Brand's own rules, Hook-Cover.ps1:46-67). numbers, recent and version are the
 # file's own record (Save-Brand keeps them from the file) and are never taken from the browser; nor is ledgerMine, which would let a save overwrite that record.
 $script:BrHex = @('accent', 'ink', 'paper', 'block', 'text', 'highlight', 'highlightText')
 $script:BrSets = @{ shape = @('blocks', 'card', 'outline'); size = @('M', 'L', 'XL'); position = @('top', 'upper', 'middle'); camPlace = @('band', 'left', 'centre', 'right'); camSize = @('S', 'M', 'L')
     captionSize = @('S', 'M', 'L'); treat = @('auto', 'none', 'scrim', 'tint'); numbering = @('off', 'auto'); emoji = @('sticker', 'plain') }
 $script:BrBools = @('caps', 'firstFrame', 'markOn', 'sign', 'seriesOn', 'shadow', 'nextNumberSet')
-$script:BrTexts = [ordered]@{ name = 40; handle = 30; series = 24 }
+$script:BrTexts = $script:BrandTexts      # name 40, handle 30, series 24 (Brand-Model.ps1)
 $script:BrFields = @($script:BrHex + @($script:BrSets.Keys) + $script:BrBools + @($script:BrTexts.Keys) + @('template', 'pair', 'kit', 'font', 'preset', 'round', 'tilt', 'nextNumber', 'logo'))
 
 # ---------- the logo: the saved one, none, or a picture in the logo upload folder ----------
@@ -104,102 +77,23 @@ function ConvertFrom-BrBody($In) {
 # The brand as the page holds it: the fields above only.
 function Get-BrEditable($b) { $o = [ordered]@{}; foreach ($k in $script:BrFields) { if ($b.Contains($k)) { $o[$k] = $b[$k] } }; if (-not $o.Contains('nextNumberSet')) { $o.nextNumberSet = [bool]$b.nextNumberSet }; return $o }
 
-# ---------- one change, the engine's way (COPIED FROM Clip-Brand.ps1's handlers: 327, 343, 348, 351, 353, 358-364, 369, 371, 373-375, 383) ----------
+# ---------- one change, the engine's way (Invoke-BrandChange, Brand-Model.ps1); a logo may be set only to a picture chosen here ----------
 # Returns @{ Brand; Bad }.
-function Invoke-BrOp($b, [string]$Op, [string]$Key, [string]$Value) {
-    switch ($Op) {
-        '' { }
-        'kit' { if (-not $script:BrandKits.Contains($Key)) { return @{ Bad = 'Not a kit.' } }; $b = Set-BrandKit $b $Key }
-        'template' { if (-not $script:CoverTemplates.Contains($Key)) { return @{ Bad = 'Not a cover template.' } }; $b.template = $Key; $b.kit = ''; $b = Sync-BrandLegacy $b }
-        'pair' { if (-not $script:BrandTypePairs.Contains($Key) -or (@(Get-BrandPairNames) -notcontains $Key)) { return @{ Bad = 'Not a type pair this PC can draw.' } }; $b = Set-BrandPair $b $Key }
-        'colour' {
-            if ('accent', 'ink', 'paper' -notcontains $Key) { return @{ Bad = 'Not one of the three colours.' } }
-            $t = ([string]$Value).Trim(); if ($t -match '^[0-9A-Fa-f]{6}$') { $t = "#$t" }
-            if ($t -notmatch '^#[0-9A-Fa-f]{6}$') { return @{ Bad = 'A colour is a code like #FFD400.' } }
-            $b = Set-BrandPaletteColour $b $Key $t
-        }
-        'seg' {
-            if (-not $script:BrSegs.Contains($Key)) { return @{ Bad = 'Not a choice on this page.' } }
-            $tags = @($script:BrSegs[$Key].Opts | ForEach-Object { ($_ -split '=', 2)[0] }); if ($tags -cnotcontains $Value) { return @{ Bad = "Not one of the $($script:BrSegs[$Key].Label) choices." } }
-            switch ($Key) { 'caps' { $b.caps = ($Value -eq 'yes') } 'firstFrame' { $b.firstFrame = ($Value -eq 'yes') } 'round' { $b.round = [int]$Value } 'tilt' { $b.tilt = [double]$Value } default { $b[$Key] = $Value } }
-            if ($Key -eq 'shape') { $b.highlightText = if ($Value -eq 'outline') { [string]$b.highlight } else { Get-ReadableOn ([string]$b.highlight) ([string]$b.ink) ([string]$b.paper) } }
-            if ('treat', 'caps', 'round' -contains $Key) { $b.kit = '' }
-        }
-        'text' {
-            if (-not $script:BrTexts.Contains($Key)) { return @{ Bad = 'Not a text field.' } }
-            $t = ([string]$Value).Trim(); if ($Key -eq 'handle') { $t = $t.TrimStart('@') }
-            if ($t.Length -gt $script:BrTexts[$Key] -or $t -match '[\x00-\x1F]') { return @{ Bad = "At most $($script:BrTexts[$Key]) letters." } }
-            $b[$Key] = $t
-        }
-        'next' { $n = 0; if (-not [int]::TryParse(([string]$Value).Trim(), [ref]$n) -or $n -lt 1 -or $n -gt 9999) { return @{ Bad = 'The next number is a whole number from 1.' } }; $b.nextNumber = $n; $b.nextNumberSet = $true }
-        'switch' { if ('seriesOn', 'markOn', 'sign' -notcontains $Key -or 'yes', 'no' -cnotcontains $Value) { return @{ Bad = 'Not a switch on this page.' } }; $b[$Key] = ($Value -eq 'yes') }
-        'logo-clear' { $b.logo = '' }
-        'logo-set' { if (-not (Test-BrUploadedLogo $Value)) { return @{ Bad = 'Not a picture chosen here.' } }; $b.logo = $Value }
-        default { return @{ Bad = 'Not a change this page makes.' } }
-    }
-    return @{ Brand = $b; Bad = '' }
-}
+function Invoke-BrOp($b, [string]$Op, [string]$Key, [string]$Value) { return (Invoke-BrandChange $b $Op $Key $Value { param($p) Test-BrUploadedLogo $p }) }
 
-# ---------- the samples: his own clips ----------
-# COPIED FROM Hook-Cover.ps1:237-262 (Get-BrandSamples) with the audit's ruling 8 applied: every clip with a file counts, with or without a headline (the song's
-# name stands in for a missing one, as the Preview page does: Routes\preview.ps1 Get-ClipSongTitle); stock headlines only when he has no clips at all, on plain tiles;
-# the frame is cut when it is asked for (GET /api/brand/frame), into the preview cache, not into tools\.
-function Get-BrSongTitle($m) {
-    foreach ($s in @($(if ($m.PSObject.Properties['moment'] -and $m.moment -and $m.moment.PSObject.Properties['song']) { $m.moment.song }), $(if ($m.PSObject.Properties['song']) { $m.song }))) {
-        if ($s -and $s.PSObject.Properties['title'] -and ([string]$s.title).Trim()) { return ([string]$s.title).Trim() }
-    }
-    return ''
-}
-function Find-BrSamples {
-    $out = @(); $root = Get-HighlightsRoot
-    if (Test-Path -LiteralPath $root) {
-        foreach ($tf in (Get-ChildItem -LiteralPath $root -Recurse -Filter clips.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {
-            $metas = @(); try { $metas = @((Get-Content -LiteralPath $tf.FullName -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ }
-            foreach ($m in $metas) {
-                if ($out.Count -ge 9) { break }
-                if (-not $m -or -not $m.PSObject.Properties['clip'] -or -not $m.clip) { continue }
-                $clip = Join-Path $tf.DirectoryName "$($m.clip).mp4"; if (-not (Test-Path -LiteralPath $clip)) { continue }
-                $title = ''; if ($m.PSObject.Properties['title']) { $title = ([string]$m.title).Trim() }
-                $song = Get-BrSongTitle $m
-                $pay = $null; if ($m.PSObject.Properties['payoff'] -and $null -ne $m.payoff) { $pay = [double]$m.payoff }
-                $out += [ordered]@{ Title = $(if ($title) { $title } else { $song }); HasTitle = [bool]$title; Song = $song; Clip = $clip; Name = [string]$m.clip; Payoff = $pay }
-            }
-            if ($out.Count -ge 9) { break }
-        }
-    }
-    return $out
-}
+# ---------- the samples: his own clips (Find-BrandSamples, Hook-Cover.ps1: the audit's ruling 8) ----------
+# Kept 10 s in $ClipShared so a keystroke does not search the Highlights folder again. The frame is cut when it is asked for
+# (GET /api/brand/frame), into the preview cache in the temp folder, not into tools\.
 function Get-BrSamples {
     $hit = $ClipShared['BrandSamples']
     if ($hit -and $hit.Root -eq (Get-HighlightsRoot) -and ([DateTime]::UtcNow - $hit.At).TotalSeconds -lt 10) { return @($hit.List) }
-    $list = @(Find-BrSamples)
+    $list = @(Find-BrandSamples 9)
     $ClipShared['BrandSamples'] = @{ At = [DateTime]::UtcNow; Root = (Get-HighlightsRoot); List = $list }
     return $list
 }
-# No clips at all: the engine's stock headlines for what he makes (Hook-Cover.ps1:256-261), on plain tiles, with no counts.
-function Get-BrStock {
-    $stock = switch (Get-ContentKind) {
-        'reaction' { 'the FINAL CHORUS got him', 'he was NOT ready for that verse', 'this beat switch is CRAZY', 'first time hearing the whole album', 'why did nobody tell me about her', 'that bridge changed EVERYTHING', 'verse of the YEAR', 'I had to pause it', 'the outro broke him' }
-        'talk'     { 'the advice I wish I got at 20', 'nobody talks about THIS part', 'I was WRONG about it', 'three things that actually work', 'the question that changed my mind', 'stop doing this on camera', 'what the numbers REALLY say', 'it took me ten years to learn', 'the honest answer' }
-        'other'    { 'the part nobody shows you', 'I did NOT expect this', 'it finally worked', 'three tries. ONE result.', 'this is why I started', 'the mistake that cost me a week', 'watch what happens NEXT', 'what I would do differently', 'the short version' }
-        default    { 'sold my treasure for SIX BANDS', 'this NPC did NOT see it coming', 'worst getaway driver EVER', 'I should not have opened that door', 'he really tried to be a hero', 'the cops were NOT ready', 'one shot. ONE.', 'the plan lasted nine seconds', 'do NOT trust the bridge' }
-    }
-    return @($stock | ForEach-Object { [ordered]@{ Title = $_; HasTitle = $true; Song = ''; Clip = $null; Name = ''; Payoff = $null } })
-}
-# The 9:16 frame of one sample, cut once (COPIED FROM Hook-Cover.ps1:248-249: the moment before the payoff, else 5 s in; cropped 9:16, 540 x 960, lifted a little).
-function Get-BrFrame($s) {
-    if (-not $s.Clip) { return $null }
-    $f = Get-Item -LiteralPath $s.Clip -ErrorAction SilentlyContinue; if (-not $f) { return $null }
-    $at = if ($null -ne $s.Payoff) { [Math]::Max(0, [double]$s.Payoff - 1) } else { 5 }
-    $jpg = Join-Path (Get-PreviewCacheDir) ('brandframe-' + (Get-PreviewKey $f "brandframe|$([int]$at)") + '.jpg')
-    if ((Test-Path -LiteralPath $jpg) -and (Get-Item -LiteralPath $jpg).Length -gt 0) { return $jpg }
-    $ff = Get-ClipFfmpeg; if (-not $ff) { return $null }
-    $tmp = $jpg + '.' + [Guid]::NewGuid().ToString('N') + '.jpg'
-    [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', ([string][int]$at), '-i', $f.FullName, '-frames:v', '1', '-vf', 'crop=ih*9/16:ih,scale=540:960,eq=gamma=1.15', '-q:v', '4', $tmp) 'BelowNormal')
-    if (Test-Path -LiteralPath $tmp) { try { Move-Item -LiteralPath $tmp -Destination $jpg -Force } catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }
-    if ((Test-Path -LiteralPath $jpg) -and (Get-Item -LiteralPath $jpg).Length -gt 0) { return $jpg }
-    return $null
-}
+# No clips at all: the engine's stock headlines for what he makes (Get-BrandStockTitles), on plain tiles, with no counts.
+function Get-BrStock { return @(Get-BrandStockTitles | ForEach-Object { [ordered]@{ Title = $_; HasTitle = $true; Song = ''; Clip = $null; Name = ''; Payoff = $null } }) }
+function Get-BrFrame($s) { return (Get-BrandSampleFrame $s (Get-PreviewCacheDir)) }
 
 # ---------- the engine's cover HTML, as data the page builds with createElement ----------
 # Get-CoverTile gives HTML text (div / span / b with class and style). The page never parses HTML, so the text is read here into a flat list of nodes:
@@ -237,34 +131,9 @@ function ConvertTo-BrRules([string]$Css, [string]$Scope) {
 }
 function ConvertTo-BrTile($tile, [string]$Scope) { return [ordered]@{ Scope = $Scope; Nodes = (ConvertTo-BrNodes $tile.Html); Rules = @(ConvertTo-BrRules $tile.Css $Scope); Height = [int]$tile.Height } }
 
-# ---------- the template diagrams (COPIED FROM Clip-Brand.ps1:58-73, Get-ThumbXaml, as SVG shapes in a 60 x 80 box) ----------
-# A fill or stroke is a colour code, or 'theme:switch-off' / 'theme:faint' (the app's own colours, Theme.ps1's SwitchOff and Faint: the stand-in picture).
-function Get-BrThumb([string]$tpl, [string]$acc, [string]$inkc, [string]$pap) {
-    $onAcc = Get-ReadableOn $acc $inkc $pap
-    $R = { param($x, $y, $w, $h, $fill, $rx = 0, $op = 1) [ordered]@{ e = 'rect'; x = $x; y = $y; w = $w; h = $h; fill = $fill; rx = $rx; op = $op } }
-    $bar = { param($x, $y, $wd, $col) & $R $x $y $wd 5 $col 1 }
-    $pic = @((& $R 0 0 60 80 'theme:switch-off'), [ordered]@{ e = 'ellipse'; x = 21; y = 17; w = 18; h = 18; fill = 'theme:faint'; op = 1 }, [ordered]@{ e = 'ellipse'; x = 9; y = 46; w = 42; h = 52; fill = 'theme:faint'; op = 0.6 })
-    $low = @([ordered]@{ e = 'low'; ink = $inkc })      # 60 x 80, the ink from see-through at 0.3 of the height to 0.94 at 0.8
-    $x = switch ($tpl) {
-        'marquee'  { $pic + $low + @((& $R 6 49 10 2 $acc), (& $bar 6 55 38 $pap), (& $bar 6 62 44 $pap), (& $bar 6 69 26 $acc)) }
-        'masthead' { $pic + $low + @((& $R 0 0 60 8 $acc), (& $R 5 3 14 2 $onAcc), (& $R 49 2 6 4 $onAcc), (& $bar 6 55 38 $pap), (& $bar 6 62 44 $pap), (& $bar 6 69 26 $acc)) }
-        'card'     { $pic + @((& $R 4 49 52 25 $pap), (& $R 4 72 52 2 $acc), (& $R 8 46 15 6 $acc), (& $bar 9 56 36 $inkc), (& $bar 9 63 26 $inkc)) }
-        'keyline'  { $pic + $low + @([ordered]@{ e = 'frame'; x = 3; y = 3; w = 54; h = 74; stroke = $pap; sw = 1 }, (& $R 22 1 16 5 $acc), (& $bar 12 55 36 $pap), (& $bar 16 62 28 $pap), (& $R 27 71 6 2 $acc)) }
-        'wash'     { $tx = if ((Get-ColourLum $acc) -gt 0.45) { $inkc } else { $pap }; $pic + @((& $R 0 0 60 80 $acc 0 0.72), [ordered]@{ e = 'frame'; x = 22; y = 44; w = 16; h = 6; stroke = $tx; sw = 1; rx = 3 }, (& $bar 10 54 40 $tx), (& $bar 14 61 32 $tx), (& $bar 18 68 24 $tx)) }
-        'spine'    { $pic + $low + @((& $R 0 0 7 80 $acc), (& $R 2.5 30 2 20 $onAcc), (& $bar 12 55 34 $pap), (& $bar 12 62 40 $pap), (& $bar 12 69 24 $acc)) }
-        default    { $pic + @((& $R 9 13 42 9 $pap 2), (& $R 14 23 32 9 $pap 2), (& $R 30 25 13 5 $acc), (& $bar 13 15 34 $inkc), (& $bar 17 25 11 $inkc)) }
-    }
-    return @($x)
-}
-
-# ---------- shown text: 12 words or fewer, the whole sentence as the tooltip (the audit, ruling 8 of the look) ----------
-# The first clause of an engine sentence: up to ": ", ". " or ", so ". The full sentence is kept as Full.
-function Get-BrShort([string]$Text) {
-    $t = ([string]$Text).Trim(); $s = $t
-    foreach ($cut in ': ', '. ', ', so ', '; ') { $i = $s.IndexOf($cut); if ($i -gt 0) { $s = $s.Substring(0, $i) } }
-    $s = $s.TrimEnd('.')
-    return [ordered]@{ Short = $s; Full = $(if ($s -ne $t.TrimEnd('.')) { $t } else { '' }) }
-}
+# ---------- the template diagrams: Get-BrandThumbShapes (Brand-Model.ps1), SVG shapes in a 60 x 80 box ----------
+function Get-BrThumb([string]$tpl, [string]$acc, [string]$inkc, [string]$pap) { return @(Get-BrandThumbShapes $tpl $acc $inkc $pap) }
+# Shown text is 12 words or fewer with the whole sentence as the tooltip: the engine's checks carry both (Short, Full: Cover-Design.ps1 Add-BrandCheckLine).
 
 # ---------- the look of one brand: what the page shows for it ----------
 function Get-BrLook($b, [string]$SampleText, $Samples) {
@@ -274,16 +143,8 @@ function Get-BrLook($b, [string]$SampleText, $Samples) {
     $acc = [string]$b.accent; $inkc = [string]$b.ink; $pap = [string]$b.paper; $onAcc = Get-ReadableOn $acc $inkc $pap; $pair = Get-BrandPair $b
     $n = [Math]::Min(9, $list.Count)
     $titles = @(for ($i = 0; $i -lt $n; $i++) { if ($i -eq 0 -and $SampleText) { $SampleText } else { [string]$list[$i].Title } })
-    # Count up (Get-CoverNumber, Cover-Design.ps1:181): a headline with its own #n or a number on record keeps it; the others get the numbers Count up would hand
-    # out, the oldest tile first, one per headline (the same headline twice is one number, as the record keys it).
-    $nums = @{}; $auto = ([string]$b.numbering -eq 'auto' -and [string]$b.template -ne 'classic'); $next = [int]$b.nextNumber; $given = @{}
-    for ($i = $n - 1; $i -ge 0; $i--) {
-        $t = $titles[$i]; if (-not (Test-CoverHasHeadline $t)) { continue }
-        $g = Get-CoverNumber $t $b
-        if (-not $g.New) { if ($null -ne $g.Number) { $nums[$i] = [int]$g.Number }; continue }
-        if (-not $auto) { continue }
-        $key = Get-CoverTitleKey $t; if (-not $given.ContainsKey($key)) { $given[$key] = $next; $next++ }; $nums[$i] = $given[$key]
-    }
+    # Count up: the numbers the engine puts on the grid's covers (Get-BrandPreviewNumbers, Hook-Cover.ps1), the oldest tile first.
+    $nums = Get-BrandPreviewNumbers $b $titles
     $bg = { param($i) if ($mine) { "background:url('/api/brand/frame?i=$i') center/cover" } else { 'background:var(--stage)' } }
     $tiles = @()
     for ($i = 0; $i -lt $n; $i++) {
@@ -309,39 +170,22 @@ function Get-BrLook($b, [string]$SampleText, $Samples) {
     # the page check (Clip-Brand.ps1:268-280): what needs fixing first; and the palette's own three checks under Colour
     $gridTitles = @($titles)
     $all = @(Test-BrandCohesion $b $gridTitles $b.recent); $fix = @($all | Where-Object { -not $_.Ok })
-    $checks = @(@($fix) + @($all | Where-Object { $_.Ok }) | ForEach-Object { $s = Get-BrShort $(if ($_.Ok) { $_.Good } else { $_.Bad }); [ordered]@{ Ok = [bool]$_.Ok; Key = [string]$_.Key; Short = $s.Short; Full = $s.Full } })
-    $palette = @(Test-BrandPalette $b | ForEach-Object { $s = Get-BrShort $(if ($_.Ok) { $_.Good } else { $_.Bad }); [ordered]@{ Ok = [bool]$_.Ok; Short = $s.Short; Full = $s.Full } })
-    # the mark (Clip-Brand.ps1:290-303)
-    $markNote = if ($hasLogo) { 'Your logo. Keep the file where it is: the covers read it from there.' } elseif ($mono) { 'A monogram made from your name, in your accent. Or use a logo: a square picture works best.' } else { 'Type a name and you get a monogram. Or use a logo: a square picture works best.' }
-    $markShort = if ($hasLogo) { 'Your logo. Keep the file where it is.' } elseif ($mono) { 'A monogram from your name, in your accent.' } else { 'Type a name to get a monogram.' }
+    $checks = @(@($fix) + @($all | Where-Object { $_.Ok }) | ForEach-Object { [ordered]@{ Ok = [bool]$_.Ok; Key = [string]$_.Key; Short = [string]$_.Short; Full = [string]$_.Full } })
+    $palette = @(Test-BrandPalette $b | ForEach-Object { [ordered]@{ Ok = [bool]$_.Ok; Short = [string]$_.Short; Full = [string]$_.Full } })
+    # the mark (Get-BrandMarkNote, Brand-Model.ps1)
+    $mn = Get-BrandMarkNote $hasLogo $mono
     $mark = [ordered]@{ Mono = $mono; Logo = $logoUrl; HasLogoFile = [bool]$logo; Bg = $(if ($mono) { $acc } else { '' }); Fg = $onAcc; Stack = [string]$pair.stack; Weight = [int]$pair.weight
-        Note = $markShort; NoteFull = $markNote }
+        Note = $mn.Short; NoteFull = $mn.Full }
     $thumbs = [ordered]@{}; foreach ($k in $script:CoverTemplates.Keys) { $thumbs[$k] = @(Get-BrThumb $k $acc $inkc $pap) }
     $kit = [string]$b.kit
-    $kitSays = if ($kit -and $script:BrandKits.Contains($kit)) { Get-BrKitSays $kit } else { [ordered]@{ Short = 'Your own mix.'; Full = 'Your own mix. A kit replaces the colours, the lettering and the cover; your name, handle and series stay.' } }
-    $form = [ordered]@{}; foreach ($g in $script:BrSegs.Keys) { $form[$g] = Get-BrSegValue $b $g }
+    $kitSays = if ($kit -and $script:BrandKits.Contains($kit)) { Get-BrandKitSays $kit } else { [ordered]@{ Short = 'Your own mix.'; Full = 'Your own mix. A kit replaces the colours, the lettering and the cover; your name, handle and series stay.' } }
+    $form = [ordered]@{}; foreach ($g in $script:BrandSegs.Keys) { $form[$g] = Get-BrandSegValue $b $g }
     return [ordered]@{
         Brand = (Get-BrEditable $b); Form = $form; Classic = ([string]$b.template -eq 'classic'); KitSays = $kitSays
         Preview = [ordered]@{ Mine = $mine; Who = $who; Tiles = $tiles; Phone = $phone; Sheet = $sheet; FirstFrame = [bool]$b.firstFrame; Count = $n }
         Checks = [ordered]@{ Items = $checks; Fix = $fix.Count; Total = $all.Count; Count = $(if ($fix.Count) { "$($fix.Count) to fix" } else { "All $($all.Count) pass" }) }
         Palette = $palette; Mark = $mark; Thumbs = $thumbs
     }
-}
-# The value a segmented row shows (Clip-Brand.ps1:250-255, Set-Value): a yes / no for the two switches kept as true / false; the nearest choice for the corners and the tilt.
-function Get-BrSegValue($b, [string]$g) {
-    $v = $b[$g]
-    if ($v -is [bool]) { return $(if ($v) { 'yes' } else { 'no' }) }
-    if ($g -eq 'round' -or $g -eq 'tilt') {
-        $best = $null; $bd = [double]::MaxValue
-        foreach ($o in $script:BrSegs[$g].Opts) { $t = ($o -split '=', 2)[0]; $d = [Math]::Abs([double]$t - [double]$v); if ($d -lt $bd) { $bd = $d; $best = $t } }
-        return $best
-    }
-    return [string]$v
-}
-# What the line under the kits says for a kit (Clip-Brand.ps1:282-286): its name and words shown, the type and the cover in the tooltip.
-function Get-BrKitSays([string]$k) {
-    $kit = $script:BrandKits[$k]
-    return [ordered]@{ Short = "$($kit.label). $($kit.says)"; Full = "$($kit.label). $($kit.says) $($script:BrandTypePairs[$kit.pair].label) type on the $($script:CoverTemplates[$kit.template].label) cover." }
 }
 
 # ---------- what does not change while the page is open ----------
@@ -354,15 +198,15 @@ function Get-BrStatic {
     })
     $missing = @($pairs | Where-Object { -not $_.OnPc })
     $kits = @($script:BrandKits.Keys | ForEach-Object {
-        $k = $script:BrandKits[$_]; $s = Get-BrKitSays $_
+        $k = $script:BrandKits[$_]; $s = Get-BrandKitSays $_
         [ordered]@{ Key = $_; Label = [string]$k.label; Accent = [string]$k.accent; Ink = [string]$k.ink; Paper = [string]$k.paper; Says = $s.Short; SaysFull = $s.Full
             Tip = "$($k.label): $($script:BrandTypePairs[$k.pair].label) type on the $($script:CoverTemplates[$k.template].label) cover. Your name, handle and series stay as they are."
             Thumb = @(Get-BrThumb ([string]$k.template) ([string]$k.accent) ([string]$k.ink) ([string]$k.paper)) }
     })
     $tpls = @($script:CoverTemplates.Keys | ForEach-Object { [ordered]@{ Key = $_; Label = [string]$script:CoverTemplates[$_].label; Says = [string]$script:CoverTemplates[$_].says } })
-    $segs = [ordered]@{}; foreach ($g in $script:BrSegs.Keys) { $s = $script:BrSegs[$g]; $segs[$g] = [ordered]@{ Label = $s.Label; Tip = $s.Tip; Opts = @($s.Opts | ForEach-Object { $t, $l = $_ -split '=', 2; [ordered]@{ Value = $t; Text = $l } }) } }
+    $segs = [ordered]@{}; foreach ($g in $script:BrandSegs.Keys) { $s = $script:BrandSegs[$g]; $segs[$g] = [ordered]@{ Label = $s.Label; Tip = $s.Tip; Opts = @($s.Opts | ForEach-Object { $t, $l = $_ -split '=', 2; [ordered]@{ Value = $t; Text = $l } }) } }
     return [ordered]@{
-        Kits = $kits; Templates = $tpls; Pairs = $pairs; Swatches = $script:BrSwatches; Roles = $script:BrRoles; Segs = $segs
+        Kits = $kits; Templates = $tpls; Pairs = $pairs; Swatches = $script:BrandSwatches; Roles = $script:BrandRoles; Segs = $segs
         PairNote = $(if ($missing.Count) { [ordered]@{ Short = "Not on this PC: $((@($missing | ForEach-Object { $_.Label })) -join ', ')."; Full = "Not on this PC: $((@($missing | ForEach-Object { "$($_.Label) ($($_.Need))" })) -join ', '). Install the typeface and the pair appears here." } } else { $null })
         FirstTab = $(if (Test-Path -LiteralPath $script:BrandFile) { 'cover' } else { 'kits' })
     }
