@@ -1295,6 +1295,7 @@ if (Test-Path (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1')) { . (Join-Path 
 . (Join-Path $PSScriptRoot 'Key-Store-Tests.ps1')      # M16: no test writes the real environment (no User or Machine scope, no registry Environment key under Tests\), a key test names its stand-in, Platform.ps1's two writes to the user side
 . (Join-Path $PSScriptRoot 'Brand-Fonts-Mac-Tests.ps1')      # the type pairs a Mac can draw: folders inside the Mac's font folders read, the Windows list unchanged (Cover-Design.ps1)
 . (Join-Path $PSScriptRoot 'Mac-Start-Tests.ps1')      # M1: the Mac start file and setup page
+. (Join-Path $PSScriptRoot 'Mac-App-Tests.ps1')      # M18: the Mac app (Make-ClipStudioApp.command, the two window hosts, the start file's app verbs)
 . (Join-Path $PSScriptRoot 'Common-Seams-Tests.ps1')      # P2: the engine's shared seams (work, cache, chat, videos, CapCut folders, feedback, seen) and the clip notes lock
 . (Join-Path $PSScriptRoot 'Maker-Tests.ps1')      # P3: the clip maker: the seams, the encoder, the make queue lock, Cancel through a stop file, the progress files
 . (Join-Path $PSScriptRoot 'Stages-Model-Tests.ps1')      # P5: the Stages page's model, the engine's own words and ready to watch, Invoke-StageLocked, Open its folder
