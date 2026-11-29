@@ -65,6 +65,9 @@ function Get-ClipVideosDir {
     $v = [Environment]::GetFolderPath('MyVideos'); if ($v) { return $v }
     return (Join-Path $h 'Videos')
 }
+# Clip Studio's OWN recordings folder off Windows: <videos>/Clip Studio (a Mac: ~/Movies/Clip Studio). The bare Movies folder holds the owner's
+# own films, so it is never taken as the recordings folder. Only the name is given here; Get-RecordingFolder makes it when it is asked for.
+function Get-ClipOwnRecordingsDir { return (Join-Path (Get-ClipVideosDir) 'Clip Studio') }
 
 # ---------- the clip notes lock ----------
 # One writer at a time on any clips.json, across every process of the app (the web server's runspaces, the jobs, the hotkeys,
@@ -152,7 +155,7 @@ function Save-TextSafe([string]$Path, [string]$Text) {
 # the creator on their green screen, full frame, no game. The clip maker then removes the green and can put the
 # creator anywhere at any size. Camera files live in Videos\Camera and carry real clock times, so they can be
 # lined up with the recording; the fine alignment is done by matching the sound of the creator's voice.
-$script:CamDir = Join-Path (Get-ClipVideosDir) 'Camera'      # Videos\Camera on Windows as always; Movies/Camera on a Mac (never an empty folder name at load)
+$script:CamDir = $(if (Test-ClipIsWindows) { Join-Path (Get-ClipVideosDir) 'Camera' } else { Join-Path (Get-ClipOwnRecordingsDir) 'Camera' })      # Videos\Camera on Windows as always; off Windows Movies/Clip Studio/Camera, never the bare Movies folder (only the name: nothing is made at load)
 # One call to Streamlabs Desktop over its control channel. Returns the answer, or $null when Streamlabs is not running.
 function Invoke-SlobsCall([string]$resource, [string]$method, $callArgs = @()) {
     $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', 'slobs', [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
@@ -1100,8 +1103,9 @@ function Send-ClipToCapCut([string]$file, [string]$name, [switch]$AsResult) {
 #   ready to post       Highlights\Posted
 # The environment variable CLIPSTUDIO_RECORDINGS points all of it at another folder (the tests use this, so they
 # never read or write the creator's own clips).
-# Off Windows there is no Streamlabs Desktop of his to ask: the folder is CLIPSTUDIO_RECORDINGS, else the Movies folder (a Mac's
-# own place for videos).
+# Off Windows there is no Streamlabs Desktop of his to ask: the folder is CLIPSTUDIO_RECORDINGS, else Clip Studio's own folder
+# (Get-ClipOwnRecordingsDir: a Mac's Movies/Clip Studio), made empty the first time it is asked for. Never the bare Movies folder,
+# where the owner's own films are. Windows is exactly as it always was.
 function Get-RecordingFolder {
     if ($env:CLIPSTUDIO_RECORDINGS) { return [string]$env:CLIPSTUDIO_RECORDINGS }
     if (Test-ClipIsWindows) {
@@ -1110,8 +1114,20 @@ function Get-RecordingFolder {
             $line = Get-Content $ini | Where-Object { $_ -match '^FilePath=' } | Select-Object -First 1
             if ($line) { $p = ($line -replace '^FilePath=', '') -replace '\\\\', '\' -replace '/', '\'; if (Test-Path $p) { return $p } }
         }
+        return (Get-ClipVideosDir)
     }
-    return (Get-ClipVideosDir)
+    $own = Get-ClipOwnRecordingsDir
+    if (-not [IO.Directory]::Exists($own) -and (Test-ClipMayMakeOwnFolder)) { try { [void][IO.Directory]::CreateDirectory($own) } catch { Add-SilentError $_ } }
+    return $own
+}
+# Whether Get-RecordingFolder may make Clip Studio's own folder. Always, on a real Mac. The one exception is the tests' pretend Mac
+# (Platform.ps1's CLIP_PLATFORM seam) on a PC whose home is still the PC's real profile: there it never makes a folder in the real
+# profile; a check that wants it made stands in a made-up home.
+function Test-ClipMayMakeOwnFolder {
+    if (-not (Get-ClipPretendPlatform)) { return $true }
+    $real = [Environment]::GetFolderPath('UserProfile'); $h = [string](Get-ClipDataDir 'Home')
+    if (-not $real -or -not $h) { return $false }
+    try { return -not ([IO.Path]::GetFullPath($h).TrimEnd('\', '/') -ieq [IO.Path]::GetFullPath($real).TrimEnd('\', '/')) } catch { return $false }
 }
 # The Highlights folder: the one beside the given recording, or with no recording the one in the recordings folder.
 function Get-HighlightsRoot([string]$Recording = '') {
