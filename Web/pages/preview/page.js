@@ -41,7 +41,7 @@
       var top = el('div', { id: 'pv-top' }); var tr = el('div', 'tally-row'); tr.appendChild(el('span', { id: 'pv-tally', text: 'PREVIEW' })); tr.appendChild(el('span', { id: 'pv-which' })); top.appendChild(tr);
       top.appendChild(el('div', { id: 'pv-timecode', text: '00:00:00:00' })); mon.appendChild(top);
       var lower = el('div', { id: 'pv-lower' }); lower.appendChild(el('div', { id: 'pv-where' })); lower.appendChild(el('div', { id: 'pv-title' }));
-      if (!approved) { lower.appendChild(el('div', { id: 'pv-nohead', text: 'No headline yet' })); }
+      // with no headline written the page leaves the line out (a dim 'No headline yet' over the picture was barely readable); the title shows the song's name from the record
       lower.appendChild(el('div', { id: 'pv-numbers' })); mon.appendChild(lower);
       root.appendChild(mon);
       root.appendChild(el('div', { cls: 'vrule', attrs: { 'aria-hidden': 'true' } }));
@@ -208,7 +208,6 @@
         title.textContent = big ? big.toUpperCase() : (approved ? 'NO HEADLINE YET' : '');
         title.hidden = !big && !approved;
         if (c.Title) { title.title = c.Title; } else if (big) { title.title = 'No headline is written for this clip: this is the song\'s name.'; } else { title.removeAttribute('title'); }
-        var nh = $('pv-nohead'); if (nh) { nh.hidden = !!c.Title; }
         var sep = approved ? (' ' + DOT + ' ') : ', ';
         var parts = []; if (c.Opening) { parts.push(c.Opening); } if (c.SongPct !== null && c.SongPct !== undefined) { parts.push(c.SongPct + '% song'); }
         if (c.Length !== null && c.Length !== undefined) { var secs = roundEven(c.Length); parts.push(secs + ' second' + (secs !== 1 ? 's' : '')); }
