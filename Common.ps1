@@ -367,7 +367,7 @@ function Get-ClipFfmpeg {
     $full = Get-FullFfmpeg
     if ($full) { return $full }
     $bundled = 'C:\Program Files\Streamlabs OBS\resources\app.asar.unpacked\node_modules\obs-studio-node\ffmpeg.exe'
-    if (Test-Path $bundled) { return $bundled }
+    if ((Test-ClipIsWindows) -and (Test-Path $bundled)) { return $bundled }      # Streamlabs is a Windows program: never asked on a Mac
     $cmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
     if (-not (Test-ClipIsWindows)) { foreach ($d in '/opt/homebrew/bin', '/usr/local/bin') { $p = Join-Path $d 'ffmpeg'; if (Test-Path -LiteralPath $p) { return $p } } }      # a Mac: Homebrew's folders, for a pwsh started without them on its PATH (ffprobe is looked for beside it)
@@ -375,7 +375,7 @@ function Get-ClipFfmpeg {
 }
 function Get-BundledFfmpeg {
     $bundled = 'C:\Program Files\Streamlabs OBS\resources\app.asar.unpacked\node_modules\obs-studio-node\ffmpeg.exe'
-    if (Test-Path $bundled) { return $bundled }
+    if ((Test-ClipIsWindows) -and (Test-Path $bundled)) { return $bundled }      # Streamlabs is a Windows program: never asked on a Mac
     return $null
 }
 # Whether this ffmpeg can use the graphics card's encoder with the installed NVIDIA driver.
@@ -485,7 +485,9 @@ function New-ClipCaptions([string]$clipPath, [string]$who = 'both') {
 # ("claude auth login"), scripts can ask Claude things through your subscription instead of a paid API key.
 function Get-ClaudeCli {
     if ($env:CLIP_CLAUDE_EXE) { if (Test-Path -LiteralPath $env:CLIP_CLAUDE_EXE -PathType Leaf) { return [string]$env:CLIP_CLAUDE_EXE }; return $null }      # a stand-in the tests point the app at
-    $found =@(Get-Item (Join-Path (Get-ClipDataDir 'Local') 'Claude-Data\*\claude-code\*\*\claude.exe') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+    # Claude-Data\<id>\claude-code\<version>\<build>\claude.exe, joined with this machine's own separator and tool name (a Mac: claude, no .exe); on Windows the same pattern as always
+    $cliTail = @('Claude-Data', '*', 'claude-code', '*', '*', (Get-ClipToolName 'claude')); $cliGlob = Get-ClipDataDir 'Local'; foreach ($seg in $cliTail) { $cliGlob = Join-Path $cliGlob $seg }
+    $found =@(Get-Item $cliGlob -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
     if ($found) { return $found[0].FullName }
     $p = Join-Path (Join-Path (Join-Path (Get-ClipDataDir 'Home') '.local') 'bin') (Get-ClipToolName 'claude'); if (Test-Path $p) { return $p }
     $g = Get-Command claude -ErrorAction SilentlyContinue; if ($g) { return $g.Source }
@@ -1068,8 +1070,8 @@ function Get-CapCutDraftsDir {
     return $null
 }
 # Puts one finished clip into CapCut exactly as it was made, and returns a line to show the user (-AsResult: @{ ok; said }).
-# The project is written by New-CapCutDraft.ps1. While that script only knows the Windows folder (no -DraftsRoot), it is run only
-# for that folder: never for CLIP_CAPCUT_DIR (a test must not write into the real CapCut) and never on a Mac, which says so.
+# The project is written by New-CapCutDraft.ps1, which takes the CapCut folder to write into (-DraftsRoot: this machine's own, or CLIP_CAPCUT_DIR).
+# A copy of the writer without that parameter is run only for the Windows folder: never for CLIP_CAPCUT_DIR (a test must not write into the real CapCut) and never on a Mac, which says so.
 function Send-ClipToCapCut([string]$file, [string]$name, [switch]$AsResult) {
     $ok = $false
     $dir = Get-CapCutDraftsDir
@@ -1078,7 +1080,7 @@ function Send-ClipToCapCut([string]$file, [string]$name, [switch]$AsResult) {
         $writer = Join-Path $PSScriptRoot 'New-CapCutDraft.ps1'
         $takesRoot = $false; try { $takesRoot = [bool](Get-Command $writer -ErrorAction Stop).Parameters.ContainsKey('DraftsRoot') } catch { }
         $usual = (Test-ClipIsWindows) -and -not $env:CLIP_CAPCUT_DIR
-        if (-not $takesRoot -and -not $usual) { $said = 'Not available on this machine: sending to CapCut (the project writer only knows the Windows CapCut folder yet).' }
+        if (-not $takesRoot -and -not $usual) { $said = 'Not available on this machine: sending to CapCut (this copy of the project writer only knows the Windows CapCut folder).' }
         else {
             try {
                 if ($takesRoot) { $out = & $writer -ClipFile $file -Name $name -DraftsRoot $dir } else { $out = & $writer -ClipFile $file -Name $name }
@@ -1534,7 +1536,7 @@ function Complete-MadeClip([string]$Temp, [string]$Final, [string]$MetaFile, [st
         $o.NeedsLook = ([string]$o.Check.result -ne 'passed')
     } catch {
         $why = $_.Exception.Message
-        if ($MetaFile) { try { Update-ClipMeta $MetaFile $ClipBase @{ "check_$Layout" = ([pscustomobject]@{ result = 'needs a look'; said = "The check could not be run ($why). Nobody has listened to this clip."; reasons = @('the check itself failed to run'); checks = @(); listened = $false }) } -OnlyIfExists:(-not $AddEntry) } catch { Add-SilentError $_ } }
+        if ($MetaFile) { try { Update-ClipMeta $MetaFile $ClipBase @{ "check_$Layout" = ([pscustomobject]@{ result = 'needs a look'; said = "The check could not be run ($why)."; reasons = @('the check itself failed to run'); checks = @(); listened = $false }) } -OnlyIfExists:(-not $AddEntry) } catch { Add-SilentError $_ } }
     }
     return $o
 }
@@ -1547,10 +1549,10 @@ function Get-ClipCheckMark($meta, [string]$layout) {
     $o = [pscustomobject]@{ Mark = ''; Tip = ''; Said = '' }
     if (-not $meta -or -not $meta.PSObject.Properties["check_$layout"] -or -not $meta."check_$layout") { return $o }
     $c = $meta."check_$layout"
-    if ([string]$c.result -eq 'passed') { $o.Tip = 'Passed every check. Nobody has listened.'; $o.Said = "Check: passed all $(@($c.checks).Count) checks on the finished file. Nobody has listened."; return $o }
+    if ([string]$c.result -eq 'passed') { $o.Tip = 'Passed every check.'; $o.Said = "Check: passed all $(@($c.checks).Count) checks on the finished file."; return $o }
     $why = @($c.reasons | ForEach-Object { [string]$_ } | Where-Object { $_ })
-    $o.Mark = 'Needs a look'; $o.Tip = 'Needs a look. ' + ((@($why | Select-Object -First 3)) -join ' | ') + ' Nobody has listened.'
-    $o.Said = "Check: NEEDS A LOOK before posting.`n" + ((@($why | ForEach-Object { "- $_" })) -join "`n") + "`nNobody has listened."
+    $o.Mark = 'Needs a look'; $o.Tip = ('Needs a look. ' + ((@($why | Select-Object -First 3)) -join ' | ')).TrimEnd()
+    $o.Said = "Check: NEEDS A LOOK before posting.`n" + ((@($why | ForEach-Object { "- $_" })) -join "`n")
     return $o
 }
 

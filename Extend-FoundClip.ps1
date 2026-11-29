@@ -14,6 +14,7 @@ param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'Jobs.ps1')      # Test-ClipStop: the engine's one way of asking whether the stop file is there
 . (Join-Path $PSScriptRoot 'Review-Model.ps1')
 $utf8 = New-Object Text.UTF8Encoding($false)
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
@@ -26,9 +27,8 @@ function Stop-Extend([int]$Code, [hashtable]$Answer) {
     if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, (ConvertTo-Json -InputObject $a), $utf8) } catch { Add-SilentError $_ } }
     exit $Code
 }
-# The stop file, asked between steps and while ffmpeg runs. (Piece P3's Test-ClipStop is to be the engine's one way of asking; this is the same test, a file that exists.)
-function Test-ExtendStop { return [bool]($StopFile -and (Test-Path -LiteralPath $StopFile)) }
-function Stop-IfAsked { if (Test-ExtendStop) { Write-ExtendLog "$($clip.Base): +15 s $Side stopped; the clip is unchanged"; Stop-Extend 3 @{ said = 'Stopped. The clip is unchanged.' } } }
+# The stop file, asked between steps and while ffmpeg runs (Jobs.ps1's Test-ClipStop, given this run's own -StopFile).
+function Stop-IfAsked { if (Test-ClipStop $StopFile) { Write-ExtendLog "$($clip.Base): +15 s $Side stopped; the clip is unchanged"; Stop-Extend 3 @{ said = 'Stopped. The clip is unchanged.' } } }
 # ffmpeg as Invoke-ClipFfmpeg runs it (the same quoting, no window), but watched: the stop file ends it.
 function Invoke-ExtendFfmpeg([string]$Exe, [string[]]$FfArgs) {
     $psi = New-Object Diagnostics.ProcessStartInfo
@@ -38,7 +38,7 @@ function Invoke-ExtendFfmpeg([string]$Exe, [string[]]$FfArgs) {
     $p = [Diagnostics.Process]::Start($psi)
     $err = $p.StandardError.ReadToEndAsync()
     while (-not $p.WaitForExit(200)) {
-        if (Test-ExtendStop) { try { $p.Kill() } catch { Add-SilentError $_ }; [void]$p.WaitForExit(5000); Stop-IfAsked }
+        if (Test-ClipStop $StopFile) { try { $p.Kill() } catch { Add-SilentError $_ }; [void]$p.WaitForExit(5000); Stop-IfAsked }
     }
     $p.WaitForExit()
     return [pscustomobject]@{ ExitCode = $p.ExitCode; Error = $(if ($err.Wait(5000)) { $err.Result } else { '' }) }

@@ -220,9 +220,7 @@ function Get-SmKeyStore {
 function Test-SmKeyName([string]$name) { return ($script:SmKeyNames -ccontains $name) }
 # A key as pasted: trimmed, letters, digits and . _ ~ + / = - only (every service's keys are), 8 to 400 of them. Never says the key back.
 function Test-SmKeyText($key) { return ($key -is [string] -and $key.Trim() -cmatch '^[A-Za-z0-9._~+/=-]{8,400}$') }
-# The Windows way: one variable in the given scopes. Written so a check can use a name and scope of its own (Process only), never the real ones.
-function Set-SmEnvKey([string]$name, [string]$key, [string[]]$scopes) { foreach ($sc in $scopes) { [Environment]::SetEnvironmentVariable($name, $key, $sc) } }
-function Clear-SmEnvKey([string]$name, [string[]]$scopes) { foreach ($sc in $scopes) { [Environment]::SetEnvironmentVariable($name, $null, $sc) } }
+# Whether a variable is set in any of the given scopes (asking only: keys are kept and removed by Platform.ps1's one key store).
 function Test-SmEnvKey([string]$name, [string[]]$scopes) { foreach ($sc in $scopes) { if ([Environment]::GetEnvironmentVariable($name, $sc)) { return $true } }; return $false }
 function ConvertFrom-SmPlatformAnswer($r, [string]$okSaid) {
     if ($r -is [bool]) { return @{ Ok = $r; Said = $(if ($r) { $okSaid } else { 'That could not be done.' }) } }

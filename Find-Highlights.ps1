@@ -44,17 +44,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'Jobs.ps1')      # the progress file (Set-ClipJobFile): <temp>\clipstudio-jobs\highlights-<recording>-<pid>.json, with a percentage at each real step
 if ($SettingsOverride -and (Test-Path $SettingsOverride)) { $script:SettingsFile = $SettingsOverride }
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$msg) {
     try { Add-Content -Path $LogFile -Value ("{0}  [highlights] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) -Encoding utf8 } catch { Add-SilentError $_ }
 }
 
-trap { Write-Log "FAILED finding highlights in $([IO.Path]::GetFileName($Path)): $($_.Exception.Message)"; break }
+trap { Write-Log "FAILED finding highlights in $([IO.Path]::GetFileName($Path)): $($_.Exception.Message)"; try { Remove-ClipJobFile } catch { }; break }
+# How far this run is, for anything that reads the progress file (Get-ClipJobs): a percentage at each real step, never a guess in between. The recording named in it
+# is this recording's own file name (Jobs.ps1 finds it from a path inside the recording's clips folder). Removed whenever the run ends.
+function Set-HlProgress([int]$Pct, [string]$Stage, [string]$Said) { Set-ClipJobFile $Stage $Pct $Said 'highlights' (Join-Path (Get-RecordingClipsFolder $rec.FullName) $rec.Name) }
 # Stops here when asked (-StopFile; Home-Model.ps1 Test-RecordingStop reads it the same way): what is cut and recorded so far is kept, nothing is half-made.
 function Stop-IfAsked([string]$where) {
     if (-not $StopFile -or -not [IO.File]::Exists($StopFile)) { return }
-    Write-Log "$([IO.Path]::GetFileName($Path)): stopped $where, as asked"
+    Write-Log "$([IO.Path]::GetFileName($Path)): stopped $where, as asked"; Remove-ClipJobFile
     "Stopped $where."
     exit 0
 }
@@ -65,6 +69,7 @@ if ($Seconds -le 0) { $Seconds = [int]$settings.highlightSeconds }
 $LeadIn = [Math]::Min($LeadIn, [int]($Seconds * 2 / 3))
 $ffmpeg = Get-ClipFfmpeg
 if (-not $ffmpeg) { throw 'ffmpeg not found' }
+Set-HlProgress 2 'starting' 'Starting'
 $hlRoot = Get-HighlightsRoot $rec.FullName
 $ledgerFile = Join-Path $hlRoot 'ledger.json'
 $tasteFile = Join-Path $PSScriptRoot 'taste.json'
@@ -199,6 +204,7 @@ function Update-Taste {
 
 if (-not $resume) {      # sections 1 to 3 (Understand and Story). A run that carries on from Story reads their answer from story.json instead, further down.
 # ---------- 1. Listen to the whole recording (audio only, so this is quick) ----------
+Set-HlProgress 5 'listening' 'Listening to the recording'
 $raw = Join-Path (Get-ClipTempDir) ("highlights-{0}.raw" -f [Guid]::NewGuid().ToString('N'))
 try {
     $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-i', $rec.FullName, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $raw)
@@ -207,6 +213,7 @@ try {
 } finally { if (Test-Path $raw) { Remove-Item $raw -Force } }
 if ($db.Length -lt 120) { throw 'Recording is too short to analyse.' }
 Stop-IfAsked 'after listening to the recording'
+Set-HlProgress 30 'understanding' 'Understanding the recording'
 $score = [HighlightFinder]::Score($db)
 
 # ---------- Understand the whole recording first (Reactions) ----------
@@ -322,6 +329,7 @@ if ($crewAi -and $settings.aiPicks -and ((Get-AnthropicKey) -or (Get-ClaudeCliSt
 if (-not $AnalyzeOnly -and -not $CandidatesOnly) { try { Add-CrewLedgerCall (Get-RecordingClipsFolder $rec.FullName) 'story' ([string]$crewCall.Outcome) ([string]$crewCall.Route) ([int]$crewCall.Lines) ([int]$crewCall.Stills) ([string]$crewCall.Why) ([string]$crewCall.Login) ([string]$crewCall.Switch) -NewRun } catch { Add-SilentError $_ } }
 
 # ---------- 2. Candidates by loudness, then re-rank by what was said ----------
+Set-HlProgress 55 'picking' 'Picking the clips'
 $pool = if ($useWords) { $Count + 4 } else { $Count }
 $cands = @(foreach ($t in [HighlightFinder]::Pick($score, $pool, $MinGap, 20)) {
     $start = [Math]::Max(0, [Math]::Min($t - $LeadIn, $db.Length - $Seconds))
@@ -456,12 +464,13 @@ $rank = 0; foreach ($h in $highlights) { $rank++; $h | Add-Member -NotePropertyN
 if (-not $highlights) {
     # nothing to make: what was held back, and why, is still written down beside the recording's clips
     if ($momentsOn -and -not $AnalyzeOnly) { try { Save-MomentsFile (Get-RecordingClipsFolder $rec.FullName) $rec.Name @() $heldList @($built.Notes) $momentBy } catch { Add-SilentError $_ } }
-    Write-Log "no highlights found in $($rec.Name)"; 'No stand-out moments found.'; return
+    Write-Log "no highlights found in $($rec.Name)"; Remove-ClipJobFile; 'No stand-out moments found.'; return
 }
 
 if ($AnalyzeOnly) {
     $highlights | Select-Object Rank, Source, @{ n = 'Start'; e = { Format-Time $_.StartSec } }, Length, @{ n = 'Loudest'; e = { Format-Time $_.PeakSec } }, @{ n = 'FitsSpeech'; e = { $_.Context } }, Loud, Reactions, Talk, Final, @{ n = 'Heard'; e = { if ($_.Text.Length -gt 60) { $_.Text.Substring(0, 60) + '...' } else { $_.Text } } }
     "Weights: loudness $($taste.loud), reactions $($taste.reactions), talking $($taste.talk)$(if ($taste.learned) { ' (learned from your kept and deleted clips)' } else { ' (defaults)' }). Words used: $useWords."
+    Remove-ClipJobFile
     return
 }
 
@@ -477,6 +486,7 @@ if ($stopAtStory) {
     Save-TextSafe $storyFile (ConvertTo-Json $story -Depth 12)
     Write-Log "$($rec.Name): the run waits after Story, as Settings asks: $(@($highlights).Count) moment(s) picked and written down, nothing cut. `"Do the rest for me`" on the Stages tab carries on."
     "Stopped after Story: $(@($highlights).Count) moment(s) picked, nothing cut."
+    Remove-ClipJobFile
     return
 }
 }      # end of sections 1 to 3
@@ -520,7 +530,7 @@ else {
         $kh | Add-Member -NotePropertyName Rank -NotePropertyValue ($top + 1) -Force; $highlights = @($kh)
         Write-Log "$($rec.Name): keeping the moment at $([string]$pick.clock) that was held back, as you asked. The rule had said: $([string]$pick.why)"
     }
-    if (-not $highlights) { Write-Log "$($rec.Name): nothing is left to cut after your calls at Story"; if ($FromCut) { try { if ($momentsOn) { Save-MomentsFile (Get-RecordingClipsFolder $rec.FullName) $rec.Name @() $heldList @($built.Notes) $momentBy }; Set-StoryAside } catch { Add-SilentError $_ } }; 'Nothing to cut: every moment was held back.'; return }
+    if (-not $highlights) { Write-Log "$($rec.Name): nothing is left to cut after your calls at Story"; if ($FromCut) { try { if ($momentsOn) { Save-MomentsFile (Get-RecordingClipsFolder $rec.FullName) $rec.Name @() $heldList @($built.Notes) $momentBy }; Set-StoryAside } catch { Add-SilentError $_ } }; Remove-ClipJobFile; 'Nothing to cut: every moment was held back.'; return }
 }
 
 # ---------- 4. Cut the clips (no re-encode, so no quality loss) ----------
@@ -539,8 +549,9 @@ $lines = @("Highlights from $($rec.Name)", "Found $(Get-Date -Format 'yyyy-MM-dd
 if ($yourPicks) { $lines += "Of your $($yourPicks.Count) live clips, the bot would have found $botAlsoFound on its own." }
 $lines += @('', 'Rank  Who  Starts at  Loud   Reactions  File')
 if ($appendOnly) { $lines = @(); $hlTxt = Join-Path $outDir 'highlights.txt'; if (Test-Path -LiteralPath $hlTxt) { $lines = @(Get-Content -LiteralPath $hlTxt -Encoding UTF8) }; $lines += @('', "Kept by you afterwards, $(Get-Date -Format 'yyyy-MM-dd HH:mm'), though the rules had held it back:") }
-$clips = @(); $ledger = @(Read-Ledger); $script:titles = @(); $script:madeMoments = @(); $script:crewDesk = @()
+$cutN = 0; $clips = @(); $ledger = @(Read-Ledger); $script:titles = @(); $script:madeMoments = @(); $script:crewDesk = @()
 foreach ($h in ($highlights | Sort-Object StartSec)) {
+    $cutN++; Set-HlProgress (65 + [int](15 * $cutN / [Math]::Max(1, @($highlights).Count))) 'cutting' "Cutting clip $cutN of $(@($highlights).Count)"
     $name = "{0} highlight {1:00} at {2}.mp4" -f $rec.BaseName, $h.Rank, ((Format-Time $h.StartSec) -replace ':', '-')
     $out = Join-Path $outDir $name
     $r = Invoke-ClipFfmpeg $ffmpeg @('-hide_banner', '-loglevel', 'error', '-y', '-ss', "$($h.StartSec)", '-i', $rec.FullName, '-t', "$($h.Length)", '-map', '0', '-c', 'copy', '-movflags', '+faststart', $out)
@@ -627,6 +638,7 @@ if ($momentsOn) {
     if ($appendOnly) { $script:madeMoments = @($script:madeBefore) + @($script:madeMoments | Where-Object { $_ }) + @($script:titles | Where-Object { -not $_.PSObject.Properties['moment'] } | ForEach-Object { [pscustomobject][ordered]@{ clip = $_.clip; keptBy = 'you' } }) }
     try { Save-MomentsFile $outDir $rec.Name $script:madeMoments $heldList @($built.Notes) $momentBy } catch { Write-Log "$($rec.Name): the list of moments could not be saved ($($_.Exception.Message))" }
 }
+Set-HlProgress 82 'recording' 'Writing down what was found'
 $lines | Set-Content -Path (Join-Path $outDir 'highlights.txt') -Encoding utf8
 if ($script:titles -and -not $appendOnly) { [IO.File]::WriteAllText((Join-Path $outDir 'clips.json'), (ConvertTo-Json @($script:titles) -Depth 8), (New-Object Text.UTF8Encoding($false))) } elseif ($script:titles) { foreach ($t0 in $script:titles) { $v0 = @{}; foreach ($pr in $t0.PSObject.Properties) { if ($pr.Name -ne 'clip' -and $null -ne $pr.Value) { $v0[$pr.Name] = $pr.Value } }; Update-ClipMeta (Join-Path $outDir 'clips.json') ([string]$t0.clip) $v0 } }
 # the record of stages (Stages.ps1): each found clip says where it is (Understand, Story and Cut are done) and who decided what
@@ -659,9 +671,10 @@ if (-not $NoFormat) {
     # (a Story mix), not one clip per format. The found clip itself is always kept as the original.
     $rawSet = $null; try { $rawSet = Get-Content $script:SettingsFile -Raw | ConvertFrom-Json } catch { Add-SilentError $_ }
     $on = @(); foreach ($pair in @(@('hook', 'layoutHook'), @('gameplay', 'layoutGameplay'), @('story', 'layoutStory'), @('fill', 'layoutFill'), @('fit', 'layoutFit'))) { if ($rawSet -and $rawSet.($pair[1]) -eq $true) { $on += $pair[0] } }
-    $invF = [Globalization.CultureInfo]::InvariantCulture
+    $invF = [Globalization.CultureInfo]::InvariantCulture; $mkN = 0
     foreach ($c in $clips) {
         Stop-IfAsked 'between two clips being made (the found clips are all cut and recorded)'
+        $mkN++; Set-HlProgress (84 + [int](14 * ($mkN - 1) / [Math]::Max(1, @($clips).Count))) 'making' "Making clip $mkN of $(@($clips).Count)"
         if ($on.Count -ge 2 -and (Test-Path $storyMaker)) {
             # A Reactions clip that is a moment is the faces from start to end (Convert-Clip.ps1), so there is no switching of
             # layouts for the AI to plan: the mixed clip is made without the planner, and nothing is sent anywhere for it.
@@ -679,6 +692,7 @@ if (-not $NoFormat) {
     # "runWaits": "never": every finished version that passed its check goes into the post queue by itself. Nothing is posted.
     if ($runWaits -eq 'never') { try { $nq = Save-RecordingToPost $outDir @($clips | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_.Path) }); Write-Log "$($rec.Name): runs are set to wait never, so $nq finished clip(s) that passed their check were put in the post queue. Nothing is posted without your yes." } catch { Write-Log "$($rec.Name): the checked clips could not be put in the post queue ($($_.Exception.Message))" } }
 }
+Set-HlProgress 99 'finishing' 'Finishing'
 & (Join-Path $PSScriptRoot 'New-Gallery.ps1') | Out-Null
-Write-Log "$($rec.Name): highlights done"
+Write-Log "$($rec.Name): highlights done"; Remove-ClipJobFile
 "Done: $($clips.Count) highlights in $outDir"

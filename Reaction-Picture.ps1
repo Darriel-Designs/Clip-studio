@@ -1305,7 +1305,8 @@ function Get-RealCoverImage($meta) {
 }
 function Add-RealCoverToGraph([string]$Graph, [string]$ImageFile, $Plan, [double]$From, [double]$To) {
     if (-not $ImageFile -or -not (Test-Path -LiteralPath $ImageFile) -or -not $Plan -or -not $Plan.Ok) { return $Graph }
-    $rel = 'work/' + [Guid]::NewGuid().ToString('N') + '.png'; New-Item -ItemType Directory -Force (Join-Path $script:ToolsDir 'work') | Out-Null; Copy-Item -LiteralPath $ImageFile (Join-Path $script:ToolsDir $rel) -Force
+    # the work folder through the seam (Jobs.ps1, which the clip maker loads): tools\work as always, or CLIP_WORK_DIR
+    $rel = Get-ClipWorkRel ([Guid]::NewGuid().ToString('N') + '.png'); Copy-Item -LiteralPath $ImageFile (Get-ClipWorkFull $rel) -Force
     return (Add-ArtCoverToGraph $Graph $rel ([int]$Plan.X) ([int]$Plan.Y) $From $To)
 }
 # The cover over the finished picture (the graph's single [v]) from $From for the hold, fading out over the last 0.25 s. Returns the graph as it was when it cannot be done.
