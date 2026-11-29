@@ -9,6 +9,7 @@ Double-click `Make-ClipStudioApp.command` once. Clip Studio then sits in your ow
 - Clicking it opens Clip Studio in a window of its own, with its own name in the Dock and no Terminal window.
 - Closing the window, or Quit, stops Clip Studio. If it is still working on something (finding clips, making a clip), it asks first: keep working and stop when done, stop it now, or cancel.
 - If you move this Clip Studio folder, double-click `Make-ClipStudioApp.command` again from its new place. The app tells you if you forget.
+- Clip Studio keeps its recordings in a folder of its own: Movies > Clip Studio. Put a recording there to see it. Your other films in Movies are not touched.
 - If your Mac has Apple's Command Line Tools, the app is a small program made just for Clip Studio. Without them it is a simpler one, which cannot use the logo picker on the Brand page. This file never installs anything to get there.
 
 The first double-click of a `.command` file that came from a download may be stopped by the Mac ("cannot be opened because it is from an unidentified developer"). This may happen; it has not yet been seen on a real Mac. The way round it: right-click (or Control-click) the file, choose **Open**, then **Open** again.
@@ -50,7 +51,9 @@ You can start it from Terminal instead, in the Clip Studio folder: `./Start-Clip
 
 ## Where your recordings are
 
-Clip Studio looks in your **Movies** folder. To use another folder, set `CLIPSTUDIO_RECORDINGS` to its path before you start it.
+Clip Studio keeps its recordings in a folder of its own: **Movies > Clip Studio**. Put a recording there to see it. Your other films in Movies are not touched.
+
+Clip Studio makes that folder, empty, the first time it opens. To use another folder, set `CLIPSTUDIO_RECORDINGS` to its path in Terminal and start Clip Studio from there with `./Start-ClipStudioWeb.command`.
 
 **Do not point Clip Studio on the Mac at the PC's recordings folder over the network yet** (a shared folder or a network drive): the Mac copy could wipe the PC's record of which clips passed their check and which ones are posted. Use a folder on the Mac itself for now.
 

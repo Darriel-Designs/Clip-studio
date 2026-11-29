@@ -162,15 +162,59 @@ Check 'CLIP_CAPCUT_DIR: the folder is found there, and nothing is sent into it w
     } finally { $env:CLIP_CAPCUT_DIR = $null } }
 
 # ---------- a pretend Mac ----------
-Check 'a Mac: the Videos folder and the recordings folder are ~/Movies, with no APPDATA and no Streamlabs .ini asked' {
-    $h = Join-Path $csT 'home'; New-Item -ItemType Directory -Force $h | Out-Null
-    $wasA = $env:APPDATA; $wasR = $env:CLIPSTUDIO_RECORDINGS
+# The per-test Mac seam (Platform.ps1: CLIP_PLATFORM_TEST=1 with CLIP_PLATFORM=mac), set for one check and cleared, with a made-up home folder
+# (Get-ClipDataDir stood in by $h, under this file's own temp folder): never the real profile.
+function Invoke-CsAsMac([string]$HomeDir, [scriptblock]$Body) {
+    $had = @($env:CLIP_PLATFORM, $env:CLIP_PLATFORM_TEST, $env:APPDATA, $env:CLIPSTUDIO_RECORDINGS)
     try {
-        $env:APPDATA = $null; $env:CLIPSTUDIO_RECORDINGS = $null
-        & { function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }; function Get-ClipDataDir { $h }
-            Equal (Get-ClipVideosDir) (Join-Path $h 'Movies'); Equal (Get-RecordingFolder) (Join-Path $h 'Movies')
-            $env:CLIPSTUDIO_RECORDINGS = $csT; Equal (Get-RecordingFolder) $csT }
-    } finally { $env:APPDATA = $wasA; $env:CLIPSTUDIO_RECORDINGS = $wasR } }
+        $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; $env:APPDATA = $null; $env:CLIPSTUDIO_RECORDINGS = $null
+        if (-not (Test-ClipIsMac) -or (Test-ClipIsWindows)) { throw 'the Mac seam is not active' }
+        & { function Get-ClipDataDir { $HomeDir }; & $Body }
+    } finally { $env:CLIP_PLATFORM = $had[0]; $env:CLIP_PLATFORM_TEST = $had[1]; $env:APPDATA = $had[2]; $env:CLIPSTUDIO_RECORDINGS = $had[3] }
+}
+Check 'a Mac: the Videos folder is ~/Movies, but the recordings folder is Clip Studio''s own ~/Movies/Clip Studio, made empty when it is not there (no APPDATA, no Streamlabs .ini asked)' {
+    $h = Join-Path $csT 'home'; New-Item -ItemType Directory -Force (Join-Path $h 'Movies') | Out-Null
+    Invoke-CsAsMac $h {
+        $own = Join-Path (Join-Path $h 'Movies') 'Clip Studio'
+        Equal (Get-ClipVideosDir) (Join-Path $h 'Movies'); Equal (Get-ClipOwnRecordingsDir) $own
+        if ([IO.Directory]::Exists($own)) { throw 'the folder was there before it was asked for' }
+        Equal (Get-RecordingFolder) $own
+        if (-not [IO.Directory]::Exists($own)) { throw 'Clip Studio''s own folder was not made' }
+        Equal (@(Get-ChildItem -LiteralPath $own -Force).Count) 0      # made empty: nothing written into it
+        Equal (Get-RecordingFolder) $own      # asked again: the same folder, no error
+        Equal (Get-HighlightsRoot) (Join-Path $own 'Highlights'); Equal (Get-PostedFolder) (Join-Path (Join-Path $own 'Highlights') 'Posted')
+        Equal (@(Get-ChildItem -LiteralPath (Join-Path $h 'Movies') -Force | ForEach-Object { $_.Name }) -join '|') 'Clip Studio' } }
+Check 'a Mac: a film directly in Movies is NOT listed as a recording (Home-Model.ps1 Get-HomeRecordings); one in Movies/Clip Studio is' {
+    $h = Join-Path $csT 'home-films'; $mov = Join-Path $h 'Movies'; New-Item -ItemType Directory -Force $mov | Out-Null
+    $film = Join-Path $mov '2026-01-02 03-04-05.mp4'; [IO.File]::WriteAllText($film, 'not a real film')      # named the way a recording is, so only the folder keeps it out
+    . (Join-Path $root 'Home-Model.ps1')
+    Invoke-CsAsMac $h {
+        Equal (@(Get-HomeRecordings).Count) 0
+        $rec = Join-Path (Get-RecordingFolder) '2026-02-03 04-05-06.mp4'; [IO.File]::WriteAllText($rec, 'a stand-in recording')
+        Equal (@(Get-HomeRecordings | ForEach-Object { $_.File.FullName }) -join '|') $rec
+        Equal (Find-HomeRecording '2026-01-02 03-04-05.mp4') $null }
+    Equal ([IO.File]::ReadAllText($film)) 'not a real film'      # the film in Movies is untouched
+    Equal (@(Get-ChildItem -LiteralPath $mov -Force | ForEach-Object { $_.Name } | Sort-Object) -join '|') '2026-01-02 03-04-05.mp4|Clip Studio' }
+Check 'a Mac: CLIPSTUDIO_RECORDINGS still wins, and then Clip Studio''s own folder is not made' {
+    $h = Join-Path $csT 'home-env'; New-Item -ItemType Directory -Force (Join-Path $h 'Movies') | Out-Null
+    Invoke-CsAsMac $h {
+        $env:CLIPSTUDIO_RECORDINGS = $csT; Equal (Get-RecordingFolder) $csT
+        if ([IO.Directory]::Exists((Join-Path (Join-Path $h 'Movies') 'Clip Studio'))) { throw 'the own folder was made although CLIPSTUDIO_RECORDINGS names another' } } }
+Check 'the pretend Mac never makes a folder in this PC''s real profile: with the real home it says no (Test-ClipMayMakeOwnFolder); a real Mac (no seam) always may' {
+    $had = @($env:CLIP_PLATFORM, $env:CLIP_PLATFORM_TEST)
+    try {
+        $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'
+        & { function Get-ClipDataDir { [Environment]::GetFolderPath('UserProfile') }; Equal (Test-ClipMayMakeOwnFolder) $false }
+        $env:CLIP_PLATFORM_TEST = $null; $env:CLIP_PLATFORM = $null; Equal (Test-ClipMayMakeOwnFolder) $true
+    } finally { $env:CLIP_PLATFORM = $had[0]; $env:CLIP_PLATFORM_TEST = $had[1] } }
+Check 'a Mac: the camera folder is Movies/Clip Studio/Camera, never Movies/Camera (a child that loads Common.ps1 under the Mac seam with a made-up home; nothing is made at load)' {
+    $h = Join-Path $csT 'home-cam'; New-Item -ItemType Directory -Force $h | Out-Null
+    $o = Read-CsChild (Invoke-CsChild @{ CLIP_PLATFORM_TEST = '1'; CLIP_PLATFORM = 'mac'; USERPROFILE = $h; HOME = $h; CLIPSTUDIO_RECORDINGS = '' } '"$script:CamDir|$(Get-ClipOwnRecordingsDir)"')
+    $own = Join-Path (Join-Path $h 'Movies') 'Clip Studio'
+    Equal $o "$(Join-Path $own 'Camera')|$own"
+    $made = @(Get-ChildItem -LiteralPath $h -Force | ForEach-Object { $_.Name })      # PowerShell itself may keep its own folders in a home it is given (AppData): only Movies is this file's business
+    if ($made -contains 'Movies') { throw "loading Common.ps1 made a Movies folder (the home holds: $($made -join ', '))" }
+    [void]$script:csNotes.Add("a child given a made-up home left in it: $(if ($made.Count) { $made -join ', ' } else { 'nothing' }) (no Movies folder)") }
 Check 'a Mac: CapCut''s folder is ~/Movies/CapCut/User Data/Projects/com.lveditor.draft when there; a send goes to the writer with that folder (-DraftsRoot), and with no clip file it says so and writes nothing' {
     $h = Join-Path $csT 'home2'; New-Item -ItemType Directory -Force $h | Out-Null
     & { function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }; function Get-ClipDataDir { $h }

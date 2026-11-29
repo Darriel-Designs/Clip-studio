@@ -45,6 +45,15 @@ function Get-MsBytes([string]$Name) {
 function Get-MsText([string]$Name) { return [Text.Encoding]::UTF8.GetString((Get-MsBytes $Name)) }
 # The lines of the .command that run something (not comments), so a word in a comment is never mistaken for a call.
 function Get-MsCodeLines { return @((Get-MsText $msCmdName) -split "`n" | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith('#') }) }
+# The words that would name the person or the machine running this, read from the machine at test time (never written in this public file): the
+# user name, the machine name, the home folder's last part, git's user.name when it is set, and the clone folder's own name. A word shorter than
+# 4 letters is left out (it would match inside ordinary words).
+function Get-MsMachineWords {
+    $w = @([Environment]::UserName, [Environment]::MachineName, (Split-Path $root -Leaf))
+    foreach ($h in @([string]$HOME, [string]$env:USERPROFILE)) { if ($h.Trim()) { $w += (Split-Path $h.TrimEnd('\', '/') -Leaf) } }
+    $g = Invoke-MsGit @('config', 'user.name'); if ($null -ne $g -and $g.Length) { $w += [Text.Encoding]::UTF8.GetString($g) }
+    return @($w | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_.Length -ge 4 } | Sort-Object -Unique)
+}
 
 Check 'the start file and the setup page exist beside the server' {
     if (-not (Test-Path -LiteralPath $msCmd -PathType Leaf)) { throw "$msCmdName is missing" }
@@ -73,7 +82,7 @@ Check 'git holds the start file executable (mode 100755) and as LF' {
 
 Check 'the start file names no path that exists only on one person''s machine' {
     $text = Get-MsText $msCmdName
-    foreach ($bad in '/Users/', '/Volumes/', '/home/', '/private/var', 'C:\', 'D:\', 'E:\', '\Users\', 'stevi', 'Darriel', 'titan') {
+    foreach ($bad in @('/Users/', '/Volumes/', '/home/', '/private/var', 'C:\', 'D:\', 'E:\', '\Users\') + @(Get-MsMachineWords)) {
         if ($text.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "it contains '$bad'" } }
     # the only absolute folders it may name are the ones every Mac has, or Homebrew's two
     # (M18: and the Mac's own tools by full path, Microsoft's pwsh folder, and the browsers' place in /Applications)
@@ -144,7 +153,7 @@ Check 'the setup page is plain text, names what to install (PowerShell 7, ffmpeg
     $t = Get-MsText 'SETUP-MAC.md'
     foreach ($w in 'PowerShell 7', 'pwsh', 'ffmpeg', 'ffprobe', 'brew install', $msCmdName, 'pkill -f Serve-ClipStudio.ps1', 'CLIP_PWSH', 'CLIPSTUDIO_RECORDINGS', 'DaVinci Resolve', 'Not available on this machine') {
         if ($t.IndexOf($w) -lt 0) { throw "the page does not say '$w'" } }
-    foreach ($bad in '/Users/', 'C:\', 'D:\', 'stevi', 'Darriel') { if ($t.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "it contains '$bad'" } }
+    foreach ($bad in @('/Users/', 'C:\', 'D:\') + @(Get-MsMachineWords)) { if ($t.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "it contains '$bad'" } }
     # it describes where the app looks for ffmpeg: that must still be true in the code
     $c = [IO.File]::ReadAllText((Join-Path $root 'Common.ps1'))
     if ($c -notmatch [regex]::Escape("'/opt/homebrew/bin', '/usr/local/bin'")) { throw 'Common.ps1 no longer looks in the two Homebrew folders for ffmpeg: the page says it does' }

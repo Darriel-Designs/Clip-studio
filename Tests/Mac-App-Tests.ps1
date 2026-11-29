@@ -44,6 +44,15 @@ function Get-MaBytes([string]$Name) {
     return ,([IO.File]::ReadAllBytes((Join-Path $root $Name)))
 }
 function Get-MaText([string]$Name) { return [Text.Encoding]::UTF8.GetString((Get-MaBytes $Name)) }
+# The words that would name the person or the machine running this, read from the machine at test time (never written in this public file): the
+# user name, the machine name, the home folder's last part, git's user.name when it is set, and the clone folder's own name. A word shorter than
+# 4 letters is left out (it would match inside ordinary words).
+function Get-MaMachineWords {
+    $w = @([Environment]::UserName, [Environment]::MachineName, (Split-Path $root -Leaf))
+    foreach ($h in @([string]$HOME, [string]$env:USERPROFILE)) { if ($h.Trim()) { $w += (Split-Path $h.TrimEnd('\', '/') -Leaf) } }
+    $g = Invoke-MaGit @('config', 'user.name'); if ($null -ne $g -and $g.Length) { $w += [Text.Encoding]::UTF8.GetString($g) }
+    return @($w | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_.Length -ge 4 } | Sort-Object -Unique)
+}
 # The lines that run something (not comments: # for zsh, // for Swift and JavaScript).
 function Get-MaCode([string]$Name) {
     $c = $(if ($Name -match '\.(swift|js)$') { '//' } else { '#' })
@@ -113,11 +122,36 @@ Check 'the oldest macOS is said the same in three places: the plist (11.0), the 
     if ((Get-MaText $maSwift) -notmatch 'Oldest macOS: 11\.0') { throw 'the Swift file does not say its oldest macOS is 11.0' }
     Equal (Get-MaPlistValue (Get-MaPlist) 'LSMinimumSystemVersion').InnerText '11.0' }
 
+Check 'swiftc is given the Mac''s SDK (-sdk from xcrun --show-sdk-path, asked once after swiftc was found), and with no SDK road b steps aside and says so' {
+    $all = (Get-MaCode $maMake) -join "`n"
+    $sdk = $all.IndexOf('SDK="$(/usr/bin/xcrun --show-sdk-path 2>/dev/null)"'); $sw = $all.IndexOf('SWIFTC="$(/usr/bin/xcrun --find swiftc 2>/dev/null)"')
+    if ($sdk -lt 0) { throw 'the SDK is not asked of xcrun --show-sdk-path' }
+    if ($sw -lt 0 -or $sdk -lt $sw) { throw 'the SDK is asked before swiftc was found' }
+    if (@([regex]::Matches($all, [regex]::Escape('/usr/bin/xcrun --show-sdk-path'))).Count -ne 1) { throw 'the SDK is asked more than once' }
+    $line = @((Get-MaCode $maMake) | Where-Object { $_.Contains('"$SWIFTC" -') })      # the line that runs swiftc (the others only test the variable)
+    if ($line.Count -ne 1) { throw "$($line.Count) swiftc lines" }
+    if ($line[0] -notmatch [regex]::Escape('"$SWIFTC" -sdk "$SDK" -O -swift-version 5 -target "${arch}-apple-macos11.0"')) { throw "the swiftc line is: $($line[0].Trim())" }
+    if ($all -notmatch [regex]::Escape('if [[ -z "$SDK" ]]; then')) { throw 'road b does not step aside when there is no SDK' } }
+
+Check 'road a''s applet: LSMinimumSystemVersion 11.0 is set and the ByArchitecture key deleted; every *UsageDescription key is removed by reading the plist (no list kept); signing comes after the last plist change' {
+    $code = @(Get-MaCode $maMake); $all = $code -join "`n"
+    $fa = $all.IndexOf('build_a() {'); $fc = $all.IndexOf('build_c() {'); if ($fa -lt 0 -or $fc -lt $fa) { throw 'build_a is not found before build_c' }
+    $a = $all.Substring($fa, $fc - $fa)
+    foreach ($w in '"$pb" -c "Delete :LSMinimumSystemVersionByArchitecture" "$pl"', '"$pb" -c "Delete :LSMinimumSystemVersion" -c "Add :LSMinimumSystemVersion string 11.0" "$pl"',
+                   'for key in ${(f)"$(/usr/bin/plutil -p "$pl"', 'UsageDescription)', '"$pb" -c "Delete :$key" "$pl"', "/usr/bin/grep -q 'UsageDescription`"'") { if ($a.IndexOf($w) -lt 0) { throw "build_a is missing: $w" } }
+    $listed = @([regex]::Matches($all, 'NS[A-Za-z]+UsageDescription') | ForEach-Object { $_.Value } | Sort-Object -Unique); if ($listed.Count) { throw "the keys are named one by one: $($listed -join ', ')" }
+    # the one sign happens after every plist write and after the files that go in the app (clone-path, the marker), for roads a and b alike
+    $sign = $all.IndexOf('/usr/bin/codesign -s - --force'); if ($sign -lt 0) { throw 'no ad hoc signing' }
+    if (@([regex]::Matches($all, [regex]::Escape('/usr/bin/codesign'))).Count -ne 1) { throw 'codesign is run more than once' }
+    $lastPb = $all.LastIndexOf('"$pb" -c'); $lastPl = $all.LastIndexOf('write_plist "$BUILD'); $cp = $all.IndexOf('> "$BUILD/Contents/Resources/clone-path"'); $mk = $all.IndexOf(': > "$BUILD/Contents/Resources/$MARKER_NAME"')
+    foreach ($p in @(@('the last PlistBuddy change', $lastPb), @('the last write_plist', $lastPl), @('clone-path', $cp), @('the marker', $mk))) { if ($p[1] -lt 0 -or $p[1] -gt $sign) { throw "$($p[0]) ($($p[1])) is not before the signing ($sign)" } }
+    $loop = $all.IndexOf('for R in $TRY; do'); if ($loop -lt 0 -or $loop -gt $sign) { throw 'the roads are not all built before the signing' } }
+
 Check 'no Mac file names sudo, one person''s home folder, or the real Chrome / Edge profile' {
     foreach ($n in $maMake, $maStart, $maSwift, $maJs) {
         $t = Get-MaText $n; $code = (Get-MaCode $n) -join "`n"
         if ($code -match '(?<![\w-])sudo(?![\w-])') { throw "$n runs sudo" }
-        foreach ($bad in '/Users/', '/Volumes/', 'stephen', 'stevi', 'Darriel', 'LOKI', 'clip-studio-one', 'C:\', 'D:\') { if ($t.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$n contains '$bad'" } }
+        foreach ($bad in @('/Users/', '/Volumes/', '/home/', '/private/var', 'C:\', 'D:\', 'E:\', '\Users\') + @(Get-MaMachineWords)) { if ($t.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$n contains '$bad'" } }
         foreach ($bad in 'Library/Application Support/Google/Chrome', 'Application Support/Google', 'Application Support/Microsoft Edge') { if ($t.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$n names the real browser profile: '$bad'" } }
     } }
 
