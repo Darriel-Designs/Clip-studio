@@ -8,7 +8,8 @@
 // Oldest macOS: 11.0 (callAsyncJavaScript and WKContentWorld are the newest calls used; both are macOS 11.0. The clipboard-permission setting of
 // macOS 15.4 and later is asked by name at run time, never compiled against).
 // The M18 part compiled and opened on the owner's Mac 11-29 (Swift 6.3, Swift 5 mode). The self-test (M21, SelfTest below) and the quit-while-starting
-// fix were written on the PC 11-29 from Apple's documented API and are NOT compiled yet. ASCII-only source.
+// fix were written on the PC 11-29 from Apple's documented API (M21's part compiled and ran on the Mac at 721cc0a). M22 (the OLD line, the background
+// jobs at quit, the dark window and its cover) was written on the PC 11-29 and is NOT compiled yet. ASCII-only source.
 //
 // THE SELF-TEST (piece M21): runs ONLY when CLIPSTUDIO_SELFTEST names a report file; a normal start never enters it. It refuses (one line in the report,
 // exit code 3) unless CLIPSTUDIO_RECORDINGS names a scratch recordings folder. Make-ClipStudioApp.command --self-test starts it with both set.
@@ -64,6 +65,7 @@ struct Engine {
         for l in lines where l.hasPrefix(key + " ") { return String(l.dropFirst(key.count + 1)) }
         return nil
     }
+
 }
 
 // ---------- the app ----------
@@ -80,6 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     var engineError: String?   // what went wrong at the start, in the words the window shows (read by the self-test)
     var selfTest: SelfTest?    // nil on every normal start: set only when the self-test's variable is set (see the bottom of this file)
     var oldEngineSaid: String? // M22: the start file's OLD line (an engine from older code was kept), shown under the window's title
+    var cover: NSView!         // M22 (G): the dark cover over the window until the page is in (the icon, the wordmark, the label)
+    var coverBox: NSView!      // its centred middle part
 
     func applicationDidFinishLaunching(_ note: Notification) {
         buildMenu()
@@ -98,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let e = Engine(folder: folder)
         engine = e
         starting = true
-        say("Starting Clip Studio...")
+        say("Starting...")
         selfTest?.begin()
         let st = selfTest
         DispatchQueue.global(qos: .userInitiated).async {
@@ -157,8 +161,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         wv.navigationDelegate = self
         wv.uiDelegate = self
         wv.allowsBackForwardNavigationGestures = false
-        window.contentView!.addSubview(wv)
-        label.isHidden = true
+        // M22 (G): the view stays hidden under the dark cover until its first page has loaded (didFinish), so no white frame shows first
+        wv.isHidden = true
+        window.contentView!.addSubview(wv, positioned: .below, relativeTo: cover)
         webView = wv
         var first = url
         // The self-test's page saves no choice into settings.json: an address that names the menu (menu=folded) turns the page's saving off (app.js).
@@ -166,12 +171,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         wv.load(URLRequest(url: first))
     }
 
-    // One plain line in the middle of the window: "Starting Clip Studio..." or what went wrong and what to do.
+    // One plain line on the dark cover, under the mark and the wordmark: "Starting..." or what went wrong and what to do.
     func say(_ text: String) {
         label.stringValue = text
-        label.isHidden = false
+        cover.isHidden = false
         webView?.isHidden = true
     }
+
+    // The page's own dark (Web/ui/ui.css --bottom #0C0C0C, what Web/app.css paints the body with) and its two text colours (--text #F2F1EC, --sub #A7ABB0).
+    static let pageDark = NSColor(srgbRed: 12.0 / 255.0, green: 12.0 / 255.0, blue: 12.0 / 255.0, alpha: 1.0)
+    static let pageText = NSColor(srgbRed: 242.0 / 255.0, green: 241.0 / 255.0, blue: 236.0 / 255.0, alpha: 1.0)
+    static let pageSub = NSColor(srgbRed: 167.0 / 255.0, green: 171.0 / 255.0, blue: 176.0 / 255.0, alpha: 1.0)
 
     // ----- the window -----
     func buildWindow() {
@@ -185,14 +195,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.isReleasedWhenClosed = false
         window.center()
         if selfTest == nil { window.setFrameAutosaveName("ClipStudioMainWindow") }     // after center(): a frame he chose before wins (the self-test never saves one)
+        // M22 (G, the fresh review's finding 8): dark from the first frame. The window in the page's own dark, the dark appearance, a see-through title bar.
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = AppDelegate.pageDark
+        window.titlebarAppearsTransparent = true
+        // The cover: the page's dark over the whole window, and in its middle the app's icon (96 pt, when the bundle has one), the wordmark and one line
+        // ("Starting...", or what went wrong). It also holds the two buttons of "the engine has stopped" (hidden until then).
+        let content = window.contentView!
+        let c = NSView(frame: content.bounds)
+        c.autoresizingMask = [.width, .height]
+        c.wantsLayer = true
+        c.layer?.backgroundColor = AppDelegate.pageDark.cgColor
+        let box = NSView(frame: NSRect(x: (content.bounds.width - 600) / 2, y: (content.bounds.height - 300) / 2, width: 600, height: 300))
+        box.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        if let iconName = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String, !iconName.isEmpty,
+           let icon = Bundle.main.image(forResource: (iconName as NSString).deletingPathExtension) {
+            let iv = NSImageView(frame: NSRect(x: 252, y: 196, width: 96, height: 96))
+            iv.image = icon
+            iv.imageScaling = .scaleProportionallyUpOrDown
+            box.addSubview(iv)
+        }
+        let mark = NSTextField(labelWithString: "Clip Studio")
+        mark.font = NSFont.boldSystemFont(ofSize: 28)
+        mark.textColor = AppDelegate.pageText
+        mark.alignment = .center
+        mark.frame = NSRect(x: 0, y: 148, width: 600, height: 38)
+        box.addSubview(mark)
         label = NSTextField(labelWithString: "")
         label.alignment = .center
         label.font = NSFont.systemFont(ofSize: 15)
+        label.textColor = AppDelegate.pageSub
         label.lineBreakMode = .byWordWrapping
         label.maximumNumberOfLines = 0
-        label.frame = NSRect(x: 40, y: size.height / 2 - 40, width: size.width - 80, height: 80)
-        label.autoresizingMask = [.width, .minYMargin, .maxYMargin]
-        window.contentView!.addSubview(label)
+        label.frame = NSRect(x: 20, y: 62, width: 560, height: 78)
+        box.addSubview(label)
+        c.addSubview(box)
+        content.addSubview(c)
+        cover = c
+        coverBox = box
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -422,6 +462,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         selfTest?.markOnce("page-loaded", "the first page finished loading (didFinish): its HTML and scripts are in; its own data may still be on the way")
+        // M22 (G): the page is in, so the dark cover makes way for it
+        webView.isHidden = false
+        cover.isHidden = true
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

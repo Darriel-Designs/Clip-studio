@@ -274,7 +274,7 @@ Check 'the Swift host: a real Mac app (menu with Cut / Copy / Paste / Select All
     foreach ($w in 'import Cocoa', 'import WebKit', 'NSApplication.shared', 'setActivationPolicy(.regular)', '"Clip Studio"', 'setFrameAutosaveName', 'applicationShouldTerminate', '.terminateLater',
                    'applicationShouldHandleReopen', 'windowShouldClose', 'runJavaScriptAlertPanelWithMessage', 'runJavaScriptConfirmPanelWithMessage', 'runJavaScriptTextInputPanelWithPrompt',
                    'runOpenPanelWith', 'createWebViewWith', 'decidePolicyFor navigationAction', 'NSWorkspace.shared.open', 'mediaTypesRequiringUserActionForPlayback = []',
-                   'callAsyncJavaScript', 'Starting Clip Studio...', 'Engine.tool("/bin/zsh", [folder + "/Start-ClipStudioWeb.command"] + args') { if ($s.IndexOf($w) -lt 0) { throw "'$w' is missing" } }
+                   'callAsyncJavaScript', 'say("Starting...")', 'Engine.tool("/bin/zsh", [folder + "/Start-ClipStudioWeb.command"] + args') { if ($s.IndexOf($w) -lt 0) { throw "'$w' is missing" } }
     foreach ($k in @(@('Cut', 'x'), @('Copy', 'c'), @('Paste', 'v'), @('Select All', 'a'), @('Quit Clip Studio', 'q'), @('Undo', 'z'), @('Minimize', 'm'))) {
         if ($s -notmatch ('addItem\(withTitle: "' + [regex]::Escape($k[0]) + '", action: [^,]+, keyEquivalent: "' + $k[1] + '"\)')) { throw "the menu has no $($k[0]) on Cmd+$($k[1])" } }
     $m = [regex]::Match($s, 'min\((\d+), room\.width[^)]*\), height: min\((\d+), room\.height'); if (-not $m.Success) { throw 'the window size is not read' }
@@ -531,6 +531,18 @@ Check 'M22 H: the Swift host asks nothing about BACKGROUND jobs (the pages'' own
     foreach ($w in 'let running = lines.filter { $0.hasPrefix("JOB ") }', 'let bg = lines.filter { $0.hasPrefix("BACKGROUND ") }', 'if bg.isEmpty { stopThen(e, pid, "--stop"); return }', 'cancelInPage(bg) { self.stopThen(e, pid, "--stop") }') {
         if ($s.IndexOf($w) -lt 0) { throw "the host is missing: $w" } }
     $i = $s.IndexOf('let bg = lines.filter'); $j = $s.IndexOf('let a = NSAlert()'); if ($i -lt 0 -or $j -lt $i) { throw 'the background branch is not before the question' } }
+
+Check 'M22 G: the Swift host is dark from the first frame: the page''s own dark (#0C0C0C, ui.css --bottom) as the window''s colour, the dark appearance, a see-through title bar, and a cover with the icon (96 pt), the wordmark and "Starting..." in light text until the page is in' {
+    $s = (Get-MaCode $maSwift) -join "`n"
+    $ui = [IO.File]::ReadAllText((Join-Path $root 'Web/ui/ui.css')); $app = [IO.File]::ReadAllText((Join-Path $root 'Web/app.css'))
+    if ($ui -notmatch '--bottom: #0C0C0C;' -or $app -notmatch 'html, body \{[^}]*background: var\(--bottom\)') { throw 'the page''s own dark is no longer --bottom #0C0C0C: the host''s colour must follow it' }
+    foreach ($w in 'static let pageDark = NSColor(srgbRed: 12.0 / 255.0, green: 12.0 / 255.0, blue: 12.0 / 255.0, alpha: 1.0)', 'static let pageText = NSColor(srgbRed: 242.0 / 255.0, green: 241.0 / 255.0, blue: 236.0 / 255.0, alpha: 1.0)',
+                   'window.appearance = NSAppearance(named: .darkAqua)', 'window.backgroundColor = AppDelegate.pageDark', 'window.titlebarAppearsTransparent = true', 'c.layer?.backgroundColor = AppDelegate.pageDark.cgColor',
+                   'NSRect(x: 252, y: 196, width: 96, height: 96)', 'Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile")', 'NSTextField(labelWithString: "Clip Studio")', 'mark.textColor = AppDelegate.pageText', 'say("Starting...")',
+                   'wv.isHidden = true', 'window.contentView!.addSubview(wv, positioned: .below, relativeTo: cover)') { if ($s.IndexOf($w) -lt 0) { throw "the host is missing: $w" } }
+    $df = $s.Substring($s.IndexOf('didFinish navigation: WKNavigation!) {'), 600); if ($df.IndexOf('webView.isHidden = false') -lt 0 -or $df.IndexOf('cover.isHidden = true') -lt 0) { throw 'the cover does not make way on the first page' }
+    # no new picture file: the icon is the bundle's own
+    if ($s -match 'NSImage\((named|contentsOfFile): [^)]*\.png') { throw 'the host loads a picture file of its own' } }
 
 foreach ($maNote in @($script:maBashNotes)) { Write-Output $maNote }      # what bash said (the row above cannot print from inside its check)
 if ($maAlone) { Write-Output ''; Write-Output "  $($script:pass) passed, $($script:fail) failed, $(@($script:skipNotes).Count) skipped"; if ($script:fail) { exit 1 } }
