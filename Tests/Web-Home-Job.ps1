@@ -8,10 +8,13 @@ $script = [string]$env:CLIPSTUDIO_STANDIN_FOR; $rest = @($args | ForEach-Object 
 $oi = [Array]::IndexOf($rest, '-ResultFile'); if ($oi -ge 0 -and $oi + 1 -lt $rest.Count) { $out = $rest[$oi + 1] }
 $ctrl = $null; try { if ($env:CLIPSTUDIO_WEB_HOME_STANDIN_CTRL -and (Test-Path -LiteralPath $env:CLIPSTUDIO_WEB_HOME_STANDIN_CTRL)) { $ctrl = [IO.File]::ReadAllText($env:CLIPSTUDIO_WEB_HOME_STANDIN_CTRL) | ConvertFrom-Json } } catch { $ctrl = $null }
 $sec = 0.0; if ($ctrl -and $null -ne $ctrl.seconds) { $sec = [double]$ctrl.seconds }
-if ($sec -gt 0) { Start-Sleep -Milliseconds ([int]([Math]::Min(120.0, $sec) * 1000)) }
+# the real script's -StopFile (After-Stream.ps1): while it waits, the stand-in stops as soon as that file appears, as the real run does at its next step
+$stop = ''; $si = [Array]::IndexOf($rest, '-StopFile'); if ($si -ge 0 -and $si + 1 -lt $rest.Count) { $stop = $rest[$si + 1] }
+$stopped = $false
+if ($sec -gt 0) { $until = [DateTime]::UtcNow.AddSeconds([Math]::Min(120.0, $sec)); while ([DateTime]::UtcNow -lt $until) { if ($stop -and [IO.File]::Exists($stop)) { $stopped = $true; break }; Start-Sleep -Milliseconds 100 } }
 $text = ''; $ti = [Array]::IndexOf($rest, '-TextFile'); if ($ti -ge 0 -and $ti + 1 -lt $rest.Count -and (Test-Path -LiteralPath $rest[$ti + 1])) { $text = [IO.File]::ReadAllText($rest[$ti + 1]) }
 $r = [ordered]@{ standIn = $true; script = $script; args = @($rest); text = $text
-    ok = $true; message = "stand-in for $script"; ready = $true; summary = 'stand-in: nothing checked'; problems = 0; available = $false; applied = $false; file = '' }
+    ok = (-not $stopped); stopped = $stopped; said = $(if ($stopped) { 'Stopped.' } else { "stand-in for $script" }); message = "stand-in for $script"; ready = $true; summary = 'stand-in: nothing checked'; problems = 0; available = $false; applied = $false; file = '' }
 $json = ($r | ConvertTo-Json -Depth 4 -Compress)
 if ($out) { [IO.File]::WriteAllText($out, $json, (New-Object Text.UTF8Encoding($false))) }
 if ($env:CLIPSTUDIO_WEB_HOME_STANDIN_LOG) { [IO.File]::AppendAllText($env:CLIPSTUDIO_WEB_HOME_STANDIN_LOG, $json + "`r`n", (New-Object Text.UTF8Encoding($false))) }

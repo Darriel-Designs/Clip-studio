@@ -13,6 +13,8 @@ param([int]$Seconds = 0, [switch]$TestPattern)      # -TestPattern: record a mad
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [camera] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
 
+# The camera is read through DirectShow and Streamlabs Desktop's pipe: Windows only. Elsewhere this records nothing and says so in the log.
+if (-not (Test-ClipIsWindows)) { Write-Log 'not available on this machine: recording the camera needs Windows and Streamlabs Desktop'; return }
 $createdNew = $false
 $mutex = New-Object Threading.Mutex($true, 'ClipStudioCamRecord', [ref]$createdNew)
 if (-not $createdNew) { return }

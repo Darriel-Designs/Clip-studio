@@ -17,6 +17,7 @@
 #   .\Find-Highlights.ps1 -Path <recording> -StopAfterStory   (pick the moments, write them down, cut nothing: story.json)
 #   .\Find-Highlights.ps1 -Path <recording> -FromCut          (carry on from there: cut, make, check)
 #   .\Find-Highlights.ps1 -Path <recording> -KeepHeld 93.5    (after a run: cut one moment the rules held back, as you)
+#   .\Find-Highlights.ps1 -Path <recording> -StopFile <path>  (stop at the next clean step once that file appears: After-Stream.ps1's Cancel)
 #
 # Where a run waits for you is a setting ("runWaits": story, post or never; Get-RunWaits in Common.ps1). With "story"
 # this script stops once the moments are picked: they are written to story.json beside the recording's clips, with
@@ -37,7 +38,8 @@ param(
     [switch]$StopAfterStory,    # stop once the moments are picked (as the setting "runWaits": "story" does)
     [switch]$FromCut,           # carry on a run that stopped after Story: cut what story.json holds, then make and check
     [string]$KeepHeld = '',     # after a run: the second of the recording (as moments.json has it, "at") of ONE held-back moment to cut all the same, as you
-    [string]$SettingsOverride   # read settings from this file instead of settings.json, and hand it on to the clip maker (the tests use it: no AI, no speech)
+    [string]$SettingsOverride,  # read settings from this file instead of settings.json, and hand it on to the clip maker (the tests use it: no AI, no speech)
+    [string]$StopFile           # when this file appears the run stops at its next clean step: before anything is cut, or between two clips being made (never mid-cut)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,6 +51,13 @@ function Write-Log([string]$msg) {
 }
 
 trap { Write-Log "FAILED finding highlights in $([IO.Path]::GetFileName($Path)): $($_.Exception.Message)"; break }
+# Stops here when asked (-StopFile; Home-Model.ps1 Test-RecordingStop reads it the same way): what is cut and recorded so far is kept, nothing is half-made.
+function Stop-IfAsked([string]$where) {
+    if (-not $StopFile -or -not [IO.File]::Exists($StopFile)) { return }
+    Write-Log "$([IO.Path]::GetFileName($Path)): stopped $where, as asked"
+    "Stopped $where."
+    exit 0
+}
 $rec = Get-Item $Path
 $settings = Get-ClipSettings
 if ($Count -le 0) { $Count = [int]$settings.highlightCount }
@@ -197,6 +206,7 @@ try {
     $db = [HighlightFinder]::Loudness($raw, 8000)
 } finally { if (Test-Path $raw) { Remove-Item $raw -Force } }
 if ($db.Length -lt 120) { throw 'Recording is too short to analyse.' }
+Stop-IfAsked 'after listening to the recording'
 $score = [HighlightFinder]::Score($db)
 
 # ---------- Understand the whole recording first (Reactions) ----------
@@ -328,8 +338,8 @@ if ($momentsOn) {
     # every cut is moved onto a quiet point, as the sound itself says; a pause with a sound in it is not cut
     foreach ($mo in $momentList) {
         if (-not $mo.wordsKnown) { continue }
-        try { $a0 = [Math]::Max(0.0, [double]@($mo.pieces)[0].start - 1.0); $lvM = Get-MomentSound $a0 ([double]@($mo.pieces)[-1].end - $a0 + 2.0); if ($lvM) { [void](Set-MomentCutPoints $mo $lvM $a0) } else { $mo.notes = @($mo.notes) + @('The sound could not be read to put the cuts on quiet points, so they are where the word times say.') } }
-        catch { Write-Log "$($rec.Name): the cuts of one moment could not be put on quiet points ($($_.Exception.Message))" }
+        try { $a0 = [Math]::Max(0.0, [double]@($mo.pieces)[0].start - 1.0); $lvM = Get-MomentSound $a0 ([double]@($mo.pieces)[-1].end - $a0 + 2.0); if ($lvM) { [void](Set-MomentCutPoints $mo $lvM $a0) } else { $mo.notes = @($mo.notes) + @('The sound could not be read to put the cuts on pauses, so they are where the word times say.') } }
+        catch { Write-Log "$($rec.Name): the cuts of one moment could not be put on pauses in the sound ($($_.Exception.Message))" }
     }
     # a moment whose song cannot be heard in the recording's own sound is not made either (the clock alone is not taken on trust, here as in Check)
     $heardOk = @(); foreach ($mo in $momentList) { if (-not $mo.wordsKnown) { $heardOk += $mo; continue }; $sh = Test-MomentSongHeard $mo; if ($sh -eq $false) { $heldList += (New-HeldMoment ([double]@($mo.pieces)[0].start) ([string]$mo.kind) ([string]$mo.nominatedBy) $script:SongHeardSaid ([int]$mo.song.id)) } else { $heardOk += $mo } }
@@ -455,6 +465,7 @@ if ($AnalyzeOnly) {
     return
 }
 
+Stop-IfAsked 'before anything was cut'
 # ---------- the run waits after Story ----------
 # The moments are written down with everything the cut needs, and nothing is cut. Clips found earlier stay where they are.
 if ($stopAtStory) {
@@ -553,29 +564,30 @@ foreach ($h in ($highlights | Sort-Object StartSec)) {
         $songObj = Get-UnderstoodSongs $und | Where-Object { [int]$_.id -eq [int]$h.SongId } | Select-Object -First 1
         $why = "The recording was understood first. This is the reaction to $(Get-SongLabel $songObj): $([int][Math]::Round([double]$mo.songSeconds)) s of the song, then what is said after it$(if (@($mo.cuts).Count) { ", with $(@($mo.cuts).Count) stretch(es) cut out" }). Decided by $(if ([string]$mo.decidedBy -eq 'the AI') { 'the AI, held to the plain rules' } else { 'the plain rules (the AI was not used)' })."
         if ([string]$mo.standsAloneBy -eq 'the AI') { $why += " Why it stands alone: $([string]$mo.standsAlone)" }
-        $hookNote = if ([string]$mo.headline) { "First three seconds: $([string]$mo.firstThreeSeconds.sees)" } else { 'Not written: the tool knows which song this is about and what is said after it, not what the claim is. Write one on the Edit tab of Found clips.' }
-        $payNote = "$(if ([string]$mo.reaction.what -ne $script:MomentNotWritten) { [string]$mo.reaction.what + ' ' })The song part ends and their words follow, $peakAt into the found clip. It ends on $([string]$mo.after.endsOn)."
+        $hookNote = if ([string]$mo.headline) { "First three seconds: $([string]$mo.firstThreeSeconds.sees)" } else { 'No headline: the finder knows the song and what is said after it, not the point. Write one on the Edit tab.' }
+        $endsOn = [string]$mo.after.endsOn; if ($endsOn -match '^a sentence end \(a full stop heard after .* at (\d+:\d\d(?::\d\d)?)\)$') { $endsOn = "a full stop at $($Matches[1])" }
+        $payNote = "$(if ([string]$mo.reaction.what -ne $script:MomentNotWritten) { [string]$mo.reaction.what + ' ' })Song ends at $peakAt, then their words. Ends on $endsOn."
     } elseif ($h.Source -eq 'bot' -and $h.PSObject.Properties['SongId']) {
         $songObj = Get-UnderstoodSongs $und | Where-Object { [int]$_.id -eq [int]$h.SongId } | Select-Object -First 1
         $kindText = switch ([string]$h.ReactionKind) { 'pause' { 'where it was stopped part-way' } 'during' { 'while it played: the loudest moment over the music' } default { 'right after it stopped' } }
         $why = "The recording was understood first. This is the reaction to $(Get-SongLabel $songObj), $kindText."
-        $hookNote = 'Not written: the tool knows which song this is about, not yet what is said about it. Give it a headline in Review.'
+        $hookNote = 'No headline: the finder knows the song, not yet what is said about it. Write one on the Edit tab.'
         $payNote = "$(if ([string]$h.ReactionKind -eq 'during') { 'The loudest moment over the song' } else { 'The song stops and the reaction starts' }), $peakAt into the clip."
     } elseif ($h.Source -eq 'opus') {
         $why = [string]$h.Reason; $hookNote = [string]$h.Hook; $payNote = "$([string]$h.PayoffWhat) ($peakAt into the clip)"
     } elseif ($h.Source -eq 'you') {
         $why = 'You clipped this moment live with a hotkey, so it is always included.'
-        $hookNote = 'Not worked out. You saw this one happen, so say what it is in Review.'
+        $hookNote = 'Not worked out. You saw this one happen: write its headline on the Edit tab.'
         $payNote = "About $peakAt into the clip, shortly before you pressed the hotkey."
     } else {
         $why = "The sound jumped well above normal for that part of the stream (loudness score $($h.Loud))."
         if ($h.PSObject.Properties['ReactionWords'] -and $h.ReactionWords) { $why += " Reaction words heard around it: $($h.ReactionWords)." }
         if ($h.PSObject.Properties['FocusWords'] -and $h.FocusWords) { $why += " It matched your `"moments to include`": $($h.FocusWords)." }
         if (-not $useWords) { $why += ' What was said was not checked.' }
-        $hookNote = if ($said) { "Guess, from what was said at the big moment: `"$said`"" } else { 'None found: nothing was said at the big moment. Give it a headline in Review.' }
+        $hookNote = if ($said) { "Guess, from what was said at the big moment: `"$said`"" } else { 'None found: nothing was said at the big moment. Write one on the Edit tab.' }
         $payNote = "The loudest moment, $peakAt into the clip. The tool heard it but has not seen what happens on screen."
     }
-    if ($h.PSObject.Properties['KeptOver']) { $why = "You kept this moment yourself, though the rules had held it back. The rule said: $([string]$h.KeptOver)$(if ($mo) { ' It is cut as the rules had built it.' } else { ' It is cut the plain way: a stretch around where it was nominated.' })"; if (-not $mo) { $hookNote = 'Not written. You chose this one, so say what it is in Review.'; $payNote = "Where it was nominated, $peakAt into the clip." } }
+    if ($h.PSObject.Properties['KeptOver']) { $why = "You kept this moment yourself, though the rules had held it back. The rule said: $([string]$h.KeptOver)$(if ($mo) { ' It is cut as the rules had built it.' } else { ' It is cut the plain way: a stretch around where it was nominated.' })"; if (-not $mo) { $hookNote = 'Not written. You chose this one: write its headline on the Edit tab.'; $payNote = "Where it was nominated, $peakAt into the clip." } }
     $lines += "      Why:    $why"; $lines += '      Hook:   ' + $(if ($title) { '"' + $title + '" - ' } else { '' }) + $hookNote; $lines += "      Payoff: $payNote"
     if ($und) { $lines += '      Song:   ' + $(if ($songNote) { "$(Get-SongLabel $songNote), which $($songNote.relation)" } else { 'no song was found playing in or just before this clip' }) }
     if ($mo) {
@@ -610,7 +622,7 @@ if ($momentsOn) {
     if (-not $appendOnly) {
     $lines += @('', "Held back (not made into clips): $(if ($heldList) { $heldList.Count } else { 'none' })")
     foreach ($hx in $heldList) { $lines += "  at $($hx.clock)  $($hx.why)" }
-    $lines += @('', 'Nobody has listened to these clips. They were chosen from word times, the song''s clock and sound levels.')
+    $lines += @('', 'Measured only: these clips were chosen from word times, the song''s clock and sound levels.')
     }
     if ($appendOnly) { $script:madeMoments = @($script:madeBefore) + @($script:madeMoments | Where-Object { $_ }) + @($script:titles | Where-Object { -not $_.PSObject.Properties['moment'] } | ForEach-Object { [pscustomobject][ordered]@{ clip = $_.clip; keptBy = 'you' } }) }
     try { Save-MomentsFile $outDir $rec.Name $script:madeMoments $heldList @($built.Notes) $momentBy } catch { Write-Log "$($rec.Name): the list of moments could not be saved ($($_.Exception.Message))" }
@@ -649,6 +661,7 @@ if (-not $NoFormat) {
     $on = @(); foreach ($pair in @(@('hook', 'layoutHook'), @('gameplay', 'layoutGameplay'), @('story', 'layoutStory'), @('fill', 'layoutFill'), @('fit', 'layoutFit'))) { if ($rawSet -and $rawSet.($pair[1]) -eq $true) { $on += $pair[0] } }
     $invF = [Globalization.CultureInfo]::InvariantCulture
     foreach ($c in $clips) {
+        Stop-IfAsked 'between two clips being made (the found clips are all cut and recorded)'
         if ($on.Count -ge 2 -and (Test-Path $storyMaker)) {
             # A Reactions clip that is a moment is the faces from start to end (Convert-Clip.ps1), so there is no switching of
             # layouts for the AI to plan: the mixed clip is made without the planner, and nothing is sent anywhere for it.
