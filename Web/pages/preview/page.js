@@ -160,7 +160,7 @@
           if (ck.Result === 'pass') { var p = el('span', 'pass'); p.appendChild(api.icon('check', 2)); p.setAttribute('aria-label', 'passed'); row.appendChild(p); }
           else {
             var word = ck.Result === 'fail' ? 'failed' : (ck.Result ? ck.Result : 'not on record');
-            row.appendChild(el('span', 'state', word));
+            row.appendChild(el('span', ck.Result === 'fail' ? 'state bad' : 'state', word));
             var tip = [ck.Value, ck.Said].filter(function (s) { return !!s; }).join('\n'); if (tip) { row.title = tip; }
           }
           box.appendChild(row);

@@ -11,11 +11,11 @@
 #pv-picture { position: absolute; inset: 0; margin: auto; width: 315px; height: 560px; width: min(100cqw, 56.25cqh); height: min(100cqh, 177.7778cqw); background: #000; box-shadow: 0 0 40px 10px rgba(0, 0, 0, 0.5); }
 #pv-poster, #media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #pv-top { position: absolute; left: 16px; right: 16px; top: 14px; height: 35px; pointer-events: none; }
-.tally-row { position: absolute; left: 134px; top: 0; height: 35px; display: flex; align-items: center; }
+.tally-row { position: absolute; left: 14px; top: 0; height: 35px; display: flex; align-items: center; }
 #pv-tally { background: var(--tally); color: #fff; font-family: var(--font-mono); font-weight: 700; font-size: 12px; line-height: 17px; padding: 3px 9px; }      /* the red tally keeps its capitals: a state light */
 #pv-which { font-family: var(--font); font-size: 16px; color: var(--text); margin-left: 10px; white-space: nowrap; }
 #pv-timecode { position: absolute; right: 0; top: 0; height: 35px; line-height: 35px; font-family: var(--font-mono); font-size: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
-#pv-lower { position: absolute; left: 150px; bottom: 22px; max-width: min(640px, calc(100% - 166px)); padding: 8px 14px 10px 12px; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.6); }      /* no slab: the words sit on the dimmed picture, a soft shadow keeps them readable */
+#pv-lower { position: absolute; left: 30px; bottom: 22px; max-width: min(640px, calc(100% - 46px)); padding: 8px 14px 10px 12px; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.6); }      /* no slab: the words sit on the dimmed picture, a soft shadow keeps them readable */
 #pv-where { font-family: var(--font); font-size: 16px; color: var(--sub); margin-bottom: 2px; }      /* grey: gold is for three things only (ruling 9) */
 #pv-title { font-weight: 700; font-size: 52px; line-height: 62px; max-height: 109px; overflow: hidden; color: var(--text); overflow-wrap: anywhere; }
 #pv-nohead { font-size: 17px; line-height: 22px; color: var(--sub); }
@@ -35,6 +35,7 @@
 .check .name { flex: 1; min-width: 0; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .check .pass { width: 14px; height: 14px; margin: 0 6px 0 12px; color: var(--good); flex: none; }
 .check .state { font-family: var(--font); font-size: 14px; color: var(--accent); margin: 0 6px 0 12px; }
+.check .state.bad { color: var(--bad); }      /* a failed check is red; fitting and the rest stay gold, as in the approved picture */
 .nochecks { font-size: 14px; color: var(--sub); margin: 6px 0 0 0; }
 #pv-play { margin-top: 12px; flex: none; }
 .prevnext { display: flex; margin-top: 8px; flex: none; }
