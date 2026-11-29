@@ -10,11 +10,11 @@
 :root {
   /* Theme.ps1 controlroom: the skin's own values */
   --accent: #FFB000; --accent-hover: #FFC233; --accent-text: #14100A; --focus: #D9DCDF; --sel: #251E0D;
-  --main: #FFB000; --main-hover: #FFC233; --main-text: #14100A; --on: #B9BDC2; --on-text: #0C0C0C; --tally: #FF3B30; --glass: #111315;
+  --main: #FFB000; --main-hover: #FFC233; --main-text: #14100A; --on: #B9BDC2; --on-text: #0C0C0C; --tally: #FF3B30; --glass: #202020;
   /* its palette (Pal) */
   --top: #0C0C0C; --bottom: #0C0C0C; --text: #F2F1EC; --sub: #A7ABB0; --faint: #8B9096;
-  --group: #0C0C0C; --hair: #2A2D31; --track: #14161A; --seg-on: #3A3F44; --sel-page: #1E2125; --sel-edge: #8B9096;
-  --field: #08090A; --field-border: #3A3F44; --rim: #2A2D31; --sec: #14161A; --sec-border: #3A3F44; --stage: #08090A; --switch-off: #3A3F44;
+  --group: #141414; --hair: rgba(255, 255, 255, 0.12); --track: #1A1A1A; --seg-on: #3A3F44; --sel-page: #1E2125; --sel-edge: #8B9096;
+  --field: #080808; --field-border: rgba(255, 255, 255, 0.16); --rim: rgba(255, 255, 255, 0.12); --sec: #1A1A1A; --sec-border: rgba(255, 255, 255, 0.12); --stage: #08090A; --switch-off: #3A3F44;
   --good: #3DD68C; --bad: #FF3B30; --warn: #C4C8CC; --thumb: rgba(255, 255, 255, 0.35);
   /* words drawn ON a clip (the My socials tag, a cover's words in a preview): the video's own white, not the page's off-white text, because it shows the clip as it will be */
   --on-video: #FFFFFF;
@@ -36,40 +36,40 @@ html[data-skin="studio"] {
   --accent: #6D4AFF; --accent-hover: #8266FF; --accent-text: #FFFFFF; --focus: #9D86FF; --sel: #2B2744;
   --main: #6D4AFF; --main-hover: #8266FF; --main-text: #FFFFFF; --on: #6D4AFF; --on-text: #FFFFFF; --glass: #2A2A32;
   --top: #17171C; --bottom: #101014; --text: #F4F4F6; --sub: #A3A3AD; --faint: #74747E;
-  --group: #1D1D23; --hair: #2B2B33; --track: #26262D; --seg-on: #3C3C47; --sel-page: var(--sel); --sel-edge: var(--accent);
-  --field: #121216; --field-border: #34343D; --rim: #3A3A44; --sec: #2A2A32; --sec-border: #3A3A44; --stage: #08080A; --switch-off: #3C3C47;
+  --group: #1D1D23; --hair: rgba(255, 255, 255, 0.12); --track: #26262D; --seg-on: #3C3C47; --sel-page: var(--sel); --sel-edge: var(--accent);
+  --field: #121216; --field-border: rgba(255, 255, 255, 0.16); --rim: rgba(255, 255, 255, 0.12); --sec: #2A2A32; --sec-border: rgba(255, 255, 255, 0.12); --stage: #08080A; --switch-off: #3C3C47;
   --good: #30D158; --bad: #FF6B61; --warn: #FFB020; --thumb: #3A3A44;
 }
 html[data-skin="violet"] {
   --accent: #6D4AFF; --accent-hover: #8266FF; --accent-text: #FFFFFF; --focus: #9D86FF; --sel: #2B2743;
   --main: #6D4AFF; --main-hover: #8266FF; --main-text: #FFFFFF; --on: #625DAB; --on-text: #FFFFFF; --glass: #2D2E33;
   --top: #1E1F24; --bottom: #1E1F24; --text: #F1F1F6; --sub: #AAAAB2; --faint: #9797A0;
-  --group: #242429; --hair: rgba(255, 255, 255, 0.122); --track: #28292E; --seg-on: #3A3B40; --sel-page: var(--sel); --sel-edge: var(--accent);
-  --field: #191A1F; --field-border: rgba(255, 255, 255, 0.161); --rim: rgba(255, 255, 255, 0.122); --sec: #2D2E33; --sec-border: rgba(255, 255, 255, 0.122); --stage: #08080A; --switch-off: #424248;
+  --group: #242429; --hair: rgba(255, 255, 255, 0.12); --track: #28292E; --seg-on: #3A3B40; --sel-page: var(--sel); --sel-edge: var(--accent);
+  --field: #191A1F; --field-border: rgba(255, 255, 255, 0.16); --rim: rgba(255, 255, 255, 0.12); --sec: #2D2E33; --sec-border: rgba(255, 255, 255, 0.12); --stage: #08080A; --switch-off: #424248;
   --good: #61CB7C; --bad: #FE8B7F; --warn: #E1A536; --thumb: rgba(255, 255, 255, 0.278);
 }
 html[data-skin="violetgold"] {
   --accent: #7856FD; --accent-hover: #8A6EFF; --accent-text: #FFFFFF; --focus: #AA99FF; --sel: #2F2758;
   --main: #F4B93C; --main-hover: #FFC758; --main-text: #1B1405; --on: #7856FD; --on-text: #FFFFFF; --glass: #282739;
   --top: #1A192A; --bottom: #1A192A; --text: #F1F1F7; --sub: #AAA9B7; --faint: #9797A4;
-  --group: #1F1E2F; --hair: rgba(255, 255, 255, 0.122); --track: #242234; --seg-on: #353447; --sel-page: var(--sel); --sel-edge: var(--accent);
-  --field: #151425; --field-border: rgba(255, 255, 255, 0.161); --rim: rgba(255, 255, 255, 0.122); --sec: #282739; --sec-border: rgba(255, 255, 255, 0.122); --stage: #08080A; --switch-off: #3C3B4F;
+  --group: #1F1E2F; --hair: rgba(255, 255, 255, 0.12); --track: #242234; --seg-on: #353447; --sel-page: var(--sel); --sel-edge: var(--accent);
+  --field: #151425; --field-border: rgba(255, 255, 255, 0.16); --rim: rgba(255, 255, 255, 0.12); --sec: #282739; --sec-border: rgba(255, 255, 255, 0.12); --stage: #08080A; --switch-off: #3C3B4F;
   --good: #61CB7C; --bad: #FE8B7F; --warn: #E1A536; --thumb: rgba(255, 255, 255, 0.278);
 }
 html[data-skin="violetpeach"] {
   --accent: #7856FD; --accent-hover: #8A6EFF; --accent-text: #FFFFFF; --focus: #AA99FF; --sel: #2F2758;
   --main: #FEB19D; --main-hover: #FFC4B3; --main-text: #2A1210; --on: #7856FD; --on-text: #FFFFFF; --glass: #282739;
   --top: #1A192A; --bottom: #1A192A; --text: #F1F1F7; --sub: #AAA9B7; --faint: #9797A4;
-  --group: #1F1E2F; --hair: rgba(255, 255, 255, 0.122); --track: #242234; --seg-on: #353447; --sel-page: var(--sel); --sel-edge: var(--accent);
-  --field: #151425; --field-border: rgba(255, 255, 255, 0.161); --rim: rgba(255, 255, 255, 0.122); --sec: #282739; --sec-border: rgba(255, 255, 255, 0.122); --stage: #08080A; --switch-off: #3C3B4F;
+  --group: #1F1E2F; --hair: rgba(255, 255, 255, 0.12); --track: #242234; --seg-on: #353447; --sel-page: var(--sel); --sel-edge: var(--accent);
+  --field: #151425; --field-border: rgba(255, 255, 255, 0.16); --rim: rgba(255, 255, 255, 0.12); --sec: #282739; --sec-border: rgba(255, 255, 255, 0.12); --stage: #08080A; --switch-off: #3C3B4F;
   --good: #61CB7C; --bad: #FE8B7F; --warn: #E1A536; --thumb: rgba(255, 255, 255, 0.278);
 }
 html[data-skin="forest"] {
   --accent: #00C987; --accent-hover: #16DF9E; --accent-text: #01281D; --focus: #77E3B7; --sel: #014933;
   --main: #FFFFFF; --main-hover: #E4F4EC; --main-text: #01281D; --on: #24A479; --on-text: #01281D; --glass: #1A3F33;
   --top: #01281D; --bottom: #01281D; --text: #EBF7F1; --sub: #AAC5B8; --faint: #9AB1A6;
-  --group: rgba(10, 48, 36, 0.784); --hair: rgba(255, 255, 255, 0.122); --track: #12372B; --seg-on: #2B4F42; --sel-page: var(--sel); --sel-edge: var(--accent);
-  --field: #002016; --field-border: rgba(255, 255, 255, 0.161); --rim: rgba(255, 255, 255, 0.122); --sec: #1A3F33; --sec-border: rgba(255, 255, 255, 0.122); --stage: #08080A; --switch-off: #23483B;
+  --group: rgba(10, 48, 36, 0.784); --hair: rgba(255, 255, 255, 0.12); --track: #12372B; --seg-on: #2B4F42; --sel-page: var(--sel); --sel-edge: var(--accent);
+  --field: #002016; --field-border: rgba(255, 255, 255, 0.16); --rim: rgba(255, 255, 255, 0.12); --sec: #1A3F33; --sec-border: rgba(255, 255, 255, 0.12); --stage: #08080A; --switch-off: #23483B;
   --good: #7AC869; --bad: #FE8B7F; --warn: #E1A536; --thumb: rgba(255, 255, 255, 0.278);
 }
 /* the accents: a colour swap over any look. Only the accent (the selected thing, the song, the current page) and the main button change; the warm fill behind the current page is a tint
