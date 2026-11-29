@@ -178,7 +178,9 @@ Check 'the make script refuses a Clip Studio.app it did not make, removes only i
     foreach ($m in [regex]::Matches($all, '/bin/rm -rf -- "([^"]+)"')) { if ($m.Groups[1].Value -notin '$APP', '$BUILD', '$set') { throw "it removes $($m.Groups[1].Value)" } }
     if ($all -notmatch [regex]::Escape('BUILD="$TO/.Clip Studio-making.app"') -or $all -notmatch [regex]::Escape('APP="$TO/Clip Studio.app"')) { throw 'the app or its build folder is not inside the target folder' }
     if ($all -notmatch [regex]::Escape('TO="$HOME/Applications"')) { throw 'the default target is not ~/Applications' }
-    foreach ($m in [regex]::Matches($all, '(?<![<>&])>\|? *"([^"]+)"')) { $t = $m.Groups[1].Value; if (-not ($t.StartsWith('$BUILD') -or $t.StartsWith('$TO/') -or $t -eq '$1')) { throw "it writes to $t" } }
+    foreach ($m in [regex]::Matches($all, '(?<![<>&])>\|? *"([^"]+)"')) { $t = $m.Groups[1].Value; if (-not ($t.StartsWith('$BUILD') -or $t.StartsWith('$TO/') -or $t.StartsWith('$RUN/') -or $t -eq '$1')) { throw "it writes to $t" } }
+    # the self-test's run folder ($RUN) is inside the target folder, and is set in one place only
+    $runSet = @([regex]::Matches($all, '(?m)^\s*RUN="([^"]*)"') | ForEach-Object { $_.Groups[1].Value }); if ($runSet.Count -ne 1 -or -not $runSet[0].StartsWith('$TO/')) { throw "RUN is set as: $($runSet -join ' | ')" }
     if ($all -notmatch [regex]::Escape(': > "$BUILD/Contents/Resources/$MARKER_NAME"')) { throw 'the marker is not written into the app' }
     if ($all -match 'xcode-select --install|softwareupdate|brew install|curl |/usr/bin/curl') { throw 'it installs or downloads something' }
     # xcrun is asked only after xcode-select -p named a folder that exists (a bare xcrun offers to install the Command Line Tools)
@@ -288,6 +290,127 @@ Check 'the JavaScript host parses as JavaScript-like source (balanced brackets) 
     $bare = [regex]::Replace($code, "'(?:[^'\\\n]|\\.)*'|`"(?:[^`"\\\n]|\\.)*`"|/(?:[^/\\\n]|\\.)+/[gimsuy]*(?=[),;.])", "''")
     foreach ($p in @(@('{', '}'), @('(', ')'), @('[', ']'))) { $d = ($bare.ToCharArray() | Where-Object { $_ -eq $p[0] }).Count - ($bare.ToCharArray() | Where-Object { $_ -eq $p[1] }).Count; if ($d) { throw "$($p[0]) $($p[1]) do not pair ($d)" } }
     $m = [regex]::Match($code, 'Math\.min\((\d+), room\.width[^)]*\), h = Math\.min\((\d+), room\.height'); if (-not $m.Success -or [int]$m.Groups[1].Value -lt 1448 -or [int]$m.Groups[2].Value -lt 860) { throw 'the window is not at least 1448 x 860' } }
+
+# ---------- the no-hands self-test (piece M21): Mac/ClipStudioHost.swift's SelfTest and Make-ClipStudioApp.command --self-test ----------
+# The Swift host's code lines from "final class SelfTest" to the line before the top-level start ("let startedAt"), and the rest of the host.
+function Get-MaSelfTestPart {
+    $s = (Get-MaCode $maSwift) -join "`n"
+    $a = $s.IndexOf('final class SelfTest {'); $b = $s.IndexOf('let startedAt = Date()')
+    if ($a -lt 0 -or $b -lt $a) { throw 'the Swift host has no SelfTest class before its start lines' }
+    return @{ Test = $s.Substring($a, $b - $a); Host = $s.Substring(0, $a); Start = $s.Substring($b); All = $s }
+}
+# The make script's run_selftest function (its code lines from "run_selftest() {" to the first line that is only "}").
+function Get-MaRunSelftest {
+    $lines = @(Get-MaCode $maMake); $from = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^run_selftest\(\) \{') { $from = $i; break } }
+    if ($from -lt 0) { throw 'the make script has no run_selftest function' }
+    for ($i = $from + 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\}\s*$') { return (($lines[$from..$i]) -join "`n") } }
+    throw 'run_selftest has no end line'
+}
+
+Check 'the self-test is reachable only behind CLIPSTUDIO_SELFTEST: one reading of it, nil when unset, one SelfTest made, and every use in the host is optional' {
+    $p = Get-MaSelfTestPart
+    if (@([regex]::Matches($p.All, '"CLIPSTUDIO_SELFTEST"')).Count -ne 1) { throw 'CLIPSTUDIO_SELFTEST is read other than once' }
+    if (@([regex]::Matches($p.All, 'ProcessInfo\.processInfo\.environment')).Count -ne 1) { throw 'the environment is read in more than one place' }
+    if ($p.Test -notmatch [regex]::Escape('guard let report = env["CLIPSTUDIO_SELFTEST"], !report.isEmpty else { return nil }')) { throw 'an unset or empty CLIPSTUDIO_SELFTEST does not give nil' }
+    if (@([regex]::Matches($p.All, '(?<![\w.])SelfTest\(')).Count -ne 1) { throw 'a SelfTest is made in more than one place' }
+    $g = $p.Test.IndexOf('env["CLIPSTUDIO_SELFTEST"]'); $mk = $p.Test.IndexOf('return SelfTest(report:'); if ($mk -lt $g) { throw 'the SelfTest is made before the variable is read' }
+    if (@([regex]::Matches($p.All, 'SelfTest\.fromEnvironment\(')).Count -ne 1 -or $p.Start -notmatch [regex]::Escape('let startTest = SelfTest.fromEnvironment(mainAt: startedAt)')) { throw 'fromEnvironment is not called once, at the start' }
+    if ($p.Start -notmatch [regex]::Escape('if let st = startTest { st.app = delegate; delegate.selfTest = st }')) { throw 'the delegate is not given the self-test only when there is one' }
+    if (@([regex]::Matches($p.Host, 'selfTest\s*=(?!=)')).Count -ne 0) { throw 'the host sets selfTest itself' }
+    if ($p.Host -notmatch 'var selfTest: SelfTest\?') { throw 'the host''s selfTest is not an optional' }
+    if ($p.All -match 'selfTest!|startTest!') { throw 'the self-test is force-unwrapped somewhere' }
+    # every use of selfTest in the host: selfTest?. / if let st = selfTest / selfTest == nil / selfTest != nil
+    foreach ($m in [regex]::Matches($p.Host, 'selfTest(?!: SelfTest\?)(.{0,8})')) { $after = $m.Groups[1].Value; if ($after -notmatch '^(\?\.|\s*[=!]=\s*nil|\s*\{)') { throw "selfTest is used plainly: selfTest$after" } } }
+
+Check 'the self-test refuses (exit code 3, one line in the report) without CLIPSTUDIO_RECORDINGS, or with his own folder named there, before anything opens' {
+    $t = (Get-MaSelfTestPart).Test
+    $f = $t.IndexOf('static func fromEnvironment('); $e = $t.IndexOf('init(report:'); if ($f -lt 0 -or $e -lt $f) { throw 'fromEnvironment is not found' }
+    $fe = $t.Substring($f, $e - $f)
+    $r = $fe.IndexOf('env["CLIPSTUDIO_RECORDINGS"]'); $empty = $fe.IndexOf('if rec.isEmpty {'); $x3 = $fe.LastIndexOf('exit(3)'); $mk = $fe.IndexOf('return SelfTest(report:')
+    if ($r -lt 0 -or $empty -lt $r -or $x3 -lt $empty -or $mk -lt $x3) { throw "the order is not: read CLIPSTUDIO_RECORDINGS, refuse when empty, exit 3, then make the test ($r $empty $x3 $mk)" }
+    if ($fe -notmatch [regex]::Escape('[home, home + "/Movies", home + "/Movies/Clip Studio"].contains(recStd)')) { throw 'his own folders are not refused' }
+    $refuse = $fe.Substring($empty, $x3 - $empty); foreach ($w in '"step": "refused"', 'fh.write(line)', 'fsync(fh.fileDescriptor)') { if ($refuse.IndexOf($w) -lt 0) { throw "the refusal does not write '$w'" } }
+    # it is decided at the start, before the app and its window exist
+    $s = (Get-MaSelfTestPart).Start; if ($s.IndexOf('SelfTest.fromEnvironment') -gt $s.IndexOf('NSApplication.shared')) { throw 'the refusal comes after the app is made' } }
+
+Check 'the self-test saves the clipboard (every item and type, as bytes) before its first copy and puts it back after the last, and at the end or a timeout' {
+    $t = (Get-MaSelfTestPart).Test
+    foreach ($w in 'pb.pasteboardItems', 'item.data(forType: t)', 'savedClip = all', '_ = pb.clearContents()', 'it.setData(d, forType: t)', 'pb.writeObjects(items)', 'back[i].data(forType: t) != it.data(forType: t)') { if ($t.IndexOf($w) -lt 0) { throw "'$w' is missing" } }
+    $order = @('("edit-keys", self.stepEditKeys)', '("page-copy-api", self.stepPageCopyApi)', '("page-copy-fallback", self.stepPageCopyFallback)', '("clipboard-restored", self.stepClipboardRestore)') | ForEach-Object { $t.IndexOf($_) }
+    for ($i = 0; $i -lt $order.Count; $i++) { if ($order[$i] -lt 0 -or ($i -and $order[$i] -lt $order[$i - 1])) { throw 'the steps are not: edit keys, page copy (api), page copy (fallback), clipboard back' } }
+    # the edit keys copy only after saveClipboard answered; the page-copy steps only when something was saved
+    $ek = $t.Substring($t.IndexOf('func stepEditKeys('), $t.IndexOf('func removeTestBox(') - $t.IndexOf('func stepEditKeys('))
+    if ($ek.IndexOf('saveClipboard {') -lt 0 -or $ek.IndexOf('saveClipboard {') -gt $ek.IndexOf('self.editPass(')) { throw 'the edit keys run before the clipboard is saved' }
+    foreach ($fn in 'func stepPageCopyApi(', 'func stepPageCopyFallback(') { $b = $t.Substring($t.IndexOf($fn), 600); if ($b.IndexOf('guard savedClip != nil else') -lt 0 -or $b.IndexOf('guard savedClip != nil else') -gt $b.IndexOf('clearContents')) { throw "$fn may touch the clipboard without a saved copy" } }
+    foreach ($fn in 'func end()', 'func abort(') { $b = $t.Substring($t.IndexOf($fn), 400); if ($b.IndexOf('restoreClipboard()') -lt 0) { throw "$fn does not put the clipboard back" } }
+    if ($t -notmatch 'accessBehavior') { throw 'macOS''s clipboard setting is not asked' } }
+
+Check 'no dialog in the self-test: no alert, panel or browser in SelfTest, and every alert, panel and outside link in the host has a self-test answer first' {
+    $p = Get-MaSelfTestPart
+    foreach ($w in 'NSAlert', 'runModal', 'beginSheetModal', 'NSOpenPanel', 'NSSavePanel', 'NSWorkspace.shared.open', 'orderFrontStandardAboutPanel') { if ($p.Test.IndexOf($w) -ge 0) { throw "SelfTest uses $w" } }
+    foreach ($m in [regex]::Matches($p.Host, 'NSAlert\(\)|NSOpenPanel\(\)|NSWorkspace\.shared\.open\(')) {
+        $fn = $p.Host.LastIndexOf('func ', $m.Index); if ($fn -lt 0) { throw "$($m.Value) is outside a function" }
+        if ($p.Host.Substring($fn, $m.Index - $fn) -notmatch 'if let st = (self\.)?selfTest \{') { throw "$($m.Value) at $($m.Index) has no self-test answer before it in its function" } } }
+
+Check 'the self-test writes one JSON line a step and flushes it (fsync) at once; its timeouts are 20 s a step and 90 s in all; exit codes 0, 1, 3, 4' {
+    $t = (Get-MaSelfTestPart).Test
+    $w = $t.Substring($t.IndexOf('func write('), $t.IndexOf('func markOnce(') - $t.IndexOf('func write('))
+    $writes = @([regex]::Matches($w, '\b(json|tx)\.write\(')).Count; $syncs = @([regex]::Matches($w, 'fsync\((json|tx)\.fileDescriptor\)')).Count
+    if ($writes -ne 2 -or $syncs -ne 2) { throw "the write function has $writes writes and $syncs fsyncs" }
+    if ($w.IndexOf('json.write(line)') -gt $w.IndexOf('fsync(json.fileDescriptor)')) { throw 'the report line is synced before it is written' }
+    foreach ($h in 'json', 'tx', 'fh') { if (@([regex]::Matches($t, '\b' + $h + '\.write\(')).Count -ne 1) { throw "the report handle $h is written in more than one place" } }
+    if (@([regex]::Matches($t, 'FileHandle\(forWritingAtPath')).Count -ne 2) { throw 'a file handle other than the report and its words copy is opened' }
+    foreach ($x in 'JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])', 'd["step"] = step; d["ok"] = ok; d["detail"] = detail; d["ms"] = t', 'asyncAfter(deadline: .now() + 20)', 'asyncAfter(deadline: .now() + 90)', 'exit(failed ? 1 : 0)', 'exit(3)', 'exit(4)') { if ($t.IndexOf($x) -lt 0) { throw "'$x' is missing" } }
+    if ($t -match 'exit\((?!3\)|4\)|failed \? 1 : 0\))') { throw 'an exit code other than 0, 1, 3 or 4' } }
+
+Check 'the self-test quits through the Quit item''s own menu, and the quit rule writes what it did before the exit; quit while starting stops the engine the start began' {
+    $p = Get-MaSelfTestPart
+    if ($p.Test -notmatch [regex]::Escape('f.0.performActionForItem(at: f.1)') -or $p.Test -notmatch [regex]::Escape('it.action == #selector(NSApplication.terminate(_:))')) { throw 'the Quit item is not found by its action and performed through its menu' }
+    $q = $p.Host.Substring($p.Host.IndexOf('func applicationShouldTerminate('), $p.Host.IndexOf('func finishQuitAfterStart(') - $p.Host.IndexOf('func applicationShouldTerminate('))
+    foreach ($x in '"quit-entered"', '"quit-jobs"', '"quit-engine-stop-requested"', '"quit-engine-stopped"') { if ($q.IndexOf($x) -lt 0) { throw "the quit rule does not write $x" } }
+    if ($q.IndexOf('"quit-engine-stop-requested"') -gt $q.IndexOf('e.run(["--stop", pid])')) { throw 'the stop is not written down before it is sent' }
+    if ($q.IndexOf('if let st = self.selfTest {') -gt $q.IndexOf('let a = NSAlert()')) { throw 'the self-test answer does not come before the quit question' }
+    if ($p.Host -notmatch [regex]::Escape('func applicationWillTerminate(_ note: Notification) {') -or $p.Host -notmatch [regex]::Escape('selfTest?.end()')) { throw 'the exit code is not set as the app ends' }
+    # M18's fault: quit while "Starting Clip Studio..." showed left the just-started server running
+    if ($q -notmatch [regex]::Escape('if starting && engine != nil {') -or $q.IndexOf('quitWhenStarted = true') -lt 0) { throw 'quit while starting is not held until the start answers' }
+    $ea = $p.Host.Substring($p.Host.IndexOf('func engineAnswered('), 400); if ($ea.IndexOf('if quitWhenStarted { finishQuitAfterStart(); return }') -lt 0) { throw 'the start''s answer does not finish a waiting quit' }
+    $fq = $p.Host.Substring($p.Host.IndexOf('func finishQuitAfterStart('), 400); if ($fq.IndexOf('e.run(["--stop", pid])') -lt 0) { throw 'a waiting quit does not stop the engine' } }
+
+Check 'the self-test leaves his app''s saved things alone: no saved window frame, a non-persistent web store, a page that saves no choice' {
+    $h = (Get-MaSelfTestPart).Host
+    if ($h -notmatch [regex]::Escape('if selfTest == nil { window.setFrameAutosaveName("ClipStudioMainWindow") }')) { throw 'the self-test would save its window frame into his app''s settings' }
+    if ($h -notmatch [regex]::Escape('if selfTest != nil { config.websiteDataStore = WKWebsiteDataStore.nonPersistent() }')) { throw 'the self-test would use his app''s web store' }
+    if ($h -notmatch [regex]::Escape('menu=folded')) { throw 'the self-test page would save its page and fold choice' }
+    # app.js: an address that names the menu turns the saving off
+    if ([IO.File]::ReadAllText((Join-Path $root 'Web/app.js')) -notmatch [regex]::Escape("if (q.get('menu') || q.get('page') || q.get('look')) { shell.saveWanted = false; }")) { throw 'app.js no longer turns saving off for ?menu=' }
+    # the stable marks the self-test waits for are in the page
+    $html = [IO.File]::ReadAllText((Join-Path $root 'Web/index.html')); foreach ($id in 'id="menu-rows"', 'id="page-note"', 'id="host"') { if ($html.IndexOf($id) -lt 0) { throw "index.html has no $id" } }
+    if ([IO.File]::ReadAllText((Join-Path $root 'Web/app.js')) -notmatch [regex]::Escape("document.documentElement.setAttribute('data-ready', '1')")) { throw 'app.js no longer sets data-ready' } }
+
+Check 'the maker''s --self-test: a run folder of its own with its own TMPDIR (so its own one-copy file), the app''s program started directly, at most 120 s, pgrep after, and no rm' {
+    $f = Get-MaRunSelftest; $all = (Get-MaCode $maMake) -join "`n"
+    if ($f -cmatch '(?<![\w-])rm(?![\w-])|/bin/rm|rmdir|unlink') { throw 'run_selftest removes something' }
+    foreach ($w in 'CLIPSTUDIO_SELFTEST="$RUN/report.jsonl"', 'CLIPSTUDIO_RECORDINGS="$RUN/recordings"', 'TMPDIR="$RUN/tmp/"', '"$exe" > "$RUN/app-output.log" 2>&1 < /dev/null &', 'local exe="$APP/Contents/MacOS/Clip Studio"', '(( n < 480 ))', '/usr/bin/pgrep -fl Serve-ClipStudio.ps1', '"$RUN/tmp/clipstudio-web-main.json"', 'TMPDIR="$RUN/tmp/" /bin/zsh "$HERE/Start-ClipStudioWeb.command" --stop "$left"') { if ($f.IndexOf($w) -lt 0) { throw "run_selftest is missing: $w" } }
+    if ($f -match '/usr/bin/open|(?<![\w-])open "') { throw 'run_selftest starts the app with open (the variables would not reach it)' }
+    if ($f -notmatch '/bin/mkdir -p -- "\$RUN/recordings"') { throw 'the recordings folder is not made new in the run folder' }
+    # the start file keeps the one-copy file in TMPDIR, so the run's own TMPDIR is the self-test's own one-copy check
+    $st = (Get-MaCode $maStart) -join "`n"; foreach ($w in 'TMP_DIR="${TMPDIR:-/tmp}"', 'INFO="$TMP_DIR/clipstudio-web-main.json"', 'LOG="$TMP_DIR/clipstudio-web-start.log"', 'WATCH="$TMP_DIR/clipstudio-web-main.watch"') { if ($st.IndexOf($w) -lt 0) { throw "the start file no longer has $w" } }
+    if ([IO.File]::ReadAllText((Join-Path $root 'Serve-ClipStudio.ps1')) -notmatch [regex]::Escape('$tmp = [IO.Path]::GetTempPath()')) { throw 'the server no longer takes its temp folder (its lock) from GetTempPath (TMPDIR on a Mac)' }
+    # self-test only on road b, never into an Applications folder, and the window sentence is its first line
+    foreach ($w in 'ROAD=b', '[[ "$TO" == "${HOME:A}/Applications" || "$TO" == /Applications ]]', 'TO="${TO%/}/clipstudio-selftest"') { if ($all.IndexOf($w) -lt 0) { throw "the make script is missing: $w" } }
+    $first = $all.IndexOf('print "A Clip Studio window opens for about'); $parse = $all.IndexOf('--self-test) SELFTEST=1; shift ;;')
+    if ($first -lt $parse) { throw 'the window sentence is not printed right after the choices are read' }
+    $others = @([regex]::Matches($all.Substring($parse, $first - $parse), '(?m)^\s*print\b')).Count; if ($others) { throw "$others print line(s) come between the choices and the window sentence" }
+    if (@([regex]::Matches($all, 'run_selftest\s*$', 'Multiline')).Count -ne 2) { throw 'run_selftest is not called in exactly the two places (an app already there, a new build)' } }
+
+Check 'the self-test code is ASCII, keeps to Swift 5 forms (no async, await or actors in Swift) and its JavaScript brackets pair' {
+    $p = Get-MaSelfTestPart
+    $sw = [regex]::Replace([regex]::Replace($p.All, '"""[\s\S]*?"""', '""'), '"(?:[^"\\\n]|\\.)*"', '""')       # Swift with its string literals emptied (the triple-quoted one first)
+    if ($sw -cmatch '(?<!\.)\b(async|await|actor)\b|@MainActor|@Sendable|\bTask \{') { throw "Swift concurrency is used: $($Matches[0])" }
+    foreach ($m in [regex]::Matches($p.Test, 'js\("((?:[^"\\]|\\.)*)"')) { $j = $m.Groups[1].Value; foreach ($pair in @(@('{', '}'), @('(', ')'), @('[', ']'))) { $d = ($j.ToCharArray() | Where-Object { $_ -eq $pair[0] }).Count - ($j.ToCharArray() | Where-Object { $_ -eq $pair[1] }).Count; if ($d) { throw "a page script's $($pair[0]) $($pair[1]) do not pair: $($j.Substring(0, [Math]::Min(60, $j.Length)))" } } }
+    foreach ($n in 'stateJS', 'factsJS') { $m = [regex]::Match($p.Test, "static let $n = `"((?:[^`"\\]|\\.)*)`""); if (-not $m.Success) { throw "$n is not found" }; $j = $m.Groups[1].Value; foreach ($pair in @(@('{', '}'), @('(', ')'))) { if (($j.ToCharArray() | Where-Object { $_ -eq $pair[0] }).Count -ne ($j.ToCharArray() | Where-Object { $_ -eq $pair[1] }).Count) { throw "$n's $($pair[0]) $($pair[1]) do not pair" } } }
+    }
 
 Check 'zsh -n finds no syntax error in the two zsh files and road c''s launcher (only where zsh exists; the PC has none)' {
     $z = Get-Command zsh -ErrorAction SilentlyContinue
