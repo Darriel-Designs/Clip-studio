@@ -204,24 +204,17 @@ function Test-HomeKeySaved {
     if (-not (Test-ClipIsWindows)) { return $false }
     return [bool]([Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User') -or [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'Machine'))
 }
-# Moved from Clip-Home.ps1:624-631 (Save): -> @{ ok; said }. The key is never written to a file and never sent back.
+# Moved from Clip-Home.ps1:624-631 (Save): -> @{ ok; said }. The key is never written to a file and never sent back. Always Platform.ps1's one key store: every
+# loader of this file loads Common.ps1 first, which dot-sources Platform.ps1 (Common.ps1:4); the old fallback that wrote the User variable itself is gone (R16 fault 3, M20).
 function Save-HomeKey([string]$Key) {
-    if (Get-Command Save-AiKey -ErrorAction SilentlyContinue) { $r = Save-AiKey -Name 'ANTHROPIC_API_KEY' -Key $Key; if ($r -is [hashtable] -or $r -is [Collections.Specialized.OrderedDictionary]) { return $r }; return @{ ok = $true; said = 'Saved. Press Test to check it works.' } }
-    if (-not (Test-ClipIsWindows)) { return @{ ok = $false; said = 'Not available on this machine: a place to keep the key safely.' } }
-    [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $Key, 'User'); $env:ANTHROPIC_API_KEY = $Key
+    $r = Save-AiKey -Name 'ANTHROPIC_API_KEY' -Key $Key; if ($r -is [hashtable] -or $r -is [Collections.Specialized.OrderedDictionary]) { return $r }
     return @{ ok = $true; said = 'Saved. Press Test to check it works.' }
 }
-# Moved from Clip-Home.ps1:639-642 (Remove): -> @{ ok; said; was }.
+# Moved from Clip-Home.ps1:639-642 (Remove): -> @{ ok; said; was }. Platform.ps1's key store only (as Save-HomeKey).
 function Remove-HomeKey {
-    if (Get-Command Remove-AiKey -ErrorAction SilentlyContinue) {
-        $was = Test-HomeKeySaved; $r = Remove-AiKey -Name 'ANTHROPIC_API_KEY'
-        if (($r -is [hashtable] -or $r -is [Collections.Specialized.OrderedDictionary]) -and -not $r.ok) { return @{ ok = $false; was = $was; said = [string]$r.said } }      # refused (a test without the stand-in, M16) or failed: said, never "Removed."
-        return @{ ok = $true; was = $was; said = $(if ($was) { 'Removed.' } else { 'No key was saved.' }) }
-    }
-    if (-not (Test-ClipIsWindows)) { return @{ ok = $false; was = $false; said = 'Not available on this machine: a place to keep the key safely.' } }
-    if (-not [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User')) { return @{ ok = $true; was = $false; said = 'No key was saved.' } }
-    [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', [NullString]::Value, 'User'); $env:ANTHROPIC_API_KEY = $null      # [NullString]::Value: $null would set an empty variable under PowerShell 7 (Platform.ps1, M16)
-    return @{ ok = $true; was = $true; said = 'Removed.' }
+    $was = Test-HomeKeySaved; $r = Remove-AiKey -Name 'ANTHROPIC_API_KEY'
+    if (($r -is [hashtable] -or $r -is [Collections.Specialized.OrderedDictionary]) -and -not $r.ok) { return @{ ok = $false; was = $was; said = [string]$r.said } }      # refused (a test without the stand-in, M16) or failed: said, never "Removed."
+    return @{ ok = $true; was = $was; said = $(if ($was) { 'Removed.' } else { 'No key was saved.' }) }
 }
 # Moved from Clip-Home.ps1:633-634 (Test, no key typed): the saved key, read only inside this process, or ''.
 function Get-HomeSavedKey {

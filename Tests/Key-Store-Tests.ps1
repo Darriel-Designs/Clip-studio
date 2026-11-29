@@ -90,6 +90,9 @@ Check 'Platform.ps1 writes the real user side of the key store in exactly two pl
         if (-not $d.Body.Extent.Text.Contains('if (Test-ClipKeyStoreRealForbidden)')) { throw "$fn has no guard" }
     }
 }
+Check 'Home-Model.ps1 writes neither the User nor the Machine scope itself: its key save and remove are Platform.ps1''s key store only (R16 fault 3, M20)' {
+    $h = @(Find-ClipRealEnvWrite ([IO.File]::ReadAllText((Join-Path $root 'Home-Model.ps1')))); if ($h.Count) { throw "Home-Model.ps1 $($h -join ' | ')" }
+}
 
 if ($ksAlone) {
     Write-Output ''; Write-Output "$($script:pass) passed, $($script:fail) failed."
