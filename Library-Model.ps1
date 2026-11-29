@@ -140,9 +140,7 @@ function Save-LibReadyToPost($m, [bool]$Anyway = $false) {
 # sent (the WPF screen writes it even when CapCut is not there).
 function Send-LibToCapCut($m) {
     $name = "$(if ($m.Title) { $m.Title } else { "Clip $([int]$m.Rank)" }) ($($m.Kind))"
-    # off Windows, Common.ps1's Send-ClipToCapCut still looks in a Windows-only folder (engine list item 19): until the engine knows this machine's CapCut folder
-    # (Get-CapCutDraftsDir), the answer is said, never tried
-    if (-not (Test-ClipIsWindows) -and -not (Get-Command Get-CapCutDraftsDir -ErrorAction SilentlyContinue)) { return [pscustomobject]@{ Sent = $false; Said = 'Not available on this machine yet: Send to CapCut needs the engine to know where CapCut keeps its projects here.' } }
+    # every machine: Common.ps1's Send-ClipToCapCut asks Get-CapCutDraftsDir for this machine's CapCut folder (engine list item 19) and says plainly when there is none
     $msg = [string](Send-ClipToCapCut $m.File.FullName $name)
     $sent = ($msg -like 'Sent*')
     if ($sent) { Update-ClipMeta (Join-Path $m.Dir 'clips.json') $m.Base @{ status = 'capcut' } }

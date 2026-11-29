@@ -121,7 +121,8 @@ else {
             $locWas = $env:LOCALAPPDATA
             try { $env:LOCALAPPDATA = Join-Path $lmTmp 'localappdata'; [void](New-Item -ItemType Directory -Force $env:LOCALAPPDATA); $s = Send-LibToCapCut $m } finally { $env:LOCALAPPDATA = $locWas }
             Test-LmSame $s.Sent $false 'Sent'; Test-LmSame $s.Said 'CapCut is not installed on this PC, so nothing was sent.' 'Said'; Test-LmSame ([string](Get-ClipEntry $mf $m.Base).status) $was 'status'
-            $s2 = & { function Test-ClipIsWindows { $false }; Send-LibToCapCut $m }; if ($s2.Sent -or $s2.Said -notmatch '^Not available on this machine yet: Send to CapCut') { throw "off Windows it said: $($s2.Said)" }
+            $s2 = & { function Test-ClipIsWindows { $false }; Send-LibToCapCut $m }; if ($s2.Sent -or $s2.Said -cne 'CapCut is not installed on this computer, so nothing was sent.') { throw "off Windows it said: $($s2.Said)" }
+            Test-LmSame ([string](Get-ClipEntry $mf $m.Base).status) $was 'status off Windows'
         }
         Check 'Remove-MadeClip: with no move to the bin on this machine it says so ("Not available yet") and deletes nothing; with one (a stand-in bin) the clip goes to it and its .fcpxml is removed, the found clip kept' {
             $m = $made[-1]; $f = $m.File.FullName; $fx = [IO.Path]::ChangeExtension($f, '.fcpxml'); [IO.File]::WriteAllText($fx, '<fcpxml/>')
