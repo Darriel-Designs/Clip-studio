@@ -169,6 +169,20 @@ try {
         if ($h -notmatch "html,body\{[^}]*font-family:'Barlow Condensed'" -or $h -match "html,body\{[^}]*font-family:'Inter'") { throw 'the page words are in Inter' }
         if ($h -notmatch [regex]::Escape("url('$(ConvertTo-CoverFileUrl $fr)')")) { throw 'his frame is not drawn' }
     }
+    Check 'the Brand picture: a clip with no headline (empty, or only a series label and a number) is its bare frame in the grid and on the phone: no cover, so no lone accent rule; a clip with a headline keeps exactly Get-CoverTile''s cover' {
+        $fr = Join-Path $bcTmp 'f1.jpg'; [IO.File]::WriteAllBytes($fr, [byte[]](0xFF, 0xD8, 0xFF, 0xD9))
+        foreach ($tpl in 'marquee', 'masthead', 'card', 'keyline', 'wash', 'spine') {
+            $b = Get-BrandDefaults; $b.template = $tpl; $b.firstFrame = $true
+            $s = @(@{ Title = ''; Frame = $fr }, @{ Title = 'he was NOT ready'; Frame = $null }, @{ Title = '[Reacts] #12'; Frame = $null }, @{ Title = '   '; Frame = $null })
+            $r = & { function Get-EdgePath { $null }; New-BrandPreview $b (Join-Path $bcTmp "pv-nohead-$tpl.png") $s '' -NoWait }; $h = [IO.File]::ReadAllText($r.Html)
+            $covers = @([regex]::Matches($h, 'class="cv (g\d|ph)') | ForEach-Object { $_.Groups[1].Value }) -join ','
+            Test-BcSame $covers 'g1' "$tpl : the covers drawn"
+            $want = Get-CoverTile 'he was NOT ready' $b 'g1' 132 $true 'background:#24242a' $null
+            if (-not $h.Contains($want.Html)) { throw "$tpl : the headline's tile is not Get-CoverTile's" }
+            if (-not $h.Contains("<div class=`"tile`"><div style=`"width:132px;height:176px;background:url('$(ConvertTo-CoverFileUrl $fr)') center/cover`"></div></div>")) { throw "$tpl : the first tile is not its bare frame" }
+            if (-not $h.Contains("<div class=`"phone`"><div style=`"position:relative;width:222px;height:395px;overflow:hidden;background:url('$(ConvertTo-CoverFileUrl $fr)') center/cover`"></div><div class=`"ui`">")) { throw "$tpl : the phone is not its bare frame" }
+        }
+    }
     Check 'Count up on the Brand picture gives the numbers the engine would: a headline on record keeps its number, the others the next ones, oldest tile first, one per headline' {
         $b = Get-BrandDefaults; $b.numbering = 'auto'; $b.nextNumber = 5; $b.numbers = @{ 'asleep talking' = 2 }
         $n = Get-BrandPreviewNumbers $b @('the outro broke him', 'Asleep Talking', 'he was NOT ready', 'the outro broke him')

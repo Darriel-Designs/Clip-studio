@@ -364,10 +364,12 @@ function New-BrandPreview($Brand, [string]$PngPath, $Samples, [string]$SampleTex
     for ($i = 0; $i -lt 9; $i++) {
         if ($i -ge $n) { [void]$tiles.Append('<div class="tile"></div>'); continue }
         $num = $(if ($nums.ContainsKey($i)) { $nums[$i] } else { $null })
-        $tile = if ($Brand.firstFrame) { Get-CoverTile $titles[$i] $Brand "g$i" 132 $true (& $bgOf $i) $num } else { @{ Css = ''; Html = "<div style=`"width:132px;height:176px;$(& $bgOf $i)`"></div>" } }
+        # No headline, no cover (New-HookCover's rule, and the web page's, Routes\brand.ps1:153): a clip with no headline is its bare
+        # frame, never the template's accent rule over nothing.
+        $tile = if ($Brand.firstFrame -and (Test-CoverHasHeadline $titles[$i])) { Get-CoverTile $titles[$i] $Brand "g$i" 132 $true (& $bgOf $i) $num } else { @{ Css = ''; Html = "<div style=`"width:132px;height:176px;$(& $bgOf $i)`"></div>" } }
         [void]$css.Append($tile.Css); [void]$tiles.Append("<div class=`"tile`">$($tile.Html)</div>")
     }
-    $ph = Get-CoverTile $titles[0] $Brand 'ph' 222 $false (& $bgOf 0) $(if ($nums.ContainsKey(0)) { $nums[0] } else { $null }); [void]$css.Append($ph.Css)
+    $ph = if (Test-CoverHasHeadline $titles[0]) { Get-CoverTile $titles[0] $Brand 'ph' 222 $false (& $bgOf 0) $(if ($nums.ContainsKey(0)) { $nums[0] } else { $null }) } else { @{ Css = ''; Html = "<div style=`"position:relative;width:222px;height:395px;overflow:hidden;$(& $bgOf 0)`"></div>" } }; [void]$css.Append($ph.Css)
     $ghost = '<div class="ui"><i style="top:214px"></i><i style="top:246px"></i><i style="top:278px"></i><i style="top:310px"></i><u style="width:112px;bottom:44px"></u><u style="width:142px;bottom:30px"></u><u style="width:84px;bottom:16px"></u></div>'
     # who the page belongs to
     $name = ([string]$Brand.name).Trim(); $handle = ([string]$Brand.handle).Trim().TrimStart('@'); $mono = Get-BrandMonogram $name $handle; $logo = [string]$Brand.logo
