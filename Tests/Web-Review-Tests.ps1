@@ -522,7 +522,7 @@ else {
                 }
                 Check 'the page in headless Edge: Down in the list draws the next clip; All lists every stream; the stepper moves from All to a stream' {
                     if (-not $probe.afterDown -or $probe.afterDown.chosenRow -ne 1 -or -not $probe.afterDown.focusedIsRow2) { throw "after Down: $($probe.afterDown | ConvertTo-Json -Compress)" }
-                    Test-RvSame $probe.afterAll.head 'Found clips [3], 2 streams' 'All'; Test-RvSame $probe.afterAll.rows 3 'rows'; Test-RvSame $probe.afterAll.allDisabled $true 'All off when shown'
+                    Test-RvSame $probe.afterAll.head ('Found clips [3], 2' + [char]0xA0 + 'streams') 'All'; Test-RvSame $probe.afterAll.rows 3 'rows'; Test-RvSame $probe.afterAll.allDisabled $true 'All off when shown'
                     if ($probe.afterOlderFromAll -notmatch '^Found clips \[\d\], stream 1 of 2$') { throw "after the stepper: '$($probe.afterOlderFromAll)'" }
                 }
                 Check 'the page in headless Edge: keyboard and look: every control a native button or field, no positive tabindex, focus goes left to right by column, the focus ring shows; every shown target 44 px or more; gold only on the menu''s page and Make clip; no middle dot; nothing made from HTML' {
