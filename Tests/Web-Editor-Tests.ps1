@@ -169,6 +169,75 @@ Check 'the route file makes no Windows-only call (no WPF, no hidden window, no R
     if ($x -match "'[A-Za-z]:\\") { throw 'a drive path is written into it' }
 }
 
+# ---------- the engine's own model (Editor-Model.ps1, engine piece P11): its pure parts, with no server and no recordings ----------
+if (-not (Get-Command Get-ClipFfmpeg -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Common.ps1') }
+. (Join-Path $root 'Editor-Model.ps1')
+Check 'the route keeps no copy of the WPF editor: no COPIED FROM block, and it loads Editor-Model.ps1' {
+    $x = [IO.File]::ReadAllText((Join-Path $root 'Routes\editor.ps1'))
+    if ($x.Contains('COPIED FROM')) { throw 'a COPIED FROM block is still in Routes\editor.ps1' }
+    if (-not $x.Contains(". (Join-Path `$script:CoreRoot 'Editor-Model.ps1')")) { throw 'the route does not load Editor-Model.ps1' }
+}
+Check 'Editor-Model.ps1 is host-neutral: ASCII, LF, no WPF, no Windows-only call, no Windows folder or program name' {
+    $f = Join-Path $root 'Editor-Model.ps1'; $b = [IO.File]::ReadAllBytes($f); foreach ($y in $b) { if ($y -gt 127) { throw 'a byte over 127' } }; if ($b -contains 13) { throw 'a carriage return' }
+    $x = [IO.File]::ReadAllText($f)
+    foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'VisualBasic', 'explorer', 'Add-Type', '$env:APPDATA', '$env:LOCALAPPDATA', '$env:WINDIR', '$env:TEMP', '.exe') { if ($x.Contains($bad)) { throw "it uses $bad" } }
+    if ($x -match "'[A-Za-z]:\\") { throw 'a drive path is written into it' }
+}
+Check 'the sounds folder: the app''s tools\sounds exactly as today without CLIP_SOUNDS_DIR, that folder when it is set (engine list item 14)' {
+    $was = $env:CLIP_SOUNDS_DIR
+    try {
+        $env:CLIP_SOUNDS_DIR = $null; Test-WsSame (Get-EditorSoundsDir) (Join-Path (Join-Path $root 'tools') 'sounds') 'default'
+        $d = Join-Path $wsTmp 'unit-sounds'; [void](New-Item -ItemType Directory -Force $d)
+        foreach ($n in 'b.wav', 'a.mp3', 'c.txt', 'd.ogg') { [IO.File]::WriteAllText((Join-Path $d $n), 'x') }
+        $env:CLIP_SOUNDS_DIR = $d; Test-WsSame (Get-EditorSoundsDir) $d 'CLIP_SOUNDS_DIR'
+        Test-WsSame ((@(Get-EditorSoundList) | ForEach-Object { "$($_.Name)/$($_.Base)" }) -join '|') 'a.mp3/a|b.wav/b|d.ogg/d' 'the list from CLIP_SOUNDS_DIR'
+        Test-WsSame ((@(Get-EditorSoundList (Join-Path $wsTmp 'no such folder'))).Count) 0 'a folder that is not there'
+    } finally { $env:CLIP_SOUNDS_DIR = $was }
+}
+Check 'the two clocks and the AI editor''s text: a found-clip second to the finished clip (none inside a cut or outside the clip), the notes in the finished clip''s order' {
+    $mdl = [ordered]@{ S0 = 10.0; E0 = 40.0; T0 = 2.0; BaseCuts = @([ordered]@{ from = 20.0; to = 25.0 }) }
+    Test-EdNear (ConvertTo-EditorFin $mdl 15) 7 '15 s'; Test-EdNear (ConvertTo-EditorFin $mdl 30) 17 '30 s'
+    foreach ($t in 5, 22, 41) { if ($null -ne (ConvertTo-EditorFin $mdl $t)) { throw "$t s is in the clip" } }
+    Test-WsSame (Format-EditorTime 75.25) '1:15.3' 'm:ss.s'; Test-WsSame (Format-EditorTime -3) '0:00.0' 'below zero'
+    $marks = @([pscustomobject]@{ at = 30.0; atClip = $null; note = ' b ' }, [pscustomobject]@{ at = $null; atClip = 1.0; note = 'a' }, [pscustomobject]@{ at = 22.0; atClip = $null; note = 'c' }, [pscustomobject]@{ at = 12.0; atClip = $null; note = '  ' })
+    $want = @('These notes were pinned to exact moments of the clip in the clip editor. Do each one at its moment: "here", "this" or "now" in a note means that moment.',
+        '1. In the opening tease, 0:01.0 into the finished clip - a', '2. At second 30.0 of the source highlight (0:17.0 into the finished clip) - b',
+        '3. At second 22.0 of the source highlight (a moment the finished clip does not show right now) - c') -join "`n"
+    Test-WsSame (Get-EditorAskText $mdl $marks) $want 'the ask text'
+}
+Check 'Cancel through a stop file: a script is asked only when its param block takes -StopFile; Change-Clip.ps1''s answer is read from the script itself' {
+    $d = Join-Path $wsTmp 'unit-stop'; [void](New-Item -ItemType Directory -Force $d)
+    $yes = Join-Path $d 'yes.ps1'; [IO.File]::WriteAllText($yes, "param([string]`$File, [string]`$StopFile)`n'x'`n")
+    $no = Join-Path $d 'no.ps1'; [IO.File]::WriteAllText($no, "param([string]`$File, [string]`$Stop)`n# StopFile in a comment does not count`n")
+    $none = Join-Path $d 'none.ps1'; [IO.File]::WriteAllText($none, "'no param block'`n")
+    Test-WsSame (Test-EditorScriptTakesStop $yes) $true 'takes it'; Test-WsSame (Test-EditorScriptTakesStop $no) $false 'another name'
+    Test-WsSame (Test-EditorScriptTakesStop $none) $false 'no param block'; Test-WsSame (Test-EditorScriptTakesStop (Join-Path $d 'gone.ps1')) $false 'no file'
+    Test-WsSame (Test-EditorScriptTakesStop (Join-Path $root 'Tests\Web-Editor-Standin.ps1')) $true 'the stand-in'
+    $cc = Join-Path $root 'Change-Clip.ps1'; $declares = [bool]((Get-Command -Name $cc -CommandType ExternalScript).Parameters.ContainsKey('StopFile'))
+    Test-WsSame (Test-EditorScriptTakesStop $cc) $declares "Change-Clip.ps1 (its param block declares -StopFile: $declares)"
+    Test-WsSame (Get-EditorStopFile 'C:/t/x.json') 'C:/t/x.json.stop' 'beside the result file'
+}
+Check 'Stop-EditorJob: a child that watches its stop file ends by itself (true) and the file is removed; one that does not is still running after the wait (false)' {
+    $d = Join-Path $wsTmp 'unit-stop'; [void](New-Item -ItemType Directory -Force $d)
+    $watch = Join-Path $d 'watch.ps1'; [IO.File]::WriteAllText($watch, "param([string]`$StopFile)`n`$u = [DateTime]::UtcNow.AddSeconds(30); while ([DateTime]::UtcNow -lt `$u) { if ([IO.File]::Exists(`$StopFile)) { exit 3 }; Start-Sleep -Milliseconds 100 }`n")
+    $deaf = Join-Path $d 'deaf.ps1'; [IO.File]::WriteAllText($deaf, "param([string]`$StopFile)`nStart-Sleep -Seconds 30`n")
+    $exe = (Get-Process -Id $PID).Path; $kids = @()
+    try {
+        foreach ($k in @(@($watch, 'w'), @($deaf, 'd'))) {
+            $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+            $sf = Join-Path $d "$($k[1]).stop"; if ([IO.File]::Exists($sf)) { [IO.File]::Delete($sf) }
+            $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$($k[0])`" -StopFile `"$sf`""; $kids += [pscustomobject]@{ P = [Diagnostics.Process]::Start($psi); Stop = $sf }
+        }
+        Start-Sleep -Milliseconds 2500      # both children are in their loops
+        $sw = [Diagnostics.Stopwatch]::StartNew(); $ok = Stop-EditorJob $kids[0].P $kids[0].Stop 8000; $sw.Stop()
+        Test-WsSame $ok $true 'the watching child ended'; Test-WsSame $kids[0].P.ExitCode 3 'its own exit'; if ($sw.ElapsedMilliseconds -gt 6000) { throw "it took $($sw.ElapsedMilliseconds) ms" }
+        if ([IO.File]::Exists($kids[0].Stop)) { throw 'the stop file was left' }
+        $ok = Stop-EditorJob $kids[1].P $kids[1].Stop 1500
+        Test-WsSame $ok $false 'the child that ignores it'; if ($kids[1].P.HasExited) { throw 'it ended by itself' }; if ([IO.File]::Exists($kids[1].Stop)) { throw 'the stop file was left' }
+        Test-WsSame (Stop-EditorJob $kids[0].P $kids[0].Stop 100) $true 'a process that has already ended'
+    } finally { foreach ($k in $kids) { try { if (-not $k.P.HasExited) { $k.P.Kill() } } catch { } } }
+}
+
 $edTimes = [Diagnostics.Stopwatch]::StartNew()
 if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $edSrc 'Highlights') $edRecName))) { Skip "the editor's live checks (the test recordings folder $edSrc has no Highlights\$edRecName on this machine)" }
 else {
@@ -251,6 +320,14 @@ else {
                 if (@($c.Sounds).Count -ne 0) { throw "$n has sounds" }; if (@($j.Sounds).Count -ne 2) { throw "$n : the sound list has $(@($j.Sounds).Count) files" }
                 $dur = Get-EdFfDur $m.FullName; Test-EdNear $c.Dur $dur "$n Dur" 0.05
                 if ($srcOk) { Test-EdNear $c.SrcDur (Get-EdFfDur (Join-Path $script:edDir "$base.mp4")) "$n SrcDur" 0.05 } else { Test-EdNear $c.SrcDur $c.Dur "$n SrcDur (no found clip)" 0.0005 }
+            }
+        }
+        Check 'GET /api/editor answers the engine''s own model: Get-EditorModel (Editor-Model.ps1) called here gives the same Clip, key by key, for each finished clip' {
+            foreach ($m in $made) {
+                $r = $rel[[regex]::Match($m.Name, 'highlight (\d\d)').Groups[1].Value]
+                $got = ConvertTo-Json -InputObject ((Get-EdJson $ws "/api/editor?clip=$(Get-EdQ $r)").Clip) -Depth 10 -Compress
+                $want = ConvertTo-Json -InputObject (ConvertFrom-EdJson (ConvertTo-Json -InputObject (Get-EditorModel (Get-Item -LiteralPath $m.FullName) $r) -Depth 10 -Compress)) -Depth 10 -Compress
+                Test-WsSame $got $want $m.Name
             }
         }
         Check 'GET /api/editor with no clip, or a bad one, gives Clip null and Found false' {
@@ -454,6 +531,14 @@ else {
             $v = Wait-EdJob $ws2 $script:edSlowId 20; Test-WsSame $v.State 'cancelled' 'state'
             $until = (Get-Date).AddSeconds(8); while ((Get-Process -Id $pid2 -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }
             if (Get-Process -Id $pid2 -ErrorAction SilentlyContinue) { throw "process $pid2 is still running" }
+        }
+        Check 'that Cancel went through the stop file (engine list item 9): the script was given -StopFile beside its result file, it saw the file and ended by itself, and the file is gone' {
+            $r = @(Get-EdRecs)[-1]; $sf = [string]$r.stopFile
+            if (-not $sf -or -not $sf.EndsWith('.json.stop') -or -not ([IO.Path]::GetFileName($sf)).StartsWith('clipstudio-web-editor-make-')) { throw "the stop file given: '$sf'" }
+            $seen = "$($script:edRecFile).stopped"; if (-not (Test-Path -LiteralPath $seen)) { throw 'the stand-in never saw a stop file' }
+            if (@(Get-Content -LiteralPath $seen | Where-Object { $_.Trim() -eq $sf }).Count -ne 1) { throw "the stand-in saw another stop file: $(Get-Content -LiteralPath $seen -Raw)" }
+            if (Test-Path -LiteralPath $sf) { throw 'the stop file was left behind' }
+            $v = Get-EdJson $ws2 "/api/jobs/status?id=$($script:edSlowId)"; if ([string]$v.Result.summary -ne 'Stopped. Nothing more was changed.') { throw "its result: $($v.Result | ConvertTo-Json -Compress)" }
         }
 
         # ---------- the log ----------
