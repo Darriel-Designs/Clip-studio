@@ -1267,10 +1267,13 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Engine-Leftovers-Tests.ps1')      # the engine's leftovers: Get-ClaudeCli, work and sounds seams, plain FAILED line, FeedbackDir, words, stop test, finder progress (M4, 11-29)
 . (Join-Path $PSScriptRoot 'Web-Shell-Tests.ps1')      # the screens as a local web page (11-28, the Mac proof): the server's safety rules, /api/preview equal to Preview-Model.ps1, ranged video
 . (Join-Path $PSScriptRoot 'Web-Post-Tests.ps1')      # the Post page as a web page (11-28): the post queue, the gate, the two-press post, the stand-in autopilot
+. (Join-Path $PSScriptRoot 'Web-Post-Copy-Tests.ps1')      # Copy caption and the hand-post window start inside the click, for Safari; Edge as before (M10, M14, 11-29)
+. (Join-Path $PSScriptRoot 'Post-Rule-Anyway-Tests.ps1')      # Post it anyway never blanks where a file came from
 . (Join-Path $PSScriptRoot 'Web-Socials-Tests.ps1')      # My socials as a web page (11-28): the handles and the tag, saved through Save-Socials
 . (Join-Path $PSScriptRoot 'Web-Theme-Tests.ps1')      # the looks a picker offers and their save (Routes\shell.ps1), and the Preview's song blocks worded from Part (P12)
 . (Join-Path $PSScriptRoot 'Web-Resolve-Tests.ps1')      # the Resolve status page (11-28): whether Resolve is open and the timelines on record (a stand-in Resolve)
 . (Join-Path $PSScriptRoot 'Web-Library-Tests.ps1')      # the Library as a web page (11-28): All clips and Finished, the numbers, ready to post, the change and chat jobs
+. (Join-Path $PSScriptRoot 'Web-Words-Tests.ps1')      # the three pages' words are true on the machine (M7, 11-29)
 . (Join-Path $PSScriptRoot 'Web-Home-Tests.ps1')      # Recordings as a web page (11-28): the recordings, the After stream settings, the jobs through a stand-in
 . (Join-Path $PSScriptRoot 'Home-Model-Tests.ps1')      # P4: the Recordings model, After-Stream -NoDialog, the run and stop files
 . (Join-Path $PSScriptRoot 'Web-Stages-Tests.ps1')      # Stages as a web page (11-28): the seven jobs, the rail, what needs you, the desks, the jobs through a stand-in
@@ -1302,6 +1305,7 @@ if (Test-Path (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1')) { . (Join-Path 
 . (Join-Path $PSScriptRoot 'Library-Model-Tests.ps1')      # P6: the Library model, the chat model, Remove-MadeClip and Show-MadeClip through stand-ins, the Resolve worker
 . (Join-Path $PSScriptRoot 'Brand-Cover-Tests.ps1')      # P9: the cover browser per machine, the emoji face, ruling 8 for the brand samples and preview, Brand-Model
 . (Join-Path $PSScriptRoot 'Web-MacWalk-Tests.ps1')      # M2: the pretend-Mac page walk (11-29): the real server as a pretend Mac in a pwsh 7 child, every page in headless Edge, stand-ins under their Mac names; known faults are EXPECTED-FAULT entries by name
+. (Join-Path $PSScriptRoot 'Web-Fit-Tests.ps1')      # M12: below 1448 x 860 the window scrolls to the whole page; every page, 7 sizes, headless Edge (11-29)
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''
