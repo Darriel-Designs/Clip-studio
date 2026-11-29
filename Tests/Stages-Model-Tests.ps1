@@ -102,8 +102,12 @@ try {
     }
     Check 'item 8: through a stand-in Use-ClipFileLock (a $Name and a $Script of its own, as P1''s will have), the work reads its CALLER''s variables (Post-Rule.ps1''s $name), the lock is asked for ClipStudioClipNotes, and no mutex is taken outside the door (the door is the stand-in here, so none is held)' {
         $global:smtAsked = @()
-        function global:Use-ClipFileLock([string]$Name, [int]$TimeoutMs = 10000, [scriptblock]$Script) { $global:smtAsked += "$Name/$TimeoutMs"; $fs = 'the lock''s own'; $result = & { & $Script }; $result }
-        try {
+        # The stand-in door is defined in this block's OWN scope (JOIN 2, 11-29), so every call made inside the block reaches it first, wherever the suite loaded the real
+        # door. It was 'function global:', which won only when the suite ran with -File (the script's scope IS the global one there): called with & the real door, in the
+        # script's scope, was nearer and was asked instead ('the lock asked for' came back empty: another team's 5.1 run, 11-29), and under -File the finally removed
+        # the REAL door for every test after this file. The block ends and the stand-in goes with it; nothing is removed.
+        & {
+            function Use-ClipFileLock([string]$Name, [int]$TimeoutMs = 10000, [scriptblock]$Script) { $global:smtAsked += "$Name/$TimeoutMs"; $fs = 'the lock''s own'; $result = & { & $Script }; $result }
             function Invoke-SmtCaller { $name = 'mine.mp4'; $fs = 'caller'; $Script = 'caller script'; $result = 'caller result'; & { $inner = 'inner'; Invoke-StageLocked { "$name|$fs|$Script|$result|$inner" } } }
             Test-SmtSame (Invoke-SmtCaller) 'mine.mp4|caller|caller script|caller result|inner' 'what the work read'
             Test-SmtSame ($global:smtAsked -join ',') 'ClipStudioClipNotes/15000' 'the lock asked for'
@@ -114,7 +118,8 @@ try {
             $pd = Join-Path $smtTmp 'posted'; [void](New-Item -ItemType Directory -Force $pd)
             function Invoke-SmtMap([string]$dir) { $name = 'Saved clip.mp4'; Invoke-StageLocked { $map = @{}; $map[$name] = 1; [IO.File]::WriteAllText((Join-Path $dir 'map.txt'), (@($map.Keys) -join ',')) } }
             Invoke-SmtMap $pd; Test-SmtSame ([IO.File]::ReadAllText((Join-Path $pd 'map.txt'))) 'Saved clip.mp4' 'the key the work wrote'
-        } finally { Remove-Item function:global:Use-ClipFileLock -ErrorAction SilentlyContinue }
+        }
+        if (-not (Get-Command Use-ClipFileLock -CommandType Function -ErrorAction SilentlyContinue)) { throw 'the real door is gone after the stand-in' }
     }
 
     # ---------- Open its folder ----------
