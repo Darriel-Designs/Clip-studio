@@ -15,9 +15,9 @@
       // the engine's "Pilot: Claude. Co-pilot: nobody." in words anyone gets
       function plainSeats(t) {
         var m = /^Pilot: (.+?)\. Co-pilot: (.*?)\.?$/.exec(String(t || '')); if (!m) { return t; }
-        if (/^nobody$/i.test(m[2])) { return m[1] + ' does the work. No second AI.'; }
+        if (/^nobody$/i.test(m[2])) { return m[1] + ' is the main AI. No second AI.'; }
         var b = /^(.+?), (as backup|checking the pilot)$/.exec(m[2]);
-        return b ? (m[1] + ' does the work. ' + b[1] + (b[2] === 'as backup' ? ' is the backup.' : ' checks its work.')) : (m[1] + ' does the work. Second AI: ' + m[2] + '.');
+        return b ? (m[1] + ' is the main AI. ' + b[1] + (b[2] === 'as backup' ? ' is the second AI, as backup.' : ' is the second AI, checking its work.')) : (m[1] + ' is the main AI. Second AI: ' + m[2] + '.');
       }
       function row(cls, kids) { return el('div', cls, kids || []); }
 
@@ -133,7 +133,7 @@
       // Your AI
       var A = panes.ai;
       var seatText = el('div', { cls: 'rc-text', id: 'rc-seats' }); A.appendChild(seatText);
-      var seatsBtn = ui.button('Choose which AI does the work', { tip: 'Pick which AI does the work, and an optional second AI that backs it up or checks it. Claude, OpenAI, Gemini, or a free model on this PC.', onClick: function () { api.navigate('ai'); } });
+      var seatsBtn = ui.button('Choose the main AI and a second AI', { tip: 'Pick which AI does the work, and an optional second AI that backs it up or checks it. Claude, OpenAI, Gemini, or a free model on this PC.', onClick: function () { api.navigate('ai'); } });
       seatsBtn.id = 'rc-seatsbtn'; seatsBtn.classList.add('rc-wide'); A.appendChild(seatsBtn);
       var keyStatus = ui.statusLine(); keyStatus.root.id = 'rc-keystatus'; keyStatus.root.classList.add('rc-keystatus'); A.appendChild(keyStatus.root);
       var connect = ui.button('Connect with my Claude login', { tip: 'Signs the Claude tool on this PC in to your Claude account, in your browser. No API key needed.', onClick: function () {
@@ -143,7 +143,7 @@
       var keyToggle = el('button', { cls: 'rc-link', id: 'rc-keytoggle', text: 'Use an API key instead' }); keyToggle.type = 'button'; keyToggle.hidden = true;
       keyToggle.addEventListener('click', function () { st.keyOpen = true; paintAi(); keyBox.focus(); }); A.appendChild(keyToggle);
       var keyMore = el('div', { id: 'rc-keymore' });
-      keyMore.appendChild(el('label', { cls: 'ui-label rc-flabel', text: 'Or use an API key', attrs: { for: 'rc-keybox' } }));
+      keyMore.appendChild(el('label', { cls: 'ui-label rc-flabel', text: 'Or paste an API key', attrs: { for: 'rc-keybox' } }));
       var keyBox = el('input', { cls: 'ui-input rc-keybox', id: 'rc-keybox', attrs: { type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: '220' } });
       ui.tip(keyBox, 'Paste your key here. It starts with sk-ant-'); keyMore.appendChild(keyBox);
       var keyRow = row('rc-btnrow rc-keyrow');
