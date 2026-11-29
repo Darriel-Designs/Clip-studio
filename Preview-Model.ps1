@@ -15,7 +15,7 @@ if (-not (Get-Command Get-MadeClipFiles -ErrorAction SilentlyContinue)) { . (Joi
 if (-not (Get-Command Get-ClipEntry -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'Clip-Record.ps1') }
 
 $script:PvInv = [Globalization.CultureInfo]::InvariantCulture
-$script:PvDot = [string][char]0xB7      # the middle dot between the parts of a line
+$script:PvSep = ', '      # between the parts of a line: a comma, not a middle dot (the AI-tells audit, ruling 6; engine list item 7)
 
 # ---------- which page the app opens on ----------
 # Preview when at least one finished clip is there to preview; with none the app opens on Recordings (the page that was Home).
@@ -46,7 +46,7 @@ function Get-PreviewBlockRects($Blocks, [double]$Length, [double]$Width) {
     $out = @()
     foreach ($b in @($Blocks | Where-Object { $_ })) {
         $x0 = ConvertTo-PreviewPx (ConvertTo-PreviewX ([double]$b.A) $Width $Length); $x1 = ConvertTo-PreviewPx (ConvertTo-PreviewX ([double]$b.B) $Width $Length)
-        $out += [pscustomobject]@{ Kind = [string]$b.Kind; Label = [string]$b.Label; X = $x0; Width = [Math]::Max(1, $x1 - $x0); A = [double]$b.A; B = [double]$b.B }
+        $out += [pscustomobject]@{ Kind = [string]$b.Kind; Label = [string]$b.Label; Part = $(if ($b.PSObject.Properties['Part']) { [string]$b.Part } else { '' }); X = $x0; Width = [Math]::Max(1, $x1 - $x0); A = [double]$b.A; B = [double]$b.B }
     }
     return @($out)
 }
@@ -203,11 +203,12 @@ function Get-PreviewBlocks($Entry, [string]$Layout, [string]$Base, [double]$Leng
             $segs += [pscustomobject]@{ A = $i0; B = $i1; Kind = 'song' }
             if ($s.B - $i1 -gt 0.01) { $segs += [pscustomobject]@{ A = $i1; B = $s.B; Kind = 'you' } }
         } else { $segs += [pscustomobject]@{ A = $s.A; B = $s.B; Kind = 'you' } }
-        foreach ($g in $segs) { $a = $s.At + ($g.A - $s.A); $b = $s.At + ($g.B - $s.A); if ($b -gt $Length) { $b = $Length }; if ($b - $a -gt 0.01) { $raw += [pscustomobject]@{ Kind = $g.Kind; A = $a; B = $b; Label = '' } } }
+        foreach ($g in $segs) { $a = $s.At + ($g.A - $s.A); $b = $s.At + ($g.B - $s.A); if ($b -gt $Length) { $b = $Length }; if ($b - $a -gt 0.01) { $raw += [pscustomobject]@{ Kind = $g.Kind; A = $a; B = $b; Label = ''; Part = '' } } }
     }
     $merged = @()
     foreach ($b in $raw) { if ($merged.Count -and $merged[-1].Kind -eq $b.Kind -and [Math]::Abs($merged[-1].B - $b.A) -lt 0.05) { $merged[-1].B = $b.B } else { $merged += $b } }
-    foreach ($b in $merged) { $b.Label = $(if ($b.Kind -eq 'song') { $(if ($part) { "SONG $script:PvDot $($part.ToUpper())" } else { 'SONG' }) } else { 'YOU' }) }
+    # Label is the block's words as one line ("SONG, HOOK"); Part is the song part alone, as the record names it ("hook"), so a page words it its own way without taking the label apart.
+    foreach ($b in $merged) { $b.Label = $(if ($b.Kind -eq 'song') { $(if ($part) { "SONG$script:PvSep$($part.ToUpper())" } else { 'SONG' }) } else { 'YOU' }); $b.Part = $(if ($b.Kind -eq 'song') { $part } else { '' }) }
     $r.Blocks = @($merged); return $r
 }
 

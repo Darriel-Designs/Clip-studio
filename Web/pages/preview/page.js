@@ -25,7 +25,7 @@
   ClipStudio.registerPage('preview', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el, approved = api.look === 'approved';
-      var DOT = String.fromCharCode(183);      // the middle dot the engine puts in a song block's label (and the approved look put between words)
+      var DOT = String.fromCharCode(183);      // the middle dot the approved look put between words (the engine's labels use a comma now)
       var pv = { clip: null, idx: 0, count: 0, drag: false, at: 0, loadSeq: 0 };
       function $(id) { return document.getElementById(id); }
 
@@ -78,11 +78,11 @@
         cvs.setAttribute('aria-valuenow', String(Math.round(t * 10) / 10));
       }
       function addAt(parent, node, left, topPx) { node.style.left = left + 'px'; if (topPx !== null && topPx !== undefined) { node.style.top = topPx + 'px'; } parent.appendChild(node); return node; }
-      // The engine labels a song block "SONG <dot> VERSE 2"; the audit writes it "Song: verse 2", and a talk block "You".
+      // The engine labels a song block "SONG, VERSE 2" and gives the part alone as Part ("verse 2"); the audit writes it "Song: verse 2", and a talk block "You".
       function blockLabel(r) {
         if (approved) { return r.Label; }
         if (r.Kind !== 'song') { return 'You'; }
-        var i = String(r.Label || '').indexOf(DOT); var part = i >= 0 ? String(r.Label).substring(i + 1).trim().toLowerCase() : '';
+        var part = String(r.Part || '').trim().toLowerCase();
         return part ? 'Song: ' + part : 'Song';
       }
       function buildTimeline(c) {

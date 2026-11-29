@@ -154,7 +154,11 @@ try {
             Equal $model.Blocks.Count 2
             Equal $model.Blocks[0].Kind 'song'; if ([Math]::Abs($model.Blocks[0].A) -gt 0.01 -or [Math]::Abs($model.Blocks[0].B - 7.5) -gt 0.01) { throw "song block $($model.Blocks[0].A) to $($model.Blocks[0].B)" }
             Equal $model.Blocks[1].Kind 'you'; if ([Math]::Abs($model.Blocks[1].A - 7.5) -gt 0.01 -or [Math]::Abs($model.Blocks[1].B - 12.0) -gt 0.01) { throw "talk block $($model.Blocks[1].A) to $($model.Blocks[1].B)" }
-            Equal $model.Blocks[0].Label "SONG $pvDot HOOK"; Equal $model.Blocks[1].Label 'YOU'
+            Equal $model.Blocks[0].Label 'SONG, HOOK'; Equal $model.Blocks[1].Label 'YOU'      # a comma between the parts, not a middle dot (engine list item 7)
+            Equal $model.Blocks[0].Part 'hook'; Equal $model.Blocks[1].Part ''      # the song part alone, as the record names it, for a page to word itself
+            $rc = @(Get-PreviewBlockRects $model.Blocks $len 1292); Equal $rc[0].Part 'hook'; Equal $rc[1].Part ''
+            Equal ([string](Get-PreviewBlockRects @([pscustomobject]@{ Kind = 'song'; A = 0.0; B = 1.0; Label = 'SONG' }) 2.0 100)[0].Part) ''      # a block from elsewhere with no Part gives an empty one
+            foreach ($b in @($model.Blocks)) { if (([string]$b.Label).Contains($pvDot)) { throw "a label carries a middle dot: $($b.Label)" } }
         }
         Check 'a thin record (no headline, no moment, no checks, no notes) gives a thin model: nothing in it is made up, and it says what is missing' {
             $tm = Get-PreviewModel (Get-Item -LiteralPath $fx.ThinFile) (Get-PreviewFacts (Get-Item -LiteralPath $fx.ThinFile)) $false

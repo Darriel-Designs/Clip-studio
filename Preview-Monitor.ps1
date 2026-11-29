@@ -154,7 +154,7 @@ function Build-PvTimeline($m) {
     foreach ($r in @(Get-PreviewBlockRects $m.Blocks $len $TlW)) {
         $b = New-Object Windows.Controls.Border; $b.Width = $r.Width; $b.Height = $laneH; $b.ClipToBounds = $true; $b.Tag = $r.Kind
         $song = ($r.Kind -eq 'song'); $b.Background = $brushes.ConvertFromString($(if ($song) { $songBg } else { $youBg }))
-        $lbT = [string]$r.Label; if ($c.Room) { $lbT = $(if ($lbT -match '^SONG \S (.+)$') { 'Song: ' + $Matches[1].ToLower() } elseif ($lbT -ceq 'SONG') { 'Song' } elseif ($lbT -ceq 'YOU') { 'You' } else { $lbT }) }
+        $lbT = [string]$r.Label; if ($c.Room) { $lbT = $(if ($r.Kind -eq 'song') { $(if ([string]$r.Part) { 'Song: ' + ([string]$r.Part).ToLower() } else { 'Song' }) } elseif ($lbT -ceq 'YOU') { 'You' } else { $lbT }) }      # the song part from the model's Part, not taken out of the label
         $lb = New-PvText $lbT 11 $(if ($song) { $songFg } else { $youFg }) $monoFont; $lb.Margin = New-Object Windows.Thickness 10, 0, 6, 0; $lb.VerticalAlignment = 'Center'; $b.Child = $lb
         [Windows.Controls.Canvas]::SetLeft($b, $TlX0 + $r.X); [Windows.Controls.Canvas]::SetTop($b, $laneTop); [void]$cv.Children.Add($b)
     }

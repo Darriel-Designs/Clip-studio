@@ -4,6 +4,7 @@
 param([string]$Preview, [switch]$Embedded)
 
 . (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'Socials-Model.ps1')      # what the form shows, the tag's look and the line under Save: the same functions the web page's route calls
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [socials] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
@@ -13,7 +14,7 @@ function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  
 $c = Get-ClipTheme; $light = [bool]$c.Light
 $pageW = $(if ($c.Room) { 1100 } else { 900 }); $fieldH = $(if ($c.Room) { 44 } else { 34 })      # Control room: the page uses the width the window gives it (up to the 1340 of the content area less its margins), not a narrow column on the left; every other look keeps its width
 $typeSub = $(if ($c.Room) { 'Type them as you want them shown' } else { 'Type them the way you want them shown. Only the ones you fill in appear on clips.' }); $typeSubTip = $(if ($c.Room) { ' ToolTip="Type them the way you want them shown. Only the ones you fill in appear on clips."' } else { '' })      # Control room: a short label, the whole sentence as the tooltip
-$hints = @{ TikTok = '@yourname'; Instagram = '@yourname'; YouTube = '@yourchannel'; Twitch = 'yourname'; Kick = 'yourname'; X = '@yourname' }
+$hints = $script:SocialsHints
 $rows = ($script:SocialPlatforms | ForEach-Object {
 @"
               <Grid Margin="0,0,0,8">
@@ -125,7 +126,7 @@ function Show-Form {
     (N 'OtherBox').Text = [string]$o.other; (N 'LeadBox').Text = [string]$o.lead
     foreach ($n in $showNames) { (N $n).IsChecked = ([string](N $n).Tag -eq [string]$o.show) }
     if (-not ($showNames | Where-Object { (N $_).IsChecked })) { (N 'ShowEnd').IsChecked = $true }
-    $best = $secNames | Sort-Object { [Math]::Abs([int](N $_).Tag - [int]$o.seconds) } | Select-Object -First 1; (N $best).IsChecked = $true
+    $best = 'Sec' + (Get-SocialSeconds $o.seconds); (N $best).IsChecked = $true      # the nearest choice; a tie (5 or 7) goes to 6, as this line always gave under 5.1
     foreach ($n in $posNames) { (N $n).IsChecked = ([string](N $n).Tag -eq [string]$o.position) }
     if (-not ($posNames | Where-Object { (N $_).IsChecked })) { (N 'PosBottom').IsChecked = $true }
     Update-Preview
@@ -148,17 +149,16 @@ function Update-Preview {
         }
         if ($o.other) { & $word ([string]$o.other) 14 }
     }
-    $panel.Opacity = if ($tag -and [string]$o.show -ne 'off') { 1.0 } else { 0.45 }
-    (N 'SecondsRow').Opacity = if ([string]$o.show -eq 'end') { 1.0 } else { 0.4 }; (N 'SecondsRow').IsEnabled = ([string]$o.show -eq 'end')
+    $pv = Get-SocialsPreview $o
+    $panel.Opacity = if (-not $pv.Dim) { 1.0 } else { 0.45 }
+    (N 'SecondsRow').Opacity = if ($pv.SecondsOn) { 1.0 } else { 0.4 }; (N 'SecondsRow').IsEnabled = [bool]$pv.SecondsOn
     if (-not $script:loading) { $script:dirty = $true; (N 'StatusText').Text = 'Not saved yet.' }
 }
 function Save-Form {
     $o = Read-Form; Save-Socials $o; $script:dirty = $false
-    $tag = Get-SocialTag $o
-    Write-Log "socials saved (tag: $(if ($tag) { [string]$o.show } else { 'nothing shown' }))"
-    (N 'StatusText').Text = if (-not (Get-SocialTag $o -EvenIfOff)) { 'Saved. No handles are filled in, so nothing is shown on clips.' }
-                            elseif ([string]$o.show -eq 'off') { 'Saved. The tag is off, so clips are made without it.' }
-                            else { 'Saved. Clips made from now on carry this tag. To add it to a clip you already made, make that clip again (Make clip, or Ask for changes).' }
+    $line = Get-SocialsSaveLine $o
+    Write-Log $line.Log
+    (N 'StatusText').Text = $line.Full
 }
 foreach ($p in $script:SocialPlatforms) { (N "H_$p").Add_TextChanged({ if (-not $script:loading) { Update-Preview } }) }
 foreach ($n in 'OtherBox', 'LeadBox') { (N $n).Add_TextChanged({ if (-not $script:loading) { Update-Preview } }) }
