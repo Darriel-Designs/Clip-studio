@@ -189,6 +189,25 @@ Check 'Find-Highlights.ps1 writes a percentage at its steps (listening 5, unders
     $ends = [regex]::Matches($t, 'Remove-ClipJobFile').Count; if ($ends -lt 7) { throw "only $ends places take the progress file away (the trap, Stop-IfAsked, the three early returns, the end)" }
     $fns = Get-ElFunctions 'Find-Highlights.ps1'; if ($fns -notcontains 'Set-HlProgress') { throw 'no Set-HlProgress' }
 }
+# ---------- the taste ledger's stored paths (B1 point 4, JOIN 2) ----------
+Check 'the taste ledger reads a stored clip path with either slash: entries the PC wrote (\) and a Mac wrote (/) both find their clip, one whose clip is gone is marked deleted, an old entry with no label still reads, and nothing stored is rewritten' {
+    $fhAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Find-Highlights.ps1'), [ref]$null, [ref]$null)
+    $fhDefs = @($fhAst.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and @('ConvertTo-HlLedgerRel', 'Read-Ledger', 'Write-Ledger', 'Update-Taste') -contains $a.Name }, $true))
+    if ($fhDefs.Count -ne 4) { throw "Find-Highlights.ps1 has $($fhDefs.Count) of the four ledger functions" }
+    & {
+        foreach ($d in $fhDefs) { . ([scriptblock]::Create($d.Extent.Text)) }      # the finder's own four functions, in this block only (the script itself is not run)
+        Equal (ConvertTo-HlLedgerRel 'rec A\clip 01.mp4' '/') 'rec A/clip 01.mp4'      # what a Mac makes of a PC entry (the Mac's separator is passed in: a PC cannot be a Mac here)
+        Equal (ConvertTo-HlLedgerRel 'rec A/clip 01.mp4' '\') 'rec A\clip 01.mp4'      # and the PC of a Mac entry
+        Equal (ConvertTo-HlLedgerRel 'rec A\clip 01.mp4') ('rec A' + [IO.Path]::DirectorySeparatorChar + 'clip 01.mp4')
+        $hlRoot = Join-Path $elTmp 'ledger\Highlights'; $ledgerFile = Join-Path $hlRoot 'ledger.json'; $tasteFile = Join-Path $hlRoot 'taste.json'; $recDir = Join-Path $hlRoot 'rec A'; [void](New-Item -ItemType Directory -Force $recDir)
+        foreach ($n in 'clip 01 at 0-00-03.mp4', 'clip 02 at 0-01-00.mp4') { [IO.File]::WriteAllText((Join-Path $recDir $n), 'x') }
+        [IO.File]::WriteAllText($ledgerFile, '[{"clip":"rec A\\clip 01 at 0-00-03.mp4","recording":"rec A.mp4","label":null},{"clip":"rec A/clip 02 at 0-01-00.mp4","recording":"rec A.mp4","label":null},{"clip":"rec A\\clip 03 at 0-02-00.mp4","recording":"rec A.mp4"}]')
+        $t = Update-Taste; Equal $t.kept 0; Equal $t.deleted 1; if (-not [IO.File]::Exists($tasteFile)) { throw 'the taste was not written where this check put it' }
+        $after = @(([IO.File]::ReadAllText($ledgerFile) | ConvertFrom-Json) | ForEach-Object { $_ })
+        Equal (@($after | ForEach-Object { [string]$_.clip }) -join '|') 'rec A\clip 01 at 0-00-03.mp4|rec A/clip 02 at 0-01-00.mp4|rec A\clip 03 at 0-02-00.mp4'
+        Equal (@($after | ForEach-Object { if ($_.label) { [string]$_.label } else { '-' } }) -join ',') '-,-,deleted'
+    }
+}
 $elFf = $null; try { $elFf = Get-ClipFfmpeg } catch { $elFf = $null }
 if (-not $elFf) { Skip 'Find-Highlights.ps1 on a made-up recording: its progress file in a run and after a stop (no ffmpeg on this machine)' }
 else {

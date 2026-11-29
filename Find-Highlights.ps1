@@ -164,6 +164,9 @@ function Read-Ledger {
     if (Test-Path $ledgerFile) { try { return @((Get-Content $ledgerFile -Raw | ConvertFrom-ClipJson) | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { if (-not $_.PSObject.Properties['label']) { $_ | Add-Member -NotePropertyName label -NotePropertyValue $null }; $_ }) } catch { return @() } }
     return @()
 }
+# A ledger entry's clip is stored relative to the Highlights folder with the separator of the machine that wrote it ('\' on the PC: Join-Path). Read with
+# either slash, so a find run on a Mac does not take every PC entry for deleted, nor a PC every Mac entry (B1, 11-29; JOIN 2). The stored entry is not rewritten.
+function ConvertTo-HlLedgerRel([string]$Clip, [string]$Sep = [string][IO.Path]::DirectorySeparatorChar) { return (([string]$Clip) -replace '[\\/]', $Sep) }
 function Write-Ledger($entries) { New-Item -ItemType Directory -Force $hlRoot | Out-Null; [IO.File]::WriteAllText($ledgerFile, (ConvertTo-Json @($entries) -Depth 4)) }
 
 function Update-Taste {
@@ -175,8 +178,9 @@ function Update-Taste {
     $changed = $false
     foreach ($e in $ledger) {
         if ($e.label) { continue }
-        $base = [IO.Path]::GetFileNameWithoutExtension($e.clip)
-        $clipPath = Join-Path $hlRoot $e.clip
+        $rel = ConvertTo-HlLedgerRel $e.clip
+        $base = [IO.Path]::GetFileNameWithoutExtension($rel)
+        $clipPath = Join-Path $hlRoot $rel
         $folder = Split-Path $clipPath
         if ($postedNames | Where-Object { $_.StartsWith($base) }) { $e.label = 'kept'; $changed = $true; continue }
         $left = @(); if (Test-Path $folder) { $left = @(Get-ChildItem $folder -File -Recurse -Filter '*.mp4' | Where-Object { $_.BaseName.StartsWith($base) -and $_.FullName -notmatch '[\\/]Earlier[\\/]' }) }
