@@ -164,6 +164,33 @@ try {
         $a = Enter-RecordingRun $rf; try { Test-HmSame (Test-RecordingBusy $fi) 'Clip Studio is still working on it.' 'a run' } finally { Exit-RecordingRun $a }
     }
 
+    Check 'Test-RecordingBusy: an app process is matched by the app folder as a whole path element and the recording as a whole file name, so <app>-other naming the same recording is not busy (stand-in process list, no real process read)' {
+        $rf = Join-Path $hmTmp '2026-11-05 10-30-00.mp4'; [IO.File]::WriteAllBytes($rf, [byte[]](1..10)); $fi = Get-Item -LiteralPath $rf
+        $app = $root.TrimEnd('\', '/'); $fwd = $app -replace '\\', '/'; $rfFwd = $rf -replace '\\', '/'
+        $script:hmProcs = @()
+        function Get-ClipHostProcess { return @($script:hmProcs) }
+        $busyWord = 'Clip Studio is still working on it.'
+        function Set-HmProc([string]$Line, [int]$ProcessId = 424242) { $script:hmProcs = @([pscustomobject]@{ ProcessId = $ProcessId; Name = 'pwsh'; CommandLine = $Line }) }
+        Test-HmSame (Test-RecordingBusy $fi) '' 'no process at all'
+        Set-HmProc ('pwsh -File "' + $app + '-other' + '\' + 'After-Stream.ps1" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'a neighbour folder <app>-other naming the same recording'
+        Set-HmProc ('pwsh -File "' + $app + 'x' + '\' + 'After-Stream.ps1" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'a neighbour folder <app>x'
+        Set-HmProc ('pwsh -File "/old/copy/' + $fwd + '/After-Stream.ps1" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'the app path as the tail of a longer path'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) $busyWord 'the app folder, the recording'
+        Set-HmProc ('pwsh -File "' + $fwd + '/After-Stream.ps1" -Recording "' + $rfFwd + '"'); Test-HmSame (Test-RecordingBusy $fi) $busyWord 'the same, forward slashes'
+        Set-HmProc ('pwsh -WorkingDirectory "' + $app + '" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) $busyWord 'the app folder at the end of a quoted argument'
+        Set-HmProc ('pwsh -File ' + $app + '\' + 'After-Stream.ps1 -Recording ' + '\' + 'x' + '\' + '2026-11-05 10-30-00.mp4'); Test-HmSame (Test-RecordingBusy $fi) $busyWord 'unquoted arguments'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + $rf + '"') $PID; Test-HmSame (Test-RecordingBusy $fi) '' 'this process itself is never the answer'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + (Join-Path $hmTmp '2026-11-05 10-30-00-extra.mp4') + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'a recording whose name only begins with this one'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + (Join-Path $hmTmp 'x2026-11-05 10-30-00.mp4') + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'a recording whose name only ends with this one'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + (Join-Path $hmTmp '2026-11-05 10-30-01.mp4') + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'another recording, same folder'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) $busyWord 'and the first positive case again'
+        # the text test alone: characters the pattern language reads as its own are matched as themselves
+        $m = [pscustomobject]@{ BaseName = 'a.b (1)' }
+        Test-HmSame (Test-RecordingCommandLine ('x "C:' + '\' + 'p' + '\' + 'app(1)' + '\' + 'f.ps1" "D:' + '\' + 'a.b (1).mp4"') $m ('C:' + '\' + 'p' + '\' + 'app(1)')) $true 'special characters, the real names'
+        Test-HmSame (Test-RecordingCommandLine ('x "C:' + '\' + 'p' + '\' + 'app1' + '\' + 'f.ps1" "D:' + '\' + 'a.b (1).mp4"') $m ('C:' + '\' + 'p' + '\' + 'app(1)')) $false 'a parenthesis is not a group'
+        Test-HmSame (Test-RecordingCommandLine ('x "C:' + '\' + 'p' + '\' + 'app(1)' + '\' + 'f.ps1" "D:' + '\' + 'aXb (1).mp4"') $m ('C:' + '\' + 'p' + '\' + 'app(1)')) $false 'a dot is not any character'
+    }
+
     # ---------- After-Stream.ps1 without its windows ----------
     Check 'After-Stream.ps1 loads the WPF dialog library only when a window is wanted (never with -NoDialog), and every Windows-only call in it, Check-Setup.ps1 and Home-Model.ps1 is behind a Windows test' {
         $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'After-Stream.ps1'), [ref]$null, [ref]$null)

@@ -310,6 +310,16 @@ function Get-RecordingRun([string]$Recording, [string]$Kind = 'after-stream') {
     if (-not $o) { $o = [pscustomobject]@{ pid = $null; recording = $Recording; stage = 'working'; pct = $null; said = 'Working'; started = '' } }
     return $o
 }
+# Whether a process's command line is this app working on this recording: the app folder as a WHOLE path element (the folder, then a separator, a quote or the end; either slash;
+# not the front of a neighbour such as <app>-other, nor the tail of a longer path) and the recording's base name as a WHOLE file name (after a separator, quote or space; then its
+# extension, a quote, a space or the end; not the front of a longer name). Everything is regex-escaped. Pure text, so a made-up command line proves it.
+function Test-RecordingCommandLine([string]$CommandLine, $File, [string]$AppDir) {
+    if (-not $CommandLine -or -not $AppDir) { return $false }
+    $parts = @($AppDir.TrimEnd('\', '/') -split '[\\/]' | ForEach-Object { [regex]::Escape($_) })
+    $app = '(?<![^\s"''=])' + ($parts -join '[\\/]') + '(?=[\\/"'']|$)'
+    $base = '(?:^|[\\/"''=\s])' + [regex]::Escape($File.BaseName) + '(?:\.[A-Za-z0-9]{1,5}(?=["'']|\s|$)|(?=["'']|$))'
+    return ($CommandLine -match $app -and $CommandLine -match $base)
+}
 # Moved from Clip-Home.ps1:650-656 (Test-RecordingBusy): $null when the recording may be deleted, else the reason. Today's two tests, host-neutral: the file opened by nobody
 # else (still being written by Streamlabs, open in a player), and an app process working on it (today a Windows process query; here the run file any run keeps, and the app's
 # PowerShell processes from Platform.ps1's Get-ClipHostProcess, Windows and Mac alike).
@@ -317,8 +327,7 @@ function Test-RecordingBusy($File) {
     try { $fs = [IO.File]::Open($File.FullName, 'Open', 'ReadWrite', 'None'); $fs.Close() } catch { return 'It is in use right now.' }
     if (Get-RecordingRun $File.FullName) { return 'Clip Studio is still working on it.' }
     if (Get-Command Get-ClipJobs -ErrorAction SilentlyContinue) { try { foreach ($j in @(Get-ClipJobs)) { if ($j -and [string]$j.recording -and [IO.Path]::GetFileName([string]$j.recording) -eq $File.Name) { return 'Clip Studio is still working on it.' } } } catch { Add-SilentError $_ } }
-    $root = [regex]::Escape($PSScriptRoot); $base = [regex]::Escape($File.BaseName)
-    $job = $null; try { $job = @(Get-ClipHostProcess) | Where-Object { $_.ProcessId -ne $PID -and [string]$_.CommandLine -match $root -and [string]$_.CommandLine -match $base } | Select-Object -First 1 } catch { Add-SilentError $_ }
+    $job = $null; try { $job = @(Get-ClipHostProcess) | Where-Object { $_.ProcessId -ne $PID -and (Test-RecordingCommandLine ([string]$_.CommandLine) $File $PSScriptRoot) } | Select-Object -First 1 } catch { Add-SilentError $_ }
     if ($job) { return 'Clip Studio is still working on it.' }
     return $null
 }
