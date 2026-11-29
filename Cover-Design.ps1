@@ -78,11 +78,29 @@ function Add-BrandMacFontFolders {
     foreach ($d in @(Get-BrandMacFontSubfolders)) { [ClipStudio.FontBook]::Add([string]$d, $false) }
 }
 $script:InstalledFontNames = $null
+# The family names a Mac (or PowerShell 7) offers the brand: Get-ClipFontFamilies, less what the app's own Fonts folder only LOOKS like it holds. That folder is read for the brand (Initialize-ClipFonts) so that
+# Inter, which a cover page loads itself (Get-BrandFontFaceCss), counts. Its other files are the shell's look fonts (Web/ui/ui.css), which no cover loads, and a variable one lists its named instances as
+# typefaces ('Archivo Black' from the Black instance of Archivo[wdth,wght].ttf): such a name must not make a pair that needs the real Archivo Black look available. A name still counts when any
+# other face (an installed one, or a static file) gives it.
+function Get-BrandFamilies {
+    $all = @(Get-ClipFontFamilies)
+    $viaApp = @{}; $real = @{}
+    foreach ($f in [ClipStudio.FontBook]::Faces) {
+        $fam = $(if ($f.TypoFamily) { [string]$f.TypoFamily } else { [string]$f.Family })
+        foreach ($n in @([string]$f.Family, [string]$f.TypoFamily)) { if ($n) { $real[$n.ToLower()] = 1 } }
+        foreach ($inst in @($f.Instances)) {
+            $w = @(([string]$inst -split ' ') | Where-Object { $_ -and $_ -ne 'Regular' -and $_ -ne 'Bold' -and $_ -ne 'Italic' })
+            $n = $(if ($w.Count -eq 0) { $fam } else { $fam + ' ' + ($w -join ' ') }); if ($n.Length -gt 31) { $n = $n.Substring(0, 31) }
+            if ($f.App) { $viaApp[$n.ToLower()] = 1 } else { $real[$n.ToLower()] = 1 }
+        }
+    }
+    return @($all | Where-Object { -not ($viaApp.ContainsKey($_.ToLower()) -and -not $real.ContainsKey($_.ToLower())) })
+}
 # Is a typeface family on this PC? ('' = nothing needed.) A family counts when any installed name starts with it.
 function Test-BrandFont([string]$family) {
     if (-not $family) { return $true }
     if ($null -eq $script:InstalledFontNames -and $env:CLIP_BRAND_FONTS) { $script:InstalledFontNames = @($env:CLIP_BRAND_FONTS -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }      # lets a test see what a PC with only these faces gets
-    if ($null -eq $script:InstalledFontNames -and -not (Test-ClipDrawingRoute)) { try { Add-BrandMacFontFolders; $script:InstalledFontNames = @(Get-ClipFontFamilies) } catch { $script:InstalledFontNames = @() } }      # PowerShell 7 and a Mac: the names in the font files of the app's Fonts folder and the machine's (Text.ps1)
+    if ($null -eq $script:InstalledFontNames -and -not (Test-ClipDrawingRoute)) { try { Add-BrandMacFontFolders; $script:InstalledFontNames = @(Get-BrandFamilies) } catch { $script:InstalledFontNames = @() } }      # PowerShell 7 and a Mac: the names in the font files of the app's Fonts folder and the machine's (Text.ps1)
     if ($null -eq $script:InstalledFontNames) {
         try { Add-Type -AssemblyName System.Drawing; $script:InstalledFontNames = @((New-Object Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }) } catch { $script:InstalledFontNames = @() }
     }
