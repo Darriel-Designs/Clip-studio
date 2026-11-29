@@ -12,7 +12,7 @@
 #pv-poster, #media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #pv-top { position: absolute; left: 16px; right: 16px; top: 14px; height: 35px; pointer-events: none; }
 .tally-row { position: absolute; left: calc(var(--menu-over, 0px) + 14px); transition: left var(--menu-fold) var(--ease); top: 0; height: 35px; display: flex; align-items: center; }
-#pv-tally { background: var(--tally); color: #fff; font-family: var(--font-mono); font-weight: 700; font-size: 12px; line-height: 17px; padding: 3px 9px; }      /* the red tally keeps its capitals: a state light */
+#pv-tally { background: var(--tally); color: #fff; font-family: var(--font-mono); font-weight: 500; font-size: 12px; line-height: 17px; padding: 3px 9px; }      /* the red tally keeps its capitals: a state light */
 #pv-which { font-family: var(--font); font-size: 16px; color: var(--text); margin-left: 10px; white-space: nowrap; }
 /* --menu-over (set on #win by the shell): the px the open menu covers over the column's left edge, 0px folded; the tag row (16 + 14 px in) and the lower third (30 px in) keep clear of it and move with the fold */
 #pv-timecode { position: absolute; right: 0; top: 0; height: 35px; line-height: 35px; font-family: var(--font-mono); font-size: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
