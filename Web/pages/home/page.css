@@ -1,10 +1,10 @@
 /* The Recordings page (Clip-Home.ps1's Home page): 1340 wide, three columns as today (380, the middle, 420), divided by one hairline each and no box round them (the audit,
    ruling 2: one level of box; a box stays only round a thumbnail and a text field). Sentence case, the regular condensed face, grey labels (ruling 1). */
-#page-home { display: flex; align-items: flex-start; width: 1340px; }
+#page-home { display: flex; align-items: flex-start; }
 #page-home .rc-col { min-width: 0; }
-#page-home .rc-c1 { flex: none; width: 380px; }
-#page-home .rc-c2 { flex: 1; }
-#page-home .rc-c3 { flex: none; width: 420px; }
+#page-home .rc-c1 { flex: 0 1 380px; min-width: 290px; }
+#page-home .rc-c2 { flex: 1; min-width: 300px; }
+#page-home .rc-c3 { flex: 0 1 420px; min-width: 330px; }
 #page-home .rc-vrule { flex: none; align-self: stretch; width: 1px; min-height: 560px; margin: 0 17px 0 18px; background: var(--hair); }
 #page-home .ui-label { margin: 0 0 10px 0; }
 #page-home .rc-hair { height: 1px; background: var(--hair); margin: 10px 0; }

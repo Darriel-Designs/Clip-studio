@@ -7,6 +7,7 @@
   'use strict';
   ClipStudio.registerPage('home', {
     mount: function (root, api) {
+      root.setAttribute('data-fluid', 'beside');      // a fluid page: it takes the width #content.fill gives it, and starts right of the open menu (app.css)
       var ui = api.ui, el = api.el, self = this;
       var st = { data: null, sig: '', chosen: null, detail: null, watchers: {}, ai: null, poll: 0, learnHoldUntil: 0, afterGen: 0, docWhich: null, updateApply: false, aiAsked: false, tab: 'stream' };
 

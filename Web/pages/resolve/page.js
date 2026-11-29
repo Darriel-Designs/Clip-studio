@@ -15,6 +15,7 @@
 
   ClipStudio.registerPage('resolve', {
     mount: function (root, api) {
+      root.setAttribute('data-fluid', 'beside');      // a fluid page: it takes the width #content.fill gives it, and starts right of the open menu (app.css)
       var ui = api.ui, el = api.el, self = this;
       var st = { poll: 0, shown: false };
       var state = el('p', { cls: 'rv-state', id: 'rv-state' }); root.appendChild(state);

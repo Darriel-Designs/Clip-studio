@@ -87,9 +87,12 @@ button { font: inherit; color: inherit; }
 #content.fill { width: auto; left: 82px; right: 26px; }
 #content.shift { width: auto; right: 26px; left: calc(82px + (100% - 1448px) / 2 + var(--menu-over, 0px) + 6px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
 #content.shift > #header, #content.shift > #host { width: 1340px; }
+/* a fluid page that starts to the right of the open menu (data-fluid="beside": Recordings, Found clips, Library, Resolve, Settings): its layout begins --menu-over in, moving with the fold.
+   The Preview (plain data-fluid) lays itself out: its blurred sides run under the glass. */
+section.page[data-fluid="beside"] { box-sizing: border-box; padding-left: calc(var(--menu-over, 0px) + min(var(--menu-over, 0px), 1px) * 16); transition: padding-left var(--menu-fold) var(--ease); }
 /* beside an open menu the menu's own wordmark is the only one */
 #win.menu-open #header .wordmark { display: none; }
-@media (prefers-reduced-motion: reduce) { #side-menu, #menu-mark.moving, #content { transition-duration: 1ms; } }
+@media (prefers-reduced-motion: reduce) { #side-menu, #menu-mark.moving, #content, section.page[data-fluid="beside"] { transition-duration: 1ms; } }
 
 /* ---------- the look as he approved it (TEST ONLY: ?look=approved with -TestHooks), kept for the before/after picture the audit asks for. No page builds on it. ---------- */
 html[data-look="approved"] #status-line { font-family: var(--font-mono); font-size: 11.5px; line-height: normal; text-transform: uppercase; }

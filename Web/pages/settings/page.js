@@ -31,6 +31,7 @@
 
   ClipStudio.registerPage('settings', {
     mount: function (root, api) {
+      root.setAttribute('data-fluid', 'beside');      // a fluid page: it takes the width #content.fill gives it, and starts right of the open menu (app.css)
       var ui = api.ui, el = api.el, self = this;
       var S = { data: null, st: null, seats: null, sp: null, ai: null, ap: null, view: 'clips', dirty: { settings: false, seats: false, ai: false }, marked: {}, wantSeat: null, help: false, said: {}, loginSaid: {} };
       self.S = S;
