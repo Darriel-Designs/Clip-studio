@@ -95,6 +95,8 @@
       var redraw = function () { startPreview(); };
       // Clips
       var clipsA = el('div', 'sx-col'), clipsB = el('div', 'sx-col');
+      // CANDIDATE (finding 13, W-0560): Shape and Layouts first; everything else behind one More fold, in the second column. Not shipped until AMBER says so.
+      var moreFold = ui.fold('More', function () { }, { open: false }); moreFold.root.id = 'sx-clips-more'; clipsB.appendChild(moreFold.root); var clipsMore = moreFold.body;
       views.clips.appendChild(el('div', 'sx-cols', [clipsA, clipsB]));
       clipsA.appendChild(group('Shape', [seg('ratio', [{ value: '9:16', text: '9:16' }, { value: '16:9', text: '16:9' }, { value: '1:1', text: '1:1' }, { value: '4:5', text: '4:5' }], redraw, { id: 'sx-ratio', label: 'Shape' }),
         help('9:16 suits TikTok and Shorts. 16:9 only adds captions.')]));
@@ -105,14 +107,14 @@
         tog('layoutGameplay', 'Camera on top', 'Your camera on top, the picture underneath', { id: 'sx-l-gameplay' }),
         tog('layoutStory', 'Story cut', 'Camera on top, full screen at the big moment', { id: 'sx-l-story' }),
         help('Hook cut and Story cut need clips found automatically.')], { cls: 'sx-layouts' }));
-      clipsA.appendChild(group('Whole picture: how much to show', [seg('fitCrop', [{ value: 'original', text: 'Original' }, { value: '4:3', text: '4:3' }, { value: '1:1', text: '1:1' }], redraw, { id: 'sx-fit', label: 'Whole picture: how much of the picture to show' }),
+      clipsMore.appendChild(group('Whole picture: how much to show', [seg('fitCrop', [{ value: 'original', text: 'Original' }, { value: '4:3', text: '4:3' }, { value: '1:1', text: '1:1' }], redraw, { id: 'sx-fit', label: 'Whole picture: how much of the picture to show' }),
         help('4:3 and 1:1 trim the sides so the picture is bigger.')], { tip: 'Whole picture: how much of the picture to show' }));
-      clipsB.appendChild(group('Reactions: the picture', [seg('reactionPicture', [{ value: 'faces', text: 'Faces fill the frame' }, { value: 'camera', text: 'Camera on top' }], null, { id: 'sx-rxpic', label: 'Reactions: the picture' }),
+      clipsMore.appendChild(group('Reactions: the picture', [seg('reactionPicture', [{ value: 'faces', text: 'Faces fill the frame' }, { value: 'camera', text: 'Camera on top' }], null, { id: 'sx-rxpic', label: 'Reactions: the picture' }),
         help('Faces: close-ups and a player bar. Camera: over the music app.', 'Faces: close-ups of the people, with the song named in a player bar. Camera on top: your camera over the music app.')]));
-      clipsB.appendChild(group('Reactions: who is on top', [help('Two faces stacked: who is on top. Same as the Designer\'s desk.', 'When two close-ups are stacked, who has the top one. The panels are equal and both faces are made the same size. The same choice is on the Designer\'s desk, on the Stages tab.'),
+      clipsMore.appendChild(group('Reactions: who is on top', [help('Two faces stacked: who is on top. Same as the Designer\'s desk.', 'When two close-ups are stacked, who has the top one. The panels are equal and both faces are made the same size. The same choice is on the Designer\'s desk, on the Stages tab.'),
         seg('reactionTop', [{ value: 'left', text: 'Left person' }, { value: 'right', text: 'Right person' }], null, { id: 'sx-rxtop', label: 'Reactions: who is on top' }),
         help('Left and right as the camera sees you.', 'When two close-ups are stacked. Left and right as the camera sees you.')]));
-      clipsB.appendChild(group('Reactions: words when you lean in', [seg('lowChinWords', [{ value: 'above', text: 'Over your hair' }, { value: 'below', text: 'Under your chin' }], null, { id: 'sx-low', label: 'Reactions: where the words go when you lean in' }),
+      clipsMore.appendChild(group('Reactions: words when you lean in', [seg('lowChinWords', [{ value: 'above', text: 'Over your hair' }, { value: 'below', text: 'Under your chin' }], null, { id: 'sx-low', label: 'Reactions: where the words go when you lean in' }),
         help('One person, sitting close: where the words go for the whole clip.', 'One person on camera: when you sit close and there is no room under your chin, the words go in one place for the whole clip. Over your hair: every word at the top of the frame. Under your chin: always under it, as before.')],
         { tip: 'Reactions: where the words go when you lean in' }));
       var camFields = {}; var camRow = el('div', 'sx-cam');
@@ -127,7 +129,7 @@
       var detectNote = el('p', { cls: 'sx-note', id: 'sx-detect-note' });
       var detect = ui.button('Detect from Streamlabs', { icon: 'search', onClick: function () { detectCam(); } }); detect.id = 'sx-detect';
       var detectWrap = el('div', 'sx-detect', [detect, detectNote]);
-      clipsB.appendChild(group('Facecam area (for the Gameplay layout)', [camRow, detectWrap], { id: 'sx-facecam' }));
+      clipsMore.appendChild(group('Facecam area (for the Gameplay layout)', [camRow, detectWrap], { id: 'sx-facecam' }));
       // Words
       var wordsA = el('div', 'sx-col'), wordsB = el('div', 'sx-col'); views.words.appendChild(el('div', 'sx-cols', [wordsA, wordsB]));
       var capT = tog('captions', 'Burn spoken words into the clips', ' ', { id: 'sx-captions', redraw: true });
