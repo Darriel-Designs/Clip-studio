@@ -1125,7 +1125,7 @@ function Get-RecordingFolder {
 # (Platform.ps1's CLIP_PLATFORM seam) on a PC whose home is still the PC's real profile: there it never makes a folder in the real
 # profile; a check that wants it made stands in a made-up home.
 function Test-ClipMayMakeOwnFolder {
-    if (-not (Get-ClipPretendPlatform) -and [string]$env:CLIP_TESTS_NO_REAL_TOOLS -ne '1') { return $true }      # a whole test run on a real Mac (JOIN 3) is held like the pretend Mac: never in the real home
+    if (-not (Get-ClipPretendPlatform) -and [string]$env:CLIP_TESTS_NO_REAL_TOOLS -ne '1' -and [string]$env:CLIP_UNDER_TESTS -ne '1') { return $true }      # a whole test run on a real Mac (JOIN 3), or any whole test run (CLIP_UNDER_TESTS, M20), is held like the pretend Mac: never in the real home
     $real = [Environment]::GetFolderPath('UserProfile'); $h = [string](Get-ClipDataDir 'Home')
     if (-not $real -or -not $h) { return $false }
     try { return -not ([IO.Path]::GetFullPath($h).TrimEnd('\', '/') -ieq [IO.Path]::GetFullPath($real).TrimEnd('\', '/')) } catch { return $false }

@@ -267,7 +267,7 @@ function Test-ClipRemoteCodeShape([string]$Code) { return ($Code -cmatch '^[a-hj
 # Under -TestHooks a -Lan server must keep the code in a stand-in (the store folder, or the keychain stand-in); read from the environment only, so Serve-ClipStudio.ps1 can ask before Platform.ps1 is loaded.
 function Test-ClipRemoteTestStoreActive { return ([string]$env:CLIP_PLATFORM_TEST -eq '1' -and ([bool]$env:CLIP_REMOTE_STORE_DIR -or [bool]$env:CLIP_KEYCHAIN_EXE)) }
 # A server run for the tests (TestHooks) never reaches the REAL user environment or the real data folder: it is a stand-in or it stops.
-function Test-ClipRemoteRealForbidden { return ([bool]$ClipShared.TestHooks -and -not (Test-ClipRemoteStandIn)) }
+function Test-ClipRemoteRealForbidden { return (([bool]$ClipShared.TestHooks -or [string]$env:CLIP_UNDER_TESTS -eq '1') -and -not (Test-ClipRemoteStandIn)) }      # or any process of a whole test run (CLIP_UNDER_TESTS: Tests\Run-Tests.ps1, M20)
 function Test-ClipRemoteStandIn { return ([string]$env:CLIP_PLATFORM_TEST -eq '1' -and [bool]$env:CLIP_REMOTE_STORE_DIR) }
 function Test-ClipRemoteFileWay { return ((Test-ClipRemoteStandIn) -or ((Test-ClipIsWindows) -and -not (Test-ClipKeychainTestMode))) }      # the stand-in folder means the file way; else Windows, unless a keychain stand-in is in play
 function Get-ClipRemoteStoreFile {
@@ -309,7 +309,7 @@ function Read-ClipRemoteSealed {
 }
 # Seals the code and writes it (a new file, then moved into place); the file may be read by this user only. Throws in plain words.
 function Write-ClipRemoteSealed([string]$Code) {
-    if (Test-ClipRemoteRealForbidden) { throw '-Lan with -TestHooks may not write the real pass-code file: it needs a stand-in store.' }
+    if (Test-ClipRemoteRealForbidden) { throw '-Lan under a test (-TestHooks, or a run of the tests: CLIP_UNDER_TESTS) may not write the real pass-code file: it needs a stand-in store.' }
     $f = Get-ClipRemoteStoreFile
     try {
         Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
