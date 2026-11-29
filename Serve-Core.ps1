@@ -319,7 +319,7 @@ function Send-Text($res, [int]$Code, [string]$Text, [string]$Type = 'text/plain;
 function Send-Json($res, [int]$Code, $Data) { Send-Text $res $Code ($(if ($null -eq $Data) { 'null' } else { ConvertTo-Json -InputObject $Data -Depth 10 -Compress })) 'application/json; charset=utf-8' }
 # A file, whole (200) or the asked part (206). One range only; an open or very long range is answered with its first $ChunkMax bytes, which a <video> simply asks past.
 function Send-File($req, $res, [string]$Path) {
-    $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')      # Delete too: Make again / Undo / +15 s can replace a clip while the page plays it (P3's Test-ClipFileFree)
     try {
         $total = $fs.Length; $res.ContentType = Get-ContentType $Path; $res.Headers['Accept-Ranges'] = 'bytes'
         $range = [string]$req.Headers['Range']; $a = 0L; $b = $total - 1

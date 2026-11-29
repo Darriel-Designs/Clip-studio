@@ -352,7 +352,7 @@ function Send-RvToCapCut($Clip, [hashtable]$Fields, $Version) {
     if ($Version -is [string] -and $Version) { foreach ($l in $made.Keys) { if ((Get-RvRel $made[$l]) -eq $Version) { $pick = $l } } }
     if (-not $pick) { return (New-RvRefusal 409 "Pick a made version next to $($script:RvRawName), then send it.") }
     Save-RvFields $Clip $Fields
-    if (-not (Test-ClipIsWindows)) { return (New-RvRefusal 501 'Not available on this machine yet: sending to CapCut. Nothing was sent.') }
+    # every machine: Common.ps1's Send-ClipToCapCut finds this machine's CapCut folder (Get-CapCutDraftsDir) and says plainly when there is none
     $title = $Fields.title; if (-not $title) { $title = "Clip $($Clip.Rank)" }
     try { $msg = Send-ClipToCapCut $made[$pick] "$title ($($script:RvMadeName[$pick]))" } catch { return (New-RvRefusal 500 "It could not be sent to CapCut: $($_.Exception.Message)") }
     if ($msg -like 'CapCut is not installed*') { return (New-RvDone "send to CapCut: $($Clip.Base) $pick not sent (CapCut is not installed)" @{ Said = 'CapCut is not on this computer: nothing was sent.'; Tip = $msg; Status = [string](Get-RvProp (Get-RvMeta $Clip) 'status') }) }

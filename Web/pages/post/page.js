@@ -103,6 +103,7 @@
       var windowB = ui.button('TikTok window', { onClick: openWindow, tip: 'Used when Post for me is on. Opens Clip Studio\'s own TikTok window, where posting happens. Sign in there once.' }); windowB.id = 'po-window';
       [autoPost.root, autoOpen.root, sound.root].forEach(function (r) { setTab.appendChild(r); });
       setTab.appendChild(windowB);
+      var canNote = el('p', { cls: 'ui-sub', id: 'po-can-note' }); canNote.hidden = true; setTab.appendChild(canNote);      // why Post for me is not offered on this machine (GET /api/post Can)
       insp.appendChild(setTab);
       root.appendChild(insp);
 
@@ -157,6 +158,7 @@
         st.data = d; st.items = d.Queue || [];
         drawSummary(d);
         tags.set(d.Prefs.always); autoPost.set(!!d.Prefs.autoPost); autoOpen.set(!!d.Prefs.autoOpen); sound.set(!!d.Prefs.sound); showAutoParts();
+        var can = !(d.Can && d.Can.PostForMe === false); autoPost.root.hidden = !can; sound.root.hidden = !can; windowB.hidden = !can; canNote.hidden = can; canNote.textContent = can ? '' : String(d.Can.PostForMeSaid || '');
         list.setItems(st.items.map(function (q) { return { data: q }; }));
         st.sig = st.items.map(function (q) { return q.Name; }).join('|'); st.gsig = st.items.map(function (q) { return q.Gate.Line; }).join('|');
         var k = -1; if (keep) { for (var i = 0; i < st.items.length; i++) { if (st.items[i].Name === keep) { k = i; } } }
@@ -299,8 +301,9 @@
       // ---------- More: Show file, Mark posted, Post it anyway ----------
       function showFile() {
         if (!st.cur) { return; }
-        // Today: the file manager opens with the file chosen (a Windows-only call). Not available in the web build yet: the path is said instead.
-        setStatus('Not available yet: showing the file. Its path is in the tooltip.', 'Not available yet: showing the file in the file manager. The file is ' + (st.data.Folder || '') + ' / ' + st.cur.Name);
+        // The engine shows the file in its folder (POST /api/post/show: Platform.ps1 Show-ClipFile) and says what it did.
+        var q = st.cur;
+        api.postJson('/api/post/show', { name: q.Name }).then(function (r) { setStatus(String(r && r.data && r.data.Said || 'Shown.')); }, function (e) { setStatus(String(e.message || e), 'The file is ' + (st.data.Folder || '') + ' / ' + q.Name, 'bad'); });
       }
       function markPosted() {
         var q = st.cur; if (!q) { return; }

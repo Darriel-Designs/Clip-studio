@@ -171,14 +171,14 @@ Check 'a Mac: the Videos folder and the recordings folder are ~/Movies, with no 
             Equal (Get-ClipVideosDir) (Join-Path $h 'Movies'); Equal (Get-RecordingFolder) (Join-Path $h 'Movies')
             $env:CLIPSTUDIO_RECORDINGS = $csT; Equal (Get-RecordingFolder) $csT }
     } finally { $env:APPDATA = $wasA; $env:CLIPSTUDIO_RECORDINGS = $wasR } }
-Check 'a Mac: CapCut''s folder is ~/Movies/CapCut/User Data/Projects/com.lveditor.draft when there; a send says it cannot, and writes nothing' {
+Check 'a Mac: CapCut''s folder is ~/Movies/CapCut/User Data/Projects/com.lveditor.draft when there; a send goes to the writer with that folder (-DraftsRoot), and with no clip file it says so and writes nothing' {
     $h = Join-Path $csT 'home2'; New-Item -ItemType Directory -Force $h | Out-Null
     & { function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }; function Get-ClipDataDir { $h }
         Equal ([string](Get-CapCutDraftsDir)) ''
         $r = Send-ClipToCapCut 'x.mp4' 'x' -AsResult; Equal $r.ok $false; Equal $r.said 'CapCut is not installed on this computer, so nothing was sent.'
         $d = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $h 'Movies') 'CapCut') 'User Data') 'Projects') 'com.lveditor.draft'; New-Item -ItemType Directory -Force $d | Out-Null
         Equal (Get-CapCutDraftsDir) $d
-        $r = Send-ClipToCapCut 'x.mp4' 'x' -AsResult; Equal $r.ok $false; if ($r.said -notmatch '^Not available on this machine') { throw $r.said }
+        $r = Send-ClipToCapCut 'x.mp4' 'x' -AsResult; Equal $r.ok $false; if ($r.said -notmatch '^CapCut could not take it: The clip file is gone') { throw $r.said }      # New-CapCutDraft.ps1 takes -DraftsRoot now (the join): the Mac folder is used; a missing clip is refused
         Equal (@(Get-ChildItem -LiteralPath $d -Force).Count) 0
         if (-not [IO.Directory]::Exists('/Applications/CapCut.app')) { Equal (Show-InCapCut) 'CapCut is not installed, so only the separate pieces were saved.' } } }
 

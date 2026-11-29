@@ -1262,9 +1262,11 @@ Check 'the player bar draws its progress line when the song''s whole length is k
 . (Join-Path $PSScriptRoot 'Web-Shell-Tests.ps1')      # the screens as a local web page (11-28, the Mac proof): the server's safety rules, /api/preview equal to Preview-Model.ps1, ranged video
 . (Join-Path $PSScriptRoot 'Web-Post-Tests.ps1')      # the Post page as a web page (11-28): the post queue, the gate, the two-press post, the stand-in autopilot
 . (Join-Path $PSScriptRoot 'Web-Socials-Tests.ps1')      # My socials as a web page (11-28): the handles and the tag, saved through Save-Socials
+. (Join-Path $PSScriptRoot 'Web-Theme-Tests.ps1')      # the looks a picker offers and their save (Routes\shell.ps1), and the Preview's song blocks worded from Part (P12)
 . (Join-Path $PSScriptRoot 'Web-Resolve-Tests.ps1')      # the Resolve status page (11-28): whether Resolve is open and the timelines on record (a stand-in Resolve)
 . (Join-Path $PSScriptRoot 'Web-Library-Tests.ps1')      # the Library as a web page (11-28): All clips and Finished, the numbers, ready to post, the change and chat jobs
 . (Join-Path $PSScriptRoot 'Web-Home-Tests.ps1')      # Recordings as a web page (11-28): the recordings, the After stream settings, the jobs through a stand-in
+. (Join-Path $PSScriptRoot 'Home-Model-Tests.ps1')      # P4: the Recordings model, After-Stream -NoDialog, the run and stop files
 . (Join-Path $PSScriptRoot 'Web-Stages-Tests.ps1')      # Stages as a web page (11-28): the seven jobs, the rail, what needs you, the desks, the jobs through a stand-in
 . (Join-Path $PSScriptRoot 'Web-Brand-Tests.ps1')      # Brand as a web page (11-28): the brand and its covers drawn by the page, the logo upload, Save-Brand
 . (Join-Path $PSScriptRoot 'Web-Review-Tests.ps1')      # Found clips as a web page (11-28): the record, the formats, the make job on a made-up recording
@@ -1281,6 +1283,11 @@ if (Test-Path (Join-Path $PSScriptRoot 'Round3-Look-Tests.ps1')) { . (Join-Path 
 . (Join-Path $PSScriptRoot 'Image-Tests.ps1')      # pictures without System.Drawing (Image.ps1): ffmpeg's raw frames, and the old and new picture code compared under 5.1
 . (Join-Path $PSScriptRoot 'Text-Tests.ps1')      # lettering from the font files and drawtext (Text.ps1), the reader and finder through one door (Vision.ps1), frames read once
 . (Join-Path $PSScriptRoot 'Platform-Tests.ps1')      # what this machine is (Platform.ps1): the PowerShell running, temp, program names, data folders, hidden children, the app's own jobs, JSON dates, address escaping
+. (Join-Path $PSScriptRoot 'Common-Seams-Tests.ps1')      # P2: the engine's shared seams (work, cache, chat, videos, CapCut folders, feedback, seen) and the clip notes lock
+. (Join-Path $PSScriptRoot 'Maker-Tests.ps1')      # P3: the clip maker: the seams, the encoder, the make queue lock, Cancel through a stop file, the progress files
+. (Join-Path $PSScriptRoot 'Stages-Model-Tests.ps1')      # P5: the Stages page's model, the engine's own words and ready to watch, Invoke-StageLocked, Open its folder
+. (Join-Path $PSScriptRoot 'Library-Model-Tests.ps1')      # P6: the Library model, the chat model, Remove-MadeClip and Show-MadeClip through stand-ins, the Resolve worker
+. (Join-Path $PSScriptRoot 'Brand-Cover-Tests.ps1')      # P9: the cover browser per machine, the emoji face, ruling 8 for the brand samples and preview, Brand-Model
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output ''

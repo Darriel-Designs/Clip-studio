@@ -77,7 +77,7 @@ function Start-RvServer([string]$Recs, [string[]]$More = @()) {
     $log = Join-Path $rvTmp "log-$tag.log"
     $lad = Join-Path $rvTmp 'localappdata'; [void](New-Item -ItemType Directory -Force $lad)
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $psi.EnvironmentVariables['CLIP_CLAUDE_EXE'] = (Join-Path $rvTmp 'no-claude-here.exe'); $psi.EnvironmentVariables['CLIP_CLAUDE_DRYRUN'] = (Join-Path $rvTmp 'claude-dry.json'); $psi.EnvironmentVariables['LOCALAPPDATA'] = $lad
+    $psi.EnvironmentVariables['CLIP_FILEOPS_STUB'] = (Join-Path $rvTmp 'fileops.log'); $psi.EnvironmentVariables['CLIP_CLAUDE_EXE'] = (Join-Path $rvTmp 'no-claude-here.exe'); $psi.EnvironmentVariables['CLIP_CLAUDE_DRYRUN'] = (Join-Path $rvTmp 'claude-dry.json'); $psi.EnvironmentVariables['LOCALAPPDATA'] = $lad
     $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $rvServer, '-PrintUrl', '-Recordings', $Recs, '-Instance', "rvtest-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log) + $More
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $p = [Diagnostics.Process]::Start($psi)

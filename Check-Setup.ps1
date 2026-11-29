@@ -30,7 +30,7 @@ if (Test-ClipIsWindows) {
     Add-Item 'Graphics card for fast encoding' $false 'nice' '' "Graphics: $gpu. Clips are made with the software encoder on this machine, more slowly."
 }
 $browserExe = $(if (Get-Command Get-ClipBrowserExe -ErrorAction SilentlyContinue) { Try-Get { Get-ClipBrowserExe } } else { Try-Get { Get-EdgePath } })
-Add-Item $(if (Test-ClipIsWindows) { 'Microsoft Edge (draws the hook cover and colour emoji)' } else { 'Google Chrome or Microsoft Edge (draws the hook cover and colour emoji)' }) ([bool]$browserExe) 'should' 'Found.' 'Missing. Clips use the plain headline box and emoji stay black and white.'
+Add-Item $(if (Test-ClipIsWindows) { 'Microsoft Edge (draws the hook cover and colour emoji)' } else { 'Google Chrome or Microsoft Edge (draws the hook cover and colour emoji)' }) ([bool]$browserExe) 'should' $(if ([string]$browserExe -match '(?i)chrome') { 'Found: Google Chrome.' } elseif ([string]$browserExe -match '(?i)edge') { 'Found: Microsoft Edge.' } else { "Found: $([IO.Path]::GetFileName([string]$browserExe))." }) 'Missing. Clips use the plain headline box and emoji stay black and white.'
 $cli = Try-Get { Get-ClaudeCliStatus }
 $key = $(if (Get-Command Test-AiKeyThere -ErrorAction SilentlyContinue) { [bool](Try-Get { Test-AiKeyThere -Name 'ANTHROPIC_API_KEY' }) } elseif (Test-ClipIsWindows) { [bool]([Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User')) } else { [bool]$env:ANTHROPIC_API_KEY })
 $seats = Try-Get { Get-AiSeats }

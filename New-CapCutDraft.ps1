@@ -7,11 +7,12 @@
 # The media is copied into the project folder, so the project keeps working if the clip files move.
 # CapCut reads its project list when it starts: close and reopen CapCut to see a new project.
 param([string]$KitPath, [string]$Name,
-      [string]$ClipFile)   # a finished clip: it goes in whole, as one piece, with everything already on it (captions, socials, zooms, ending)
+      [string]$ClipFile,   # a finished clip: it goes in whole, as one piece, with everything already on it (captions, socials, zooms, ending)
+      [string]$DraftsRoot)   # CapCut's project folder (Common.ps1 Get-CapCutDraftsDir: this machine's, or CLIP_CAPCUT_DIR); unset: the Windows folder as always
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
-$draftsRoot = Join-Path $env:LOCALAPPDATA 'CapCut\User Data\Projects\com.lveditor.draft'
+$draftsRoot = $(if ($DraftsRoot) { $DraftsRoot } else { Join-Path $env:LOCALAPPDATA 'CapCut\User Data\Projects\com.lveditor.draft' })
 if (-not (Test-Path $draftsRoot)) { throw 'CapCut project folder not found. Is CapCut installed?' }
 $mainName = 'gameplay.mp4'
 if ($ClipFile) {

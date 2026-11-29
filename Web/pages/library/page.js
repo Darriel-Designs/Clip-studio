@@ -272,8 +272,8 @@
         fStatus.set('Sending this clip to CapCut...');
         api.postJson('/api/library/capcut', { path: c.Rel }).then(function (r) { fStatus.set(String(r.data && r.data.Said || '')); }, function (e) { fStatus.set(errText(e), 'bad'); });
       }
-      // Show file: today Windows Explorer opens on the file (explorer /select). A page cannot open a folder, so the file's place is said instead.
-      function showFile() { var c = cur(); if (!c) { return; } fStatus.set('The file: ' + c.Path); ui.tip(fStatus.root, 'Opening its folder from here is not available yet. The file is ' + c.Path); }
+      // Show file: the engine shows the file in its folder (POST /api/library/show: Platform.ps1 Show-ClipFile, Explorer on Windows, the Finder on a Mac) and says what it did.
+      function showFile() { var c = cur(); if (!c) { return; } api.postJson('/api/library/show', { path: c.Rel }).then(function (r) { fStatus.set(String(r && r.data && r.data.Said || 'Shown.')); }, function (e) { fStatus.set(errText(e), 'bad'); ui.tip(fStatus.root, 'The file is ' + c.Path); }); }
       function editClip() { var c = cur(); if (!c) { return; } fBlock.pause(); api.navigate('editor', { clip: c.Rel }); }
       function howMade() {
         var c = cur(); if (!c) { return; }

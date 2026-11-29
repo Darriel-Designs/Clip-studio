@@ -218,17 +218,7 @@ function Remove-PostJobFiles([string]$JobFile = '', [string]$ResultFile = '', [d
 #   CLIP_BROWSER_PROFILE  the profile folder (a test's own); unset: Local data\ClipStudio\EdgeProfile on Windows, exactly as always;
 #                         ~/Library/Application Support/ClipStudio/BrowserProfile on a Mac
 function Get-PostBrowser {
-    $exe = $null; $named = [string]$env:CLIP_BROWSER_EXE
-    if ($named) { if ([IO.File]::Exists($named)) { $exe = $named } }
-    elseif (Get-Command Get-ClipBrowserExe -ErrorAction SilentlyContinue) { $exe = Get-ClipBrowserExe }
-    elseif (Test-ClipIsWindows) {
-        # until Platform.ps1 has Get-ClipBrowserExe (piece P1): the two places the app always looked for Edge
-        foreach ($pf in @([Environment]::GetEnvironmentVariable('ProgramFiles(x86)'), [Environment]::GetEnvironmentVariable('ProgramFiles'))) {
-            if (-not $pf) { continue }
-            $p = Join-Path (Join-Path (Join-Path (Join-Path $pf 'Microsoft') 'Edge') 'Application') (Get-ClipToolName 'msedge')
-            if ([IO.File]::Exists($p)) { $exe = $p; break }
-        }
-    }
+    $named = [string]$env:CLIP_BROWSER_EXE; $exe = Get-ClipBrowserExe      # Platform.ps1, the one lookup: CLIP_BROWSER_EXE (that file and no other) first, then Edge on Windows, Chrome then Edge on a Mac
     $prof = [string]$env:CLIP_BROWSER_PROFILE
     if (-not $prof) { $prof = Join-Path (Join-Path (Get-ClipDataDir 'Local') 'ClipStudio') $(if (Test-ClipIsWindows) { 'EdgeProfile' } else { 'BrowserProfile' }) }
     $said = ''

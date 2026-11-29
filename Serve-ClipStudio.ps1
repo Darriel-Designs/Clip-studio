@@ -23,6 +23,8 @@
 #                 engine's own seams (CLIP_BRAND_FILE, CLIP_SEATS_FILE, CLIP_SOCIALS_FILE) before it loads, so the engine and every child read the same file.
 #                 FileOpsStub=<log file> sets CLIP_FILEOPS_STUB (Platform.ps1: bin / show / open folder are recorded, never done) and Platform=mac|windows sets
 #                 CLIP_PLATFORM_TEST=1 and CLIP_PLATFORM (Platform.ps1's pretend machine), both before the engine loads, so every child inherits them.
+#                 FeedbackDir, ChatDir, SoundsDir, PostQueueFile, PostDraftsFile, PostedLogFile (and -SeenFile) set the engine's CLIP_FEEDBACK_DIR, CLIP_CHAT_DIR,
+#                 CLIP_SOUNDS_DIR, CLIP_POST*_FILE (and CLIP_SEEN_FILE) the same way. CLIP_WORK_DIR, CLIP_CACHE_DIR, CLIP_JOBS_DIR have no seam: a test sets them itself and the server and its children inherit them.
 # ASCII-only source.
 param([int]$Port = 0, [string]$Recordings = '', [switch]$PrintUrl, [int]$Once = 0, [switch]$TestHooks, [int]$Workers = 6, [string]$Instance = 'main',
       [string]$SettingsFile = '', [string]$SeenFile = '', [string]$LogFile = '', [string[]]$Seam = @())
@@ -47,6 +49,14 @@ if ($seams['BrandFile']) { $env:CLIP_BRAND_FILE = $seams['BrandFile'] }
 if ($seams['SeatsFile']) { $env:CLIP_SEATS_FILE = $seams['SeatsFile'] }
 if ($seams['SocialsFile']) { $env:CLIP_SOCIALS_FILE = $seams['SocialsFile'] }
 if ($seams['FileOpsStub']) { $env:CLIP_FILEOPS_STUB = $seams['FileOpsStub'] }
+# the engine's own file seams, so every child the server starts reads the test's files too (P2, P8, P11 asked): -SeenFile, and the seams of the same meaning
+if ($SeenFile) { $env:CLIP_SEEN_FILE = $SeenFile }
+if ($seams['FeedbackDir']) { $env:CLIP_FEEDBACK_DIR = $seams['FeedbackDir'] }
+if ($seams['ChatDir']) { $env:CLIP_CHAT_DIR = $seams['ChatDir'] }
+if ($seams['SoundsDir']) { $env:CLIP_SOUNDS_DIR = $seams['SoundsDir'] }
+if ($seams['PostQueueFile']) { $env:CLIP_POSTQUEUE_FILE = $seams['PostQueueFile'] }
+if ($seams['PostDraftsFile']) { $env:CLIP_POSTDRAFTS_FILE = $seams['PostDraftsFile'] }
+if ($seams['PostedLogFile']) { $env:CLIP_POSTEDLOG_FILE = $seams['PostedLogFile'] }
 if ($seams['Platform']) { if ($seams['Platform'] -cnotin 'mac', 'windows') { throw "-Seam Platform=mac|windows" }; $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = $seams['Platform'] }
 
 # ---------- one running copy per instance ----------

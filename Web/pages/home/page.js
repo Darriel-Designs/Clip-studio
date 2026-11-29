@@ -129,7 +129,7 @@
       seatsBtn.id = 'rc-seatsbtn'; seatsBtn.classList.add('rc-wide'); A.appendChild(seatsBtn);
       var keyStatus = ui.statusLine(); keyStatus.root.id = 'rc-keystatus'; keyStatus.root.classList.add('rc-keystatus'); A.appendChild(keyStatus.root);
       var connect = ui.button('Connect with my Claude login', { tip: 'Signs the Claude tool on this PC in to your Claude account, in your browser. No API key needed.', onClick: function () {
-        api.postJson('/api/home/connect', {}).then(function () { loadAi(); }, function (e) { keyStatus.set(sayErr(e)); st.connectUntil = Date.now() + 600000; });
+        api.postJson('/api/home/connect', {}).then(function (r) { keyStatus.set(String(r && r.data && r.data.Status || '')); st.connectUntil = Date.now() + 600000; loadAi(); }, function (e) { keyStatus.set(sayErr(e), 'bad'); });
       } });
       connect.id = 'rc-connect'; connect.classList.add('rc-wide'); A.appendChild(connect);
       var keyToggle = el('button', { cls: 'rc-link', id: 'rc-keytoggle', text: 'Use an API key instead' }); keyToggle.type = 'button'; keyToggle.hidden = true;
@@ -342,7 +342,7 @@
       }
       function deleteRec() {
         var name = st.chosen; if (!name) { return; }
-        api.postJson('/api/home/delete', { name: name }).then(function () { recNote.set('Deleted. It is in the Recycle Bin.'); refresh(true); }, function (e) { recNote.set(sayErr(e), e.status === 501 ? '' : 'bad'); });
+        api.postJson('/api/home/delete', { name: name }).then(function (r) { recNote.set(String(r && r.data && r.data.Said || 'Deleted.')); refresh(true); }, function (e) { recNote.set(sayErr(e), e.status === 501 ? '' : 'bad'); });
       }
       function openDoc(which) {
         api.fetchJson('/api/home/doc?which=' + which).then(function (d) {

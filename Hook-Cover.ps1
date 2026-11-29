@@ -97,26 +97,10 @@ function Get-HookCoverMargin([int]$H, $Brand) {
     switch ([string]$Brand.position) { 'top' { return [int]($H * 0.11) } 'middle' { return [int]($H * 0.34) } default { return [int]($H * 0.17) } }
 }
 
-# The browser that draws the covers. Get-ClipBrowserExe (Platform.ps1) answers when the engine has it; until then the
-# same places are asked here: CLIP_BROWSER_EXE first (a test, or a browser somewhere else), then on Windows Edge where it
-# always was, on a Mac Microsoft Edge and then Google Chrome, in /Applications or ~/Applications. Safari has no headless
-# mode, so a Mac with neither gets $null: the clip is made with the plain box, and Check-Setup says the browser is missing.
-$script:CoverMacBrowsers = @('Microsoft Edge.app/Contents/MacOS/Microsoft Edge', 'Google Chrome.app/Contents/MacOS/Google Chrome')
-$script:CoverMacAppRoots = $null      # $null: /Applications, then ~/Applications (a test points it at a scratch folder)
-function Get-EdgePath {
-    if (Get-Command Get-ClipBrowserExe -ErrorAction SilentlyContinue) { return (Get-ClipBrowserExe) }
-    $own = [string]$env:CLIP_BROWSER_EXE; if ($own -and (Test-Path -LiteralPath $own -PathType Leaf)) { return $own }
-    if (Test-ClipIsWindows) {
-        $exe = Get-ClipToolName 'msedge'
-        foreach ($p in "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\$exe", "$env:ProgramFiles\Microsoft\Edge\Application\$exe", "$(Get-ClipDataDir 'Local')\Microsoft\Edge\Application\$exe") { if ($p -and (Test-Path $p)) { return $p } }
-        return $null
-    }
-    if (Test-ClipIsMac) {
-        $roots = $script:CoverMacAppRoots; if ($null -eq $roots) { $roots = @('/Applications', (Join-Path (Get-ClipDataDir 'Home') 'Applications')) }
-        foreach ($app in $script:CoverMacBrowsers) { foreach ($r in @($roots)) { $p = Join-Path $r $app; if (Test-Path -LiteralPath $p -PathType Leaf) { return $p } } }
-    }
-    return $null
-}
+# Safari has no headless mode, so a Mac with neither Chrome nor Edge gets $null: the clip is made with the plain box, and Check-Setup says so.
+# The browser that draws covers (headless): Platform.ps1 Get-ClipBrowserExe, the one lookup (CLIP_BROWSER_EXE; Windows: Edge where it always was;
+# a Mac: Google Chrome, then Microsoft Edge, in /Applications then ~/Applications, as AMBER ruled; never Safari). $null: the plain headline box is used.
+function Get-EdgePath { return (Get-ClipBrowserExe) }
 # A file as an address the browser opens: file:///C:/... on Windows (exactly as before), file:///Users/... on a Mac.
 function ConvertTo-CoverFileUrl([string]$Path) {
     if (Test-ClipIsWindows) { return "file:///$($Path -replace '\\', '/')" }

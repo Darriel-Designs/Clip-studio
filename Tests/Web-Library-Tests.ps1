@@ -149,8 +149,9 @@ else {
     $env:CLIP_RESOLVE_STUB = $script:lbStub; $env:CLIP_RESOLVE_FAKE = Join-Path $wsTmp 'no-resolve-state.json'
     try {
         $env:LOCALAPPDATA = $lbLocal      # the server's CapCut folder: a temp folder (CapCut is "not installed" there; the engine has no seam for it yet)
+        $lbOpsWas = $env:CLIP_FILEOPS_STUB; $env:CLIP_FILEOPS_STUB = Join-Path $wsTmp 'fileops.log'      # Delete and Show file go to Platform.ps1's stand-in, never the real bin or a window
         $ws = Start-WsServer
-        $env:LOCALAPPDATA = $lbLocalWas
+        $env:LOCALAPPDATA = $lbLocalWas; $env:CLIP_FILEOPS_STUB = $lbOpsWas
         $sess = Get-WsSession $ws
 
         # ---------- the engine, in this process, on the same copy ----------
@@ -440,9 +441,9 @@ else {
         function Invoke-LbPage([string]$Js) { return (Invoke-WebJs $script:lbEdge "(async () => { $Js })()") }
         function Send-LbKey([string]$Key) { Send-WebKey $script:lbEdge $Key }
         try {
-            $env:CLIPSTUDIO_RECORDINGS = $script:lbRecs; $env:LOCALAPPDATA = $lbLocal
+            $env:CLIPSTUDIO_RECORDINGS = $script:lbRecs; $env:LOCALAPPDATA = $lbLocal; $lbOpsWas2 = $env:CLIP_FILEOPS_STUB; $env:CLIP_FILEOPS_STUB = Join-Path $wsTmp 'fileops2.log'
             $ws2 = Start-WsServer
-            $env:LOCALAPPDATA = $lbLocalWas; $env:CLIPSTUDIO_RECORDINGS = $lbRecsWas
+            $env:LOCALAPPDATA = $lbLocalWas; $env:CLIPSTUDIO_RECORDINGS = $lbRecsWas; $env:CLIP_FILEOPS_STUB = $lbOpsWas2
             # a long note on the chosen clip, to see that a record is shown whole (the chosen clip is the first the page lists)
             $lbWhyText = 'This clip was picked because the host stops mid sentence, laughs at his own mistake, and then tells the whole story again from the start in one breath, which is the part people send to each other.'
             $first = (Get-LbJson $ws2 '/api/library/finished').Clip.Rel; $firstFile = $made | Where-Object { (Get-LbRel $_.FullName) -eq $first } | Select-Object -First 1

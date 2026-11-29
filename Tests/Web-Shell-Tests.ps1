@@ -529,6 +529,15 @@ else {
         } finally { Stop-WsServer $w3 }
     }
 }
+Check 'a file the server streams can be replaced while it is open (Serve-Core.ps1 Send-File shares ReadWrite and Delete): Make again, Undo and +15 s put a new clip in place while the page plays the old one' {
+    $sf = [IO.File]::ReadAllText((Join-Path $root 'Serve-Core.ps1'))
+    if ($sf -notmatch "function Send-File[\s\S]{0,200}\[IO\.FileShare\]'ReadWrite, Delete'") { throw 'Send-File does not open the file with ReadWrite and Delete sharing' }
+    $wsRep = Join-Path $wsTmp ('replace-' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Force $wsRep)
+    $old = Join-Path $wsRep 'clip.mp4'; $new = Join-Path $wsRep 'clip.new.mp4'
+    [IO.File]::WriteAllText($old, 'old'); [IO.File]::WriteAllText($new, 'new')
+    $held = [IO.File]::Open($old, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+    try { Move-Item -LiteralPath $new -Destination $old -Force } finally { $held.Dispose() }
+    Equal ([IO.File]::ReadAllText($old)) 'new' }
 foreach ($n in $wsNotes) { Write-Output "  measured: $n" }
 try { Remove-Item -LiteralPath $wsTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
 
