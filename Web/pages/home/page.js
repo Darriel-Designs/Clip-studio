@@ -25,6 +25,12 @@
       var c1 = el('div', { cls: 'rc-col rc-c1', id: 'rc-recs-col' });
       var recHead = ui.sectionLabel('Your recordings'); recHead.id = 'rc-rec-head'; c1.appendChild(recHead);
       var recEmpty = ui.emptyLine('No recordings yet.', 'No recordings yet. They show up here when one lands in your recordings folder.'); recEmpty.id = 'rc-rec-empty'; recEmpty.hidden = true; c1.appendChild(recEmpty);
+      var recDoor = el('div', { cls: 'rc-door', id: 'rc-rec-door' }); recDoor.hidden = true;
+      var recWhere = el('p', 'ui-empty'); recDoor.appendChild(recWhere);
+      var recOpen = ui.button('Open the folder', { onClick: function () { api.postJson('/api/home/open-folder', {}).then(function (r) { recNote.set(String(r && r.data && r.data.Said || 'Opened the folder.')); }, function (e) { recNote.set(sayErr(e), 'bad'); }); } });
+      recOpen.id = 'rc-open-folder'; recDoor.appendChild(recOpen);
+      var recSkipped = el('p', 'ui-empty'); recSkipped.id = 'rc-rec-skipped'; recDoor.appendChild(recSkipped);
+      c1.appendChild(recDoor);
       var recScroll = el('div', { cls: 'rc-recs ui-scroll' });
       var recList = ui.list({ label: 'Your recordings', make: makeRecRow, onPick: function (it) { pick(it.Name); } });
       recList.root.id = 'rc-recs'; recScroll.appendChild(recList.root); c1.appendChild(recScroll);
@@ -254,6 +260,11 @@
           recEmpty.hidden = d.Recordings.length > 0; recScroll.hidden = d.Recordings.length === 0;
           ui.tip(recEmpty, 'No recordings yet. They show up here when one lands in ' + (d.Folder || 'your recordings folder') + '.');
           ui.tip(delWrap.button, 'Move the chosen recording to ' + (api.isMac() ? 'the Trash' : 'the Recycle Bin') + '. Clips and parts already made from it are kept.');
+          if (d.EmptyHint) { ui.tip(recEmpty, d.EmptyHint); }
+          recDoor.hidden = !d.CanOpenFolder || (d.Recordings.length > 0 && !d.Skipped);
+          recWhere.textContent = 'Your recordings folder is ' + d.Folder + '.';
+          recSkipped.hidden = !d.Skipped; ui.tip(recSkipped, (d.SkippedNames || []).join(', '));
+          recSkipped.textContent = !d.Skipped ? '' : (d.Skipped === 1 ? '1 video here is not listed. ' : d.Skipped + '\u00a0videos here are not listed. ') + d.ExpectedName + '.';      // M23's words
           var i = 0; d.Recordings.forEach(function (r, k) { if (r.Name === st.chosen) { i = k; } });
           if (d.Recordings.length) { recList.choose(i); if (keep) { recList.root.children[i].focus(); } pick(d.Recordings[i].Name, true); } else { st.chosen = null; drawDetail(null); }
         } else if (st.chosen) { pick(st.chosen, true); }
