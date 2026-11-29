@@ -69,7 +69,8 @@ Clip Studio says "Not available on this machine" in plain words where something 
 - **Camera recording and setting up the camera.** They need Windows and Streamlabs Desktop. These buttons are hidden.
 - **Reading the player off the screen and finding faces.** The helper that does this exists only on Windows. Anything that needs it is skipped.
 - **Captions.** They need an ffmpeg with the `whisper` filter placed in `tools/ffmpeg`, and the speech model in `tools/models`. A Homebrew ffmpeg alone does not give you captions.
-- **The cover picture on a clip, and "Post for me".** They need Google Chrome or Microsoft Edge installed (Safari cannot be driven this way). Without one, the clip gets the plain headline box and "Post for me" says it is not available.
+- **The cover picture on a clip.** It needs Google Chrome or Microsoft Edge installed (Safari cannot be driven this way). Without one, the clip gets the plain headline box.
+- **"Post for me".** Posting for you runs on the PC, so on a Mac it is not offered, even with Chrome installed. Post still copies the caption and opens TikTok for you to finish.
 - **Brand type pairs.** Clip Studio reads the fonts in the Mac's font folders (the system's, `/Library/Fonts` and your own `Library/Fonts`, and folders inside them), and offers a pair when its fonts are there. Fonts in the old `.dfont` format are not read, and a font you install while Clip Studio is running is seen after you start it again.
 - **Keeping a key safely.** It uses the Mac's Keychain. The first time, the Mac may ask you to allow it.
 - **Delete to the Trash.** It goes through Finder. The first time, the Mac asks whether Terminal may control Finder. If you say No, the delete does not happen.

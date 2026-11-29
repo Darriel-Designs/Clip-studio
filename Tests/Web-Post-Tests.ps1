@@ -194,7 +194,13 @@ try {
         }
     }
     Check 'the browser of Post for me on Windows is today''s: the first of the two Edge paths that is there and the profile LOCALAPPDATA\ClipStudio\EdgeProfile, started with exactly today''s arguments; CLIP_BROWSER_EXE naming a missing file withdraws it in plain words, and nothing is started then' {
-        if (-not (Test-ClipIsWindows)) { Skip 'the browser of Post for me on Windows: this machine is not Windows'; return }
+        if (-not (Test-ClipIsWindows)) {      # M20 (the lead's ruling, M17 item 3): off Windows Post for me is withdrawn, a browser named or not, and nothing is started
+            $was = $env:CLIP_BROWSER_EXE; $wasP = $env:CLIP_BROWSER_PROFILE
+            try { $env:CLIP_BROWSER_EXE = $poBrowserStub; $env:CLIP_BROWSER_PROFILE = Join-Path $wsTmp 'never-made-profile-mac'; $b = Get-PostBrowser
+                Test-WsSame $b.Can $false 'Can off Windows'; Test-WsSame $b.Said 'Posting for you runs on the PC. Post still copies the caption and opens TikTok for you to finish.' 'Said off Windows'
+                $threw = ''; try { [void](Start-PostBrowser 9333 'about:blank') } catch { $threw = $_.Exception.Message }; Test-WsSame $threw $b.Said 'Start-PostBrowser off Windows'
+                if (Test-Path -LiteralPath $env:CLIP_BROWSER_PROFILE) { throw 'a profile folder was made' } } finally { $env:CLIP_BROWSER_EXE = $was; $env:CLIP_BROWSER_PROFILE = $wasP }
+            return }
         $was = $env:CLIP_BROWSER_EXE; $env:CLIP_BROWSER_EXE = ''
         try {
             $b = Get-PostBrowser
@@ -211,10 +217,11 @@ try {
             Test-WsSame $threw $b.Said 'Start-PostBrowser says why and starts nothing'; if (Test-Path -LiteralPath $env:CLIP_BROWSER_PROFILE) { throw 'a profile folder was made' }
             $c = Get-PostCapability; Test-WsSame $c.PostForMe $false 'PostForMe'; Test-WsSame $c.PostForMeSaid $b.Said 'PostForMeSaid'
             Test-WsSame $c.CopyKey 'Ctrl+C' 'CopyKey on Windows (M10)'; Test-WsSame $c.OpenEarly $false 'OpenEarly on Windows: the window opens after the answer, as always (M14)'
-            $pcPl = @($env:CLIP_PLATFORM_TEST, $env:CLIP_PLATFORM); try { $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; $c = Get-PostCapability; Test-WsSame $c.CopyKey 'Cmd+C' 'CopyKey on a Mac (the per-test seam)'; Test-WsSame $c.OpenEarly $true 'OpenEarly on a Mac' } finally { $env:CLIP_PLATFORM_TEST = $pcPl[0]; $env:CLIP_PLATFORM = $pcPl[1] }
+            $pcPl = @($env:CLIP_PLATFORM_TEST, $env:CLIP_PLATFORM); try { $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; $c = Get-PostCapability; Test-WsSame $c.CopyKey 'Cmd+C' 'CopyKey on a Mac (the per-test seam)'; Test-WsSame $c.OpenEarly $true 'OpenEarly on a Mac'
+                $env:CLIP_BROWSER_EXE = $poBrowserStub; $c = Get-PostCapability; Test-WsSame $c.PostForMe $false 'PostForMe on a Mac with a browser named (M20)'; Test-WsSame $c.PostForMeSaid 'Posting for you runs on the PC. Post still copies the caption and opens TikTok for you to finish.' 'PostForMeSaid on a Mac' } finally { $env:CLIP_PLATFORM_TEST = $pcPl[0]; $env:CLIP_PLATFORM = $pcPl[1] }
         } finally { $env:CLIP_BROWSER_EXE = $was; $env:CLIP_BROWSER_PROFILE = $null }
     }
-    Check 'on a Mac (Test-ClipIsWindows false, Test-ClipIsMac true, in this check only) with no Chrome or Edge, Post for me is withdrawn in plain words that name Chrome or Edge and Safari; the profile is ~/Library/Application Support/ClipStudio/BrowserProfile' {
+    Check 'on a Mac (Test-ClipIsWindows false, Test-ClipIsMac true, in this check only) Post for me is withdrawn with or without Chrome or Edge: posting for you runs on the PC (the lead''s ruling, M20); the profile is ~/Library/Application Support/ClipStudio/BrowserProfile' {
         $was = $env:CLIP_BROWSER_EXE; $env:CLIP_BROWSER_EXE = ''
         $poAppsWas = @($env:CLIP_PLATFORM_TEST, $env:CLIP_BROWSER_APPS_DIR); $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_BROWSER_APPS_DIR = Join-Path $wsTmp 'no-browser-apps'      # JOIN 3: an empty stand-in Applications folder, never this machine's own (a real Mac has Chrome)
         $poIsWin = (Get-Command Test-ClipIsWindows -CommandType Function).ScriptBlock; $poIsMac = (Get-Command Test-ClipIsMac -CommandType Function).ScriptBlock
@@ -222,10 +229,10 @@ try {
             function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }
             $b = Get-PostBrowser
             Test-WsSame $b.Can $false 'Can'; Test-WsSame $b.Exe $null 'Exe'
-            Test-WsSame $b.Said 'Not available on this machine: Post for me. It drives Google Chrome or Microsoft Edge with its own TikTok sign-in, and neither is installed here; Safari cannot be driven that way. Post still copies the caption and opens TikTok for you to finish.' 'Said'
+            Test-WsSame $b.Said 'Posting for you runs on the PC. Post still copies the caption and opens TikTok for you to finish.' 'Said'
             $h = [string]$HOME; if (-not $h) { $h = [Environment]::GetFolderPath('UserProfile') }
             Test-WsSame $b.Profile (Join-Path (Join-Path (Join-Path (Join-Path $h 'Library') 'Application Support') 'ClipStudio') 'BrowserProfile') 'Profile'
-            $env:CLIP_BROWSER_EXE = $poBrowserStub; $b = Get-PostBrowser; Test-WsSame $b.Can $true 'with Chrome named (CLIP_BROWSER_EXE)'; Test-WsSame $b.Said '' 'no sentence then'
+            $env:CLIP_BROWSER_EXE = $poBrowserStub; $b = Get-PostBrowser; Test-WsSame $b.Can $false 'with Chrome named (CLIP_BROWSER_EXE): still withdrawn'; Test-WsSame $b.Said 'Posting for you runs on the PC. Post still copies the caption and opens TikTok for you to finish.' 'the same sentence then'
         } finally { $env:CLIP_BROWSER_EXE = $was; $env:CLIP_PLATFORM_TEST = $poAppsWas[0]; $env:CLIP_BROWSER_APPS_DIR = $poAppsWas[1]; Set-Item -Path function:Test-ClipIsWindows -Value $poIsWin; Set-Item -Path function:Test-ClipIsMac -Value $poIsMac }
         Test-WsSame (Test-ClipIsWindows) (& $poIsWin) 'Test-ClipIsWindows is itself again after the check'
     }
