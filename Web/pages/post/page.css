@@ -1,12 +1,11 @@
-/* The Post page (Post-Queue.ps1): fluid (data-fluid on its root: the shell widens #content while Post is shown, and sets --menu-over on #win, the px the open panel covers).
+/* The Post page (Post-Queue.ps1): fluid (data-fluid="beside" on its root: the shell widens #content while Post is shown and sets --menu-beside on #win).
    Today's three columns in the same order (the queue 320, the clip 340, the inspector), divided by one hairline each (the audit, ruling 2: one level of box; a box only round the video
    and the text fields). At 1340 wide, folded, they sit where the fixed 1340 x 790 page put them; every extra pixel goes to the inspector, and the page starts to the right of the open panel
-   (padding-left), moving with the fold. Every rule is scoped under #page-post and uses ui.css's variables only.
+   (padding-left: var(--menu-beside)), moving with the fold. Every rule is scoped under #page-post and uses ui.css's variables only.
    Fonts (set A): mono (var(--font-label)) for names, labels, numbers and tags; condensed for titles, buttons, a row's own name and every sentence or grey sub-line. Mono is never under 12 px
    and never in forced capitals. Where --font-label is not set the labels fall back to the condensed face. */
 #page-post { position: relative; display: grid; height: 100%; grid-template-columns: minmax(240px, 320px) 1px 340px 1px minmax(380px, 1fr); grid-template-rows: 56px minmax(0, 1fr); column-gap: 19.5px; row-gap: 10px;
-  transition: padding-left var(--menu-fold) var(--ease); }
-#win.menu-open #page-post { padding-left: calc(var(--menu-over, 0px) + 6px); }
+  padding-left: var(--menu-beside, 0px); transition: padding-left var(--menu-fold) var(--ease); }      /* --menu-beside: the open panel's cover and the shell's one gap, 0px folded (app.js) */
 @media (prefers-reduced-motion: reduce) { #page-post { transition: none; } }
 #page-post [hidden] { display: none !important; }
 #po-head { grid-column: 1 / -1; grid-row: 1; min-width: 0; }

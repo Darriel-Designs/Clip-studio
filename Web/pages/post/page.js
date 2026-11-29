@@ -9,7 +9,7 @@
   ClipStudio.registerPage('post', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
-      root.setAttribute('data-fluid', '');      // this page fills whatever column it is given: the shell widens #content while it is shown, and sets --menu-over for the open panel
+      root.setAttribute('data-fluid', 'beside');      // this page fills whatever column it is given: the shell widens #content while it is shown, and sets --menu-beside for the open panel
       var st = { data: null, items: [], cur: null, dirty: false, setting: false, postWhenReady: null, askedFor: null, posting: null, drafts: {}, armed: 0, sig: '', gsig: '', poll: 0, entered: false, lastCopy: '' };
       function $(id) { return document.getElementById(id); }
       function enc(s) { return encodeURIComponent(String(s)); }
