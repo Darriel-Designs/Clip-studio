@@ -10,6 +10,13 @@
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) { e.className = cls; } if (text !== undefined && text !== null) { e.textContent = text; } return e; }
   function get(url) { return fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { if (!r.ok) { throw new Error(String(r.status)); } return r.json(); }); }
+  // A time from the route ('yyyy-MM-ddTHH:mm:ss') the way the Library page shows it: "Fri 20 Nov, 10:00 am stream" (its fmtWhen and recName; that page keeps them private, so the same four lines are here)
+  var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function when(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/.exec(s || ''); if (!m) { return ''; }
+    var d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]), h = d.getHours(), mm = d.getMinutes();
+    return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + (h % 12 || 12) + ':' + (mm < 10 ? '0' : '') + mm + ' ' + (h < 12 ? 'am' : 'pm') + ' stream';
+  }
   function go(key, params) { var cs = window.ClipStudio; if (cs && cs.showPage) { cs.showPage(key, params || {}); } }
 
   // ---------- what can be found ----------
@@ -24,7 +31,7 @@
       if (mine !== seq) { return; }
       sources.clips = ((d && d.Clips) || []).map(function (c) {
         var name = c.Shown || c.Title || c.SongTitle || c.Rel;
-        return { group: 'Finished clips', title: name, sub: c.RecWhen || '', find: [name, c.Title, c.SongTitle, c.RecWhen].join(' '), go: function () { go('library', { clip: c.Rel }); } };
+        return { group: 'Finished clips', title: name, sub: when(c.RecWhen), find: [name, c.Title, c.SongTitle, c.RecWhen].join(' '), go: function () { go('library', { clip: c.Rel }); } };
       }); refresh();
     }, function () { /* no finished clips to find: the rest still works */ });
     get('/api/review').then(function (d) {
