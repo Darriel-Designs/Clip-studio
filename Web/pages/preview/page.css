@@ -6,7 +6,7 @@
 /* the monitor starts right of the open menu's panel (the margin follows --menu-over, which the shell sets: 0px folded; page.js moves it with the fold); the clip stands to the right in it and the blurred side between the panel and the clip carries the tag and the words */
 #monitor { grid-column: 1; grid-row: 1; position: relative; min-width: 0; min-height: 0; container-type: size; background: var(--stage); overflow: hidden; margin-left: calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px)); --clip-gap: clamp(16px, 6cqw, 72px); }
 /* the sides of the clip: a warm, blurred copy of the clip's own frame, drawn small on a canvas (page.js) and blown up here, dim, behind the picture; it follows play, pause and seeks */
-#pv-blur { position: absolute; inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px); opacity: 0.8; filter: blur(14px) sepia(0.3) saturate(1.2) brightness(0.7); pointer-events: none; }      /* both sides blurred edge to edge, dim and warm, never a spotlight; the picture's own shadow darkens it toward the frame */
+#pv-blur { position: absolute; inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px); opacity: 0.8; filter: blur(14px) brightness(0.8); pointer-events: none; }      /* both sides blurred edge to edge, dim, never a spotlight, never tinted by us: the colour is the clip's own, the same filter on every clip; the picture's own shadow darkens it toward the frame */
 /* the picture: a true 9:16, the largest the monitor holds, standing to the right (its right edge --clip-gap in), centred up and down; the first pair of sizes is for a browser without container units */
 #pv-picture { position: absolute; top: 0; bottom: 0; right: var(--clip-gap); margin: auto 0; width: 315px; height: 560px; width: min(100cqw, 56.25cqh); height: min(100cqh, 177.7778cqw); background: #000; box-shadow: 0 0 40px 10px rgba(0, 0, 0, 0.5); }
 #pv-poster, #media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -35,7 +35,10 @@
 .figures > div + div { margin-left: 28px; }
 .fig { font-weight: 700; font-size: 58px; line-height: 64px; height: 64px; color: var(--text); }
 .fig-sub { font-family: var(--font-label, var(--font)); font-size: 14px; color: var(--sub); margin: 2px 0 0 2px; line-height: 17px; }
-#pv-checks-scroll { flex: 0 1 auto; min-height: 0; max-height: 273px; }
+#pv-checks-scroll { flex: none; }
+#inspector { overflow-y: auto; scrollbar-width: thin; }      /* only if the opened list is taller than the column: the page itself shows no scrolling list */
+.pv-more { display: block; width: 100%; min-height: 34px; padding: 5px 0; border: 0; background: transparent; text-align: left; cursor: pointer; font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); }
+.pv-more:hover { color: var(--text); }
 .check { display: flex; align-items: center; min-height: 34px; padding: 5px 0; border-bottom: 1px solid var(--hair); }
 .check .name { flex: 1; min-width: 0; font-family: var(--font-label, var(--font)); font-size: 13px; line-height: 17px; color: var(--text); overflow-wrap: anywhere; }      /* a long line wraps, never cut with dots */
 .check .pass { width: 14px; height: 14px; margin: 0 6px 0 12px; color: var(--good); flex: none; }

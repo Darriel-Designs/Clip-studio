@@ -30,7 +30,7 @@
       var ui = api.ui, el = api.el, approved = api.look === 'approved';
       root.setAttribute('data-fluid', '');      // this page fills whatever column it is given: the shell widens #content while it is shown
       var DOT = String.fromCharCode(183);      // the middle dot the approved look put between words (the engine's labels use a comma now)
-      var pv = { clip: null, idx: 0, count: 0, drag: false, at: 0, loadSeq: 0 };
+      var pv = { clip: null, idx: 0, count: 0, drag: false, at: 0, loadSeq: 0, checksOpen: false };
       function $(id) { return document.getElementById(id); }
 
       // ---------- the structure (ids as the proof's, so its measurements still hold) ----------
@@ -54,7 +54,7 @@
       var f2 = el('div'); f2.appendChild(el('div', { id: 'pv-len-fig', cls: 'fig' })); f2.appendChild(el('div', 'fig-sub', approved ? 'LENGTH' : 'Length')); figs.appendChild(f2);
       insp.appendChild(figs);
       if (approved) { var hc = ui.sectionLabel('CHECKS'); hc.classList.add('head-checks'); insp.appendChild(hc); }
-      var scroll = el('div', { id: 'pv-checks-scroll', cls: 'ui-scroll' }); scroll.appendChild(el('div', { id: 'pv-checks' })); insp.appendChild(scroll);
+      var scroll = el('div', { id: 'pv-checks-scroll' }); scroll.appendChild(el('div', { id: 'pv-checks' })); insp.appendChild(scroll);
       var play = ui.mainButton('PLAY CLIP', { hint: 'SPACE', tip: 'Play or pause this clip (Space).', onClick: togglePlay }); play.id = 'pv-play'; play.querySelector('.words').id = 'pv-play-text'; insp.appendChild(play);
       var pn = el('div', 'prevnext');
       // Previous and Next: the words and the Left and Right keys say it; no chevrons (ruling 13). The approved look had them.
@@ -195,7 +195,11 @@
       function buildChecks(c) {
         var box = $('pv-checks'); ui.clear(box);
         if (!c || !(c.Checks && c.Checks.length)) { box.appendChild(el('p', 'nochecks', 'No checks on record for this clip.')); return; }
-        c.Checks.forEach(function (ck) {
+        // No list that scrolls: every check that failed or was not checked shows, always, at the top; the passed ones fill what is left up to 8 rows in all; then ONE line, 'N more passed',
+        // which opens the rest in place (AMBER 12:18).
+        var bad = c.Checks.filter(function (k) { return k.Result !== 'pass'; }), good = c.Checks.filter(function (k) { return k.Result === 'pass'; });
+        var room = Math.max(0, 8 - bad.length), shown = bad.concat(pv.checksOpen ? good : good.slice(0, room));
+        shown.forEach(function (ck) {
           var row = el('div', 'check');
           row.appendChild(el('span', 'name', ck.Name ? String(ck.Name).replace(/ (\S+)$/, '\u00a0$1') : 'A check with no name'));      // the last two words stay together
           if (ck.Result === 'pass') { var p = el('span', 'pass'); p.appendChild(api.icon('check', 2)); p.setAttribute('aria-label', 'passed'); row.appendChild(p); }
@@ -206,6 +210,11 @@
           }
           box.appendChild(row);
         });
+        if (!pv.checksOpen && good.length > room) {
+          var more = el('button', 'pv-more', (good.length - room) + ' more passed'); more.type = 'button'; more.id = 'pv-more';
+          more.addEventListener('click', function () { pv.checksOpen = true; buildChecks(pv.clip); });
+          box.appendChild(more);
+        }
       }
       function showNone() {
         pv.clip = null; pv.idx = -1; emptyRoom(true);
@@ -226,7 +235,7 @@
         api.setCounts(d);
         var c = d.Clip;
         if (!c) { showNone(); return; }
-        pv.clip = c; pv.idx = c.Index; pv.at = 0;
+        pv.clip = c; pv.idx = c.Index; pv.at = 0; pv.checksOpen = false;
         $('pv-empty').hidden = true; $('pv-picture').hidden = false; $('pv-lower').hidden = false;
         setWhich();
         var where = $('pv-where'); where.textContent = c.RecClock ? (c.RecClock + (approved ? ' IN THE RECORDING' : ' in the recording')) : ''; where.hidden = !c.RecClock;
