@@ -150,9 +150,10 @@ else {
             Test-ThSame ([IO.File]::ReadAllText($ts.Settings)) $before 'settings.json unchanged'
         }
         Check 'the font set and the accent (L5): saved by the same route as keys fontSet and accent, any of the three at once, the lists and the footer line answered, a wrong name refuses the whole request and writes nothing' {
+            Test-ThSame (& $get '/api/shell/looks').Foot 'Look: Violet' 'with the default type the footer names the look and nothing more'
             $r = Invoke-ThPost $ts $sess '/api/shell/look' '{"fonts":"archivo","accent":"cherry"}'; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
             $s = [IO.File]::ReadAllText($ts.Settings) | ConvertFrom-Json; Test-ThSame $s.fontSet 'archivo' 'fontSet'; Test-ThSame $s.accent 'cherry' 'accent'; Test-ThSame $s.skin 'violet' 'the look kept'; Test-ThSame $s.keepMe 'yes' 'another key kept'
-            $d = ($r.Text | ConvertFrom-Json).data; Test-ThSame $d.Looks.FontSet 'archivo' 'list FontSet'; Test-ThSame $d.Looks.Accent 'cherry' 'list Accent'; Test-ThSame $d.Looks.Worn 'violet' 'Worn is the saved look'; Test-ThSame $d.Looks.Foot 'Look: Violet, Archivo Wide with IBM Plex Mono' 'Foot'
+            $d = ($r.Text | ConvertFrom-Json).data; Test-ThSame $d.Looks.FontSet 'archivo' 'list FontSet'; Test-ThSame $d.Looks.Accent 'cherry' 'list Accent'; Test-ThSame $d.Looks.Worn 'violet' 'Worn is the saved look'; Test-ThSame $d.Looks.Foot 'Look: Violet, set A' 'Foot'
             Test-ThSame (@($d.Looks.FontSets | ForEach-Object { $_.Name }) -join ',') 'a,archivo,bricolage,schibsted' 'font sets'; Test-ThSame (@($d.Looks.Accents | ForEach-Object { $_.Name }) -join ',') 'own,violet,violetgold,violetpeach,forest,cherry,galactic' 'accents'
             $before = [IO.File]::ReadAllText($ts.Settings)
             foreach ($b in '{"fonts":"d"}', '{"fonts":"b"}', '{"fonts":"B"}', '{"accent":"gold"}', '{"look":"forest","fonts":"z"}', '{"fonts":3}', '{"accent":""}') { $r = Invoke-ThPost $ts $sess '/api/shell/look' $b; if ($r.Status -ne 400) { throw "$b answered $($r.Status)" } }

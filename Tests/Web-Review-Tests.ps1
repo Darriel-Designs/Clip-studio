@@ -136,6 +136,16 @@ Check 'the route file, the Found clips model and the +15 s script make no Window
     foreach ($m in [regex]::Matches($css, '(?m)^([^{}@]+)\{')) { foreach ($sel in $m.Groups[1].Value.Split(',')) { $t = $sel.Trim(); if ($t -and $t -notmatch '^#(page-review|rv-)') { throw "page.css rule '$t' is not scoped to the page" } } }
     if ($css -match '#[0-9A-Fa-f]{3,8}\b(?![\w-]*\s*\{)' -and $css -match ':\s*#[0-9A-Fa-f]{3,8}') { throw 'page.css types a colour of its own' }
 }
+Check 'a fresh copy has no settings.json: the Found clips model reads the settings without an error line (errors.log is the engine''s, and a missing settings file is the normal first start: M17 item 5, M20); a broken one is still said' {
+    $rvNs = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-rv-nosettings-' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Force $rvNs)
+    try {
+        $code = "`$ErrorActionPreference = 'Stop'; . '$((Join-Path $root 'Common.ps1') -replace "'", "''")'; . '$((Join-Path $root 'Review-Model.ps1') -replace "'", "''")'; `$script:rvN = 0; function Add-SilentError(`$e) { `$script:rvN++ }; " +
+            "`$script:SettingsFile = '$((Join-Path $rvNs 'settings.json') -replace "'", "''")'; `$s = Get-RvSettings; 'MISSING ' + `$script:rvN + ' ' + [bool](`$s.PSObject.Properties['layoutHook']) + ' ' + (`$null -eq `$s.layoutHook); " +
+            "[IO.File]::WriteAllText(`$script:SettingsFile, '{ not json'); [void](Get-RvSettings); 'BROKEN ' + `$script:rvN"
+        $o = (@(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command $code 2>&1) | ForEach-Object { [string]$_ }) -join ' | '
+        if ($o -notmatch 'MISSING 0 True True') { throw "no settings file: $o" }
+        if ($o -notmatch 'BROKEN [1-9]') { throw "a broken settings file is no longer said: $o" }
+    } finally { Remove-Item -LiteralPath $rvNs -Recurse -Force -ErrorAction SilentlyContinue } }
 Check 'every block the route had COPIED FROM Clip-Review.ps1 has its home in the engine: none is left in the route, each is a Review-Model.ps1 function the route calls, +15 s is Extend-FoundClip.ps1' {
     $x = [IO.File]::ReadAllText((Join-Path $root 'Routes\review.ps1')); $m = [IO.File]::ReadAllText((Join-Path $root 'Review-Model.ps1'))
     if ($x.Contains('COPIED FROM')) { throw 'a copied block is still in the route' }
@@ -563,7 +573,7 @@ else {
             }
         }
     } finally { Stop-RvServer $ss; $env:CLIPSTUDIO_RECORDINGS = $rvWasRecs }
-    foreach ($b in $b1, $b2, $b3) { Remove-Item -LiteralPath (Join-Path (Join-Path $env:TEMP 'clip-chat') (($b -replace '[^\w\- ]', '_') + '.json')) -Force -ErrorAction SilentlyContinue }
+    foreach ($b in $b1, $b2, $b3) { Remove-Item -LiteralPath (Join-Path (Join-Path (Get-ClipTempDir) 'clip-chat') (($b -replace '[^\w\- ]', '_') + '.json')) -Force -ErrorAction SilentlyContinue }
     Get-ChildItem -LiteralPath (Join-Path ([IO.Path]::GetTempPath()) 'clip-review') -Filter 'solo-*2026-11-0*' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 foreach ($n in $rvNotes) { Write-Output "  measured: $n" }

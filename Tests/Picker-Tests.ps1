@@ -7,7 +7,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 . (Join-Path $root 'Skin-Picker.ps1')
 
-$pkDir = Join-Path $env:TEMP ('clipstudio-picker-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $pkDir | Out-Null
+$pkDir = Join-Path (Get-ClipTempDir) ('clipstudio-picker-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $pkDir | Out-Null
 $pkOldFile = $script:SettingsFile; $pkOldLight = $env:CLIPSTUDIO_LIGHT
 function Use-PickerSettings([string]$json) { $f = Join-Path $pkDir ([Guid]::NewGuid().ToString('N') + '.json'); if ($null -ne $json) { [IO.File]::WriteAllText($f, $json) }; $script:SettingsFile = $f; return $f }
 

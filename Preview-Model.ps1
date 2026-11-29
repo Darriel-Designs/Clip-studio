@@ -120,9 +120,10 @@ function Get-PreviewFacts([IO.FileInfo]$File) {
     $script:PvFacts[$ck] = $o; return $o
 }
 # One real frame of the clip as a picture (decoded by ffmpeg), cached; the page draws it under the video and, blurred, at the sides.
-function Get-PreviewPoster([IO.FileInfo]$File, [double]$At = 0.5) {
+# $CacheDir: another folder for the picture (the remote viewer's own, capped one: Remote-View.ps1); '' = the preview cache, as always.
+function Get-PreviewPoster([IO.FileInfo]$File, [double]$At = 0.5, [string]$CacheDir = '') {
     try {
-        $f = Join-Path (Get-PreviewCacheDir) ('poster-' + (Get-PreviewKey $File ('poster|' + $At.ToString('0.###', $script:PvInv))) + '.jpg')
+        $f = Join-Path $(if ($CacheDir) { $CacheDir } else { Get-PreviewCacheDir }) ('poster-' + (Get-PreviewKey $File ('poster|' + $At.ToString('0.###', $script:PvInv))) + '.jpg')
         if ((Test-Path -LiteralPath $f) -and (Get-Item -LiteralPath $f).Length -gt 0) { return $f }
         $ff = Get-ClipFfmpeg; if (-not $ff) { return $null }
         [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-ss', $At.ToString('0.###', $script:PvInv), '-i', $File.FullName, '-frames:v', '1', '-update', '1', '-vf', 'scale=-2:720', '-q:v', '3', $f) 'Normal')

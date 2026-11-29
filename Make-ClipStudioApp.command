@@ -4,7 +4,12 @@
 # Mac, from this folder, so the Mac does not treat it as something from the internet. No developer account is needed (the app is signed "ad hoc",
 # which needs none).
 #   Make-ClipStudioApp.command [--to <folder>] [--road auto|a|b|c]
+#   Make-ClipStudioApp.command --self-test [--to <scratch folder>]
 #     --to <folder>   make <folder>/Clip Studio.app instead of ~/Applications/Clip Studio.app (a test folder, for example)
+#     --self-test     the no-hands check of road b's app (piece M21; see run_selftest below): builds road b into the scratch folder (default
+#                     $TMPDIR/clipstudio-selftest; never an Applications folder) unless an app of its own is already there and not older than
+#                     Mac/ClipStudioHost.swift, then starts that app's program with the self-test switched on, prints its report, and checks that
+#                     its engine is gone. A Clip Studio window opens and closes by itself; nothing is clicked or typed. Road a has no self-test.
 #     --road          how the window is made (default auto):
 #                       b  a small app of its own (Mac/ClipStudioHost.swift) compiled here with swiftc, ONLY when the Mac's Command Line Tools are
 #                          already there (this file never installs them)
@@ -34,14 +39,27 @@ say_and_stop() {
 # ----- what was asked -----
 TO="$HOME/Applications"
 ROAD=auto
+SELFTEST=0
+TO_GIVEN=""
 while (( $# )); do
   case "$1" in
-    --to)   [[ -n "$2" ]] || say_and_stop "--to needs a folder after it."; TO="$2"; shift 2 ;;
+    --to)   [[ -n "$2" ]] || say_and_stop "--to needs a folder after it."; TO="$2"; TO_GIVEN=1; shift 2 ;;
     --road) [[ "$2" == (auto|a|b|c) ]] || say_and_stop "--road is auto, a, b or c."; ROAD="$2"; shift 2 ;;
-    *)      say_and_stop "Unknown choice '$1'. Run it with nothing, or with --to <folder> and --road auto|a|b|c." ;;
+    --self-test) SELFTEST=1; shift ;;
+    *)      say_and_stop "Unknown choice '$1'. Run it with nothing, or with --to <folder> and --road auto|a|b|c, or with --self-test [--to <scratch folder>]." ;;
   esac
 done
+if (( SELFTEST )); then
+  # The first line of the self-test's output, as asked: the window is the one thing it shows (the 9 s to Home measured 11-29, plus the steps).
+  print "A Clip Studio window opens for about 10 to 20 seconds and closes by itself (never more than 2 minutes). Nothing is clicked or typed."
+  [[ "$ROAD" == (auto|b) ]] || say_and_stop "The self-test is in road b's app only (Mac/ClipStudioHost.swift): leave out --road, or give --road b."
+  ROAD=b
+  if [[ -z "$TO_GIVEN" ]]; then TO="${TMPDIR:-/tmp}"; TO="${TO%/}/clipstudio-selftest"; fi
+fi
 TO="${TO:A}"
+if (( SELFTEST )) && [[ "$TO" == "${HOME:A}/Applications" || "$TO" == /Applications ]]; then
+  say_and_stop "The self-test builds and runs a copy of its own in a scratch folder, never in an Applications folder: give --to a scratch folder, or leave --to out."
+fi
 APP="$TO/Clip Studio.app"
 BUILD="$TO/.Clip Studio-making.app"
 BUILD_IS_OURS=""
@@ -57,6 +75,120 @@ if [[ -e "$BUILD" ]]; then
   /bin/rm -rf -- "$BUILD"
 fi
 /bin/mkdir -p -- "$TO" || say_and_stop "Cannot make the folder $TO"
+
+# ----- --self-test: the no-hands check of road b's app (piece M21) -----
+# A run folder of its own inside the scratch folder ($TO/selftest-<date-time>): an EMPTY recordings folder, the report (report.jsonl, one JSON line a
+# step, and report.txt, the same in plain words), the pictures the app writes beside the report, and the app's own output. The app's program is started
+# DIRECTLY (Contents/MacOS/Clip Studio, not open), so the variables below reach it and its exit code comes back here; at most 120 seconds.
+# Its own engine, apart from an open Clip Studio app: the start file keeps the one-copy file (clipstudio-web-main.json), the start log and the
+# --stop-when-idle note in $TMPDIR, and the engine (pwsh) takes its temp folder, where its lock is, from $TMPDIR too. So TMPDIR=<run folder>/tmp
+# gives this run's engine a one-copy check of its own. The instance NAME does not change: Start-ClipStudioWeb.command always passes
+# -Instance main (its verbs take no instance, and its tests pin main), so the self-test's engine is told apart by its process number instead.
+# The engine's work, picture-cache and chat folders are pointed into the run folder too (CLIP_WORK_DIR, CLIP_CACHE_DIR, CLIP_CHAT_DIR). Not
+# moved: settings.json in the clone, which the engine reads (the self-test's page saves nothing into it: it opens with menu=folded).
+# It removes nothing: what it made is listed at the end.
+# Every other Clip Studio server is left as it was: they are written down before the app starts and checked after (a loud FAIL if one is gone). The
+# self-test's engine is known ONLY by the process number the app's start reported (OURS, in the report) or the one-copy file in this run's own TMPDIR,
+# and is stopped here only if it is still running after the app has gone AND ps -wwE shows that its environment carries THIS run's recordings
+# folder; then through the start file's own --stop with that number (it stops only a Serve-ClipStudio.ps1 of instance main, and clears only a
+# one-copy file naming that number, in this run's TMPDIR). No stop here ever finds a server by its instance name.
+# The exit code: the app's; but 1 when the app said 0 and its engine was left running or a server that ran before is gone.
+run_selftest() {
+  local exe="$APP/Contents/MacOS/Clip Studio" apid code n=0 timed="" epid ipid left="" line lpid said seen="" before="" bpid gone="" envline
+  RUN="$TO/selftest-$(/bin/date +%Y%m%d-%H%M%S)"
+  [[ -e "$RUN" ]] && RUN="$RUN-$$"
+  /bin/mkdir -p -- "$RUN/recordings" "$RUN/tmp" "$RUN/work" "$RUN/cache" "$RUN/chat" || { print -r -- "Cannot make the folder $RUN"; return 1; }
+  print -r -- "Self-test run folder: $RUN"
+  before="$(/usr/bin/pgrep -fl Serve-ClipStudio.ps1 2>/dev/null)"
+  print "Clip Studio servers running BEFORE the self-test (each must still run after it):"
+  if [[ -n "$before" ]]; then for line in ${(f)before}; do print -r -- "  $line"; done; else print "  none"; fi
+  print -r -- "Starting $exe with the self-test switched on (CLIPSTUDIO_SELFTEST) and the empty recordings folder $RUN/recordings ..."
+  CLIPSTUDIO_SELFTEST="$RUN/report.jsonl" CLIPSTUDIO_RECORDINGS="$RUN/recordings" TMPDIR="$RUN/tmp/" CLIP_WORK_DIR="$RUN/work" CLIP_CACHE_DIR="$RUN/cache" CLIP_CHAT_DIR="$RUN/chat" \
+    "$exe" > "$RUN/app-output.log" 2>&1 < /dev/null &
+  apid=$!
+  while kill -0 "$apid" 2>/dev/null && (( n < 480 )); do /bin/sleep 0.25; (( n++ )); done
+  if kill -0 "$apid" 2>/dev/null; then
+    timed=1
+    kill -TERM "$apid" 2>/dev/null; /bin/sleep 2
+    kill -0 "$apid" 2>/dev/null && kill -KILL "$apid" 2>/dev/null
+  fi
+  wait "$apid" 2>/dev/null; code=$?
+  print ""
+  print "What the self-test found, one line a step (MARK = a moment; PASS / FAIL = a step; the number is ms since the app's process started):"
+  if [[ -f "$RUN/report.txt" ]]; then /bin/cat -- "$RUN/report.txt"
+  elif [[ -f "$RUN/report.jsonl" ]]; then /bin/cat -- "$RUN/report.jsonl"
+  else print "  No report was written (what the app printed is in $RUN/app-output.log)."; fi
+  print ""
+  case "$code" in
+    0) said="0: every step passed" ;;
+    1) said="1: at least one step failed (the FAIL lines above)" ;;
+    3) said="3: the app refused to run the self-test (the report says why)" ;;
+    4) said="4: the self-test ran out of its own 90 seconds" ;;
+    *) said="$code: not one of the self-test's codes (the app may have crashed; what it printed is in $RUN/app-output.log)" ;;
+  esac
+  [[ -n "$timed" ]] && said="$said; the app was still running after 120 seconds and was ended by this file"
+  print -r -- "The app's exit code: $said."
+  print "Pictures it wrote:"
+  for line in "$RUN"/*.png(N); do print -r -- "  $line"; seen=1; done
+  [[ -n "$seen" ]] || print "  none"
+  print ""
+  # The self-test's engine: its process number from the report (the start file's OURS), and the one-copy file in this run's own TMPDIR. The app's
+  # stop may still be finishing (the start file waits up to 15 s before KILL): up to 20 seconds are given for the engine to end.
+  epid="$(/usr/bin/sed -n -E 's/.*"engine_pid":"([0-9]+)".*/\1/p' "$RUN/report.jsonl" 2>/dev/null | /usr/bin/head -n 1)"
+  n=0
+  while [[ -n "$epid" ]] && kill -0 "$epid" 2>/dev/null && (( n < 80 )); do /bin/sleep 0.25; (( n++ )); done
+  ipid=""
+  if [[ -f "$RUN/tmp/clipstudio-web-main.json" ]]; then
+    ipid="$(/usr/bin/sed -n 's/.*"Pid":\([0-9][0-9]*\).*/\1/p' "$RUN/tmp/clipstudio-web-main.json")"
+    print -r -- "ONE-COPY FILE CLEANED: NO. $RUN/tmp/clipstudio-web-main.json is LEFT (it names pid ${ipid:-none})."
+  else
+    print -r -- "ONE-COPY FILE CLEANED: yes (there is no $RUN/tmp/clipstudio-web-main.json)."
+  fi
+  if [[ -z "$epid" ]]; then print "ENGINE GONE: the report names no engine of the self-test (it may never have started one)."
+  elif kill -0 "$epid" 2>/dev/null; then print -r -- "ENGINE GONE: NO. The self-test's engine pid $epid is still running."
+  else print -r -- "ENGINE GONE: yes (pid $epid is gone)."; fi
+  print "Clip Studio servers running now (pgrep -fl Serve-ClipStudio.ps1):"
+  seen=""
+  for line in ${(f)"$(/usr/bin/pgrep -fl Serve-ClipStudio.ps1 2>/dev/null)"}; do
+    seen=1; lpid="${line%% *}"
+    if [[ -n "$lpid" && ( "$lpid" == "$epid" || "$lpid" == "$ipid" ) ]]; then left="$lpid"; print -r -- "  $line   <- the SELF-TEST's engine, still running"
+    else print -r -- "  $line   (not the self-test's: left alone)"; fi
+  done
+  [[ -n "$seen" ]] || print "  none"
+  if [[ -n "$left" ]]; then
+    envline="$(/bin/ps -wwE -p "$left" -o command= 2>/dev/null)"
+    if [[ "$envline" == *"CLIPSTUDIO_RECORDINGS=$RUN/recordings"* && "$envline" == *Serve-ClipStudio.ps1* ]]; then
+      print -r -- "The self-test's engine (pid $left; its environment carries this run's recordings folder) is stopped now through the start file's own --stop."
+      TMPDIR="$RUN/tmp/" /bin/zsh "$HERE/Start-ClipStudioWeb.command" --stop "$left"
+      if kill -0 "$left" 2>/dev/null; then print -r -- "It is STILL running (pid $left)."; else print -r -- "It has stopped (pid $left is gone)."; fi
+    else
+      print -r -- "NOT stopped: pid $left does not show this run's recordings folder in its environment (ps -wwE), so it is not shown to be the self-test's."
+    fi
+  fi
+  # Every server that ran before must still run.
+  for line in ${(f)before}; do
+    bpid="${line%% *}"
+    if [[ -n "$bpid" ]] && ! kill -0 "$bpid" 2>/dev/null; then gone=1; print -r -- "FAIL FAIL FAIL: the Clip Studio server pid $bpid that was running BEFORE the self-test is GONE: $line"; fi
+  done
+  [[ -n "$before" && -z "$gone" ]] && print "Every Clip Studio server that ran before the self-test still runs."
+  print ""
+  print "Made by this self-test (nothing was removed):"
+  for line in "$RUN" "$RUN"/*(N) "$RUN"/*/*(N); do print -r -- "  $line"; done
+  print -r -- "  and the app it ran: $APP"
+  [[ -n "$timed" ]] && return 4
+  if (( code == 0 )) && [[ -n "$gone" || ( -n "$epid" && -n "$(kill -0 "$epid" 2>/dev/null && print alive)" ) ]]; then return 1; fi
+  return $code
+}
+
+# The self-test uses the app already in the scratch folder when this file made it, it is road b's compiled program, and Mac/ClipStudioHost.swift is not
+# newer than it; otherwise road b is built there first (below), as for any --to folder.
+if (( SELFTEST )) && [[ -f "$APP/Contents/Resources/$MARKER_NAME" && -x "$APP/Contents/MacOS/Clip Studio" ]] \
+   && /usr/bin/file -b "$APP/Contents/MacOS/Clip Studio" 2>/dev/null | /usr/bin/grep -q 'Mach-O' \
+   && [[ ! "$HERE/Mac/ClipStudioHost.swift" -nt "$APP/Contents/MacOS/Clip Studio" ]]; then
+  print -r -- "Using the app already made in $TO (its program is from $(/usr/bin/stat -f '%Sm' "$APP/Contents/MacOS/Clip Studio"); Mac/ClipStudioHost.swift is not newer)."
+  run_selftest
+  exit $?
+fi
 
 # ----- can road b be built here? Only with the Command Line Tools already present: xcode-select -p must name a folder that exists BEFORE xcrun is
 # asked anything (a bare xcrun on a Mac without them offers to install them, which is the owner's decision, not this file's). -----
@@ -271,6 +403,10 @@ print -r -- "It opens Clip Studio from this folder: $HERE"
 print -r -- "Icon: ${ICON_SAID:-none}."
 print -r -- "It is $SIGN_SAID."
 print ""
+if (( SELFTEST )); then
+  run_selftest
+  exit $?
+fi
 print "To put it in the Dock: in Finder choose Go, then Home, open Applications, and drag Clip Studio onto the Dock."
 print "Opening it starts Clip Studio in its own window. Closing the window (or Quit) stops Clip Studio; if it is still working on something, it asks first."
 print "If you move this Clip Studio folder, double-click Make-ClipStudioApp.command again from its new place."

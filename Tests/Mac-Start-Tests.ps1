@@ -158,3 +158,7 @@ Check 'the setup page is plain text, names what to install (PowerShell 7, ffmpeg
     $c = [IO.File]::ReadAllText((Join-Path $root 'Common.ps1'))
     if ($c -notmatch [regex]::Escape("'/opt/homebrew/bin', '/usr/local/bin'")) { throw 'Common.ps1 no longer looks in the two Homebrew folders for ffmpeg: the page says it does' }
     if ($c -notmatch [regex]::Escape("Join-Path `$script:ToolsDir 'ffmpeg'")) { throw 'Common.ps1 no longer looks in tools/ffmpeg first: the page says it does' } }
+Check 'the setup page says the Resolve page and the timeline file are written for a Mac but never tried on one (the F3 read, M20), not that they are not written for a Mac yet' {
+    $t = Get-MsText 'SETUP-MAC.md'
+    if ($t.IndexOf('- **DaVinci Resolve steps.** The Resolve page and the timeline file are written for a Mac but have never been tried on one.') -lt 0) { throw 'the Resolve line is not the new one' }
+    if ($t.IndexOf('not written for a Mac yet') -ge 0) { throw 'it still says the Resolve steps are not written for a Mac yet' } }

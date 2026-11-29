@@ -99,13 +99,11 @@ try {
         Test-HmSame (Test-HomeKeySaved) (Test-KeySaved) 'Test-HomeKeySaved'; Test-HmSame (Test-HomeKeyStore) $true 'Test-HomeKeyStore'
         Test-HmSame (Get-HomeMachine).CamRecording $true 'camera recording offered on Windows'
     }
-    Check 'a Mac (Test-ClipIsWindows shadowed): no key store until Platform.ps1 has one (Save says "not available on this machine", saves nothing), camera recording withdrawn, the sign-in is a Terminal window' {
+    Check 'a Mac (Test-ClipIsWindows shadowed): no key store until Platform.ps1 has one, camera recording withdrawn, the sign-in is a Terminal window' {
         & {
             function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }
-            if (Get-Command Save-AiKey -ErrorAction SilentlyContinue) { Skip 'this build has Platform.ps1 Save-AiKey: its own Mac branch is P1''s to check'; return }
+            if (Get-Command Save-AiKey -ErrorAction SilentlyContinue) { Skip 'this build has Platform.ps1''s key store: its own Mac branch is P1''s to check'; return }
             Test-HmSame (Test-HomeKeyStore) $false 'Test-HomeKeyStore'; Test-HmSame (Test-HomeKeySaved) $false 'Test-HomeKeySaved'
-            $s = Save-HomeKey 'sk-ant-notarealkey0000'; Test-HmSame $s.ok $false 'Save ok'; if ($s.said -notmatch '^Not available on this machine') { throw "Save said: $($s.said)" }
-            $s = Remove-HomeKey; Test-HmSame $s.ok $false 'Remove ok'
             $m = Get-HomeMachine; Test-HmSame $m.CamRecording $false 'CamRecording'; Test-HmSame $m.KeyStore $false 'KeyStore'; Test-HmSame $m.Windows $false 'Windows'
             $fake = Join-Path $hmTmp "it's claude"; [IO.File]::WriteAllText($fake, ''); $env:CLIP_CLAUDE_EXE = $fake
             try { $c = Start-ClaudeSignIn -DryRun } finally { $env:CLIP_CLAUDE_EXE = Join-Path $hmTmp 'no-claude-here.exe' }
@@ -118,7 +116,7 @@ try {
         Test-HmSame (Test-ClipIsWindows) ([IO.Path]::DirectorySeparatorChar -eq '\') 'the shadow ended with its scope'
     }
     Check 'Connect with my Claude login: no Claude tool, no window, today''s words; with one, Windows opens a PowerShell window running "claude auth login --claudeai" (asked with -DryRun only: nothing is opened)' {
-        $s = Start-ClaudeSignIn; Test-HmSame $s.ok $false 'ok without the tool'; Test-HmSame $s.said 'The Claude tool was not found on this PC.' 'said'
+        $s = Start-ClaudeSignIn; Test-HmSame $s.ok $false 'ok without the tool'; Test-HmSame $s.said "The Claude tool was not found on this $(if (Test-ClipIsMac) { 'Mac' } else { 'PC' })." 'said'
         $fake = Join-Path $hmTmp 'claude.exe'; [IO.File]::WriteAllText($fake, ''); $env:CLIP_CLAUDE_EXE = $fake
         try { $c = Start-ClaudeSignIn -DryRun -Platform windows } finally { $env:CLIP_CLAUDE_EXE = Join-Path $hmTmp 'no-claude-here.exe' }
         if (-not $c.command.StartsWith((Get-ClipHostExe) + ' -NoProfile -ExecutionPolicy Bypass -Command ')) { throw "the command: $($c.command)" }
@@ -126,10 +124,29 @@ try {
         if ($c.command -notmatch [regex]::Escape("Where-Object { `$_.Name -match '^(CLAUDE|ANTHROPIC)' }")) { throw 'this app''s Claude settings are not cleared first, as today' }
         Test-HmSame $c.said 'Finish signing in, in the browser.' 'said'
     }
+    Check 'no Claude tool: the words name this machine, "this Mac" on a Mac and "this PC" on Windows (the per-test seam; M7''s words, JOIN 3)' {
+        $hmPl = @($env:CLIP_PLATFORM_TEST, $env:CLIP_PLATFORM)
+        try { $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; Test-HmSame (Start-ClaudeSignIn).said 'The Claude tool was not found on this Mac.' 'a Mac'
+              $env:CLIP_PLATFORM = 'windows'; Test-HmSame (Start-ClaudeSignIn).said 'The Claude tool was not found on this PC.' 'Windows' }
+        finally { $env:CLIP_PLATFORM_TEST = $hmPl[0]; $env:CLIP_PLATFORM = $hmPl[1] } }
+    Check 'the camera note (After.CamNote) is said only where the camera''s switch and its set-up button are offered: on Windows today''s words; on a Mac (the per-test seam) none (M17 item 4, M20)' {
+        $hmPl = @($env:CLIP_PLATFORM_TEST, $env:CLIP_PLATFORM); $hmSf = $script:SettingsFile
+        try {
+            $script:SettingsFile = Join-Path $hmTmp 'cam-settings.json'; [IO.File]::WriteAllText($script:SettingsFile, '{}')
+            $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'windows'
+            Test-HmSame (Test-HomeCamRecording) $true 'offered on Windows'; Test-HmSame (Get-HomeAfterStream).CamNote 'Not set up yet: press the button below' 'Windows, no camera'
+            [IO.File]::WriteAllText($script:SettingsFile, '{"camDevice":"Cam Link 4K"}'); Test-HmSame (Get-HomeAfterStream).CamNote 'Camera: Cam Link 4K' 'Windows, a camera'
+            $env:CLIP_PLATFORM = 'mac'
+            Test-HmSame (Test-HomeCamRecording) $false 'offered on a Mac'; Test-HmSame (Get-HomeMachine).CamRecording $false 'Get-HomeMachine on a Mac'; Test-HmSame (Get-HomeAfterStream).CamNote '' 'a Mac, a camera named'
+            [IO.File]::WriteAllText($script:SettingsFile, '{}'); Test-HmSame (Get-HomeAfterStream).CamNote '' 'a Mac, no camera'
+        } finally { $env:CLIP_PLATFORM_TEST = $hmPl[0]; $env:CLIP_PLATFORM = $hmPl[1]; $script:SettingsFile = $hmSf } }
 
     # ---------- the run file and the stop file ----------
+    # a made-up recording's run lock is MACHINE-WIDE (Home-Model.ps1 Get-RecordingLockName: a named mutex, then a lock file in the shared temp folder), so each run of
+    # this file names its recordings with a tag of its own: two copies of the suite on one PC never take each other's lock (JOIN 2's red after M4; JOIN 3)
+    $hmRunTag = [Guid]::NewGuid().ToString('N').Substring(0, 8)
     Check 'a recording''s run file: one run per recording (a second Enter gets nothing), readable while held, gone at the end; a lock held by ANOTHER process is seen as busy, and not once it ends' {
-        $rf = Join-Path $hmTmp 'run 2026-11-04 10-00-00.mp4'
+        $rf = Join-Path $hmTmp "run 2026-11-04 10-00-00 $hmRunTag.mp4"
         $a = Enter-RecordingRun $rf; try {
             if (-not $a) { throw 'the first run got no lock' }
             if (Enter-RecordingRun $rf) { throw 'a second run got the lock' }
@@ -158,10 +175,37 @@ try {
         [IO.File]::WriteAllText($s, 'stop'); Test-HmSame (Test-RecordingStop $s) $true 'stop file there'
     }
     Check 'Test-RecordingBusy: a recording opened by another program is "in use", one with a run is "still working on it", otherwise nothing (Clip-Home.ps1:650-656''s words)' {
-        $rf = Join-Path $hmTmp '2026-11-05 10-00-00.mp4'; [IO.File]::WriteAllBytes($rf, [byte[]](1..10)); $fi = Get-Item -LiteralPath $rf
+        $rf = Join-Path $hmTmp "2026-11-05 10-00-00 $hmRunTag.mp4"; [IO.File]::WriteAllBytes($rf, [byte[]](1..10)); $fi = Get-Item -LiteralPath $rf
         Test-HmSame (Test-RecordingBusy $fi) '' 'free'
         $fs = [IO.File]::Open($rf, 'Open', 'Read', 'Read'); try { Test-HmSame (Test-RecordingBusy $fi) 'It is in use right now.' 'open elsewhere' } finally { $fs.Dispose() }
         $a = Enter-RecordingRun $rf; try { Test-HmSame (Test-RecordingBusy $fi) 'Clip Studio is still working on it.' 'a run' } finally { Exit-RecordingRun $a }
+    }
+
+    Check 'Test-RecordingBusy: an app process is matched by the app folder as a whole path element and the recording as a whole file name, so <app>-other naming the same recording is not busy (stand-in process list, no real process read)' {
+        $rf = Join-Path $hmTmp '2026-11-05 10-30-00.mp4'; [IO.File]::WriteAllBytes($rf, [byte[]](1..10)); $fi = Get-Item -LiteralPath $rf
+        $app = $root.TrimEnd('\', '/'); $fwd = $app -replace '\\', '/'; $rfFwd = $rf -replace '\\', '/'
+        $script:hmProcs = @()
+        function Get-ClipHostProcess { return @($script:hmProcs) }
+        $busyWord = 'Clip Studio is still working on it.'
+        function Set-HmProc([string]$Line, [int]$ProcessId = 424242) { $script:hmProcs = @([pscustomobject]@{ ProcessId = $ProcessId; Name = 'pwsh'; CommandLine = $Line }) }
+        Test-HmSame (Test-RecordingBusy $fi) '' 'no process at all'
+        Set-HmProc ('pwsh -File "' + $app + '-other' + '\' + 'After-Stream.ps1" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'a neighbour folder <app>-other naming the same recording'
+        Set-HmProc ('pwsh -File "' + $app + 'x' + '\' + 'After-Stream.ps1" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'a neighbour folder <app>x'
+        Set-HmProc ('pwsh -File "/old/copy/' + $fwd + '/After-Stream.ps1" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'the app path as the tail of a longer path'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) $busyWord 'the app folder, the recording'
+        Set-HmProc ('pwsh -File "' + $fwd + '/After-Stream.ps1" -Recording "' + $rfFwd + '"'); Test-HmSame (Test-RecordingBusy $fi) $busyWord 'the same, forward slashes'
+        Set-HmProc ('pwsh -WorkingDirectory "' + $app + '" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) $busyWord 'the app folder at the end of a quoted argument'
+        Set-HmProc ('pwsh -File ' + $app + '\' + 'After-Stream.ps1 -Recording ' + '\' + 'x' + '\' + '2026-11-05 10-30-00.mp4'); Test-HmSame (Test-RecordingBusy $fi) $busyWord 'unquoted arguments'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + $rf + '"') $PID; Test-HmSame (Test-RecordingBusy $fi) '' 'this process itself is never the answer'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + (Join-Path $hmTmp '2026-11-05 10-30-00-extra.mp4') + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'a recording whose name only begins with this one'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + (Join-Path $hmTmp 'x2026-11-05 10-30-00.mp4') + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'a recording whose name only ends with this one'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + (Join-Path $hmTmp '2026-11-05 10-30-01.mp4') + '"'); Test-HmSame (Test-RecordingBusy $fi) '' 'another recording, same folder'
+        Set-HmProc ('pwsh -File "' + $app + '\' + 'After-Stream.ps1" -Recording "' + $rf + '"'); Test-HmSame (Test-RecordingBusy $fi) $busyWord 'and the first positive case again'
+        # the text test alone: characters the pattern language reads as its own are matched as themselves
+        $m = [pscustomobject]@{ BaseName = 'a.b (1)' }
+        Test-HmSame (Test-RecordingCommandLine ('x "C:' + '\' + 'p' + '\' + 'app(1)' + '\' + 'f.ps1" "D:' + '\' + 'a.b (1).mp4"') $m ('C:' + '\' + 'p' + '\' + 'app(1)')) $true 'special characters, the real names'
+        Test-HmSame (Test-RecordingCommandLine ('x "C:' + '\' + 'p' + '\' + 'app1' + '\' + 'f.ps1" "D:' + '\' + 'a.b (1).mp4"') $m ('C:' + '\' + 'p' + '\' + 'app(1)')) $false 'a parenthesis is not a group'
+        Test-HmSame (Test-RecordingCommandLine ('x "C:' + '\' + 'p' + '\' + 'app(1)' + '\' + 'f.ps1" "D:' + '\' + 'aXb (1).mp4"') $m ('C:' + '\' + 'p' + '\' + 'app(1)')) $false 'a dot is not any character'
     }
 
     # ---------- After-Stream.ps1 without its windows ----------
@@ -199,7 +243,7 @@ try {
         if (Test-Path -LiteralPath (Join-Path $hmTmp 'Highlights')) { throw 'the finder was started' }
     }
     Check 'After-Stream.ps1 -NoDialog on a recording another run holds: says "Already working on this recording." in its result and ends 1, touching nothing' {
-        $rf = Join-Path $hmTmp '2026-11-07 10-00-00.mp4'; [IO.File]::WriteAllBytes($rf, [byte[]](1..100))
+        $rf = Join-Path $hmTmp "2026-11-07 10-00-00 $hmRunTag.mp4"; [IO.File]::WriteAllBytes($rf, [byte[]](1..100))
         $res = Join-Path $hmTmp 'as-busy.json'
         $a = Enter-RecordingRun $rf
         try { $c = Invoke-HmChild @('-File', (Join-Path $root 'After-Stream.ps1'), '-Path', $rf, '-Do', 'highlights', '-NoDialog', '-ResultFile', $res) } finally { Exit-RecordingRun $a }

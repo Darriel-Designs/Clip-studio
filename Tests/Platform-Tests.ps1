@@ -6,6 +6,7 @@
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Platform-Tests.ps1      (or the same with pwsh)
 # ASCII-only source.
 $plAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($plAlone -and $PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) { $env:CLIP_TESTS_NO_REAL_TOOLS = '1' }      # JOIN 3: run alone on a real Mac, the real-tools guard is on (Platform.ps1 Test-ClipNoRealTools), as Tests\Run-Tests.ps1 turns it on there
 if ($plAlone) {
     $ErrorActionPreference = 'Stop'
     $root = Split-Path $PSScriptRoot -Parent
@@ -85,7 +86,7 @@ Check 'a recording''s path becomes the same timeline address under 5.1 and 7 (ta
 # Each Windows answer is compared with the call the screens make today; each Mac branch runs here through the pretend
 # seam (CLIP_PLATFORM_TEST=1, CLIP_PLATFORM=mac) with stand-ins for security, osascript, open, xcode-select and python3
 # first on the PATH, which record their arguments. Nothing here opens a window, touches the Recycle Bin or the owner's
-# keychain: file actions go through CLIP_FILEOPS_STUB, and the one real Windows key write uses a throwaway name.
+# keychain: file actions go through CLIP_FILEOPS_STUB, and the Windows key store through its stand-in (CLIP_KEYSTORE_DIR): no check writes the real user environment.
 $plSt = Join-Path $plT 'standins'; [void](New-Item -ItemType Directory -Force $plSt)
 $plLog = Join-Path $plT 'standins.log'
 $plRec = '$l = [string]$env:PL_STANDIN_LOG; if ($l) { [IO.File]::AppendAllText($l, ((ConvertTo-Json -Compress -InputObject ([ordered]@{ tool = $plTool; args = @($args | ForEach-Object { [string]$_ }) })) + "`n")) }'
@@ -127,6 +128,8 @@ function Invoke-PlAsMac([scriptblock]$Body) {
     try {
         $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; $env:PATH = $plSt + [IO.Path]::PathSeparator + $env:PATH; $env:PL_STANDIN_LOG = $plLog
         if (Test-Path -LiteralPath $plLog) { Remove-Item -LiteralPath $plLog -Force }
+        # JOIN 3: the four tools that reach something real on a Mac are THIS file's stand-ins, asserted before anything is done (on a real Mac too)
+        foreach ($tn in 'security', 'osascript', 'open', 'xcode-select') { $tf = Get-ClipMacTool $tn; if ($tf -ne (Join-Path $plSt "$tn.ps1")) { throw "the stand-in for $tn is not the one found ('$tf'): nothing was done" } }
         & $Body
     } finally { foreach ($n in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($n, $keep[$n], 'Process') } }
 }
@@ -319,6 +322,10 @@ Check 'the bin on a Mac (pretend): the Finder deletes it through osascript (the 
         $in = @(Get-ChildItem -LiteralPath $tr | Sort-Object Name); Equal $in.Count 2; Equal ([IO.File]::ReadAllText((Join-Path $tr 'mac clip.mp4'))) 'v1'
         if (@($in | Where-Object { $_.Name -match '^mac clip \d\d-\d\d-\d\d-\d\d\d\.mp4$' }).Count -ne 1) { throw "the second is $(@($in | ForEach-Object Name) -join ' / ')" } } }
 
+Check 'the word for where a delete goes (M7, the pages take it from the server): the Recycle Bin on Windows, the Trash on a Mac (pretend), the same word Remove-ClipFileToBin says' {
+    Equal (Get-ClipBinWord) $(if (Test-ClipIsWindows) { 'the Recycle Bin' } else { 'the Trash' })
+    Invoke-PlAsMac { Equal (Get-ClipBinWord) 'the Trash' }
+    $t = [IO.File]::ReadAllText((Join-Path $root 'Platform.ps1')); if ($t -notmatch '\$bin = Get-ClipBinWord') { throw 'Remove-ClipFileToBin has a word of its own' } }
 Check 'show a file on Windows (recorded): explorer.exe /select,"<file>" exactly as the screens start it; -Folder opens the folder (a file''s own); a file that is gone is said, not shown' {
     $was = $env:CLIP_FILEOPS_STUB; $log = Join-Path $plT 'fileops-show.log'; $env:CLIP_FILEOPS_STUB = $log
     try {
@@ -342,22 +349,94 @@ Check 'the browser: on Windows exactly Hook-Cover''s Get-EdgePath; CLIP_BROWSER_
         $fake = Join-Path $plT 'chrome.exe'; [IO.File]::WriteAllText($fake, ''); $env:CLIP_BROWSER_EXE = $fake; Equal (Get-ClipBrowserExe) $fake
         $env:CLIP_BROWSER_EXE = Join-Path $plT 'missing.exe'; if ($null -ne (Get-ClipBrowserExe)) { throw 'a missing CLIP_BROWSER_EXE gave a browser' }
     } finally { $env:CLIP_BROWSER_EXE = $was }
-    Invoke-PlAsMac { $h = Get-ClipDataDir 'Home'; $l = @(Get-ClipBrowserCandidates)
+    Invoke-PlAsMac { $h = Get-ClipDataDir 'Home'
+        $plUt = $env:CLIP_UNDER_TESTS; $env:CLIP_UNDER_TESTS = $null; try { $l = @(Get-ClipBrowserCandidates) } finally { $env:CLIP_UNDER_TESTS = $plUt }      # M20: the list a real Mac outside a test run looks in (a whole run lists none: the JOIN 3 check below)
         Equal $l.Count 4; Equal $l[0] (Join-Path '/Applications' 'Google Chrome.app/Contents/MacOS/Google Chrome'); Equal $l[1] (Join-Path '/Applications' 'Microsoft Edge.app/Contents/MacOS/Microsoft Edge')
         Equal $l[2] (Join-Path (Join-Path $h 'Applications') 'Google Chrome.app/Contents/MacOS/Google Chrome'); if (@($l | Where-Object { $_ -match 'Safari' }).Count) { throw 'Safari is listed' } } }
 
-Check 'the key store on Windows: the User variable and this process, as Clip-Ai saves and removes it; Test-AiKeyThere reads User (and -OrMachine the machine one); a bad name or an empty key is refused and nothing is written' {
-    $n = 'CLIPSTUDIO_P1TEST_' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpperInvariant()
+# The Windows way runs on its stand-in only (M16): CLIP_PLATFORM_TEST=1 with CLIP_KEYSTORE_DIR, the user side a file in this test's own folder. The stand-in is
+# asserted active BEFORE anything is saved; the real user environment is only ever READ here (that the made-up name is not in it). It used to be written
+# directly, and under PowerShell 7 each run left one empty CLIPSTUDIO_P1TEST_ variable in the owner's real user environment.
+function Invoke-PlKeyStoreStandIn([scriptblock]$Body) {
+    $keep = @{}; foreach ($v in 'CLIP_PLATFORM_TEST', 'CLIP_PLATFORM', 'CLIP_KEYSTORE_DIR', 'CLIP_KEYCHAIN_EXE') { $keep[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
     try {
-        $r = Save-AiKey -Name $n -Key '  sk-test-123  '; Equal $r.ok $true
-        Equal ([Environment]::GetEnvironmentVariable($n, 'User')) 'sk-test-123'; Equal ([Environment]::GetEnvironmentVariable($n, 'Process')) 'sk-test-123'
-        Equal (Test-AiKeyThere -Name $n) $true; Equal (Get-AiKey -Name $n) 'sk-test-123'
-        [Environment]::SetEnvironmentVariable($n, $null, 'Process'); Equal (Get-AiKey -Name $n) 'sk-test-123'
-        $r = Remove-AiKey -Name $n; Equal $r.ok $true; Equal ([Environment]::GetEnvironmentVariable($n, 'User')) ''; Equal ([Environment]::GetEnvironmentVariable($n, 'Process')) ''
-        Equal (Test-AiKeyThere -Name $n) $false; Equal (Test-AiKeyThere -Name $n -OrMachine) $false; if ($null -ne (Get-AiKey -Name $n)) { throw 'a removed key came back' }
-        $r = Save-AiKey -Name $n -Key '   '; Equal $r.ok $false; Equal $r.said 'No key was given.'; Equal ([Environment]::GetEnvironmentVariable($n, 'User')) ''
-        $r = Save-AiKey -Name 'A B;C' -Key 'x'; Equal $r.ok $false; Equal (Test-AiKeyThere -Name 'A B;C') $false
-    } finally { [Environment]::SetEnvironmentVariable($n, $null, 'User'); [Environment]::SetEnvironmentVariable($n, $null, 'Process') } }
+        $env:CLIP_PLATFORM = $null; $env:CLIP_KEYCHAIN_EXE = $null; $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_KEYSTORE_DIR = Join-Path $plT 'keystore'
+        if (-not (Test-ClipKeyStoreStandIn)) { throw 'the key store stand-in is not active: nothing was done' }
+        if (-not (Test-ClipKeyEnvWay)) { throw 'not the Windows way: nothing was done' }
+        & $Body
+    } finally { foreach ($v in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($v, $keep[$v], 'Process') } }
+}
+function Test-PlProcessHas([string]$n) { return [Environment]::GetEnvironmentVariables('Process').Contains($n) }
+function Test-PlRealUserHas([string]$n) { return [Environment]::GetEnvironmentVariables('User').Contains($n) }      # read only: an empty entry counts too
+Check 'the key store on Windows, on its stand-in (CLIP_KEYSTORE_DIR): active before anything is done; the user side and this process, as Clip-Ai saves and removes it; Test-AiKeyThere and Get-AiKey read the user side; a removed key leaves no entry, not an empty one, in either; a bad name or an empty key is refused and nothing is written; the real user environment is never written' {
+    $n = 'CLIPSTUDIO_M16TEST_' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpperInvariant()
+    try {
+        Invoke-PlKeyStoreStandIn {
+            $f = Get-ClipKeyStoreFile; Equal $f (Join-Path (Join-Path $plT 'keystore') 'user-env.json')
+            $r = Save-AiKey -Name $n -Key '  sk-test-123  '; Equal $r.ok $true; Equal $r.said 'Saved for your Windows account.'
+            Equal ((Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).$n) 'sk-test-123'; Equal ([Environment]::GetEnvironmentVariable($n, 'Process')) 'sk-test-123'
+            Equal (Test-AiKeyThere -Name $n) $true; Equal (Get-AiKey -Name $n) 'sk-test-123'
+            [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'Process'); Equal (Get-AiKey -Name $n) 'sk-test-123'      # read back from the user side
+            [Environment]::SetEnvironmentVariable($n, 'sk-test-123', 'Process')
+            $r = Remove-AiKey -Name $n; Equal $r.ok $true; Equal $r.said 'Removed.'
+            if (@((Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object Name) -contains $n) { throw 'the user side still holds an entry for the removed key' }
+            if (Test-PlProcessHas $n) { throw "this process still holds an entry for the removed key (value '$([Environment]::GetEnvironmentVariable($n, 'Process'))')" }
+            Equal (Test-AiKeyThere -Name $n) $false; Equal (Test-AiKeyThere -Name $n -OrMachine) $false; if ($null -ne (Get-AiKey -Name $n)) { throw 'a removed key came back' }
+            $r = Remove-AiKey -Name $n; Equal $r.ok $true; if (Test-PlProcessHas $n) { throw 'a second remove left an entry' }
+            $r = Save-AiKey -Name $n -Key '   '; Equal $r.ok $false; Equal $r.said 'No key was given.'; if ((Get-Content -LiteralPath $f -Raw).Contains($n) -or (Test-PlProcessHas $n)) { throw 'an empty key was written' }
+            $r = Save-AiKey -Name 'A B;C' -Key 'x'; Equal $r.ok $false; Equal $r.said 'Not a key name: A B;C'; Equal (Test-AiKeyThere -Name 'A B;C') $false
+            $r = Remove-AiKey -Name 'A B;C'; Equal $r.ok $false; Equal $r.said 'Not a key name: A B;C'
+            if ((Get-Content -LiteralPath $f -Raw).Contains('A B;C')) { throw 'a bad name was written' }
+        }
+        if (Test-PlRealUserHas $n) { throw 'the made-up name is in the real user environment' }
+    } finally { [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'Process') } }
+Check 'the key store''s guard: with the tests'' seam on (CLIP_PLATFORM_TEST=1), under a test server (-TestHooks) or in a whole test run (CLIP_UNDER_TESTS=1, Run-Tests.ps1) and NO stand-in, Save-AiKey and Remove-AiKey refuse in one plain line and write nothing; no signal, no refusal (asked only, nothing saved); the run''s CLIP_UNDER_TESTS is cleared only inside this check and is as it was afterwards' {
+    $n = 'CLIPSTUDIO_M16TEST_' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpperInvariant()
+    $keep = @{}; foreach ($v in 'CLIP_PLATFORM_TEST', 'CLIP_PLATFORM', 'CLIP_KEYSTORE_DIR', 'CLIP_KEYCHAIN_EXE', 'CLIP_UNDER_TESTS') { $keep[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
+    try {
+        & {
+            # were the guard to let a call through, these say so and write nothing (the real user side is reached only through these two: Key-Store-Tests.ps1)
+            function Set-ClipUserKey { throw 'the guard let a save through to the real user side' }; function Remove-ClipUserKey { throw 'the guard let a remove through to the real user side' }
+            $env:CLIP_PLATFORM = $null; $env:CLIP_KEYCHAIN_EXE = $null; $env:CLIP_KEYSTORE_DIR = $null; $env:CLIP_UNDER_TESTS = $null; $env:CLIP_PLATFORM_TEST = '1'      # one signal at a time (M20: the run's own CLIP_UNDER_TESTS off in here)
+            Equal (Test-ClipKeyStoreStandIn) $false; Equal (Test-ClipKeyStoreRealForbidden) $true; Equal (Test-ClipKeyEnvWay) $true
+            $r = Save-AiKey -Name $n -Key 'sk-test-guard'; Equal $r.ok $false; Equal $r.said 'Not saved: a test may not write the real Windows user settings (no key store stand-in).'
+            $r = Remove-AiKey -Name $n; Equal $r.ok $false; Equal $r.said 'Not removed: a test may not change the real Windows user settings (no key store stand-in).'
+            if (Test-PlProcessHas $n) { throw 'this process was written' }
+            # JOIN 3: and the key is READ from this process only (never the real user side or the machine): the user side's reader says so if it is asked
+            & { function Get-ClipUserKey { throw 'the guard let a READ of the real user side through' }
+                if ($null -ne (Get-AiKey -Name $n)) { throw 'a key came back' }
+                [Environment]::SetEnvironmentVariable($n, 'sk-process-only', 'Process'); try { Equal (Get-AiKey -Name $n) 'sk-process-only' } finally { [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'Process') } }
+            $env:CLIP_PLATFORM_TEST = $null; $env:CLIP_KEYSTORE_DIR = Join-Path $plT 'keystore-unused'      # the folder without the seam is not the stand-in
+            $ClipShared = $null; Equal (Test-ClipKeyStoreStandIn) $false; Equal (Test-ClipKeyStoreRealForbidden) $false      # neither signal: the app's own way (asked only)
+            $env:CLIP_UNDER_TESTS = '1'; Equal (Test-ClipKeyStoreRealForbidden) $true      # M20, R16 ruling 4: the run-wide signal alone (and a folder without the seam is still not the stand-in)
+            $r = Save-AiKey -Name $n -Key 'sk-test-guard'; Equal $r.ok $false; Equal $r.said 'Not saved: a test may not write the real Windows user settings (no key store stand-in).'
+            $r = Remove-AiKey -Name $n; Equal $r.ok $false; Equal $r.said 'Not removed: a test may not change the real Windows user settings (no key store stand-in).'
+            $env:CLIP_UNDER_TESTS = $null
+            $env:CLIP_KEYSTORE_DIR = $null
+            & { $ClipShared = @{ TestHooks = $true }
+                Equal (Test-ClipKeyStoreRealForbidden) $true
+                $r = Save-AiKey -Name $n -Key 'sk-test-guard'; Equal $r.ok $false; if ($r.said -notlike 'Not saved: a test may not write*') { throw $r.said }
+                $r = Remove-AiKey -Name $n; Equal $r.ok $false; if ($r.said -notlike 'Not removed: a test may not change*') { throw $r.said } }
+            if (Test-PlProcessHas $n) { throw 'this process was written' }
+            if (Test-Path -LiteralPath (Join-Path $plT 'keystore-unused')) { throw 'the folder was written without the seam' }
+        }
+        if (Test-PlRealUserHas $n) { throw 'the made-up name is in the real user environment' }
+    } finally { foreach ($v in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($v, $keep[$v], 'Process') }; [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'Process') }
+    Equal ([Environment]::GetEnvironmentVariable('CLIP_UNDER_TESTS', 'Process')) $keep['CLIP_UNDER_TESTS'] }      # the run's signal is back as it was (M20)
+Check 'M20 (R16 ruling 3): under a test with no stand-in the real user and machine settings are not READ either: Get-ClipUserKey answers none and Test-AiKeyThere no, for names this PC''s real settings hold (read only); with no test signal the same names are found' {
+    $u = @([Environment]::GetEnvironmentVariables('User').Keys | Where-Object { (Test-ClipKeyName $_) -and [Environment]::GetEnvironmentVariable($_, 'User') } | Sort-Object)[0]      # a name with a value (the 17 empty leftovers are not)
+    $m = @([Environment]::GetEnvironmentVariables('Machine').Keys | Where-Object { (Test-ClipKeyName $_) -and [Environment]::GetEnvironmentVariable($_, 'Machine') -and -not [Environment]::GetEnvironmentVariable($_, 'User') } | Sort-Object)[0]
+    if (-not $u -or -not $m) { Skip 'this PC''s real user or machine settings hold no name to ask for'; return }
+    $keep = @{}; foreach ($v in 'CLIP_PLATFORM_TEST', 'CLIP_PLATFORM', 'CLIP_KEYSTORE_DIR', 'CLIP_KEYCHAIN_EXE', 'CLIP_UNDER_TESTS') { $keep[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
+    try {
+        & { $ClipShared = $null; $env:CLIP_PLATFORM = $null; $env:CLIP_KEYCHAIN_EXE = $null; $env:CLIP_KEYSTORE_DIR = $null; $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_UNDER_TESTS = $null
+            Equal (Test-ClipKeyStoreRealForbidden) $true; Equal (Test-ClipKeyEnvWay) $true
+            if ($null -ne (Get-ClipUserKey $u)) { throw "the guard let a read of the real user setting $u through" }
+            Equal (Test-AiKeyThere -Name $u) $false; Equal (Test-AiKeyThere -Name $m -OrMachine) $false
+            $env:CLIP_PLATFORM_TEST = $null; $env:CLIP_UNDER_TESTS = '1'; Equal (Test-AiKeyThere -Name $u -OrMachine) $false      # the run-wide signal alone (B)
+            $env:CLIP_UNDER_TESTS = $null; Equal (Test-ClipKeyStoreRealForbidden) $false      # no signal: the app's own reading (asked only)
+            Equal (Test-AiKeyThere -Name $u) $true; Equal (Test-AiKeyThere -Name $m -OrMachine) $true; Equal (Test-AiKeyThere -Name $m) $false }
+    } finally { foreach ($v in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($v, $keep[$v], 'Process') } } }
 Check 'the key store on a Mac (pretend): the login Keychain through security (service ClipStudio, account the key''s name): the key goes on security -i''s STANDARD INPUT and is in no argument, found, read for the engine, removed, a second remove says none was saved; a key the line cannot carry is refused' {
     Invoke-PlAsMac {
         $env:PL_SEC_STORE = Join-Path $plT 'keychain.json'; $n = 'ANTHROPIC_API_KEY_P1TEST'; $keepK = [Environment]::GetEnvironmentVariable($n, 'Process')
@@ -407,6 +486,65 @@ Check 'CLIP_PLATFORM is a per-test seam: the whole suite started with it set ref
     Equal $p.ExitCode 2; $lines = @($out -split "`r?`n" | Where-Object { $_ }); Equal $lines.Count 1
     if ($lines[0] -notmatch '^REFUSED: CLIP_PLATFORM=mac is set for the whole run; it is a per-test seam\.') { throw "it said: $($lines[0])" }
 }
+# JOIN 3, the real-tools guard (Platform.ps1 Test-ClipNoRealTools / Get-ClipMacTool, Common.ps1 Get-ClaudeCli) and Run-Tests.ps1's own two safety lines, under the per-test seam.
+Check 'JOIN 3, the real-tools guard: under a test (CLIP_PLATFORM_TEST=1, CLIP_TESTS_NO_REAL_TOOLS=1, a -TestHooks server) security, osascript, open and xcode-select are only a <name>.ps1 stand-in on the PATH, never a program of the machine''s own; without a test signal the first program on the PATH, as before; the Keychain way then has no tool' {
+    $keep = @{}; foreach ($v in 'CLIP_PLATFORM_TEST', 'CLIP_PLATFORM', 'CLIP_TESTS_NO_REAL_TOOLS', 'CLIP_UNDER_TESTS', 'PATH') { $keep[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
+    try {
+        $real = Join-Path $plT 'guard-real'; $st = Join-Path $plT 'guard-standin'; [void](New-Item -ItemType Directory -Force $real); [void](New-Item -ItemType Directory -Force $st)
+        foreach ($n in 'security', 'osascript', 'open', 'xcode-select') { [IO.File]::WriteAllText((Join-Path $real "$n.cmd"), "@exit 0`r`n") }      # programs as a machine has them (not stand-in scripts)
+        [IO.File]::WriteAllText((Join-Path $st 'open.ps1'), "exit 0`r`n")
+        $env:PATH = $real + [IO.Path]::PathSeparator + $st + [IO.Path]::PathSeparator + $keep['PATH']
+        $env:CLIP_PLATFORM = $null; $env:CLIP_PLATFORM_TEST = $null; $env:CLIP_TESTS_NO_REAL_TOOLS = $null; $env:CLIP_UNDER_TESTS = $null
+        Equal (Test-ClipNoRealTools) $false; Equal (Get-ClipMacTool 'osascript') (Join-Path $real 'osascript.cmd')      # no test signal: the first program on the PATH
+        $env:CLIP_UNDER_TESTS = '1'; Equal (Test-ClipNoRealTools) $true; if ($null -ne (Get-ClipMacTool 'osascript')) { throw 'a whole test run (CLIP_UNDER_TESTS) let the real osascript through' }; $env:CLIP_UNDER_TESTS = $null      # M20
+        $env:CLIP_TESTS_NO_REAL_TOOLS = '1'; Equal (Test-ClipNoRealTools) $true
+        foreach ($n in 'security', 'osascript', 'xcode-select') { $g = Get-ClipMacTool $n; if ($null -ne $g) { throw "${n}: the guard gave '$g'" } }
+        Equal (Get-ClipMacTool 'open') (Join-Path $st 'open.ps1')
+        $env:CLIP_TESTS_NO_REAL_TOOLS = $null; $env:CLIP_PLATFORM_TEST = '1'; if ($null -ne (Get-ClipMacTool 'security')) { throw 'the seam let the real security through' }
+        $env:CLIP_PLATFORM_TEST = $null; & { $ClipShared = @{ TestHooks = $true }; if ($null -ne (Get-ClipMacTool 'osascript')) { throw 'a test server let the real osascript through' } }
+        $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'
+        Equal (Get-ClipKeychainTool) $null; $r = Save-AiKey -Name 'PL_GUARD_KEY' -Key 'k'; Equal $r.ok $false; Equal $r.said 'Not available on this machine: the Keychain (no "security").'
+        if ($null -ne (Get-AiKey -Name 'PL_GUARD_KEY')) { throw 'a key came back' }; Equal (Test-AiKeyThere -Name 'PL_GUARD_KEY') $false
+    } finally { foreach ($v in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($v, $keep[$v], 'Process') } } }
+Check 'JOIN 3: under a test, a Mac''s delete with no Finder and no CLIP_TRASH_DIR refuses (never the real Trash); the browser list is a test''s stand-in folder (CLIP_BROWSER_APPS_DIR), or none in a whole run on a real Mac; no Claude tool of the machine''s own, and Clip Studio''s own recordings folder is never made in the real home (CLIP_TESTS_NO_REAL_TOOLS)' {
+    $keep = @{}; foreach ($v in 'CLIP_PLATFORM_TEST', 'CLIP_PLATFORM', 'CLIP_TESTS_NO_REAL_TOOLS', 'CLIP_UNDER_TESTS', 'CLIP_FILEOPS_STUB', 'CLIP_TRASH_DIR', 'CLIP_BROWSER_EXE', 'CLIP_BROWSER_APPS_DIR', 'CLIP_CLAUDE_EXE', 'PATH') { $keep[$v] = [Environment]::GetEnvironmentVariable($v, 'Process') }
+    try {
+        $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; $env:CLIP_FILEOPS_STUB = $null; $env:CLIP_TRASH_DIR = $null; $env:CLIP_TESTS_NO_REAL_TOOLS = $null; $env:CLIP_UNDER_TESTS = $null
+        $f = Join-Path $plT 'guard bin.mp4'; [IO.File]::WriteAllText($f, 'x'); $r = Remove-ClipFileToBin -Path $f
+        Equal $r.ok $false; Equal $r.said 'Not deleted: a test may not use this Mac''s real Trash (no CLIP_TRASH_DIR).'; Equal ([IO.File]::Exists($f)) $true
+        $env:CLIP_BROWSER_EXE = $null; $apps = Join-Path $plT 'guard-apps'; $env:CLIP_BROWSER_APPS_DIR = $apps
+        $l = @(Get-ClipBrowserCandidates); Equal $l.Count 4; Equal $l[0] (Join-Path (Join-Path $apps 'Applications') 'Google Chrome.app/Contents/MacOS/Google Chrome'); Equal $l[3] (Join-Path (Join-Path (Join-Path $apps 'home') 'Applications') 'Microsoft Edge.app/Contents/MacOS/Microsoft Edge')
+        Equal (Get-ClipBrowserExe) $null
+        $ch = Join-Path (Join-Path $apps 'Applications') 'Google Chrome.app/Contents/MacOS'; [void](New-Item -ItemType Directory -Force $ch); [IO.File]::WriteAllText((Join-Path $ch 'Google Chrome'), ''); Equal (Get-ClipBrowserExe) $l[0]
+        $env:CLIP_BROWSER_APPS_DIR = $null; $env:CLIP_UNDER_TESTS = '1'; Equal @(Get-ClipBrowserCandidates).Count 0; $env:CLIP_UNDER_TESTS = $null      # M20: any whole test run lists none too
+        $env:CLIP_TESTS_NO_REAL_TOOLS = '1'; Equal @(Get-ClipBrowserCandidates).Count 0; Equal (Get-ClipBrowserExe) $null
+        $env:CLIP_CLAUDE_EXE = $null; Equal (Get-ClaudeCli) $null
+        $env:CLIP_PLATFORM_TEST = $null; $env:CLIP_PLATFORM = $null; Equal (Test-ClipMayMakeOwnFolder) $false      # the real home (here the PC's own profile): M19's own folder is never made by a whole test run on a real Mac
+        $env:CLIP_TESTS_NO_REAL_TOOLS = $null; Equal (Test-ClipMayMakeOwnFolder) $true; $env:CLIP_UNDER_TESTS = '1'; Equal (Test-ClipMayMakeOwnFolder) $false; $env:CLIP_UNDER_TESTS = $null; $env:CLIP_TESTS_NO_REAL_TOOLS = '1'      # M20: CLIP_UNDER_TESTS holds it too
+        $fc = Join-Path $plT 'claude-standin.exe'; [IO.File]::WriteAllText($fc, ''); $env:CLIP_CLAUDE_EXE = $fc; Equal (Get-ClaudeCli) $fc
+    } finally { foreach ($v in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($v, $keep[$v], 'Process') } } }
+Check 'JOIN 3: on a machine that is not Windows the suite refuses to start unless CLIP_TESTS_REAL_MAC=1 (one line, exit 2), and with it says its stand-ins in one line and sets them (CLIP_TESTS_GUARD_TEST=1 takes this host as not Windows and stops after the guard, exit 3)' {
+    foreach ($optIn in $false, $true) {
+        $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = (Get-Process -Id $PID).Path; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path (Join-Path $root 'Tests') 'Run-Tests.ps1') + '"'; $psi.EnvironmentVariables['CLIP_TESTS_GUARD_TEST'] = '1'
+        foreach ($k in 'CLIP_PLATFORM', 'CLIP_TESTS_REAL_MAC') { if ($psi.EnvironmentVariables.ContainsKey($k)) { $psi.EnvironmentVariables.Remove($k) } }
+        if ($optIn) { $psi.EnvironmentVariables['CLIP_TESTS_REAL_MAC'] = '1' }
+        $p = [Diagnostics.Process]::Start($psi); $err = $p.StandardError.ReadToEndAsync(); $out = $p.StandardOutput.ReadToEnd()
+        if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch { }; throw 'the suite did not stop at once' }
+        $lines = @($out -split "`r?`n" | Where-Object { $_ })
+        if (-not $optIn) { Equal $p.ExitCode 2; Equal $lines.Count 1; if ($lines[0] -notmatch '^REFUSED: this is not Windows\. Here the suite runs only with CLIP_TESTS_REAL_MAC=1') { throw "it said: $($lines[0])" } }
+        else { Equal $p.ExitCode 3; Equal $lines.Count 2; if ($lines[0] -notmatch '^STAND-INS \(CLIP_TESTS_REAL_MAC=1\): security, osascript, open and xcode-select only as a test''s <name>\.ps1 stand-in') { throw "it said: $($lines[0])" }; Equal $lines[1] 'GUARD TEST: stopped after the guard. Nothing was run.' }
+    } }
+Check 'JOIN 3: a test file that throws outside its checks is ONE failure, said with its file and line, and the next file still runs (Run-Tests.ps1''s own trap line, in a child)' {
+    $tl = @([IO.File]::ReadAllLines((Join-Path (Join-Path $root 'Tests') 'Run-Tests.ps1')) | Where-Object { $_ -match '^trap \{' }); Equal $tl.Count 1
+    $d = Join-Path $plT 'trapcheck'; [void](New-Item -ItemType Directory -Force $d)
+    [IO.File]::WriteAllText((Join-Path $d 'a-throws.ps1'), "`$x = 1`r`nJoin-Path `$null 'y' | Out-Null`r`nWrite-Output 'A WENT ON'`r`n")
+    [IO.File]::WriteAllText((Join-Path $d 'b-runs.ps1'), "Write-Output 'B RAN'`r`n")
+    [IO.File]::WriteAllText((Join-Path $d 'mini.ps1'), "`$ErrorActionPreference = 'Stop'`r`n`$script:fail = 0`r`n" + $tl[0] + "`r`n. (Join-Path `$PSScriptRoot 'a-throws.ps1')`r`n. (Join-Path `$PSScriptRoot 'b-runs.ps1')`r`nWrite-Output ('FAILS ' + `$script:fail)`r`n")
+    $o = @(& (Get-ClipHostExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $d 'mini.ps1') 2>&1 | ForEach-Object { [string]$_ })
+    if (-not @($o | Where-Object { $_ -match '^  FAIL  a test file stopped outside its checks: .+\(a-throws\.ps1:\d+\)$' }).Count) { throw "said: $($o -join ' | ')" }
+    if ($o -notcontains 'B RAN') { throw "the next file did not run: $($o -join ' | ')" }
+    if ($o -notcontains 'FAILS 1') { throw "counted: $($o -join ' | ')" } }
 Remove-Item $plT -Recurse -Force -ErrorAction SilentlyContinue
 if ($plAlone) {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

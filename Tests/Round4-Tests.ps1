@@ -52,7 +52,7 @@ Check 'a two-row line grows upward and never above 250: it is set smaller until 
     $top = $b - (Get-CaptionBoxH $f.Rows $f.Fs); if ($top -lt 250 - 0.001) { throw "its top is at $top px" }
     $hopeless = Get-OneOverFit ('word ' * 40) $font $fs $room 400.0 1.0; Equal $hopeless.Fit 'False' }
 Check 'every caption of an OVER clip is written bottom-anchored at the same B: an and pos in the subtitle file, and a smaller size only where asked' {
-    $tmp = Join-Path $env:TEMP ('r4-' + [Guid]::NewGuid().ToString('N') + '.ass')
+    $tmp = Join-Path (Get-ClipTempDir) ('r4-' + [Guid]::NewGuid().ToString('N') + '.ass')
     try {
         $cs = @(); foreach ($i in 0..3) { $cs += [pscustomobject]@{ Start = 1.0 + 2 * $i; End = 2.5 + 2 * $i; Text = "line $i here"; Place = 'over'; BottomY = 437; FsOver = $(if ($i -eq 2) { 111 } else { $null }) } }
         $cs += [pscustomobject]@{ Start = 12.0; End = 13.0; Text = 'under line'; Place = 'under'; BottomY = $null; FsOver = $null }

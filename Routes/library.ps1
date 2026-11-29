@@ -41,6 +41,7 @@ Register-ClipRoute -Method GET -Page library -Path '/api/library/finished' -Hand
     if (-not $pick -and $show.Count) { $pick = $show[0] }
     Out-ClipJson ([ordered]@{
         Filter = $flt; Total = $made.Count; Shown = $show.Count; Unseen = @($show | Where-Object { -not $_.Seen }).Count
+        Bin = (Get-ClipBinWord)      # where Delete clip sends it, the page's word (M7; Platform.ps1)
         ReadyToPost = @(Get-ReadyToPostClips).Count      # the ONE count of "ready to post": what he saved with Ready to post (Home's and the shell's count; Common.ps1 Get-ReadyToPostClips)
         Clips = @($show | ForEach-Object { Get-LibCard $_ (Get-RelPath $_.File.FullName) }); Clip = $(if ($pick) { Get-LibDetail $pick (Get-RelPath $pick.File.FullName) } else { $null })
     })

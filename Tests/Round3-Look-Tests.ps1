@@ -8,7 +8,7 @@ Write-Output 'Round 3 (how a clip looks and sounds): the artist on top, the voic
 . (Join-Path $root 'Clip-Record.ps1')
 if (-not (Get-Command Get-HeadlineReadBack -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Check-Clip.ps1') }
 $script:r3Inv = [Globalization.CultureInfo]::InvariantCulture
-$script:r3Base = Join-Path (Join-Path $env:TEMP 'clipstudio-round3-look-tests') ([Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $script:r3Base | Out-Null
+$script:r3Base = Join-Path (Join-Path (Get-ClipTempDir) 'clipstudio-round3-look-tests') ([Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $script:r3Base | Out-Null
 $script:r3Ff = Get-ClipFfmpeg; $script:r3HaveFf = [bool]$script:r3Ff
 function Invoke-R3Ff([string[]]$a, [string]$wd = $null) { $r = Invoke-ClipFfmpeg $script:r3Ff (@('-hide_banner', '-loglevel', 'error', '-y') + $a) 'Normal' $wd; if ($r.ExitCode -ne 0) { throw "ffmpeg said: $(([string]$r.Error).Trim())" } }
 # the level of one band (a tone's own frequency) in one stretch of a file, in dB (mean volume of the band-passed sound)
@@ -367,4 +367,4 @@ Check 'through the clip maker, a made-up one-person clip with his head at the to
     if ($a.H -lt 250 -or $a.H -gt 350) { throw "the whole face (380 px in the recording) is $($a.H) px high under the band: expected 0.70 of its normal size, 266 to 335 px at a 1.0 to 1.25 close-up" }      # in the normal framing the head is at the top edge, so there the box is cut by it
     if ($z.Y0 -ge 576) { throw 'after the opening the picture is still under the band' } }
 
-Remove-Item (Join-Path $env:TEMP 'clipstudio-round3-look-tests') -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path (Get-ClipTempDir) 'clipstudio-round3-look-tests') -Recurse -Force -ErrorAction SilentlyContinue

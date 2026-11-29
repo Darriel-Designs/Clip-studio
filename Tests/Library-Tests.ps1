@@ -17,7 +17,7 @@ $libRoot = $root; $libSandbox = $null; $libNote = ''
 if (-not (Test-Path (Join-Path $root 'Clip-Record.ps1'))) {
     $stubDir = [string]$env:CLIPSTUDIO_RECORD_STUB
     if ($stubDir -and (Test-Path (Join-Path $stubDir 'Clip-Record.ps1'))) {
-        $libSandbox = Join-Path $env:TEMP ('clipstudio-libtest-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $libSandbox | Out-Null
+        $libSandbox = Join-Path (Get-ClipTempDir) ('clipstudio-libtest-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $libSandbox | Out-Null
         Copy-Item (Join-Path $root '*.ps1') $libSandbox -Force; Copy-Item (Join-Path $stubDir 'Clip-Record.ps1') $libSandbox -Force
         $libRoot = $libSandbox; $libNote = 'Clip-Record.ps1 is not in the app folder yet: a STAND-IN of it was used'
         Write-Output "  note  $libNote"
@@ -97,7 +97,7 @@ function Get-LibItems($mod) { return @(& $mod { @((N 'List').Items) }) }
 function Get-LibItemFor($mod, [string]$clip) { foreach ($li in (Get-LibItems $mod)) { if ($li.Tag.Clip -eq $clip) { return $li } }; return $null }
 
 if ($libRoot) {
-    $libDir = Join-Path $env:TEMP ('clipstudio-libdata-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $libDir | Out-Null
+    $libDir = Join-Path (Get-ClipTempDir) ('clipstudio-libdata-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $libDir | Out-Null
     $wasRec = $env:CLIPSTUDIO_RECORDINGS; $wasMatch = $env:CLIPSTUDIO_RESOLVE_MATCH
     $mod = $null; $shell = $null
     try {
@@ -188,7 +188,7 @@ if ($libRoot) {
 if ($true) {
     Check 'the Resolve tab fits a stand-in window into the page area under the tab bar, brings it to the front, fits it again when the app window moves and changes size, and gives the front back on leaving' {
         $title = 'Clip Studio test stand-in'; $wasMatch = $env:CLIPSTUDIO_RESOLVE_MATCH
-        $standFile = Join-Path $env:TEMP ("clipstudio-standin-$PID.ps1"); $sp = $null; $mod = $null; $shell = $null
+        $standFile = Join-Path (Get-ClipTempDir) ("clipstudio-standin-$PID.ps1"); $sp = $null; $mod = $null; $shell = $null
         [IO.File]::WriteAllText($standFile, @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class StandInDpi { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'

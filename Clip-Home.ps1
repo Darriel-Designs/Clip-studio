@@ -12,6 +12,7 @@ param([string]$Preview,
       [int]$AfterPid = 0)       # wait for this process to end first (a restart: the old window still holds the one-window lock until it is gone)
 
 . (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'Home-Model.ps1')      # Save key and Remove key go through Home's model to Platform.ps1's one key store (R16 fault 4, M20); its Test-RecordingBusy is replaced below by this window's own
 if ($Preview) { $env:CLIPSTUDIO_PREVIEW_DRAW = '1' }      # a picture is being drawn: the Preview page opens no video and draws a decoded frame instead
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
@@ -625,7 +626,7 @@ function Test-Key([string]$key) {
     $k = ([string](N 'KeyBox').Password).Trim()
     if (-not $k) { Show-KeyStatus 'Paste your key in the box first.'; return }
     if ($k -notmatch '^sk-ant-') { Show-KeyStatus 'That does not look like a key (sk-ant-).'; return }
-    [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $k, 'User'); $env:ANTHROPIC_API_KEY = $k
+    $r = Save-HomeKey $k; if (-not $r.ok) { Show-KeyStatus ([string]$r.said); return }      # Home-Model.ps1 -> Platform.ps1 Save-AiKey: the user side and this process, as before (R16 fault 4, M20)
     (N 'KeyBox').Clear(); Write-Log 'API key saved'
     Show-KeyStatus 'Saved. Press Test to check it works.'; (N 'KeyRemove').IsEnabled = $true
 })
@@ -637,7 +638,7 @@ function Test-Key([string]$key) {
     Show-KeyStatus (Test-Key $k)
 })
 (N 'KeyRemove').Add_Click({
-    [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $null, 'User'); $env:ANTHROPIC_API_KEY = $null
+    $r = Remove-HomeKey; if (-not $r.ok) { Show-KeyStatus ([string]$r.said); return }      # Home-Model.ps1 -> Platform.ps1 Remove-AiKey, which removes with [NullString]::Value (supersedes join 3's line here; R16 fault 4, M20)
     Write-Log 'API key removed'; Show-KeyStatus
 })
 

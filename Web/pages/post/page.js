@@ -9,6 +9,7 @@
   ClipStudio.registerPage('post', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
+      root.setAttribute('data-fluid', 'beside');      // this page fills whatever column it is given: the shell widens #content while it is shown, and sets --menu-beside for the open panel
       var st = { data: null, items: [], cur: null, dirty: false, setting: false, postWhenReady: null, askedFor: null, posting: null, drafts: {}, armed: 0, sig: '', gsig: '', poll: 0, entered: false, lastCopy: '' };
       function $(id) { return document.getElementById(id); }
       function enc(s) { return encodeURIComponent(String(s)); }
@@ -137,7 +138,7 @@
       function loadMedia(q, play) {
         block.pause(); block.note.hidden = true; block.poster.hidden = true;
         // POST TO TIKTOK is off until a clip is there; its reason is this line, as today (read out with the button)
-        if (!q) { block.video.removeAttribute('src'); block.video.load(); block.picture.hidden = true; block.note.textContent = 'Press Ready to post in the Library, under Finished.'; block.note.hidden = false; postB.setAttribute('aria-describedby', 'po-note'); return; }
+        if (!q) { block.video.removeAttribute('src'); block.video.load(); block.picture.hidden = true; block.note.textContent = 'Press Ready to post in the Library.'; block.note.hidden = false; postB.setAttribute('aria-describedby', 'po-note'); return; }
         postB.removeAttribute('aria-describedby'); block.picture.hidden = false;
         block.loadUrl('/api/post/clip?name=' + enc(q.Name), '/api/post/still?name=' + enc(q.Name));
         if (play) { block.play(); }
@@ -237,24 +238,47 @@
       function capBody() { return { name: st.cur.Name, caption: cap.get(), always: tags.get() }; }
 
       // ---------- copy caption: the browser's clipboard, with a plain fallback ----------
+      // Safari lets a page write the clipboard only inside the user's own click, and a fetch finishing later has ended that click. The documented way (WebKit's
+      // "Async Clipboard API" post; MDN ClipboardItem(): a value may be "a Promise that resolves to either a Blob or string") is to START the write in the click
+      // with the text still to come as a promise. canDefer says whether this browser has that; where it has not, today's order (fetch, then write) is kept.
+      function canDefer() { return !!(window.ClipboardItem && navigator.clipboard && typeof navigator.clipboard.write === 'function'); }
+      function plainCopy(t) {
+        var ta = el('textarea', { cls: 'po-copybuf', attrs: { 'aria-hidden': 'true', readonly: 'readonly' } }); ta.value = t; document.body.appendChild(ta); ta.select();
+        var ok = false; try { ok = document.execCommand('copy'); } catch (x) { ok = false; }
+        document.body.removeChild(ta); return ok ? 'fallback' : 'none';
+      }
       function copyText(t) {
-        function plain() {
-          var ta = el('textarea', { cls: 'po-copybuf', attrs: { 'aria-hidden': 'true', readonly: 'readonly' } }); ta.value = t; document.body.appendChild(ta); ta.select();
-          var ok = false; try { ok = document.execCommand('copy'); } catch (x) { ok = false; }
-          document.body.removeChild(ta); return ok ? 'fallback' : 'none';
+        if (navigator.clipboard && navigator.clipboard.writeText) { return navigator.clipboard.writeText(t).then(function () { return 'clipboard'; }, function () { return plainCopy(t); }); }
+        return Promise.resolve(plainCopy(t));
+      }
+      // Called straight from the click, before anything is awaited. textP resolves to the text. Answers a promise of { how, text }; it rejects only if textP does.
+      function copyTextLater(textP) {
+        if (canDefer()) {
+          var started;
+          try {
+            started = navigator.clipboard.write([new window.ClipboardItem({ 'text/plain': textP.then(function (t) { return new Blob([t], { type: 'text/plain' }); }) })]);
+          } catch (x) { started = null; }
+          if (started) {
+            started.then(null, function () { });      // its failure is read below; this keeps a failed fetch from also logging an unhandled rejection
+            return textP.then(function (t) {
+              return started.then(function () { return { how: 'clipboard', text: t }; }, function () { return { how: plainCopy(t), text: t }; });
+            });
+          }
         }
-        if (navigator.clipboard && navigator.clipboard.writeText) { return navigator.clipboard.writeText(t).then(function () { return 'clipboard'; }, function () { return plain(); }); }
-        return Promise.resolve(plain());
+        return textP.then(function (t) { return copyText(t).then(function (how) { return { how: how, text: t }; }); });
+      }
+      // the key that copies on this machine: the server's word (Can.CopyKey, from the platform), else both
+      function copyKeyWords() {
+        var k = st.data && st.data.Can && st.data.Can.CopyKey ? String(st.data.Can.CopyKey) : '';
+        return k ? { short: k, long: k } : { short: 'Ctrl+C', long: 'Ctrl+C (Cmd+C on a Mac)' };
       }
       function copyCaption() {
         if (!st.cur) { return; }
-        api.postJson('/api/post/copy', capBody()).then(function (r) {
-          st.lastCopy = r.data.Caption;
-          return copyText(r.data.Caption).then(function (how) {
-            st.lastCopyHow = how;
-            if (how === 'none') { cap.input.focus(); cap.input.select(); setStatus('Not copied: press Ctrl+C to copy it.', 'The browser would not copy the caption. The caption box is selected: press Ctrl+C (Cmd+C on a Mac).'); }
-            else { setStatus('Caption copied.'); }
-          });
+        var textP = api.postJson('/api/post/copy', capBody()).then(function (r) { return r.data.Caption; });
+        copyTextLater(textP).then(function (o) {
+          st.lastCopy = o.text; st.lastCopyHow = o.how;
+          if (o.how === 'none') { var kw = copyKeyWords(); cap.input.focus(); cap.input.select(); setStatus('Not copied: press ' + kw.short + ' to copy it.', 'The browser would not copy the caption. The caption box is selected: press ' + kw.long + '.'); }
+          else { setStatus('Caption copied.'); }
         }, function (e) { setStatus(String(e.message || e), null, 'bad'); });
       }
 
@@ -284,16 +308,32 @@
           api.postJson('/api/post/autopilot', capBody()).then(function (a) { api.refreshShell(); watchPost(a.data.JobId, q); }, refused);
           return;
         }
-        api.postJson('/api/post/manual', capBody()).then(function (r) {
-          var d = r.data;
-          return copyText(d.Caption).then(function (how) {
+        // the hand-post step copies too, in the same click: the clipboard write starts now and the server's answer fills it in
+        var manualP = api.postJson('/api/post/manual', capBody()).then(function (r) { return r.data; });
+        var tab = openEarly() ? openBlankTab() : null;      // only where the server says so (Can.OpenEarly, a Mac): the posting window is opened NOW, inside the click (Safari's pop-up blocker refuses one opened after the fetch) and its address set when the answer comes. Otherwise it is opened after the answer, as always
+        copyTextLater(manualP.then(function (d) { return d.Caption; })).then(function (o) {
+          return manualP.then(function (d) {
+            var how = o.how;
             st.lastCopy = d.Caption; st.lastCopyHow = how; st.lastManual = d;
-            if (d.UploadUrl) { window.open(d.UploadUrl, '_blank', 'noopener,noreferrer'); }
+            if (d.UploadUrl) { goTab(tab, d.UploadUrl); } else { closeTab(tab); }
             setStatus((how === 'none' ? 'Copy the caption, then drag the file in, paste, post.' : 'Caption copied. Drag the file in, paste, post.'),
               'Drag the file into TikTok, paste the caption (Ctrl+V), post it, then click Mark posted (under More). Showing the file is not available here yet: it is ' + d.Path);
           });
-        }, refused);
+        }).then(null, function (e) { closeTab(tab); refused(e); });
       }
+      // A blank window opened inside the click, so that a pop-up blocker that wants a user gesture (Safari) sees one. Opened WITHOUT 'noopener' (that makes window.open answer null, and then there is nothing to set the address on);
+      // opener is cut right after, which is what noopener does. null when the browser refused it: goTab then opens the address the old way, after the answer, as before.
+      function openEarly() { return !!(st.data && st.data.Can && st.data.Can.OpenEarly === true); }
+      function openBlankTab() {
+        var w = null; try { w = window.open('', '_blank'); } catch (x) { w = null; }
+        if (w) { try { w.opener = null; } catch (x) { } }
+        return w;
+      }
+      function goTab(w, url) {
+        if (w && !w.closed) { try { w.location.replace(url); return; } catch (x) { try { w.close(); } catch (y) { } } }
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      function closeTab(w) { if (w) { try { w.close(); } catch (x) { } } }
       function refused(e) { setStatus(String(e.message || e), null, e.status === 409 ? '' : 'bad'); if (e.status === 409) { more.open(true); } }
       // the autopilot job: Post is off while it runs; its result says what happened (Post-Queue.ps1:239-253 Check-Posting)
       function watchPost(id, q) {

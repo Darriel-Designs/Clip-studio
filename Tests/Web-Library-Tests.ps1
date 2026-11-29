@@ -6,6 +6,7 @@
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Web-Library-Tests.ps1      (or the same with pwsh)
 # ASCII-only source.
 $wsAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($wsAlone -and $PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) { $env:CLIP_TESTS_NO_REAL_TOOLS = '1' }      # JOIN 3: run alone on a real Mac, the real-tools guard is on (Platform.ps1 Test-ClipNoRealTools), as Tests\Run-Tests.ps1 turns it on there
 if ($wsAlone) {
     $ErrorActionPreference = 'Stop'
     $root = Split-Path $PSScriptRoot -Parent
@@ -124,7 +125,7 @@ Check 'the route file makes no Windows-only call (no WPF, no hidden window, no R
     if ($x -match "'[A-Za-z]:\\") { throw 'a drive path is written into it' }
 }
 
-if (-not (Test-Path -LiteralPath (Join-Path $lbSrc 'Highlights'))) { Skip "the Library page's live checks (the test recordings folder $lbSrc is not on this machine)" }
+if (-not (Test-Path -LiteralPath $lbSrc) -or -not (Test-Path -LiteralPath (Join-Path $lbSrc 'Highlights'))) { Skip "the Library page's live checks (the test recordings folder $lbSrc is not on this machine)" }
 else {
     # A copy of what the page reads and writes: each recording's clips folder, its notes and its finished clips (not the found clips, not the recording).
     $script:lbRecs = Join-Path $wsTmp 'recs'

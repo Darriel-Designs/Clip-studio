@@ -65,6 +65,8 @@
       // Finished (Clip-Library.ps1)
       // =====================================================================================================================
       var F = S.fin;
+      var binWord = 'the bin';      // the machine's word for where a delete goes: the server sends it as Bin; until it does, today's word
+      var delTip = function () { return 'Sends this file to ' + binWord + '. The found clip it was made from is kept.'; };
       var fList = el('div', { id: 'lb-fin-list', cls: 'lb-col' });
       var fHead = el('div', 'lb-head'); var fFig = el('span', { id: 'lb-fin-count', cls: 'lb-fig' }); var fFigSub = el('span', { id: 'lb-fin-sub', cls: 'lb-figsub' });
       fHead.appendChild(fFig); fHead.appendChild(fFigSub); fList.appendChild(fHead);
@@ -145,7 +147,7 @@
         r1.appendChild(moreB.capcut); r1.appendChild(moreB.file); body.appendChild(r1);
         var r2 = el('div', 'lb-row');
         moreB.edit = ui.button('Edit clip', { tip: 'Open this clip in the editor: fix caption lines, add sounds, make it start earlier or end later.', onClick: editClip });
-        moreB.del = ui.confirmButton('Delete clip', { ask: 'Press again to delete.', tip: 'Sends this file to the bin. The found clip it was made from is kept.', onConfirm: deleteClip });
+        moreB.del = ui.confirmButton('Delete clip', { ask: 'Press again to delete.', tip: delTip(), onConfirm: deleteClip });
         r2.appendChild(moreB.edit); r2.appendChild(moreB.del); body.appendChild(r2);
         moreB.resolve = ui.button('Open in Resolve', { tip: 'Builds this clip as a new timeline in DaVinci Resolve from its record: each piece on the recording, the captions as subtitles, the headline and song card on their own tracks. The slow push-in, the soft seam between two faces and a moving pan are not carried over. If Resolve is not open, it is not started: a timeline file is written to import.', onClick: function () { startResolve('open'); } });
         moreB.notes = ui.button('Bring my notes in', { tip: 'Reads the markers you put on this clip\'s newest timeline in DaVinci Resolve and keeps them as notes on the clip. Resolve must already be open.', onClick: function () { startResolve('notes'); } });
@@ -241,6 +243,7 @@
           var sig = JSON.stringify(d.Clips) + '|' + d.ReadyToPost, cs = JSON.stringify(d.Clip);
           var was = F.data && F.data.Clip ? F.data.Clip : null;
           F.data = d;
+          if (d.Bin && String(d.Bin) !== binWord) { binWord = String(d.Bin); if (moreB.del) { ui.tip(moreB.del.button, delTip()); } }
           if (force || sig !== F.sig) { F.sig = sig; drawCards(d); }
           if (force || cs !== F.clipSig) {
             F.clipSig = cs;
@@ -295,7 +298,7 @@
       function deleteClip() {
         var c = cur(); if (!c) { return; }
         fBlock.pause();
-        api.postJson('/api/library/delete', { path: c.Rel }).then(function () { fStatus.set('Sent to the bin.'); F.rel = null; fBlock.load(null); loadFinished(null, true); api.refreshShell(); },
+        api.postJson('/api/library/delete', { path: c.Rel }).then(function () { fStatus.set('Sent to ' + binWord + '.'); F.rel = null; fBlock.load(null); loadFinished(null, true); api.refreshShell(); },
           function (e) { fStatus.set(errText(e), 'bad'); });
       }
       function startResolve(kind) {

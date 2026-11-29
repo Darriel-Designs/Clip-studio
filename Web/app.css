@@ -106,3 +106,11 @@ html[data-look="approved"] #page-note { font-family: var(--font-mono); font-size
 html[data-look="approved"] .menu-row { font-family: var(--font-mono); font-size: 13px; }
 html[data-look="approved"] .menu-row[aria-current="page"] { color: var(--text); }
 html[data-look="approved"] .mark-edge { display: block; }
+
+/* ---------- a browser window smaller than 1448 x 860 (M12): the window keeps its 1448 x 860 floor and the page scrolls to the rest. At 1448 x 860 and larger this block does not apply, so nothing there changes. ---------- */
+/* M12 begin */
+@media (max-width: 1447px), (max-height: 859px) {
+  body { overflow: auto; }
+  #win { width: 100%; height: 100%; }
+}
+/* M12 end */

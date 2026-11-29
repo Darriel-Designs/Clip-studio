@@ -222,10 +222,12 @@ function Get-PostBrowser {
     $prof = [string]$env:CLIP_BROWSER_PROFILE
     if (-not $prof) { $prof = Join-Path (Join-Path (Get-ClipDataDir 'Local') 'ClipStudio') $(if (Test-ClipIsWindows) { 'EdgeProfile' } else { 'BrowserProfile' }) }
     $said = ''
+    # The lead's ruling (M17 item 3, M20): posting is the PC's job. Off Windows Post for me is withdrawn even with Chrome or Edge installed; Post still copies the
+    # caption and opens TikTok there (the hand-post way).
+    if (-not (Test-ClipIsWindows)) { return @{ Exe = $exe; Profile = $prof; Can = $false; Said = 'Posting for you runs on the PC. Post still copies the caption and opens TikTok for you to finish.' } }
     if (-not $exe) {
         $said = $(if ($named) { "Not available on this machine: Post for me. The browser CLIP_BROWSER_EXE names is not there ($named)." }
-            elseif (Test-ClipIsWindows) { 'Not available on this machine: Post for me. It drives Microsoft Edge, which was not found here.' }
-            else { 'Not available on this machine: Post for me. It drives Google Chrome or Microsoft Edge with its own TikTok sign-in, and neither is installed here; Safari cannot be driven that way.' })
+            else { 'Not available on this machine: Post for me. It drives Microsoft Edge, which was not found here.' })
         $said += ' Post still copies the caption and opens TikTok for you to finish.'
     }
     return @{ Exe = $exe; Profile = $prof; Can = [bool]$exe; Said = $said }
@@ -246,8 +248,10 @@ function Start-PostBrowser([int]$Port, [string]$Url) {
     return [Diagnostics.Process]::Start($psi)
 }
 
-# What the Post page can offer on this machine: @{ PostForMe; PostForMeSaid }. A control whose answer is false is withdrawn (with the sentence), never faked.
+# What the Post page can offer on this machine: @{ PostForMe; PostForMeSaid; CopyKey; OpenEarly }. A control whose answer is false is withdrawn (with the sentence), never faked.
+# CopyKey: the key that copies here, for the page's "press <key>" words (M10). OpenEarly: on a Mac the posting window is opened inside the click (Safari's
+# pop-up blocker, M14); elsewhere it opens after the answer, as always.
 function Get-PostCapability {
-    $b = Get-PostBrowser
-    return [ordered]@{ PostForMe = [bool]$b.Can; PostForMeSaid = [string]$b.Said }
+    $b = Get-PostBrowser; $mac = [bool](Test-ClipIsMac)
+    return [ordered]@{ PostForMe = [bool]$b.Can; PostForMeSaid = [string]$b.Said; CopyKey = $(if ($mac) { 'Cmd+C' } else { 'Ctrl+C' }); OpenEarly = $mac }
 }

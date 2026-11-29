@@ -140,7 +140,9 @@
       var readyB = ui.button('Ready to post', { tip: 'Every made version of this clip goes to the Post tab.', onClick: ready }); readyB.id = 'rv-ready';
       var capcutB = ui.button('Send to CapCut', { tip: 'Open the made version you are watching in CapCut, with everything already on it.', onClick: capcut }); capcutB.id = 'rv-capcut';
       var skipB = ui.button('Not a clip', { tip: 'Mark it as not worth making. Nothing is deleted.', onClick: skip }); skipB.id = 'rv-skip';
-      var delB = ui.confirmButton('Delete clip', { ask: 'Press again to delete it.', tip: 'Sends this found clip to the Recycle Bin. Versions already made from it stay in the Library, under Finished.', onConfirm: del }); delB.button.id = 'rv-delete';
+      var binWord = 'the Recycle Bin';      // the machine's word for where a delete goes: the server sends it as Bin; until it does, today's word
+      var delTip = function () { return 'Sends this found clip to ' + binWord + '. Versions already made from it stay in the Library, under Finished.'; };
+      var delB = ui.confirmButton('Delete clip', { ask: 'Press again to delete it.', tip: delTip(), onConfirm: del }); delB.button.id = 'rv-delete';
       var moreFold = ui.fold('More', function (b) {
         var r1 = el('div', 'rv-two'); r1.appendChild(readyB); r1.appendChild(capcutB); b.appendChild(r1);
         var r2 = el('div', 'rv-two'); r2.appendChild(skipB); r2.appendChild(delB); b.appendChild(r2);
@@ -238,6 +240,7 @@
         if (st.tab === 'chat') { loadChat(); }
       }
       function draw(d) {
+        if (d.Bin && String(d.Bin) !== binWord) { binWord = String(d.Bin); ui.tip(delB.button, delTip()); }
         st.data = d; st.rec = d.Rec;
         buildTiles(d.Layouts || []);
         drawList(d);
@@ -374,7 +377,7 @@
         var c = st.clip; if (!c) { return; }
         block.pause();
         api.postJson('/api/review/delete', { path: c.Rel }).then(function (a) { st.clip = null; return load(st.rec || null, null).then(function () { status(a.data && a.data.Said ? a.data.Said : ''); }); },
-          function (e) { status(msg(e), 'bad', e.status === 501 ? 'This machine cannot send a found clip to the bin yet, so nothing was deleted. The clip is still there.' : ''); });
+          function (e) { status(msg(e), 'bad', e.status === 501 ? 'This machine cannot send a found clip to ' + binWord + ' yet, so nothing was deleted. The clip is still there.' : ''); });
       }
 
       // ---------- Chat (a long job per message) ----------

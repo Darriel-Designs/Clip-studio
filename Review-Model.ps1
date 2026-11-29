@@ -51,10 +51,11 @@ function Read-RvMeta([string]$Dir) {
 function Get-RvMeta($Clip) { return (Read-RvMeta $Clip.Dir | Where-Object { $_.clip -eq $Clip.Base } | Select-Object -First 1) }
 function Set-RvMeta($Clip, [hashtable]$Values) { Invoke-RvLocked { Update-ClipMeta (Join-Path $Clip.Dir 'clips.json') $Clip.Base $Values } }
 function Get-RvProp($o, [string]$k) { if ($o -and $o.PSObject.Properties[$k]) { return $o.$k }; return $null }
-# The settings as Clip-Review.ps1 reads them (line 14-15: layoutHook and rehookText are read from the file itself when Get-ClipSettings leaves them out).
+# The settings as Clip-Review.ps1 reads them (line 14-15: layoutHook and rehookText are read from the file itself when Get-ClipSettings leaves them out). No
+# settings file is the normal first start (a fresh copy): both are then unset, and nothing is written to errors.log (M17 item 5, M20).
 function Get-RvSettings {
-    $s = Get-ClipSettings
-    foreach ($k in 'layoutHook', 'rehookText') { if (-not $s.PSObject.Properties[$k]) { $v = $null; try { $v = (Get-Content $script:SettingsFile -Raw | ConvertFrom-Json).$k } catch { Add-SilentError $_ }; $s | Add-Member -NotePropertyName $k -NotePropertyValue $v -Force } }
+    $s = Get-ClipSettings; $there = [bool]($script:SettingsFile -and (Test-Path -LiteralPath $script:SettingsFile -PathType Leaf))
+    foreach ($k in 'layoutHook', 'rehookText') { if (-not $s.PSObject.Properties[$k]) { $v = $null; if ($there) { try { $v = (Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-Json).$k } catch { Add-SilentError $_ } }; $s | Add-Member -NotePropertyName $k -NotePropertyValue $v -Force } }
     return $s
 }
 function Get-RvTag($s) { $t = ([string]$s.ratio) -replace ':', 'x'; if (-not $t) { $t = '9x16' }; return $t }
@@ -177,6 +178,7 @@ function Get-RvPage([string]$RecArg, [string]$ClipArg, [string]$Want) {
     if (-not $n) { if ($clips.Count) { $empty = 'No found clips for this stream.' } else { $empty = 'No found clips yet. Find clips on Recordings.'; $emptyTip = 'No found clips yet. On Home, pick a recording and press Find clips. The clips appear here when it is done.' } }
     return [ordered]@{
         Recs = @($recs | ForEach-Object { [ordered]@{ Name = $_; Label = (Get-RvRecLabel $_) } }); Rec = $filter; RecIndex = $i; RecCount = $recs.Count
+        Bin = (Get-ClipBinWord)      # where Delete clip sends it, the page's word (M7; Platform.ps1)
         RecLabel = $(if ($filter) { Get-RvRecLabel $filter } else { 'All streams' })
         CanNewer = [bool]($filter -and $i -gt 0); CanOlder = $(if ($filter) { [bool]($i -ge 0 -and $i -lt $recs.Count - 1) } else { [bool]($recs.Count -gt 0) }); CanAll = [bool]$filter
         Head = $head; Count = $n; Total = $clips.Count; Empty = $empty; EmptyTip = $emptyTip; Note = $note; NoteTip = $noteTip

@@ -8,7 +8,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 if (-not (Get-Command Get-ClipTheme -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Theme.ps1') }
 . (Join-Path $root 'Skin-Picker.ps1')
 
-$crDir = Join-Path $env:TEMP ('clipstudio-room-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $crDir | Out-Null
+$crDir = Join-Path (Get-ClipTempDir) ('clipstudio-room-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $crDir | Out-Null
 $crOldSkin = $env:CLIPSTUDIO_SKIN; $crOldLight = $env:CLIPSTUDIO_LIGHT; $crOldFile = $script:SettingsFile
 $crPages = 'preview', 'home', 'review', 'stages', 'records', 'library', 'post', 'brand', 'socials', 'resolve', 'settings'
 $crGold = '#FFFFB000'; $crRed = '#FFFF3B30'
