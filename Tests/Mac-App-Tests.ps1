@@ -44,6 +44,15 @@ function Get-MaBytes([string]$Name) {
     return ,([IO.File]::ReadAllBytes((Join-Path $root $Name)))
 }
 function Get-MaText([string]$Name) { return [Text.Encoding]::UTF8.GetString((Get-MaBytes $Name)) }
+# The words that would name the person or the machine running this, read from the machine at test time (never written in this public file): the
+# user name, the machine name, the home folder's last part, git's user.name when it is set, and the clone folder's own name. A word shorter than
+# 4 letters is left out (it would match inside ordinary words).
+function Get-MaMachineWords {
+    $w = @([Environment]::UserName, [Environment]::MachineName, (Split-Path $root -Leaf))
+    foreach ($h in @([string]$HOME, [string]$env:USERPROFILE)) { if ($h.Trim()) { $w += (Split-Path $h.TrimEnd('\', '/') -Leaf) } }
+    $g = Invoke-MaGit @('config', 'user.name'); if ($null -ne $g -and $g.Length) { $w += [Text.Encoding]::UTF8.GetString($g) }
+    return @($w | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_.Length -ge 4 } | Sort-Object -Unique)
+}
 # The lines that run something (not comments: # for zsh, // for Swift and JavaScript).
 function Get-MaCode([string]$Name) {
     $c = $(if ($Name -match '\.(swift|js)$') { '//' } else { '#' })
@@ -142,7 +151,7 @@ Check 'no Mac file names sudo, one person''s home folder, or the real Chrome / E
     foreach ($n in $maMake, $maStart, $maSwift, $maJs) {
         $t = Get-MaText $n; $code = (Get-MaCode $n) -join "`n"
         if ($code -match '(?<![\w-])sudo(?![\w-])') { throw "$n runs sudo" }
-        foreach ($bad in '/Users/', '/Volumes/', 'stephen', 'stevi', 'Darriel', 'LOKI', 'clip-studio-one', 'C:\', 'D:\') { if ($t.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$n contains '$bad'" } }
+        foreach ($bad in @('/Users/', '/Volumes/', '/home/', '/private/var', 'C:\', 'D:\', 'E:\', '\Users\') + @(Get-MaMachineWords)) { if ($t.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$n contains '$bad'" } }
         foreach ($bad in 'Library/Application Support/Google/Chrome', 'Application Support/Google', 'Application Support/Microsoft Edge') { if ($t.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$n names the real browser profile: '$bad'" } }
     } }
 
