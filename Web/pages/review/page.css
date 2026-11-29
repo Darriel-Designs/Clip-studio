@@ -62,4 +62,5 @@
 #rv-chatrow .ui-pill { margin-left: 6px; }
 
 /* the type split (AMBER 11:15): mono for labels, names and short status (--font-label); condensed for titles, buttons, choices and sentences */
+#rv-head, #rv-empty { text-wrap: balance; }      /* no word alone on a line: the count line and the empty line break evenly (plain spaces, so a test reads the same words) */
 #page-review .ui-label, #rv-paytext, #page-review .rv-rowlabel { font-family: var(--font-label, var(--font)); }

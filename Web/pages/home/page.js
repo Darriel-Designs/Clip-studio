@@ -132,7 +132,7 @@
       var camLine = ui.statusLine(); camLine.root.id = 'rc-cam-line'; camBox.appendChild(camLine.root);
       P.appendChild(camBox);
       P.appendChild(el('div', 'rc-hair'));
-      var splitLabel = ui.sectionLabel('Split the full recording into parts under 1\u00a0GB', { tag: 'div' }); splitLabel.classList.add('rc-sentence'); P.appendChild(splitLabel);
+      var splitLabel = ui.sectionLabel('Split the full recording into parts under 1 GB', { tag: 'div' }); splitLabel.classList.add('rc-sentence'); P.appendChild(splitLabel);
       var split = ui.segmented([{ value: 'ask', text: 'Ask me' }, { value: 'always', text: 'Always' }, { value: 'never', text: 'Never' }],
         { value: 'ask', fill: true, label: 'Split the full recording into parts under 1 GB', onChange: function (v) { var was = st.data ? st.data.After.SplitMode : 'ask'; saveAfter('splitAfterStream', v, function () { split.set(was); }); } });
       split.root.id = 'rc-splitmode'; P.appendChild(split.root);
@@ -263,7 +263,7 @@
           recDoor.hidden = !d.CanOpenFolder || (d.Recordings.length > 0 && !d.Skipped);
           recWhere.textContent = 'Your recordings folder is ' + d.Folder + '.';
           recSkipped.hidden = !d.Skipped; ui.tip(recSkipped, (d.SkippedNames || []).join(', '));
-          recSkipped.textContent = !d.Skipped ? '' : (d.Skipped === 1 ? '1 video here is not listed. ' : d.Skipped + '\u00a0videos here are not listed. ') + d.ExpectedName + '.';      // M23's words
+          recSkipped.textContent = !d.Skipped ? '' : (d.Skipped === 1 ? '1 video here is not listed. ' : d.Skipped + ' videos here are not listed. ') + d.ExpectedName + '.';      // M23's words
           var i = 0; d.Recordings.forEach(function (r, k) { if (r.Name === st.chosen) { i = k; } });
           if (d.Recordings.length) { recList.choose(i); if (keep) { recList.root.children[i].focus(); } pick(d.Recordings[i].Name, true); } else { st.chosen = null; drawDetail(null); }
         } else if (st.chosen) { pick(st.chosen, true); }
