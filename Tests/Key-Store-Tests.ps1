@@ -93,6 +93,17 @@ Check 'Platform.ps1 writes the real user side of the key store in exactly two pl
 Check 'Home-Model.ps1 writes neither the User nor the Machine scope itself: its key save and remove are Platform.ps1''s key store only (R16 fault 3, M20)' {
     $h = @(Find-ClipRealEnvWrite ([IO.File]::ReadAllText((Join-Path $root 'Home-Model.ps1')))); if ($h.Count) { throw "Home-Model.ps1 $($h -join ' | ')" }
 }
+Check 'no .ps1 of the app outside Tests\ writes the User or Machine environment scope, touches the registry''s Environment keys or runs the tool that sets them, but Platform.ps1, whose two writers (Set-ClipUserKey, Remove-ClipUserKey) the check above holds; M15''s pass code is a sealed FILE, not the environment (R16 fault 4, M20)' {
+    $skip = @('.git', 'tools', 'node_modules', 'Tests'); $n = 0; $hits = @()
+    $stack = New-Object Collections.Stack; $stack.Push($root)
+    while ($stack.Count) { $d = $stack.Pop()
+        foreach ($sub in @(Get-ChildItem -LiteralPath $d -Directory -Force -ErrorAction SilentlyContinue)) { if ($skip -notcontains $sub.Name -and -not ($sub.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $stack.Push($sub.FullName) } }
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Filter '*.ps1' -Force -ErrorAction SilentlyContinue)) {
+            if ($d -eq $root -and $f.Name -eq 'Platform.ps1') { continue }
+            $n++; foreach ($h in @(Find-ClipRealEnvWrite ([IO.File]::ReadAllText($f.FullName)))) { $hits += "$($f.FullName.Substring($root.Length).TrimStart('\', '/')) $h" } } }
+    if ($n -lt 50) { throw "only $n scripts were read: the walk missed the app" }
+    if ($hits.Count) { throw "$($hits.Count) write(s) to the real environment: $($hits -join ' | ')" }
+}
 
 if ($ksAlone) {
     Write-Output ''; Write-Output "$($script:pass) passed, $($script:fail) failed."

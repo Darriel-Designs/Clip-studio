@@ -277,7 +277,9 @@ Check 'R16 fault 2: no [Environment]::SetEnvironmentVariable in Remote-View.ps1 
     $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Remote-View.ps1'), [ref]$toks, [ref]$errs)
     if ($errs -and $errs.Count) { throw "Remote-View.ps1 does not parse: $($errs[0].Message)" }
     $calls = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and ([string]$n.Member.Value) -ieq 'SetEnvironmentVariable' -and ([string]$n.Expression.TypeName.Name) -ieq 'Environment' }, $true))
-    if ($calls.Count -lt 2) { throw "expected to find the SetEnvironmentVariable calls, found $($calls.Count)" }
+    if ($calls.Count -lt 1) { throw "expected to find the SetEnvironmentVariable calls, found $($calls.Count)" }      # M20: the User-scope removal (Remove-ClipRemoteLegacy) is Platform.ps1's Remove-ClipUserKey now (asserted next); the Process-scope one stays here
+    $leg = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Remove-ClipRemoteLegacy' }, $true))[0]
+    if (-not $leg -or $leg.Body.Extent.Text -notmatch '\bRemove-ClipUserKey \$n\b') { throw 'Remove-ClipRemoteLegacy does not remove the old User variable through Platform.ps1 Remove-ClipUserKey' }
     $bad = @()
     foreach ($c in $calls) {
         $a = @($c.Arguments); if ($a.Count -lt 2) { continue }

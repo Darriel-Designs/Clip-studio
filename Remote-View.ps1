@@ -295,7 +295,7 @@ function Remove-ClipRemoteLegacy {
         try { $o = [ordered]@{}; $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json; foreach ($p in $j.PSObject.Properties) { if ($p.Name -ne $n) { $o[$p.Name] = $p.Value } }; [IO.File]::WriteAllText($f, (([pscustomobject]$o) | ConvertTo-Json)); return $true }
         catch { Add-SilentError $_; return $false }
     }
-    try { [Environment]::SetEnvironmentVariable($n, [NullString]::Value, 'User'); return $true } catch { Add-SilentError $_; return $false }
+    try { Remove-ClipUserKey $n; return $true } catch { Add-SilentError $_; return $false }      # Platform.ps1's one writer of the user side ([NullString]::Value; M20, R16 fault 4)
 }
 function Get-ClipRemoteEntropy { return [Text.Encoding]::UTF8.GetBytes($script:ClipRemoteEntropy) }
 # The code out of the sealed file: '' when there is none or it cannot be opened (another account's, damaged).
