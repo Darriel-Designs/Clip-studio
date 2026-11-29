@@ -1,7 +1,7 @@
 /* The Stages page (Clip-Stages.ps1, Seat-Desk.ps1). One level of box (the audit, ruling 2): columns are divided by one hairline and items are rows with a hairline
    under each; a box stays only round a thumbnail and a text field. Red only on the rail's stopped stage and the Needs you count (ruling 3). Every colour is a
    ui.css variable; every rule is scoped under #page-stages. */
-#page-stages { position: relative; height: 100%; overflow-y: auto; overflow-x: hidden; padding-right: 8px; padding-left: calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px)); scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+#page-stages { position: relative; height: 100%; overflow-y: auto; overflow-x: hidden; padding-right: 8px; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
 #page-stages::-webkit-scrollbar { width: 6px; }
 #page-stages::-webkit-scrollbar-thumb { background: var(--thumb); }
 #page-stages p { margin: 0; }

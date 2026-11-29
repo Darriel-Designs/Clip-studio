@@ -1,7 +1,7 @@
 /* The My socials page (Clip-Socials.ps1): two columns as today (your handles on the left, the tag on the right), divided by one hairline instead of two boxes (the audit,
    ruling 2). Today's handles column is 448 + 26 wide at the window's scale and the tag column 430; here 660 and 430 with a 24 px gap each side of the hairline. */
 /* fluid: the handles take what is left, the tag column is 430 where there is room and narrower where there is not; the hairline sits in the 49 px between them */
-#page-socials { position: relative; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 49px clamp(320px, 38%, 430px); padding-left: calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px)); }
+#page-socials { position: relative; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 49px clamp(320px, 38%, 430px); }
 #page-socials .so-col { position: relative; top: 2px; min-width: 0; }
 #page-socials .so-left { grid-column: 1; }
 #page-socials .so-vrule { grid-column: 2; justify-self: center; width: 1px; min-height: 600px; background: var(--hair); }
