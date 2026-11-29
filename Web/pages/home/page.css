@@ -67,3 +67,6 @@
 #page-home .rc-act { display: flex; align-items: baseline; min-height: 30px; padding: 6px 0; border-bottom: 1px solid var(--hair); }
 #page-home .rc-act-t { flex: none; width: 70px; font-family: var(--font-mono); font-size: 12px; color: var(--sub); }
 #page-home .rc-act-s { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sub); }
+
+/* the type split (AMBER 11:15): mono for names, labels and numbers (--font-label, which the look picker defines; the condensed face until then), condensed for titles, buttons, choices and every sentence */
+#page-home .ui-label, #page-home .rc-flabel, #page-home .ui-field-label { font-family: var(--font-label, var(--font)); }

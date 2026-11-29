@@ -60,3 +60,6 @@
 #rv-chatrow { display: flex; align-items: center; margin-top: 8px; }
 #rv-chatrow .ui-field { flex: 1; min-width: 0; }
 #rv-chatrow .ui-pill { margin-left: 6px; }
+
+/* the type split (AMBER 11:15): mono for labels, names and short status (--font-label); condensed for titles, buttons, choices and sentences */
+#page-review .ui-label, #rv-paytext, #page-review .rv-rowlabel { font-family: var(--font-label, var(--font)); }

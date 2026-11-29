@@ -191,7 +191,7 @@
       function drawClip(c, newFile) {
         var t = clipName(c || {});
         iTitle.textContent = c ? t : ''; iTitle.title = c ? (c.Title ? c.Title : 'No headline is written for this clip: this is the song\'s name and where it is in the recording.') : '';
-        iNoHead.hidden = !c || !!c.Title;
+        iNoHead.hidden = true;      // never shown: "No headline yet" is filler (W-0591)
         ui.clear(iKind);
         if (c) {
           iKind.appendChild(sub(c.Kind + ', ' + c.Tag + ', ' + c.SizeMb + ' MB'));
@@ -480,7 +480,7 @@
         saveNumB.disabled = !r;
       }
       function drawRow(r, newFile) {
-        aTitle.textContent = r ? clipName(r) : ''; aNoHead.hidden = !r || !!r.Title;
+        aTitle.textContent = r ? clipName(r) : ''; aNoHead.hidden = true;
         ui.clear(aKind); if (r) { aKind.appendChild(sub(r.StageWord)); aKind.appendChild(sub('Recording: ' + recName(r.Recording, r.RecWhen))); ui.tip(aKind.lastChild, 'Recording: ' + r.Recording); }
         fillNumbers(r); drawFinish(r);
         if (!newFile) { return; }

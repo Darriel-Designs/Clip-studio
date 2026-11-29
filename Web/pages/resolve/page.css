@@ -16,3 +16,6 @@
 #page-resolve .rv-note-when { flex: none; width: 190px; color: var(--sub); font-family: var(--font-mono); font-size: 12px; }
 #page-resolve .rv-note-text { flex: 1; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
 #page-resolve .rv-nonotes { font-family: var(--font); font-size: 14px; line-height: 18px; color: var(--faint); }
+
+/* the type split (AMBER 11:15): mono for labels and short status (--font-label); condensed for titles and sentences */
+#page-resolve .ui-label, #page-resolve .rv-state { font-family: var(--font-label, var(--font)); }

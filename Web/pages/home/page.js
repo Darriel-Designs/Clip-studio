@@ -12,12 +12,19 @@
       var st = { data: null, sig: '', chosen: null, detail: null, watchers: {}, ai: null, poll: 0, learnHoldUntil: 0, afterGen: 0, docWhich: null, updateApply: false, aiAsked: false, tab: 'stream' };
 
       function sayErr(e) { return String((e && e.message) || e || 'Something went wrong.'); }
+      // the engine's "Pilot: Claude. Co-pilot: nobody." in words anyone gets
+      function plainSeats(t) {
+        var m = /^Pilot: (.+?)\. Co-pilot: (.*?)\.?$/.exec(String(t || '')); if (!m) { return t; }
+        if (/^nobody$/i.test(m[2])) { return m[1] + ' does the work. No second AI.'; }
+        var b = /^(.+?), (as backup|checking the pilot)$/.exec(m[2]);
+        return b ? (m[1] + ' does the work. ' + b[1] + (b[2] === 'as backup' ? ' is the backup.' : ' checks its work.')) : (m[1] + ' does the work. Second AI: ' + m[2] + '.');
+      }
       function row(cls, kids) { return el('div', cls, kids || []); }
 
       // ---------- column 1: the recordings ----------
       var c1 = el('div', { cls: 'rc-col rc-c1', id: 'rc-recs-col' });
       var recHead = ui.sectionLabel('Your recordings'); recHead.id = 'rc-rec-head'; c1.appendChild(recHead);
-      var recEmpty = ui.emptyLine('No recordings yet.', 'No recordings yet. They appear when Streamlabs finishes one.'); recEmpty.id = 'rc-rec-empty'; recEmpty.hidden = true; c1.appendChild(recEmpty);
+      var recEmpty = ui.emptyLine('No recordings yet.', 'No recordings yet. They show up here when one lands in your recordings folder.'); recEmpty.id = 'rc-rec-empty'; recEmpty.hidden = true; c1.appendChild(recEmpty);
       var recScroll = el('div', { cls: 'rc-recs ui-scroll' });
       var recList = ui.list({ label: 'Your recordings', make: makeRecRow, onPick: function (it) { pick(it.Name); } });
       recList.root.id = 'rc-recs'; recScroll.appendChild(recList.root); c1.appendChild(recScroll);
@@ -126,7 +133,7 @@
       // Your AI
       var A = panes.ai;
       var seatText = el('div', { cls: 'rc-text', id: 'rc-seats' }); A.appendChild(seatText);
-      var seatsBtn = ui.button('Choose the pilot and co-pilot', { tip: 'Pick which AI does the work, and an optional second AI that backs it up or checks it. Claude, OpenAI, Gemini, or a free model on this PC.', onClick: function () { api.navigate('ai'); } });
+      var seatsBtn = ui.button('Choose which AI does the work', { tip: 'Pick which AI does the work, and an optional second AI that backs it up or checks it. Claude, OpenAI, Gemini, or a free model on this PC.', onClick: function () { api.navigate('ai'); } });
       seatsBtn.id = 'rc-seatsbtn'; seatsBtn.classList.add('rc-wide'); A.appendChild(seatsBtn);
       var keyStatus = ui.statusLine(); keyStatus.root.id = 'rc-keystatus'; keyStatus.root.classList.add('rc-keystatus'); A.appendChild(keyStatus.root);
       var connect = ui.button('Connect with my Claude login', { tip: 'Signs the Claude tool on this PC in to your Claude account, in your browser. No API key needed.', onClick: function () {
@@ -242,6 +249,8 @@
           var keep = document.activeElement && recList.root.contains(document.activeElement);
           recList.setItems(d.Recordings);
           recEmpty.hidden = d.Recordings.length > 0; recScroll.hidden = d.Recordings.length === 0;
+          ui.tip(recEmpty, 'No recordings yet. They show up here when one lands in ' + (d.Folder || 'your recordings folder') + '.');
+          ui.tip(delWrap.button, 'Move the chosen recording to ' + (api.isMac() ? 'the Trash' : 'the Recycle Bin') + '. Clips and parts already made from it are kept.');
           var i = 0; d.Recordings.forEach(function (r, k) { if (r.Name === st.chosen) { i = k; } });
           if (d.Recordings.length) { recList.choose(i); if (keep) { recList.root.children[i].focus(); } pick(d.Recordings[i].Name, true); } else { st.chosen = null; drawDetail(null); }
         } else if (st.chosen) { pick(st.chosen, true); }
@@ -251,7 +260,7 @@
         if (!stale) { autoHl.set(a.AutoHighlights); kind.set(a.ContentKind); split.set(a.SplitMode); if (document.activeElement !== topic) { topic.value = a.Topic; } }
         camBox.hidden = !d.Machine.CamRecording; if (!stale) { camRec.set(a.CamOn); }
         if (camNote().textContent !== 'Talking to Streamlabs...' || !st.watchers['cam-setup']) { camNote().textContent = a.CamNote; }
-        seatText.textContent = d.Seats;
+        seatText.textContent = plainSeats(d.Seats);
         if (Date.now() > st.learnHoldUntil) { learn.set(d.Learning.Text); }
         ui.clear(actList);
         if (!d.Activity.length) { actList.appendChild(ui.emptyLine('Nothing in the log yet.')); }
@@ -361,7 +370,7 @@
       }
       function paintAi() {
         var a = st.ai; if (!a) { return; }
-        keyStatus.set(a.Status); seatText.textContent = a.Seats;
+        keyStatus.set(a.Status); seatText.textContent = plainSeats(a.Seats);
         connect.setText(a.ConnectText); connect.disabled = !a.Installed;
         var tidy = a.KeyTidy && !st.keyOpen;
         keyMore.hidden = tidy; keyToggle.hidden = !tidy;

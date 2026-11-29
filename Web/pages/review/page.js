@@ -228,7 +228,7 @@
         short(infoLine, c.Info, c.InfoTip);
         short(whyText, c.Why, c.WhyTip);
         needsText.hidden = !c.NeedsHeadline; short(needsText, c.NeedsText, c.NeedsTip);
-        short(hookText, c.HookNote, c.HookTip); short(payNote, c.PayoffNote, c.PayoffTip);
+        short(hookText, /^Not written:/.test(c.HookNote || '') ? '' : c.HookNote, c.HookTip); short(payNote, c.PayoffNote, c.PayoffTip);      // the one line above (Needs a headline...) already says what the long Not written line did
         fMore.open(!!c.NeedsHeadline);
         hear.set('both'); st.hear = 'both'; cap.set(c.CaptionFrom || 'both');
         trackRow.classList.toggle('rv-dim', !c.HasTracks); if (c.TrackTip) { ui.tip(trackRow, c.TrackTip); } else { trackRow.removeAttribute('title'); }
