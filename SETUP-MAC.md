@@ -41,6 +41,8 @@ You can start it from Terminal instead, in the Clip Studio folder: `./Start-Clip
 
 Clip Studio looks in your **Movies** folder. To use another folder, set `CLIPSTUDIO_RECORDINGS` to its path before you start it.
 
+**Do not point Clip Studio on the Mac at the PC's recordings folder over the network yet** (a shared folder or a network drive): the Mac copy could wipe the PC's record of which clips passed their check and which ones are posted. Use a folder on the Mac itself for now.
+
 ## What does not work on a Mac, and why
 
 Clip Studio says "Not available on this machine" in plain words where something cannot work. It does not pretend.
@@ -50,7 +52,7 @@ Clip Studio says "Not available on this machine" in plain words where something 
 - **Reading the player off the screen and finding faces.** The helper that does this exists only on Windows. Anything that needs it is skipped.
 - **Captions.** They need an ffmpeg with the `whisper` filter placed in `tools/ffmpeg`, and the speech model in `tools/models`. A Homebrew ffmpeg alone does not give you captions.
 - **The cover picture on a clip, and "Post for me".** They need Google Chrome or Microsoft Edge installed (Safari cannot be driven this way). Without one, the clip gets the plain headline box and "Post for me" says it is not available.
-- **Brand type pairs.** Clip Studio does not list your installed fonts yet, so only the first type pair can be used on a Mac.
+- **Brand type pairs.** Clip Studio reads the fonts in the Mac's font folders (the system's, `/Library/Fonts` and your own `Library/Fonts`, and folders inside them), and offers a pair when its fonts are there. Fonts in the old `.dfont` format are not read, and a font you install while Clip Studio is running is seen after you start it again.
 - **Keeping a key safely.** It uses the Mac's Keychain. The first time, the Mac may ask you to allow it.
 - **Delete to the Trash.** It goes through Finder. The first time, the Mac asks whether Terminal may control Finder. If you say No, the delete does not happen.
 
