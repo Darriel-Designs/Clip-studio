@@ -89,6 +89,18 @@ return { fails: fails, seen: seen };
         Wait-WebReady $ed 'preview' 60
         $pages = @(Invoke-WebJsBody $ed "return Object.keys(ClipStudio.menu.rows);") | ForEach-Object { $_ }
         if (-not $pages.Count) { throw 'the menu lists no pages' }
+        # NEGATIVE CONTROL: check (b) must be able to fail. On the Preview with the menu open, a test-only box is put under the open panel; the check must name it; with the box taken away the page must be clean again.
+        Check 'check (b) can fail: a box put under the open panel is reported by name, and the page is clean again once it is removed' {
+            $base = Get-MfFacts $ed ($mfMain.Url + '&page=preview&menu=open') 'preview' 1500 980
+            if (@($base.fails).Count) { throw "the Preview was not clean to start with: $(@($base.fails) -join ' | ')" }
+            [void](Invoke-WebJs $ed "(function () { var d = document.createElement('div'); d.id = 'mf-probe'; d.textContent = 'fit probe'; d.style.position = 'fixed'; d.style.left = '120px'; d.style.top = '300px'; d.style.zIndex = '1'; document.getElementById('host').appendChild(d); return 1; })()")
+            $hit = Invoke-WebJsBody $ed $mfJs
+            $named = @($hit.fails | Where-Object { $_ -match 'mf-probe' -and $_ -match 'lies under side-menu' })
+            [void](Invoke-WebJs $ed "(function () { var d = document.getElementById('mf-probe'); if (d) { d.parentNode.removeChild(d); } return 1; })()")
+            $after = Invoke-WebJsBody $ed $mfJs
+            if (-not $named.Count) { throw "check (b) did not report the box under the panel: $(@($hit.fails) -join ' | ')" }
+            if (@($after.fails).Count) { throw "after the box was removed the page still fails: $(@($after.fails) -join ' | ')" }
+        }
         foreach ($cb in $combos) {
             $w = $cb[0]; $h = $cb[1]; $mn = $cb[2]
             foreach ($pg in $pages) {
