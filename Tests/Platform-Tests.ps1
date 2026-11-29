@@ -2,7 +2,19 @@
 # what a program is called, where the user's data lives, how a hidden child starts, which processes are its own jobs,
 # and the two answers that differ between PowerShell 5.1 and 7 (dates in JSON, escaping in an address).
 # Every check runs under Windows PowerShell 5.1 AND PowerShell 7, and says the same thing under both.
-# Dot-sourced by Run-Tests.ps1 (Check, Equal, $root, $tmp come from there). ASCII-only source.
+# Dot-sourced by Run-Tests.ps1 (Check, Equal, $root, $tmp come from there); also runs on its own:
+#     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Platform-Tests.ps1      (or the same with pwsh)
+# ASCII-only source.
+$plAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($plAlone) {
+    $ErrorActionPreference = 'Stop'
+    $root = Split-Path $PSScriptRoot -Parent
+    $script:pass = 0; $script:fail = 0; $script:skipNotes = @()
+    function Check([string]$name, [scriptblock]$test) { try { $r = & $test; if ($r -eq $false) { throw 'returned false' }; $script:pass++; Write-Output "  ok    $name" } catch { $script:fail++; Write-Output "  FAIL  $name  ->  $($_.Exception.Message)" } }
+    function Equal($got, $want) { if ("$got" -cne "$want") { throw "got '$got', wanted '$want'" } }
+    . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Hook-Cover.ps1')
+    $tmp = Join-Path (Get-ClipTempDir) ('clipstudio-platform-tests-' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Force $tmp)
+}
 Write-Output 'What this machine is (Platform.ps1):'
 $plT = Join-Path $tmp ('platform-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force $plT | Out-Null
 $plCore = ($PSVersionTable.PSEdition -eq 'Core')
@@ -69,4 +81,228 @@ Check 'a recording''s path becomes the same timeline address under 5.1 and 7 (ta
     if (-not (Get-Command ConvertTo-FileUrl -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Resolve-Timeline.ps1') }
     $p = 'D:\My Videos\2026-01-02 03-04-05 (take 1).mkv'; $u = ConvertTo-FileUrl $p; Equal $u 'file:///D:/My%20Videos/2026-01-02%2003-04-05%20(take%201).mkv'; Equal (ConvertFrom-FileUrl $u) $p
     & { function Test-ClipIsWindows { $false }; $m = '/Users/me/Movies/2026-01-02 03-04-05 (take 1).mov'; $mu = ConvertTo-FileUrl $m; Equal $mu 'file:///Users/me/Movies/2026-01-02%2003-04-05%20(take%201).mov'; Equal (ConvertFrom-FileUrl $mu) $m } }
+# ----- P1 (11-28): the platform answers the pages ask for -----
+# Each Windows answer is compared with the call the screens make today; each Mac branch runs here through the pretend
+# seam (CLIP_PLATFORM_TEST=1, CLIP_PLATFORM=mac) with stand-ins for security, osascript, open, xcode-select and python3
+# first on the PATH, which record their arguments. Nothing here opens a window, touches the Recycle Bin or the owner's
+# keychain: file actions go through CLIP_FILEOPS_STUB, and the one real Windows key write uses a throwaway name.
+$plSt = Join-Path $plT 'standins'; [void](New-Item -ItemType Directory -Force $plSt)
+$plLog = Join-Path $plT 'standins.log'
+$plRec = '$l = [string]$env:PL_STANDIN_LOG; if ($l) { [IO.File]::AppendAllText($l, ((ConvertTo-Json -Compress -InputObject ([ordered]@{ tool = $plTool; args = @($args | ForEach-Object { [string]$_ }) })) + "`n")) }'
+[IO.File]::WriteAllText((Join-Path $plSt 'osascript.ps1'), "`$plTool = 'osascript'`r`n$plRec`r`n" + @'
+if ($env:PL_OSA -eq 'delete' -and $args[1] -match 'POSIX file "(.*)"$') { [IO.File]::Delete(($Matches[1] -replace '\\"', '"' -replace '\\\\', '\')); exit 0 }
+Write-Output 'execution error: Not authorised to send Apple events to Finder. (-1743)'; exit 1
+'@)
+[IO.File]::WriteAllText((Join-Path $plSt 'open.ps1'), "`$plTool = 'open'`r`n$plRec`r`nexit 0`r`n")
+[IO.File]::WriteAllText((Join-Path $plSt 'xcode-select.ps1'), "`$plTool = 'xcode-select'`r`n$plRec`r`nexit ([int]`$env:PL_XCS)`r`n")
+[IO.File]::WriteAllText((Join-Path $plSt 'python3.ps1'), "`$plTool = 'python3'`r`n$plRec`r`nexit 0`r`n")
+[IO.File]::WriteAllText((Join-Path $plSt 'security.ps1'), "`$plTool = 'security'`r`n$plRec`r`n" + @'
+$f = [string]$env:PL_SEC_STORE; $s = @{}; if ([IO.File]::Exists($f)) { foreach ($p in (Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).PSObject.Properties) { $s[$p.Name] = [string]$p.Value } }
+$o = @{}; for ($i = 1; $i -lt $args.Count; $i++) { $a = [string]$args[$i]; if ($a -in '-s', '-a', '-w' -and $i + 1 -lt $args.Count) { $o[$a] = [string]$args[$i + 1]; $i++ } elseif ($a -eq '-w') { $o['print'] = $true } }
+$k = "$($o['-s'])|$($o['-a'])"
+switch ([string]$args[0]) {
+    'add-generic-password' { $s[$k] = $o['-w']; [IO.File]::WriteAllText($f, (ConvertTo-Json $s)); exit 0 }
+    'find-generic-password' { if (-not $s.ContainsKey($k)) { exit 44 }; if ($o['print']) { Write-Output $s[$k] } else { Write-Output 'keychain: "login.keychain-db"' }; exit 0 }
+    'delete-generic-password' { if (-not $s.ContainsKey($k)) { exit 44 }; $s.Remove($k); [IO.File]::WriteAllText($f, (ConvertTo-Json $s)); exit 0 }
+}
+exit 2
+'@)
+# Runs $Body as a Mac: the pretend seam on, the stand-ins first on the PATH, every seam this file sets put back after.
+function Invoke-PlAsMac([scriptblock]$Body) {
+    $keep = @{}; foreach ($n in 'CLIP_PLATFORM_TEST', 'CLIP_PLATFORM', 'PATH', 'PL_STANDIN_LOG', 'PL_SEC_STORE', 'CLIP_TRASH_DIR', 'CLIP_FILEOPS_STUB', 'CLIP_BROWSER_EXE', 'CLIPSTUDIO_PYTHON') { $keep[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+    try {
+        $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; $env:PATH = $plSt + [IO.Path]::PathSeparator + $env:PATH; $env:PL_STANDIN_LOG = $plLog
+        if (Test-Path -LiteralPath $plLog) { Remove-Item -LiteralPath $plLog -Force }
+        & $Body
+    } finally { foreach ($n in @($keep.Keys)) { [Environment]::SetEnvironmentVariable($n, $keep[$n], 'Process') } }
+}
+function Get-PlCalls { if (-not (Test-Path -LiteralPath $plLog)) { return @() }; return @(Get-Content -LiteralPath $plLog | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) }
+
+Check 'P1''s answers are loaded: capabilities, the lock, the bin, show file, the browser, the key store, the typeface file, Python' {
+    foreach ($fn in 'Get-ClipCapabilities', 'Use-ClipFileLock', 'Test-ClipFileLockHeld', 'Remove-ClipFileToBin', 'Show-ClipFile', 'Get-ClipShowFileCall', 'Get-ClipBrowserExe', 'Save-AiKey', 'Remove-AiKey', 'Test-AiKeyThere', 'Get-AiKey', 'Get-ClipFontFile', 'Get-ClipFontFileSaid', 'Find-ClipPython', 'Get-ClipMacTool', 'Invoke-ClipToolTimed') {
+        if (-not (Get-Command $fn -CommandType Function -ErrorAction SilentlyContinue)) { throw "$fn is not loaded" } } }
+Check 'the pretend seam: CLIP_PLATFORM is read only with CLIP_PLATFORM_TEST=1, and then both answers follow it' {
+    $a = $env:CLIP_PLATFORM_TEST; $b = $env:CLIP_PLATFORM
+    try {
+        $env:CLIP_PLATFORM_TEST = $null; $env:CLIP_PLATFORM = 'mac'; Equal (Test-ClipIsWindows) $true; Equal (Test-ClipIsMac) $false
+        $env:CLIP_PLATFORM_TEST = '1'; Equal (Test-ClipIsWindows) $false; Equal (Test-ClipIsMac) $true; Equal (Get-ClipToolName 'ffmpeg') 'ffmpeg'
+        $env:CLIP_PLATFORM = 'windows'; Equal (Test-ClipIsWindows) $true; Equal (Test-ClipIsMac) $false
+        $env:CLIP_PLATFORM = 'beos'; Equal (Test-ClipIsWindows) $true; Equal (Test-ClipIsMac) $false
+    } finally { $env:CLIP_PLATFORM_TEST = $a; $env:CLIP_PLATFORM = $b }
+    Equal (Test-ClipIsWindows) $true; Equal (Get-ClipToolName 'ffmpeg') 'ffmpeg.exe' }
+
+Check 'what this PC can do: on Windows every answer is what the routes ask today (camera, Streamlabs, CapCut kit, bin, show file and key store: Windows), the browser is Edge where Hook-Cover looks' {
+    $c = Get-ClipCapabilities
+    Equal (@($c.Keys) -join ',') 'Windows,Mac,Camera,Streamlabs,CapCut,Resolve,Browser,Bin,Keychain,ShowFile,KeyStore'
+    Equal $c.Windows $true; Equal $c.Mac $false; Equal $c.Camera $true; Equal $c.Streamlabs $true; Equal $c.CapCut $true; Equal $c.Resolve $true
+    Equal $c.Bin $true; Equal $c.Keychain $false; Equal $c.ShowFile $true; Equal $c.KeyStore $true
+    Equal $c.Browser ([bool](Get-EdgePath))
+    foreach ($k in @($c.Keys)) { if ($c[$k] -isnot [bool]) { throw "$k is a $($c[$k].GetType().Name), not a bool" } } }
+Check 'what a Mac can do (pretend): no camera, Streamlabs or CapCut kit, no Resolve until Get-ResolveInfo finds it; the bin, show file and the Keychain through Apple''s own tools; the browser only when there is one' {
+    Invoke-PlAsMac {
+        $env:CLIP_BROWSER_EXE = Join-Path $plT 'no-such-browser'
+        $c = & { function Get-ResolveInfo { [pscustomobject]@{ Installed = $false } }; function Get-CapCutDraftsDir { $null }; Get-ClipCapabilities }
+        Equal $c.Windows $false; Equal $c.Mac $true; Equal $c.Camera $false; Equal $c.Streamlabs $false; Equal $c.CapCut $false; Equal $c.Resolve $false
+        Equal $c.Bin $true; Equal $c.Keychain $true; Equal $c.ShowFile $true; Equal $c.KeyStore $true; Equal $c.Browser $false
+        $fake = Join-Path $plT 'Google Chrome'; [IO.File]::WriteAllText($fake, ''); $env:CLIP_BROWSER_EXE = $fake; Equal (Get-ClipCapabilities).Browser $true
+        & { function Get-ResolveInfo { [pscustomobject]@{ Installed = $true } }; function Get-CapCutDraftsDir { '/Users/me/Movies/CapCut' }; $d = Get-ClipCapabilities; Equal $d.Resolve $true; Equal $d.CapCut $true }
+        & { function Get-ClipMacTool { $null }; $d = Get-ClipCapabilities; Equal $d.Keychain $false; Equal $d.KeyStore $false; Equal $d.ShowFile $false; Equal $d.Bin $true } } }
+
+Check 'the lock: the script''s answer comes back (with its arguments), the lock is held while it runs, a second take in the same moment is refused "Busy", -RunAnyway runs without it, and the file is gone after on Windows' {
+    $n = 'p1-test-' + [Guid]::NewGuid().ToString('N'); $f = Get-ClipLockFile $n
+    Equal (Split-Path $f -Parent) (Join-Path (Get-ClipTempDir) 'clipstudio-locks')
+    Equal (Use-ClipFileLock -Name $n -Script { param($a, $b) $a + $b } -ArgumentList 2, 3) 5
+    $inner = Use-ClipFileLock -Name $n -Script {
+        $held = Test-ClipFileLockHeld $n; $busy = ''
+        try { [void](Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { 'second' }) } catch { $busy = $_.Exception.Message }
+        $any = Use-ClipFileLock -Name $n -TimeoutMs 100 -RunAnyway -Script { 'ran anyway' }
+        @($held, $busy, $any) }
+    Equal $inner[0] $true; if ($inner[1] -notlike "Busy: another job holds '$n'*") { throw "the second take said '$($inner[1])'" }; Equal $inner[2] 'ran anyway'
+    Equal (Test-ClipFileLockHeld $n) $false; Equal ([IO.File]::Exists($f)) $false
+    $threw = $false; try { Use-ClipFileLock -Name $n -Script { throw 'inside' } } catch { $threw = ($_.Exception.Message -eq 'inside') }; Equal $threw $true; Equal (Test-ClipFileLockHeld $n) $false
+    Equal (Split-Path (Get-ClipLockFile 'ClipStudioAfterStream-a b/c:d') -Leaf) 'ClipStudioAfterStream-a_b_c_d.lock' }
+Check 'the lock without delete-on-close (the Mac way, pretend): held, refused, let go; the file stays in the temp folder' {
+    Invoke-PlAsMac {
+        $n = 'p1-mac-' + [Guid]::NewGuid().ToString('N'); $f = Get-ClipLockFile $n
+        $r = Use-ClipFileLock -Name $n -Script { $b = ''; try { [void](Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { 1 }) } catch { $b = $_.Exception.GetType().Name }; @((Test-ClipFileLockHeld $n), $b) }
+        Equal $r[0] $true; Equal $r[1] 'TimeoutException'; Equal (Test-ClipFileLockHeld $n) $false; Equal ([IO.File]::Exists($f)) $true
+        Equal (Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { 'again' }) 'again'; Remove-Item -LiteralPath $f -Force } }
+Check 'the lock across processes: while a child of this PowerShell holds it, this process waits for it (or is refused at once); a killed holder leaves it free' {
+    $n = 'p1-x-' + [Guid]::NewGuid().ToString('N'); $mark = Join-Path $plT "$n.started"; $s = Join-Path $plT 'plat-locker.ps1'
+    [IO.File]::WriteAllText($s, "param([string]`$Name, [string]`$Mark, [int]`$Ms)`r`n. '$((Join-Path $root 'Platform.ps1') -replace "'", "''")'`r`nUse-ClipFileLock -Name `$Name -Script { [IO.File]::WriteAllText(`$Mark, 'held'); Start-Sleep -Milliseconds `$Ms }`r`n")
+    $p = Start-ClipChild -Script $s -More "-Name $n -Mark `"$mark`" -Ms 2500"
+    try {
+        for ($i = 0; $i -lt 200 -and -not [IO.File]::Exists($mark); $i++) { Start-Sleep -Milliseconds 50 }; if (-not [IO.File]::Exists($mark)) { throw 'the child never took the lock' }
+        Equal (Test-ClipFileLockHeld $n) $true
+        $busy = $false; try { [void](Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { 1 }) } catch { $busy = $true }; Equal $busy $true
+        $sw = [Diagnostics.Stopwatch]::StartNew(); $got = Use-ClipFileLock -Name $n -TimeoutMs 15000 -Script { 'mine' }; $ms = $sw.ElapsedMilliseconds
+        Equal $got 'mine'; if ($ms -lt 300) { throw "it did not wait for the child ($ms ms)" }
+        if (-not $p.WaitForExit(15000)) { throw 'the child did not end' }; Equal $p.ExitCode 0
+    } finally { if (-not $p.HasExited) { Stop-ClipProcessTree $p } }
+    Remove-Item -LiteralPath $mark -Force -ErrorAction SilentlyContinue
+    $p2 = Start-ClipChild -Script $s -More "-Name $n -Mark `"$mark`" -Ms 60000"
+    try { for ($i = 0; $i -lt 200 -and -not [IO.File]::Exists($mark); $i++) { Start-Sleep -Milliseconds 50 }; Equal (Test-ClipFileLockHeld $n) $true } finally { Stop-ClipProcessTree $p2 }
+    if (-not $p2.WaitForExit(10000)) { throw 'the holder was not stopped' }
+    Equal (Use-ClipFileLock -Name $n -TimeoutMs 3000 -Script { 'free' }) 'free' }
+
+Check 'a program run with a time limit (the Finder''s first-time question cannot hang a delete): its words and exit code come back, its arguments arrive exactly (spaces, quotes, backslashes, empty), and one that runs too long is ended' {
+    $s = Join-Path $plT 'plat-tool.ps1'
+    [IO.File]::WriteAllText($s, "`$i = [array]::IndexOf(@(`$args), '-Sleep'); if (`$i -ge 0) { Start-Sleep -Seconds ([int]`$args[`$i + 1]) }`r`n`$Code = 0; `$i = [array]::IndexOf(@(`$args), '-Code'); if (`$i -ge 0) { `$Code = [int]`$args[`$i + 1] }`r`n[IO.File]::WriteAllText('$((Join-Path $plT 'argv.json') -replace "'", "''")', (ConvertTo-Json -Compress -InputObject @([Environment]::GetCommandLineArgs())))`r`nWrite-Output 'said this'`r`nexit `$Code`r`n")
+    $me = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName; $base = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $s)
+    $r = Invoke-ClipToolTimed $me ($base + @('-Code', '3')) 60000; Equal $r.Code 3; Equal $r.Out 'said this'; Equal $r.TimedOut $false
+    $odd = @('a b', 'say "hi"', 'C:\x y\', 'tell application "Finder" to delete POSIX file "/Users/me/a \"b\".mp4"')
+    foreach ($a in $odd) { $q = ConvertTo-ClipArgText $a; $r = Invoke-ClipToolTimed $me ($base + @($a)) 60000
+        $got = @((Get-Content -LiteralPath (Join-Path $plT 'argv.json') -Raw | ConvertFrom-Json)); Equal $got[$got.Count - 1] $a }
+    Equal (ConvertTo-ClipArgText 'plain') 'plain'; Equal (ConvertTo-ClipArgText '') '""'; Equal (ConvertTo-ClipArgText 'a\b c\') '"a\b c\\"'; Equal (ConvertTo-ClipArgText 'x"y') '"x\"y"'
+    $sw = [Diagnostics.Stopwatch]::StartNew(); $r = Invoke-ClipToolTimed $me ($base + @('-Sleep', '30')) 1500
+    Equal $r.TimedOut $true; if ($sw.ElapsedMilliseconds -gt 10000) { throw "it took $($sw.ElapsedMilliseconds) ms to give up" } }
+Check 'the bin on Windows (recorded, CLIP_FILEOPS_STUB): the screens'' own DeleteFile call to the Recycle Bin, OnlyErrorDialogs by default, AllDialogs with No keeping the file (Clip-Home); the file is gone from its place' {
+    $was = $env:CLIP_FILEOPS_STUB; $log = Join-Path $plT 'fileops-win.log'; $env:CLIP_FILEOPS_STUB = $log
+    try {
+        $a = Join-Path $plT 'del me.mp4'; [IO.File]::WriteAllText($a, 'x'); $b = Join-Path $plT 'del me too.mkv'; [IO.File]::WriteAllText($b, 'y')
+        $r = Remove-ClipFileToBin -Path $a; Equal $r.ok $true; Equal $r.said 'Sent to the Recycle Bin.'; Equal ([IO.File]::Exists($a)) $false
+        $r = Remove-ClipFileToBin -Path $b -Dialogs AllDialogs; Equal $r.ok $true
+        $l = @(Get-Content -LiteralPath $log | ForEach-Object { $_ | ConvertFrom-Json }); Equal $l.Count 2
+        Equal $l[0].op 'bin'; Equal $l[0].exe 'Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile'; Equal (@($l[0].args) -join '|') "$a|OnlyErrorDialogs|SendToRecycleBin|ThrowException"
+        Equal (@($l[1].args) -join '|') "$b|AllDialogs|SendToRecycleBin|DoNothing"; Equal $l[1].mac $false
+        Equal (@(Get-ChildItem -LiteralPath "$log.bin").Count) 2
+        $r = Remove-ClipFileToBin -Path $a; Equal $r.ok $false; Equal $r.said "It is not there any more: $a"
+    } finally { $env:CLIP_FILEOPS_STUB = $was } }
+Check 'the bin''s real Windows call is there under this PowerShell: Microsoft.VisualBasic DeleteFile with the 3 and 4 argument forms the screens use (not called: it would put a file in the owner''s bin)' {
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $m = @([Microsoft.VisualBasic.FileIO.FileSystem].GetMethods() | Where-Object { $_.Name -eq 'DeleteFile' } | ForEach-Object { (@($_.GetParameters() | ForEach-Object { $_.ParameterType.Name }) -join ',') })
+    foreach ($want in 'String,UIOption,RecycleOption', 'String,UIOption,RecycleOption,UICancelOption') { if ($m -notcontains $want) { throw "no DeleteFile($want): $($m -join ' / ')" } } }
+Check 'the bin on a Mac (pretend): the Finder deletes it through osascript (the path quoted for AppleScript); when the Finder may not, it is moved into the Trash folder, a second one of the same name beside the first' {
+    Equal (ConvertTo-ClipAppleScriptText '/Users/me/a "b" \c.mp4') '/Users/me/a \"b\" \\c.mp4'
+    Invoke-PlAsMac {
+        $tr = Join-Path $plT 'Trash'; $env:CLIP_TRASH_DIR = $tr; $env:CLIP_FILEOPS_STUB = $null
+        $a = Join-Path $plT 'mac clip.mp4'; [IO.File]::WriteAllText($a, 'x')
+        $env:PL_OSA = 'delete'; try { $r = Remove-ClipFileToBin -Path $a } finally { $env:PL_OSA = $null }
+        Equal $r.ok $true; Equal $r.said 'Sent to the Trash.'; Equal ([IO.File]::Exists($a)) $false
+        $c = @(Get-PlCalls); Equal $c.Count 1; Equal $c[0].tool 'osascript'; Equal $c[0].args[0] '-e'; Equal $c[0].args[1] ('tell application "Finder" to delete POSIX file "' + ($a -replace '\\', '\\') + '"')
+        foreach ($i in 1, 2) { [IO.File]::WriteAllText($a, "v$i"); $r = Remove-ClipFileToBin -Path $a; Equal $r.ok $true; Equal ([IO.File]::Exists($a)) $false }
+        $in = @(Get-ChildItem -LiteralPath $tr | Sort-Object Name); Equal $in.Count 2; Equal ([IO.File]::ReadAllText((Join-Path $tr 'mac clip.mp4'))) 'v1'
+        if (@($in | Where-Object { $_.Name -match '^mac clip \d\d-\d\d-\d\d-\d\d\d\.mp4$' }).Count -ne 1) { throw "the second is $(@($in | ForEach-Object Name) -join ' / ')" } } }
+
+Check 'show a file on Windows (recorded): explorer.exe /select,"<file>" exactly as the screens start it; -Folder opens the folder (a file''s own); a file that is gone is said, not shown' {
+    $was = $env:CLIP_FILEOPS_STUB; $log = Join-Path $plT 'fileops-show.log'; $env:CLIP_FILEOPS_STUB = $log
+    try {
+        $f = Join-Path $plT 'show me (take 1).mp4'; [IO.File]::WriteAllText($f, 'x')
+        $c = Get-ClipShowFileCall -Path $f; Equal $c.Exe 'explorer.exe'; Equal $c.Args "/select,`"$f`""
+        $c = Get-ClipShowFileCall -Path $plT -Folder; Equal $c.Args "`"$plT`""; Equal (Get-ClipShowFileCall -Path $f -Folder).Args "`"$plT`""
+        $r = Show-ClipFile -Path $f; Equal $r.ok $true; $r = Show-ClipFile -Path $f -Folder; Equal $r.ok $true
+        $l = @(Get-Content -LiteralPath $log | ForEach-Object { $_ | ConvertFrom-Json }); Equal $l.Count 2; Equal $l[0].op 'show'; Equal $l[0].exe 'explorer.exe'; Equal (@($l[0].args) -join '') "/select,`"$f`""; Equal $l[1].op 'folder'; Equal (@($l[1].args) -join '') "`"$plT`""
+        $r = Show-ClipFile -Path (Join-Path $plT 'gone.mp4'); Equal $r.ok $false; if ($r.said -notlike 'It is not there any more:*') { throw $r.said }
+    } finally { $env:CLIP_FILEOPS_STUB = $was } }
+Check 'show a file on a Mac (pretend): open -R <file>, and open <folder> with -Folder' {
+    Invoke-PlAsMac {
+        $env:CLIP_FILEOPS_STUB = $null; $f = Join-Path $plT 'mac show.mp4'; [IO.File]::WriteAllText($f, 'x')
+        $r = Show-ClipFile -Path $f; Equal $r.ok $true; $r = Show-ClipFile -Path $f -Folder; Equal $r.ok $true
+        $c = @(Get-PlCalls); Equal $c.Count 2; Equal $c[0].tool 'open'; Equal (@($c[0].args) -join '|') "-R|$f"; Equal (@($c[1].args) -join '|') $plT } }
+
+Check 'the browser: on Windows exactly Hook-Cover''s Get-EdgePath; CLIP_BROWSER_EXE when that file is there, nothing when it is not; a Mac looks for Chrome, then Edge, never Safari' {
+    $was = $env:CLIP_BROWSER_EXE
+    try {
+        $env:CLIP_BROWSER_EXE = $null; Equal (Get-ClipBrowserExe) (Get-EdgePath)
+        $fake = Join-Path $plT 'chrome.exe'; [IO.File]::WriteAllText($fake, ''); $env:CLIP_BROWSER_EXE = $fake; Equal (Get-ClipBrowserExe) $fake
+        $env:CLIP_BROWSER_EXE = Join-Path $plT 'missing.exe'; if ($null -ne (Get-ClipBrowserExe)) { throw 'a missing CLIP_BROWSER_EXE gave a browser' }
+    } finally { $env:CLIP_BROWSER_EXE = $was }
+    Invoke-PlAsMac { $h = Get-ClipDataDir 'Home'; $l = @(Get-ClipBrowserCandidates)
+        Equal $l.Count 4; Equal $l[0] (Join-Path '/Applications' 'Google Chrome.app/Contents/MacOS/Google Chrome'); Equal $l[1] (Join-Path '/Applications' 'Microsoft Edge.app/Contents/MacOS/Microsoft Edge')
+        Equal $l[2] (Join-Path (Join-Path $h 'Applications') 'Google Chrome.app/Contents/MacOS/Google Chrome'); if (@($l | Where-Object { $_ -match 'Safari' }).Count) { throw 'Safari is listed' } } }
+
+Check 'the key store on Windows: the User variable and this process, as Clip-Ai saves and removes it; Test-AiKeyThere reads User (and -OrMachine the machine one); a bad name or an empty key is refused and nothing is written' {
+    $n = 'CLIPSTUDIO_P1TEST_' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpperInvariant()
+    try {
+        $r = Save-AiKey -Name $n -Key '  sk-test-123  '; Equal $r.ok $true
+        Equal ([Environment]::GetEnvironmentVariable($n, 'User')) 'sk-test-123'; Equal ([Environment]::GetEnvironmentVariable($n, 'Process')) 'sk-test-123'
+        Equal (Test-AiKeyThere -Name $n) $true; Equal (Get-AiKey -Name $n) 'sk-test-123'
+        [Environment]::SetEnvironmentVariable($n, $null, 'Process'); Equal (Get-AiKey -Name $n) 'sk-test-123'
+        $r = Remove-AiKey -Name $n; Equal $r.ok $true; Equal ([Environment]::GetEnvironmentVariable($n, 'User')) ''; Equal ([Environment]::GetEnvironmentVariable($n, 'Process')) ''
+        Equal (Test-AiKeyThere -Name $n) $false; Equal (Test-AiKeyThere -Name $n -OrMachine) $false; if ($null -ne (Get-AiKey -Name $n)) { throw 'a removed key came back' }
+        $r = Save-AiKey -Name $n -Key '   '; Equal $r.ok $false; Equal $r.said 'No key was given.'; Equal ([Environment]::GetEnvironmentVariable($n, 'User')) ''
+        $r = Save-AiKey -Name 'A B;C' -Key 'x'; Equal $r.ok $false; Equal (Test-AiKeyThere -Name 'A B;C') $false
+    } finally { [Environment]::SetEnvironmentVariable($n, $null, 'User'); [Environment]::SetEnvironmentVariable($n, $null, 'Process') } }
+Check 'the key store on a Mac (pretend): the login Keychain through security (service ClipStudio, account the key''s name), found, read for the engine, removed, a second remove says none was saved' {
+    Invoke-PlAsMac {
+        $env:PL_SEC_STORE = Join-Path $plT 'keychain.json'; $n = 'ANTHROPIC_API_KEY_P1TEST'; $keepK = [Environment]::GetEnvironmentVariable($n, 'Process')
+        try {
+            Equal (Test-AiKeyThere -Name $n) $false
+            $r = Save-AiKey -Name $n -Key 'sk-mac-1'; Equal $r.ok $true; Equal $r.said 'Saved in your Keychain.'
+            Equal (Test-AiKeyThere -Name $n) $true; [Environment]::SetEnvironmentVariable($n, $null, 'Process'); Equal (Get-AiKey -Name $n) 'sk-mac-1'
+            $r = Remove-AiKey -Name $n; Equal $r.ok $true; Equal $r.said 'Removed.'; Equal (Test-AiKeyThere -Name $n) $false; if ($null -ne (Get-AiKey -Name $n)) { throw 'a removed key came back' }
+            $r = Remove-AiKey -Name $n; Equal $r.ok $true; Equal $r.said 'No key was saved.'
+            $c = @(Get-PlCalls | Where-Object { $_.tool -eq 'security' } | ForEach-Object { @($_.args) -join ' ' })
+            Equal $c[0] "find-generic-password -s ClipStudio -a $n"; Equal $c[1] "add-generic-password -U -s ClipStudio -a $n -w sk-mac-1"
+            Equal $c[3] "find-generic-password -s ClipStudio -a $n -w"; Equal $c[4] "delete-generic-password -s ClipStudio -a $n"
+            if (@(Get-PlCalls | Where-Object { $_.tool -ne 'security' }).Count -ne 0) { throw 'something other than security was asked' }
+        } finally { [Environment]::SetEnvironmentVariable($n, $keepK, 'Process') }
+        & { function Get-ClipMacTool { $null }; $r = Save-AiKey -Name 'X_KEY' -Key 'k'; Equal $r.ok $false; if ($r.said -notlike 'Not available on this machine:*') { throw $r.said } } } }
+
+Check 'a typeface file: on Windows <WINDIR>\Fonts\<name>.ttf exactly as Make-FreeCut looks; on a Mac (pretend) Arial Bold and Impact by their Mac names, Segoe UI said to be missing, Arial Bold instead with -Fallback' {
+    foreach ($wf in 'arialbd', 'impact', 'seguisb') { $want = Join-Path $env:WINDIR "Fonts\$wf.ttf"; if (Test-Path $want) { Equal (Get-ClipFontFile $wf) $want; Equal (Get-ClipFontFileSaid $wf) '' } elseif ($null -ne (Get-ClipFontFile $wf)) { throw "$wf is not on this PC but was found" } }
+    $fd = Join-Path $plT 'macfonts'; $sup = Join-Path $fd 'Supplemental'; [void](New-Item -ItemType Directory -Force $sup)
+    foreach ($ff in 'Arial Bold.ttf', 'Impact.ttf') { [IO.File]::WriteAllText((Join-Path $sup $ff), '') }
+    Invoke-PlAsMac { & { function Get-ClipFontDirs { @($fd, $sup) }
+        Equal (Get-ClipFontFile 'arialbd') (Join-Path $sup 'Arial Bold.ttf'); Equal (Get-ClipFontFile 'impact') (Join-Path $sup 'Impact.ttf')
+        if ($null -ne (Get-ClipFontFile 'seguisb')) { throw 'Segoe UI was found on a Mac' }; Equal (Get-ClipFontFile 'seguisb' -Fallback) (Join-Path $sup 'Arial Bold.ttf')
+        Equal (Get-ClipFontFileSaid 'seguisb') 'Not available on this machine: the typeface Segoe UI Semibold (Arial Bold is used instead).' } } }
+
+Check 'Python: on Windows the first python.exe on the PATH unless it is the Store''s stand-in (Resolve-Build''s lookup); CLIPSTUDIO_PYTHON first; a Mac takes python3, and /usr/bin/python3 only with the command-line tools there' {
+    $was = $env:CLIPSTUDIO_PYTHON
+    try {
+        $env:CLIPSTUDIO_PYTHON = $null
+        $want = $null; $c = Get-Command 'python.exe' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c -and $c.Source -notmatch '\\WindowsApps\\') { $want = [string]$c.Source }
+        Equal (Find-ClipPython) $want
+        $fp = Join-Path $plT 'python-here.exe'; [IO.File]::WriteAllText($fp, ''); $env:CLIPSTUDIO_PYTHON = $fp; Equal (Find-ClipPython) $fp
+    } finally { $env:CLIPSTUDIO_PYTHON = $was }
+    Invoke-PlAsMac { $env:CLIPSTUDIO_PYTHON = $null
+        Equal (Find-ClipPython) (Join-Path $plSt 'python3.ps1')
+        $env:PL_XCS = '0'; try { Equal (Test-ClipMacPythonReal '/usr/bin/python3') $true; $env:PL_XCS = '2'; Equal (Test-ClipMacPythonReal '/usr/bin/python3') $false } finally { $env:PL_XCS = $null }
+        Equal (Test-ClipMacPythonReal '/opt/homebrew/bin/python3') $true } }
 Remove-Item $plT -Recurse -Force -ErrorAction SilentlyContinue
+if ($plAlone) {
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Output ''; Write-Output "$($script:pass) passed, $($script:fail) failed."
+    exit $(if ($script:fail) { 1 } else { 0 })
+}
