@@ -140,7 +140,7 @@
     fetchJson('/api/shell/looks').then(function (j) {
       var name = '', worn = j && j.Worn;
       ((j && j.Looks) || []).forEach(function (k) { if (k.Name === worn) { name = k.Label; } });
-      if (name) { $('menu-foot').textContent = 'Look: ' + name; }
+      if (j && j.Foot) { $('menu-foot').textContent = j.Foot; } else if (name) { $('menu-foot').textContent = 'Look: ' + name; }
     }, function () { /* no footer: nothing else is wrong */ });
   }
   function setCounts(d) {

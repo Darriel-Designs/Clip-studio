@@ -48,7 +48,7 @@ button { font: inherit; color: inherit; }
 /* real glass: the page lies under the open menu, blurred, saturated and pushed back, behind a see-through fill; the names stay readable because the blur removes the page's detail.
    Without backdrop-filter, the glass is solid. The -webkit- form is Safari's. */
 @supports ((backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px))) {
-  #side-menu.open { -webkit-backdrop-filter: blur(24px) saturate(1.25) brightness(0.8); backdrop-filter: blur(24px) saturate(1.25) brightness(0.8); background: rgba(17, 19, 21, 0.5); }
+  #side-menu.open { -webkit-backdrop-filter: blur(24px) saturate(1.25) brightness(0.8); backdrop-filter: blur(24px) saturate(1.25) brightness(0.8); background: color-mix(in srgb, var(--glass) 50%, transparent); }
 }
 #menu-head { position: relative; display: flex; align-items: center; justify-content: space-between; width: 264px; height: 52px; padding: 0 12px 0 22px; }
 #menu-head .wordmark { color: var(--text); }
@@ -57,7 +57,7 @@ button { font: inherit; color: inherit; }
 #menu-fold:focus-visible { outline-offset: -2px; }
 #menu-fold svg { width: 18px; height: 18px; }
 .menu-row { position: relative; display: flex; align-items: center; width: 264px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--sub); cursor: pointer; text-align: left;
-  font-family: var(--font); font-size: 16px; white-space: nowrap; }
+  font-family: var(--font-menu, var(--font)); font-size: var(--menu-size, 16px); white-space: nowrap; }
 .menu-row:hover { background: var(--sec); color: var(--text); }
 .menu-row:focus-visible { outline-offset: -2px; }
 .menu-row .ico { width: 54px; flex: none; display: flex; justify-content: center; align-items: center; }
@@ -78,7 +78,7 @@ button { font: inherit; color: inherit; }
 .mark-edge { display: none; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--accent); }
 
 /* ---------- the menu's footer (the look's name, kept in sentence case), and the first screen when nothing is made yet ---------- */
-.menu-foot { position: absolute; left: 22px; right: 12px; bottom: 14px; margin: 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu-foot { position: absolute; left: 22px; right: 12px; bottom: 14px; margin: 0; font-family: var(--font-menu, var(--font)); font-size: 12px; line-height: 19px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #first-screen { padding: 96px 0 0 24px; }
 #first-screen .first-line { margin: 0 0 20px 0; font-family: var(--font); font-size: 26px; line-height: 32px; color: var(--text); }
 /* the page column: a fluid page (data-fluid on its root) fills the window; any other page, while the open menu would cover its left edge, starts to the right of the menu (6 px clear) and scrolls
