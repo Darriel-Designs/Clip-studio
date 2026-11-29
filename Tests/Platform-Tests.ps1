@@ -97,15 +97,29 @@ Write-Output 'execution error: Not authorised to send Apple events to Finder. (-
 [IO.File]::WriteAllText((Join-Path $plSt 'xcode-select.ps1'), "`$plTool = 'xcode-select'`r`n$plRec`r`nexit ([int]`$env:PL_XCS)`r`n")
 [IO.File]::WriteAllText((Join-Path $plSt 'python3.ps1'), "`$plTool = 'python3'`r`n$plRec`r`nexit 0`r`n")
 [IO.File]::WriteAllText((Join-Path $plSt 'security.ps1'), "`$plTool = 'security'`r`n$plRec`r`n" + @'
+# -i: the commands come on standard input, one per line (each logged as tool security-stdin with the -w value written as its length only)
 $f = [string]$env:PL_SEC_STORE; $s = @{}; if ([IO.File]::Exists($f)) { foreach ($p in (Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).PSObject.Properties) { $s[$p.Name] = [string]$p.Value } }
-$o = @{}; for ($i = 1; $i -lt $args.Count; $i++) { $a = [string]$args[$i]; if ($a -in '-s', '-a', '-w' -and $i + 1 -lt $args.Count) { $o[$a] = [string]$args[$i + 1]; $i++ } elseif ($a -eq '-w') { $o['print'] = $true } }
-$k = "$($o['-s'])|$($o['-a'])"
-switch ([string]$args[0]) {
-    'add-generic-password' { $s[$k] = $o['-w']; [IO.File]::WriteAllText($f, (ConvertTo-Json $s)); exit 0 }
-    'find-generic-password' { if (-not $s.ContainsKey($k)) { exit 44 }; if ($o['print']) { Write-Output $s[$k] } else { Write-Output 'keychain: "login.keychain-db"' }; exit 0 }
-    'delete-generic-password' { if (-not $s.ContainsKey($k)) { exit 44 }; $s.Remove($k); [IO.File]::WriteAllText($f, (ConvertTo-Json $s)); exit 0 }
+function Invoke-PlSec([string[]]$a) {
+    $o = @{}; for ($i = 1; $i -lt $a.Count; $i++) { $x = [string]$a[$i]; if ($x -in '-s', '-a', '-w', '-l' -and $i + 1 -lt $a.Count) { $o[$x] = [string]$a[$i + 1]; $i++ } elseif ($x -eq '-w') { $o['print'] = $true } }
+    $k = "$($o['-s'])|$($o['-a'])"
+    switch ([string]$a[0]) {
+        'add-generic-password' { $s[$k] = $o['-w']; [IO.File]::WriteAllText($f, (ConvertTo-Json $s)); return 0 }
+        'find-generic-password' { if (-not $s.ContainsKey($k)) { return 44 }; if ($o['print']) { [Console]::Out.WriteLine($s[$k]) } else { [Console]::Out.WriteLine('keychain: "login.keychain-db"') }; return 0 }
+        'delete-generic-password' { if (-not $s.ContainsKey($k)) { return 44 }; $s.Remove($k); [IO.File]::WriteAllText($f, (ConvertTo-Json $s)); return 0 }
+    }
+    return 2
 }
-exit 2
+if ($args.Count -eq 1 -and [string]$args[0] -eq '-i') {
+    $code = 0
+    while ($null -ne ($line = [Console]::In.ReadLine())) {
+        $t = @([regex]::Matches($line, '"([^"]*)"|(\S+)') | ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
+        $shown = @(); for ($i = 0; $i -lt $t.Count; $i++) { if ($i -gt 0 -and $t[$i - 1] -eq '-w') { $shown += "<$($t[$i].Length) letters>" } else { $shown += $t[$i] } }
+        $l = [string]$env:PL_STANDIN_LOG; if ($l) { [IO.File]::AppendAllText($l, ((ConvertTo-Json -Compress -InputObject ([ordered]@{ tool = 'security-stdin'; args = @($shown) })) + "`n")) }
+        $code = Invoke-PlSec $t
+    }
+    exit $code
+}
+exit (Invoke-PlSec @($args | ForEach-Object { [string]$_ }))
 '@)
 # Runs $Body as a Mac: the pretend seam on, the stand-ins first on the PATH, every seam this file sets put back after.
 function Invoke-PlAsMac([scriptblock]$Body) {
@@ -344,7 +358,7 @@ Check 'the key store on Windows: the User variable and this process, as Clip-Ai 
         $r = Save-AiKey -Name $n -Key '   '; Equal $r.ok $false; Equal $r.said 'No key was given.'; Equal ([Environment]::GetEnvironmentVariable($n, 'User')) ''
         $r = Save-AiKey -Name 'A B;C' -Key 'x'; Equal $r.ok $false; Equal (Test-AiKeyThere -Name 'A B;C') $false
     } finally { [Environment]::SetEnvironmentVariable($n, $null, 'User'); [Environment]::SetEnvironmentVariable($n, $null, 'Process') } }
-Check 'the key store on a Mac (pretend): the login Keychain through security (service ClipStudio, account the key''s name), found, read for the engine, removed, a second remove says none was saved' {
+Check 'the key store on a Mac (pretend): the login Keychain through security (service ClipStudio, account the key''s name): the key goes on security -i''s STANDARD INPUT and is in no argument, found, read for the engine, removed, a second remove says none was saved; a key the line cannot carry is refused' {
     Invoke-PlAsMac {
         $env:PL_SEC_STORE = Join-Path $plT 'keychain.json'; $n = 'ANTHROPIC_API_KEY_P1TEST'; $keepK = [Environment]::GetEnvironmentVariable($n, 'Process')
         try {
@@ -354,9 +368,13 @@ Check 'the key store on a Mac (pretend): the login Keychain through security (se
             $r = Remove-AiKey -Name $n; Equal $r.ok $true; Equal $r.said 'Removed.'; Equal (Test-AiKeyThere -Name $n) $false; if ($null -ne (Get-AiKey -Name $n)) { throw 'a removed key came back' }
             $r = Remove-AiKey -Name $n; Equal $r.ok $true; Equal $r.said 'No key was saved.'
             $c = @(Get-PlCalls | Where-Object { $_.tool -eq 'security' } | ForEach-Object { @($_.args) -join ' ' })
-            Equal $c[0] "find-generic-password -s ClipStudio -a $n"; Equal $c[1] "add-generic-password -U -s ClipStudio -a $n -w sk-mac-1"
-            Equal $c[3] "find-generic-password -s ClipStudio -a $n -w"; Equal $c[4] "delete-generic-password -s ClipStudio -a $n"
-            if (@(Get-PlCalls | Where-Object { $_.tool -ne 'security' }).Count -ne 0) { throw 'something other than security was asked' }
+            Equal $c[0] "find-generic-password -s ClipStudio -a $n"; Equal $c[1] '-i'; Equal $c[2] "find-generic-password -s ClipStudio -a $n"
+            if (@($c | Where-Object { $_ -like '*sk-mac-1*' }).Count) { throw "the key travelled in an argument: $($c -join ' | ')" }
+            $in = @(Get-PlCalls | Where-Object { $_.tool -eq 'security-stdin' } | ForEach-Object { @($_.args) -join ' ' })
+            Equal ($in -join ' | ') "add-generic-password -U -s ClipStudio -a $n -l Clip Studio $n -w <8 letters>"
+            if (-not @($c | Where-Object { $_ -eq "find-generic-password -s ClipStudio -a $n -w" }).Count -or -not @($c | Where-Object { $_ -eq "delete-generic-password -s ClipStudio -a $n" }).Count) { throw "the calls: $($c -join ' | ')" }
+            $r = Save-AiKey -Name $n -Key 'has "a quote" in it'; Equal $r.ok $false; if ($r.said -notlike 'The key was not saved: it has a character no key has*') { throw $r.said }
+            if (@(Get-PlCalls | Where-Object { $_.tool -notin 'security', 'security-stdin' }).Count -ne 0) { throw 'something other than security was asked' }
         } finally { [Environment]::SetEnvironmentVariable($n, $keepK, 'Process') }
         & { function Get-ClipMacTool { $null }; $r = Save-AiKey -Name 'X_KEY' -Key 'k'; Equal $r.ok $false; if ($r.said -notlike 'Not available on this machine:*') { throw $r.said } } } }
 

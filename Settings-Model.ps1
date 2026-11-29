@@ -207,14 +207,14 @@ function Invoke-SmSignInCheck([string]$folder) {
 #   none      anything else: not available, said in plain words.
 # TEST ONLY: with CLIP_PLATFORM_TEST=1 and CLIP_KEYCHAIN_EXE naming a stand-in .ps1, the keychain way is taken on any machine through that stand-in, so the Mac
 # branch runs on the PC and no test ever writes the real user environment or a real keychain. Platform.ps1's Save-AiKey / Remove-AiKey / Test-AiKeyThere (P1)
-# are asked instead of this file's own ways when they are there, except in that test mode.
+# are THE key store (the join, AMBER's ruling: one store): this file only checks the name and the paste and words the answer.
 $script:SmKeyReadScopes = @('Process', 'User', 'Machine')      # what Get-AiSeatKey (Common.ps1) reads: a key is "saved" if the app would use one
 $script:SmKeyWriteScopes = @('User', 'Process')                # what the window always wrote (Clip-Ai.ps1 Save key / Remove)
-function Test-SmKeyTestMode { return ($env:CLIP_PLATFORM_TEST -eq '1' -and [bool]$env:CLIP_KEYCHAIN_EXE) }
+function Test-SmKeyTestMode { return (Test-ClipKeychainTestMode) }      # Platform.ps1's test mode (CLIP_PLATFORM_TEST=1 and CLIP_KEYCHAIN_EXE)
 function Get-SmKeyStore {
     if (Test-SmKeyTestMode) { return @{ Kind = 'keychain'; Exe = [string]$env:CLIP_KEYCHAIN_EXE; Where = 'the login keychain (test stand-in)'; Said = 'Kept in the login keychain.' } }
     if (Test-ClipIsWindows) { return @{ Kind = 'env'; Exe = ''; Where = 'your Windows user settings'; Said = 'Kept in your Windows user settings, not in a file.' } }
-    if ((Test-ClipIsMac) -and (Test-Path -LiteralPath '/usr/bin/security')) { return @{ Kind = 'keychain'; Exe = '/usr/bin/security'; Where = 'the login keychain'; Said = 'Kept in your login keychain, not in a file.' } }
+    if ((Test-ClipIsMac) -and (Get-ClipKeychainTool)) { return @{ Kind = 'keychain'; Exe = [string](Get-ClipKeychainTool); Where = 'the login keychain'; Said = 'Kept in your login keychain, not in a file.' } }
     return @{ Kind = 'none'; Exe = ''; Where = ''; Said = 'Not available on this computer: a safe place to keep the key.' }
 }
 function Test-SmKeyName([string]$name) { return ($script:SmKeyNames -ccontains $name) }
@@ -224,31 +224,6 @@ function Test-SmKeyText($key) { return ($key -is [string] -and $key.Trim() -cmat
 function Set-SmEnvKey([string]$name, [string]$key, [string[]]$scopes) { foreach ($sc in $scopes) { [Environment]::SetEnvironmentVariable($name, $key, $sc) } }
 function Clear-SmEnvKey([string]$name, [string[]]$scopes) { foreach ($sc in $scopes) { [Environment]::SetEnvironmentVariable($name, $null, $sc) } }
 function Test-SmEnvKey([string]$name, [string[]]$scopes) { foreach ($sc in $scopes) { if ([Environment]::GetEnvironmentVariable($name, $sc)) { return $true } }; return $false }
-# `security` with these arguments and, when given, these lines on its standard input. A stand-in .ps1 (the test mode) runs under this same PowerShell.
-# Returns @{ Exit; Out; Err }; never throws for a non-zero exit; 20 s at most.
-function ConvertTo-SmArg([string]$a) { if ($a -notmatch '[\s"]' -and $a) { return $a }; return '"' + ($a -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }
-function Invoke-SmSecurity([string]$Exe, [string[]]$Arguments, [string]$Stdin = $null) {
-    $psi = New-Object Diagnostics.ProcessStartInfo
-    $all = @($Arguments)
-    if ($Exe.ToLowerInvariant().EndsWith('.ps1')) { $psi.FileName = (Get-ClipHostExe); $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Exe) + $all } else { $psi.FileName = $Exe }
-    $psi.Arguments = (@($all | ForEach-Object { ConvertTo-SmArg ([string]$_) })) -join ' '
-    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $p = [Diagnostics.Process]::Start($psi)
-    $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-    try { if ($null -ne $Stdin) { $p.StandardInput.Write($Stdin) } } finally { $p.StandardInput.Close() }
-    if (-not $p.WaitForExit(20000)) { try { $p.Kill() } catch { }; return @{ Exit = -1; Out = ''; Err = 'security did not answer in 20 s' } }
-    $p.WaitForExit()
-    return @{ Exit = $p.ExitCode; Out = $(if ($o.Wait(3000)) { [string]$o.Result } else { '' }); Err = $(if ($e.Wait(3000)) { [string]$e.Result } else { '' }) }
-}
-function Test-SmKeychainKey([string]$exe, [string]$name) { return ((Invoke-SmSecurity $exe @('find-generic-password', '-s', $script:SmKeychainService, '-a', $name)).Exit -eq 0) }      # without -w / -g: says whether it is there, never the key
-function Set-SmKeychainKey([string]$exe, [string]$name, [string]$key) {
-    # -U updates an item that is there already. The line goes to `security -i` on stdin; the key is checked to need no quoting beyond the double quotes.
-    $line = "add-generic-password -U -s $($script:SmKeychainService) -a $name -l `"Clip Studio $name`" -w `"$key`"`n"
-    [void](Invoke-SmSecurity $exe @('-i') $line)
-    return (Test-SmKeychainKey $exe $name)      # whatever -i said, the item being there is the answer
-}
-function Clear-SmKeychainKey([string]$exe, [string]$name) { return ((Invoke-SmSecurity $exe @('delete-generic-password', '-s', $script:SmKeychainService, '-a', $name)).Exit -eq 0) }
-function Get-SmPlatformKeyCall([string]$verb) { if (Test-SmKeyTestMode) { return $null }; return (Get-Command $verb -CommandType Function -ErrorAction SilentlyContinue) }
 function ConvertFrom-SmPlatformAnswer($r, [string]$okSaid) {
     if ($r -is [bool]) { return @{ Ok = $r; Said = $(if ($r) { $okSaid } else { 'That could not be done.' }) } }
     $ok = [bool]$(if ($null -ne $r.ok) { $r.ok } else { $r.Ok }); $said = [string]$(if ($r.said) { $r.said } else { $r.Said })
@@ -257,36 +232,21 @@ function ConvertFrom-SmPlatformAnswer($r, [string]$okSaid) {
 # Whether a key of that name is saved where the app would read it. Windows: exactly what Get-AiSeatKey reads (this process, the user, the machine).
 function Test-SmAiKeySaved([string]$name) {
     if (-not (Test-SmKeyName $name)) { return $false }
-    $p1 = Get-SmPlatformKeyCall 'Test-AiKeyThere'
-    if ($p1) { try { if ($p1.Parameters.ContainsKey('OrMachine')) { return [bool]((& $p1 -Name $name -OrMachine) -or (Test-SmEnvKey $name @('Process'))) }; return [bool](& $p1 -Name $name) } catch { Add-SilentError $_ } }
-    $ks = Get-SmKeyStore
-    switch ($ks.Kind) {
-        'env' { return (Test-SmEnvKey $name $script:SmKeyReadScopes) }
-        'keychain' { if (-not (Test-SmKeyTestMode) -and (Test-SmEnvKey $name @('Process'))) { return $true }; return (Test-SmKeychainKey $ks.Exe $name) }
-    }
-    return $false
+    if (-not (Test-SmKeyTestMode) -and (Test-SmEnvKey $name @('Process'))) { return $true }      # this process's copy (a Mac's after Save, as Windows')
+    return [bool](Test-AiKeyThere -Name $name -OrMachine)      # Platform.ps1, the one key store: Windows the user (or machine) variable, a Mac the Keychain
 }
 # Save or remove a key. Returns @{ Ok; Said } in plain words; never the key, never a reason that holds it.
 function Save-SmAiKey([string]$name, [string]$key) {
     if (-not (Test-SmKeyName $name)) { return @{ Ok = $false; Said = 'Not a key this app keeps.' } }
     if (-not (Test-SmKeyText $key)) { return @{ Ok = $false; Said = 'That does not look like a key: paste it again, the whole of it.' } }
     $key = $key.Trim(); $ok = 'Key saved. Press Test this AI to check it.'
-    $p1 = Get-SmPlatformKeyCall 'Save-AiKey'; if ($p1) { return (ConvertFrom-SmPlatformAnswer (& $p1 -Name $name -Key $key) $ok) }
-    $ks = Get-SmKeyStore
-    switch ($ks.Kind) {
-        'env' { Set-SmEnvKey $name $key $script:SmKeyWriteScopes; return @{ Ok = $true; Said = $ok } }
-        'keychain' { if (Set-SmKeychainKey $ks.Exe $name $key) { if (-not (Test-SmKeyTestMode)) { Set-SmEnvKey $name $key @('Process') }; return @{ Ok = $true; Said = $ok } }; return @{ Ok = $false; Said = 'The keychain did not keep it. Is the login keychain unlocked?' } }
-    }
-    return @{ Ok = $false; Said = $ks.Said }
+    if ((Get-SmKeyStore).Kind -eq 'none') { return @{ Ok = $false; Said = (Get-SmKeyStore).Said } }
+    return (ConvertFrom-SmPlatformAnswer (Save-AiKey -Name $name -Key $key) $ok)      # Platform.ps1: a Mac gets it on security -i standard input
 }
 function Remove-SmAiKey([string]$name) {
     if (-not (Test-SmKeyName $name)) { return @{ Ok = $false; Said = 'Not a key this app keeps.' } }
-    $ok = 'Key removed.'
-    $p1 = Get-SmPlatformKeyCall 'Remove-AiKey'; if ($p1) { return (ConvertFrom-SmPlatformAnswer (& $p1 -Name $name) $ok) }
-    $ks = Get-SmKeyStore
-    switch ($ks.Kind) {
-        'env' { Clear-SmEnvKey $name $script:SmKeyWriteScopes; return @{ Ok = $true; Said = $ok } }
-        'keychain' { if (-not (Test-SmKeyTestMode)) { Clear-SmEnvKey $name @('Process') }; if (Clear-SmKeychainKey $ks.Exe $name) { return @{ Ok = $true; Said = $ok } }; return @{ Ok = $false; Said = 'No key was saved.' } }
-    }
-    return @{ Ok = $false; Said = $ks.Said }
+    if ((Get-SmKeyStore).Kind -eq 'none') { return @{ Ok = $false; Said = (Get-SmKeyStore).Said } }
+    $r = Remove-AiKey -Name $name
+    if ($r.ok -and [string]$r.said -eq 'No key was saved.') { return @{ Ok = $false; Said = 'No key was saved.' } }
+    return (ConvertFrom-SmPlatformAnswer $r 'Key removed.')
 }

@@ -177,7 +177,7 @@ try {
         Test-WsSame (Test-SmAiKeySaved 'PATH') $false 'a name it does not keep is never saved'
         Test-WsSame (Test-SmKeyText "  $sxFakeKey  ") $true 'a pasted key with spaces around it'
     }
-    Check 'the Mac way (the login keychain through security, on the stand-in): Save key gives the key on standard input only, the item is found, Remove deletes it, a second Remove says none was saved; Platform answers are not asked in test mode' {
+    Check 'the Mac way (the login keychain through security, on the stand-in): Save key gives the key on standard input only, the item is found, Remove deletes it, a second Remove says none was saved; it all goes through Platform.ps1''s one key store (Save-AiKey), in test mode too' {
         Remove-Item -LiteralPath $sxKcState, $sxKcLog -ErrorAction SilentlyContinue
         Set-SxKeyTestMode $true
         try {
@@ -195,8 +195,8 @@ try {
             $r = Save-SmAiKey 'CLIPSTUDIO_COPILOT_KEY' ($sxFakeKey + 'b'); Test-WsSame $r.Ok $true 'saved over (-U)'; Test-WsSame ((Get-Content -LiteralPath $sxKcState -Raw | ConvertFrom-Json).'ClipStudio|CLIPSTUDIO_COPILOT_KEY'.sha256) (Get-SxSha ($sxFakeKey + 'b')) 'the new one'
             $r = Remove-SmAiKey 'CLIPSTUDIO_COPILOT_KEY'; Test-WsSame $r.Ok $true 'removed'; Test-WsSame $r.Said 'Key removed.' 'the words'; Test-WsSame (Test-SmAiKeySaved 'CLIPSTUDIO_COPILOT_KEY') $false 'gone'
             $r = Remove-SmAiKey 'CLIPSTUDIO_COPILOT_KEY'; Test-WsSame $r.Ok $false 'again'; Test-WsSame $r.Said 'No key was saved.' 'its words'
-            function Save-AiKey { throw 'Platform.ps1''s Save-AiKey was asked in test mode' }
-            try { Test-WsSame (Save-SmAiKey 'CLIPSTUDIO_PILOT_KEY' $sxFakeKey).Ok $true 'test mode keeps to the stand-in'; [void](Remove-SmAiKey 'CLIPSTUDIO_PILOT_KEY') } finally { Remove-Item Function:\Save-AiKey -ErrorAction SilentlyContinue }
+            $script:sxAskedP1 = @(); function Save-AiKey([string]$Name, [string]$Key) { $script:sxAskedP1 += $Name; return @{ ok = $true; said = 'recorded' } }
+            try { Test-WsSame (Save-SmAiKey 'CLIPSTUDIO_PILOT_KEY' $sxFakeKey).Ok $true 'saved through the one store'; Test-WsSame ($script:sxAskedP1 -join ',') 'CLIPSTUDIO_PILOT_KEY' 'Platform.ps1 Save-AiKey asked' } finally { Remove-Item Function:\Save-AiKey -ErrorAction SilentlyContinue }
         } finally { Set-SxKeyTestMode $false }
     }
     Check 'the two checks through Settings-Model.ps1 and Ai-Check.ps1 on the app''s dry stand-in Claude (no AI is asked): the window''s words; Ai-Check.ps1 writes { Ok, Said } and refuses a -Do it does not know' {

@@ -410,59 +410,82 @@ function Get-ClipBrowserExe {
 # Windows: the User environment variable, as the screens do it (Clip-Ai.ps1:306/310: User AND this process).
 # Test-AiKeyThere: the User variable (Clip-Ai's Test-KeyThere), -OrMachine also the machine-wide one (Clip-Home's
 # Test-KeySaved); Get-AiKey: this process, then User, then Machine (Common.ps1's order).
-# A Mac: the login Keychain through /usr/bin/security, service "ClipStudio", account <name>. The key goes to security
-# as an argument (it is the only way security takes it without asking at a terminal). Elsewhere: not available.
+# A Mac: the login Keychain through /usr/bin/security, service "ClipStudio", account <name>. The key goes to `security -i` on its STANDARD
+# INPUT (one add-generic-password line), never on a command line, which any process on the machine could read while it runs; whether it
+# was kept is then asked with find-generic-password (no -w: the key is never printed for that). The one key store: Settings-Model.ps1,
+# Home-Model.ps1 and Clip-Ai.ps1 all come here. Elsewhere: not available.
+# TEST ONLY: with CLIP_PLATFORM_TEST=1 and CLIP_KEYCHAIN_EXE naming a stand-in .ps1 the Keychain way is taken on any machine through that
+# stand-in (Tests\Stand-In-Security.ps1), so no test ever writes the real user environment or a real keychain.
 function Test-ClipKeyName([string]$Name) { return ($Name -match '^[A-Za-z_][A-Za-z0-9_]*$') }
+function Test-ClipKeychainTestMode { return ([string]$env:CLIP_PLATFORM_TEST -eq '1' -and [bool]$env:CLIP_KEYCHAIN_EXE) }
+function Test-ClipKeyEnvWay { return ((Test-ClipIsWindows) -and -not (Test-ClipKeychainTestMode)) }
+function Get-ClipKeychainTool { if (Test-ClipKeychainTestMode) { return [string]$env:CLIP_KEYCHAIN_EXE }; if (Test-ClipIsMac) { return (Get-ClipMacTool 'security') }; return $null }
+# What the Keychain line can carry without quoting: letters, digits and . _ ~ + / = - (every service's keys are made of these).
+function Test-ClipKeyText([string]$Key) { return ($Key -cmatch '^[A-Za-z0-9._~+/=-]+$') }
+# security with these arguments and, when given, this text on its standard input. A stand-in .ps1 runs as a child of this same PowerShell.
+# -> @{ Code; Out } (Out: its standard output only); 20 s at most; never throws for a non-zero exit.
+function Invoke-ClipKeychain([string]$Exe, [string[]]$Arguments = @(), [string]$Stdin = $null) {
+    $si = New-Object Diagnostics.ProcessStartInfo; $all = @($Arguments)
+    if ($Exe -like '*.ps1') { $si.FileName = (Get-ClipHostExe); $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Exe) + $all } else { $si.FileName = $Exe }
+    $si.Arguments = ((@($all) | ForEach-Object { ConvertTo-ClipArgText ([string]$_) }) -join ' ')
+    $si.UseShellExecute = $false; $si.CreateNoWindow = $true; $si.RedirectStandardInput = $true; $si.RedirectStandardOutput = $true; $si.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($si)
+    try {
+        $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()
+        try { if ($null -ne $Stdin) { $p.StandardInput.Write($Stdin) } } finally { $p.StandardInput.Close() }
+        if (-not $p.WaitForExit(20000)) { try { $p.Kill() } catch { }; return @{ Code = -1; Out = '' } }
+        $p.WaitForExit(); [void]$err.Wait(3000)
+        return @{ Code = $p.ExitCode; Out = $(if ($out.Wait(3000)) { [string]$out.Result } else { '' }) }
+    } finally { $p.Dispose() }
+}
 function Save-AiKey([Parameter(Mandatory = $true)][string]$Name, [string]$Key) {
     if (-not (Test-ClipKeyName $Name)) { return @{ ok = $false; said = "Not a key name: $Name" } }
     $Key = ([string]$Key).Trim(); if (-not $Key) { return @{ ok = $false; said = 'No key was given.' } }
-    if (Test-ClipIsWindows) {
+    if (Test-ClipKeyEnvWay) {
         try { [Environment]::SetEnvironmentVariable($Name, $Key, 'User'); [Environment]::SetEnvironmentVariable($Name, $Key, 'Process') }
         catch { return @{ ok = $false; said = "The key was not saved: $($_.Exception.Message)" } }
         return @{ ok = $true; said = 'Saved for your Windows account.' }
     }
-    if (-not (Test-ClipIsMac)) { return @{ ok = $false; said = 'Not available on this machine: a store for the key.' } }
-    $sec = Get-ClipMacTool 'security'; if (-not $sec) { return @{ ok = $false; said = 'Not available on this machine: the Keychain (no "security").' } }
-    $o = & $sec add-generic-password -U -s ClipStudio -a $Name -w $Key 2>&1
-    if ($LASTEXITCODE -ne 0) { return @{ ok = $false; said = "The key was not saved in the Keychain: $((@($o) -join ' ').Trim())" } }
-    [Environment]::SetEnvironmentVariable($Name, $Key, 'Process')
+    if (-not (Test-ClipIsMac) -and -not (Test-ClipKeychainTestMode)) { return @{ ok = $false; said = 'Not available on this machine: a store for the key.' } }
+    $sec = Get-ClipKeychainTool; if (-not $sec) { return @{ ok = $false; said = 'Not available on this machine: the Keychain (no "security").' } }
+    if (-not (Test-ClipKeyText $Key)) { return @{ ok = $false; said = 'The key was not saved: it has a character no key has (a key is letters, digits and . _ ~ + / = - only).' } }
+    [void](Invoke-ClipKeychain $sec @('-i') "add-generic-password -U -s ClipStudio -a $Name -l `"Clip Studio $Name`" -w `"$Key`"`n")
+    if ((Invoke-ClipKeychain $sec @('find-generic-password', '-s', 'ClipStudio', '-a', $Name)).Code -ne 0) { return @{ ok = $false; said = 'The key was not saved in the Keychain: it is not there afterwards. Is the login keychain unlocked?' } }
+    if (-not (Test-ClipKeychainTestMode)) { [Environment]::SetEnvironmentVariable($Name, $Key, 'Process') }
     return @{ ok = $true; said = 'Saved in your Keychain.' }
 }
 function Remove-AiKey([Parameter(Mandatory = $true)][string]$Name) {
     if (-not (Test-ClipKeyName $Name)) { return @{ ok = $false; said = "Not a key name: $Name" } }
-    if (Test-ClipIsWindows) {
+    if (Test-ClipKeyEnvWay) {
         try { [Environment]::SetEnvironmentVariable($Name, $null, 'User'); [Environment]::SetEnvironmentVariable($Name, $null, 'Process') }
         catch { return @{ ok = $false; said = "The key was not removed: $($_.Exception.Message)" } }
         return @{ ok = $true; said = 'Removed.' }
     }
-    if (-not (Test-ClipIsMac)) { return @{ ok = $false; said = 'Not available on this machine: a store for the key.' } }
-    $sec = Get-ClipMacTool 'security'; if (-not $sec) { return @{ ok = $false; said = 'Not available on this machine: the Keychain (no "security").' } }
-    $o = & $sec delete-generic-password -s ClipStudio -a $Name 2>&1; $code = $LASTEXITCODE
-    [Environment]::SetEnvironmentVariable($Name, $null, 'Process')
-    if ($code -eq 44) { return @{ ok = $true; said = 'No key was saved.' } }      # security: "The specified item could not be found in the keychain."
-    if ($code -ne 0) { return @{ ok = $false; said = "The key was not removed from the Keychain: $((@($o) -join ' ').Trim())" } }
+    if (-not (Test-ClipIsMac) -and -not (Test-ClipKeychainTestMode)) { return @{ ok = $false; said = 'Not available on this machine: a store for the key.' } }
+    $sec = Get-ClipKeychainTool; if (-not $sec) { return @{ ok = $false; said = 'Not available on this machine: the Keychain (no "security").' } }
+    $r = Invoke-ClipKeychain $sec @('delete-generic-password', '-s', 'ClipStudio', '-a', $Name)
+    if (-not (Test-ClipKeychainTestMode)) { [Environment]::SetEnvironmentVariable($Name, $null, 'Process') }
+    if ($r.Code -eq 44) { return @{ ok = $true; said = 'No key was saved.' } }      # security: "The specified item could not be found in the keychain."
+    if ($r.Code -ne 0) { return @{ ok = $false; said = "The key was not removed from the Keychain (security answered $($r.Code))." } }
     return @{ ok = $true; said = 'Removed.' }
 }
 function Test-AiKeyThere([Parameter(Mandatory = $true)][string]$Name, [switch]$OrMachine) {
     if (-not (Test-ClipKeyName $Name)) { return $false }
-    if (Test-ClipIsWindows) {
+    if (Test-ClipKeyEnvWay) {
         if ([Environment]::GetEnvironmentVariable($Name, 'User')) { return $true }
         return ($OrMachine -and [bool]([Environment]::GetEnvironmentVariable($Name, 'Machine')))
     }
-    if (-not (Test-ClipIsMac)) { return $false }
-    $sec = Get-ClipMacTool 'security'; if (-not $sec) { return $false }
-    $null = & $sec find-generic-password -s ClipStudio -a $Name 2>&1
-    return ($LASTEXITCODE -eq 0)
+    $sec = Get-ClipKeychainTool; if (-not $sec) { return $false }
+    return ((Invoke-ClipKeychain $sec @('find-generic-password', '-s', 'ClipStudio', '-a', $Name)).Code -eq 0)
 }
 function Get-AiKey([Parameter(Mandatory = $true)][string]$Name) {
     if (-not (Test-ClipKeyName $Name)) { return $null }
-    if (Test-ClipIsWindows) { foreach ($scope in 'Process', 'User', 'Machine') { $k = [Environment]::GetEnvironmentVariable($Name, $scope); if ($k) { return $k.Trim() } }; return $null }
-    $k = [Environment]::GetEnvironmentVariable($Name, 'Process'); if ($k) { return $k.Trim() }
-    if (-not (Test-ClipIsMac)) { return $null }
-    $sec = Get-ClipMacTool 'security'; if (-not $sec) { return $null }
-    $o = & $sec find-generic-password -s ClipStudio -a $Name -w 2>$null
-    if ($LASTEXITCODE -ne 0) { return $null }
-    $k = (@($o) -join '').Trim(); if ($k) { return $k }
+    if (Test-ClipKeyEnvWay) { foreach ($scope in 'Process', 'User', 'Machine') { $k = [Environment]::GetEnvironmentVariable($Name, $scope); if ($k) { return $k.Trim() } }; return $null }
+    if (-not (Test-ClipKeychainTestMode)) { $k = [Environment]::GetEnvironmentVariable($Name, 'Process'); if ($k) { return $k.Trim() } }
+    $sec = Get-ClipKeychainTool; if (-not $sec) { return $null }
+    $r = Invoke-ClipKeychain $sec @('find-generic-password', '-s', 'ClipStudio', '-a', $Name, '-w')
+    if ($r.Code -ne 0) { return $null }
+    $k = ([string]$r.Out).Trim(); if ($k) { return $k }
     return $null
 }
 

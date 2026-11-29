@@ -819,14 +819,14 @@ function Get-AiSeats {
 }
 function Get-AiSeatKey($seat) {
     $name = if ($seat.kind -eq 'anthropic') { 'ANTHROPIC_API_KEY' } else { [string]$seat.keyEnv }
-    foreach ($scope in 'Process', 'User', 'Machine') { $k = [Environment]::GetEnvironmentVariable($name, $scope); if ($k) { return $k.Trim() } }
-    return $null
+    if (-not $name) { return $null }
+    return (Get-AiKey -Name $name)      # Platform.ps1, the one key store: Windows this process, the user, the machine (as before); a Mac also the Keychain
 }
 # Asked first by every AI feature. A real key means "call Claude directly"; 'gateway' means "send it through
 # Invoke-AiMessages"; nothing means "use the Claude login on this PC".
 function Get-AnthropicKey {
     $seats = Get-AiSeats
-    if (-not $seats) { foreach ($scope in 'Process', 'User', 'Machine') { $k = [Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', $scope); if ($k) { return $k.Trim() } }; return $null }
+    if (-not $seats) { return (Get-AiKey -Name 'ANTHROPIC_API_KEY') }      # Platform.ps1, the one key store
     if ($seats.copilot) { return 'gateway' }
     switch ($seats.pilot.kind) { 'claude-login' { return $null } 'anthropic' { $k = Get-AiSeatKey $seats.pilot; if ($k) { return $k } else { return $null } } default { return 'gateway' } }
 }
