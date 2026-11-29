@@ -1,11 +1,13 @@
 // The Preview page (Preview-Monitor.ps1), as a page module. Every word and number comes from /api/preview (Routes\preview.ps1: the engine's Preview-Model.ps1); what a record
 // lacks is said in the words today's page uses. Playing a clip marks it heard (POST /api/preview/heard), as today.
-// The look follows the audit (sentence case, no middle dots, no blurred sides, no filler headline, 44 px targets, three golds); api.look === 'approved' redraws the look he
-// approved, only for the test-only before/after picture.
+// The look follows the audit (sentence case, no middle dots, no filler headline, 44 px targets, three golds); api.look === 'approved' redraws the look he approved, only for the
+// test-only before/after picture. The page is fluid (page.css): every x on the timeline is placed in percent of the engine's 1292 px lane, so it fills any column the shell gives it.
+// The sides of the clip are a warm blurred copy of the clip's own frame (a small canvas, drawn on the video's frames while it plays and on each seek; a still when the person asks the
+// system for reduced motion).
 // Text is only ever set with textContent; elements only with createElement (through api.el and the components).
 (function () {
   'use strict';
-  var TL_X0 = 24, TL_W = 1292, LANE_TOP = 36, WAVE_MID = 160;
+  var TL_W = 1292, LANE_TOP = 36;      // the lane the engine measures against (Get-PreviewBlockRects ... 1292); page.css gives the lane its real width
 
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   // PowerShell's [Math]::Round: halves go to the even neighbour (so 22.5 is 22, as on today's page)
@@ -20,7 +22,8 @@
     return pad2(h) + ':' + pad2(m) + ':' + pad2(s) + ':' + ff;
   }
   function toX(t, len) { if (!(len > 0)) { return 0; } var f = Math.max(0, Math.min(1, t / len)); return f * TL_W; }
-  function toSeek(x, len) { if (!(len > 0)) { return 0; } var f = Math.max(0, Math.min(1, x / TL_W)); return f * len; }
+  function toSeek(x, w, len) { if (!(len > 0) || !(w > 0)) { return 0; } var f = Math.max(0, Math.min(1, x / w)); return f * len; }
+  function pct(x) { return (x / TL_W * 100) + '%'; }
 
   ClipStudio.registerPage('preview', {
     mount: function (root, api) {
@@ -33,6 +36,7 @@
       var block = ui.videoBlock({ blur: approved, onTime: function (t) { if (!pv.drag) { pv.at = t; setPlayhead(t); } }, onPlay: setPlayLook, onPause: setPlayLook, onEnded: function () { setPlayhead(block.video.currentTime); }, onError: videoError });
       var mon = block.root; mon.id = 'monitor'; block.picture.id = 'pv-picture'; block.poster.id = 'pv-poster'; block.video.id = 'media'; if (block.blur) { block.blur.id = 'pv-blur'; }
       block.note.id = 'pv-empty';
+      var blurCv = approved ? null : el('canvas', { id: 'pv-blur', attrs: { 'aria-hidden': 'true' } }); if (blurCv) { blurCv.hidden = true; mon.insertBefore(blurCv, mon.firstChild); }
       var top = el('div', { id: 'pv-top' }); var tr = el('div', 'tally-row'); tr.appendChild(el('span', { id: 'pv-tally', text: 'PREVIEW' })); tr.appendChild(el('span', { id: 'pv-which' })); top.appendChild(tr);
       top.appendChild(el('div', { id: 'pv-timecode', text: '00:00:00:00' })); mon.appendChild(top);
       var lower = el('div', { id: 'pv-lower' }); lower.appendChild(el('div', { id: 'pv-where' })); lower.appendChild(el('div', { id: 'pv-title' }));
@@ -58,9 +62,42 @@
       root.appendChild(insp);
 
       var tlw = el('div', { id: 'timeline-wrap' });
+      var lane = null;
       var cvs = el('div', { id: 'pv-timeline', attrs: { role: 'slider', tabindex: '0', 'aria-label': 'Timeline: click or drag to move the playhead', 'aria-valuemin': '0', 'aria-valuemax': '0', 'aria-valuenow': '0' } });
       tlw.appendChild(cvs); root.appendChild(tlw);
       var media = block.video;
+
+      // ---------- the blurred sides: a copy of the clip's current frame, 96 px wide, cover-fitted to the monitor's shape, blown up and blurred by page.css ----------
+      var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), blurCtx = blurCv ? blurCv.getContext('2d') : null, blurLast = 0, blurLoop = 0;
+      function blurFit() {
+        var w = mon.clientWidth, h = mon.clientHeight; if (!blurCv || !(w > 0) || !(h > 0)) { return false; }
+        var cw = 96, ch = Math.max(1, Math.round(96 * h / w)); if (blurCv.width !== cw || blurCv.height !== ch) { blurCv.width = cw; blurCv.height = ch; return true; }
+        return false;
+      }
+      function blurDraw(src, sw, sh) {
+        if (!blurCtx || !(sw > 0) || !(sh > 0)) { return; }
+        blurFit(); var cw = blurCv.width, ch = blurCv.height, k = Math.max(cw / sw, ch / sh), dw = sw * k, dh = sh * k;
+        try { blurCtx.drawImage(src, (cw - dw) / 2, (ch - dh) / 2, dw, dh); blurCv.hidden = false; } catch (x) { /* a frame not ready yet */ }
+      }
+      function blurFrame() { var v = block.video; if (v.readyState >= 2) { blurDraw(v, v.videoWidth, v.videoHeight); } }
+      function blurClear() { if (blurCtx) { blurCtx.clearRect(0, 0, blurCv.width, blurCv.height); blurCv.hidden = true; } }
+      function blurRun() {      // while it plays: on the video's own frames, at most about 15 a second; under reduced motion it stays a still (drawn on load, seek and pause)
+        if (!blurCv || calm || blurLoop) { return; }
+        var v = block.video, rvfc = typeof v.requestVideoFrameCallback === 'function';
+        function step(now) {
+          blurLoop = 0; if (v.paused || v.ended) { return; }
+          if (now - blurLast >= 66) { blurLast = now; blurFrame(); }
+          blurLoop = rvfc ? v.requestVideoFrameCallback(step) : requestAnimationFrame(step);
+        }
+        blurLoop = rvfc ? v.requestVideoFrameCallback(step) : requestAnimationFrame(step);
+      }
+      if (blurCv) {
+        var bv = block.video;
+        ['loadeddata', 'seeked', 'pause', 'ended'].forEach(function (n) { bv.addEventListener(n, blurFrame); });
+        bv.addEventListener('play', blurRun);
+        block.poster.addEventListener('load', function () { if (block.video.readyState < 2) { blurDraw(block.poster, block.poster.naturalWidth, block.poster.naturalHeight); } });
+        if (window.ResizeObserver) { new ResizeObserver(function () { if (blurFit()) { if (block.video.readyState >= 2) { blurFrame(); } else if (block.poster.naturalWidth) { blurDraw(block.poster, block.poster.naturalWidth, block.poster.naturalHeight); } } }).observe(mon); }
+      }
 
       // ---------- drawing one clip ----------
       function setPlayLook() { $('pv-play-text').textContent = block.playing() ? 'PAUSE CLIP' : 'PLAY CLIP'; }
@@ -73,11 +110,12 @@
       function setPlayhead(t) {
         var c = pv.clip; var len = (c && c.Length > 0) ? c.Length : 0;
         var ph = $('playhead'), hd = $('playhead-top');
-        if (ph && hd) { var x = TL_X0 + toX(t, len); ph.style.left = (x - 1) + 'px'; hd.style.left = (x - 6) + 'px'; }
+        if (ph && hd) { var x = pct(toX(t, len)); ph.style.left = x; hd.style.left = x; }
         $('pv-timecode').textContent = timecode(t, c && c.Fps ? c.Fps : 0);
         cvs.setAttribute('aria-valuenow', String(Math.round(t * 10) / 10));
       }
-      function addAt(parent, node, left, topPx) { node.style.left = left + 'px'; if (topPx !== null && topPx !== undefined) { node.style.top = topPx + 'px'; } parent.appendChild(node); return node; }
+      // left is the engine's x in its 1292 px lane (placed in percent of the real lane); top is in px, or left to the stylesheet
+      function addAt(parent, node, left, topPx) { node.style.left = pct(left); if (topPx !== null && topPx !== undefined) { node.style.top = topPx + 'px'; } parent.appendChild(node); return node; }
       // The engine labels a song block "SONG, VERSE 2" and gives the part alone as Part ("verse 2"); the audit writes it "Song: verse 2", and a talk block "You".
       function blockLabel(r) {
         if (approved) { return r.Label; }
@@ -86,31 +124,32 @@
         return part ? 'Song: ' + part : 'Song';
       }
       function buildTimeline(c) {
-        ui.clear(cvs);
+        ui.clear(cvs); lane = el('div', 'lane'); cvs.appendChild(lane);
         if (!c || !(c.Length > 0) || !c.Timeline) {
-          if (c) { var t0 = el('div', 'tl-note', 'Length unknown: the clip could not be measured.'); if (approved) { t0.style.fontFamily = 'var(--font)'; t0.style.fontSize = '13px'; t0.style.textTransform = 'none'; } addAt(cvs, t0, TL_X0, 20); }
+          if (c) { var t0 = el('div', 'tl-note', 'Length unknown: the clip could not be measured.'); if (approved) { t0.style.fontFamily = 'var(--font)'; t0.style.fontSize = '13px'; t0.style.textTransform = 'none'; } addAt(lane, t0, 0, 20); }
           cvs.setAttribute('aria-valuemax', '0'); return;
         }
         var tl = c.Timeline, len = c.Length;
         cvs.setAttribute('aria-valuemax', String(Math.round(len * 10) / 10));
         (tl.Ticks || []).forEach(function (tk) {
           var e = el('div', 'tick', tk.Label);
-          if (tk.T >= len - 0.0001) { e.classList.add('end'); addAt(cvs, e, TL_X0 + tk.X - 60); } else { addAt(cvs, e, TL_X0 + tk.X); }
+          if (tk.T >= len - 0.0001) { e.classList.add('end'); }      // the last tick's label ends at its x
+          addAt(lane, e, tk.X);
         });
         (tl.Rects || []).forEach(function (r) {
-          var b = el('div', 'block ' + (r.Kind === 'song' ? 'song' : 'you')); b.style.width = r.Width + 'px';
-          b.appendChild(el('span', null, blockLabel(r))); addAt(cvs, b, TL_X0 + r.X);
+          var b = el('div', 'block ' + (r.Kind === 'song' ? 'song' : 'you')); b.style.width = pct(r.Width);
+          b.appendChild(el('span', null, blockLabel(r))); addAt(lane, b, r.X);
         });
-        if (!(c.Blocks && c.Blocks.length)) { addAt(cvs, el('div', 'tl-note', 'No song and talk blocks on record for this clip.'), TL_X0, LANE_TOP + 16); }
+        if (!(c.Blocks && c.Blocks.length)) { addAt(lane, el('div', 'tl-note', 'No song and talk blocks on record for this clip.'), 0, LANE_TOP + 16); }
         (tl.Bars || []).forEach(function (bar) {
-          var r = el('div', 'bar ' + (bar.Kind === 'song' ? 'song' : 'you')); r.style.height = bar.H + 'px';
-          addAt(cvs, r, TL_X0 + bar.X, WAVE_MID - bar.H / 2);
+          var r = el('div', 'bar ' + (bar.Kind === 'song' ? 'song' : 'you')); r.style.height = 'max(2px, calc((100% - 108px) * ' + (bar.H / 100) + '))'; r.style.width = pct(3);
+          addAt(lane, r, bar.X);
         });
-        if (c.Peaks === null) { addAt(cvs, el('div', 'tl-note', 'The clip\'s sound could not be read.'), TL_X0, 150); }
-        else if (!c.Peaks.length) { addAt(cvs, el('div', 'tl-note', 'This clip has no sound.'), TL_X0, 150); }
-        (tl.Markers || []).forEach(function (mk) { var d = el('div', 'marker'); d.title = mk.Text; addAt(cvs, d, TL_X0 + mk.X - 5); });
-        var ph = el('div'); ph.id = 'playhead'; cvs.appendChild(ph);
-        var hd = el('div'); hd.id = 'playhead-top'; cvs.appendChild(hd);
+        if (c.Peaks === null) { addAt(lane, el('div', 'tl-note', 'The clip\'s sound could not be read.'), 0, 130); }
+        else if (!c.Peaks.length) { addAt(lane, el('div', 'tl-note', 'This clip has no sound.'), 0, 130); }
+        (tl.Markers || []).forEach(function (mk) { var d = el('div', 'marker'); d.title = mk.Text; addAt(lane, d, mk.X); });
+        var ph = el('div'); ph.id = 'playhead'; lane.appendChild(ph);
+        var hd = el('div'); hd.id = 'playhead-top'; lane.appendChild(hd);
       }
       function buildChecks(c) {
         var box = $('pv-checks'); ui.clear(box);
@@ -121,7 +160,7 @@
           if (ck.Result === 'pass') { var p = el('span', 'pass'); p.appendChild(api.icon('check', 2)); p.setAttribute('aria-label', 'passed'); row.appendChild(p); }
           else {
             var word = ck.Result === 'fail' ? 'failed' : (ck.Result ? ck.Result : 'not on record');
-            row.appendChild(el('span', 'state', word));
+            row.appendChild(el('span', ck.Result === 'fail' ? 'state bad' : 'state', word));
             var tip = [ck.Value, ck.Said].filter(function (s) { return !!s; }).join('\n'); if (tip) { row.title = tip; }
           }
           box.appendChild(row);
@@ -133,14 +172,14 @@
         if (approved) { e.textContent = 'No finished clips to preview yet. A clip you make on Found clips shows up here.'; }
         else { e.textContent = 'No finished clips yet. Make one on Found clips.'; ui.tip(e, 'No finished clips to preview yet. A clip you make on Found clips shows up here.'); }
         e.hidden = false;
-        $('pv-picture').hidden = true; $('pv-lower').hidden = true; if (block.blur) { block.blur.hidden = true; }
+        $('pv-picture').hidden = true; $('pv-lower').hidden = true; if (block.blur) { block.blur.hidden = true; } blurClear();
         setWhich(); $('pv-checks-fig').textContent = ''; $('pv-checks-fig-box').hidden = true; $('pv-len-fig').textContent = '';
         buildChecks(null); buildTimeline(null); $('pv-timecode').textContent = timecode(0, 0);
         [play, prevB, nextB].forEach(function (b) { b.disabled = true; });
         block.load(null);
       }
       function showClip(d) {
-        block.pause();
+        block.pause(); blurClear();
         pv.count = d.Count;
         api.setCounts(d);
         var c = d.Clip;
@@ -202,7 +241,7 @@
         else if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
       });
       // the timeline: a press or a drag anywhere on it seeks
-      function seekFromEvent(e) { if (!pv.clip || !(pv.clip.Length > 0)) { return; } var r = cvs.getBoundingClientRect(); setPosition(toSeek(e.clientX - r.left - TL_X0, pv.clip.Length)); }
+      function seekFromEvent(e) { if (!pv.clip || !(pv.clip.Length > 0)) { return; } var r = (lane || cvs).getBoundingClientRect(); setPosition(toSeek(e.clientX - r.left, r.width, pv.clip.Length)); }
       cvs.addEventListener('pointerdown', function (e) { if (!pv.clip || e.button !== 0) { return; } pv.drag = true; try { cvs.setPointerCapture(e.pointerId); } catch (x) { /* a synthetic event has no capture */ } seekFromEvent(e); });
       cvs.addEventListener('pointermove', function (e) { if (pv.drag) { seekFromEvent(e); } });
       function endDrag(e) { if (pv.drag) { seekFromEvent(e); pv.drag = false; try { cvs.releasePointerCapture(e.pointerId); } catch (x) { /* nothing held */ } } }
