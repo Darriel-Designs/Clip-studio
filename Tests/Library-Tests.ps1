@@ -278,7 +278,7 @@ Check 'the new scripts parse, are plain ASCII and have the line endings of their
         $b = [IO.File]::ReadAllBytes($f); if ($b.Length -ge 3 -and $b[0] -eq 0xEF) { throw "$n has a byte-order mark" }; foreach ($x in $b) { if ($x -gt 127) { throw "$n is not ASCII" } }
         $lf = 0; $crlf = 0; for ($i = 0; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10) { if ($i -gt 0 -and $b[$i - 1] -eq 13) { $crlf++ } else { $lf++ } } }
         if ($lf -and $crlf) { throw "$n mixes endings on disk: $crlf CRLF and $lf LF alone" }
-        $libIx = ''; try { $libO = @(& git -C $root -c core.quotepath=off ls-files --eol -- ($n -replace '\', '/') 2>$null); if ($LASTEXITCODE -eq 0 -and $libO.Count) { $libIx = ([string]$libO[0] -split '\s+')[0] } } catch { $libIx = '' }
+        $libIx = ''; try { $libO = @(& git -C $root -c core.quotepath=off ls-files --eol -- ($n -replace '\\', '/') 2>$null); if ($LASTEXITCODE -eq 0 -and $libO.Count) { $libIx = ([string]$libO[0] -split '\s+')[0] } } catch { $libIx = '' }
         if ($libIx) {
             if ($libIx -ne 'i/lf' -and $libIx -ne 'i/crlf') { throw "$n is '$libIx' in the index (one ending, LF or CRLF, is wanted)" }
             if ($libIx -eq 'i/crlf' -and $lf) { throw "$n is CRLF in the index and has $lf lines ending in LF alone on disk" }
