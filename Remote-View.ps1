@@ -196,7 +196,7 @@ function Get-ClipRemoteGate($Req, [string]$Method, [string]$Path, [string]$Tok) 
             return @{ Status = 302; Text = ''; SetCookie = "cs_token=$s; Path=/; HttpOnly; SameSite=Strict; Max-Age=$secs"; Location = ('/' + $(if ($rest.Count) { '?' + ($rest -join '&') } else { '' })) }
         }
         Add-ClipRemoteWrong $addr
-    } elseif ($tok) { Add-ClipRemoteWrong $addr }
+    }      # a stale or unknown cookie alone is only a 403: it is not a wrong try (after a restart the Mac would lock itself out)
     Add-ClipRemoteDenied
     return @{ Status = 403; Text = $(if ($write) { 'Changing anything needs the page Clip Studio opened.' } else { 'This address needs the link Clip Studio printed when it started.' }) }
 }
@@ -212,6 +212,7 @@ function Send-ClipRemoteGate($Res, $G) {
 # the ffmpeg runs one at a time, and the pictures it makes go to their own cache folder that never holds more than $ClipRemoteStillCacheMax files (the oldest go first).
 function Get-ClipRemoteStillAt([double]$At, $Length = $null) {
     $r = [Math]::Max(0.0, [Math]::Round($At, 0, [MidpointRounding]::AwayFromZero))
+    if ($null -eq $Length) { $r = [Math]::Min($r, 36000.0) }      # the length is not known: no further than ten hours
     if ($null -ne $Length -and $r -gt [double]$Length - 0.1) { $r = [Math]::Max(0.0, [Math]::Round([double]$Length / 2, 0, [MidpointRounding]::AwayFromZero)) }
     return $r
 }
@@ -263,6 +264,10 @@ function Test-ClipRemoteCodeShape([string]$Code) { return ($Code -cmatch '^[a-hj
 # program reading the environment can get the code from it. A Mac: the login Keychain (Platform.ps1 Save-AiKey / Get-AiKey, as before).
 # TEST ONLY: with CLIP_PLATFORM_TEST=1 and CLIP_REMOTE_STORE_DIR naming a folder, the sealed file lives in that folder and the OLD User variable is a stand-in file there
 # (legacy-user-env.json), so no test ever reads or writes the real user environment (Test-ClipRemoteStandIn is asserted first).
+# Under -TestHooks a -Lan server must keep the code in a stand-in (the store folder, or the keychain stand-in); read from the environment only, so Serve-ClipStudio.ps1 can ask before Platform.ps1 is loaded.
+function Test-ClipRemoteTestStoreActive { return ([string]$env:CLIP_PLATFORM_TEST -eq '1' -and ([bool]$env:CLIP_REMOTE_STORE_DIR -or [bool]$env:CLIP_KEYCHAIN_EXE)) }
+# A server run for the tests (TestHooks) never reaches the REAL user environment or the real data folder: it is a stand-in or it stops.
+function Test-ClipRemoteRealForbidden { return ([bool]$ClipShared.TestHooks -and -not (Test-ClipRemoteStandIn)) }
 function Test-ClipRemoteStandIn { return ([string]$env:CLIP_PLATFORM_TEST -eq '1' -and [bool]$env:CLIP_REMOTE_STORE_DIR) }
 function Test-ClipRemoteFileWay { return ((Test-ClipRemoteStandIn) -or ((Test-ClipIsWindows) -and -not (Test-ClipKeychainTestMode))) }      # the stand-in folder means the file way; else Windows, unless a keychain stand-in is in play
 function Get-ClipRemoteStoreFile {
@@ -273,6 +278,7 @@ function Get-ClipRemoteLegacyFile { if (Test-ClipRemoteStandIn) { return (Join-P
 # The old store (M8): a User environment variable. Read / removed only through these two; with the stand-in active neither touches the real environment.
 function Get-ClipRemoteLegacy {
     $n = $script:ClipRemoteCodeName
+    if (Test-ClipRemoteRealForbidden) { return '' }
     if (Test-ClipRemoteStandIn) {
         $f = Get-ClipRemoteLegacyFile; if (-not (Test-Path -LiteralPath $f)) { return '' }
         try { $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json; if ($j.PSObject.Properties[$n]) { return [string]$j.$n } } catch { Add-SilentError $_ }
@@ -282,6 +288,7 @@ function Get-ClipRemoteLegacy {
 }
 function Remove-ClipRemoteLegacy {
     $n = $script:ClipRemoteCodeName
+    if (Test-ClipRemoteRealForbidden) { return $false }      # the real User variable is never touched by a test server
     if (-not (Get-ClipRemoteLegacy)) { return $true }
     if (Test-ClipRemoteStandIn) {
         $f = Get-ClipRemoteLegacyFile
@@ -302,6 +309,7 @@ function Read-ClipRemoteSealed {
 }
 # Seals the code and writes it (a new file, then moved into place); the file may be read by this user only. Throws in plain words.
 function Write-ClipRemoteSealed([string]$Code) {
+    if (Test-ClipRemoteRealForbidden) { throw '-Lan with -TestHooks may not write the real pass-code file: it needs a stand-in store.' }
     $f = Get-ClipRemoteStoreFile
     try {
         Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue

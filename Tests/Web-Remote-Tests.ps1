@@ -92,10 +92,10 @@ function Start-WrServer([string[]]$More = @(), [hashtable]$Env = @{}, [int]$More
 }
 function Stop-WrServer($s) { if ($s -and $s.Process -and -not $s.Process.HasExited) { try { $s.Process.Kill(); [void]$s.Process.WaitForExit(5000) } catch { } } }
 # What a server says when it refuses to start (the parameter checks): its error text.
-function Get-WrStartRefusal([string[]]$More) {
+function Get-WrStartRefusal([string[]]$More, [switch]$NoStore) {
     $exe = (Get-Process -Id $PID).Path
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    foreach ($k in $wrFileEnv.Keys) { $psi.EnvironmentVariables[$k] = [string]$wrFileEnv[$k] }      # the stand-in stores, whatever the server does with them
+    if (-not $NoStore) { foreach ($k in $wrFileEnv.Keys) { $psi.EnvironmentVariables[$k] = [string]$wrFileEnv[$k] } }      # the stand-in stores, whatever the server does with them
     $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wrServer, '-PrintUrl', '-Recordings', $script:wrRecs, '-Instance', ('wr-no-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))) + $More
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $p = [Diagnostics.Process]::Start($psi); $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
@@ -171,6 +171,8 @@ $wrStoreFile = Join-Path $wrStoreDir 'remote-code.dat'; $wrLegacyFile = Join-Pat
 $wrKsEnv = @{ CLIP_PLATFORM_TEST = '1'; CLIP_KEYCHAIN_EXE = $wrStandIn; CLIP_KEYCHAIN_STATE = $wrKsState; CLIP_KEYCHAIN_LOG = $wrKsLog }
 $wrFileEnv = @{ CLIP_PLATFORM_TEST = '1'; CLIP_KEYCHAIN_EXE = $wrStandIn; CLIP_KEYCHAIN_STATE = $wrKsState; CLIP_KEYCHAIN_LOG = $wrKsLog; CLIP_REMOTE_STORE_DIR = $wrStoreDir; TEMP = $wrTempDir; TMP = $wrTempDir }
 $wrMainEnv = $(if ($wrWin) { $wrFileEnv } else { $wrKsEnv })      # a Windows PC: the sealed file; a Mac: the keychain
+# READ ONLY, never written: the real User variable of the old store, to show at the end that the run left it as it was (R15 asked for this back)
+$wrUserCodeBefore = [Environment]::GetEnvironmentVariable($wrCodeName, 'User')
 $wrCodes = New-Object Collections.ArrayList      # every pass code this run saw: none may appear in an answer or a log
 $wrEntropy = [Text.Encoding]::UTF8.GetBytes('ClipStudio remote pass code v1')
 function Get-WrKeychainCode { if (-not (Test-Path -LiteralPath $wrKsState)) { return '' }; $j = [IO.File]::ReadAllText($wrKsState) | ConvertFrom-Json; return [string]$j."ClipStudio|$wrCodeName" }
@@ -298,7 +300,7 @@ Check 'M15 item 8: the -Lan help and the code say never to point a proxy (Tailsc
 Check 'M15 item 4: another device''s still time is rounded to a whole second and kept inside the clip (1.2 and 1.4 are 1, 1.6 is 2, past the end is the middle)' {
     $o = Invoke-WrProbe @'
 $bad = @()
-foreach ($c in @(@(1.2, $null, 1), @(1.4, $null, 1), @(1.6, $null, 2), @(0.2, $null, 0), @(2.5, $null, 3), @(0.5, $null, 1), @(5.2, 5.3, 5), @(99.0, 10.0, 5), @(9.95, 10.0, 5))) {
+foreach ($c in @(@(1.2, $null, 1), @(1.4, $null, 1), @(1.6, $null, 2), @(0.2, $null, 0), @(2.5, $null, 3), @(0.5, $null, 1), @(5.2, 5.3, 5), @(99.0, 10.0, 5), @(9.95, 10.0, 5), @(999999.0, $null, 36000), @(36000.4, $null, 36000), @(5.0, $null, 5))) {
     $got = Get-ClipRemoteStillAt ([double]$c[0]) $c[1]; if ([double]$got -ne [double]$c[2]) { $bad += "at $($c[0]) length $($c[1]) -> $got, wanted $($c[2])" }
 }
 if ($bad.Count) { 'BAD ' + ($bad -join '; ') } else { 'ALL' }
@@ -441,6 +443,33 @@ $c2 = Get-ClipRemoteCode -New; 'NEW ' + ($c2 -cne $c1) + ' ' + (Test-ClipRemoteC
     $t = $o -join ' | '
     foreach ($want in 'ACTIVE True True False', 'LEGACYBEFORE abcdefghjkmnpqrstuvwxyz2', 'SHAPE True', 'PLAIN False', 'SAME True True', 'LEGACYAFTER \[\] NEIGHBOUR True', 'ACL 1 True True', 'NEW True True True', 'KS False', 'PROCENV \[\]') { if ($t -notmatch $want) { throw "missing '$want' in: $t" } }
     if ($t -notmatch [regex]::Escape((Join-Path $sd 'remote-code.dat'))) { throw "the file is not in the stand-in folder: $t" }
+}
+
+# ---------- R15's fixes (each fails on 2ef9585) ----------
+Check 'R15 fix 2: a server run for the tests may not reach the real user environment or the real code file: Remove-ClipRemoteLegacy refuses, the sealed file is not written, and a -Lan -TestHooks start without a stand-in store stops with one line' {
+    $o = Invoke-WrProbe @'
+if (-not (Get-Command Test-ClipRemoteRealForbidden -ErrorAction SilentlyContinue)) { 'MISSING'; exit 4 }
+'FORBIDDEN ' + (Test-ClipRemoteRealForbidden)
+'REMOVE ' + (Remove-ClipRemoteLegacy)
+'LEGACY [' + (Get-ClipRemoteLegacy) + ']'
+$w = 'none'; try { Write-ClipRemoteSealed 'abcdefghjkmnpqrstuvwxyz2' } catch { $w = 'threw' }; 'WRITE ' + $w
+'ACTIVE ' + (Test-ClipRemoteTestStoreActive)
+'@
+    $t = $o -join ' | '
+    if ($t -notmatch 'FORBIDDEN True' -or $t -notmatch 'REMOVE False' -or $t -notmatch 'LEGACY \[\]' -or $t -notmatch 'WRITE threw' -or $t -notmatch 'ACTIVE False') { throw $t }
+    $r = Get-WrStartRefusal @('-TestHooks', '-Lan', '-LanAddress', '127.0.0.1') -NoStore
+    if ($r.Out -match '^URL ' -or $r.Code -eq 0) { throw 'a test server started with no stand-in store' }
+    if ($r.Err -notmatch 'stand-in pass-code store') { throw "no plain line: $($r.Err)" }
+}
+Check 'R15 fix 5: when a clip''s length is not known, another device''s still time is kept to 0..36000 seconds' {
+    $o = Invoke-WrProbe @'
+'AT ' + (Get-ClipRemoteStillAt 999999.0 $null) + ' ' + (Get-ClipRemoteStillAt 12.3 $null)
+'@
+    if (($o -join ' ') -notmatch 'AT 36000 12') { throw ($o -join ' | ') }
+}
+Check 'R15 fix 6: the -Lan help says the pass code and the session travel unencrypted over plain http on the Wi-Fi, so use it only on a trusted home network' {
+    $h = [IO.File]::ReadAllText((Join-Path $root 'Serve-ClipStudio.ps1'))
+    if ($h -notmatch 'UNENCRYPTED over plain http on the Wi-Fi' -or $h -notmatch 'trusted home network') { throw 'not said' }
 }
 
 if (-not (Test-Path -LiteralPath $wrSrc)) { Skip "the remote viewer's live checks (the test recordings folder $wrSrc is not on this machine)" }
@@ -649,7 +678,8 @@ else {
             $k2 = Get-WrChildCount; if ($k2 -ne $kids) { throw "children: $kids before, $k2 after" }
             if ($on.Process.HasExited) { throw 'the server stopped' }
             $r = Invoke-WrGet $on $loc '/api/shell'; if ($r.Status -ne 200) { throw "the server does not answer the PC ($($r.Status))" }
-            $lg = [IO.File]::ReadAllText($on.Log); if ($lg -notmatch 'POST /api/shell/quit refused \(501\): from another device') { throw 'the refusals are not logged' }
+            $lg = [IO.File]::ReadAllText($on.Log); if ($lg -notmatch 'POST refused \(501\): from another device') { throw 'the refusals are not logged' }
+            if ($lg -match '/api/shell/quit|/api/home/key-save') { throw 'a refused request''s path is in the log' }
         }
         Check 'ON: the PC''s own requests are still answered as today after all that (the same route that was refused remotely runs locally: echo)' {
             $r = Invoke-WrPost $on $loc '/api/test/echo' '{"text":"local"}'; if ($r.Status -ne 200) { throw "echo answered $($r.Status)" }
@@ -697,6 +727,16 @@ else {
             if ($h.Text.Contains($script:wrRecs) -or $h.Text.Contains($script:wrRecs.Replace('\', '\\'))) { throw 'the recordings path is in the answer' }
             $own = Invoke-WrGet $on $loc '/api/home'; $oj = $own.Text | ConvertFrom-Json; foreach ($n in 'Folder', 'Activity', 'Jobs', 'Seats') { if (@($oj.PSObject.Properties.Name) -notcontains $n) { throw "the PC's own Home lost $n" } }
             foreach ($g in '/api/jobs', '/api/home/doc?which=rules') { $r = Invoke-WrGet $on $loc $g; if ($r.Status -ne 200) { throw "the PC's own $g answered $($r.Status)" } }
+        }
+        Check 'R15 fix 3 (live): a device WITH a session that is refused leaves no request path in the log: a 501 and a 403 are logged as "from another device" and nothing else' {
+            $mark = 'zzsess' + [Guid]::NewGuid().ToString('N').Substring(0, 6)
+            $b = [IO.File]::ReadAllText($on.Log)
+            $r = Invoke-WrGet $on $rem "/api/$mark"; if ($r.Status -ne 501) { throw "a read answered $($r.Status)" }
+            $r = Invoke-WrPost $on $rem '/api/shell/quit' '{}'; if ($r.Status -ne 501) { throw "a write answered $($r.Status)" }
+            $r = Invoke-WrPost $on $rem '/api/library/seen' '{}' @{ Origin = 'http://other-pc.test' }; if ($r.Status -ne 403) { throw "a bad Origin answered $($r.Status)" }
+            $new = [IO.File]::ReadAllText($on.Log).Substring($b.Length)
+            if ($new -match $mark -or $new -match '/api/library/seen' -or $new -match '/api/shell/quit') { throw "a path is in the log: $new" }
+            if ($new -notmatch 'GET refused \(501\): from another device' -or $new -notmatch 'POST refused \(501\): from another device' -or $new -notmatch 'POST refused \(403\): from another device') { throw "the lines: $new" }
         }
     } finally { Stop-WrServer $on }
 
@@ -762,6 +802,11 @@ else {
             Start-Sleep -Milliseconds 3600
             $r = Invoke-WrRaw $sh.Port '/api/shell' @{ Cookie = "cs_token=$tok" } 'GET' $shHost $null $wrFrom; if ($r.Status -ne 403 -or $r.Text -cne $script:wrOffRefusal) { throw "after its time: $($r.Status) $($r.Text)" }
         }
+        Check 'R15 fix 4 (live): a stale or unknown session cookie alone is only a 403 and is NOT counted as a wrong try: 12 of them do not lock the address, and the right code still works' {
+            if (-not $sh) { throw "the server did not start with the test seams: $shErr" }
+            for ($i = 1; $i -le 12; $i++) { $r = Invoke-WrRaw $sh.Port '/api/shell' @{ Cookie = ('cs_token=' + ('ab' * 32)) } 'GET' $shHost $null '127.0.0.3'; if ($r.Status -ne 403) { throw "stale cookie $i answered $($r.Status)" } }
+            $r = Invoke-WrRaw $sh.Port ('/?t=' + $shCode) @{ Cookie = ('cs_token=' + ('ab' * 32)) } 'GET' $shHost $null '127.0.0.3'; if ($r.Status -ne 302) { throw "the right code after 12 stale cookies answered $($r.Status)" }
+        }
     } finally { Stop-WrServer $sh }
 
     $nc = $null
@@ -808,6 +853,9 @@ else {
         }
         if ([string]$on.Lines[0] -match [regex]::Escape($code)) { throw 'the start line holds the code' }
     }
+}
+Check 'the real user variable of the old pass-code store is exactly as it was before the run (READ only here, never written by a test)' {
+    if ([Environment]::GetEnvironmentVariable($wrCodeName, 'User') -ne $wrUserCodeBefore) { throw 'it changed' }
 }
 foreach ($n in $wrNotes) { Write-Output "  measured: $n" }
 try { Remove-Item -LiteralPath $wrTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }

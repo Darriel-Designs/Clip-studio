@@ -484,12 +484,12 @@ function Invoke-ClipRequest($ctx) {
         if ($ClipShared.TestHooks -and $path -eq '/api/probe-report') { Invoke-ClipProbeReport $req $res; return }
         if ($remote) { $gate = Get-ClipRemoteGate $req 'POST' $path (Get-CookieToken $req); if ($gate) { Send-ClipRemoteGate $res $gate; return } }      # no live session: counted, never logged by its path (M15)
         $g = Test-ClipWriteGuard $req $path $remote
-        if ($g) { if ($g[0] -ne 404) { Write-ClipLog "POST $path refused ($($g[0])): $($g[1])" }; Send-Text $res $g[0] $g[1]; return }
+        if ($g) { if ($remote) { Write-ClipLog "POST refused ($($g[0])): from another device" } elseif ($g[0] -ne 404) { Write-ClipLog "POST $path refused ($($g[0])): $($g[1])" }; Send-Text $res $g[0] $g[1]; return }
         $route = $script:ClipPosts[$path]
-        if ($remote -and $route.Upload) { Write-ClipLog "POST $path refused (501): from another device"; Send-Text $res 501 (Get-ClipRemoteRefusal 'POST' $path $true $null); return }
+        if ($remote -and $route.Upload) { Write-ClipLog "POST refused (501): from another device"; Send-Text $res 501 (Get-ClipRemoteRefusal 'POST' $path $true $null); return }
         if ($route.Upload) { Invoke-ClipUpload $req $res $path $route; return }
         $body = $null; try { $body = Read-ClipBody $req } catch { Write-ClipLog "POST $path refused (400): the body is not JSON"; Send-Text $res 400 'The body is not JSON.'; return }
-        if ($remote) { $no = Get-ClipRemoteRefusal 'POST' $path $true $body; if ($no) { Write-ClipLog "POST $path refused (501): from another device"; Send-Text $res 501 $no; return } }
+        if ($remote) { $no = Get-ClipRemoteRefusal 'POST' $path $true $body; if ($no) { Write-ClipLog "POST refused (501): from another device"; Send-Text $res 501 $no; return } }
         $R = [pscustomobject]@{ Path = $path; Request = $req; Body = $body; Page = $route.Page; Remote = $remote }
         $reply = & $route.Handler $R
         Send-ClipReply $req $res $reply ($path.Substring(5).Replace('/', '.'))
@@ -506,7 +506,7 @@ function Invoke-ClipRequest($ctx) {
         if (-not (Test-SameText $tok $want)) { Send-Text $res 403 'This address needs the link Clip Studio printed when it started.'; return }
         if ($viaQuery) { $res.Headers.Add('Set-Cookie', "cs_token=$want; Path=/; HttpOnly; SameSite=Strict") }
     }
-    if ($remote) { $no = Get-ClipRemoteRefusal $m $path $true; if ($no) { Write-ClipLog "$m $path refused (501): from another device"; Send-Text $res 501 $no; return } }
+    if ($remote) { $no = Get-ClipRemoteRefusal $m $path $true; if ($no) { Write-ClipLog "$m refused (501): from another device"; Send-Text $res 501 $no; return } }
     if ($path -eq '/') {
         $html = [IO.File]::ReadAllText((Join-Path $script:WebRoot 'index.html'))
         $html = $html.Replace('<!--form-->', '<meta name="cs-form" content="' + (New-ClipFormToken) + '">')

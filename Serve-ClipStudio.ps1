@@ -43,6 +43,7 @@
 #                 memory only); the code is never a cookie. 10 wrong tries from one address make that address wait 60 seconds. On Windows the code is kept in a file only this
 #                 user can open (DPAPI, under %LOCALAPPDATA%\ClipStudio), never in an environment variable; a Mac keeps it in the Keychain. -LanAddress must be on the home network:
 #                 10.x.x.x, 172.16-31.x.x, 192.168.x.x or 100.64-127.x.x; anything else stops the start.
+#                 The pass code and the session travel UNENCRYPTED over plain http on the Wi-Fi, so anyone on that Wi-Fi who watches the traffic can see them: use it only on a trusted home network.
 #                 NEVER point a proxy (Tailscale serve, a tunnel, a reverse proxy) at this port: a proxy reaches this port from this PC itself, so every device behind it would
 #                 look like the PC and skip the pass code and every limit the remote viewer has.
 # ASCII-only source.
@@ -88,6 +89,7 @@ if (-not $Lan -and ($LanAddress -or @($LanHosts).Count -or $ShowRemoteLink -or $
 if ($Lan) {
     . (Join-Path $PSScriptRoot 'Remote-View.ps1')      # only its functions and constants are used here (the address check); Serve-Core.ps1 loads it again for the server
     if ($LanAddress -eq '0.0.0.0' -or $LanAddress -eq '255.255.255.255') { throw "-LanAddress $LanAddress is every address or none: name this PC's own address" }
+    if ($TestHooks -and -not (Test-ClipRemoteTestStoreActive)) { throw '-Lan with -TestHooks needs a stand-in pass-code store (CLIP_PLATFORM_TEST=1 with CLIP_REMOTE_STORE_DIR or CLIP_KEYCHAIN_EXE): a test server never uses the real user environment.' }
     $lanWhy = Test-ClipLanAddress $LanAddress ([bool]$TestHooks)      # home-network ranges only; 127.0.0.1 only for the tests (-TestHooks)
     if ($lanWhy) { throw $lanWhy }
     $lanNames = @($LanAddress)
