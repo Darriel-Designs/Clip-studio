@@ -2,7 +2,9 @@
 # small pool of worker runspaces; each worker dot-sources THIS file once (and the main thread does too, first), so every function below and every route a Routes\*.ps1 file
 # registers exist in each worker. Nothing here is shared between workers but $ClipShared, a synchronized hashtable the server gives every runspace:
 #   Token, Port, AllowedHosts, AllowedOrigins, TestHooks, Root, Forms (the anti-forgery tokens handed out with the page), Jobs (the long jobs), Lock, LogFile, SettingsFile,
-#   SeenFile, Seams (the test seams, -TestHooks only: Get-ClipSeam), Stop (true asks the server to end), HostExe (the PowerShell the server runs under; jobs run under it too).
+#   SeenFile, Seams (the test seams, -TestHooks only: Get-ClipSeam), Stop (true asks the server to end), HostExe (the PowerShell the server runs under; jobs run under it too),
+#   Lan (started with -Lan: other devices may reach it) and RemoteCode (their pass code; '' without -Lan). Remote-View.ps1 marks each request LOCAL or REMOTE and holds a
+#   REMOTE one to the pass code and to its allow-list (fail closed); a handler finds the mark in $R.Remote.
 #     Register-ClipUpload -Page brand -Name logo -Types png, jpg -Folder 'uploads/logo' -Handler { param($R, $Stored) Out-ClipDone "stored $($Stored.Name)" }
 # A route file (Routes\<page>.ps1) does only this:
 #     Register-ClipRoute -Method GET  -Page brand -Path '/api/brand'      -Handler { param($R) Out-ClipJson (Get-Brand) }
@@ -19,6 +21,7 @@ $script:CoreRoot = $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Preview-Model.ps1')
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 . (Join-Path $PSScriptRoot 'Skin-Picker.ps1')
+. (Join-Path $PSScriptRoot 'Remote-View.ps1')
 if ($ClipShared.SettingsFile) { $script:SettingsFile = $ClipShared.SettingsFile }      # tests point the engine at a copy; normal use leaves the app's own settings.json
 if ($ClipShared.SeenFile) { $script:SeenFile = $ClipShared.SeenFile }
 
@@ -400,8 +403,10 @@ function Test-ClipFormToken([string]$t) {
 #   3 the anti-forgery token of one load of the page, in the X-Clip-Form header
 #   4 the action is on the allow-list (a POST path a route file registered)
 #   5 the body is JSON (Content-Type application/json), its length is stated (no chunked body) and is no more than the action's cap (64 KB at most)
-function Test-ClipWriteGuard($req, [string]$Path) {
-    if (-not (Test-SameText (Get-CookieToken $req) $ClipShared.Token)) { return @(403, 'Changing anything needs the page Clip Studio opened.') }
+#   (a request from another device, $Remote, is held to the pass code instead of the start token: Remote-View.ps1)
+function Test-ClipWriteGuard($req, [string]$Path, [bool]$Remote = $false) {
+    $want = $(if ($Remote) { [string]$ClipShared.RemoteCode } else { $ClipShared.Token })
+    if (-not (Test-SameText (Get-CookieToken $req) $want)) { return @(403, 'Changing anything needs the page Clip Studio opened.') }
     $origin = [string]$req.Headers['Origin']
     if (-not $origin -or -not ($ClipShared.AllowedOrigins -contains $origin.ToLower())) { return @(403, 'Only Clip Studio''s own page can change anything.') }
     $site = [string]$req.Headers['Sec-Fetch-Site']; if ($site -and $site -ne 'same-origin') { return @(403, 'Only Clip Studio''s own page can change anything.') }
@@ -472,15 +477,19 @@ function Invoke-ClipRequest($ctx) {
     $m = $req.HttpMethod
     if ($m -ne 'GET' -and $m -ne 'HEAD' -and $m -ne 'POST') { Send-Text $res 405 'Not allowed.'; return }
     $path = [Uri]::UnescapeDataString($req.Url.AbsolutePath)
+    # LOCAL or REMOTE, by the connection's own address (Remote-View.ps1); a REMOTE request is held to the pass code and, once it has it, to the allow-list
+    $remote = [bool](Test-ClipRequestRemote $req)
     # 2. a change: every guard, then the action
     if ($m -eq 'POST') {
         if ($ClipShared.TestHooks -and $path -eq '/api/probe-report') { Invoke-ClipProbeReport $req $res; return }
-        $g = Test-ClipWriteGuard $req $path
+        $g = Test-ClipWriteGuard $req $path $remote
         if ($g) { if ($g[0] -ne 404) { Write-ClipLog "POST $path refused ($($g[0])): $($g[1])" }; Send-Text $res $g[0] $g[1]; return }
         $route = $script:ClipPosts[$path]
+        if ($remote -and $route.Upload) { Write-ClipLog "POST $path refused (501): from another device"; Send-Text $res 501 (Get-ClipRemoteRefusal 'POST' $path $true $null); return }
         if ($route.Upload) { Invoke-ClipUpload $req $res $path $route; return }
         $body = $null; try { $body = Read-ClipBody $req } catch { Write-ClipLog "POST $path refused (400): the body is not JSON"; Send-Text $res 400 'The body is not JSON.'; return }
-        $R = [pscustomobject]@{ Path = $path; Request = $req; Body = $body; Page = $route.Page }
+        if ($remote) { $no = Get-ClipRemoteRefusal 'POST' $path $true $body; if ($no) { Write-ClipLog "POST $path refused (501): from another device"; Send-Text $res 501 $no; return } }
+        $R = [pscustomobject]@{ Path = $path; Request = $req; Body = $body; Page = $route.Page; Remote = $remote }
         $reply = & $route.Handler $R
         Send-ClipReply $req $res $reply ($path.Substring(5).Replace('/', '.'))
         return
@@ -488,8 +497,10 @@ function Invoke-ClipRequest($ctx) {
     # 3. reading: the token in the header, the cookie, or (for the page itself) the query
     $tok = [string]$req.Headers['X-Clip-Token']; if (-not $tok) { $tok = Get-CookieToken $req }
     $viaQuery = $false; if (-not $tok -and $path -eq '/') { $tok = Get-QueryValue $req 't'; $viaQuery = [bool]$tok }
-    if (-not (Test-SameText $tok $ClipShared.Token)) { Send-Text $res 403 'This address needs the link Clip Studio printed when it started.'; return }
-    if ($viaQuery) { $res.Headers.Add('Set-Cookie', "cs_token=$($ClipShared.Token); Path=/; HttpOnly; SameSite=Strict") }
+    $want = $(if ($remote) { [string]$ClipShared.RemoteCode } else { $ClipShared.Token })      # another device: the pass code only; this PC: the start token only
+    if (-not (Test-SameText $tok $want)) { Send-Text $res 403 'This address needs the link Clip Studio printed when it started.'; return }
+    if ($viaQuery) { $res.Headers.Add('Set-Cookie', "cs_token=$want; Path=/; HttpOnly; SameSite=Strict") }
+    if ($remote) { $no = Get-ClipRemoteRefusal $m $path $true; if ($no) { Write-ClipLog "$m $path refused (501): from another device"; Send-Text $res 501 $no; return } }
     if ($path -eq '/') {
         $html = [IO.File]::ReadAllText((Join-Path $script:WebRoot 'index.html'))
         $html = $html.Replace('<!--form-->', '<meta name="cs-form" content="' + (New-ClipFormToken) + '">')
@@ -521,7 +532,7 @@ function Invoke-ClipRequest($ctx) {
     }
     $route = $script:ClipGets[$path]
     if ($route) {
-        $R = [pscustomobject]@{ Path = $path; Request = $req; Body = $null; Page = $route.Page }
+        $R = [pscustomobject]@{ Path = $path; Request = $req; Body = $null; Page = $route.Page; Remote = $remote }
         Send-ClipReply $req $res (& $route.Handler $R); return
     }
     Send-Text $res 404 'Not here.'
