@@ -1,0 +1,206 @@
+# The Stages page's model (Stages-Model.ps1, Desks-Model.ps1: piece P5, 11-28) and the engine items that came with it, called here in this process:
+#   - the old records' words: ConvertTo-StageShownWords reads a line an older version wrote in today's words, and leaves today's words as they are
+#   - the engine's own words (no slogan, no "Clip 3", L1 L10 L11 short) and its own "ready to watch" / "ready to post" (item 27), on made-up clips folders
+#   - the clip notes' lock (Invoke-StageLocked, item 8): the Windows mutex as before; through a stand-in Use-ClipFileLock the caller's own variables are the
+#     ones its work reads (the lock's own $Name never shadows Post-Rule.ps1's $name), and on Windows the mutex is held inside it
+#   - Open its folder (Show-StFolder, item 17): plain words without Show-ClipFile, its answer through a stand-in that records what it was asked, nothing opened
+#   - every moved function on the fresh test recordings (read only): the page and one clip, field by field against the engine's record
+# Runs on its own:  powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Stages-Model-Tests.ps1   (or the same with pwsh). Writes only into its own temp
+# folder; the fresh recordings are only read. No AI is called (CLIP_CLAUDE_DRYRUN, no Claude login read), nothing is opened. ASCII-only source.
+$smtAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($smtAlone) {
+    $ErrorActionPreference = 'Stop'
+    $root = Split-Path $PSScriptRoot -Parent
+    $script:pass = 0; $script:fail = 0; $script:skipNotes = @()
+    function Check([string]$name, [scriptblock]$test) { try { $r = & $test; if ($r -eq $false) { throw 'returned false' }; $script:pass++; Write-Output "  ok    $name" } catch { $script:fail++; Write-Output "  FAIL  $name  ->  $($_.Exception.Message)" } }
+    function Skip([string]$why) { $script:skipNotes += $why; Write-Output "  SKIPPED  $why" }
+}
+Write-Output "The Stages page's model (PowerShell $($PSVersionTable.PSVersion)):"
+function Test-SmtSame($a, $b, [string]$what) { if ("$a" -cne "$b") { throw "$what : got '$a', wanted '$b'" } }
+
+$smtTmp = Join-Path ([IO.Path]::GetTempPath()) ('clipstudio-stages-model-tests-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Force $smtTmp)
+$smtRecs = $(if ($env:CLIPSTUDIO_WEB_TEST_RECS) { $env:CLIPSTUDIO_WEB_TEST_RECS } else { 'D:\Projects\clip-studio-skin-fresh-recs' })
+$smtWas = @{}; foreach ($k in 'CLIPSTUDIO_RECORDINGS', 'CLIP_SEATS_FILE', 'CLIP_CLAUDE_DRYRUN', 'CLIP_LOGINS_STATE', 'CLIP_LOGINS_HOME') { $smtWas[$k] = [Environment]::GetEnvironmentVariable($k) }
+$env:CLIP_SEATS_FILE = Join-Path $smtTmp 'seats.json'; $env:CLIP_CLAUDE_DRYRUN = '1'
+$env:CLIP_LOGINS_STATE = Join-Path $smtTmp 'logins-state.json'; $env:CLIP_LOGINS_HOME = Join-Path $smtTmp 'logins-home'
+$env:CLIPSTUDIO_RECORDINGS = $smtRecs
+if (-not (Get-Command Get-HighlightsRoot -ErrorAction SilentlyContinue)) { . (Join-Path $root 'Common.ps1') }      # inside Run-Tests the engine is loaded already: loading it again would reset its own files
+$smtWasSettings = $script:SettingsFile; $script:SettingsFile = Join-Path $smtTmp 'settings.json'; [IO.File]::WriteAllText($script:SettingsFile, '{}')
+. (Join-Path $root 'Stages-Model.ps1')
+$smtUtf8 = New-Object Text.UTF8Encoding($false)
+
+try {
+    # ---------- the words ----------
+    Check 'an old record''s words read in today''s: the slogans go, "a quiet point" is "a pause", the middle dot is a comma, L1 and L10 are short' {
+        $d = [string][char]0xB7
+        Test-SmtSame (ConvertTo-StageShownWords 'The rules did this seat''s job: nobody judged it.') 'The rules did this job.' 'the rules line'
+        Test-SmtSame (ConvertTo-StageShownWords 'Saved as ready to post. You post, not the app.') 'Saved as ready to post.' 'the slogan'
+        Test-SmtSame (ConvertTo-StageShownWords "Passed all 7 checks. Nobody has listened.") 'Passed all 7 checks.' 'nobody has listened'
+        Test-SmtSame (ConvertTo-StageShownWords "0:41 $d Test Song $d Test Band") '0:41, Test Song, Test Band' 'the dots'
+        Test-SmtSame (ConvertTo-StageShownWords 'The cut is where you put it, not on a quiet point.') 'The cut is where you put it, not on a pause.' 'quiet point'
+        Test-SmtSame (ConvertTo-StageShownWords 'No headline on Mixed, Hook cut: one is only ever written, never made up. Type one in Found clips, then make the clip again.') 'No headline. Type one in Found clips, then make the clip again.' 'L1'
+        Test-SmtSame (ConvertTo-StageShownWords 'Nobody has listened: the checks measure, they cannot hear a bad join. The check''s own read (does a stranger get it, is the opening the strongest thing) is not built: only the measured checks decide.') 'Measured only: a check cannot hear a bad join.' 'L10'
+        Test-SmtSame (ConvertTo-StageShownWords 'Ready for you, at Post') 'Ready to watch, at Post' 'ready for you'
+        foreach ($today in 'Measured only: a check cannot hear a bad join.', 'The rules did this job.', 'Put in the post queue by the run (it passed its check).', 'Ready to watch, at Post', 'Cuts are moved to a pause in the sound.') { Test-SmtSame (ConvertTo-StageShownWords $today) $today "today's '$today'" }
+        Test-SmtSame (W '') '' 'empty'
+    }
+    Check 'the engine writes today''s words itself: the Check stage''s note, the seats'' rules line, the clip at Post, the run''s post line, a send-back''s cut' {
+        Test-SmtSame ([string]$script:StageInfo.check.notYet) 'Measured only: a check cannot hear a bad join.' 'Check notYet (L10)'
+        Test-SmtSame (Get-CrewSentence $script:CrewRulesLine) 'The rules did this job.' 'CrewRulesLine'
+        $src = [IO.File]::ReadAllText((Join-Path $root 'Stages.ps1')) + [IO.File]::ReadAllText((Join-Path $root 'Seats.ps1')) + [IO.File]::ReadAllText((Join-Path $root 'Send-Back.ps1'))
+        foreach ($new in "'Ready to watch, at Post'", "'Put in the post queue by the run (it passed its check).'", "'No headline. Type one in Found clips, then make the clip again.'", 'The cut is where you put it, not on a pause.') { if (-not $src.Contains($new)) { throw "the engine does not write $new" } }
+        foreach ($old in "Head = 'Ready for you, at Post'", 'not on a quiet point.', "New-StageState 'done' 'The run put it in the post queue", '"No headline on $(') { if ($src.Contains($old)) { throw "the engine still writes: $old" } }
+    }
+
+    # ---------- a made-up clips folder: names, ready to watch, ready to post ----------
+    $smtU = [pscustomobject]@{ made = '2031-01-02T03:04:05'; recording = [pscustomobject]@{ seconds = 300 }
+        songs = @([pscustomobject]@{ id = 1; title = 'Test Song'; artist = 'Test Band'; titleHow = 'read'; titleBy = 'read on the player on screen'; parts = @([pscustomobject]@{ start = 35; end = 266 }) })
+        people = [pscustomobject]@{ count = 1; by = 'the face finder' }; speakers = [pscustomobject]@{ told = $false; why = 'Not worked out.' }; tools = [pscustomobject]@{ songBySound = 'switched off' }
+        transcript = [pscustomobject]@{ ear = 'test ear'; track = 'mixed'; wordTimes = $true; words = @([pscustomobject]@{ s = 1; e = 2; w = 'hi' }); phrases = @() } }
+    function New-SmtClip([string]$Base, [string]$Title, [string]$Result) {
+        $ck = [pscustomobject]@{ result = $Result; checked = '2031-01-02T04:00:00'; said = ''; checks = @([pscustomobject]@{ id = 'level'; name = 'Sound level'; result = $(if ($Result -eq 'passed') { 'pass' } else { 'fail' }); value = '-14.0 LUFS'; said = 'measured' }) }
+        $o = [pscustomobject][ordered]@{ clip = $Base; title = $Title; song = [pscustomobject]@{ title = 'Test Song'; artist = 'Test Band' }; recLength = 30; recStart = 100; check_hook = $ck
+            drawn_hook = [pscustomobject]@{ caption = 'on'; headline = $(if ($Title) { $Title } else { '' }); playerBar = 'on' } }
+        return $o
+    }
+    function New-SmtDir([string]$Name, $Clips) {
+        $rec = Join-Path $smtTmp "recs-$Name"; $d = Join-Path (Join-Path $rec 'Highlights') '2031-01-02 03-04-05'
+        [void](New-Item -ItemType Directory -Force (Join-Path $d 'Formatted'))
+        foreach ($c in $Clips) { [IO.File]::WriteAllBytes((Join-Path (Join-Path $d 'Formatted') "$($c.clip) hook 1080x1920.mp4"), [byte[]]@(0)) }
+        [IO.File]::WriteAllText((Join-Path $d 'clips.json'), (ConvertTo-Json -InputObject @($Clips) -Depth 9), $smtUtf8)
+        [IO.File]::WriteAllText((Join-Path $d 'understanding.json'), ($smtU | ConvertTo-Json -Depth 9), $smtUtf8)
+        return [pscustomobject]@{ Root = $rec; Dir = $d }
+    }
+    $smtA = New-SmtDir 'a' @((New-SmtClip '2031-01-02 03-04-05 highlight 01 at 0-01-40' 'A written headline' 'passed'), (New-SmtClip '2031-01-02 03-04-05 highlight 02 at 0-02-10' '' 'passed'), (New-SmtClip '2031-01-02 03-04-05 highlight 03 at 0-03-20' '' 'failed'))
+    $env:CLIPSTUDIO_RECORDINGS = $smtA.Root
+    $smtRa = Get-RecordingStages $smtA.Dir
+    Check 'item 27: the engine itself says which clips are ready to watch (passed Check, Look not needing you) and how many are ready to post (saved by you): the page takes both from Get-RecordingStages' {
+        $want = @($smtRa.Clips | Where-Object { [string]$_.Stages.post.state -eq 'needs you' -and [string]$_.Stages.look.state -ne 'needs you' })
+        Test-SmtSame (@($smtRa.ReadyToWatch | ForEach-Object { $_.Clip }) -join '|') (@($want | ForEach-Object { $_.Clip }) -join '|') 'ReadyToWatch'
+        Test-SmtSame $smtRa.ReadyToPost @(Get-ReadyToPostClips $smtA.Dir).Count 'ReadyToPost'
+        Test-SmtSame @($smtRa.ReadyToWatch).Count 1 'one ready to watch (the one with a headline; the one without needs you at Look)'
+        Test-SmtSame $smtRa.Rail.post.head '1 ready to watch' 'the Post rail''s head'
+        $p = Get-StPage '' '' ''; Test-SmtSame $p.ReadyToWatch 1 'the page''s ReadyToWatch'; Test-SmtSame $p.ReadyToPost 0 'the page''s ReadyToPost'
+        $post = @($p.Rail | Where-Object { $_.Id -eq 'post' })[0]; Test-SmtSame $post.Head '1 ready to watch' 'the page''s Post head'; if ($post.Sub -notmatch '\b0 ready to post') { throw "the Post sub says '$($post.Sub)'" }
+        Test-SmtSame @($p.Needs.Items | Where-Object { $_.Kind -eq 'ready' })[0].Short '1 clip ready to watch' 'the ready item'
+    }
+    Check 'AUDIT 7 at the source: a stopped clip with no headline is named by its song and time in the engine''s own Needs text, never "Clip 3"' {
+        $n = @($smtRa.Needs | Where-Object { $_.Kind -eq 'stopped' -and $_.Stage -eq 'check' })[0]; if (-not $n) { throw 'no stopped clip in the Needs list' }
+        if ($n.Text -match '"Clip \d+"') { throw $n.Text }
+        if ($n.Text -notmatch [regex]::Escape('In "Test Song, at ')) { throw $n.Text }
+        $look = @($smtRa.Needs | Where-Object { $_.Stage -eq 'look' })[0]; if ($look -and $look.Text -match 'only ever written') { throw $look.Text }
+    }
+
+    # ---------- the clip notes' lock ----------
+    Check 'item 8: Invoke-StageLocked without the lock file takes the named mutex as before: the work runs, its answer comes back, and another thread cannot take the mutex meanwhile' {
+        $smtHeld = $null
+        $got = Invoke-StageLocked {
+            $ps = [PowerShell]::Create(); [void]$ps.AddScript("`$m = New-Object Threading.Mutex(`$false, 'ClipStudioClipNotes'); `$g = `$false; try { `$g = `$m.WaitOne(0) } catch [Threading.AbandonedMutexException] { `$g = `$true }; if (`$g) { `$m.ReleaseMutex() }; `$m.Dispose(); `$g")
+            $global:smtHeld = -not [bool]@($ps.Invoke())[0]; $ps.Dispose(); 'the work ran' }
+        Test-SmtSame $got 'the work ran' 'its answer'; Test-SmtSame $global:smtHeld $true 'the mutex was held while the work ran'
+    }
+    Check 'item 8: through a stand-in Use-ClipFileLock (a $Name and a $Script of its own, as P1''s will have), the work reads its CALLER''s variables (Post-Rule.ps1''s $name), the lock is asked for ClipStudioClipNotes, and on Windows the mutex is held inside it' {
+        $global:smtAsked = @()
+        function global:Use-ClipFileLock([string]$Name, [int]$TimeoutMs = 10000, [scriptblock]$Script) { $global:smtAsked += "$Name/$TimeoutMs"; $fs = 'the lock''s own'; $result = & { & $Script }; $result }
+        try {
+            function Invoke-SmtCaller { $name = 'mine.mp4'; $fs = 'caller'; $Script = 'caller script'; $result = 'caller result'; & { $inner = 'inner'; Invoke-StageLocked { "$name|$fs|$Script|$result|$inner" } } }
+            Test-SmtSame (Invoke-SmtCaller) 'mine.mp4|caller|caller script|caller result|inner' 'what the work read'
+            Test-SmtSame ($global:smtAsked -join ',') 'ClipStudioClipNotes/15000' 'the lock asked for'
+            $global:smtHeld = $null
+            [void](Invoke-StageLocked { $ps = [PowerShell]::Create(); [void]$ps.AddScript("`$m = New-Object Threading.Mutex(`$false, 'ClipStudioClipNotes'); `$g = `$m.WaitOne(0); if (`$g) { `$m.ReleaseMutex() }; `$m.Dispose(); `$g"); $global:smtHeld = -not [bool]@($ps.Invoke())[0]; $ps.Dispose() })
+            Test-SmtSame $global:smtHeld ([bool](Test-ClipIsWindows)) 'the Windows mutex inside the file lock'
+            # the Post-Rule.ps1 site itself: the posted map is written under the saved file's own name
+            $pd = Join-Path $smtTmp 'posted'; [void](New-Item -ItemType Directory -Force $pd)
+            function Invoke-SmtMap([string]$dir) { $name = 'Saved clip.mp4'; Invoke-StageLocked { $map = @{}; $map[$name] = 1; [IO.File]::WriteAllText((Join-Path $dir 'map.txt'), (@($map.Keys) -join ',')) } }
+            Invoke-SmtMap $pd; Test-SmtSame ([IO.File]::ReadAllText((Join-Path $pd 'map.txt'))) 'Saved clip.mp4' 'the key the work wrote'
+        } finally { Remove-Item function:global:Use-ClipFileLock -ErrorAction SilentlyContinue }
+    }
+
+    # ---------- Open its folder ----------
+    Check 'item 17: Show-StFolder says in plain words when this machine has no folder window (no Show-ClipFile), and names the folder' {
+        if (Get-Command Show-ClipFile -ErrorAction SilentlyContinue) { $global:smtShowWas = ${function:Show-ClipFile}; Remove-Item function:Show-ClipFile -ErrorAction SilentlyContinue }
+        if (Get-Command Show-ClipFile -ErrorAction SilentlyContinue) { throw 'Show-ClipFile could not be taken away for this check' }
+        $r = Show-StFolder $smtA.Dir $true; Test-SmtSame $r.Ok $false 'Ok'; Test-SmtSame $r.Said "Not available on this machine: opening a folder window. The folder is $($smtA.Dir)" 'Said'
+    }
+    Check 'item 17: through a stand-in Show-ClipFile it shows the folder (-Folder) or the file in its folder, says what Show-ClipFile said, and -DryRun asks nothing' {
+        $global:smtShown = @()
+        function global:Show-ClipFile([string]$Path, [switch]$Folder) { $global:smtShown += "$Path|$([bool]$Folder)"; return @{ ok = $true; said = "Shown: $Path" } }
+        try {
+            $f = Join-Path (Join-Path $smtA.Dir 'Formatted') '2031-01-02 03-04-05 highlight 01 at 0-01-40 hook 1080x1920.mp4'
+            $r = Show-StFolder $smtA.Dir $true; Test-SmtSame $r.Ok $true 'Ok'; Test-SmtSame $r.Said "Shown: $($smtA.Dir)" 'Said'
+            $r = Show-StFolder $f $false; Test-SmtSame $r.Ok $true 'file Ok'
+            Test-SmtSame ($global:smtShown -join ';') "$($smtA.Dir)|True;$f|False" 'what Show-ClipFile was asked'
+            $r = Show-StFolder $f $false -DryRun; Test-SmtSame $r.Said "Would show $(Split-Path $f -Leaf) in $(Split-Path $f -Parent)" 'dry run'; Test-SmtSame $global:smtShown.Count 2 'nothing asked on a dry run'
+            function global:Show-ClipFile([string]$Path, [switch]$Folder) { return @{ ok = $false; said = 'Not available on this machine: Finder.' } }
+            $r = Show-StFolder $f $false; Test-SmtSame $r.Ok $false 'refused Ok'; Test-SmtSame $r.Said 'Not available on this machine: Finder.' 'refused Said'
+        } finally { Remove-Item function:global:Show-ClipFile -ErrorAction SilentlyContinue; if ($global:smtShowWas) { Set-Item function:Show-ClipFile $global:smtShowWas } }
+    }
+
+    # ---------- the moved writes ----------
+    Check 'Set-StPassAnyway gives your yes to each version the post rule refuses and to no other; New-StSendBackFiles writes the note (UTF-8, no mark) beside its result file' {
+        $c3 = Get-StClip $smtRa '2031-01-02 03-04-05 highlight 03 at 0-03-20'; $mf = Join-Path $smtA.Dir 'clips.json'
+        Test-SmtSame (Invoke-StageLocked { Set-StPassAnyway $mf $c3 }) 1 'versions passed'
+        $m = Read-StageMeta $mf ([string]$c3.Clip); if (-not $m.postAnyway_hook -or [string]$m.postAnyway_hook.by -ne 'you') { throw 'no yes of yours on record' }
+        $c1 = Get-StClip $smtRa '2031-01-02 03-04-05 highlight 01 at 0-01-40'; Test-SmtSame (Set-StPassAnyway $mf $c1) 0 'a passed clip'
+        $sf = New-StSendBackFiles 'end earlier by 4 seconds'
+        try { Test-SmtSame ([IO.File]::ReadAllText($sf.NoteFile)) 'end earlier by 4 seconds' 'the note'; if ([IO.File]::ReadAllBytes($sf.NoteFile)[0] -eq 0xEF) { throw 'a byte-order mark' }; if ($sf.Result -notmatch '\.json$' -or [IO.File]::Exists($sf.Result)) { throw "result file $($sf.Result)" } }
+        finally { Remove-Item -LiteralPath $sf.NoteFile -ErrorAction SilentlyContinue }
+    }
+    Check 'Get-StRelPath is the server''s rel path: under the recordings folder with forward slashes, $null outside it' {
+        $f = Join-Path (Join-Path $smtA.Dir 'Formatted') 'x.mp4'
+        Test-SmtSame (Get-StRelPath $f) 'Highlights/2031-01-02 03-04-05/Formatted/x.mp4' 'rel'
+        if ($null -ne (Get-StRelPath (Join-Path $smtTmp 'elsewhere.mp4'))) { throw 'a file outside the recordings folder' }
+    }
+
+    # ---------- the fresh recordings, read only ----------
+    $env:CLIPSTUDIO_RECORDINGS = $smtRecs
+    if (-not (Test-Path -LiteralPath $smtRecs)) { Skip "the model on the fresh test recordings (the folder $smtRecs is not on this machine)" }
+    else {
+        $smtBefore = @(Get-ChildItem -LiteralPath $smtRecs -Recurse -File | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n"
+        $smtDir = @(Get-StRecordings)[0]; $smtRef = Get-RecordingStages $smtDir; $smtName = Split-Path $smtDir -Leaf
+        $smtP = Get-StPage '' '' ''
+        Check "Get-StPage on the fresh recording ($smtName): its rows in the engine's order, each clip's name and still, the rail's seven jobs and states, Needs and the desk shown first" {
+            Test-SmtSame $smtP.Rec.Name $smtName 'Rec.Name'; Test-SmtSame $smtP.Rec.Folder $smtDir 'Folder'
+            $want = @(@($smtRef.Waiting | ForEach-Object { "wait:$($_.Rank)" }) + @($smtRef.Clips | ForEach-Object { [string]$_.Clip }) + @($smtRef.Held | ForEach-Object { "held:$([string]$_.at)" }))
+            Test-SmtSame (@($smtP.Rows | ForEach-Object { $_.Key }) -join '|') ($want -join '|') 'row keys'
+            foreach ($c in $smtRef.Clips) {
+                $row = @($smtP.Rows | Where-Object { $_.Key -ceq [string]$c.Clip })[0]
+                $nm = Get-ClipShownName $c ([string]$c.Clip) -WithTime; if (-not $nm) { $nm = "Clip $($c.Rank)" }; Test-SmtSame $row.Name $nm "name of $($c.Clip)"
+                $f = $c.Files | Sort-Object LastWriteTime -Descending | Select-Object -First 1; Test-SmtSame $row.Still ($f.FullName.Substring($smtRecs.TrimEnd('\', '/').Length + 1) -replace '\\', '/') 'Still'
+            }
+            $sl = @(Get-StageList); for ($i = 0; $i -lt 7; $i++) { $a = @($smtP.Rail)[$i]; $id = [string]$sl[$i].id; Test-SmtSame $a.Id $id 'rail id'; $st = [string]$smtRef.Rail.$id.state; Test-SmtSame $a.State $(if ($id -eq 'post' -and $st -eq 'needs you') { 'ready' } else { $st }) "rail state $id"; if ($id -ne 'post') { Test-SmtSame $a.Head (W ([string]$smtRef.Rail.$id.head)) "head $id" } }
+            Test-SmtSame $smtP.ReadyToWatch @($smtRef.ReadyToWatch).Count 'ReadyToWatch'; Test-SmtSame $smtP.ReadyToPost $smtRef.ReadyToPost 'ReadyToPost'
+            Test-SmtSame @($smtP.Needs.Items | Where-Object { $_.Kind -eq 'stopped' }).Count @($smtRef.Needs | Where-Object { $_.Kind -eq 'stopped' }).Count 'stopped items'
+        }
+        Check 'every desk of the model answers on the fresh recording (Story, Cut, Look, Understand, Check, Sound, Post), and one clip''s page: its history line by line, its stages now, the five send-back seats' {
+            foreach ($id in 'understand', 'story', 'cut', 'look', 'sound', 'check', 'post') { $p = Get-StPage $smtName $id ''; Test-SmtSame $p.Desk.Stage $id "desk $id"; if (-not @($p.Desk.Body).Count) { throw "desk $id is empty" } }
+            $c1 = $smtRef.Clips[0]; $cp = Get-StClipPage $smtName ([string]$c1.Clip)
+            Test-SmtSame @($cp.Timeline).Count @($c1.History).Count 'history lines'; Test-SmtSame @($cp.Now).Count 7 'stages now'
+            Test-SmtSame (@($cp.Send.Seats | ForEach-Object { $_.Id }) -join ',') 'story,editor,designer,sound,gate' 'send-back seats'
+            if ($null -ne (Get-StClipPage $smtName 'nope')) { throw 'a clip not on the list answered' }; if ($null -ne (Get-StPage 'nope' '' '')) { throw 'a recording not on the list answered' }
+        }
+        Check 'no middle dot, no slogan and no "quiet point" in anything the model gives for the fresh recording, though its records still carry the old words (rulings 6, 14, 16)' {
+            $all = ($smtP | ConvertTo-Json -Depth 14) + (Get-StClipPage $smtName ([string]$smtRef.Clips[0].Clip) | ConvertTo-Json -Depth 14)
+            foreach ($id in 'understand', 'story', 'cut', 'look', 'sound', 'check', 'post') { $all += ((Get-StPage $smtName $id '') | ConvertTo-Json -Depth 14) }
+            if ($all.Contains([string][char]0xB7) -or $all.Contains('\u00b7')) { throw 'a middle dot' }
+            foreach ($bad in 'Nobody has listened', 'nobody judged it', 'Nobody judged it', 'You post, not the app', 'quiet point', 'Ready for you') { if ($all.Contains($bad)) { throw "says '$bad'" } }
+            $raw = [IO.File]::ReadAllText((Join-Path $smtDir 'clips.json')); $old = ([regex]::Matches($raw, 'nobody judged it|You post, not the app|Nobody has listened')).Count
+            $script:smtOldCount = $old
+        }
+        Check 'Get-StDirSig names the notes files and the finished clips, and changes nothing' {
+            $s = Get-StDirSig $smtDir; if (-not $s.Contains('clips.json=')) { throw $s }
+            Test-SmtSame ((@(Get-ChildItem -LiteralPath $smtRecs -Recurse -File | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n")) $smtBefore 'the fresh recordings'
+        }
+        Write-Output "  measured: the fresh recording's clips.json carries $($script:smtOldCount) old phrases (nobody judged it / You post, not the app / Nobody has listened); none reaches the model's answers"
+    }
+} finally {
+    foreach ($k in $smtWas.Keys) { [Environment]::SetEnvironmentVariable($k, $smtWas[$k]) }
+    $script:SettingsFile = $smtWasSettings
+    Remove-Item -LiteralPath $smtTmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($smtAlone) {
+    Write-Output ''
+    Write-Output "Stages model: $($script:pass) passed, $($script:fail) failed, $(@($script:skipNotes).Count) skipped"
+    if ($script:fail) { exit 1 }
+}

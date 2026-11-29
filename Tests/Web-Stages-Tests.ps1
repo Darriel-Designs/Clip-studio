@@ -110,7 +110,7 @@ function Wait-WsJob($s, [string]$Id, [int]$Seconds = 40) { $until = (Get-Date).A
 function Get-WsFiles([string]$Dir, [string[]]$Ext) { return @(Get-ChildItem -LiteralPath $Dir -Recurse -File | Where-Object { $Ext -contains $_.Extension.ToLower() }) }
 
 # ---------- the files ----------
-$stFiles = @('Routes\stages.ps1', 'Web\pages\stages\page.js', 'Web\pages\stages\page.css', 'Tests\Web-Stages-Tests.ps1', 'Tests\Web-Stages-Standin.ps1')
+$stFiles = @('Routes\stages.ps1', 'Stages-Model.ps1', 'Desks-Model.ps1', 'Web\pages\stages\page.js', 'Web\pages\stages\page.css', 'Tests\Web-Stages-Tests.ps1', 'Tests\Web-Stages-Standin.ps1')
 Check 'the page''s files are there, ASCII only; the page never builds HTML from text; every style is scoped under #page-stages and names no colour of its own' {
     foreach ($f in $stFiles) { $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
     $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\stages\page.js'))
@@ -121,10 +121,16 @@ Check 'the page''s files are there, ASCII only; the page never builds HTML from 
         if ($t -match '\{[^}]*(#[0-9a-fA-F]{3,6}|rgba?\()') { throw "a colour typed into page.css: $t" }
     }
 }
-Check 'the route file makes no Windows-only call and has no generic "run this"; every copy of WPF logic is marked COPIED FROM' {
-    $x = [IO.File]::ReadAllText((Join-Path $root 'Routes\stages.ps1'))
-    foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'ClipXaml', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'iex ', 'ScriptBlock]::Create', 'Add-Type', 'explorer') { if ($x.Contains($bad)) { throw "uses $bad" } }
-    if (([regex]::Matches($x, 'COPIED FROM (Clip-Stages|Seat-Desk)\.ps1:\d')).Count -lt 30) { throw 'fewer than 30 marked copies' }
+Check 'the route file and the page''s model (Stages-Model.ps1, Desks-Model.ps1) make no Windows-only call and have no generic "run this"; the WPF logic the route used to copy lives in the model files (each marked FROM <file>:<lines>), none is left in the route' {
+    foreach ($f in 'Routes\stages.ps1', 'Stages-Model.ps1', 'Desks-Model.ps1') {
+        $p = $root; foreach ($seg in $f.Split('')) { $p = Join-Path $p $seg }; $x = [IO.File]::ReadAllText($p)
+        foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'HKCU:', 'HKLM:', 'Get-CimInstance', 'Get-WmiObject', 'WindowStyle', 'System.Windows', 'ClipXaml', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'iex ', 'ScriptBlock]::Create', 'Add-Type', 'explorer', '$env:APPDATA', '$env:LOCALAPPDATA', '$env:WINDIR') { if ($x.Contains($bad)) { throw "$f uses $bad" } }
+    }
+    $rt = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'Routes') 'stages.ps1'))
+    if ($rt.Contains('COPIED FROM')) { throw 'a copied block is still in the route' }
+    foreach ($bad in 'StSwap', 'function ConvertTo-StWords', 'Get-StReadyToWatch', 'Get-StReadyToPost') { if ($rt.Contains($bad)) { throw "the route still has $bad" } }
+    $n = 0; foreach ($f in 'Stages-Model.ps1', 'Desks-Model.ps1') { $n += ([regex]::Matches([IO.File]::ReadAllText((Join-Path $root $f)), 'FROM (Clip-Stages|Seat-Desk)\.ps1:\d')).Count }
+    if ($n -lt 30) { throw "fewer than 30 moved blocks marked in the model files ($n)" }
 }
 
 if (-not (Test-Path -LiteralPath $wsRecs)) { Skip "the Stages page's live checks (the test recordings folder $wsRecs is not on this machine)" }
@@ -319,6 +325,18 @@ else {
             $m = Read-WsMeta $mf $failClip; $pa = $m.($lay -replace '^check_', 'postAnyway_'); if (-not $pa -or [string]$pa.by -ne 'you') { throw 'no yes of yours on record' }
             $r = Post '/api/stages/pass-anyway' @{ rec = $refName; clip = $c2n }; if ((Get-Data $r).Ok) { throw 'a clip with nothing refused was passed' }
         }
+        Check 'open its folder (open-folder): the recording''s folder, or the clip''s newest finished file in it; under the tests nothing is opened (the answer says what would be), and on a machine without a folder window it says so in plain words; a recording or clip not on the list is 404' {
+            $r = Post '/api/stages/open-folder' @{ rec = $refName }; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $d = Get-Data $r; Test-WsSame $d.Path $scrDir 'the folder'; Test-WsSame $d.Folder $true 'a folder'
+            if ($d.Ok) { if ($d.Said -notmatch '^Would open ') { throw "said '$($d.Said)'" } } elseif ($d.Said -notmatch '^Not available on this machine: opening a folder window\. The folder is ') { throw "said '$($d.Said)'" }
+            $r = Post '/api/stages/open-folder' @{ rec = $refName; clip = $c1n }; $d = Get-Data $r; if ($r.Status -ne 200) { throw "a clip answered $($r.Status): $($r.Text)" }
+            $newest = @(Get-ChildItem -LiteralPath (Join-Path $scrDir 'Formatted') -File -Filter "$c1n *.mp4" | Sort-Object LastWriteTime -Descending)[0]
+            Test-WsSame $d.Path $newest.FullName 'the clip''s newest finished file'; Test-WsSame $d.Folder $false 'a file'
+            if ($d.Ok -and $d.Said -notmatch '^Would show ') { throw "said '$($d.Said)'" }
+            $r = Post '/api/stages/open-folder' @{ rec = 'nope' }; if ($r.Status -ne 404) { throw "a recording not on the list answered $($r.Status)" }
+            $r = Post '/api/stages/open-folder' @{ rec = $refName; clip = '..\clips.json' }; if ($r.Status -ne 404) { throw "a path for a clip answered $($r.Status)" }
+            $wsNotes.Add("open-folder: Show-ClipFile is $(if (Get-Command Show-ClipFile -ErrorAction SilentlyContinue) { 'there (dry run checked)' } else { 'not in this engine yet (the plain-words answer checked)' })") | Out-Null
+        }
         Check 'the calls of a run waiting after Story (wait-choice, wait-headline, wait-move, held-keep) are refused with 409 when no run is waiting, and bad input is 400' {
             foreach ($p in @(@('/api/stages/wait-choice', @{ rec = $refName; rank = 1; choice = 'held' }), @('/api/stages/wait-headline', @{ rec = $refName; rank = 1; text = 'x' }), @('/api/stages/wait-move', @{ rec = $refName; rank = 1; by = 1 }), @('/api/stages/held-keep', @{ rec = $refName; at = 222.0; keep = $true }))) {
                 $r = Post $p[0] $p[1]; if ($r.Status -ne 409) { throw "$($p[0]) answered $($r.Status)" } }
@@ -326,7 +344,7 @@ else {
         }
         Check 'every action is a guarded POST: refused without the anti-forgery token, without Origin, and as a GET (404 for a GET path posted, the action unknown to GET), and nothing changes' {
             $before = [IO.File]::ReadAllText($mf)
-            foreach ($a in 'story-choice', 'wait-choice', 'held-keep', 'headline', 'wait-headline', 'move', 'wait-move', 'cut', 'top', 'seat-who', 'rule-add', 'rule-remove', 'keep-note', 'pass-anyway', 'rest', 'keep-held', 'hand-on', 'send-back') {
+            foreach ($a in 'story-choice', 'wait-choice', 'held-keep', 'headline', 'wait-headline', 'move', 'wait-move', 'cut', 'top', 'seat-who', 'rule-add', 'rule-remove', 'keep-note', 'pass-anyway', 'open-folder', 'rest', 'keep-held', 'hand-on', 'send-back') {
                 $b = ConvertTo-WsBody @{ rec = $refName; clip = $c1n; choice = 'held'; text = 'x'; by = 1; act = 'endEarlier'; top = 'right'; seat = 'designer'; who = 'ai'; rule = 'x'; at = 222.0; keep = $true; note = 'x' }
                 $r = Invoke-WsPost $wv $sess "/api/stages/$a" $b -Drop @('X-Clip-Form'); if ($r.Status -ne 403) { throw "$a without the form token answered $($r.Status)" }
                 $r = Invoke-WsPost $wv $sess "/api/stages/$a" $b -Drop @('Origin'); if ($r.Status -ne 403) { throw "$a without Origin answered $($r.Status)" }
