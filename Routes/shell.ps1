@@ -61,6 +61,7 @@ Register-ClipRoute -Method GET -Page shell -Path '/api/shell' -Handler {
     Out-ClipJson ([ordered]@{
         Pages = @(Get-ClipPageNames); Fold = (Get-MenuFold); LastPage = (Get-WebLastPage); Opening = (Get-OpeningPage $s.Rows.Count)
         Unseen = $s.Unseen; Found = $s.Found; Posted = $s.Posted; Status = $s.Status; Running = $running; TestHooks = [bool]$ClipShared.TestHooks
+        Remote = (Get-ClipRemoteView $R)      # Remote-View.ps1 (M8): did this request come from another device, and what may one do; Remote and Lan false without -Lan
     })
 }
 Register-ClipRoute -Method POST -Page shell -Path '/api/shell/fold' -MaxBody 256 -Handler {

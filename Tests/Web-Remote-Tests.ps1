@@ -240,6 +240,11 @@ else {
             if ($sess.SetCookie -notmatch "cs_token=$($off.Token)" -or $sess.SetCookie -notmatch 'HttpOnly' -or $sess.SetCookie -notmatch 'SameSite=Strict') { throw "cookie: $($sess.SetCookie)" }
             $r = Invoke-WrGet $off $sess '/api/shell'; if ($r.Status -ne 200) { throw "the cookie did not open the data ($($r.Status))" }
         }
+        Check 'OFF: /api/shell tells the page it is not another device and the server is not open to one (Remote: Remote false, Lan false; Routes\shell.ps1, JOIN 2)' {
+            $j = (Invoke-WrGet $off (Get-WrSession $off $off.Token) '/api/shell').Text | ConvertFrom-Json
+            if (-not $j.PSObject.Properties['Remote']) { throw '/api/shell has no Remote' }
+            if ($j.Remote.Remote -ne $false -or $j.Remote.Lan -ne $false) { throw "Remote: $($j.Remote | ConvertTo-Json -Compress -Depth 4)" }
+        }
         Check 'OFF: a Host that is not 127.0.0.1 or localhost on this port is refused (421) even with the right token: another name for this PC too, and the Origin of one' {
             foreach ($hh in "evil.example:$($off.Port)", "${wrLanName}:$($off.Port)", "127.0.0.2:$($off.Port)", "127.0.0.1:$($off.Port + 1)") {
                 $r = Invoke-WrRaw $off.Port '/api/shell' @{ 'X-Clip-Token' = $off.Token } 'GET' $hh; if ($r.Status -ne 421) { throw "Host '$hh' answered $($r.Status)" }
@@ -325,6 +330,12 @@ else {
                 $r = Invoke-WrGet $on $rem $p; if ($r.Status -ne 200) { throw "$p answered $($r.Status): $($r.Text)" }
             }
             $r = Invoke-WrRaw $on.Port '/api/shell' @{ 'X-Clip-Token' = $code } 'GET' "127.0.0.1:$wrPort" $null $wrFrom; if ($r.Status -ne 200) { throw "the header way answered $($r.Status)" }
+        }
+        Check 'ON: /api/shell tells the page which device asked (Remote.Remote false for the PC, true for another device, Lan true) and what another device may do (Can: the allow-list itself)' {
+            $l = (Invoke-WrGet $on $loc '/api/shell').Text | ConvertFrom-Json; if ($l.Remote.Remote -ne $false -or $l.Remote.Lan -ne $true) { throw "the PC: $($l.Remote | ConvertTo-Json -Compress -Depth 4)" }
+            $m = (Invoke-WrGet $on $rem '/api/shell').Text | ConvertFrom-Json; if ($m.Remote.Remote -ne $true -or $m.Remote.Lan -ne $true) { throw "another device: $($m.Remote | ConvertTo-Json -Compress -Depth 4)" }
+            if (@($m.Remote.Can.Gets) -notcontains '/api/shell' -or @($m.Remote.Can.Gets) -contains '/api/home/ai') { throw "Can.Gets: $(@($m.Remote.Can.Gets) -join ', ')" }
+            if (@($m.Remote.Can.Posts) -notcontains '/api/library/seen' -or @($m.Remote.Can.Posts) -contains '/api/shell/quit') { throw "Can.Posts: $(@($m.Remote.Can.Posts) -join ', ')" }
         }
         Check 'ON + REMOTE + code: a clip streams with a Range request (206, Content-Range, the asked bytes), and its still answers' {
             $r = Invoke-WrGet $on $rem "/media/clip?path=$wrRelQ" @{ Range = 'bytes=0-1023' }
