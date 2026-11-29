@@ -210,9 +210,10 @@
           }
           box.appendChild(row);
         });
-        if (!pv.checksOpen && good.length > room) {
-          var more = el('button', 'pv-more', (good.length - room) + ' more passed'); more.type = 'button'; more.id = 'pv-more';
-          more.addEventListener('click', function () { pv.checksOpen = true; buildChecks(pv.clip); });
+        scroll.classList.toggle('opened', pv.checksOpen);
+        if (good.length > room) {      // one line: 'N more passed' opens the rest in place; once opened it reads 'Show fewer' and folds it back to 8
+          var more = el('button', 'pv-more', pv.checksOpen ? 'Show fewer' : (good.length - room) + ' more passed'); more.type = 'button'; more.id = 'pv-more';
+          more.addEventListener('click', function () { pv.checksOpen = !pv.checksOpen; buildChecks(pv.clip); });
           box.appendChild(more);
         }
       }

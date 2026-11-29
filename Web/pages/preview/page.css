@@ -35,9 +35,12 @@
 .figures > div + div { margin-left: 28px; }
 .fig { font-weight: 700; font-size: 58px; line-height: 64px; height: 64px; color: var(--text); }
 .fig-sub { font-family: var(--font-label, var(--font)); font-size: 14px; color: var(--sub); margin: 2px 0 0 2px; line-height: 17px; }
-#pv-checks-scroll { flex: none; }
-#inspector { overflow-y: auto; scrollbar-width: thin; }      /* only if the opened list is taller than the column: the page itself shows no scrolling list */
-.pv-more { display: block; width: 100%; min-height: 34px; padding: 5px 0; border: 0; background: transparent; text-align: left; cursor: pointer; font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); }
+/* the checks take what is left between the labels and the main button, which stay where they are whatever is opened (AMBER 12:50); closed, the list does not scroll; opened, the rows tighten (26 px, 12 px mono) and only where they still cannot fit does the list area alone scroll */
+#pv-checks-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+#pv-checks-scroll.opened .check { min-height: 26px; padding: 2px 0; }
+#pv-checks-scroll.opened .check .name { font-size: 12px; line-height: 16px; }
+.pv-more { position: sticky; bottom: 0; display: block; width: 100%; min-height: 34px; padding: 5px 0; border: 0; background: var(--top); text-align: left; cursor: pointer; font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); }
+#pv-checks-scroll.opened .pv-more { min-height: 26px; padding: 2px 0; font-size: 12px; }
 .pv-more:hover { color: var(--text); }
 .check { display: flex; align-items: center; min-height: 34px; padding: 5px 0; border-bottom: 1px solid var(--hair); }
 .check .name { flex: 1; min-width: 0; font-family: var(--font-label, var(--font)); font-size: 13px; line-height: 17px; color: var(--text); overflow-wrap: anywhere; }      /* a long line wraps, never cut with dots */

@@ -101,6 +101,37 @@ return { fails: fails, seen: seen };
             if (-not $named.Count) { throw "check (b) did not report the box under the panel: $(@($hit.fails) -join ' | ')" }
             if (@($after.fails).Count) { throw "after the box was removed the page still fails: $(@($after.fails) -join ' | ')" }
         }
+        # THE OPENED CHECKS (AMBER 12:50): pressing 'N more passed' must not move Play clip, Previous or Next, they stay whole inside the window and uncovered, and 'Show fewer' folds it back to 8 rows.
+        $mfBtnJs = @'
+function rects() { return ['pv-play', 'pv-prev', 'pv-next'].map(function (id) { var e = document.getElementById(id), r = e.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return { id: id, t: Math.round(r.top), b: Math.round(r.bottom), l: Math.round(r.left), r: Math.round(r.right), inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, covered: !(hit === e || e.contains(hit)) }; }); }
+function wait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+var out = { closed: rects(), rows0: document.querySelectorAll('#pv-checks .check').length, label0: (document.getElementById('pv-more') || {}).textContent || null };
+if (!document.getElementById('pv-more')) { return out; }
+document.getElementById('pv-more').click(); await wait(300);
+out.opened = rects(); out.rows1 = document.querySelectorAll('#pv-checks .check').length; out.label1 = (document.getElementById('pv-more') || {}).textContent || null;
+document.getElementById('pv-more').click(); await wait(300);
+out.fewer = rects(); out.rows2 = document.querySelectorAll('#pv-checks .check').length;
+return out;
+'@
+        foreach ($sz in @(@(1500, 980), @(1448, 860))) {
+            Check "the opened checks at $($sz[0])x$($sz[1]), menu open: Play clip, Previous and Next do not move and stay whole and uncovered; 'Show fewer' folds back to 8 rows" {
+                [void](Get-MfFacts $ed ($mfMain.Url + '&page=preview&menu=open') 'preview' $sz[0] $sz[1])
+                $o = Invoke-WebJsBody $ed $mfBtnJs
+                if (-not $o.label0) { throw "the fixture clip has no 'N more passed' line (only $($o.rows0) rows): nothing to open" }
+                if ($o.rows0 -ne 8) { throw "closed shows $($o.rows0) rows, not 8" }
+                if ($o.label0 -notmatch '^\d+ more passed$') { throw "the closed line reads '$($o.label0)'" }
+                if ($o.label1 -ne 'Show fewer') { throw "the opened line reads '$($o.label1)'" }
+                if ($o.rows1 -le 8) { throw "opened shows only $($o.rows1) rows" }
+                if ($o.rows2 -ne 8) { throw "'Show fewer' leaves $($o.rows2) rows" }
+                foreach ($st in 'closed', 'opened', 'fewer') {
+                    foreach ($b in @($o.$st)) {
+                        if (-not $b.inside) { throw "$($b.id) is not whole inside the window ($st): top $($b.t) bottom $($b.b) left $($b.l) right $($b.r)" }
+                        if ($b.covered) { throw "$($b.id) is covered ($st)" }
+                    }
+                }
+                for ($i = 0; $i -lt 3; $i++) { $c = @($o.closed)[$i]; foreach ($st in 'opened', 'fewer') { $d = @($o.$st)[$i]; if ([Math]::Abs($c.t - $d.t) -gt 1 -or [Math]::Abs($c.b - $d.b) -gt 1) { throw "$($c.id) moved when the list was $st (top $($c.t) to $($d.t))" } } }
+            }
+        }
         foreach ($cb in $combos) {
             $w = $cb[0]; $h = $cb[1]; $mn = $cb[2]
             foreach ($pg in $pages) {
