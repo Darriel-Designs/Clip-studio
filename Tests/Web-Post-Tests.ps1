@@ -104,17 +104,21 @@ function Get-WsFiles([string]$Dir, [string[]]$Ext) { return @(Get-ChildItem -Lit
 # (it passed its check) and clip 02 copied in with no record of where it came from (refused: "Not checked"), as on today's picture. The queue, drafts and log files are scratch ones passed with -Seam; the app's postqueue.json,
 # postdrafts.json and posted-log.csv (beside the app, where Draft-Post.ps1 and the autopilot read them) are put back as they were at the end.
 # SAFETY: every server here runs with -TestHooks, so the autopilot and the TikTok window are Tests\Web-Post-Standin.ps1 (it records the call and posts nothing), the
-# hand-post step records the call and gives the page no address to open, and CLIP_CLAUDE_EXE points at a file that does not exist (the app's own dry setting): a draft
-# writes the plain caption and asks no AI.
+# hand-post step and Show file record the call and open nothing, CLIP_CLAUDE_EXE points at a file that does not exist (the app's own dry setting): a draft
+# writes the plain caption and asks no AI, and CLIP_BROWSER_EXE names a plain text file, so no browser could be started even if the stand-in were not there.
 $poRec = '2026-10-17 22-19-16'
-# The route reads and writes postqueue.json, postdrafts.json and posted-log.csv in a scratch folder (-Seam PostQueueFile, PostDraftsFile, PostedLogFile): the app's own are not touched
-# EXCEPT by a child the route starts: Draft-Post.ps1 always writes the app's fixed postdrafts.json, so that one file is backed up here and put back at the end.
+# The route, and every child it starts (Draft-Post.ps1, the autopilot), read and write postqueue.json, postdrafts.json and posted-log.csv in a scratch folder (-Seam
+# PostQueueFile, PostDraftsFile, PostedLogFile, which the route hands on as the engine's CLIP_POSTQUEUE_FILE, CLIP_POSTDRAFTS_FILE, CLIP_POSTEDLOG_FILE): the app's own
+# are never touched, which the checks measure (their bytes before and after).
 $poSeamDir = Join-Path $wsTmp 'seam'; [void](New-Item -ItemType Directory -Force $poSeamDir)
 $poQueueFile = Join-Path $poSeamDir 'postqueue.json'; $poDraftsFile = Join-Path $poSeamDir 'postdrafts.json'; $poLogFile = Join-Path $poSeamDir 'posted-log.csv'; $poManualFile = Join-Path $poSeamDir 'post-manual.log'
 $poSeam = "PostQueueFile=$poQueueFile;PostDraftsFile=$poDraftsFile;PostedLogFile=$poLogFile;StandIn=TikTok-Autopilot.ps1>Tests/Web-Post-Standin.ps1"
-$poAppDrafts = Join-Path $root 'postdrafts.json'; $poAppDraftsWas = $(if (Test-Path -LiteralPath $poAppDrafts) { [IO.File]::ReadAllBytes($poAppDrafts) } else { $null })
+# The app's own three files, as they are now: read only, to show at the end that nothing here changed them
+function Get-PoAppBytes { $o = @{}; foreach ($n in 'postqueue.json', 'postdrafts.json', 'posted-log.csv') { $f = Join-Path $root $n; $o[$n] = $(if (Test-Path -LiteralPath $f) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($f)) } else { '(none)' }) }; return $o }
+$poAppWas = Get-PoAppBytes
+$poBrowserStub = Join-Path $wsTmp 'not-a-browser.txt'; [IO.File]::WriteAllText($poBrowserStub, 'a plain text file: CLIP_BROWSER_EXE names it, so the Post page counts a browser as there; nothing can start it')
 $poServerArgs = @('-TestHooks', '-Seam', $poSeam)
-$poEnv = @{}; foreach ($k in 'CLIP_CLAUDE_EXE', 'CLIPSTUDIO_WEB_POST_RECORD', 'CLIPSTUDIO_WEB_POST_STANDIN_SECONDS', 'CLIPSTUDIO_WEB_POST_STANDIN_FAIL', 'CLIPSTUDIO_RECORDINGS') { $poEnv[$k] = [Environment]::GetEnvironmentVariable($k) }
+$poEnv = @{}; foreach ($k in 'CLIP_CLAUDE_EXE', 'CLIPSTUDIO_WEB_POST_RECORD', 'CLIPSTUDIO_WEB_POST_STANDIN_SECONDS', 'CLIPSTUDIO_WEB_POST_STANDIN_FAIL', 'CLIPSTUDIO_RECORDINGS', 'CLIP_BROWSER_EXE', 'CLIP_BROWSER_PROFILE', 'CLIP_POSTQUEUE_FILE', 'CLIP_POSTDRAFTS_FILE', 'CLIP_POSTEDLOG_FILE', 'TEMP') { $poEnv[$k] = [Environment]::GetEnvironmentVariable($k) }
 $poName02 = "$poRec highlight 02 at 0-08-02 mix 9x16.mp4"; $poName04 = "$poRec highlight 04 at 0-05-27 mix 9x16.mp4"
 $poDrafts = [ordered]@{ $poName02 = [ordered]@{ status = 'ready'; caption = "I had to pause it after THAT line`nReacting to this song for the first time.`n`n#musicreaction #reaction"; hook = 'I had to pause it after THAT line'; description = 'Reacting to this song for the first time.'
     hashtags = @('#musicreaction', '#reaction'); keywords = @('song reaction', 'first time hearing'); cover = 3.4; note = 'A pause makes people stay.'; made = '2026-11-21T21:52:00'
@@ -154,17 +158,121 @@ $poActive = 'document.activeElement ? ((document.activeElement.id || document.ac
 $poStatus = 'document.getElementById(''po-status'').textContent'
 
 try {
-    . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Hook-Cover.ps1'); . (Join-Path $root 'Stages.ps1')      # the engine, to build the scratch queue and to compare against
+    . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Hook-Cover.ps1'); . (Join-Path $root 'Stages.ps1'); . (Join-Path $root 'Post-Queue-Model.ps1')      # the engine, to build the scratch queue and to compare against
+    foreach ($k in 'CLIP_BROWSER_PROFILE', 'CLIP_POSTQUEUE_FILE', 'CLIP_POSTDRAFTS_FILE', 'CLIP_POSTEDLOG_FILE') { [Environment]::SetEnvironmentVariable($k, $null) }
+    $env:CLIP_BROWSER_EXE = $poBrowserStub
     $env:CLIP_CLAUDE_EXE = Join-Path $wsTmp 'no-such-claude.exe'
     $env:CLIPSTUDIO_WEB_POST_RECORD = Join-Path $wsTmp 'post-standin.log'
     $env:CLIPSTUDIO_WEB_POST_STANDIN_SECONDS = '2'; $env:CLIPSTUDIO_WEB_POST_STANDIN_FAIL = ''
     Check 'the Post page''s files are there and are ASCII, its script builds no HTML from text, its route file makes no Windows-only call and runs nothing but the app''s own scripts' {
-        foreach ($f in 'Routes\post.ps1', 'Web\pages\post\page.js', 'Web\pages\post\page.css', 'Tests\Web-Post-Standin.ps1') { $p = Join-Path $root $f; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
+        foreach ($f in 'Routes\post.ps1', 'Post-Queue-Model.ps1', 'Web\pages\post\page.js', 'Web\pages\post\page.css', 'Tests\Web-Post-Standin.ps1') { $p = Join-Path $root $f; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
         $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\post\page.js')); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(') { if ($js.Contains($bad)) { throw "page.js uses $bad" } }
         $rt = [IO.File]::ReadAllText((Join-Path $root 'Routes\post.ps1')); foreach ($bad in 'PresentationFramework', 'Windows.Forms', 'user32', 'Get-CimInstance', 'WindowStyle', 'System.Windows', 'Start-Process', 'powershell.exe', 'Threading.Mutex', 'Invoke-Expression', 'Add-Type', 'Clipboard', 'explorer') { if ($rt.Contains($bad)) { throw "Routes\post.ps1 uses $bad" } }
         if ([regex]::Matches($rt, 'Start-ClipJobChild ''TikTok-Autopilot\.ps1''').Count -ne 2) { throw 'without the StandIn seam the route does not name TikTok-Autopilot.ps1 for both the post and the window' }
         if ($rt -match 'PostStandin' -or $rt -match '\$env:CLIPSTUDIO_WEB') { throw 'the route chooses a stand-in or reads a test environment variable of its own' }
         foreach ($seamName in 'PostQueueFile', 'PostDraftsFile', 'PostedLogFile') { if (-not $rt.Contains("Get-ClipSeam '$seamName'")) { throw "the route does not read $seamName through Get-ClipSeam" } }
+    }
+    Check 'the Post engine is host-neutral: no copied block is left in the route; Post-Queue-Model.ps1, Draft-Post.ps1 and TikTok-Autopilot.ps1 name no Windows folder variable, drive, Program Files or Edge path, start nothing with Start-Process, and the named mutex is only the fallback until Use-ClipFileLock' {
+        if ([IO.File]::ReadAllText((Join-Path $root 'Routes\post.ps1')).Contains('COPIED FROM')) { throw 'Routes\post.ps1 still holds a copied block' }
+        foreach ($f in 'Post-Queue-Model.ps1', 'Draft-Post.ps1', 'TikTok-Autopilot.ps1') {
+            $x = [IO.File]::ReadAllText((Join-Path $root $f))
+            foreach ($bad in '$env:APPDATA', '$env:LOCALAPPDATA', '$env:WINDIR', '$env:ProgramFiles', '${env:ProgramFiles', 'msedge.exe', 'Start-Process', 'WindowStyle', 'explorer') { if ($x.Contains($bad)) { throw "$f uses $bad" } }
+            if ($x -match "'[A-Za-z]:\\") { throw "a drive path is written into $f" }
+            foreach ($b in [IO.File]::ReadAllBytes((Join-Path $root $f))) { if ($b -gt 127) { throw "$f has a byte over 127" } }
+        }
+        foreach ($f in 'Draft-Post.ps1', 'TikTok-Autopilot.ps1') { if ([IO.File]::ReadAllText((Join-Path $root $f)).Contains('Threading.Mutex')) { throw "$f takes a mutex of its own" } }
+        $m = [IO.File]::ReadAllText((Join-Path $root 'Post-Queue-Model.ps1'))
+        if (([regex]::Matches($m, 'Threading\.Mutex')).Count -ne 1 -or $m -notmatch 'if \(Get-Command Use-ClipFileLock -ErrorAction SilentlyContinue\) \{ return \(Use-ClipFileLock') { throw 'the mutex is not only the fallback of Invoke-PostLocked' }
+        if ($m -notmatch 'ProcessStartInfo') { throw 'Start-PostBrowser does not start the browser through ProcessStartInfo' }
+    }
+    Check 'the three Post files: each seam (CLIP_POSTQUEUE_FILE, CLIP_POSTDRAFTS_FILE, CLIP_POSTEDLOG_FILE) moves exactly its own file; unset, each is the file beside the app, as Post-Queue.ps1 names it' {
+        foreach ($p in @(@('postqueue.json', 'CLIP_POSTQUEUE_FILE'), @('postdrafts.json', 'CLIP_POSTDRAFTS_FILE'), @('posted-log.csv', 'CLIP_POSTEDLOG_FILE'))) {
+            Test-WsSame (Get-PostFile $p[0]) (Join-Path $root $p[0]) "$($p[0]) unset"
+            [Environment]::SetEnvironmentVariable($p[1], (Join-Path $wsTmp "x-$($p[0])"))
+            try { Test-WsSame (Get-PostFile $p[0]) (Join-Path $wsTmp "x-$($p[0])") "$($p[0]) set"; foreach ($o in 'postqueue.json', 'postdrafts.json', 'posted-log.csv') { if ($o -ne $p[0]) { Test-WsSame (Get-PostFile $o) (Join-Path $root $o) "$o while $($p[1]) is set" } } }
+            finally { [Environment]::SetEnvironmentVariable($p[1], $null) }
+        }
+    }
+    Check 'the browser of Post for me on Windows is today''s: the first of the two Edge paths that is there and the profile LOCALAPPDATA\ClipStudio\EdgeProfile, started with exactly today''s arguments; CLIP_BROWSER_EXE naming a missing file withdraws it in plain words, and nothing is started then' {
+        $was = $env:CLIP_BROWSER_EXE; $env:CLIP_BROWSER_EXE = ''
+        try {
+            $b = Get-PostBrowser
+            $today = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+            Test-WsSame $b.Exe $today 'the browser'; Test-WsSame $b.Profile (Join-Path $env:LOCALAPPDATA 'ClipStudio\EdgeProfile') 'the profile'; Test-WsSame $b.Can ([bool]$today) 'Can'
+            if ($today) { Test-WsSame $b.Said '' 'no sentence when it can' }
+            $want = @("--remote-debugging-port=9333", "--remote-allow-origins=http://127.0.0.1:9333", "--user-data-dir=`"$($b.Profile)`"", '--no-first-run', '--no-default-browser-check', '--window-size=1500,1000', '--new-window', 'https://www.tiktok.com/tiktokstudio/upload')
+            Test-WsSame ((Get-PostBrowserArgs 9333 $b.Profile 'https://www.tiktok.com/tiktokstudio/upload') -join ' ') ($want -join ' ') 'the arguments'
+            $env:CLIP_BROWSER_EXE = Join-Path $wsTmp 'no-such-browser.exe'
+            $b = Get-PostBrowser; Test-WsSame $b.Can $false 'Can with a missing browser'
+            Test-WsSame $b.Said "Not available on this machine: Post for me. The browser CLIP_BROWSER_EXE names is not there ($env:CLIP_BROWSER_EXE). Post still copies the caption and opens TikTok for you to finish." 'Said'
+            $env:CLIP_BROWSER_PROFILE = Join-Path $wsTmp 'never-made-profile'
+            $threw = ''; try { [void](Start-PostBrowser 9333 'about:blank') } catch { $threw = $_.Exception.Message }
+            Test-WsSame $threw $b.Said 'Start-PostBrowser says why and starts nothing'; if (Test-Path -LiteralPath $env:CLIP_BROWSER_PROFILE) { throw 'a profile folder was made' }
+            $c = Get-PostCapability; Test-WsSame $c.PostForMe $false 'PostForMe'; Test-WsSame $c.PostForMeSaid $b.Said 'PostForMeSaid'
+        } finally { $env:CLIP_BROWSER_EXE = $was; $env:CLIP_BROWSER_PROFILE = $null }
+    }
+    Check 'on a Mac (Test-ClipIsWindows false, Test-ClipIsMac true, in this check only) with no Chrome or Edge, Post for me is withdrawn in plain words that name Chrome or Edge and Safari; the profile is ~/Library/Application Support/ClipStudio/BrowserProfile' {
+        $was = $env:CLIP_BROWSER_EXE; $env:CLIP_BROWSER_EXE = ''
+        $poIsWin = (Get-Command Test-ClipIsWindows -CommandType Function).ScriptBlock; $poIsMac = (Get-Command Test-ClipIsMac -CommandType Function).ScriptBlock
+        try {
+            function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }
+            $b = Get-PostBrowser
+            Test-WsSame $b.Can $false 'Can'; Test-WsSame $b.Exe $null 'Exe'
+            Test-WsSame $b.Said 'Not available on this machine: Post for me. It drives Google Chrome or Microsoft Edge with its own TikTok sign-in, and neither is installed here; Safari cannot be driven that way. Post still copies the caption and opens TikTok for you to finish.' 'Said'
+            $h = [string]$HOME; if (-not $h) { $h = [Environment]::GetFolderPath('UserProfile') }
+            Test-WsSame $b.Profile (Join-Path (Join-Path (Join-Path (Join-Path $h 'Library') 'Application Support') 'ClipStudio') 'BrowserProfile') 'Profile'
+            $env:CLIP_BROWSER_EXE = $poBrowserStub; $b = Get-PostBrowser; Test-WsSame $b.Can $true 'with Chrome named (CLIP_BROWSER_EXE)'; Test-WsSame $b.Said '' 'no sentence then'
+        } finally { $env:CLIP_BROWSER_EXE = $was; Set-Item -Path function:Test-ClipIsWindows -Value $poIsWin; Set-Item -Path function:Test-ClipIsMac -Value $poIsMac }
+        Test-WsSame (Test-ClipIsWindows) $true 'Test-ClipIsWindows is itself again after the check'
+    }
+    Check 'Mark posted in the engine (Move-PostToPosted, used by the page and by the autopilot after a post): the clip goes into the TikTok folder beside it (a second of the same name gets the time added) and the line goes into CLIP_POSTEDLOG_FILE; the app''s posted-log.csv is untouched' {
+        $d0 = Join-Path $wsTmp 'mark'; $pd = Join-Path $d0 'Posted'; [void](New-Item -ItemType Directory -Force (Join-Path $pd 'TikTok'))
+        $clipA = Join-Path $pd 'A clip (mix).mp4'; [IO.File]::WriteAllText($clipA, 'x'); [IO.File]::WriteAllText((Join-Path $pd 'TikTok\A clip (mix).mp4'), 'older')
+        $env:CLIP_POSTEDLOG_FILE = Join-Path $d0 'log.csv'
+        try {
+            $m = Move-PostToPosted $clipA "Line one`nsaid ""hi"" #tag"
+            Test-WsSame $m.Ok $true 'Ok'; if ($m.Dest -notmatch 'TikTok[\\/]A clip \(mix\) \d{8}-\d{6}\.mp4$') { throw "Dest $($m.Dest)" }
+            if (Test-Path -LiteralPath $clipA) { throw 'still in Posted' }
+            $csv = @(Get-Content -LiteralPath $env:CLIP_POSTEDLOG_FILE -Encoding UTF8); Test-WsSame $csv[0] 'posted,file,caption' 'header'
+            if ($csv[1] -notmatch ('^"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d","' + [regex]::Escape([IO.Path]::GetFileName($m.Dest)) + '","Line one said ''hi'' #tag"$')) { throw "the line: $($csv[1])" }
+            $m2 = Move-PostToPosted (Join-Path $pd 'gone.mp4') 'x'; Test-WsSame $m2.Ok $false 'a file that is not there'; if ($m2.Said -notmatch "^Couldn't move the file") { throw $m2.Said }
+        } finally { $env:CLIP_POSTEDLOG_FILE = $null }
+    }
+    Check 'the autopilot loads without Common.ps1 (Platform.ps1 and Post-Queue-Model.ps1 only), runs nothing when given nothing, and reads its sound settings from CLIP_POSTQUEUE_FILE' {
+        $pq = Join-Path $wsTmp 'ap-queue.json'; [IO.File]::WriteAllText($pq, '{"sound":false,"soundDb":-33}')
+        $out = Join-Path $wsTmp 'ap-out.txt'
+        $cmd = "`$env:CLIP_POSTQUEUE_FILE = '$pq'; . '$(Join-Path $root 'TikTok-Autopilot.ps1')'; `$p = Get-SoundPrefs; [IO.File]::WriteAllText('$out', ('' + `$p.sound + ' ' + `$p.soundDb + ' ' + [bool](Get-Command Get-ClipSettings -ErrorAction SilentlyContinue)))"
+        $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = (Get-Process -Id $PID).Path; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true
+        $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -Command "' + ($cmd -replace '"', '\"') + '"'
+        $pr = [Diagnostics.Process]::Start($psi); $er = $pr.StandardError.ReadToEndAsync(); [void]$pr.StandardOutput.ReadToEnd(); if (-not $pr.WaitForExit(60000)) { $pr.Kill(); throw 'it did not end' }
+        if (-not (Test-Path -LiteralPath $out)) { throw "no answer: $($er.Result)" }
+        Test-WsSame ([IO.File]::ReadAllText($out)) 'False -33 False' 'sound, soundDb, and Common.ps1 not loaded'
+    }
+    Check 'Remove-PostJobFiles: the job file (and the result file when named) goes, and clip-post-* pairs older than a day in the temp folder go; a fresh pair and other files stay' {
+        $tmpWas = $env:TEMP; $t = Join-Path $wsTmp 'tempdir'; [void](New-Item -ItemType Directory -Force $t); $env:TEMP = $t
+        try {
+            $jf = New-PostJobFile 'x.mp4' 'cap'; if (-not (Test-Path -LiteralPath $jf.JobFile) -or -not $jf.JobFile.StartsWith($t)) { throw "the job file: $($jf.JobFile)" }
+            Test-WsSame ((Get-Content -LiteralPath $jf.JobFile -Raw | ConvertFrom-Json).caption) 'cap' 'its caption'
+            $old = Join-Path $t ('clip-post-' + ('a' * 32) + '.json'); [IO.File]::WriteAllText($old, '{}'); (Get-Item -LiteralPath $old).LastWriteTime = (Get-Date).AddDays(-2)
+            $oldJob = $old -replace '\.json$', '.job'; [IO.File]::WriteAllText($oldJob, '{}'); (Get-Item -LiteralPath $oldJob).LastWriteTime = (Get-Date).AddDays(-2)
+            $other = Join-Path $t 'clip-post-notes.txt'; [IO.File]::WriteAllText($other, 'x'); (Get-Item -LiteralPath $other).LastWriteTime = (Get-Date).AddDays(-2)
+            [IO.File]::WriteAllText($jf.ResultFile, '{}')
+            $n = Remove-PostJobFiles -JobFile $jf.JobFile
+            Test-WsSame $n 3 'how many went'; foreach ($f in $jf.JobFile, $old, $oldJob) { if (Test-Path -LiteralPath $f) { throw "$f is still there" } }
+            foreach ($f in $jf.ResultFile, $other) { if (-not (Test-Path -LiteralPath $f)) { throw "$f went" } }
+        } finally { $env:TEMP = $tmpWas }
+    }
+    Check 'pre-drafting picks the oldest clip the rule lets go on that has no caption and is not being drafted (a draft said "drafting" six minutes ago or more counts as stopped)' {
+        $mk = { param($n, $ok) [pscustomobject]@{ Name = $n; Path = $n; Gate = [pscustomobject]@{ Ok = $ok } } }
+        $q = @((& $mk 'a.mp4' $false), (& $mk 'b.mp4' $true), (& $mk 'c.mp4' $true), (& $mk 'd.mp4' $true))
+        $env:CLIP_POSTDRAFTS_FILE = Join-Path $wsTmp 'pre-drafts.json'
+        try {
+            [IO.File]::WriteAllText($env:CLIP_POSTDRAFTS_FILE, ([ordered]@{ 'b.mp4' = @{ status = 'ready'; caption = 'x' }; 'c.mp4' = @{ status = 'drafting'; started = (Get-Date).AddMinutes(-2).ToString('s') } } | ConvertTo-Json))
+            Test-WsSame (Get-PostPredraftNext $q).Name 'd.mp4' 'b has a caption, c is being drafted'
+            [IO.File]::WriteAllText($env:CLIP_POSTDRAFTS_FILE, ([ordered]@{ 'b.mp4' = @{ status = 'ready'; caption = 'x' }; 'c.mp4' = @{ status = 'drafting'; started = (Get-Date).AddMinutes(-7).ToString('s') } } | ConvertTo-Json))
+            Test-WsSame (Get-PostPredraftNext $q).Name 'c.mp4' 'a stopped draft'
+            Test-WsSame (Get-PostPredraftNext @($q[0], $q[1])) $null 'nothing left'
+        } finally { $env:CLIP_POSTDRAFTS_FILE = $null }
     }
     $poRecs = New-PoFixture 'post-recs'; Set-PoAppFiles
     $wp = $null
@@ -196,6 +304,7 @@ try {
             Test-WsSame (@($dr.Questions) -join '|') (@($raw.questions) -join '|') 'Questions'
             Test-WsSame $dr.Why 'Searches it should rank for: song reaction, first time hearing.  Best cover: the frame at 0:03.  A pause makes people stay.' 'Why'
             Test-WsSame $d.Queue[0].Draft.Ready $false 'clip 04 has no draft'; Test-WsSame $d.Queue[0].Draft.Note '' 'its note'
+            Test-WsSame $d.Can.PostForMe $true 'Can.PostForMe (a browser is named)'; Test-WsSame $d.Can.PostForMeSaid '' 'Can.PostForMeSaid'
         }
         Check 'the clip and its still are served only for a file the queue lists (Range answers 206); any other name, a path or ".." is 404' {
             $len = (Get-Item -LiteralPath (Join-Path (Get-PostedFolder) $poName04)).Length
@@ -208,7 +317,7 @@ try {
         }
         Check 'every Post action is a guarded POST: each is refused without the form token (403) and without Origin (403), and changes nothing' {
             $before = [IO.File]::ReadAllText($poQueueFile)
-            foreach ($a in 'prefs', 'copy', 'anyway', 'manual', 'markposted', 'autopilot', 'draft', 'window') {
+            foreach ($a in 'prefs', 'copy', 'anyway', 'manual', 'markposted', 'show', 'autopilot', 'draft', 'predraft', 'window') {
                 $body = (@{ name = $poName02; caption = 'x'; always = '#changed'; autoPost = $true } | ConvertTo-Json -Compress)
                 $r = Invoke-WsPost $wp $sp "/api/post/$a" $body -Drop @('X-Clip-Form'); if ($r.Status -ne 403) { throw "$a without the form token answered $($r.Status)" }
                 $r = Invoke-WsPost $wp $sp "/api/post/$a" $body -Drop @('Origin'); if ($r.Status -ne 403) { throw "$a without Origin answered $($r.Status)" }
@@ -262,9 +371,9 @@ try {
             $v = Get-PoJson $wp "/api/jobs/status?id=$id"
             if ($v.State -eq 'running' -and $r2.Status -ne 409) { throw "a second draft of the same clip answered $($r2.Status)" }
             $v = Wait-PoJob $wp $id 120; Test-WsSame $v.State 'done' 'State'
-            $dr = (Get-Content -LiteralPath $poAppDrafts -Raw -Encoding UTF8 | ConvertFrom-Json).$poName04
+            $dr = (Get-Content -LiteralPath $poDraftsFile -Raw -Encoding UTF8 | ConvertFrom-Json).$poName04      # the child wrote the seam's file (CLIP_POSTDRAFTS_FILE), not the app's
             Test-WsSame $dr.status 'fallback' 'status'; Test-WsSame $dr.note 'Claude is not available on this PC, so this is a plain caption.' 'note (the dry setting: no Claude)'
-            Copy-Item -LiteralPath $poAppDrafts -Destination $poDraftsFile -Force      # the child wrote the app's own file: the route reads the seam, so the draft is carried over to show the page's view of it
+            Test-WsSame ((Get-PoAppBytes)['postdrafts.json']) $poAppWas['postdrafts.json'] 'the app''s own postdrafts.json'
             $q = (Get-PoJson $wp '/api/post').Queue[0]; Test-WsSame $q.Draft.Ready $true 'Ready'; Test-WsSame $q.Draft.Caption $dr.caption 'the page''s caption'
             $fx = New-PoFixture 'post-recs-x'; $env:CLIPSTUDIO_RECORDINGS = $poRecs      # a second copy only to have a refused clip again
             $wsRecsWas = $wsRecs; $wsRecs = $fx; $wx = $null
@@ -272,6 +381,30 @@ try {
                 $wx = Start-WsServer $poServerArgs; $sx = Get-WsSession $wx
                 $r = Invoke-WsPost $wx $sx '/api/post/draft' (@{ name = $poName02 } | ConvertTo-Json -Compress); Test-WsSame $r.Status 409 'a refused clip'
             } finally { Stop-WsServer $wx; $wsRecs = $wsRecsWas }
+        }
+        Check 'pre-drafting is one job (Draft-Post.ps1 -Predraft): it drafts the clip that may go on and has no caption (clip 04) into the seam''s postdrafts.json, leaves the drafted one alone; a second start has nothing to do and says so; refused in test mode without the dry setting' {
+            $before = (Get-Content -LiteralPath $poDraftsFile -Raw -Encoding UTF8 | ConvertFrom-Json)
+            $start = [ordered]@{ $poName02 = $before.$poName02 }      # clip 04 without a draft (the draft check before this one made it one)
+            [IO.File]::WriteAllText($poDraftsFile, ($start | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
+            $r = Invoke-WsPost $wp $sp '/api/post/predraft' '{}'; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            $id = ($r.Text | ConvertFrom-Json).data.JobId; if (-not $id) { throw "no job: $($r.Text)" }
+            $v = Wait-PoJob $wp $id 180; Test-WsSame $v.State 'done' 'State'
+            $after = (Get-Content -LiteralPath $poDraftsFile -Raw -Encoding UTF8 | ConvertFrom-Json)
+            Test-WsSame $after.$poName04.status 'fallback' 'clip 04 drafted (the dry setting: the plain caption)'
+            Test-WsSame $after.$poName02.caption $before.$poName02.caption 'clip 02 kept its caption'
+            $r = Invoke-WsPost $wp $sp '/api/post/predraft' '{}'; Test-WsSame $r.Status 200 'the second start'
+            $x = ($r.Text | ConvertFrom-Json).data; Test-WsSame $x.JobId $null 'no job'; Test-WsSame $x.Said 'Every clip that may be posted has a caption.' 'Said'
+            Test-WsSame ((Get-PoAppBytes)['postdrafts.json']) $poAppWas['postdrafts.json'] 'the app''s own postdrafts.json'
+            # put the drafts back as they were
+            [IO.File]::WriteAllText($poDraftsFile, ($before | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
+        }
+        Check 'Show file is a guarded POST that, in test mode, records the call and opens nothing; a name not in the queue is 404' {
+            Clear-PoRecord
+            $r = Invoke-WsPost $wp $sp '/api/post/show' (@{ name = $poName04 } | ConvertTo-Json -Compress); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+            Test-WsSame ($r.Text | ConvertFrom-Json).data.Said 'Test mode: nothing was opened.' 'Said'
+            $rec = @(Get-PoRecord); Test-WsSame $rec.Count 1 'records'; Test-WsSame $rec[0].step 'show' 'step'; Test-WsSame $rec[0].path (Join-Path (Get-PostedFolder) $poName04) 'path'
+            $r = Invoke-WsPost $wp $sp '/api/post/show' '{"name":"nope.mp4"}'; Test-WsSame $r.Status 404 'an unknown clip'
+            Clear-PoRecord
         }
         Check 'test mode refuses a draft without the app''s dry setting (no CLIP_CLAUDE_EXE): no AI can be asked from a test' {
             $was = $env:CLIP_CLAUDE_EXE; $env:CLIP_CLAUDE_EXE = ''; $wsRecsWas = $wsRecs; $wsRecs = $poRecs; $wx = $null
@@ -294,6 +427,8 @@ try {
             $rec = @(Get-PoRecord); Test-WsSame $rec.Count 1 'records'; Test-WsSame $rec[0].step 'autopilot' 'step'; Test-WsSame $rec[0].markPosted $true 'MarkPosted'
             Test-WsSame $rec[0].caption 'Auto caption #reaction' 'caption'; Test-WsSame $rec[0].path (Join-Path (Get-PostedFolder) $poName04) 'path'
             if (-not $rec[0].jobFile -or -not $rec[0].resultFile) { throw 'no job file or result file' }
+            if (Test-Path -LiteralPath $rec[0].jobFile) { throw 'the job file is still there after the post (Remove-PostJobFiles)' }
+            if (-not (Test-Path -LiteralPath $rec[0].resultFile)) { throw 'the result file went before the page could read it' }
             if (-not (Test-Path -LiteralPath (Join-Path (Get-PostedFolder) $poName04))) { throw 'the clip was moved' }
             $r = Invoke-WsPost $wp $sp '/api/post/window' '{}'; if ($r.Status -ne 200) { throw "the TikTok window answered $($r.Status)" }
             [void](Wait-PoJob $wp (($r.Text | ConvertFrom-Json).data.JobId) 30); $rec = @(Get-PoRecord); Test-WsSame $rec[-1].step 'open-window' 'the window: the stand-in, nothing opened'
@@ -308,6 +443,25 @@ try {
             $d2 = Get-PoJson $wp '/api/post'; Test-WsSame $d2.Summary.Text '1 waiting. 1 posted so far.' 'Summary'
             if ((Get-Content $wp.Log -Raw) -notmatch [regex]::Escape("post.markposted : marked posted to TikTok: $poName04")) { throw 'not in the log' }
             $r = Invoke-WsPost $wp $sp '/api/post/markposted' (@{ name = $poName04 } | ConvertTo-Json -Compress); Test-WsSame $r.Status 404 'the same clip again'
+        }
+        Check 'where no browser can be driven (CLIP_BROWSER_EXE names a missing file), Post for me is withdrawn: GET says so in plain words, turning it on is refused (409) and the file unchanged, the autopilot and the TikTok window are refused (501) with the same words, nothing is recorded; Post by hand still works' {
+            Clear-PoRecord
+            $fx = New-PoFixture 'post-recs-nob'; $env:CLIPSTUDIO_RECORDINGS = $poRecs; Set-PoAppFiles
+            $wasB = $env:CLIP_BROWSER_EXE; $env:CLIP_BROWSER_EXE = Join-Path $wsTmp 'no-such-browser.exe'; $wsRecsWas = $wsRecs; $wsRecs = $fx; $wx = $null
+            try { $wx = Start-WsServer $poServerArgs } finally { $env:CLIP_BROWSER_EXE = $wasB; $wsRecs = $wsRecsWas }
+            try {
+                $sx = Get-WsSession $wx; $said = "Not available on this machine: Post for me. The browser CLIP_BROWSER_EXE names is not there ($(Join-Path $wsTmp 'no-such-browser.exe')). Post still copies the caption and opens TikTok for you to finish."
+                $g = Get-PoJson $wx '/api/post'; Test-WsSame $g.Can.PostForMe $false 'Can.PostForMe'; Test-WsSame $g.Can.PostForMeSaid $said 'Can.PostForMeSaid'
+                $before = [IO.File]::ReadAllText($poQueueFile)
+                $r = Invoke-WsPost $wx $sx '/api/post/prefs' '{"autoPost":true}'; Test-WsSame $r.Status 409 'turning it on'; Test-WsSame $r.Text $said 'its words'
+                Test-WsSame ([IO.File]::ReadAllText($poQueueFile)) $before 'postqueue.json'
+                $r = Invoke-WsPost $wx $sx '/api/post/prefs' '{"autoPost":false,"sound":false}'; Test-WsSame $r.Status 200 'turning it off and other switches still save'
+                $body = (@{ name = $poName04; caption = 'c'; always = '' } | ConvertTo-Json -Compress)
+                $r = Invoke-WsPost $wx $sx '/api/post/autopilot' $body; Test-WsSame $r.Status 501 'the autopilot'; Test-WsSame $r.Text $said 'its words'
+                $r = Invoke-WsPost $wx $sx '/api/post/window' '{}'; Test-WsSame $r.Status 501 'the TikTok window'; Test-WsSame $r.Text $said 'its words'
+                if (@(Get-PoRecord).Count) { throw 'something was recorded' }
+                $r = Invoke-WsPost $wx $sx '/api/post/manual' $body; Test-WsSame $r.Status 200 'Post by hand'
+            } finally { Stop-WsServer $wx; Clear-PoRecord }
         }
     } finally { Stop-WsServer $wp }
 
@@ -384,9 +538,10 @@ try {
         } finally { if ($edge) { Stop-WebEdge $edge; $script:poE = $null }; Stop-WsServer $wq; $wsRecs = $wsRecsWas }
     }
 } finally {
-    # only what a child the route started (Draft-Post.ps1) writes: the app's own postdrafts.json
-    if ($null -eq $poAppDraftsWas) { Remove-Item -LiteralPath $poAppDrafts -ErrorAction SilentlyContinue } else { [IO.File]::WriteAllBytes($poAppDrafts, $poAppDraftsWas) }
     foreach ($k in $poEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $poEnv[$k]) }
+}
+Check 'nothing here changed the app''s own postqueue.json, postdrafts.json or posted-log.csv (their bytes before and after; nothing was backed up or put back)' {
+    $now = Get-PoAppBytes; foreach ($n in $poAppWas.Keys) { if ($now[$n] -ne $poAppWas[$n]) { throw "$n changed" } }
 }
 
 foreach ($n in $wsNotes) { Write-Output "  measured: $n" }

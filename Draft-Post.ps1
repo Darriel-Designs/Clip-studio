@@ -1,26 +1,42 @@
 # Drafts the TikTok post for one clip in Highlights\Posted: a hook line, a search-friendly description and
 # hashtags, plus the best moment for the cover. Claude watches stills from the clip, reads what is said in it,
 # and uses what is known about the clip from when it was found.
-# Uses the Claude command-line tool with your Claude sign-in (no API key). Saved to postdrafts.json.
-#   .\Draft-Post.ps1 -Path "<clip in Highlights\Posted>" [-Force]
+# Uses the Claude command-line tool with your Claude sign-in (no API key). Saved to postdrafts.json (CLIP_POSTDRAFTS_FILE;
+# the hashtags the streamer always wants come from postqueue.json, CLIP_POSTQUEUE_FILE: Post-Queue-Model.ps1).
+#   .\Draft-Post.ps1 -Path "<clip in Highlights\Posted>" [-Force] [-Answers "<text>"]
+#   .\Draft-Post.ps1 -Predraft      every clip in Highlights\Posted that the rule lets go on and that has no caption yet, one at a time, oldest first
 # ASCII-only source; glyphs are character codes.
-param([Parameter(Mandatory = $true)][string]$Path, [switch]$Force,
-      [string]$Answers)   # the streamer's answers to Claude's questions about this clip, used for a better draft
+[CmdletBinding(DefaultParameterSetName = 'One')]
+param([Parameter(Mandatory = $true, ParameterSetName = 'One')][string]$Path, [Parameter(ParameterSetName = 'One')][switch]$Force,
+      [Parameter(ParameterSetName = 'One')][string]$Answers,   # the streamer's answers to Claude's questions about this clip, used for a better draft
+      [Parameter(Mandatory = $true, ParameterSetName = 'Predraft')][switch]$Predraft)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
+. (Join-Path $PSScriptRoot 'Post-Queue-Model.ps1')      # the files (Get-PostFile), the drafts (Read-PostDrafts, Save-PostDraft), the queue
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [draft] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { Add-SilentError $_ } }
 $utf8 = New-Object Text.UTF8Encoding($false)
-$draftsFile = Join-Path $PSScriptRoot 'postdrafts.json'
-$prefsFile = Join-Path $PSScriptRoot 'postqueue.json'
+$prefsFile = Get-PostFile 'postqueue.json'
 
-function Read-Drafts { if (Test-Path $draftsFile) { try { $o = Get-Content $draftsFile -Raw -Encoding UTF8 | ConvertFrom-ClipJson; if ($o) { return $o } } catch { Add-SilentError $_ } }; return [pscustomobject]@{} }
-function Save-Draft([string]$key, $value) {
-    # Several drafts can finish close together: take turns writing the shared file.
-    $m = New-Object Threading.Mutex($false, 'StreamClipPostDrafts'); [void]$m.WaitOne(30000)
-    try { $all = Read-Drafts; $all | Add-Member -NotePropertyName $key -NotePropertyValue $value -Force; [IO.File]::WriteAllText($draftsFile, ($all | ConvertTo-Json -Depth 6), $utf8) }
-    finally { $m.ReleaseMutex() }
+function Read-Drafts { return (Read-PostDrafts) }
+# Several drafts can finish close together: they take turns writing the shared file (Save-PostDraft holds the app's lock).
+function Save-Draft([string]$key, $value) { Save-PostDraft $key $value }
+
+# Pre-drafting: this same script for each clip still without a caption, in this process, one after another. The rule decides which clips (Get-PostedGate,
+# Stages.ps1); a clip whose draft fails gets the plain caption, so it is not tried again. At most as many rounds as there are clips.
+if ($Predraft) {
+    . (Join-Path $PSScriptRoot 'Stages.ps1')
+    $done = 0; $rounds = @(Get-PostQueue).Count
+    for ($i = 0; $i -lt $rounds; $i++) {
+        $next = Get-PostPredraftNext (Get-PostQueue)
+        if (-not $next) { break }
+        Write-Log "pre-drafting $($next.Name)"
+        try { [void](& $PSCommandPath -Path $next.Path) } catch { Write-Log "pre-drafting $($next.Name) failed: $($_.Exception.Message)"; break }
+        $done++
+    }
+    "pre-drafted $done"
+    return
 }
 
 $clip = Get-Item -LiteralPath $Path

@@ -1,6 +1,7 @@
-# TikTok autopilot: drives Clip Studio's own Edge window (its own profile, signed into TikTok once) through
-# TikTok's web uploader: uploads the clip, writes the caption and hashtags, and clicks Post.
-# It talks to Edge over the DevTools protocol on a local-only port.
+# TikTok autopilot: drives Clip Studio's own browser window (Microsoft Edge, or Google Chrome or Edge on a Mac; its own
+# profile, signed into TikTok once) through TikTok's web uploader: uploads the clip, writes the caption and hashtags, and
+# clicks Post. It talks to the browser over the DevTools protocol on a local-only port. Which browser and which profile, and
+# the sentence when this machine has none it can drive, are Post-Queue-Model.ps1's Get-PostBrowser (Safari cannot be driven this way).
 #   .\TikTok-Autopilot.ps1 -Open                      open the window (sign in to TikTok there once)
 #   .\TikTok-Autopilot.ps1 -Path <clip> -Caption <text> [-DryRun] [-ResultFile <json>]
 #        -DryRun does everything except clicking Post.
@@ -13,23 +14,24 @@ param([string]$Path, [string]$Caption, [switch]$Open, [switch]$DryRun, [string]$
 if ($JobFile) { $job = Get-Content -LiteralPath $JobFile -Raw -Encoding UTF8 | ConvertFrom-Json; $Path = [string]$job.path; $Caption = [string]$job.caption }
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Platform.ps1')
+. (Join-Path $PSScriptRoot 'Post-Queue-Model.ps1')      # the browser and its profile, the preferences file, Mark posted
 $LogFile = Join-Path $PSScriptRoot 'ClipHotkeys.log'
 function Write-Log([string]$m) { try { Add-Content -Path $LogFile -Value ("{0}  [autopilot] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding utf8 } catch { } }
 
 $Port = 9333
-$UploadUrl = 'https://www.tiktok.com/tiktokstudio/upload'
-$ProfileDir = Join-Path $env:LOCALAPPDATA 'ClipStudio\EdgeProfile'
-$Edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+$UploadUrl = $script:PostUploadUrl
+# Select all in a text box: Ctrl+A, and Cmd+A on a Mac (where Ctrl+A goes to the start of the line), sent with the editing command
+# itself as well on a Mac, which a Mac browser needs for a key that comes over the DevTools protocol.
+$SelectAllMods = $(if (Test-ClipIsMac) { 4 } else { 2 }); $SelectAllCmds = @(if (Test-ClipIsMac) { 'selectAll' })
 
-# ---------- the Edge window ----------
+# ---------- the browser window ----------
 function Test-Browser { try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/json/version" -TimeoutSec 2; return $true } catch { return $false } }
 function Start-Browser([string]$url = $UploadUrl) {
     if (Test-Browser) { return }
-    if (-not $Edge) { throw 'Microsoft Edge was not found.' }
-    New-Item -ItemType Directory -Force $ProfileDir | Out-Null
-    Start-Process $Edge -ArgumentList @("--remote-debugging-port=$Port", "--remote-allow-origins=http://127.0.0.1:$Port", "--user-data-dir=`"$ProfileDir`"", '--no-first-run', '--no-default-browser-check', '--window-size=1500,1000', '--new-window', $url)
+    [void](Start-PostBrowser $Port $url)      # throws the plain sentence when this machine has no browser it can drive
     for ($i = 0; $i -lt 40 -and -not (Test-Browser); $i++) { Start-Sleep -Milliseconds 500 }
-    if (-not (Test-Browser)) { throw 'The Clip Studio Edge window did not start.' }
+    if (-not (Test-Browser)) { throw 'The Clip Studio TikTok window did not start.' }
 }
 function Get-TikTokTab {
     # The extra ForEach matters: Windows PowerShell hands a JSON list back as one object, not as its items.
@@ -134,8 +136,9 @@ $FormDumpJs = @'
   return {url: location.href, editors: ed, buttons: btns.slice(0,50), e2e: e2e.slice(0,100), status: status};
 })()
 '@
-function Send-Key([string]$key, [string]$code, [int]$vk, [int]$modifiers = 0) {
-    [void](Invoke-Cdp 'Input.dispatchKeyEvent' @{ type = 'keyDown'; key = $key; code = $code; windowsVirtualKeyCode = $vk; modifiers = $modifiers })
+function Send-Key([string]$key, [string]$code, [int]$vk, [int]$modifiers = 0, [string[]]$commands = @()) {
+    $down = @{ type = 'keyDown'; key = $key; code = $code; windowsVirtualKeyCode = $vk; modifiers = $modifiers }; if ($commands.Count) { $down.commands = $commands }
+    [void](Invoke-Cdp 'Input.dispatchKeyEvent' $down)
     [void](Invoke-Cdp 'Input.dispatchKeyEvent' @{ type = 'keyUp'; key = $key; code = $code; windowsVirtualKeyCode = $vk; modifiers = $modifiers })
 }
 # Leaves the uploader empty: discards a video that is still sitting in the form, then loads the upload page.
@@ -155,7 +158,7 @@ function Reset-Uploader {
 $CaptionFocusJs = "(() => { const e = document.querySelector('[data-e2e=caption_container] [contenteditable=true]'); if (!e) return false; if (!(e === document.activeElement || e.contains(document.activeElement))) { e.focus(); const s = window.getSelection(); s.selectAllChildren(e); s.collapseToEnd(); } return true })()"
 function Set-TikTokCaption([string]$text) {
     [void](Invoke-Js "(() => { const e = document.querySelector('[data-e2e=caption_container] [contenteditable=true]'); e.scrollIntoView({block: 'center'}); e.focus(); return true })()")
-    Send-Key 'a' 'KeyA' 65 2; Start-Sleep -Milliseconds 200; Send-Key 'Backspace' 'Backspace' 8; Start-Sleep -Milliseconds 300
+    Send-Key 'a' 'KeyA' 65 $SelectAllMods $SelectAllCmds; Start-Sleep -Milliseconds 200; Send-Key 'Backspace' 'Backspace' 8; Start-Sleep -Milliseconds 300
     $lines = $text -split "`r?`n"
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]
@@ -210,12 +213,7 @@ function Set-WindowSize {
         if ($w.bounds.width -lt 1450) { [void](Invoke-Cdp 'Browser.setWindowBounds' @{ windowId = $w.windowId; bounds = @{ width = 1500; height = 1000 } } 5000); Start-Sleep 1 }
     } catch { Write-Log "could not resize the window: $($_.Exception.Message)" }
 }
-function Get-SoundPrefs {
-    $p = [pscustomobject]@{ sound = $true; soundDb = -40 }
-    $f = Join-Path $PSScriptRoot 'postqueue.json'
-    if (Test-Path $f) { try { $j = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json; if ($j.sound -ne $null) { $p.sound = [bool]$j.sound }; if ($j.soundDb -ne $null) { $p.soundDb = [int]$j.soundDb } } catch { } }
-    return $p
-}
+function Get-SoundPrefs { $p = Get-PostPrefs; return [pscustomobject]@{ sound = [bool]$p.sound; soundDb = [int]$p.soundDb } }      # postqueue.json (CLIP_POSTQUEUE_FILE)
 # Adds a sound from TikTok's "For You" suggestions (a GTA one when there is one) at a tiny volume:
 # -40 dB is 1% loudness, so the post is linked to the sound without it being heard over the clip.
 function Add-TikTokSound([int]$db) {
@@ -317,20 +315,19 @@ if ($Path -and -not $Inspect) {
         if (-not (Test-Path -LiteralPath $Path)) { throw "the clip file was not found: $Path" }
         $r = Invoke-Post (Get-Item -LiteralPath $Path).FullName $Caption -Dry:$DryRun
         if ($MarkPosted -and -not $DryRun) {
-            $doneDir = Join-Path (Split-Path -LiteralPath $Path) 'TikTok'; New-Item -ItemType Directory -Force $doneDir | Out-Null
-            $name = [IO.Path]::GetFileName($Path); $dest = Join-Path $doneDir $name
-            if (Test-Path -LiteralPath $dest) { $dest = Join-Path $doneDir ("{0} {1}{2}" -f [IO.Path]::GetFileNameWithoutExtension($name), (Get-Date -Format 'yyyyMMdd-HHmmss'), [IO.Path]::GetExtension($name)) }
-            Move-Item -LiteralPath $Path -Destination $dest
-            $hist = Join-Path $PSScriptRoot 'posted-log.csv'; $u8 = New-Object Text.UTF8Encoding($false)
-            if (-not (Test-Path $hist)) { [IO.File]::WriteAllText($hist, "posted,file,caption`r`n", $u8) }
-            [IO.File]::AppendAllText($hist, ('"{0}","{1}","{2}"' -f (Get-Date -Format 's'), ([IO.Path]::GetFileName($dest) -replace '"', "'"), ($Caption -replace '"', "'" -replace '\r?\n', ' ')) + "`r`n", $u8)
+            # Mark posted, the same as the Post page's (posted-log.csv: CLIP_POSTEDLOG_FILE)
+            $m = Move-PostToPosted (Get-Item -LiteralPath $Path).FullName $Caption
+            if (-not $m.Ok) { throw "posted to TikTok, but $($m.Said)" }
             $r.message = 'Posted to TikTok and moved to Posted\TikTok.'
         }
         Write-Result $true $r.message ([string]$r.url)
     } catch { Write-Result $false "$($_.Exception.Message)" }
     return
 }
-if ($Open) { Start-Browser; 'Clip Studio TikTok window is open. Sign in to TikTok there once.'; return }
+if ($Open) {
+    try { Start-Browser } catch { Write-Log "the TikTok window: $($_.Exception.Message)"; [string]$_.Exception.Message; exit 1 }
+    'Clip Studio TikTok window is open. Sign in to TikTok there once.'; return
+}
 if ($Inspect -like 'screenshot:*') {
     # Developer aid: save a picture of the TikTok tab.
     Start-Browser; Connect-TikTok
