@@ -35,25 +35,26 @@ function Get-ClipFinishGlobal {
 #   "nodes": [ { "label": "House curve", "setting": "curve", "what": "...", "default": true, "cache": "enabled" (optional), "lutFor": true (optional) }, ... ] }
 # Notes: what is not right but does not stop it (a LUT named and not there).
 function Get-ClipFinishPack {
+    $fpJson = Join-Path 'Finish' 'house-finish.json'; $fpReadme = Join-Path 'Finish' 'README.txt'      # the folder words in the reasons, with this machine's own separator (M17 item 2, M20)
     $dir = Get-ClipFinishDir; $o = [pscustomobject][ordered]@{ Ok = $false; Why = ''; Dir = $dir; Drx = ''; Sha1 = ''; Lut = ''; Scope = 'timeline'; GradeMode = 0; Nodes = @(); Notes = @() }
     $mf = Join-Path $dir 'house-finish.json'
-    if (-not (Test-Path -LiteralPath $mf)) { $o.Why = 'there is no finish pack yet: Finish\house-finish.json is not there (the look is built once in Resolve and exported as a .drx; Finish\README.txt says how)'; return $o }
-    $m = $null; try { $m = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { $o.Why = "Finish\house-finish.json could not be read ($($_.Exception.Message)), so nothing is applied"; return $o }
-    if (-not $m -or -not $m.PSObject.Properties['drx'] -or -not [string]$m.drx) { $o.Why = 'Finish\house-finish.json does not name the .drx file, so nothing is applied'; return $o }
+    if (-not (Test-Path -LiteralPath $mf)) { $o.Why = "there is no finish pack yet: $fpJson is not there (the look is built once in Resolve and exported as a .drx; $fpReadme says how)"; return $o }
+    $m = $null; try { $m = Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-ClipJson } catch { $o.Why = "$fpJson could not be read ($($_.Exception.Message)), so nothing is applied"; return $o }
+    if (-not $m -or -not $m.PSObject.Properties['drx'] -or -not [string]$m.drx) { $o.Why = "$fpJson does not name the .drx file, so nothing is applied"; return $o }
     $drx = Join-Path $dir ([string]$m.drx -replace '[\\/]', [string][IO.Path]::DirectorySeparatorChar)
-    if (-not (Test-Path -LiteralPath $drx -PathType Leaf)) { $o.Why = "the finish pack is not complete: Finish\$([string]$m.drx) is not there yet. It is the look, made once by hand in Resolve and exported as a still (the steps are in Finish\README.txt). Until it is there nothing is applied."; return $o }
+    if (-not (Test-Path -LiteralPath $drx -PathType Leaf)) { $o.Why = "the finish pack is not complete: $(Join-Path 'Finish' ([string]$m.drx)) is not there yet. It is the look, made once by hand in Resolve and exported as a still (the steps are in $fpReadme). Until it is there nothing is applied."; return $o }
     $nodes = @(); $seen = @{}
     foreach ($n in @($m.nodes | ForEach-Object { $_ } | Where-Object { $_ })) {
-        if (-not [string]$n.label -or -not [string]$n.setting) { $o.Why = 'a node in Finish\house-finish.json has no label or no setting name, so nothing is applied'; return $o }
-        if ($seen.ContainsKey([string]$n.label)) { $o.Why = "Finish\house-finish.json names the node ""$([string]$n.label)"" twice, so nothing is applied"; return $o }; $seen[[string]$n.label] = $true
+        if (-not [string]$n.label -or -not [string]$n.setting) { $o.Why = "a node in $fpJson has no label or no setting name, so nothing is applied"; return $o }
+        if ($seen.ContainsKey([string]$n.label)) { $o.Why = "$fpJson names the node ""$([string]$n.label)"" twice, so nothing is applied"; return $o }; $seen[[string]$n.label] = $true
         $nodes += [pscustomobject][ordered]@{ Label = [string]$n.label; Setting = [string]$n.setting; What = $(if ($n.PSObject.Properties['what']) { [string]$n.what } else { '' }); Default = $(if ($n.PSObject.Properties['default']) { [bool]$n.default } else { $true })
             Cache = $(if ($n.PSObject.Properties['cache']) { [string]$n.cache } else { '' }); LutFor = [bool]($n.PSObject.Properties['lutFor'] -and $n.lutFor) } }
-    if (-not $nodes.Count) { $o.Why = 'Finish\house-finish.json lists no nodes, so nothing is applied'; return $o }
+    if (-not $nodes.Count) { $o.Why = "$fpJson lists no nodes, so nothing is applied"; return $o }
     try { $o.Sha1 = (Get-FileHash -LiteralPath $drx -Algorithm SHA1 -ErrorAction Stop).Hash.ToLowerInvariant() } catch { $o.Why = "the finish file $([string]$m.drx) could not be read ($($_.Exception.Message)), so nothing is applied"; return $o }
     $o.Drx = $drx; $o.Nodes = @($nodes)
     if ($m.PSObject.Properties['lut'] -and [string]$m.lut) {
         $lp = Join-Path $dir ([string]$m.lut -replace '[\\/]', [string][IO.Path]::DirectorySeparatorChar)
-        if (Test-Path -LiteralPath $lp -PathType Leaf) { $o.Lut = $lp } else { $o.Notes = @("the LUT $([string]$m.lut) named in Finish\house-finish.json is not in the Finish folder; the .drx is applied with whatever LUT it carries") }
+        if (Test-Path -LiteralPath $lp -PathType Leaf) { $o.Lut = $lp } else { $o.Notes = @("the LUT $([string]$m.lut) named in $fpJson is not in the Finish folder; the .drx is applied with whatever LUT it carries") }
     }
     if ($m.PSObject.Properties['scope'] -and [string]$m.scope -in 'timeline', 'items') { $o.Scope = [string]$m.scope }
     if ($m.PSObject.Properties['gradeMode'] -and [string]$m.gradeMode -match '^[012]$') { $o.GradeMode = [int]$m.gradeMode }
