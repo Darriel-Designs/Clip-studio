@@ -44,6 +44,7 @@
       // with no headline written the page leaves the line out (a dim 'No headline yet' over the picture was barely readable); the title shows the song's name from the record
       lower.appendChild(el('div', { id: 'pv-numbers' })); mon.appendChild(lower);
       root.appendChild(mon);
+      if (!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) { mon.style.transition = 'margin-left var(--menu-fold) var(--ease)'; }      // the monitor moves with the menu's fold, never under reduced motion
       root.appendChild(el('div', { cls: 'vrule', attrs: { 'aria-hidden': 'true' } }));
 
       var insp = el('aside', { id: 'inspector' });

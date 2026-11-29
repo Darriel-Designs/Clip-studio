@@ -23,7 +23,7 @@
 #page-editor #ed-mid .ui-video { height: min(372px, calc(100cqh - 56px)) !important; width: calc(min(372px, 100cqh - 56px) * 9 / 16) !important; }
 #page-editor #ed-mid .ui-video .picture { left: 0 !important; width: 100% !important; height: 100% !important; }
 #page-editor #ed-right { flex: none; width: clamp(290px, 28%, 380px); padding-left: 20px; border-left: 1px solid var(--hair); display: flex; flex-direction: column; }
-#page-editor .ui-label { margin-bottom: 6px; }
+#page-editor .ui-label { margin-bottom: 6px; font-family: var(--font-label, var(--font)); font-size: 14px; }
 #page-editor #ed-sounds { height: 100px; flex: none; }
 #page-editor #ed-sounds .ui-row, #page-editor #ed-caps .ui-row { margin-bottom: 0; border-bottom: 1px solid var(--hair); }
 #page-editor #ed-sounds .ui-row[aria-selected="true"], #page-editor #ed-caps .ui-row[aria-selected="true"] { border-color: var(--sel-edge); }
@@ -80,19 +80,19 @@
 /* ---------- the timeline: three lanes under a ruler ---------- */
 #page-editor #ed-tlwrap { position: relative; display: flex; margin-top: 8px; padding: 8px 0 8px 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
 #page-editor #ed-lanenames { position: relative; flex: none; width: 70px; height: 186px; }
-#page-editor #ed-lanenames span { position: absolute; left: 0; font-size: 14px; line-height: 18px; color: var(--sub); }
+#page-editor #ed-lanenames span { position: absolute; left: 0; font-family: var(--font-label, var(--font)); font-size: 13px; line-height: 18px; color: var(--sub); }
 #page-editor #ed-timeline { position: relative; flex: 1; height: 186px; overflow: hidden; cursor: pointer; touch-action: none; user-select: none; }
 #page-editor #ed-timeline:focus-visible { outline-offset: 2px; }
 #page-editor #ed-timeline > * { position: absolute; }
 #page-editor .ed-lane { background: var(--field); border-radius: 2px; pointer-events: none; }
 #page-editor .ed-lane.ed-stage { background: var(--stage); border: 1px solid var(--hair); }
 #page-editor .ed-tick { background: var(--field-border); pointer-events: none; }
-#page-editor .ed-tlab { font-family: var(--font-mono); font-size: 11px; line-height: 16px; color: var(--sub); pointer-events: none; white-space: nowrap; }
+#page-editor .ed-tlab { font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); pointer-events: none; white-space: nowrap; }
 #page-editor .ed-strip { overflow: hidden; pointer-events: none; opacity: 0.9; }
 #page-editor .ed-strip img { position: absolute; top: 0; height: 100%; max-width: none; }
 #page-editor .ed-tease { background: var(--sec-border); opacity: 0.6; pointer-events: none; }
 #page-editor .ed-payoff { background: var(--sub); pointer-events: none; }
-#page-editor .ed-tag { padding: 0 4px; font-size: 12px; line-height: 16px; font-weight: 500; background: var(--sub); color: var(--stage); pointer-events: none; white-space: nowrap; }
+#page-editor .ed-tag { padding: 0 4px; font-family: var(--font-label, var(--font)); font-size: 12px; line-height: 16px; font-weight: 500; background: var(--sub); color: var(--stage); pointer-events: none; white-space: nowrap; }
 #page-editor .ed-piece { border: 1px solid var(--sec-border); border-radius: 2px; pointer-events: none; box-sizing: border-box; }
 #page-editor .ed-piece.sel { border: 3px solid var(--text); background: rgba(242, 241, 236, 0.16); }
 #page-editor .ed-gap { background: var(--top); pointer-events: none; }
@@ -102,7 +102,7 @@
 #page-editor .ed-handle { background: var(--text); border: 1px solid var(--top); border-radius: 2px; cursor: ew-resize; box-sizing: border-box; }
 #page-editor .ed-handle::before { content: ""; position: absolute; left: -8px; right: -8px; top: 0; bottom: 0; }
 #page-editor .ed-handle::after { content: ""; position: absolute; left: 2.5px; top: 22px; width: 2px; height: 18px; background: var(--top); }
-#page-editor .ed-plus { padding: 0 6px; font-size: 12px; line-height: 18px; font-weight: 500; background: var(--text); color: var(--top); pointer-events: none; white-space: nowrap; }
+#page-editor .ed-plus { padding: 0 6px; font-family: var(--font-label, var(--font)); font-size: 12px; line-height: 18px; font-weight: 500; background: var(--text); color: var(--top); pointer-events: none; white-space: nowrap; }
 #page-editor .ed-cutmark { width: 20px; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
 #page-editor .ed-cutmark::after { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 8px; background: var(--sub); border-radius: 2px; }
 #page-editor .ed-cutmark.sel::after { background: var(--text); }
