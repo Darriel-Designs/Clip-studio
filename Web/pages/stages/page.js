@@ -10,6 +10,7 @@
   ClipStudio.registerPage('stages', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
+      root.setAttribute('data-fluid', 'beside');      // fills the column and starts beside the open menu: the shell pads it by --menu-beside and moves it with the fold (app.css)
       var st = { rec: '', stage: '', desk: '', data: null, clip: null, view: 'rec', open: {}, how: false, sig: '', poll: 0, seq: 0, jobs: {}, said: null, folder: false };
       function $(id) { return document.getElementById(id); }
 
@@ -28,7 +29,11 @@
         var full = tipAlso || (s !== t.trim() ? t : ''); if (full) { ui.tip(node, full); } else { node.removeAttribute('title'); }
         return node;
       }
-      function whole(node, t) { node.textContent = String(t || '').trim(); node.removeAttribute('title'); return node; }
+      // plain words for the engine's: who did a job ('Measured' is a count, 'The rules' is the fixed checks), and the layout name for a cut that opens on the song's line
+      var PLAIN = { 'Measured': 'Counted', 'The rules': 'Automatic' };
+      function plainWho(t) { return Object.prototype.hasOwnProperty.call(PLAIN, t) ? PLAIN[t] : t; }
+      function pchip(t, k) { return ui.chip(plainWho(t), k); }
+      function whole(node, t) { node.textContent = String(t || '').trim().replace(/Hook cut/g, 'Opening cut'); node.removeAttribute('title'); return node; }
       function line(cls, t, tip) { return whole(el('p', 'st-line' + (cls ? ' ' + cls : '')), t); }
       function help(cls, t, tip) { return say(el('p', 'st-line' + (cls ? ' ' + cls : '')), t, tip); }
       function label(t) { return el('h3', 'st-label', t); }
@@ -111,7 +116,7 @@
       function stateCls(s) { return 'is-' + String(s || 'not').replace(/\s+/g, '-'); }
       function drawRail(d) {
         rail.setItems(d.Rail.map(function (r) {
-          var chips = r.Whos.slice(); if (r.Extra) { chips.push(r.Extra); }
+          var chips = r.Whos.map(plainWho); if (r.Extra) { chips.push(r.Extra); }
           return { value: r.Id, num: r.Number, state: r.State, word: r.Word, title: r.Title, name: r.SeatName, chips: chips, head: r.Head, sub: r.Sub,
             tip: r.SeatName + ': ' + r.Does + ' ' + (r.Id === d.Stage ? 'Its desk is shown below.' : 'Press to see its desk below.'),
             ariaLabel: r.Number + ', ' + r.Title + ', ' + r.SeatName + ': ' + r.Word + '. ' + r.Head };
@@ -128,7 +133,7 @@
           var b = el('button', { cls: 'st-rowbtn', attrs: { 'aria-expanded': r.Kind === 'clip' ? (st.open['row|' + r.Key] ? 'true' : 'false') : null } }); b.type = 'button';
           if (r.Kind !== 'clip') { b.removeAttribute('aria-expanded'); }
           var thumb = el('span', 'thumb'); if (r.Still) { var im = el('img', { attrs: { alt: '' } }); im.loading = 'lazy'; im.src = '/media/still?path=' + encodeURIComponent(r.Still) + '&at=1'; thumb.appendChild(im); } b.appendChild(thumb);
-          var nm = el('span', 'name'); nm.appendChild(el('span', 'n1', r.Name)); if (r.NoHeadline) { nm.appendChild(el('span', 'n2', 'No headline yet')); } b.appendChild(nm);
+          var nm = el('span', 'name'); nm.appendChild(el('span', 'n1', r.Name)); b.appendChild(nm);
           b.appendChild(whole(el('span', 'where'), r.Where));
           b.appendChild(el('span', 'checks', r.Checks || ''));
           b.appendChild(caret(!!st.open['row|' + r.Key]));
@@ -222,7 +227,7 @@
       function actButton(a, extra) { var b = ui.button(a.Text, { size: 'small', tip: a.Tip, onClick: function () { runAct(a, typeof extra === 'function' ? extra() : extra); } }); if (a.Job && jobRunning('desk')) { b.disabled = true; } return b; }
       function rowsBox(list, cls) {
         var box = el('div', 'st-pairs' + (cls ? ' ' + cls : ''));
-        (list || []).forEach(function (r) { var g = el('div', 'st-pair' + (r.Dim ? ' dim' : '')); g.appendChild(el('span', 'k', r.Label)); g.appendChild(whole(el('span', 'v'), r.Text)); if (r.Who) { g.appendChild(ui.chip(r.Who)); } box.appendChild(g); });
+        (list || []).forEach(function (r) { var g = el('div', 'st-pair' + (r.Dim ? ' dim' : '')); g.appendChild(el('span', 'k', r.Label)); g.appendChild(whole(el('span', 'v'), r.Text)); if (r.Who) { g.appendChild(pchip(r.Who)); } box.appendChild(g); });
         return box;
       }
       function drawBlock(b) {
@@ -234,7 +239,7 @@
         if (open) {
           var body = el('div', 'st-itembody');
           if (!b.Lines.length) { body.appendChild(line('', b.Line)); }
-          b.Lines.forEach(function (x) { var g = el('div', 'st-hline'); var c = el('div', 'chips'); x.Chips.forEach(function (t) { c.appendChild(ui.chip(t)); }); g.appendChild(c); g.appendChild(whole(el('p', 'what'), x.What)); if (x.Why) { g.appendChild(line('', x.Why)); } body.appendChild(g); });
+          b.Lines.forEach(function (x) { var g = el('div', 'st-hline'); var c = el('div', 'chips'); x.Chips.forEach(function (t) { c.appendChild(pchip(t)); }); g.appendChild(c); g.appendChild(whole(el('p', 'what'), x.What)); if (x.Why) { g.appendChild(line('', x.Why)); } body.appendChild(g); });
           wrap.appendChild(body);
         }
         return wrap;
@@ -242,7 +247,7 @@
       function drawCheck(b) {
         var key = 'check|' + b.Key, open = !!st.open[key], wrap = el('div', 'st-item' + (open ? ' open' : ''));
         var h = el('button', { cls: 'st-itembtn', attrs: { 'aria-expanded': open ? 'true' : 'false' } }); h.type = 'button';
-        h.appendChild(el('span', 'name', b.Title)); var c = el('span', 'chips'); b.Chips.forEach(function (t) { c.appendChild(ui.chip(t)); }); h.appendChild(c); h.appendChild(caret(open));
+        h.appendChild(el('span', 'name', b.Title)); var c = el('span', 'chips'); b.Chips.forEach(function (t) { c.appendChild(pchip(t)); }); h.appendChild(c); h.appendChild(caret(open));
         h.addEventListener('click', function () { toggleKey(key); drawDesk(st.data.Desk); });
         wrap.appendChild(h);
         if (open) {
@@ -269,7 +274,7 @@
           top.appendChild(edit.root);
         } else if (b.Title) { top.appendChild(el('span', 'ctitle', b.Title)); }
         if (b.Right) { top.appendChild(el('span', 'right', b.Right)); }
-        var chips = el('span', 'chips'); (b.Chips || []).forEach(function (t) { if (t) { chips.appendChild(ui.chip(t)); } }); if (b.Chip) { chips.appendChild(ui.chip(b.Chip)); } top.appendChild(chips);
+        var chips = el('span', 'chips'); (b.Chips || []).forEach(function (t) { if (t) { chips.appendChild(pchip(t)); } }); if (b.Chip) { chips.appendChild(pchip(b.Chip)); } top.appendChild(chips);
         card.appendChild(top);
         function saveEdit() { post(b.Edit.Post, Object.assign({}, b.Edit.Body, { text: edit.get() })); }
         if (b.Sub) { card.appendChild(line('', b.Sub)); }
@@ -296,7 +301,7 @@
             (b.Bars || []).forEach(function (r) { var g = el('div', 'st-bar'); g.appendChild(el('span', 'k', r.Label)); var tr = el('span', 'track'); var f = el('span', 'fill'); f.style.width = Math.round(r.Share * 100) + '%'; tr.appendChild(f); g.appendChild(tr); g.appendChild(el('span', 'v', r.Text)); box.appendChild(g); });
           }
           else if (b.T === 'cutrow') {
-            var g = el('div', 'st-cut ' + b.Kind); g.appendChild(el('span', 'span', b.Span)); g.appendChild(whole(el('span', 'v'), b.Text)); if (b.Right) { g.appendChild(el('span', 'right', b.Right)); } if (b.Who) { g.appendChild(ui.chip(b.Who)); }
+            var g = el('div', 'st-cut ' + b.Kind); g.appendChild(el('span', 'span', b.Span)); g.appendChild(whole(el('span', 'v'), b.Text)); if (b.Right) { g.appendChild(el('span', 'right', b.Right)); } if (b.Who) { g.appendChild(pchip(b.Who)); }
             if (b.Action) { g.appendChild(actButton(b.Action)); } box.appendChild(g);
           }
           else if (b.T === 'buttons') { var a = el('div', 'st-acts'); b.Actions.forEach(function (x) { a.appendChild(actButton(x)); }); box.appendChild(a); }
@@ -319,10 +324,10 @@
         var hr = el('div', 'r');
         if (k.Who.May.length) {
           hr.appendChild(el('span', 'st-whol', 'Who works on it'));
-          var words = { ai: 'The AI', rules: 'The rules', you: 'You' }, tips = { ai: 'The AI does this job, where the app has a call for it. Where it has none yet, the desk says so.', rules: 'The plain rules do this job. Nothing is sent anywhere.', you: 'This job is yours: a run stops here and waits for you at this desk.' };
+          var words = { ai: 'The AI', rules: 'Automatic', you: 'You' }, tips = { ai: 'The AI does this job, where the app has a call for it. Where it has none yet, the desk says so.', rules: 'The plain rules do this job. Nothing is sent anywhere.', you: 'This job is yours: a run stops here and waits for you at this desk.' };
           var seg = ui.segmented(k.Who.May.map(function (m) { return { value: m, text: words[m] || m, tip: tips[m] }; }), { value: k.Who.Value, label: 'Who works on it', onChange: function (v) { post('/api/stages/seat-who', { seat: k.Seat, who: v }); } });
           seg.root.id = 'st-who'; hr.appendChild(seg.root);
-        } else { hr.appendChild(ui.chip(k.Who.Lock)); }
+        } else { hr.appendChild(pchip(k.Who.Lock)); }
         hd.appendChild(hr); desk.appendChild(hd);
         desk.appendChild(say(el('p', 'st-says' + (k.SaysDim ? ' dim' : '')), k.Says));
         var wrote = el('div', 'st-wrote'); wrote.appendChild(el('h3', 'st-label', 'What it wrote')); wrote.appendChild(el('span', 'note', k.Wrote)); desk.appendChild(wrote);
@@ -340,7 +345,7 @@
       function drawHow(k, box) {
         var h = k.How, cols = el('div', 'st-howcols');
         var c1 = el('div', 'col');
-        var ph = el('div', 'st-wrote'); ph.appendChild(el('h3', 'st-label', 'The plan')); ph.appendChild(ui.chip(h.BriefIs)); c1.appendChild(ph);
+        var ph = el('div', 'st-wrote'); ph.appendChild(el('h3', 'st-label', 'The plan')); ph.appendChild(pchip(h.BriefIs)); c1.appendChild(ph);
         c1.appendChild(help('', h.BriefUse));
         var brief = ui.textField({ multiline: true, rows: 10, value: h.Brief, ariaLabel: 'The plan this job works from' }); brief.input.readOnly = true; brief.root.classList.add('st-brief'); c1.appendChild(brief.root);
         c1.appendChild(el('div', 'st-acts', [ui.button('Change the plan', { size: 'small', tip: 'Opens Who does what in Settings, where the plan is changed and the app\'s own can be put back.', onClick: function () { api.navigate('seats', { seat: k.Seat }); } })]));
@@ -360,7 +365,7 @@
         c1.appendChild(el('h3', 'st-label', 'Holds whatever the plan says'));
         h.Holds.forEach(function (t) { c1.appendChild(line('', t)); });
         var c2 = el('div', 'col');
-        var gh = el('div', 'st-wrote'); gh.appendChild(el('h3', 'st-label', 'What it was given')); gh.appendChild(ui.chip(h.Sent)); c2.appendChild(gh);
+        var gh = el('div', 'st-wrote'); gh.appendChild(el('h3', 'st-label', 'What it was given')); gh.appendChild(pchip(h.Sent)); c2.appendChild(gh);
         c2.appendChild(rowsBox(h.Given)); c2.appendChild(line('', h.Knows));
         c2.appendChild(el('h3', 'st-label', 'Notes passed along'));
         if (!h.Passed.length) { c2.appendChild(ui.emptyLine(h.PassedNone, h.PassedNoneTip)); }
@@ -389,7 +394,7 @@
         recView.hidden = true; clipView.hidden = false; ui.clear(clipView);
         var hd = el('div', 'st-head'), l = el('div', 'st-head-l');
         var back = ui.button('Stages: ' + c.RecTitle, { size: 'small', tip: 'Back to the recording\'s stages', onClick: function () { showRec(); load(true); } }); back.id = 'st-back'; back.classList.add('st-crumbbtn');
-        l.appendChild(back); l.appendChild(el('h1', { cls: 'st-title', id: 'st-cliptitle', text: c.Name })); var csub = whole(el('p', 'st-sub'), (c.NoHeadline ? 'No headline yet. ' : '') + c.Sub); l.appendChild(csub); hd.appendChild(l);
+        l.appendChild(back); l.appendChild(el('h1', { cls: 'st-title', id: 'st-cliptitle', text: c.Name })); var csub = whole(el('p', 'st-sub'), c.Sub); l.appendChild(csub); hd.appendChild(l);
         var r = el('div', 'st-head-r');
         r.appendChild(ui.button('All clips', { tip: 'Back to the recording\'s clips', onClick: function () { showRec(); load(true); } }));
         var fb = ui.button('Open its folder', { icon: 'folder', tip: 'Shows where this clip is kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { fl.hidden = !fl.hidden; } }); r.appendChild(fb);
@@ -402,17 +407,17 @@
         var cols = el('div', 'st-clipcols');
         var c1 = el('div', 'col c1');
         var th = el('div', 'st-bigthumb'); if (c.Still) { var im = el('img', { attrs: { alt: '' } }); im.src = '/media/still?path=' + encodeURIComponent(c.Still) + '&at=1'; th.appendChild(im); } c1.appendChild(th);
-        var vc = el('div', 'chips'); c.Versions.forEach(function (v) { vc.appendChild(ui.chip(v)); }); c1.appendChild(vc); c1.appendChild(line('', c.VersionNote));
+        var vc = el('div', 'chips'); c.Versions.forEach(function (v) { vc.appendChild(pchip(v)); }); c1.appendChild(vc); c1.appendChild(line('', c.VersionNote));
         c1.appendChild(el('h3', 'st-label', 'Rounds'));
         var bars = el('div', 'st-rounds'); for (var i = 1; i <= Math.max(1, c.Rounds.Limit); i++) { bars.appendChild(el('span', i <= c.Rounds.ByApp ? 'on' : '')); } c1.appendChild(bars); c1.appendChild(line('', c.Rounds.Text));
         c1.appendChild(el('h3', 'st-label', 'Who decided what'));
-        c.Legend.forEach(function (g) { var x = el('div', 'st-pair' + (g.N ? '' : ' dim')); x.appendChild(ui.chip(g.Who)); x.appendChild(el('span', 'v', g.Text)); c1.appendChild(x); });
+        c.Legend.forEach(function (g) { var x = el('div', 'st-pair' + (g.N ? '' : ' dim')); x.appendChild(pchip(g.Who)); x.appendChild(el('span', 'v', g.Text)); c1.appendChild(x); });
         var c2 = el('div', 'col c2');
         var tlh = el('div', 'st-wrote'); tlh.appendChild(el('h3', 'st-label', 'How this clip was made')); tlh.appendChild(el('span', 'note', 'oldest first')); c2.appendChild(tlh);
         if (!c.Timeline.length) { c2.appendChild(ui.emptyLine(c.TimelineNone)); }
         c.Timeline.forEach(function (h) {
           var g = el('div', 'st-hist');
-          var t = el('div', 'top'); t.appendChild(el('span', 'ttl', h.Title)); var ch = el('span', 'chips'); h.Chips.forEach(function (x) { ch.appendChild(ui.chip(x)); }); t.appendChild(ch);
+          var t = el('div', 'top'); t.appendChild(el('span', 'ttl', h.Title)); var ch = el('span', 'chips'); h.Chips.forEach(function (x) { ch.appendChild(pchip(x)); }); t.appendChild(ch);
           var tm = el('span', 'time', h.Time); if (h.TimeTip) { ui.tip(tm, h.TimeTip); } t.appendChild(tm); g.appendChild(t);
           g.appendChild(whole(el('p', 'what'), h.What));
           if (h.Back) { var bk = el('div', 'st-back'); var bh = el('p', 'h'); bh.appendChild(document.createTextNode(h.Back.Head + ', ' + h.Back.Round)); bk.appendChild(bh); bk.appendChild(rowsBox(h.Back.Rows)); g.appendChild(bk); }

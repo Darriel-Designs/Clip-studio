@@ -13,6 +13,7 @@
   ClipStudio.registerPage('socials', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el, self = this;
+      root.setAttribute('data-fluid', 'beside');      // fills the column and starts beside the open menu: the shell pads it by --menu-beside and moves it with the fold (app.css)
       var st = { loaded: false, dirty: false, loading: false, platforms: [], seq: 0, timer: 0, saving: null };
       var fields = {};
 

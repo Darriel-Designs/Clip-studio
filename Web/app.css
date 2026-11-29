@@ -41,31 +41,34 @@ button { font: inherit; color: inherit; }
 .strip-btn .dot { position: absolute; left: 33px; top: 12px; width: 6px; height: 6px; background: var(--sub); }
 .strip-btn[aria-current="page"] { color: var(--accent); background: var(--sel); }
 #strip-rows .menu-hair { margin: 5px 12px; }
-#side-menu { position: absolute; left: 56px; top: 76px; bottom: 22px; width: 0; border-right: 1px solid var(--field-border); overflow: hidden; z-index: 10; visibility: hidden;
+#side-menu { position: absolute; left: 56px; top: 0; bottom: 0; width: 0; border-right: 1px solid var(--field-border); overflow: hidden; z-index: 10; visibility: hidden;
   background: var(--glass); transition: width var(--menu-fold) var(--ease), background-color var(--menu-fold) var(--ease), box-shadow var(--menu-fold) var(--ease), visibility 0s linear var(--menu-fold); }
 /* open: it floats beside the strip. A soft shadow to its right, and the page behind it shows through the glass, blurred and a little darker (below) */
 #side-menu.open { width: 265px; visibility: visible; transition-delay: 0s; box-shadow: 14px 0 44px rgba(0, 0, 0, 0.5), 2px 0 8px rgba(0, 0, 0, 0.35); }
 /* real glass: the page lies under the open menu, blurred, saturated and pushed back, behind a see-through fill; the names stay readable because the blur removes the page's detail.
    Without backdrop-filter, the glass is solid. The -webkit- form is Safari's. */
 @supports ((backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px))) {
-  #side-menu.open { -webkit-backdrop-filter: blur(24px) saturate(1.25) brightness(0.8); backdrop-filter: blur(24px) saturate(1.25) brightness(0.8); background: rgba(17, 19, 21, 0.5); }
+  #side-menu.open { -webkit-backdrop-filter: blur(24px) saturate(1.25) brightness(0.8); backdrop-filter: blur(24px) saturate(1.25) brightness(0.8); background: color-mix(in srgb, var(--glass) 50%, transparent); }
 }
-#menu-head { position: relative; display: flex; align-items: center; justify-content: space-between; width: 264px; height: 52px; padding: 0 12px 0 22px; }
+/* the head sits on the header's row (76 px: the header's 20 above, its 40, its 16 below): the wordmark and the status line, and the fold arrow */
+#menu-head { position: relative; display: flex; align-items: flex-start; justify-content: space-between; width: 264px; height: 76px; padding: 20px 12px 0 22px; }
+.menu-brand { display: flex; flex-direction: column; justify-content: center; height: 40px; min-width: 0; }
 #menu-head .wordmark { color: var(--text); }
+.menu-status { margin-top: 1px; height: 16px; font-family: var(--font); font-size: 15px; line-height: 16px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
 #menu-fold { width: 44px; height: 44px; margin-right: 0; padding: 0; border: 0; background: transparent; color: var(--sub); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 #menu-fold:hover { color: var(--text); }
 #menu-fold:focus-visible { outline-offset: -2px; }
 #menu-fold svg { width: 18px; height: 18px; }
 .menu-row { position: relative; display: flex; align-items: center; width: 264px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--sub); cursor: pointer; text-align: left;
-  font-family: var(--font); font-size: 16px; white-space: nowrap; }
+  font-family: var(--font-menu, var(--font)); font-size: var(--menu-size, 16px); white-space: nowrap; }
 .menu-row:hover { background: var(--sec); color: var(--text); }
 .menu-row:focus-visible { outline-offset: -2px; }
 .menu-row .ico { width: 54px; flex: none; display: flex; justify-content: center; align-items: center; }
 .menu-row .ico svg { width: 18px; height: 18px; }
-.menu-row .name { flex: none; }
+.menu-row .name { flex: none; padding-left: 22px; }      /* words and counts only: the strip beside it carries the icons */
 /* the counts: their own column at the right, faint, and gold on the current page */
 .menu-row .cnt { margin-left: auto; padding-right: 22px; color: var(--faint); }
-.menu-row .dot { position: absolute; left: 39px; top: 18px; width: 6px; height: 6px; background: var(--sub); }
+.menu-row .dot { flex: none; width: 6px; height: 6px; margin-left: 8px; background: var(--sub); }
 /* the current page: its icon and name gold, on the warm fill that slides and glows (W-0688; the audit, ruling 4: no gold line at its left edge) */
 .menu-row[aria-current="page"] { color: var(--accent); font-weight: 600; }
 .menu-row[aria-current="page"] .cnt { color: var(--accent); }
@@ -78,18 +81,24 @@ button { font: inherit; color: inherit; }
 .mark-edge { display: none; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--accent); }
 
 /* ---------- the menu's footer (the look's name, kept in sentence case), and the first screen when nothing is made yet ---------- */
-.menu-foot { position: absolute; left: 22px; right: 12px; bottom: 14px; margin: 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#first-screen { padding: 96px 0 0 24px; }
+.menu-foot { position: absolute; left: 22px; right: 12px; bottom: 14px; margin: 0; font-family: var(--font-menu, var(--font)); font-size: 12px; line-height: 16px; color: var(--faint); white-space: normal; overflow-wrap: anywhere; }      /* the look's name and the font set wrap onto a second line inside the panel */
+#first-screen { padding: 96px 0 0 calc(var(--menu-beside, 0px) + 24px); transition: padding-left var(--menu-fold) var(--ease); }
 #first-screen .first-line { margin: 0 0 20px 0; font-family: var(--font); font-size: 26px; line-height: 32px; color: var(--text); }
 /* the page column: a fluid page (data-fluid on its root) fills the window; any other page, while the open menu would cover its left edge, starts to the right of the menu (6 px clear) and scrolls
    sideways where 1340 no longer fits. app.js sets the classes and --menu-over. The column moves with the fold. */
 #content { transition: left var(--menu-fold) var(--ease); }
 #content.fill { width: auto; left: 82px; right: 26px; }
-#content.shift { width: auto; right: 26px; left: calc(82px + (100% - 1448px) / 2 + var(--menu-over, 0px) + 6px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
+#content.shift { width: auto; right: 26px; left: calc(82px + (100% - 1448px) / 2 + var(--menu-over, 0px) + var(--menu-gap, 20px)); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
 #content.shift > #header, #content.shift > #host { width: 1340px; }
+/* a fluid page that starts to the right of the open menu (data-fluid="beside": Recordings, Found clips, Library, Resolve, Settings): its layout begins --menu-over in, moving with the fold.
+   The Preview (plain data-fluid) lays itself out: its blurred sides run under the glass. */
+/* ONE gap for every page: --menu-gap (here), and --menu-beside = the panel's cover plus the gap while the menu is open, 0px folded (app.js sets it). A page that starts beside the open menu pads its layout by var(--menu-beside, 0px). */
+:root { --menu-gap: 20px; }
+section.page[data-fluid="beside"] { box-sizing: border-box; padding-left: var(--menu-beside, 0px); transition: padding-left var(--menu-fold) var(--ease); }
 /* beside an open menu the menu's own wordmark is the only one */
-#win.menu-open #header .wordmark { display: none; }
-@media (prefers-reduced-motion: reduce) { #side-menu, #menu-mark.moving, #content { transition-duration: 1ms; } }
+#win.menu-open #header .logo, #win.menu-open #header .brand { visibility: hidden; }      /* hidden, not removed: the page does not move when the menu opens */
+#engine-note { margin: 0 0 0 auto; font-family: var(--font); font-size: 16px; line-height: 20px; color: var(--bad); }
+@media (prefers-reduced-motion: reduce) { #side-menu, #menu-mark.moving, #content, section.page[data-fluid="beside"], #first-screen { transition-duration: 1ms; } }
 
 /* ---------- the look as he approved it (TEST ONLY: ?look=approved with -TestHooks), kept for the before/after picture the audit asks for. No page builds on it. ---------- */
 html[data-look="approved"] #status-line { font-family: var(--font-mono); font-size: 11.5px; line-height: normal; text-transform: uppercase; }

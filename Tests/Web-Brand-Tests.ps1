@@ -502,7 +502,7 @@ try {
             }
             Check 'Type and Cover: only the pairs this PC can draw are offered; a pair changes the sheet; Classic shows its own rows (Shape, Sits, Tilt) in place of Series, Number and Picture' {
                 $on = @(Get-BrandPairNames)
-                $o = Invoke-BrJs '(function () { document.querySelector(''#br-tabs [data-value="type"]'').click(); return Array.prototype.map.call(document.querySelectorAll(''#br-pairs .ui-pick''), function (b) { return b.dataset.value; }); })()'
+                $o = Invoke-BrJs '(function () { document.querySelector(''#br-tabs [data-value="type"]'').click(); return Array.prototype.map.call(document.querySelectorAll(''#br-pairs .ui-dial-opt''), function (b) { return b.dataset.value; }); })()'
                 Test-WsSame (@($o) -join ',') ($on -join ',') 'pairs offered'
                 Invoke-BrJs 'document.querySelector(''#br-pairs [data-value="swiss"]'').click(); 1' | Out-Null; Wait-BrIdle
                 Test-WsSame (Invoke-BrJs 'document.getElementById(''br-says'').textContent') "Swiss type, $($script:CoverTemplates[(Invoke-BrJs 'ClipStudio.shell.defs.brand._state.brand.template')].label) cover" 'sheet'

@@ -8,6 +8,7 @@
 
   ClipStudio.registerPage('review', {
     mount: function (root, api) {
+      root.setAttribute('data-fluid', 'beside');      // a fluid page: it takes the width #content.fill gives it, and starts right of the open menu (app.css)
       var ui = api.ui, el = api.el, self = this;
       var st = { listKey: '', data: null, clip: null, rec: null, version: 'raw', hear: 'both', startAt: 0, loadSeq: 0, dirty: false, makeJob: null, aiJob: null, fmtJob: null, chatJob: null, chatFor: '', tab: 'info', fmtStamp: 0 };
       function short(node, text, tip) { node.textContent = text || ''; if (tip) { ui.tip(node, tip); } else { node.removeAttribute('title'); node.removeAttribute('aria-description'); } return node; }
@@ -42,6 +43,14 @@
       var verSeg = null;
       block.video.addEventListener('loadedmetadata', function () { if (st.startAt > 0) { block.seek(st.startAt); } });
       root.appendChild(mid);
+      // the watch pane is as wide as its column, at most 620 (16:9 at 620 x 349); a made version (9:16) sits in the middle of it
+      function fitVideo() {
+        var w = Math.max(300, Math.min(620, Math.floor(mid.clientWidth) || 620));
+        if (w === VW) { return; }
+        VW = w; VH = Math.round(w * 349 / 620); block.root.style.width = VW + 'px'; block.root.style.height = VH + 'px';
+        if (st.version && st.version !== 'raw') { var pw = Math.round(VH * 9 / 16); block.picture.style.width = pw + 'px'; block.picture.style.left = ((VW - pw) / 2) + 'px'; } else { block.picture.style.width = VW + 'px'; block.picture.style.left = '0px'; }
+      }
+      if (window.ResizeObserver) { new ResizeObserver(function () { requestAnimationFrame(fitVideo); }).observe(mid); }      // a frame later: a resize inside the observer's own callback is the "loop" error
       root.appendChild(el('div', { cls: 'rv-vrule b', attrs: { 'aria-hidden': 'true' } }));
 
       // ---------- right: the tabs, then the one thing to do ----------
@@ -221,7 +230,7 @@
         short(infoLine, c.Info, c.InfoTip);
         short(whyText, c.Why, c.WhyTip);
         needsText.hidden = !c.NeedsHeadline; short(needsText, c.NeedsText, c.NeedsTip);
-        short(hookText, c.HookNote, c.HookTip); short(payNote, c.PayoffNote, c.PayoffTip);
+        short(hookText, /^Not written:/.test(c.HookNote || '') ? '' : c.HookNote, c.HookTip); short(payNote, c.PayoffNote, c.PayoffTip);      // the one line above (Needs a headline...) already says what the long Not written line did
         fMore.open(!!c.NeedsHeadline);
         hear.set('both'); st.hear = 'both'; cap.set(c.CaptionFrom || 'both');
         trackRow.classList.toggle('rv-dim', !c.HasTracks); if (c.TrackTip) { ui.tip(trackRow, c.TrackTip); } else { trackRow.removeAttribute('title'); }

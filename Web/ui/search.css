@@ -4,7 +4,7 @@
 .cs-s-box { position: absolute; z-index: 41; left: 50%; top: 14%; width: 560px; max-width: calc(100% - 48px); margin-left: -280px; background: var(--glass); border: 1px solid var(--field-border); border-radius: 2px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); opacity: 0; transform: translateY(-8px); transition: opacity 160ms var(--ease), transform 160ms var(--ease); }
 .cs-s-box.on { opacity: 1; transform: translateY(0); }
-@supports ((backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px))) { .cs-s-box { background: rgba(17, 19, 21, 0.92); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); } }
+@supports ((backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px))) { .cs-s-box { background: color-mix(in srgb, var(--glass) 92%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); } }
 @media (max-width: 620px) { .cs-s-box { margin-left: 0; left: 24px; } }
 .cs-s-input { display: block; width: 100%; height: 52px; padding: 0 18px; border: 0; border-bottom: 1px solid var(--hair); background: transparent; color: var(--text); font-family: var(--font); font-weight: 400; font-size: 20px; }
 .cs-s-input::placeholder { color: var(--sub); }

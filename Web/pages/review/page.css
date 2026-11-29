@@ -1,12 +1,11 @@
 /* The Found clips page (Clip-Review.ps1): three columns divided by one hairline each (the audit, ruling 2: no box round a group), 1340 x 791.
    The list 282, the watch pane 620, the clip's tabs and its one gold button 398. Only ui.css's colours are used. */
-#page-review { position: relative; width: 1340px; height: 100%; min-height: 700px; }
-#page-review .rv-vrule { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--hair); }
-#page-review .rv-vrule.a { left: 301px; }
-#page-review .rv-vrule.b { left: 960px; }
+/* fluid (data-fluid): the three columns share the width the shell gives the page, in today's proportions (282, 620, 360 at 1340) and never under 220, 380, 320 */
+#page-review { display: grid; grid-template-columns: minmax(220px, 282fr) 1px minmax(380px, 620fr) 1px minmax(320px, 360fr); grid-template-rows: minmax(0, 1fr); column-gap: 19px; height: 100%; min-height: 700px; }
+#page-review .rv-vrule { width: 1px; background: var(--hair); }
 
 /* ---------- the list ---------- */
-#rv-left { position: absolute; left: 0; top: 0; bottom: 0; width: 282px; display: flex; flex-direction: column; }
+#rv-left { min-width: 0; display: flex; flex-direction: column; }
 #rv-head { margin: 0 0 8px 0; }
 #rv-steps { display: flex; align-items: center; margin-bottom: 10px; }
 #rv-steps .ui-pill svg { margin: 0; }
@@ -17,7 +16,7 @@
 #page-review .rv-empty { margin: 2px 0 0 0; font-size: 15px; color: var(--sub); }
 
 /* ---------- the watch pane ---------- */
-#rv-mid { position: absolute; left: 321px; top: 0; width: 620px; }
+#rv-mid { min-width: 0; }
 #rv-watch { margin: 0 0 8px 0; }
 #rv-video { width: 620px; height: 349px; }
 #rv-payrow { display: flex; align-items: center; margin-top: 10px; }
@@ -26,7 +25,7 @@
 #rv-versions .ui-seg { display: inline-flex; }
 
 /* ---------- the clip: tabs, the pane under them, Make clip, More, the status line ---------- */
-#rv-right { position: absolute; left: 980px; top: 0; bottom: 0; width: 360px; display: flex; flex-direction: column; }
+#rv-right { min-width: 0; display: flex; flex-direction: column; }
 #rv-rtop { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 10px; }
 #rv-rtop .ui-label { margin: 0 0 14px 0; }
 #rv-body { flex: 0 1 auto; min-height: 120px; padding-right: 6px; }      /* Make clip follows the tab's content, as today; a long tab scrolls */
@@ -61,3 +60,6 @@
 #rv-chatrow { display: flex; align-items: center; margin-top: 8px; }
 #rv-chatrow .ui-field { flex: 1; min-width: 0; }
 #rv-chatrow .ui-pill { margin-left: 6px; }
+
+/* the type split (AMBER 11:15): mono for labels, names and short status (--font-label); condensed for titles, buttons, choices and sentences */
+#page-review .ui-label, #rv-paytext, #page-review .rv-rowlabel { font-family: var(--font-label, var(--font)); }

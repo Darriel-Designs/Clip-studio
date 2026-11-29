@@ -1,13 +1,13 @@
 /* The clip editor (Clip-Editor.ps1): the head row (back, the clip's name, the four actions), three columns divided by hairlines (your sounds and the caption lines; the clip
    and its transport; what is selected), the tools, the timeline with its three tracks, the keys line. One level of box: a box only round the video, the text fields and the
    timeline's lanes (the audit, ruling 2). Gold only on the main button (ruling 5). Every click target at least 44 px (ruling 6). Colours are the shared variables only. */
-#page-editor { position: relative; width: 1340px; height: 790px; }
+#page-editor { position: relative; width: 100%; height: 100%; min-height: 700px; }
 
 /* ---------- the head row ---------- */
 #page-editor #ed-head { display: flex; align-items: center; height: 56px; }
 #page-editor #ed-back { flex: none; }
 #page-editor #ed-titles { flex: 1; min-width: 0; margin: 0 16px; }
-#page-editor #ed-title { font-weight: 700; font-size: 20px; line-height: 24px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#page-editor #ed-title { font-weight: 500; font-size: 20px; line-height: 24px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #page-editor #ed-kind { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #page-editor #ed-acts { flex: none; display: flex; align-items: center; }
 #page-editor #ed-acts > * { margin-left: 8px; }
@@ -16,11 +16,14 @@
 #page-editor #ed-make { width: auto; padding: 0 24px; }      /* 56 px and 22 px words like every page's gold button (integration 11-28) */
 
 /* ---------- the three columns ---------- */
-#page-editor #ed-cols { position: relative; display: flex; height: 436px; margin-top: 12px; }
-#page-editor #ed-left { flex: none; width: 330px; padding-right: 20px; border-right: 1px solid var(--hair); display: flex; flex-direction: column; }
-#page-editor #ed-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
-#page-editor #ed-right { flex: none; width: 380px; padding-left: 20px; border-left: 1px solid var(--hair); display: flex; flex-direction: column; }
-#page-editor .ui-label { margin-bottom: 6px; }
+#page-editor #ed-cols { position: relative; display: flex; height: calc(100% - 354px); min-height: 300px; margin-top: 12px; }      /* today's 436 in a 790 page; it takes what the window gives */
+#page-editor #ed-left { flex: none; width: clamp(300px, 24.6%, 330px); padding-right: 20px; border-right: 1px solid var(--hair); display: flex; flex-direction: column; }
+#page-editor #ed-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; container-type: size; }
+/* the clip keeps its 9:16 and gives way where the window is short: 372 px tall when there is room (today's), else what is left above the transport row (56 px) */
+#page-editor #ed-mid .ui-video { height: min(372px, calc(100cqh - 56px)) !important; width: calc(min(372px, 100cqh - 56px) * 9 / 16) !important; }
+#page-editor #ed-mid .ui-video .picture { left: 0 !important; width: 100% !important; height: 100% !important; }
+#page-editor #ed-right { flex: none; width: clamp(290px, 28%, 380px); padding-left: 20px; border-left: 1px solid var(--hair); display: flex; flex-direction: column; }
+#page-editor .ui-label { margin-bottom: 6px; font-family: var(--font-label, var(--font)); font-size: 14px; }
 #page-editor #ed-sounds { height: 100px; flex: none; }
 #page-editor #ed-sounds .ui-row, #page-editor #ed-caps .ui-row { margin-bottom: 0; border-bottom: 1px solid var(--hair); }
 #page-editor #ed-sounds .ui-row[aria-selected="true"], #page-editor #ed-caps .ui-row[aria-selected="true"] { border-color: var(--sel-edge); }
@@ -77,19 +80,19 @@
 /* ---------- the timeline: three lanes under a ruler ---------- */
 #page-editor #ed-tlwrap { position: relative; display: flex; margin-top: 8px; padding: 8px 0 8px 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
 #page-editor #ed-lanenames { position: relative; flex: none; width: 70px; height: 186px; }
-#page-editor #ed-lanenames span { position: absolute; left: 0; font-size: 14px; line-height: 18px; color: var(--sub); }
+#page-editor #ed-lanenames span { position: absolute; left: 0; font-family: var(--font-label, var(--font)); font-size: 13px; line-height: 18px; color: var(--sub); }
 #page-editor #ed-timeline { position: relative; flex: 1; height: 186px; overflow: hidden; cursor: pointer; touch-action: none; user-select: none; }
 #page-editor #ed-timeline:focus-visible { outline-offset: 2px; }
 #page-editor #ed-timeline > * { position: absolute; }
 #page-editor .ed-lane { background: var(--field); border-radius: 2px; pointer-events: none; }
 #page-editor .ed-lane.ed-stage { background: var(--stage); border: 1px solid var(--hair); }
 #page-editor .ed-tick { background: var(--field-border); pointer-events: none; }
-#page-editor .ed-tlab { font-family: var(--font-mono); font-size: 11px; line-height: 16px; color: var(--sub); pointer-events: none; white-space: nowrap; }
+#page-editor .ed-tlab { font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); pointer-events: none; white-space: nowrap; }
 #page-editor .ed-strip { overflow: hidden; pointer-events: none; opacity: 0.9; }
 #page-editor .ed-strip img { position: absolute; top: 0; height: 100%; max-width: none; }
 #page-editor .ed-tease { background: var(--sec-border); opacity: 0.6; pointer-events: none; }
 #page-editor .ed-payoff { background: var(--sub); pointer-events: none; }
-#page-editor .ed-tag { padding: 0 4px; font-size: 12px; line-height: 16px; font-weight: 600; background: var(--sub); color: var(--stage); pointer-events: none; white-space: nowrap; }
+#page-editor .ed-tag { padding: 0 4px; font-family: var(--font-label, var(--font)); font-size: 12px; line-height: 16px; font-weight: 500; background: var(--sub); color: var(--stage); pointer-events: none; white-space: nowrap; }
 #page-editor .ed-piece { border: 1px solid var(--sec-border); border-radius: 2px; pointer-events: none; box-sizing: border-box; }
 #page-editor .ed-piece.sel { border: 3px solid var(--text); background: rgba(242, 241, 236, 0.16); }
 #page-editor .ed-gap { background: var(--top); pointer-events: none; }
@@ -99,15 +102,15 @@
 #page-editor .ed-handle { background: var(--text); border: 1px solid var(--top); border-radius: 2px; cursor: ew-resize; box-sizing: border-box; }
 #page-editor .ed-handle::before { content: ""; position: absolute; left: -8px; right: -8px; top: 0; bottom: 0; }
 #page-editor .ed-handle::after { content: ""; position: absolute; left: 2.5px; top: 22px; width: 2px; height: 18px; background: var(--top); }
-#page-editor .ed-plus { padding: 0 6px; font-size: 12px; line-height: 18px; font-weight: 600; background: var(--text); color: var(--top); pointer-events: none; white-space: nowrap; }
+#page-editor .ed-plus { padding: 0 6px; font-family: var(--font-label, var(--font)); font-size: 12px; line-height: 18px; font-weight: 500; background: var(--text); color: var(--top); pointer-events: none; white-space: nowrap; }
 #page-editor .ed-cutmark { width: 20px; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
 #page-editor .ed-cutmark::after { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 8px; background: var(--sub); border-radius: 2px; }
 #page-editor .ed-cutmark.sel::after { background: var(--text); }
 #page-editor .ed-snd { min-width: 44px; max-width: 140px; margin: 0; padding: 0 8px; border: 1px solid var(--sec-border); border-radius: 2px; background: var(--sec-border); color: var(--text);
-  font-family: var(--font-button); font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: ew-resize; }
+  font-family: var(--font-button); font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: ew-resize; }
 #page-editor .ed-snd.sel { background: var(--text); color: var(--top); border-color: var(--text); }
 #page-editor .ed-markline { background: var(--focus); pointer-events: none; }
-#page-editor .ed-mark { min-width: 24px; height: 24px; margin: 0; padding: 0 6px; border: 0; border-radius: 2px; background: var(--focus); color: var(--stage); font-family: var(--font-mono); font-size: 12px; font-weight: 700; cursor: pointer; }
+#page-editor .ed-mark { min-width: 24px; height: 24px; margin: 0; padding: 0 6px; border: 0; border-radius: 2px; background: var(--focus); color: var(--stage); font-family: var(--font-mono); font-size: 12px; font-weight: 500; cursor: pointer; }
 #page-editor .ed-mark.sel { background: var(--text); outline: 2px solid var(--sel-edge); }
 #page-editor #ed-playhead { top: 0; width: 2px; height: 186px; background: var(--text); box-shadow: 0 0 0 1px rgba(12, 12, 12, 0.6); pointer-events: none; }
 #page-editor #ed-playhead .knob { position: absolute; left: -6px; top: 0; width: 14px; height: 10px; background: var(--text); }

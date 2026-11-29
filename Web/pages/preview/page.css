@@ -3,39 +3,43 @@
    The picture inside the monitor is always a true 9:16, as large as the monitor allows. The look's rules are the audit's (data/ops/amber/ai-tells-audit-control-room-2026-11-28.md);
    the html[data-look="approved"] rules at the foot redraw the look as he approved it, for the before/after only. */
 #page-preview { position: relative; width: 100%; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 20px clamp(400px, 32.8%, 520px); grid-template-rows: minmax(0, 1fr) clamp(200px, 26%, 260px); }
-#monitor { grid-column: 1; grid-row: 1; position: relative; min-width: 0; min-height: 0; container-type: size; background: var(--stage); overflow: hidden; }
+/* the monitor starts right of the open menu's panel (the margin follows --menu-over, which the shell sets: 0px folded; page.js moves it with the fold); the clip stands to the right in it and the blurred side between the panel and the clip carries the tag and the words */
+#monitor { grid-column: 1; grid-row: 1; position: relative; min-width: 0; min-height: 0; container-type: size; background: var(--stage); overflow: hidden; margin-left: calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px)); --clip-gap: clamp(16px, 6cqw, 72px); }
 /* the sides of the clip: a warm, blurred copy of the clip's own frame, drawn small on a canvas (page.js) and blown up here, dim, behind the picture; it follows play, pause and seeks */
-#pv-blur { position: absolute; inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px); opacity: 0.8; filter: blur(14px) sepia(0.3) saturate(1.2) brightness(0.62); pointer-events: none;
-  -webkit-mask-image: radial-gradient(ellipse closest-side at 50% 50%, #000 50%, transparent 100%); mask-image: radial-gradient(ellipse closest-side at 50% 50%, #000 50%, transparent 100%); }      /* dim and warm, fading to the stage colour at the outer edges; the picture's own shadow darkens it toward the frame */
-/* the picture: a true 9:16, the largest the monitor holds, centred (315 x 560 in today's 880 x 560); the first pair is for a browser without container units */
-#pv-picture { position: absolute; inset: 0; margin: auto; width: 315px; height: 560px; width: min(100cqw, 56.25cqh); height: min(100cqh, 177.7778cqw); background: #000; box-shadow: 0 0 40px 10px rgba(0, 0, 0, 0.5); }
+#pv-blur { position: absolute; inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px); opacity: 0.8; filter: blur(14px) sepia(0.3) saturate(1.2) brightness(0.7); pointer-events: none; }      /* both sides blurred edge to edge, dim and warm, never a spotlight; the picture's own shadow darkens it toward the frame */
+/* the picture: a true 9:16, the largest the monitor holds, standing to the right (its right edge --clip-gap in), centred up and down; the first pair of sizes is for a browser without container units */
+#pv-picture { position: absolute; top: 0; bottom: 0; right: var(--clip-gap); margin: auto 0; width: 315px; height: 560px; width: min(100cqw, 56.25cqh); height: min(100cqh, 177.7778cqw); background: #000; box-shadow: 0 0 40px 10px rgba(0, 0, 0, 0.5); }
 #pv-poster, #media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #pv-top { position: absolute; left: 16px; right: 16px; top: 14px; height: 35px; pointer-events: none; }
-.tally-row { position: absolute; left: calc(var(--menu-over, 0px) + 14px); transition: left var(--menu-fold) var(--ease); top: 0; height: 35px; display: flex; align-items: center; }
-#pv-tally { background: var(--tally); color: #fff; font-family: var(--font-mono); font-weight: 700; font-size: 12px; line-height: 17px; padding: 3px 9px; }      /* the red tally keeps its capitals: a state light */
-#pv-which { font-family: var(--font); font-size: 16px; color: var(--text); margin-left: 10px; white-space: nowrap; }
-/* --menu-over (set on #win by the shell): the px the open menu covers over the column's left edge, 0px folded; the tag row (16 + 14 px in) and the lower third (30 px in) keep clear of it and move with the fold */
+.tally-row { position: absolute; left: 14px; top: 0; max-width: max(160px, var(--side)); min-height: 35px; display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px; }      /* held to the side's width: the label wraps under the tag, never over the clip */
+#pv-tally { background: var(--tally); color: #fff; font-family: var(--font-mono); font-weight: 500; font-size: 12px; line-height: 17px; padding: 3px 9px; }      /* the red tally keeps its capitals: a state light */
+#pv-which { font-family: var(--font-label, var(--font)); font-size: 14px; line-height: 18px; color: var(--text); margin-left: 10px; }
+/* the side: the width between the monitor's left edge (plus the 30 px the words start in) and the clip, less 16 px */
+#pv-top, #pv-lower { --side: max(160px, calc(100cqw - min(100cqw, 56.25cqh) - var(--clip-gap) - 46px)); }
 #pv-timecode { position: absolute; right: 0; top: 0; height: 35px; line-height: 35px; font-family: var(--font-mono); font-size: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
-#pv-lower { position: absolute; left: calc(var(--menu-over, 0px) + 30px); bottom: 22px; max-width: min(640px, calc(100% - var(--menu-over, 0px) - 46px)); transition: left var(--menu-fold) var(--ease); padding: 8px 14px 10px 12px; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.6); }      /* no slab: the words sit on the dimmed picture, a soft shadow keeps them readable */
-#pv-where { font-family: var(--font); font-size: 16px; color: var(--sub); margin-bottom: 2px; }      /* grey: gold is for three things only (ruling 9) */
-#pv-title { font-weight: 700; font-size: 52px; line-height: 62px; max-height: 109px; overflow: hidden; color: var(--text); overflow-wrap: anywhere; }
-#pv-nohead { font-size: 17px; line-height: 22px; color: var(--sub); }
-#pv-numbers { font-size: 19px; line-height: 25px; margin-top: 2px; color: var(--text); }
+#pv-lower { position: absolute; left: 30px; bottom: 22px; width: var(--side); padding: 8px 0 10px 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.6); }      /* no slab: the words sit on the dimmed picture, a soft shadow keeps them readable */
+#pv-where { font-family: var(--font-label, var(--font)); font-size: 14px; line-height: 18px; color: var(--sub); margin-bottom: 2px; }      /* grey: gold is for three things only (ruling 9) */
+#pv-title { font-weight: 700; font-size: clamp(30px, calc(var(--side) / 8), 52px); line-height: 1.12; max-height: 3.4em; overflow: hidden; color: var(--text); overflow-wrap: anywhere; }
+#pv-numbers { font-size: 19px; line-height: 25px; margin-top: 2px; color: var(--text); overflow-wrap: anywhere; }
+/* no finished clip: the first screen's style, one line and one button (app.css #first-screen), clear of the open menu */
+#pv-first { grid-column: 1 / -1; grid-row: 1 / -1; padding: 96px 0 0 calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px) + 24px); }
+#pv-first .first-line { margin: 0 0 20px 0; font-family: var(--font); font-size: 26px; line-height: 32px; color: var(--text); }
+#pv-first button.ui-main { width: auto; padding: 0 34px; }
 #pv-empty { position: absolute; left: 16px; right: 16px; top: 64px; font-size: 16px; color: var(--sub); margin: 0; }      /* top left, where the content would be: nothing centred */
 .vrule { grid-column: 2; grid-row: 1; justify-self: center; width: 1px; background: var(--hair); }
 
 /* the inspector: "This clip", its two figures, the checks; "Checks" over the list is gone (it repeated the heading) and the list takes the room it needs, then scrolls */
 #inspector { grid-column: 3; grid-row: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding-top: 2px; }
-#inspector .ui-label { margin: -2px 0 8px 0; }
+#inspector .ui-label { margin: -2px 0 8px 0; font-family: var(--font-label, var(--font)); font-size: 14px; }
 .figures { display: flex; height: 92px; flex: none; }
 .figures > div + div { margin-left: 28px; }
 .fig { font-weight: 700; font-size: 58px; line-height: 64px; height: 64px; color: var(--text); }
-.fig-sub { font-family: var(--font); font-size: 15px; color: var(--sub); margin: 2px 0 0 2px; line-height: 17px; }
+.fig-sub { font-family: var(--font-label, var(--font)); font-size: 14px; color: var(--sub); margin: 2px 0 0 2px; line-height: 17px; }
 #pv-checks-scroll { flex: 0 1 auto; min-height: 0; max-height: 273px; }
-.check { display: flex; align-items: center; height: 34px; border-bottom: 1px solid var(--hair); }
-.check .name { flex: 1; min-width: 0; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.check { display: flex; align-items: center; min-height: 34px; padding: 5px 0; border-bottom: 1px solid var(--hair); }
+.check .name { flex: 1; min-width: 0; font-family: var(--font-label, var(--font)); font-size: 13px; line-height: 17px; color: var(--text); overflow-wrap: anywhere; }      /* a long line wraps, never cut with dots */
 .check .pass { width: 14px; height: 14px; margin: 0 6px 0 12px; color: var(--good); flex: none; }
-.check .state { font-family: var(--font); font-size: 14px; color: var(--accent); margin: 0 6px 0 12px; }
+.check .state { font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--accent); margin: 0 6px 0 12px; }
 .check .state.bad { color: var(--bad); }      /* a failed check is red; fitting and the rest stay gold, as in the approved picture */
 .nochecks { font-size: 14px; color: var(--sub); margin: 6px 0 0 0; }
 #pv-play { margin-top: 12px; flex: none; }
@@ -50,10 +54,10 @@
 #pv-timeline { position: absolute; inset: 0; overflow: hidden; cursor: pointer; touch-action: none; }
 #pv-timeline:focus-visible { outline-offset: -2px; }
 .lane { position: absolute; left: 24px; right: 24px; top: 0; bottom: 0; }
-.tick { position: absolute; top: 10px; font-family: var(--font-mono); font-size: 11px; line-height: 15px; color: var(--sub); white-space: nowrap; }
+.tick { position: absolute; top: 10px; font-family: var(--font-mono); font-size: 12px; line-height: 15px; color: var(--sub); white-space: nowrap; }
 .tick.end { transform: translateX(-100%); }
 .block { position: absolute; top: 36px; height: 50px; display: flex; align-items: center; overflow: hidden; }
-.block span { margin: 0 6px 0 10px; font-family: var(--font); font-size: 15px; white-space: nowrap; }
+.block span { margin: 0 6px 0 10px; font-family: var(--font-label, var(--font)); font-size: 13px; white-space: nowrap; }
 .block.song { background: var(--accent); color: var(--accent-text); }
 .block.you { background: var(--seg-on); color: var(--text); }
 .tl-note { position: absolute; font-family: var(--font); font-size: 15px; color: var(--sub); white-space: nowrap; }

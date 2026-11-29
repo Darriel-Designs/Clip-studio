@@ -200,8 +200,8 @@ function ConvertFrom-SxSeat($x, [bool]$allowNone, [string]$who) {
 # The two seats checked here (the shapes), saved by Settings-Model.ps1 Save-SmAiSeats (its own two checks: another AI needs an address and a model; not the same AI twice).
 Register-ClipRoute -Method POST -Page settings -Path '/api/settings/ai-save' -MaxBody 4096 -Handler {
     param($R)
-    $p = ConvertFrom-SxSeat $R.Body.pilot $false 'Pilot'; if ($p.Error) { return (Out-ClipError 400 $p.Error) }
-    $co = ConvertFrom-SxSeat $R.Body.copilot $true 'Co-pilot'; if ($co.Error) { return (Out-ClipError 400 $co.Error) }
+    $p = ConvertFrom-SxSeat $R.Body.pilot $false 'Main AI'; if ($p.Error) { return (Out-ClipError 400 $p.Error) }
+    $co = ConvertFrom-SxSeat $R.Body.copilot $true 'Second AI'; if ($co.Error) { return (Out-ClipError 400 $co.Error) }
     $role = $R.Body.role; if (-not ($role -is [string]) -or @('backup', 'check') -cnotcontains $role) { return (Out-ClipError 400 'The co-pilot steps in (backup) or checks (check).') }
     $a = Use-ClipLock { Save-SmAiSeats $p.Seat $co.Seat $role }
     if ($a.Error) { return (Out-ClipError 400 $a.Error) }

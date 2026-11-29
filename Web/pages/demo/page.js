@@ -5,6 +5,7 @@
   ClipStudio.registerPage('demo', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
+      root.setAttribute('data-fluid', 'beside');      // fills the column and starts beside the open menu: the shell pads it by --menu-beside and moves it with the fold (app.css)
       var col = [el('div', 'demo-col'), el('div', 'demo-col'), el('div', 'demo-col'), el('div', 'demo-col')];
       col.forEach(function (c) { root.appendChild(c); });
       var status = ui.statusLine();
