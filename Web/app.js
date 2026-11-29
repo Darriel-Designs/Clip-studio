@@ -100,10 +100,9 @@
       var b = el('button', 'menu-row'); b.type = 'button'; b.dataset.page = p.key;
       b.title = p.tip ? (p.name + ': ' + p.tip) : p.name;
       b.setAttribute('aria-label', p.name);
-      var ic = el('span', 'ico'); ic.appendChild(icon(p.icon)); b.appendChild(ic);
       b.appendChild(el('span', 'name', p.name));
-      var cnt = el('span', 'cnt'); b.appendChild(cnt);
       var dot = el('span', 'dot'); dot.hidden = true; b.appendChild(dot);
+      var cnt = el('span', 'cnt'); b.appendChild(cnt);
       b.addEventListener('click', function () { showPage(p.key, p.params); });
       box.appendChild(b);
       // the strip: the same page as one icon, always there; the names open beside it
@@ -137,10 +136,11 @@
   function restingFold(f) { return f.Fold === 'open' || f.FoldSaved === false; }
   // The look's name for the menu's footer, from where the app already knows it (/api/shell/looks: the look the web pages wear). The font set is not known anywhere yet, so only the look is shown.
   function setFooter() {
-    fetchJson('/api/shell/looks').then(function (j) {
+    return fetchJson('/api/shell/looks').then(function (j) {
+      shell.mac = !!j && j.Applies !== 'windows';      // the engine's own word for the machine: a page says the Trash on a Mac, the Recycle Bin on Windows
       var name = '', worn = j && j.Worn;
       ((j && j.Looks) || []).forEach(function (k) { if (k.Name === worn) { name = k.Label; } });
-      if (name) { $('menu-foot').textContent = 'Look: ' + name; }
+      if (j && j.Foot) { $('menu-foot').textContent = j.Foot; } else if (name) { $('menu-foot').textContent = 'Look: ' + name; }
     }, function () { /* no footer: nothing else is wrong */ });
   }
   function setCounts(d) {
@@ -150,7 +150,12 @@
       r.cnt.textContent = n > 0 ? '[' + n + ']' : '';
       if (p.dot) { r.dot.hidden = r.sdot.hidden = !(Number(d[p.dot] || 0) > 0); }
     });
-    if (d.Status !== undefined) { $('status-line').textContent = d.Status || ''; }
+    if (d.Status !== undefined) { setStatusText(d.Status); }
+  }
+  // The status line ("5 clips to watch") is in the header folded and in the menu's head open; with no words there is no square either.
+  function setStatusText(t) {
+    t = t || '';
+    $('status-line').textContent = t; $('menu-status').textContent = t; $('menu-status').hidden = !t; document.querySelector('#header .status').hidden = !t;
   }
   // The mark: ONE element (the warm fill, and its glow) that slides from the old page's row to the new one, 220 ms, ease in and out. The first time it is simply in place.
   function placeMark(animate) {
@@ -184,15 +189,14 @@
   }
   // The menu rests the way he left it and only he moves it: its own arrow, or Escape while the focus is in it. Picking a page or pressing on the page leaves it as it is.
   // An address that names a page or a fold (a picture, a test) starts as the address says, folded unless ?menu=open, and saves nothing.
-  // The strip is always there, the full height. The open menu is a panel beside it: it starts at the top of the page area and stops above whatever the page says (the Preview's timeline:
-  // Clip-Home.ps1 Set-MenuReach); on a page that says nothing it ends where the page area ends.
+  // The strip is always there, the full height. The open menu is a panel beside it: it starts at the top of the window like the strip and stops above whatever the page says (the Preview's timeline:
+  // Clip-Home.ps1 Set-MenuReach); on a page that says nothing it runs to the bottom.
   function setMenuReach() {
     var m = $('side-menu'), def = shell.defs[menu.page], stop = (menu.open && def && def.menuStop && shell.mounted[menu.page]) ? def.menuStop() : null;
-    var win = $('win').getBoundingClientRect(), host = $('host').getBoundingClientRect(), top = host.top - win.top;
-    m.style.top = top + 'px';
+    var win = $('win').getBoundingClientRect();
     placeContent();
-    if (stop) { m.style.bottom = 'auto'; m.style.height = Math.max(120, stop.getBoundingClientRect().top - win.top - top - 1) + 'px'; }
-    else { m.style.height = ''; m.style.bottom = Math.max(0, win.bottom - host.bottom) + 'px'; }
+    if (stop) { m.style.bottom = 'auto'; m.style.height = Math.max(120, stop.getBoundingClientRect().top - win.top - 1) + 'px'; }
+    else { m.style.height = ''; m.style.bottom = ''; }
   }
 
   // The page column. A page that says it is fluid (data-fluid on its root: the Preview monitor) gets class 'fill' on #content: it spans the window, and the page keeps its own words clear of the
@@ -201,10 +205,12 @@
   // --menu-over (on #win): how many px the OPEN panel covers over the page column's left edge (its right edge, 56 + 265, less the column's own default left); 0px folded.
   function placeContent() {
     var c = $('content'), w = $('win'), root = shell.roots[menu.page];
-    var fluid = !!(root && !root.hidden && root.hasAttribute('data-fluid'));
+    var fluid = !!(root && !root.hidden && root.hasAttribute('data-fluid')) || !$('first-screen').hidden;
     var left0 = fluid ? 82 : 82 + (w.clientWidth - 1448) / 2;
     var over = menu.open ? Math.max(0, Math.round(56 + 265 - left0)) : 0;
+    var gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--menu-gap')) || 20;
     w.style.setProperty('--menu-over', over + 'px');
+    w.style.setProperty('--menu-beside', (over > 0 ? over + gap : 0) + 'px');      // the cover and the one gap: where a page beside the open menu starts
     c.classList.toggle('fill', fluid);
     c.classList.toggle('shift', !fluid && over > 0);
   }
@@ -216,7 +222,8 @@
       look: shell.look,      // 'audit' (the default every page builds) or 'approved' (test-only, ?look=approved: the look as he approved it, for a before/after picture)
       fetchJson: fetchJson, postJson: postJson, upload: upload, startJob: startJob, watchJob: watchJob, sendOnClose: sendOnClose,
       navigate: function (k, params) { showPage(k, params); },
-      setStatus: function (t) { $('status-line').textContent = t || ''; },
+      setStatus: function (t) { setStatusText(t); },
+      isMac: function () { return !!shell.mac; },
       setCounts: setCounts,
       refreshShell: refreshShell,
       toast: UI.toast,
@@ -283,15 +290,28 @@
     placeMark(false);
     $('page-note').hidden = true;
     if (!box.firstChild) {
-      box.appendChild(el('p', 'first-line', 'Nothing is made yet. Pick a recording to start.'));
+      box.appendChild(el('p', 'first-line', 'Nothing is made yet. Open Recordings to start.'));
       box.appendChild(UI.button('Open Recordings', { size: 'big', onClick: function () { showPage('home'); } }));
     }
+    // the words are true both ways: no recordings at all, or recordings but no finished clip
+    fetchJson('/api/home').then(function (h) {
+      box.firstChild.textContent = (h && Number(h.Count) > 0) ? 'No clips are made yet. Open Recordings and pick one to find its clips.' : 'No recordings yet. Record a stream and it shows up in Recordings.';
+    }, function () { /* the general line stays */ });
     box.hidden = false; setMenuReach();
     return Promise.resolve(null);
   }
   // The last page shown is remembered in settings.json (webPage). Not when the address chose the page or the fold (a picture, a test).
   function remember(key) { if (shell.saveWanted && key !== shell.lastSaved && key !== 'demo') { shell.lastSaved = key; postJson('/api/shell/page', { page: key }).catch(function () { /* not remembered */ }); } }
-  function refreshShell() { return fetchJson('/api/shell').then(function (f) { shell.facts = f; setCounts(f); return f; }, function () { return null; }); }
+  // The engine stops (it is quit from Settings, or its process dies): the window stays up. Two polls in a row that fail say so, in one line; the next one that answers takes it away.
+  var pollFails = 0;
+  function refreshShell() {
+    return fetchJson('/api/shell').then(function (f) {
+      pollFails = 0; $('engine-note').hidden = true; shell.facts = f; setCounts(f); return f;
+    }, function () {
+      pollFails++; if (pollFails >= 2) { $('engine-note').textContent = "Clip Studio's engine has stopped. Quit and open it again."; $('engine-note').hidden = false; }
+      return null;
+    });
+  }
 
   window.ClipStudio = {
     registerPage: function (key, def) { if (!/^[a-z][a-z0-9-]{0,30}$/.test(key) || !def || typeof def.mount !== 'function') { throw new Error('registerPage: a page name and a mount function'); } if (shell.defs[key]) { throw new Error('registerPage: ' + key + ' is registered twice'); } shell.defs[key] = def; },
@@ -310,13 +330,14 @@
     buildMenu();
     shell.facts = f; (f.Pages || []).forEach(function (k) { shell.exists[k] = true; }); setCounts(f);
     setMenuOpen(q.get('menu') ? q.get('menu') === 'open' : (shell.saveWanted ? restingFold(f) : false), false);
-    setFooter();
     shell.lastSaved = f.LastPage;
     // The first page: the address (?page=) wins. Otherwise the server's Opening (Get-OpeningPage): 'preview' when a finished clip exists, else 'home' (nothing made yet), which shows the first
     // screen, one line that says what to do first. The last page used is not read.
     var first = q.get('page') || (f.Opening === 'preview' ? 'preview' : null);
-    if (!first) { return showFirstScreen(); }
-    return showPage(first, { clip: q.get('clip') });
+    return setFooter().then(function () {
+      if (!first) { return showFirstScreen(); }
+      return showPage(first, { clip: q.get('clip') });
+    });
   }).then(function () {
     setMenuReach(); document.documentElement.setAttribute('data-ready', '1'); document.dispatchEvent(new CustomEvent('cs-ready'));
   }, function (err) { var n = $('page-note'); n.textContent = String(err && err.message ? err.message : err); n.hidden = false; });

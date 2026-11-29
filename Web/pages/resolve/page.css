@@ -1,12 +1,12 @@
 /* The Resolve page as a status page. Today's tab shows one grey line at the page's top left ("DaVinci Resolve is not open.", Resolve-Tab.ps1:15, 25); the same line is first
    here, in sentence case (the audit, ruling 1), then the one line of guidance and the timelines on record, one row each with a hairline under it (ruling 2). */
-#page-resolve { position: relative; width: 1340px; height: 790px; }
+#page-resolve { position: relative; height: 100%; }      /* fluid (data-fluid): the width the shell gives it */
 #page-resolve .rv-state { margin: 2px 0 0 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
 #page-resolve .rv-state.open { color: var(--text); }
 #page-resolve .rv-guide { margin: 6px 0 0 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
-#page-resolve .ui-rule { margin: 14px 0; width: 900px; }
+#page-resolve .ui-rule { margin: 14px 0; width: min(900px, 100%); }
 #page-resolve .ui-label { margin: 0 0 6px 0; }
-#page-resolve .rv-list { width: 900px; max-height: 660px; }
+#page-resolve .rv-list { width: min(900px, 100%); max-height: 660px; }
 #page-resolve .rv-row { padding: 10px 0 10px 0; border-bottom: 1px solid var(--hair); }
 #page-resolve .rv-name { font-family: var(--font); font-weight: 700; font-size: 17px; line-height: 22px; color: var(--text); overflow-wrap: anywhere; }
 #page-resolve .rv-what { overflow-wrap: anywhere; }
@@ -16,3 +16,6 @@
 #page-resolve .rv-note-when { flex: none; width: 190px; color: var(--sub); font-family: var(--font-mono); font-size: 12px; }
 #page-resolve .rv-note-text { flex: 1; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
 #page-resolve .rv-nonotes { font-family: var(--font); font-size: 14px; line-height: 18px; color: var(--faint); }
+
+/* the type split (AMBER 11:15): mono for labels and short status (--font-label); condensed for titles and sentences */
+#page-resolve .ui-label, #page-resolve .rv-state { font-family: var(--font-label, var(--font)); }

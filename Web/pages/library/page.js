@@ -32,6 +32,7 @@
 
   ClipStudio.registerPage('library', {
     mount: function (root, api) {
+      root.setAttribute('data-fluid', 'beside');      // a fluid page: it takes the width #content.fill gives it, and starts right of the open menu (app.css)
       var ui = api.ui, el = api.el;
       var S = { view: 'finished', lastView: 'all', entered: false,
         fin: { filter: 'all', data: null, rel: null, sig: '', clipSig: '', mode: 'info', anyway: null, change: null, chat: null, resolve: null, hint: null, chatLines: [], extra: [] },
@@ -39,6 +40,16 @@
       function $(id) { return document.getElementById(id); }
       function label(text, tip) { return ui.sectionLabel(text, tip ? { tip: tip } : null); }
       function sub(text, cls) { return el('div', 'ui-sub' + (cls ? ' ' + cls : ''), String(text || '').trim()); }      // a record line: whole, wrapped
+      // A watch column's picture is as big as its column allows: at most maxW x maxH (today's 400 x 630 and 340 x 444), the tall clip's picture 9:16 inside it, the transport under it.
+      function fitWatch(col, block, tr, maxW, maxH) {
+        function fit() {
+          if (!col.clientHeight || !col.clientWidth) { return; }
+          var top = block.root.getBoundingClientRect().top - col.getBoundingClientRect().top;
+          var h = Math.max(200, Math.min(maxH, col.clientHeight - top - tr.root.offsetHeight - 12)), w = Math.min(maxW, col.clientWidth), pw = Math.min(w, Math.round(h * 9 / 16));
+          block.root.style.width = w + 'px'; block.root.style.height = h + 'px'; block.picture.style.width = pw + 'px'; block.picture.style.left = ((w - pw) / 2) + 'px';
+        }
+        if (window.ResizeObserver) { new ResizeObserver(function () { requestAnimationFrame(fit); }).observe(col); }      // a frame later: no resize inside the observer's own callback
+      }
       function errText(e) { return String(e && e.message ? e.message : e); }
 
       // ---------- the switch between the two views (drawn once, above either, as today) ----------
@@ -74,6 +85,7 @@
       var fBlock = ui.videoBlock({ width: 400, height: 630, pictureWidth: 354, onPlay: markSeen, onError: function () { fNote('This video cannot play here. Use Show file under More.', 'This video cannot be played here. Use Show file, under More, instead.'); } });
       fBlock.root.id = 'lb-fin-video'; fBlock.video.id = 'lb-fin-media'; fWatch.appendChild(fBlock.root);
       var fTr = ui.transport(fBlock); fTr.root.id = 'lb-fin-transport'; fTr.button.id = 'lb-fin-play'; fWatch.appendChild(fTr.root);
+      fitWatch(fWatch, fBlock, fTr, 400, 630);
       finBox.appendChild(fWatch); finBox.appendChild(el('div', { cls: 'lb-vrule lb-vrule-2', attrs: { 'aria-hidden': 'true' } }));
       function fNote(text, full) { var n = fBlock.note; n.textContent = text; if (full) { ui.tip(n, full); } else { n.removeAttribute('title'); } n.hidden = !text; }
 
@@ -179,7 +191,7 @@
       function drawClip(c, newFile) {
         var t = clipName(c || {});
         iTitle.textContent = c ? t : ''; iTitle.title = c ? (c.Title ? c.Title : 'No headline is written for this clip: this is the song\'s name and where it is in the recording.') : '';
-        iNoHead.hidden = !c || !!c.Title;
+        iNoHead.hidden = true;      // never shown: "No headline yet" is filler (W-0591)
         ui.clear(iKind);
         if (c) {
           iKind.appendChild(sub(c.Kind + ', ' + c.Tag + ', ' + c.SizeMb + ' MB'));
@@ -397,6 +409,7 @@
       var aBlock = ui.videoBlock({ width: 340, height: 444, pictureWidth: 250, onError: function () { aNote('This video cannot play here.', 'This video cannot be played here.'); } });
       aBlock.root.id = 'lb-all-video'; aBlock.video.id = 'lb-all-media'; aWatch.appendChild(aBlock.root);
       var aTr = ui.transport(aBlock); aTr.root.id = 'lb-all-transport'; aTr.button.id = 'lb-all-play'; aWatch.appendChild(aTr.root);
+      fitWatch(aWatch, aBlock, aTr, 340, 444);
       allBox.appendChild(aWatch); allBox.appendChild(el('div', { cls: 'lb-vrule lb-vrule-a2', attrs: { 'aria-hidden': 'true' } }));
       function aNote(text, full) { var n = aBlock.note; n.textContent = text; if (full) { ui.tip(n, full); } else { n.removeAttribute('title'); } n.hidden = !text; }
       var aInsp = el('div', { id: 'lb-all-insp', cls: 'lb-col' }); aInsp.appendChild(label('This clip'));
@@ -467,7 +480,7 @@
         saveNumB.disabled = !r;
       }
       function drawRow(r, newFile) {
-        aTitle.textContent = r ? clipName(r) : ''; aNoHead.hidden = !r || !!r.Title;
+        aTitle.textContent = r ? clipName(r) : ''; aNoHead.hidden = true;
         ui.clear(aKind); if (r) { aKind.appendChild(sub(r.StageWord)); aKind.appendChild(sub('Recording: ' + recName(r.Recording, r.RecWhen))); ui.tip(aKind.lastChild, 'Recording: ' + r.Recording); }
         fillNumbers(r); drawFinish(r);
         if (!newFile) { return; }

@@ -7,7 +7,9 @@
 <!--form-->
 <title>Clip Studio</title>
 <link rel="stylesheet" href="/static/ui/ui.css">
+<link rel="stylesheet" href="/static/ui/search.css">
 <link rel="stylesheet" href="/static/app.css">
+<script src="/static/ui/look.js"></script>
 </head>
 <body>
 <!-- Clip Studio, the Control room look, as a local page. The shell is fixed here; each page is made by its own pages/<name>/page.js on its first visit. -->
@@ -19,6 +21,7 @@
         <div class="wordmark">CLIP STUDIO</div>
         <div class="status"><span class="status-dot"></span><span id="status-line"></span></div>
       </div>
+      <p id="engine-note" role="status" hidden></p>
     </header>
 
     <main id="host">
@@ -33,7 +36,7 @@
   </nav>
   <nav id="side-menu" aria-label="Page names">
     <div id="menu-mark" aria-hidden="true"><span class="mark-edge"></span></div>
-    <div id="menu-head"><span class="wordmark">CLIP STUDIO</span><button id="menu-fold" type="button" title="Fold the menu" aria-label="Fold the menu"></button></div>
+    <div id="menu-head"><div class="menu-brand"><span class="wordmark">CLIP STUDIO</span><span id="menu-status" class="menu-status" hidden></span></div><button id="menu-fold" type="button" title="Fold the menu" aria-label="Fold the menu"></button></div>
     <div id="menu-rows"></div>
     <p id="menu-foot" class="menu-foot" aria-hidden="true"></p>
   </nav>
@@ -41,5 +44,6 @@
 <!--probe-->
 <script src="/static/ui/ui.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/ui/search.js"></script>
 </body>
 </html>
