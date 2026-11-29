@@ -65,7 +65,7 @@ This is off unless Clip Studio is started with `-Lan`. Never point a proxy (Tail
 
 Clip Studio says "Not available on this machine" in plain words where something cannot work. It does not pretend.
 
-- **DaVinci Resolve steps.** The Resolve page and the buttons that open or finish something in Resolve are not written for a Mac yet.
+- **DaVinci Resolve steps.** The Resolve page and the timeline file are written for a Mac but have never been tried on one.
 - **Camera recording and setting up the camera.** They need Windows and Streamlabs Desktop. These buttons are hidden.
 - **Reading the player off the screen and finding faces.** The helper that does this exists only on Windows. Anything that needs it is skipped.
 - **Captions.** They need an ffmpeg with the `whisper` filter placed in `tools/ffmpeg`, and the speech model in `tools/models`. A Homebrew ffmpeg alone does not give you captions.
