@@ -42,6 +42,7 @@
 #page-stages .st-row .thumb { width: 20px; height: 34px; border: 1px solid var(--hair); background: var(--stage); overflow: hidden; display: block; }
 #page-stages .st-row .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 #page-stages .st-row.held .thumb, #page-stages .st-row.wait .thumb { border-style: dashed; }
+#page-stages .st-row .thumb.empty { border: 0; background: transparent; }      /* a mark stays only where it tells him something: a clip with no still has no empty square (the column keeps its width, so the names line up) */
 #page-stages .st-row .name { min-width: 0; display: flex; flex-direction: column; }
 #page-stages .st-row .n1 { font-size: 15px; font-weight: 500; }
 #page-stages .st-row.held .n1, #page-stages .st-row.wait .n1 { font-weight: 400; color: var(--sub); }

@@ -30,7 +30,7 @@
       var ui = api.ui, el = api.el, approved = api.look === 'approved';
       root.setAttribute('data-fluid', '');      // this page fills whatever column it is given: the shell widens #content while it is shown
       var DOT = String.fromCharCode(183);      // the middle dot the approved look put between words (the engine's labels use a comma now)
-      var pv = { clip: null, idx: 0, count: 0, drag: false, at: 0, loadSeq: 0, checksOpen: false };
+      var pv = { clip: null, idx: 0, count: 0, drag: false, at: 0, loadSeq: 0, checksOpen: false, fitN: 8 };
       function $(id) { return document.getElementById(id); }
 
       // ---------- the structure (ids as the proof's, so its measurements still hold) ----------
@@ -55,6 +55,7 @@
       insp.appendChild(figs);
       if (approved) { var hc = ui.sectionLabel('CHECKS'); hc.classList.add('head-checks'); insp.appendChild(hc); }
       var scroll = el('div', { id: 'pv-checks-scroll' }); scroll.appendChild(el('div', { id: 'pv-checks' })); insp.appendChild(scroll);
+      if (window.ResizeObserver) { var lastBand = ''; new ResizeObserver(function () { var k = scroll.clientWidth + 'x' + scroll.clientHeight; if (k === lastBand) { return; } lastBand = k; if (pv.clip && !pv.checksOpen) { buildChecks(pv.clip); } }).observe(scroll); }      // the window or the menu changed the band: fit the closed list again
       var play = ui.mainButton('PLAY CLIP', { hint: 'SPACE', tip: 'Play or pause this clip (Space).', onClick: togglePlay }); play.id = 'pv-play'; play.querySelector('.words').id = 'pv-play-text'; insp.appendChild(play);
       var pn = el('div', 'prevnext');
       // Previous and Next: the words and the Left and Right keys say it; no chevrons (ruling 13). The approved look had them.
@@ -193,13 +194,12 @@
       }
       if (window.ResizeObserver) { new ResizeObserver(thinTicks).observe(cvs); }
       function buildChecks(c) {
-        var box = $('pv-checks'); ui.clear(box);
-        if (!c || !(c.Checks && c.Checks.length)) { box.appendChild(el('p', 'nochecks', 'No checks on record for this clip.')); return; }
-        // No list that scrolls: every check that failed or was not checked shows, always, at the top; the passed ones fill what is left up to 8 rows in all; then ONE line, 'N more passed',
-        // which opens the rest in place (AMBER 12:18).
+        var box = $('pv-checks');
+        if (!c || !(c.Checks && c.Checks.length)) { ui.clear(box); box.appendChild(el('p', 'nochecks', 'No checks on record for this clip.')); return; }
+        // Every check that failed or was not checked shows, always, at the top. Closed, the passed ones fill the band above the fixed main button, as many as fit (measured, not a fixed 8), then ONE line,
+        // 'N more passed', which opens the rest in place (the rows tighten, and only where they still cannot fit does the list area alone scroll); the pressed line reads 'Show fewer' and folds it back.
         var bad = c.Checks.filter(function (k) { return k.Result !== 'pass'; }), good = c.Checks.filter(function (k) { return k.Result === 'pass'; });
-        var room = Math.max(0, 8 - bad.length), shown = bad.concat(pv.checksOpen ? good : good.slice(0, room));
-        shown.forEach(function (ck) {
+        function addRow(ck) {
           var row = el('div', 'check');
           row.appendChild(el('span', 'name', ck.Name ? String(ck.Name).replace(/ (\S+)$/, '\u00a0$1') : 'A check with no name'));      // the last two words stay together
           if (ck.Result === 'pass') { var p = el('span', 'pass'); p.appendChild(api.icon('check', 2)); p.setAttribute('aria-label', 'passed'); row.appendChild(p); }
@@ -209,13 +209,20 @@
             var tip = [ck.Value, ck.Said].filter(function (s) { return !!s; }).join('\n'); if (tip) { row.title = tip; }
           }
           box.appendChild(row);
-        });
-        scroll.classList.toggle('opened', pv.checksOpen);
-        if (good.length > room) {      // one line: 'N more passed' opens the rest in place; once opened it reads 'Show fewer' and folds it back to 8
-          var more = el('button', 'pv-more', pv.checksOpen ? 'Show fewer' : (good.length - room) + ' more passed'); more.type = 'button'; more.id = 'pv-more';
-          more.addEventListener('click', function () { pv.checksOpen = !pv.checksOpen; buildChecks(pv.clip); });
-          box.appendChild(more);
         }
+        function draw(n, open) {
+          ui.clear(box); bad.forEach(addRow); good.slice(0, n).forEach(addRow);
+          scroll.classList.toggle('opened', open);
+          if (n < good.length || (open && pv.fitN < good.length)) {
+            var more = el('button', 'pv-more', open ? 'Show fewer' : (good.length - n) + ' more passed'); more.type = 'button'; more.id = 'pv-more';
+            more.addEventListener('click', function () { pv.checksOpen = !pv.checksOpen; buildChecks(pv.clip); });
+            box.appendChild(more);
+          }
+        }
+        if (pv.checksOpen) { draw(good.length, true); return; }
+        var n = good.length; draw(n, false);
+        while (n > 0 && bad.length + n > 3 && scroll.scrollHeight > scroll.clientHeight + 1) { n -= 1; draw(n, false); }      // trim until the list fits the band (never fewer than 3 rows in all)
+        pv.fitN = n;
       }
       function showNone() {
         pv.clip = null; pv.idx = -1; emptyRoom(true);

@@ -114,15 +114,15 @@ out.fewer = rects(); out.rows2 = document.querySelectorAll('#pv-checks .check').
 return out;
 '@
         foreach ($sz in @(@(1500, 980), @(1448, 860))) {
-            Check "the opened checks at $($sz[0])x$($sz[1]), menu open: Play clip, Previous and Next do not move and stay whole and uncovered; 'Show fewer' folds back to 8 rows" {
+            Check "the opened checks at $($sz[0])x$($sz[1]), menu open: Play clip, Previous and Next do not move and stay whole and uncovered; 'Show fewer' folds back to the closed list" {
                 [void](Get-MfFacts $ed ($mfMain.Url + '&page=preview&menu=open') 'preview' $sz[0] $sz[1])
                 $o = Invoke-WebJsBody $ed $mfBtnJs
                 if (-not $o.label0) { throw "the fixture clip has no 'N more passed' line (only $($o.rows0) rows): nothing to open" }
-                if ($o.rows0 -ne 8) { throw "closed shows $($o.rows0) rows, not 8" }
+                if ($o.rows0 -lt 4 -or $o.rows0 -ge 14) { throw "closed shows $($o.rows0) rows: it should fill the band above the button with as many as fit, not all 14 and not fewer than 4" }
                 if ($o.label0 -notmatch '^\d+ more passed$') { throw "the closed line reads '$($o.label0)'" }
                 if ($o.label1 -ne 'Show fewer') { throw "the opened line reads '$($o.label1)'" }
                 if ($o.rows1 -le 8) { throw "opened shows only $($o.rows1) rows" }
-                if ($o.rows2 -ne 8) { throw "'Show fewer' leaves $($o.rows2) rows" }
+                if ($o.rows2 -ne $o.rows0) { throw "'Show fewer' leaves $($o.rows2) rows, not the $($o.rows0) it showed closed" }
                 foreach ($st in 'closed', 'opened', 'fewer') {
                     foreach ($b in @($o.$st)) {
                         if (-not $b.inside) { throw "$($b.id) is not whole inside the window ($st): top $($b.t) bottom $($b.b) left $($b.l) right $($b.r)" }

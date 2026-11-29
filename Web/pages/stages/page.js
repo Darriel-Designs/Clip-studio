@@ -133,8 +133,8 @@
           var wrap = el('div', 'st-row ' + r.Kind + (st.open['row|' + r.Key] ? ' open' : ''));
           var b = el('button', { cls: 'st-rowbtn', attrs: { 'aria-expanded': r.Kind === 'clip' ? (st.open['row|' + r.Key] ? 'true' : 'false') : null } }); b.type = 'button';
           if (r.Kind !== 'clip') { b.removeAttribute('aria-expanded'); }
-          var thumb = el('span', 'thumb'); if (r.Still) { var im = el('img', { attrs: { alt: '' } }); im.loading = 'lazy'; im.src = '/media/still?path=' + encodeURIComponent(r.Still) + '&at=1'; thumb.appendChild(im); } b.appendChild(thumb);
-          var nm = el('span', 'name'); nm.appendChild(el('span', 'n1', r.Name)); b.appendChild(nm);
+          var thumb = el('span', 'thumb' + (r.Still ? '' : ' empty')); if (r.Still) { var im = el('img', { attrs: { alt: '' } }); im.loading = 'lazy'; im.src = '/media/still?path=' + encodeURIComponent(r.Still) + '&at=1'; thumb.appendChild(im); } b.appendChild(thumb);
+          var nm = el('span', 'name'); nm.appendChild(el('span', 'n1', tie(r.Name))); b.appendChild(nm);
           b.appendChild(whole(el('span', 'where'), r.Where));
           b.appendChild(el('span', 'checks', tie(r.Checks || '')));
           b.appendChild(caret(!!st.open['row|' + r.Key]));
