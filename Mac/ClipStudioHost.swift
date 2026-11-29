@@ -99,7 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         starting = true
         say("Starting Clip Studio...")
         selfTest?.begin()
+        let st = selfTest
         DispatchQueue.global(qos: .userInitiated).async {
+            // The self-test first writes down every Clip Studio server already running (it must leave each one as it was), then starts its own.
+            if let t = st { let before = SelfTest.servers(); AppDelegate.onMain { t.serversBefore(before) } }
             let (code, lines) = e.run(["--serve-only"], launched: { zshPid in
                 AppDelegate.onMain { self.selfTest?.markOnce("engine-launched", "the start file (serve-only) is running, zsh pid \(zshPid)") }
             })
@@ -120,6 +123,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         starting = false
         if let ours = Engine.value(lines, "OURS") { oursPid = ours }
         if quitWhenStarted { finishQuitAfterStart(); return }
+        // A self-test never runs against, or stops, a server it did not start: if the start found one running (FOUND), or names one that was running
+        // before the self-test began, it refuses here, touching nothing.
+        if let st = selfTest, code == 0, Engine.value(lines, "URL") != nil {
+            if let why = st.foreignServer(oursPid, Engine.value(lines, "FOUND")) { st.refuseNow(why) }
+        }
         guard code == 0, let u = Engine.value(lines, "URL"), let url = URL(string: u), url.host == "127.0.0.1", let port = url.port else {
             let why = Engine.value(lines, "ERROR") ?? "Clip Studio's web server did not start."
             engineError = why
@@ -474,6 +482,7 @@ final class SelfTest {
     let recordings: String
     let recordingsRaw: String   // CLIPSTUDIO_RECORDINGS exactly as given: what the engine's environment shows (ps -E), with no /private taken off
     let tmpDir: String          // this self-test's own TMPDIR: the start file's one-copy file and the engine's lock are kept there
+    var beforePids: [String]? = nil
     let json: FileHandle
     var text: FileHandle?
     weak var app: AppDelegate?
@@ -487,7 +496,9 @@ final class SelfTest {
     var savedClip: [[(NSPasteboard.PasteboardType, Data)]]? = nil
     var clipNote = ""
 
-    // nil when CLIPSTUDIO_SELFTEST is not set: a normal start. Refuses (exit 3) without CLIPSTUDIO_RECORDINGS, or with his own folder named there.
+    // nil when CLIPSTUDIO_SELFTEST is not set: a normal start. Refuses (exit 3) without CLIPSTUDIO_RECORDINGS, or with his own folder named there;
+    // and without a TMPDIR of its own (unset, his usual one, or one that already holds a Clip Studio one-copy or watcher file), because the start file
+    // would then find, reuse and later stop a server another Clip Studio app started.
     static func fromEnvironment(mainAt: Date) -> SelfTest? {
         let env = ProcessInfo.processInfo.environment
         guard let report = env["CLIPSTUDIO_SELFTEST"], !report.isEmpty else { return nil }
@@ -509,6 +520,15 @@ final class SelfTest {
         }
         var tmp = (env["TMPDIR"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         while tmp.count > 1 && tmp.hasSuffix("/") { tmp.removeLast() }
+        if refusal.isEmpty {
+            if tmp.isEmpty || !tmp.hasPrefix("/") {
+                refusal = "refused: TMPDIR is not set to a folder of the self-test's own (the start file keeps its one-copy file there)"
+            } else if (tmp.hasPrefix("/var/folders/") && tmp.hasSuffix("/T")) || tmp == "/tmp" {
+                refusal = "refused: TMPDIR is the Mac's usual temp folder (\(tmp)), where an open Clip Studio app keeps its one-copy file"
+            } else if fm.fileExists(atPath: tmp + "/clipstudio-web-main.json") || fm.fileExists(atPath: tmp + "/clipstudio-web-main.watch") {
+                refusal = "refused: \(tmp) already holds a Clip Studio one-copy or watcher file: the start would reuse that server"
+            }
+        }
         if !refusal.isEmpty {
             let d: [String: Any] = ["step": "refused", "ok": false, "detail": refusal, "ms": 0]
             if var line = try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys]) { line.append(0x0A); fh.write(line) }
@@ -572,19 +592,86 @@ final class SelfTest {
 
     func note(_ detail: String) { write("note", true, detail, mark: true) }
 
-    // The quit of a self-test: stop its engine by the pid its start reported (the start file's --stop pid, at most 10 s), then check it is gone and its
-    // one-copy file cleaned. A line at every stage; then(why) always comes, on the main thread.
+    // ----- the self-test's own engine, and every other Clip Studio server, which it must leave as it was -----
+    // Refuse at once: one line, exit code 3, nothing stopped (used when the start would reuse a server the self-test did not start).
+    func refuseNow(_ why: String) {
+        if finished { return }
+        finished = true
+        write("refused", false, why + "; nothing was stopped")
+        exit(3)
+    }
+
+    // Why the server the start answered with is NOT this self-test's own, or nil when it is: it must be one the start file began now (OURS, never
+    // FOUND), and not one of the servers that were running before the self-test began.
+    func foreignServer(_ ours: String?, _ found: String?) -> String? {
+        guard let pid = ours else { return "refused: the start found a Clip Studio server already running (FOUND \(found ?? "?")) and would reuse it; a self-test never runs against a server it did not start" }
+        if let before = beforePids, before.contains(pid) { return "refused: the start named server pid \(pid), which was running before the self-test began" }
+        return nil
+    }
+
+    // Every Clip Studio server running now: the lines of pgrep -fl Serve-ClipStudio.ps1 (pid, then its command). Off the main thread only.
+    static func servers() -> [String] {
+        let (_, text) = Engine.tool("/usr/bin/pgrep", ["-fl", "Serve-ClipStudio.ps1"], folder: nil, timeout: 3, endOnTimeout: true)
+        return text.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    static func pids(_ lines: [String]) -> [String] { return lines.compactMap { $0.split(separator: " ").first.map(String.init) } }
+
+    func serversBefore(_ lines: [String]) {
+        beforePids = SelfTest.pids(lines)
+        write("servers-before", true, "Clip Studio servers running before the self-test started anything: " + (lines.isEmpty ? "none" : lines.joined(separator: " | ")), ["pids": SelfTest.pids(lines).joined(separator: " ")], mark: true)
+    }
+
+    // Written after the stop: every server that ran before must still run.
+    func serversAfter(_ lines: [String]) {
+        let now = SelfTest.pids(lines)
+        let gone = (beforePids ?? []).filter { !now.contains($0) }
+        write("servers-after", gone.isEmpty, "Clip Studio servers running now: " + (lines.isEmpty ? "none" : lines.joined(separator: " | ")) + (gone.isEmpty ? "; every server that ran before still runs" : "; GONE since the start: " + gone.joined(separator: " ")), ["pids": now.joined(separator: " ")])
+    }
+
+    // Is pid this self-test's own engine? All three: its command is Clip Studio's server (Serve-ClipStudio.ps1 -Instance main); its environment as
+    // it started (ps -wwE) carries THIS self-test's CLIPSTUDIO_RECORDINGS; and the one-copy file in this self-test's own TMPDIR names it, or is
+    // already gone. Only reads; off the main thread only.
+    func isOwnEngine(_ pid: String) -> (Bool, String) {
+        guard let n = Int32(pid), n > 0 else { return (false, "'\(pid)' is not a process number") }
+        let (c, text) = Engine.tool("/bin/ps", ["-wwE", "-p", pid, "-o", "command="], folder: nil, timeout: 3, endOnTimeout: true)
+        if c != 0 { return (false, "ps finds no process \(pid) (exit \(c))") }
+        let cmd = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let server = cmd.contains("Serve-ClipStudio.ps1") && cmd.contains("-Instance main")
+        let rec = cmd.contains("CLIPSTUDIO_RECORDINGS=" + recordingsRaw)
+        let info = (try? String(contentsOfFile: tmpDir + "/clipstudio-web-main.json", encoding: .utf8)) ?? ""
+        let infoOk = info.isEmpty || info.contains("\"Pid\":\(pid)")
+        let said = "pid \(pid): " + (server ? "Clip Studio's server" : "NOT Clip Studio's server") + "; " + (rec ? "its environment carries this self-test's recordings folder" : "its environment does NOT show this self-test's recordings folder")
+            + "; " + (info.isEmpty ? "no one-copy file in this self-test's TMPDIR" : (infoOk ? "the one-copy file in this self-test's TMPDIR names it" : "the one-copy file in this self-test's TMPDIR names ANOTHER pid"))
+        return (server && rec && infoOk, said)
+    }
+
+    // The quit of a self-test: check that pid is its own engine, stop it by that pid (the start file's --stop pid, at most 10 s), then check it is gone,
+    // its one-copy file cleaned, and every server that ran before still running. A line at every stage; then(why) always comes, on the main thread.
     func stopOwnEngine(_ e: Engine, _ pid: String, _ then: @escaping (String) -> Void) {
-        self.write("quit-stop-sent", true, "the start file's stop verb was sent for engine pid \(pid) (10 s limit)", ["engine_pid": pid])
+        write("quit-stop-check", true, "checking that engine pid \(pid) is this self-test's own before stopping it", ["engine_pid": pid])
         DispatchQueue.global(qos: .userInitiated).async {
-            let (c, _) = e.run(["--stop", pid], timeout: 10, endOnTimeout: false)
-            var alive = false
-            if let n = Int32(pid), n > 0 { alive = kill(n, 0) == 0 }
-            let left = FileManager.default.fileExists(atPath: self.tmpDir + "/clipstudio-web-main.json")
+            let own = self.isOwnEngine(pid)
             AppDelegate.onMain {
-                self.write("quit-stop-result", !alive && !left, (c == Engine.timedOut ? "the stop verb had not ended after 10 s; " : "the stop verb ended (exit \(c)); ")
-                    + (alive ? "engine pid \(pid) is STILL running" : "engine pid \(pid) is gone") + "; its one-copy file " + (left ? "is LEFT" : "is cleaned"), ["engine_pid": pid])
-                then(alive ? "the stop was sent; the engine had not ended yet" : "the engine is stopped")
+                self.write("quit-stop-checked", own.0, own.1, ["engine_pid": pid])
+                if !own.0 {
+                    DispatchQueue.global(qos: .userInitiated).async { let after = SelfTest.servers(); AppDelegate.onMain { self.serversAfter(after); then("not stopped: pid \(pid) is not shown to be this self-test's own") } }
+                    return
+                }
+                self.write("quit-stop-sent", true, "the start file's stop verb was sent for engine pid \(pid) (10 s limit)", ["engine_pid": pid])
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let (c, _) = e.run(["--stop", pid], timeout: 10, endOnTimeout: false)
+                    var alive = false
+                    if let n = Int32(pid), n > 0 { alive = kill(n, 0) == 0 }
+                    let left = FileManager.default.fileExists(atPath: self.tmpDir + "/clipstudio-web-main.json")
+                    let after = SelfTest.servers()
+                    AppDelegate.onMain {
+                        self.write("quit-stop-result", !alive && !left, (c == Engine.timedOut ? "the stop verb had not ended after 10 s; " : "the stop verb ended (exit \(c)); ")
+                            + (alive ? "engine pid \(pid) is STILL running" : "engine pid \(pid) is gone") + "; its one-copy file " + (left ? "is LEFT" : "is cleaned"), ["engine_pid": pid])
+                        self.serversAfter(after)
+                        then(alive ? "the stop was sent; the engine had not ended yet" : "the engine is stopped")
+                    }
+                }
             }
         }
     }
@@ -674,17 +761,21 @@ final class SelfTest {
         finished = true
         write("timed-out", false, why)
         if savedClip != nil { let r = restoreClipboard(); write("clipboard-restored-at-end", r.0, r.1) }
-        // Its own engine is stopped off the main thread (10 s at most); the exit comes in 15 s whatever happens.
+        // Its own engine is stopped off the main thread (checked to be its own first, 10 s at most); the exit comes in 15 s whatever happens.
         let e = app?.engine
         let pid = app?.oursPid
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 15) { exit(4) }
         DispatchQueue.global(qos: .userInitiated).async {
             var said = "no engine of this self-test's own to stop"
             if let en = e, let p = pid {
-                let (c, _) = en.run(["--stop", p], timeout: 10, endOnTimeout: false); said = "the stop verb was sent for its own engine pid \(p) (" + (c == Engine.timedOut ? "not ended in 10 s" : "exit \(c)") + ")"
+                let own = self.isOwnEngine(p)
+                if own.0 { let (c, _) = en.run(["--stop", p], timeout: 10, endOnTimeout: false); said = "the stop verb was sent for its own engine pid \(p) (" + (c == Engine.timedOut ? "not ended in 10 s" : "exit \(c)") + ")" }
+                else { said = "not stopped: " + own.1 }
             }
+            let after = SelfTest.servers()
             AppDelegate.onMain {
                 self.write("engine-stop-before-exit", true, said, ["engine_pid": pid ?? ""])
+                self.serversAfter(after)
                 self.write("end", false, "exit code 4: timed out")
                 exit(4)
             }

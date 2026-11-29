@@ -87,16 +87,21 @@ fi
 # The engine's work, picture-cache and chat folders are pointed into the run folder too (CLIP_WORK_DIR, CLIP_CACHE_DIR, CLIP_CHAT_DIR). Not
 # moved: settings.json in the clone, which the engine reads (the self-test's page saves nothing into it: it opens with menu=folded).
 # It removes nothing: what it made is listed at the end.
-# The self-test's engine is known by the process number the app's start reported (OURS, in the report) or the one-copy file in this run's own
-# TMPDIR, and is stopped here only if it is still running after the app has gone, through the start file's own --stop with that number (it stops
-# only a Serve-ClipStudio.ps1 of instance main, and clears only a one-copy file naming that number, in this run's TMPDIR).
-# The exit code: the app's; but 1 when the app said 0 and its engine was left running.
+# Every other Clip Studio server is left as it was: they are written down before the app starts and checked after (a loud FAIL if one is gone). The
+# self-test's engine is known ONLY by the process number the app's start reported (OURS, in the report) or the one-copy file in this run's own TMPDIR,
+# and is stopped here only if it is still running after the app has gone AND ps -wwE shows that its environment carries THIS run's recordings
+# folder; then through the start file's own --stop with that number (it stops only a Serve-ClipStudio.ps1 of instance main, and clears only a
+# one-copy file naming that number, in this run's TMPDIR). No stop here ever finds a server by its instance name.
+# The exit code: the app's; but 1 when the app said 0 and its engine was left running or a server that ran before is gone.
 run_selftest() {
-  local exe="$APP/Contents/MacOS/Clip Studio" apid code n=0 timed="" epid ipid left="" line lpid said seen=""
+  local exe="$APP/Contents/MacOS/Clip Studio" apid code n=0 timed="" epid ipid left="" line lpid said seen="" before="" bpid gone="" envline
   RUN="$TO/selftest-$(/bin/date +%Y%m%d-%H%M%S)"
   [[ -e "$RUN" ]] && RUN="$RUN-$$"
   /bin/mkdir -p -- "$RUN/recordings" "$RUN/tmp" "$RUN/work" "$RUN/cache" "$RUN/chat" || { print -r -- "Cannot make the folder $RUN"; return 1; }
   print -r -- "Self-test run folder: $RUN"
+  before="$(/usr/bin/pgrep -fl Serve-ClipStudio.ps1 2>/dev/null)"
+  print "Clip Studio servers running BEFORE the self-test (each must still run after it):"
+  if [[ -n "$before" ]]; then for line in ${(f)before}; do print -r -- "  $line"; done; else print "  none"; fi
   print -r -- "Starting $exe with the self-test switched on (CLIPSTUDIO_SELFTEST) and the empty recordings folder $RUN/recordings ..."
   CLIPSTUDIO_SELFTEST="$RUN/report.jsonl" CLIPSTUDIO_RECORDINGS="$RUN/recordings" TMPDIR="$RUN/tmp/" CLIP_WORK_DIR="$RUN/work" CLIP_CACHE_DIR="$RUN/cache" CLIP_CHAT_DIR="$RUN/chat" \
     "$exe" > "$RUN/app-output.log" 2>&1 < /dev/null &
@@ -151,16 +156,27 @@ run_selftest() {
   done
   [[ -n "$seen" ]] || print "  none"
   if [[ -n "$left" ]]; then
-    print -r -- "The self-test's engine (pid $left) is still running: it is stopped now through the start file's own --stop."
-    TMPDIR="$RUN/tmp/" /bin/zsh "$HERE/Start-ClipStudioWeb.command" --stop "$left"
-    if kill -0 "$left" 2>/dev/null; then print -r -- "It is STILL running (pid $left)."; else print -r -- "It has stopped (pid $left is gone)."; fi
+    envline="$(/bin/ps -wwE -p "$left" -o command= 2>/dev/null)"
+    if [[ "$envline" == *"CLIPSTUDIO_RECORDINGS=$RUN/recordings"* && "$envline" == *Serve-ClipStudio.ps1* ]]; then
+      print -r -- "The self-test's engine (pid $left; its environment carries this run's recordings folder) is stopped now through the start file's own --stop."
+      TMPDIR="$RUN/tmp/" /bin/zsh "$HERE/Start-ClipStudioWeb.command" --stop "$left"
+      if kill -0 "$left" 2>/dev/null; then print -r -- "It is STILL running (pid $left)."; else print -r -- "It has stopped (pid $left is gone)."; fi
+    else
+      print -r -- "NOT stopped: pid $left does not show this run's recordings folder in its environment (ps -wwE), so it is not shown to be the self-test's."
+    fi
   fi
+  # Every server that ran before must still run.
+  for line in ${(f)before}; do
+    bpid="${line%% *}"
+    if [[ -n "$bpid" ]] && ! kill -0 "$bpid" 2>/dev/null; then gone=1; print -r -- "FAIL FAIL FAIL: the Clip Studio server pid $bpid that was running BEFORE the self-test is GONE: $line"; fi
+  done
+  [[ -n "$before" && -z "$gone" ]] && print "Every Clip Studio server that ran before the self-test still runs."
   print ""
   print "Made by this self-test (nothing was removed):"
   for line in "$RUN" "$RUN"/*(N) "$RUN"/*/*(N); do print -r -- "  $line"; done
   print -r -- "  and the app it ran: $APP"
   [[ -n "$timed" ]] && return 4
-  if (( code == 0 )) && [[ -n "$epid" && -n "$(kill -0 "$epid" 2>/dev/null && print alive)" ]]; then return 1; fi
+  if (( code == 0 )) && [[ -n "$gone" || ( -n "$epid" && -n "$(kill -0 "$epid" 2>/dev/null && print alive)" ) ]]; then return 1; fi
   return $code
 }
 

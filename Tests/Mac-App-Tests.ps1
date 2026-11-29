@@ -370,7 +370,7 @@ Check 'the self-test quits through the Quit item''s own menu (from the run loop,
     $q = $p.Host.Substring($p.Host.IndexOf('func replyQuit('), $p.Host.IndexOf('func applicationWillTerminate(') - $p.Host.IndexOf('func replyQuit('))
     foreach ($x in '"quit-entered"', '"quit-jobs-asked"', '"quit-jobs-answer"', '"quit-replied"', '"quit-watch"') { if ($q.IndexOf($x) -lt 0) { throw "the quit rule does not write $x" } }
     $so = $p.Test.Substring($p.Test.IndexOf('func stopOwnEngine('), $p.Test.IndexOf('func begin()') - $p.Test.IndexOf('func stopOwnEngine('))
-    foreach ($x in '"quit-stop-sent"', '"quit-stop-result"') { if ($so.IndexOf($x) -lt 0) { throw "the self-test's stop does not write $x" } }
+    foreach ($x in '"quit-stop-check"', '"quit-stop-checked"', '"quit-stop-sent"', '"quit-stop-result"') { if ($so.IndexOf($x) -lt 0) { throw "the self-test's stop does not write $x" } }
     if ($so.IndexOf('"quit-stop-sent"') -gt $so.IndexOf('e.run(["--stop", pid]')) { throw 'the stop is not written down before it is sent' }
     if ($q.IndexOf('if let st = selfTest {') -lt 0 -or $q.IndexOf('if let st = selfTest {') -gt $q.IndexOf('let a = NSAlert()')) { throw 'the self-test answer does not come before the quit question' }
     if ($p.Host -notmatch [regex]::Escape('func applicationWillTerminate(_ note: Notification) {') -or $p.Host -notmatch [regex]::Escape('selfTest?.end()')) { throw 'the exit code is not set as the app ends' }
@@ -415,6 +415,53 @@ Check 'no wait on the main thread in the quit: every start-file call, ps, pgrep,
     $h = $p.Host
     if ($h -notmatch [regex]::Escape('let inTime = ended.wait(timeout: .now() + timeout) == .success') -or $h -match 'readDataToEndOfFile|waitUntilExit|Pipe\(\)') { throw 'the start file is still awaited with no limit, or through a pipe' }
     if (@([regex]::Matches($h + $p.Test, '\.run\(\[[^\]]*\](?!,)')).Count) { throw 'a start-file call has no time limit of its own (only the start keeps the 70 s default)' } }
+
+Check 'the self-test acts only on its own engine: known by the pid its start reported plus the one-copy file in its own TMPDIR, and stopped only after ps shows its own recordings folder in that engine''s environment' {
+    $p = Get-MaSelfTestPart; $t = $p.Test
+    $io = $t.Substring($t.IndexOf('func isOwnEngine('), $t.IndexOf('func stopOwnEngine(') - $t.IndexOf('func isOwnEngine('))
+    foreach ($w in '"/bin/ps", ["-wwE", "-p", pid, "-o", "command="]', 'cmd.contains("Serve-ClipStudio.ps1") && cmd.contains("-Instance main")', 'cmd.contains("CLIPSTUDIO_RECORDINGS=" + recordingsRaw)', 'tmpDir + "/clipstudio-web-main.json"', 'return (server && rec && infoOk, said)') { if ($io.IndexOf($w) -lt 0) { throw "isOwnEngine is missing: $w" } }
+    # every --stop of the self-test comes after isOwnEngine said yes, with the pid the start reported
+    foreach ($fn in 'func stopOwnEngine(', 'func abort(') {
+        $b = $t.Substring($t.IndexOf($fn), 2200); $own = $b.IndexOf('isOwnEngine('); $stop = $b.IndexOf('.run(["--stop", ')
+        if ($own -lt 0 -or $stop -lt 0 -or $own -gt $stop) { throw "$fn stops before it checks the engine is its own" } }
+    if ($t -notmatch [regex]::Escape('if !own.0 {') -or $t -notmatch [regex]::Escape('if own.0 { let (c, _) = en.run(["--stop", p]')) { throw 'a NO from isOwnEngine does not keep the stop from being sent' }
+    # in the host, a self-test stops only through stopOwnEngine, and the pid is only ever the start's OURS
+    $q = $p.Host.Substring($p.Host.IndexOf('func replyQuit('), $p.Host.IndexOf('func applicationWillTerminate(') - $p.Host.IndexOf('func replyQuit('))
+    $stIf = $q.IndexOf('if let st = selfTest {'); $stEnd = $q.IndexOf('return', $stIf); if ($q.Substring($stIf, $stEnd - $stIf) -notmatch 'st\.stopOwnEngine\(e, pid\)') { throw 'the self-test''s quit does not stop through stopOwnEngine' }
+    if (@([regex]::Matches($p.Host, 'oursPid = ')).Count -ne 1 -or $p.Host -notmatch [regex]::Escape('if let ours = Engine.value(lines, "OURS") { oursPid = ours }')) { throw 'oursPid is set from something other than the start''s OURS' }
+    # the maker: the leftover engine is stopped only by its own number, after ps -wwE shows this run's recordings folder
+    $f = Get-MaRunSelftest
+    $env = $f.IndexOf('envline="$(/bin/ps -wwE -p "$left" -o command= 2>/dev/null)"'); $chk = $f.IndexOf('[[ "$envline" == *"CLIPSTUDIO_RECORDINGS=$RUN/recordings"* && "$envline" == *Serve-ClipStudio.ps1* ]]'); $stp = $f.IndexOf('--stop "$left"')
+    if ($env -lt 0 -or $chk -lt $env -or $stp -lt $chk) { throw 'the maker stops before checking the environment' }
+    if ($f -notmatch [regex]::Escape('if [[ -n "$lpid" && ( "$lpid" == "$epid" || "$lpid" == "$ipid" ) ]]; then left="$lpid"')) { throw 'left is set from something other than the report''s pid or this run''s one-copy file' } }
+
+Check 'the self-test never reuses a running server: it refuses without a TMPDIR of its own, and refuses (exit 3, nothing stopped) when its start answers FOUND or names a server that ran before' {
+    $p = Get-MaSelfTestPart; $t = $p.Test
+    foreach ($w in 'var tmp = (env["TMPDIR"] ?? "")', 'if tmp.isEmpty || !tmp.hasPrefix("/") {', '(tmp.hasPrefix("/var/folders/") && tmp.hasSuffix("/T")) || tmp == "/tmp"', 'fm.fileExists(atPath: tmp + "/clipstudio-web-main.json") || fm.fileExists(atPath: tmp + "/clipstudio-web-main.watch")') { if ($t.IndexOf($w) -lt 0) { throw "fromEnvironment is missing: $w" } }
+    $fs = $t.Substring($t.IndexOf('func foreignServer('), 600)
+    if ($fs -notmatch [regex]::Escape('guard let pid = ours else { return "refused: the start found a Clip Studio server already running (FOUND') -or $fs -notmatch [regex]::Escape('before.contains(pid)')) { throw 'foreignServer does not refuse FOUND and a server that ran before' }
+    $rn = $t.Substring($t.IndexOf('func refuseNow('), 300); if ($rn -notmatch 'exit\(3\)' -or $rn -match '\.run\(|kill\(') { throw 'refuseNow does not exit 3, or stops something' }
+    $ea = $p.Host.Substring($p.Host.IndexOf('func engineAnswered('), $p.Host.IndexOf('baseURL = URL(string:') - $p.Host.IndexOf('func engineAnswered('))
+    if ($ea -notmatch [regex]::Escape('if let why = st.foreignServer(oursPid, Engine.value(lines, "FOUND")) { st.refuseNow(why) }')) { throw 'the start''s answer is not checked before the page is loaded' }
+    # the start file looks for a running server only through the one-copy file in $TMPDIR (so the self-test's own TMPDIR keeps it apart)
+    $st = (Get-MaCode $maStart) -join "`n"; if ($st -notmatch [regex]::Escape('INFO="$TMP_DIR/clipstudio-web-main.json"') -or @([regex]::Matches($st, 'clipstudio-web-main\.json')).Count -ne 1) { throw 'the start file finds a server some other way than $TMPDIR/clipstudio-web-main.json' } }
+
+Check 'no stop in the self-test finds a server by its instance name: every --stop names a pid, nothing uses pkill or killall, and the servers running before are written down and checked after' {
+    $p = Get-MaSelfTestPart; $all = (Get-MaCode $maMake) -join "`n"
+    foreach ($m in [regex]::Matches($p.All, '\.run\(\["--stop", ([A-Za-z]+)\]')) { if ($m.Groups[1].Value -notin 'pid', 'p') { throw "a --stop is given $($m.Groups[1].Value)" } }
+    foreach ($m in [regex]::Matches($all, 'Start-ClipStudioWeb\.command" --stop ("\$[a-z]+")')) { if ($m.Groups[1].Value -ne '"$left"') { throw "the maker's --stop is given $($m.Groups[1].Value)" } }
+    if (@([regex]::Matches($all, 'Start-ClipStudioWeb\.command"? --stop')).Count -ne 1) { throw 'the maker calls --stop in more than one place' }
+    if (($p.All + $all) -match '\b(pkill|killall)\b') { throw 'pkill or killall is used' }
+    # the host writes the servers before it starts its own, and checks them after
+    $dl = $p.Host.Substring($p.Host.IndexOf('func applicationDidFinishLaunching('), $p.Host.IndexOf('static func onMain(') - $p.Host.IndexOf('func applicationDidFinishLaunching('))
+    $sb = $dl.IndexOf('let before = SelfTest.servers(); AppDelegate.onMain { t.serversBefore(before) }'); $so = $dl.IndexOf('e.run(["--serve-only"]')
+    if ($sb -lt 0 -or $so -lt $sb) { throw 'the servers running before are not written down before the start' }
+    if ($p.Test -notmatch [regex]::Escape('let gone = (beforePids ?? []).filter { !now.contains($0) }') -or $p.Test -notmatch [regex]::Escape('write("servers-after", gone.isEmpty,')) { throw 'the servers after are not checked against the servers before' }
+    # the maker: before the app starts, and a loud FAIL after for any that is gone
+    $f = Get-MaRunSelftest; $b = $f.IndexOf('before="$(/usr/bin/pgrep -fl Serve-ClipStudio.ps1 2>/dev/null)"'); $x = $f.IndexOf('"$exe" > "$RUN/app-output.log"')
+    if ($b -lt 0 -or $x -lt $b) { throw 'the maker does not write down the servers before the app starts' }
+    if ($f.IndexOf('FAIL FAIL FAIL: the Clip Studio server pid $bpid that was running BEFORE the self-test is GONE') -lt 0) { throw 'no loud FAIL for a server that is gone' }
+    foreach ($w in 'ONE-COPY FILE CLEANED: yes', 'ONE-COPY FILE CLEANED: NO', 'ENGINE GONE: yes', 'ENGINE GONE: NO') { if ($f.IndexOf($w) -lt 0) { throw "the maker does not print '$w'" } } }
 
 Check 'the self-test leaves his app''s saved things alone: no saved window frame, a non-persistent web store, a page that saves no choice' {
     $h = (Get-MaSelfTestPart).Host
