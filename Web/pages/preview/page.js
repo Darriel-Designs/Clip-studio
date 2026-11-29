@@ -130,7 +130,7 @@
         var w = $('pv-which');
         if (!pv.clip) { w.textContent = ''; return; }
         w.textContent = approved ? ('CLIP ' + (pv.idx + 1) + ' OF ' + pv.count + ' ' + DOT + ' ' + (pv.clip.Seen ? 'HEARD' : 'NOT YET HEARD'))
-          : ('Clip ' + (pv.idx + 1) + ' of ' + pv.count + ', ' + (pv.clip.Seen ? 'heard' : 'not heard yet'));
+          : ('Clip ' + (pv.idx + 1) + ' of ' + pv.count + ', ' + (pv.clip.Seen ? 'heard' : 'not heard yet')).split(', ').map(function (p) { return p.replace(/ /g, '\u00a0'); }).join(', ');      // breaks only at the comma
       }
       function setPlayhead(t) {
         var c = pv.clip; var len = (c && c.Length > 0) ? c.Length : 0;
@@ -195,7 +195,7 @@
         if (!c || !(c.Checks && c.Checks.length)) { box.appendChild(el('p', 'nochecks', 'No checks on record for this clip.')); return; }
         c.Checks.forEach(function (ck) {
           var row = el('div', 'check');
-          row.appendChild(el('span', 'name', ck.Name ? ck.Name : 'A check with no name'));
+          row.appendChild(el('span', 'name', ck.Name ? String(ck.Name).replace(/ (\S+)$/, '\u00a0$1') : 'A check with no name'));      // the last two words stay together
           if (ck.Result === 'pass') { var p = el('span', 'pass'); p.appendChild(api.icon('check', 2)); p.setAttribute('aria-label', 'passed'); row.appendChild(p); }
           else {
             var word = ck.Result === 'fail' ? 'failed' : (ck.Result ? ck.Result : 'not on record');
@@ -236,7 +236,7 @@
         var sep = approved ? (' ' + DOT + ' ') : ', ';
         var parts = []; if (c.Opening) { parts.push(c.Opening); } if (c.SongPct !== null && c.SongPct !== undefined) { parts.push(c.SongPct + '% song'); }
         if (c.Length !== null && c.Length !== undefined) { var secs = roundEven(c.Length); parts.push(secs + ' second' + (secs !== 1 ? 's' : '')); }
-        var nums = $('pv-numbers'); nums.textContent = parts.join(sep); nums.hidden = !parts.length;
+        var nums = $('pv-numbers'); nums.textContent = parts.map(function (p) { return String(p).replace(/ /g, '\u00a0'); }).join(sep); nums.hidden = !parts.length;      // a line breaks only at a comma: no word, and no number from its unit, is left alone
         $('pv-checks-fig').textContent = c.ChecksTotal > 0 ? (c.ChecksPassed + '/' + c.ChecksTotal) : ''; $('pv-checks-fig-box').hidden = !(c.ChecksTotal > 0);
         $('pv-len-fig').textContent = c.LengthText || '';
         buildChecks(c);
