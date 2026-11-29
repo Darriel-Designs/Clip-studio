@@ -9,10 +9,14 @@
 @font-face { font-family: "Inter"; src: url("/static/fonts/Inter-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; }
 @font-face { font-family: "Inter"; src: url("/static/fonts/Inter-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; }
 
-#page-brand { position: relative; width: 1340px; height: 790px; }
+/* Fluid (data-fluid on its root; the shell widens #content while Brand is shown). The head and the right column take the width that is left; the page preview keeps its 700 x 640 and is scaled
+   down (down to 0.6) when the window is narrower than 1340, so nothing is cut and nothing scrolls sideways. --br-over is the px the open menu covers (the shell's --menu-over, plus 6 clear),
+   --br-s the preview's scale and --br-lw its width now: page.js sets all three, and the pieces below move with the fold (none under reduced motion). */
+#page-brand { position: relative; width: 100%; height: 790px; --br-over: 0px; --br-s: 1; --br-lw: 700px; }
+@media (prefers-reduced-motion: reduce) { #br-head, #br-left, #br-right { transition: none !important; } }
 
 /* ---------- the head ---------- */
-#br-head { position: absolute; left: 0; top: 0; width: 1340px; height: 60px; }
+#br-head { position: absolute; left: var(--br-over); right: 0; top: 0; height: 60px; transition: left var(--menu-fold) var(--ease); }
 #br-head .br-words { position: absolute; left: 4px; top: 0; }
 #br-title { margin: 0; font-family: var(--font); font-weight: 600; font-size: 24px; line-height: 30px; color: var(--text); }
 #br-head .br-sub { display: block; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); margin-top: 2px; }
@@ -21,7 +25,7 @@
 #br-save { position: absolute; right: 0; top: 0; width: 212px; }
 
 /* ---------- the page preview ---------- */
-#br-left { position: absolute; left: 0; top: 68px; width: 700px; }
+#br-left { position: absolute; left: var(--br-over); top: 68px; width: 700px; transform: scale(var(--br-s)); transform-origin: 0 0; transition: left var(--menu-fold) var(--ease), transform var(--menu-fold) var(--ease); }
 #br-stage { position: relative; width: 700px; height: 640px; background: var(--stage); overflow: hidden; }
 /* COPIED FROM Hook-Cover.ps1:293-308 (New-BrandPreview): 670 x 608, the who row 62 high, the grid of 132 x 176 tiles 3 apart, the phone 222 x 395 at 444,74, the sheet at 444,492.
    The words are in the app's faces and colours, not Inter on white. */
@@ -58,7 +62,7 @@
 #page-brand .br-note { display: block; margin: 6px 0 0 120px; font-size: 14px; line-height: 18px; color: var(--sub); }
 
 /* ---------- the right column ---------- */
-#br-right { position: absolute; left: 724px; top: 68px; width: 616px; }
+#br-right { position: absolute; left: calc(var(--br-over) + var(--br-lw) + 24px); right: 0; top: 68px; transition: left var(--menu-fold) var(--ease); }
 #br-tabs button { padding: 6px 8px; }
 #br-body { height: 440px; margin-top: 8px; padding-right: 6px; overflow-x: hidden; }
 .br-panel .br-subline, #page-brand .br-subline { font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
@@ -127,3 +131,21 @@ input.br-nextbox { flex: none; width: 64px; font-family: var(--font-mono); font-
 #br-check { position: relative; margin-top: 8px; border-top: 1px solid var(--hair); }
 #br-check > .body { max-height: 186px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
 #br-count { position: absolute; right: 4px; top: 13px; font-family: var(--font); font-size: 15px; color: var(--sub); pointer-events: none; }
+
+/* App look (the look, the font set and the accent the whole app wears): three dials side by side, each under its label. A swatch is drawn in the server's own colours, so it shows the choice it
+   names, not the look worn now. */
+#br-applook { display: flex; margin-top: 12px; }
+#br-applook .br-alcol { flex: 0 0 176px; min-width: 0; padding: 0 16px; border-left: 1px solid var(--hair); }
+#br-applook .br-alcol:first-child { padding-left: 0; border-left: 0; flex-basis: 164px; }
+#br-applook .br-alcol:nth-child(2) { flex: 1 1 auto; }
+#br-applook .br-alrow { display: flex; align-items: center; height: 100%; }
+/* a name he reads is never cut with dots: it wraps inside its row (the rows are tall enough for two lines) */
+#br-applook .ui-sub { font-size: 11px; line-height: 14px; }
+#br-applook .text { line-height: 18px; min-width: 0; overflow-wrap: anywhere; }
+#br-applook .br-alrow { min-width: 0; }
+/* sentence case, not forced capitals (W-0617): Undo changes keeps its size and colour */
+#br-undo { text-transform: none; }
+#br-applook .br-alcol:last-child { padding-right: 0; }
+#br-applook .br-swpair { display: inline-flex; flex: none; margin-right: 10px; vertical-align: middle; }
+#br-applook .br-sw { display: block; width: 12px; height: 22px; border: 1px solid var(--hair); }
+#br-applook .br-sw + .br-sw { margin-left: -1px; }

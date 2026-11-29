@@ -74,7 +74,7 @@ function Get-SxFinishLine {
 Register-ClipRoute -Method GET -Page settings -Path '/api/settings' -Handler {
     param($R)
     $s = Get-ClipSettings; $clip = Find-SmPreviewClip
-    $look = 'Control room'; $winLook = ''; $pick = Get-SkinPick; foreach ($k in $script:SkinList) { if ($k.Name -eq $pick) { $winLook = [string]$k.Label } }
+    $look = 'Control room'; $winLook = ''; $pick = Get-SkinPick; foreach ($k in $script:SkinList) { if ($k.Name -eq $pick) { $winLook = [string]$k.Label; $look = $winLook } }      # the web pages wear the saved look too (L5, 11-29)
     Out-ClipJson ([ordered]@{
         Choices = (Get-SmChoices)
         HasAi = [bool]($s.PSObject.Properties.Name -contains 'aiPicks')      # Clip-Settings.glass.ps1:11
