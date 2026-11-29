@@ -6,7 +6,7 @@
 #   /media/clip, /media/still   ?path=<a finished clip under the recordings folder>: the file with HTTP Range (206), and one decoded frame
 # This file is only the server's body: the listener, a small pool of worker runspaces (so a video being read never holds up a status poll), one running copy per instance
 # name, and a clean stop. Everything a request goes through is in Serve-Core.ps1, which each worker loads once.
-# Safety: it listens on 127.0.0.1 only, on a free port; a new random token each start is required on every request (the first page load carries it in ?t=, which sets an
+# Safety: it listens on 127.0.0.1 only (unless started with -Lan, below), on a free port; a new random token each start is required on every request (the first page load carries it in ?t=, which sets an
 # HttpOnly SameSite=Strict cookie); the Host header must name this server; no CORS header is ever sent; files are served only from Web\, Fonts\ and the finished clips.
 # It runs under Windows PowerShell 5.1 and PowerShell 7 and makes no Windows-only call of its own (no window toolkit, no system DLL calls; paths by Join-Path, temp by GetTempPath).
 #   Serve-ClipStudio.ps1 [-Port 0] [-Recordings <folder>] [-PrintUrl] [-Once <n>] [-TestHooks] [-Workers 6] [-Instance main] [-SettingsFile f] [-SeenFile f] [-LogFile f]
@@ -27,9 +27,21 @@
 #                 CLIP_PLATFORM_TEST=1 and CLIP_PLATFORM (Platform.ps1's pretend machine), both before the engine loads, so every child inherits them.
 #                 FeedbackDir, ChatDir, SoundsDir, PostQueueFile, PostDraftsFile, PostedLogFile (and -SeenFile) set the engine's CLIP_FEEDBACK_DIR, CLIP_CHAT_DIR,
 #                 CLIP_SOUNDS_DIR, CLIP_POST*_FILE (and CLIP_SEEN_FILE) the same way. CLIP_WORK_DIR, CLIP_CACHE_DIR, CLIP_JOBS_DIR have no seam: a test sets them itself and the server and its children inherit them.
+#                 RemoteFrom=127.x.y.z (a loopback address other than 127.0.0.1): a connection from that address counts as another device (Remote-View.ps1), so the
+#                 remote viewer is tested with no network.
+#   THE REMOTE VIEWER, OFF unless -Lan is given (M8, 11-29). Without -Lan nothing below applies: 127.0.0.1 only, a free port and a new token each start, as above.
+#     -Lan -LanAddress <this PC's IPv4 address on the home network> [-LanHosts <the PC's network names>] [-Port n] [-ShowRemoteLink]
+#                 also listens on that address, on a FIXED port (-Port, else 8642), and accepts the listed names and the address in the Host and Origin checks (still an
+#                 allow-list). Another device (a request whose connection does not come from this PC itself) must present the PASS CODE (made once, kept between starts
+#                 in the engine's key store, Platform.ps1 Save-AiKey / Get-AiKey, name CLIPSTUDIO_REMOTE_CODE) the way the PC's browser presents the token: ?t=<code> once,
+#                 then the cookie. It may only list, read, play, mark watched and Ready to post (Remote-View.ps1's allow-list); everything else answers 501 "Not available
+#                 from another device". One line says where it can be reached from; the code is never printed (unless -ShowRemoteLink), logged or sent to a page.
+#                 On Windows a non-loopback address needs a one-time URL reservation and a firewall rule made by an administrator: nothing here makes either.
+#     -ShowRemoteLink  also prints the other devices' link WITH the pass code, once, on this console only (never in the log): for him to open it on his Mac once.
 # ASCII-only source.
 param([int]$Port = 0, [string]$Recordings = '', [switch]$PrintUrl, [int]$Once = 0, [switch]$TestHooks, [int]$Workers = 6, [string]$Instance = 'main',
-      [string]$SettingsFile = '', [string]$SeenFile = '', [string]$LogFile = '', [string[]]$Seam = @())
+      [string]$SettingsFile = '', [string]$SeenFile = '', [string]$LogFile = '', [string[]]$Seam = @(),
+      [switch]$Lan, [string]$LanAddress = '', [string[]]$LanHosts = @(), [switch]$ShowRemoteLink)
 
 $ErrorActionPreference = 'Stop'
 if ($Recordings) { $env:CLIPSTUDIO_RECORDINGS = $Recordings }
@@ -38,7 +50,7 @@ if ($Instance -cnotmatch '^[A-Za-z0-9-]{1,48}$') { throw "-Instance '$Instance':
 $Workers = [Math]::Max(1, [Math]::Min(16, $Workers))
 # The test seams: Name=Value, split on ';' (a command line gives one string), each name on the allow-list, and only with -TestHooks.
 $seams = @{}
-$seamNames = 'FeedbackDir', 'BrandFile', 'SeatsFile', 'SocialsFile', 'PostQueueFile', 'PostDraftsFile', 'PostedLogFile', 'SoundsDir', 'UploadDir', 'ChatDir', 'ResolveStub', 'FinishDir', 'StandIn', 'FileOpsStub', 'Platform'
+$seamNames = 'FeedbackDir', 'BrandFile', 'SeatsFile', 'SocialsFile', 'PostQueueFile', 'PostDraftsFile', 'PostedLogFile', 'SoundsDir', 'UploadDir', 'ChatDir', 'ResolveStub', 'FinishDir', 'StandIn', 'FileOpsStub', 'Platform', 'RemoteFrom'
 foreach ($one in @($Seam | ForEach-Object { ([string]$_).Split(';') } | Where-Object { $_.Trim() })) {
     if (-not $TestHooks) { throw '-Seam is for the tests and needs -TestHooks' }
     $ix = $one.IndexOf('='); if ($ix -lt 1) { throw "-Seam '$one': Name=Value" }
@@ -60,6 +72,22 @@ if ($seams['PostQueueFile']) { $env:CLIP_POSTQUEUE_FILE = $seams['PostQueueFile'
 if ($seams['PostDraftsFile']) { $env:CLIP_POSTDRAFTS_FILE = $seams['PostDraftsFile'] }
 if ($seams['PostedLogFile']) { $env:CLIP_POSTEDLOG_FILE = $seams['PostedLogFile'] }
 if ($seams['Platform']) { if ($seams['Platform'] -cnotin 'mac', 'windows') { throw "-Seam Platform=mac|windows" }; $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = $seams['Platform'] }
+if ($seams['RemoteFrom'] -and ($seams['RemoteFrom'] -cnotmatch '^127\.(25[0-5]|2[0-4]\d|1?\d?\d)\.(25[0-5]|2[0-4]\d|1?\d?\d)\.(25[0-5]|2[0-4]\d|1?\d?\d)$' -or $seams['RemoteFrom'] -eq '127.0.0.1')) { throw '-Seam RemoteFrom=127.x.y.z (a loopback address other than 127.0.0.1)' }
+
+# ---------- the remote viewer: off unless -Lan ----------
+$lanNames = @()
+if (-not $Lan -and ($LanAddress -or @($LanHosts).Count -or $ShowRemoteLink)) { throw '-LanAddress, -LanHosts and -ShowRemoteLink are parts of -Lan, which was not given' }
+if ($Lan) {
+    $ip = $null
+    if (-not $LanAddress -or -not [Net.IPAddress]::TryParse($LanAddress, [ref]$ip) -or $ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or $ip.ToString() -ne $LanAddress) { throw '-Lan needs -LanAddress <this PC''s IPv4 address on the home network, such as 192.168.1.20>' }
+    if ($LanAddress -eq '0.0.0.0' -or $LanAddress -eq '255.255.255.255') { throw "-LanAddress $LanAddress is every address or none: name this PC's own address" }
+    $lanNames = @($LanAddress)
+    foreach ($h in @($LanHosts | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })) {
+        if ($h.Length -gt 253 -or $h -cnotmatch '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$') { throw "-LanHosts: '$h' is not a network name (letters, digits, dashes and dots; no wildcard)" }
+        if ($lanNames -notcontains $h) { $lanNames += $h }
+    }
+    if ($Port -le 0) { $Port = 8642 }      # a fixed port, so the address his Mac keeps stays the same
+}
 
 # ---------- one running copy per instance ----------
 # A lock file held open (no sharing) for the server's whole life, beside it a small JSON with the address. A second start cannot open the lock: it prints the first one's
@@ -85,6 +113,7 @@ $ClipShared = [hashtable]::Synchronized(@{
     Forms = [hashtable]::Synchronized(@{}); Jobs = [hashtable]::Synchronized(@{}); Lock = (New-Object Object); Stop = $false
     LogFile = $(if ($LogFile) { $LogFile } else { Join-Path $PSScriptRoot 'ClipHotkeys.log' })
     SettingsFile = $SettingsFile; SeenFile = $SeenFile; HostExe = (Get-Process -Id $PID).Path; Instance = $Instance; Seams = [hashtable]::Synchronized($seams)
+    Lan = [bool]$Lan; RemoteCode = ''
 })
 
 $listener = $null; $pool = $null; $busy = New-Object Collections.ArrayList
@@ -92,15 +121,18 @@ try {
     # The main thread loads the framework and every route file first: a broken route file (or two that claim one path) stops the start here, with its message.
     . $ClipShared.Boot
     $ClipShared.Token = New-ClipToken
+    if ($Lan) { $ClipShared.RemoteCode = Get-ClipRemoteCode }      # Remote-View.ps1: made once, kept in the key store; a code that cannot be kept stops the start
     for ($try = 0; $try -lt 5 -and -not $listener; $try++) {
         $p = $(if ($Port -gt 0) { $Port } else { $t = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0; $t.Start(); try { ([Net.IPEndPoint]$t.LocalEndpoint).Port } finally { $t.Stop() } })
         $l = New-Object Net.HttpListener; $l.Prefixes.Add("http://127.0.0.1:$p/")
+        if ($Lan -and $LanAddress -ne '127.0.0.1') { $l.Prefixes.Add("http://${LanAddress}:$p/") }      # -Lan only: this PC's address on the home network (the tests give 127.0.0.1)
         try { $l.Start(); $listener = $l; $Port = $p } catch { $l.Close(); if ($Port -gt 0) { throw } }      # a port he named is used or nothing; a free one is tried again if another program took it first
     }
     if (-not $listener) { throw 'no free port on 127.0.0.1 could be opened' }
     $ClipShared.Port = $Port
     $ClipShared.AllowedHosts = @("127.0.0.1:$Port", "localhost:$Port")
     $ClipShared.AllowedOrigins = @("http://127.0.0.1:$Port", "http://localhost:$Port")
+    foreach ($n in $lanNames) { if ($ClipShared.AllowedHosts -notcontains "${n}:$Port") { $ClipShared.AllowedHosts += "${n}:$Port"; $ClipShared.AllowedOrigins += "http://${n}:$Port" } }
     $url = "http://127.0.0.1:$Port/?t=$($ClipShared.Token)"
 
     # The workers: a runspace pool; each runspace loads Serve-Core.ps1 on its first request and keeps it.
@@ -119,6 +151,11 @@ Invoke-ClipServe $ctx
     try { [IO.File]::WriteAllText($infoPath, ([ordered]@{ Url = $url; Pid = $PID; Port = $Port; Started = (Get-Date).ToString('s') } | ConvertTo-Json -Compress)) } catch { Add-SilentError $_ }
     if ($PrintUrl) { [Console]::Out.WriteLine("URL $url"); [Console]::Out.Flush() }
     Write-ClipLog "web server started on 127.0.0.1:$Port ($Workers at a time, PowerShell $($PSVersionTable.PSVersion))$(if ($seams.Count) { '; test seams: ' + ((@($seams.Keys) | Sort-Object) -join ', ') })"
+    if ($Lan) {      # one plain line (and the same in the log), only with -Lan; the pass code is in neither
+        $lanLine = "Other devices on this network can reach Clip Studio at $((@($lanNames) | ForEach-Object { "http://${_}:$Port/" }) -join ', ') with the pass code; they can look, play, mark watched and Ready to post, nothing more."
+        [Console]::Out.WriteLine($lanLine); [Console]::Out.Flush(); Write-ClipLog $lanLine
+        if ($ShowRemoteLink) { [Console]::Out.WriteLine("The link for another device (keep it private): http://$(@($lanNames)[-1]):$Port/?t=$($ClipShared.RemoteCode)"); [Console]::Out.Flush() }
+    }
     # A tool the app cannot do without is missing here (ffmpeg, ffprobe): one plain line, once, after the address (a script reads the first line), and in the log. Never stops the start.
     try { $toolsLine = Get-ClipToolsMissingLine; if ($toolsLine) { [Console]::Out.WriteLine($toolsLine); [Console]::Out.Flush(); Write-ClipLog $toolsLine } } catch { Add-SilentError $_ }
 
