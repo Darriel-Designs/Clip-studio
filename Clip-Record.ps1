@@ -43,14 +43,11 @@ function Get-ClipRecordNow { return (Get-Date).ToString('yyyy-MM-dd HH:mm:ss', [
 function Format-ClipRecordTime($Time) { if ($null -eq $Time) { return $null }; return ([datetime]$Time).ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture) }
 function Set-ClipRecProp($Object, [string]$Name, $Value) { $Object | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force }
 
-# Everything that reads and then writes the record holds the one lock Update-ClipMeta uses (a named mutex can be taken again by the thread that holds it).
+# Everything that reads and then writes the record holds the one lock Update-ClipMeta uses (Use-ClipNotesLock, Common.ps1: the
+# lock file on every machine, and the named mutex too on Windows; taken again inside it, by Update-ClipMeta, it just runs).
+# Busy for 15 s: it throws and nothing is changed, as it always did.
 function Invoke-ClipRecordLocked([scriptblock]$Body) {
-    $mx = New-Object Threading.Mutex($false, 'ClipStudioClipNotes'); $got = $false
-    try {
-        try { $got = $mx.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $got = $true }
-        if (-not $got) { throw 'The clip notes are busy with something else. Nothing was changed; try again in a moment.' }
-        return (& $Body)
-    } finally { if ($got) { try { $mx.ReleaseMutex() } catch { Add-SilentError $_ } }; $mx.Dispose() }
+    return (Use-ClipNotesLock -TimeoutMs 15000 -Script $Body)
 }
 function Read-ClipRecordEntries([string]$MetaFile) {
     if (-not $MetaFile -or -not [IO.File]::Exists($MetaFile)) { return @() }
