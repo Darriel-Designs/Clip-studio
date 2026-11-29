@@ -9,6 +9,7 @@
   ClipStudio.registerPage('post', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
+      root.setAttribute('data-fluid', '');      // this page fills whatever column it is given: the shell widens #content while it is shown, and sets --menu-over for the open panel
       var st = { data: null, items: [], cur: null, dirty: false, setting: false, postWhenReady: null, askedFor: null, posting: null, drafts: {}, armed: 0, sig: '', gsig: '', poll: 0, entered: false, lastCopy: '' };
       function $(id) { return document.getElementById(id); }
       function enc(s) { return encodeURIComponent(String(s)); }
@@ -137,7 +138,7 @@
       function loadMedia(q, play) {
         block.pause(); block.note.hidden = true; block.poster.hidden = true;
         // POST TO TIKTOK is off until a clip is there; its reason is this line, as today (read out with the button)
-        if (!q) { block.video.removeAttribute('src'); block.video.load(); block.picture.hidden = true; block.note.textContent = 'Press Ready to post in the Library, under Finished.'; block.note.hidden = false; postB.setAttribute('aria-describedby', 'po-note'); return; }
+        if (!q) { block.video.removeAttribute('src'); block.video.load(); block.picture.hidden = true; block.note.textContent = 'Press Ready to post in the Library.'; block.note.hidden = false; postB.setAttribute('aria-describedby', 'po-note'); return; }
         postB.removeAttribute('aria-describedby'); block.picture.hidden = false;
         block.loadUrl('/api/post/clip?name=' + enc(q.Name), '/api/post/still?name=' + enc(q.Name));
         if (play) { block.play(); }
