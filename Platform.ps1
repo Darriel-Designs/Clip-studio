@@ -145,17 +145,33 @@ function ConvertTo-ClipUrlPart([string]$Text) {
     return ([Uri]::EscapeDataString($Text) -replace '%21', '!' -replace '%27', "'" -replace '%28', '(' -replace '%29', ')' -replace '%2A', '*')
 }
 
-# ----- a lock between processes -----
-# Use-ClipFileLock -Name <n> [-TimeoutMs 10000] -Script { ... }: runs the script while holding the lock <n>, on every
-# host, across processes: a lock file <temp>/clipstudio-locks/<n>.lock opened with FileShare None (Windows: an open
-# handle nobody else can open; .NET on a Mac or Linux: flock on the file, which every .NET process honours). The OS lets
-# go of it when the holder ends, even when it is killed, so an abandoned lock is never left held. Returns what the
-# script returns. -TimeoutMs: -1 waits for ever, 0 tries once. When the wait runs out it throws "Busy: ..." (a
-# TimeoutException), or, with -RunAnyway, runs the script without the lock (what Update-ClipMeta's 15 s wait did).
-# On Windows the file is deleted as its holder closes it (DeleteOnClose: nobody can open a file being deleted, so it is
-# safe); elsewhere the file is left in the temp folder, because deleting it there would let a second holder lock a new
-# file while a waiter still locks the old one. The script runs in its own scope: a variable it sets is not seen after.
+# ----- THE LOCK: the one door for the locks the app's processes share -----
+# Every lock between the app's processes (the clip notes ClipStudioClipNotes, the make queue StreamClipVerticalQueue,
+# a recording's run ClipStudioAfterStream-<recording>, the post drafts StreamClipPostDrafts, the Post window
+# StreamClipPostQueue, and any new one) is taken here and nowhere else; Tests\Platform-Tests.ps1 fails on a second door.
+# On Windows it takes BOTH, always the named mutex of that name first, then the lock file, and lets go in reverse: the
+# app before this build (and any older copy still running) takes exactly that named mutex, so the two keep excluding
+# each other, and one fixed order inside one function cannot deadlock. Elsewhere the lock file only (a named mutex does
+# not reach across processes there). The lock file is <temp>/clipstudio-locks/<n>.lock opened with FileShare None (Windows:
+# an open handle nobody else can open, deleted as its holder closes it; .NET on a Mac or Linux: flock, which every .NET
+# process honours; the file is left there, because deleting it would let a second holder lock a new file while a waiter
+# still locks the old one). The OS lets go of both when the holder ends, even when it is killed (an abandoned mutex is
+# taken over, not an error).
+# Re-entrant per runspace per name: a second take of a name this runspace already holds goes straight in and raises a
+# count; only the outermost release lets go. (Another runspace of the same process is excluded like another process:
+# the mutex belongs to a thread and the lock file to a handle.)
+# Two shapes, one mechanism:
+#   $t = Enter-ClipFileLock -Name <n> [-TimeoutMs 10000] [-RunAnyway] [-StopCheck { <true to give up> }]
+#   try { <the body, in the caller's own scope> } finally { Exit-ClipFileLock $t }
+#   Use-ClipFileLock -Name <n> [-TimeoutMs 10000] [-RunAnyway] -Script { ... } [-ArgumentList ...]   (built on the pair;
+#   the script runs in its own scope, so a variable it sets is not seen after: return it instead)
+# -TimeoutMs: -1 waits for ever, 0 tries once. When the wait runs out it throws a TimeoutException "Busy: another job
+# holds '<n>' (<who>; waited N s).", or with -RunAnyway hands back a token that holds nothing, so the body runs without the
+# lock (Update-ClipMeta's 15 s rule). -StopCheck is asked between tries; when it answers true Enter gives up and returns
+# $null (a make cancelled while it waits). Who holds it: the holder writes its process id into <lock file>.who (the lock
+# file itself cannot be read while it is held); an older app holding only the mutex leaves none.
 # Not the server's in-process Use-ClipLock (Serve-Core.ps1), which is a different thing.
+if ($null -eq $script:ClipLocksHeld) { $script:ClipLocksHeld = @{} }      # loaded again (Common.ps1 dot-sourced twice) it keeps what is held
 function Get-ClipLockFile([Parameter(Mandatory = $true)][string]$Name) {
     $safe = ($Name -replace '[^A-Za-z0-9_.-]', '_'); if (-not $safe) { $safe = '_' }
     return (Join-Path (Join-Path (Get-ClipTempDir) 'clipstudio-locks') ($safe + '.lock'))
@@ -166,27 +182,77 @@ function Open-ClipLockStream([string]$File) {
     catch [UnauthorizedAccessException] { return $null }      # Windows: the file is being deleted by the last holder
     catch [IO.IOException] { return $null }                   # held by another process (a sharing violation, or flock refused)
 }
+# Who holds the lock <n>, in words for the busy sentence.
+function Get-ClipLockWho([string]$Name) {
+    $w = ''; try { $wf = (Get-ClipLockFile $Name) + '.who'; if ([IO.File]::Exists($wf)) { $w = ([IO.File]::ReadAllText($wf)).Trim() } } catch { $w = '' }
+    if ($w -match '^\d+$') { $gp = $null; try { $gp = Get-Process -Id ([int]$w) -ErrorAction Stop } catch { $gp = $null }; if ($gp) { return "held by process $w ($($gp.ProcessName))" } }
+    return 'held by a process that wrote no id: an older Clip Studio, or one that is ending'
+}
+function Enter-ClipFileLock {
+    param([Parameter(Mandatory = $true)][string]$Name, [int]$TimeoutMs = 10000, [switch]$RunAnyway, [scriptblock]$StopCheck)
+    $had = $script:ClipLocksHeld[$Name]
+    if ($had) { $had.Depth++; return [pscustomobject]@{ Name = $Name; Held = $true } }
+    $clk = [Diagnostics.Stopwatch]::StartNew()
+    $over = { $TimeoutMs -ge 0 -and $clk.ElapsedMilliseconds -ge $TimeoutMs }
+    $mx = $null; $gotMx = $false; $fs = $null
+    try {
+        if (Test-ClipIsWindows) {
+            $mx = New-Object Threading.Mutex($false, $Name)
+            while ($true) {
+                $step = 100; if ($TimeoutMs -ge 0) { $step = [int][Math]::Max(0, [Math]::Min(100, $TimeoutMs - $clk.ElapsedMilliseconds)) }
+                try { $gotMx = $mx.WaitOne($step) } catch [Threading.AbandonedMutexException] { $gotMx = $true }      # its last holder was killed: it is ours
+                if ($gotMx) { break }
+                if ($StopCheck -and (& $StopCheck)) { return $null }
+                if (& $over) { break }
+            }
+        }
+        if (-not $mx -or $gotMx) {
+            $file = Get-ClipLockFile $Name; $dir = Split-Path $file -Parent
+            if (-not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
+            while ($true) {
+                $fs = Open-ClipLockStream $file; if ($fs) { break }
+                if ($StopCheck -and (& $StopCheck)) { return $null }
+                if (& $over) { break }
+                Start-Sleep -Milliseconds 50
+            }
+        }
+        if (-not $fs) {
+            if ($RunAnyway) { return [pscustomobject]@{ Name = $Name; Held = $false } }
+            throw (New-Object TimeoutException("Busy: another job holds '$Name' ($(Get-ClipLockWho $Name); waited $([Math]::Round($clk.ElapsedMilliseconds / 1000.0, 1)) s)."))
+        }
+        $who = (Get-ClipLockFile $Name) + '.who'
+        try { $b = [Text.Encoding]::ASCII.GetBytes([string]$PID); $fs.SetLength(0); $fs.Write($b, 0, $b.Length); $fs.Flush(); [IO.File]::WriteAllText($who, [string]$PID) } catch { }
+        $script:ClipLocksHeld[$Name] = @{ Depth = 1; Fs = $fs; Mutex = $mx; Who = $who }
+        $fs = $null; $mx = $null      # the table owns them now
+        return [pscustomobject]@{ Name = $Name; Held = $true }
+    } finally {
+        if ($fs) { $fs.Dispose() }
+        if ($mx) { if ($gotMx) { try { $mx.ReleaseMutex() } catch { } }; $mx.Dispose() }
+    }
+}
+function Exit-ClipFileLock($Token) {
+    if (-not $Token -or -not $Token.Held) { return }
+    $Token.Held = $false
+    $st = $script:ClipLocksHeld[[string]$Token.Name]; if (-not $st) { return }
+    $st.Depth--; if ($st.Depth -gt 0) { return }
+    $script:ClipLocksHeld.Remove([string]$Token.Name)
+    try { if ([IO.File]::Exists($st.Who)) { [IO.File]::Delete($st.Who) } } catch { }
+    try { $st.Fs.Dispose() } catch { }
+    if ($st.Mutex) { try { $st.Mutex.ReleaseMutex() } catch { }; $st.Mutex.Dispose() }
+}
 function Use-ClipFileLock {
     param([Parameter(Mandatory = $true)][string]$Name, [int]$TimeoutMs = 10000, [Parameter(Mandatory = $true)][scriptblock]$Script, [object[]]$ArgumentList = @(), [switch]$RunAnyway)
-    $file = Get-ClipLockFile $Name; $dir = Split-Path $file -Parent
-    if (-not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
-    $sw = [Diagnostics.Stopwatch]::StartNew(); $fs = $null
-    while ($true) {
-        $fs = Open-ClipLockStream $file; if ($fs) { break }
-        if ($TimeoutMs -ge 0 -and $sw.ElapsedMilliseconds -ge $TimeoutMs) { break }
-        Start-Sleep -Milliseconds 50
-    }
-    if (-not $fs -and -not $RunAnyway) { throw (New-Object TimeoutException("Busy: another job holds '$Name' (waited $([Math]::Round($sw.ElapsedMilliseconds / 1000.0, 1)) s).")) }
-    try {
-        if ($fs) { try { $b = [Text.Encoding]::ASCII.GetBytes([string]$PID); $fs.SetLength(0); $fs.Write($b, 0, $b.Length); $fs.Flush() } catch { } }      # who holds it, for a person looking
-        return (& $Script @ArgumentList)
-    } finally { if ($fs) { $fs.Dispose() } }
+    $clipLockToken = Enter-ClipFileLock -Name $Name -TimeoutMs $TimeoutMs -RunAnyway:$RunAnyway
+    try { return (& $Script @ArgumentList) } finally { Exit-ClipFileLock $clipLockToken }
 }
 # Is the lock <n> held by some process right now? (Clip-Home's "is After-Stream running for this recording".) Never
-# creates the lock file; a held lock is told by trying to open it for a moment.
+# creates the lock file or the mutex; a held lock file is told by trying to open it for a moment. On Windows the named
+# mutex of that name counts too, so a run of the app before this build (mutex only) is seen as well.
 function Test-ClipFileLockHeld([Parameter(Mandatory = $true)][string]$Name) {
+    if ($script:ClipLocksHeld[$Name]) { return $true }
+    if (Test-ClipIsWindows) { $m = $null; try { if ([Threading.Mutex]::TryOpenExisting($Name, [ref]$m)) { return $true } } catch { } finally { if ($m) { $m.Dispose() } } }
     $file = Get-ClipLockFile $Name; if (-not [IO.File]::Exists($file)) { return $false }
-    try { $fs = New-Object IO.FileStream($file, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None); $fs.Dispose(); return $false }
+    try { $tf = New-Object IO.FileStream($file, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None); $tf.Dispose(); return $false }
     catch [IO.FileNotFoundException] { return $false }
     catch [UnauthorizedAccessException] { return $true }
     catch [IO.IOException] { return $true }

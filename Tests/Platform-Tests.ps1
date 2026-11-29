@@ -148,24 +148,25 @@ Check 'what a Mac can do (pretend): no camera, Streamlabs or CapCut kit, no Reso
         & { function Get-ResolveInfo { [pscustomobject]@{ Installed = $true } }; function Get-CapCutDraftsDir { '/Users/me/Movies/CapCut' }; $d = Get-ClipCapabilities; Equal $d.Resolve $true; Equal $d.CapCut $true }
         & { function Get-ClipMacTool { $null }; $d = Get-ClipCapabilities; Equal $d.Keychain $false; Equal $d.KeyStore $false; Equal $d.ShowFile $false; Equal $d.Bin $true } } }
 
-Check 'the lock: the script''s answer comes back (with its arguments), the lock is held while it runs, a second take in the same moment is refused "Busy", -RunAnyway runs without it, and the file is gone after on Windows' {
+Check 'the lock (the one door): the script''s answer comes back (with its arguments), the lock is held while it runs, a second take of the same name in the same runspace goes straight in (re-entrant: only the outermost lets go), -RunAnyway runs it too, and the file is gone after on Windows' {
     $n = 'p1-test-' + [Guid]::NewGuid().ToString('N'); $f = Get-ClipLockFile $n
     Equal (Split-Path $f -Parent) (Join-Path (Get-ClipTempDir) 'clipstudio-locks')
     Equal (Use-ClipFileLock -Name $n -Script { param($a, $b) $a + $b } -ArgumentList 2, 3) 5
     $inner = Use-ClipFileLock -Name $n -Script {
-        $held = Test-ClipFileLockHeld $n; $busy = ''
-        try { [void](Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { 'second' }) } catch { $busy = $_.Exception.Message }
+        $held = Test-ClipFileLockHeld $n
+        $second = Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { 'second' }
+        $after = Test-ClipFileLockHeld $n
         $any = Use-ClipFileLock -Name $n -TimeoutMs 100 -RunAnyway -Script { 'ran anyway' }
-        @($held, $busy, $any) }
-    Equal $inner[0] $true; if ($inner[1] -notlike "Busy: another job holds '$n'*") { throw "the second take said '$($inner[1])'" }; Equal $inner[2] 'ran anyway'
-    Equal (Test-ClipFileLockHeld $n) $false; Equal ([IO.File]::Exists($f)) $false
+        @($held, $second, $after, $any) }
+    Equal $inner[0] $true; Equal $inner[1] 'second'; Equal $inner[2] $true; Equal $inner[3] 'ran anyway'
+    Equal (Test-ClipFileLockHeld $n) $false; Equal ([IO.File]::Exists($f)) $false; Equal ([bool]$script:ClipLocksHeld[$n]) $false
     $threw = $false; try { Use-ClipFileLock -Name $n -Script { throw 'inside' } } catch { $threw = ($_.Exception.Message -eq 'inside') }; Equal $threw $true; Equal (Test-ClipFileLockHeld $n) $false
     Equal (Split-Path (Get-ClipLockFile 'ClipStudioAfterStream-a b/c:d') -Leaf) 'ClipStudioAfterStream-a_b_c_d.lock' }
-Check 'the lock without delete-on-close (the Mac way, pretend): held, refused, let go; the file stays in the temp folder' {
+Check 'the lock without delete-on-close (the Mac way, pretend): held, taken again inside itself, let go; the file stays in the temp folder' {
     Invoke-PlAsMac {
         $n = 'p1-mac-' + [Guid]::NewGuid().ToString('N'); $f = Get-ClipLockFile $n
-        $r = Use-ClipFileLock -Name $n -Script { $b = ''; try { [void](Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { 1 }) } catch { $b = $_.Exception.GetType().Name }; @((Test-ClipFileLockHeld $n), $b) }
-        Equal $r[0] $true; Equal $r[1] 'TimeoutException'; Equal (Test-ClipFileLockHeld $n) $false; Equal ([IO.File]::Exists($f)) $true
+        $r = Use-ClipFileLock -Name $n -Script { $b = Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { 'in again' }; @((Test-ClipFileLockHeld $n), $b) }
+        Equal $r[0] $true; Equal $r[1] 'in again'; Equal (Test-ClipFileLockHeld $n) $false; Equal ([IO.File]::Exists($f)) $true
         Equal (Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { 'again' }) 'again'; Remove-Item -LiteralPath $f -Force } }
 Check 'the lock across processes: while a child of this PowerShell holds it, this process waits for it (or is refused at once); a killed holder leaves it free' {
     $n = 'p1-x-' + [Guid]::NewGuid().ToString('N'); $mark = Join-Path $plT "$n.started"; $s = Join-Path $plT 'plat-locker.ps1'
@@ -184,6 +185,86 @@ Check 'the lock across processes: while a child of this PowerShell holds it, thi
     try { for ($i = 0; $i -lt 200 -and -not [IO.File]::Exists($mark); $i++) { Start-Sleep -Milliseconds 50 }; Equal (Test-ClipFileLockHeld $n) $true } finally { Stop-ClipProcessTree $p2 }
     if (-not $p2.WaitForExit(10000)) { throw 'the holder was not stopped' }
     Equal (Use-ClipFileLock -Name $n -TimeoutMs 3000 -Script { 'free' }) 'free' }
+
+# ---------- THE LOCK, the one door (join of P1..P12): both shapes, the old app's mutex, who holds it, giving up, and no second door ----------
+function Start-PlLockChild([string]$Body, [string]$Mark) {
+    # a child of this PowerShell that loads Platform.ps1 only and runs $Body; $Mark is written once it holds what $Body takes
+    $s = Join-Path $plT ('plat-door-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+    [IO.File]::WriteAllText($s, "param([string]`$Mark)`r`n. '$((Join-Path $root 'Platform.ps1') -replace "'", "''")'`r`n$Body`r`n")
+    $p = Start-ClipChild -Script $s -More "-Mark `"$Mark`""
+    for ($i = 0; $i -lt 300 -and -not [IO.File]::Exists($Mark) -and -not $p.HasExited; $i++) { Start-Sleep -Milliseconds 50 }
+    if (-not [IO.File]::Exists($Mark)) { Stop-ClipProcessTree $p; throw 'the child never took it' }
+    return $p
+}
+Check 'the door''s second shape (Enter-ClipFileLock / Exit-ClipFileLock): the body runs in the caller''s own scope (a variable it sets is seen after), the pair nests inside itself and inside Use-ClipFileLock, only the outermost Exit lets go, a token let go twice does nothing' {
+    $n = 'door-pair-' + [Guid]::NewGuid().ToString('N')
+    $t = Enter-ClipFileLock -Name $n -TimeoutMs 2000
+    try {
+        $plSetInBody = 'set in the body'
+        $t2 = Enter-ClipFileLock -Name $n -TimeoutMs 0; Equal $t2.Held $true
+        $deep = Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { $t3 = Enter-ClipFileLock -Name $n -TimeoutMs 0; try { 'three deep' } finally { Exit-ClipFileLock $t3 } }
+        Exit-ClipFileLock $t2; Exit-ClipFileLock $t2
+        Equal (Test-ClipFileLockHeld $n) $true; Equal $script:ClipLocksHeld[$n].Depth 1
+    } finally { Exit-ClipFileLock $t }
+    Equal $plSetInBody 'set in the body'; Equal $deep 'three deep'
+    Equal (Test-ClipFileLockHeld $n) $false; Equal ([bool]$script:ClipLocksHeld[$n]) $false
+    $a = Enter-ClipFileLock -Name $n -TimeoutMs 100 -RunAnyway; Equal $a.Held $true; Exit-ClipFileLock $a }
+Check 'an exception inside the locked body lets go at once, in both shapes: the next taker (another process) gets in with no wait' {
+    $n = 'door-throw-' + [Guid]::NewGuid().ToString('N'); $probe = Join-Path $plT "$n.ps1"; $out = Join-Path $plT "$n.txt"
+    [IO.File]::WriteAllText($probe, "param([string]`$Name, [string]`$Out)`r`n. '$((Join-Path $root 'Platform.ps1') -replace "'", "''")'`r`ntry { [void](Use-ClipFileLock -Name `$Name -TimeoutMs 0 -Script { 1 }); [IO.File]::WriteAllText(`$Out, 'got') } catch { [IO.File]::WriteAllText(`$Out, 'busy') }`r`n")
+    foreach ($shape in 'script', 'pair') {
+        $threw = ''
+        try {
+            if ($shape -eq 'script') { Use-ClipFileLock -Name $n -Script { throw 'inside the script' } }
+            else { $t = Enter-ClipFileLock -Name $n; try { throw 'inside the pair' } finally { Exit-ClipFileLock $t } }
+        } catch { $threw = $_.Exception.Message }
+        Equal $threw "inside the $shape"; Equal (Test-ClipFileLockHeld $n) $false
+        Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+        $p = Start-ClipChild -Script $probe -More "-Name $n -Out `"$out`"" -Wait; Equal ([IO.File]::ReadAllText($out)) 'got' } }
+Check 'the busy sentence names the lock and who holds it: a child holding it through the door is named by its process id; -RunAnyway hands back a token that holds nothing' {
+    $n = 'door-who-' + [Guid]::NewGuid().ToString('N'); $mark = Join-Path $plT "$n.held"
+    $p = Start-PlLockChild "Use-ClipFileLock -Name '$n' -Script { [IO.File]::WriteAllText(`$Mark, 'held'); Start-Sleep -Seconds 30 }" $mark
+    try {
+        $said = ''; try { [void](Enter-ClipFileLock -Name $n -TimeoutMs 300) } catch [TimeoutException] { $said = $_.Exception.Message }
+        if ($said -notlike "Busy: another job holds '$n' (held by process $($p.Id) (*); waited *s).") { throw "it said: $said" }
+        $t = Enter-ClipFileLock -Name $n -TimeoutMs 100 -RunAnyway; Equal $t.Held $false; Exit-ClipFileLock $t; Equal (Test-ClipFileLockHeld $n) $true
+    } finally { Stop-ClipProcessTree $p } }
+Check 'on Windows the door waits for the app before this build too: a child holding ONLY the old named mutex makes it refuse at once (TimeoutMs 0) and wait otherwise, and Test-ClipFileLockHeld sees it; a Mac (pretend) does not take the mutex at all' {
+    if (-not (Test-ClipIsWindows)) { Skip 'not Windows: there is no named mutex across processes to wait for'; return }
+    $n = 'door-old-' + [Guid]::NewGuid().ToString('N'); $mark = Join-Path $plT "$n.held"
+    $p = Start-PlLockChild "`$m = New-Object Threading.Mutex(`$false, '$n'); [void]`$m.WaitOne(); [IO.File]::WriteAllText(`$Mark, 'held'); Start-Sleep -Milliseconds 2500; `$m.ReleaseMutex(); `$m.Dispose()" $mark
+    try {
+        Equal (Test-ClipFileLockHeld $n) $true
+        $said = ''; try { [void](Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { 1 }) } catch [TimeoutException] { $said = $_.Exception.Message }
+        if ($said -notlike "Busy: another job holds '$n' (held by a process that wrote no id: an older Clip Studio, or one that is ending; waited *s).") { throw "it said: $said" }
+        $mac = Invoke-PlAsMac { Use-ClipFileLock -Name $n -TimeoutMs 0 -Script { 'the Mac way: the lock file only' } }; Equal $mac 'the Mac way: the lock file only'
+        $sw = [Diagnostics.Stopwatch]::StartNew(); $got = Use-ClipFileLock -Name $n -TimeoutMs 15000 -Script { 'mine' }; $ms = $sw.ElapsedMilliseconds
+        Equal $got 'mine'; if ($ms -lt 300) { throw "it did not wait for the old mutex ($ms ms)" }
+    } finally { try { if (-not $p.HasExited) { Stop-ClipProcessTree $p } } catch { } } }
+Check 'a wait can be given up: -StopCheck answering true ends Enter-ClipFileLock with $null (a make cancelled while it waits), and nothing is left held' {
+    $n = 'door-stop-' + [Guid]::NewGuid().ToString('N'); $mark = Join-Path $plT "$n.held"
+    $p = Start-PlLockChild "Use-ClipFileLock -Name '$n' -Script { [IO.File]::WriteAllText(`$Mark, 'held'); Start-Sleep -Seconds 30 }" $mark
+    try {
+        $sw = [Diagnostics.Stopwatch]::StartNew(); $t = Enter-ClipFileLock -Name $n -TimeoutMs -1 -StopCheck { $sw.ElapsedMilliseconds -gt 400 }; $ms = $sw.ElapsedMilliseconds
+        if ($null -ne $t) { throw 'it got a token while another held the lock' }; if ($ms -gt 5000) { throw "it gave up only after $ms ms" }
+        Equal ([bool]$script:ClipLocksHeld[$n]) $false
+    } finally { Stop-ClipProcessTree $p } }
+Check 'no second door: outside Platform.ps1 no script takes a named mutex of a lock name, opens a lock file of its own or calls the door''s private parts (the Tests stand in for the old app and are not looked at)' {
+    $names = 'ClipStudioClipNotes', 'StreamClipVerticalQueue', 'ClipStudioAfterStream', 'StreamClipPostDrafts', 'StreamClipPostQueue', 'ClipStudioPostPrefs', 'ClipStudioPostedLog'
+    $files = @(Get-ChildItem $root -Filter *.ps1 -File) + @(Get-ChildItem (Join-Path $root 'Routes'), (Join-Path $root 'Workers'), (Join-Path $root 'Splitter') -Filter *.ps1 -File -ErrorAction SilentlyContinue)
+    $bad = @()
+    foreach ($f in $files) {
+        if ($f.Name -eq 'Platform.ps1') { continue }
+        $i = 0
+        foreach ($line in [IO.File]::ReadAllLines($f.FullName)) {
+            $i++; $code = ($line -replace '^\s*#.*$', '')
+            if ($code -match 'Open-ClipLockStream|Get-ClipLockFile|clipstudio-locks') { $bad += "$($f.Name):$i the door's private parts" }
+            if ($code -match 'Threading\.Mutex' -and @($names | Where-Object { $code.Contains($_) }).Count) { $bad += "$($f.Name):$i a named mutex of a lock name" }
+            if ($code -match 'Threading\.Mutex\(\$false, *\$') { $bad += "$($f.Name):$i a named mutex by a variable name" }
+            if ($code -match '\.lock\b' -and $code -match 'FileShare') { $bad += "$($f.Name):$i a lock file of its own" }
+        }
+    }
+    if ($bad.Count) { throw ($bad -join '; ') } }
 
 Check 'a program run with a time limit (the Finder''s first-time question cannot hang a delete): its words and exit code come back, its arguments arrive exactly (spaces, quotes, backslashes, empty), and one that runs too long is ended' {
     $s = Join-Path $plT 'plat-tool.ps1'

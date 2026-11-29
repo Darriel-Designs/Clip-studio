@@ -276,11 +276,19 @@ function Get-HomeProcessDo($r, [string]$What) {
 function Get-HomeJobsDir { if ($env:CLIP_JOBS_DIR) { return [string]$env:CLIP_JOBS_DIR }; return (Join-Path (Get-ClipTempDir) 'clipstudio-jobs') }
 # The key of a recording, as today's lock names it (After-Stream.ps1's ClipStudioAfterStream-<key>).
 function Get-RecordingRunKey([string]$Recording) { return ([IO.Path]::GetFileNameWithoutExtension($Recording) -replace '[^\w]', '_') }
+# The lock of a recording's run is THE LOCK (Platform.ps1, the one door): ClipStudioAfterStream-<key>, the name the app always used, so
+# on Windows the named mutex the home window (Clip-Home.ps1) and an older copy of the app look for is taken too, then the lock file.
+function Get-RecordingLockName([string]$Recording, [string]$Kind = 'after-stream') {
+    $key = Get-RecordingRunKey $Recording
+    if ($Kind -eq 'after-stream') { return "ClipStudioAfterStream-$key" }
+    return "ClipStudio-$Kind-$key"
+}
 function Enter-RecordingRun([string]$Recording, [string]$Kind = 'after-stream') {
     $dir = Get-HomeJobsDir; [void](New-Item -ItemType Directory -Force $dir)
-    $key = Get-RecordingRunKey $Recording; $lock = Join-Path $dir "$Kind-$key.lock"
-    $fs = $null; try { $fs = [IO.File]::Open($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) } catch { return $null }
-    $run = [pscustomobject]@{ Lock = $fs; LockFile = $lock; File = (Join-Path $dir "$Kind-$key.json"); Kind = $Kind; Recording = $Recording; Started = (Get-Date).ToString('s') }
+    $key = Get-RecordingRunKey $Recording; $lockName = Get-RecordingLockName $Recording $Kind
+    if (Test-ClipFileLockHeld $lockName) { return $null }      # one run per recording, in this process too (the door itself would let the same runspace in again)
+    $tok = $null; try { $tok = Enter-ClipFileLock -Name $lockName -TimeoutMs 0 } catch [TimeoutException] { return $null }
+    $run = [pscustomobject]@{ Lock = $tok; LockName = $lockName; File = (Join-Path $dir "$Kind-$key.json"); Kind = $Kind; Recording = $Recording; Started = (Get-Date).ToString('s') }
     Set-RecordingRunStage $run 'starting' 'Starting'
     return $run
 }
@@ -292,15 +300,12 @@ function Set-RecordingRunStage($Run, [string]$Stage, [string]$Said, $Pct = $null
 function Exit-RecordingRun($Run) {
     if (-not $Run) { return }
     try { if ([IO.File]::Exists($Run.File)) { [IO.File]::Delete($Run.File) } } catch { Add-SilentError $_ }
-    try { $Run.Lock.Dispose() } catch { Add-SilentError $_ }
-    try { [IO.File]::Delete($Run.LockFile) } catch { Add-SilentError $_ }
+    try { Exit-ClipFileLock $Run.Lock } catch { Add-SilentError $_ }
 }
 # The run working on a recording now (its run file's fields), or $null. A run file whose lock nobody holds is left over from a run that was ended: it is not a run.
 function Get-RecordingRun([string]$Recording, [string]$Kind = 'after-stream') {
-    $dir = Get-HomeJobsDir; $key = Get-RecordingRunKey $Recording
-    $lock = Join-Path $dir "$Kind-$key.lock"; $file = Join-Path $dir "$Kind-$key.json"
-    if (-not [IO.File]::Exists($lock)) { return $null }
-    try { $fs = [IO.File]::Open($lock, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None); $fs.Dispose(); return $null } catch { }      # nobody holds it
+    $dir = Get-HomeJobsDir; $key = Get-RecordingRunKey $Recording; $file = Join-Path $dir "$Kind-$key.json"
+    if (-not (Test-ClipFileLockHeld (Get-RecordingLockName $Recording $Kind))) { return $null }      # nobody holds it
     $o = $null; try { if ([IO.File]::Exists($file)) { $o = [IO.File]::ReadAllText($file) | ConvertFrom-ClipJson } } catch { $o = $null }
     if (-not $o) { $o = [pscustomobject]@{ pid = $null; recording = $Recording; stage = 'working'; pct = $null; said = 'Working'; started = '' } }
     return $o

@@ -50,14 +50,10 @@ if (-not (Test-Path $Path)) { Write-Log "recording not found: $Path"; Write-Afte
 $rec = Get-Item $Path
 if ($Do) { $Do = @($Do -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ }) }
 
-# One of these per recording at a time.
-$mutex = $null
-if (Test-ClipIsWindows) {      # the home window (Clip-Home.ps1 Test-RecordingWorking) asks this named lock; Windows only
-    $mutex = New-Object Threading.Mutex($false, ('ClipStudioAfterStream-' + ($rec.BaseName -replace '[^\w]', '_')))
-    if (-not $mutex.WaitOne(0)) { $mutex.Dispose(); Write-AfterResult $false 'Already working on this recording.'; exit $failCode }
-}
+# One of these per recording at a time: Enter-RecordingRun takes THE LOCK ClipStudioAfterStream-<recording> (Platform.ps1; on Windows the
+# named mutex the home window asks, then the lock file) and writes the run file.
 $run = Enter-RecordingRun $rec.FullName
-if (-not $run) { if ($mutex) { $mutex.ReleaseMutex(); $mutex.Dispose() }; Write-AfterResult $false 'Already working on this recording.'; exit $failCode }
+if (-not $run) { Write-AfterResult $false 'Already working on this recording.'; exit $failCode }
 $exitCode = 0
 try {
     $started = Get-Date
@@ -141,6 +137,5 @@ try {
     }
 } finally {
     Exit-RecordingRun $run
-    if ($mutex) { try { $mutex.ReleaseMutex() } catch { Add-SilentError $_ }; $mutex.Dispose() }
 }
 exit $exitCode

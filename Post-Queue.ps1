@@ -27,9 +27,9 @@ if (Test-Path $prefsFile) { try { $p = Get-Content $prefsFile -Raw -Encoding UTF
 
 # One Post queue window at a time: if it's already open, it refreshes by itself, so a second launch just stops.
 if (-not $Preview -and -not $Embedded) {
-    $createdNew = $false
-    $script:mutex = New-Object Threading.Mutex($true, 'StreamClipPostQueue', [ref]$createdNew)
-    if (-not $createdNew) { return }
+    # THE LOCK (Platform.ps1): on Windows the named mutex StreamClipPostQueue as always, then the lock file; held until this window ends
+    $script:postWindowLock = $null; try { $script:postWindowLock = Enter-ClipFileLock -Name 'StreamClipPostQueue' -TimeoutMs 0 } catch [TimeoutException] { $script:postWindowLock = $null }
+    if (-not $script:postWindowLock) { return }
 }
 
 # The look comes from Theme.ps1: colours, sizes and the shared controls. No page types a colour of its own.

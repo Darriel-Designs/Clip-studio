@@ -54,7 +54,7 @@ if ($settings.crop) { $jobs += @{ Name = 'crop'; Filter = '[0:v]crop=trunc(ih*9/
 
 # One conversion at a time across all clips.
 Set-ClipJobFile 'waiting' 0 'Waiting for the make before it to finish.' 'vertical' $clip.FullName
-$queueLock = Enter-ClipFileLock 'StreamClipVerticalQueue'      # the same lock as the clip maker's (was a named mutex)
+$queueLock = Enter-ClipFileLock -Name 'StreamClipVerticalQueue' -TimeoutMs -1 -StopCheck { Test-ClipStop }      # the same lock as the clip maker's (THE LOCK, Platform.ps1)
 if (-not $queueLock -or (Test-ClipStop)) { Exit-ClipFileLock $queueLock; Write-Log "$($clip.Name): cancelled before it started"; Remove-ClipJobFile; exit $script:ClipCancelledCode }
 $srtRel = $null
 try {

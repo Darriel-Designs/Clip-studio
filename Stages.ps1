@@ -374,22 +374,13 @@ function Merge-StageHistory($old, $new, [switch]$Stamp) {
 # Runs a piece of work while holding the same lock Update-ClipMeta takes, so a read and the write that follows it
 # cannot have another writer slip in between. The lock may be taken again by the same thread, so Update-ClipMeta
 # is called from inside as usual.
-# The lock is the clip notes' lock file (Platform.ps1 Use-ClipFileLock 'ClipStudioClipNotes', the same on Windows and a
-# Mac) when this engine has it, and on Windows also the named mutex every Windows process of the app has always taken
-# (Update-ClipMeta, Clip-Record.ps1, the WPF screens), taken INSIDE the file lock so the order is always file, then
-# mutex. Off Windows, without the lock file, the mutex is the only lock there is (as before). A wait that runs out
-# runs the work anyway, as it always did (15 s).
-function Invoke-StageMutexed([scriptblock]$Work) {
-    $mx = New-Object Threading.Mutex($false, 'ClipStudioClipNotes'); $got = $false
-    try {
-        try { $got = $mx.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $got = $true }
-        & $Work
-    } finally { if ($got) { try { $mx.ReleaseMutex() } catch { Add-SilentError $_ } }; $mx.Dispose() }
-}
+# The lock is the clip notes' lock, taken through Common.ps1 Use-ClipNotesLock (THE LOCK's one door in Platform.ps1: on
+# Windows the named mutex every process of the app has always taken, then the lock file; elsewhere the lock file), the same
+# call Update-ClipMeta and Clip-Record.ps1 make, so the order is the same everywhere. A wait that runs out runs the work anyway,
+# as it always did (15 s).
 function Invoke-StageLocked([scriptblock]$Work) {
-    if (-not (Get-Command Use-ClipFileLock -ErrorAction SilentlyContinue)) { return (Invoke-StageMutexed $Work) }
-    $stageLockMark = [bool](Test-ClipIsWindows)      # marks this frame for Set-StageCallerView; true: take the Windows mutex inside the file lock
-    return (Use-ClipFileLock -Name 'ClipStudioClipNotes' -TimeoutMs 15000 -Script { Set-StageCallerView; if ($stageLockMark) { Invoke-StageMutexed $Work } else { & $Work } })
+    $stageLockMark = $true      # marks this frame for Set-StageCallerView
+    return (Use-ClipNotesLock -TimeoutMs 15000 -RunIfBusy -Script { Set-StageCallerView; & $Work })
 }
 # The work handed to Invoke-StageLocked reads its caller's variables (Post-Rule.ps1 reads $name, the saved file's name). Run
 # from inside Use-ClipFileLock it would see that function's own variables first ($Name is the lock's name), so before it

@@ -93,14 +93,14 @@ try {
     }
 
     # ---------- the clip notes' lock ----------
-    Check 'item 8: Invoke-StageLocked without the lock file takes the named mutex as before: the work runs, its answer comes back, and another thread cannot take the mutex meanwhile' {
+    Check 'item 8: Invoke-StageLocked through THE LOCK (Use-ClipNotesLock, Platform.ps1''s door) still takes the named mutex on Windows: the work runs, its answer comes back, and another thread cannot take the mutex meanwhile' {
         $smtHeld = $null
         $got = Invoke-StageLocked {
             $ps = [PowerShell]::Create(); [void]$ps.AddScript("`$m = New-Object Threading.Mutex(`$false, 'ClipStudioClipNotes'); `$g = `$false; try { `$g = `$m.WaitOne(0) } catch [Threading.AbandonedMutexException] { `$g = `$true }; if (`$g) { `$m.ReleaseMutex() }; `$m.Dispose(); `$g")
             $global:smtHeld = -not [bool]@($ps.Invoke())[0]; $ps.Dispose(); 'the work ran' }
-        Test-SmtSame $got 'the work ran' 'its answer'; Test-SmtSame $global:smtHeld $true 'the mutex was held while the work ran'
+        Test-SmtSame $got 'the work ran' 'its answer'; Test-SmtSame $global:smtHeld ([bool](Test-ClipIsWindows)) 'the mutex was held while the work ran (Windows)'
     }
-    Check 'item 8: through a stand-in Use-ClipFileLock (a $Name and a $Script of its own, as P1''s will have), the work reads its CALLER''s variables (Post-Rule.ps1''s $name), the lock is asked for ClipStudioClipNotes, and on Windows the mutex is held inside it' {
+    Check 'item 8: through a stand-in Use-ClipFileLock (a $Name and a $Script of its own, as P1''s will have), the work reads its CALLER''s variables (Post-Rule.ps1''s $name), the lock is asked for ClipStudioClipNotes, and no mutex is taken outside the door (the door is the stand-in here, so none is held)' {
         $global:smtAsked = @()
         function global:Use-ClipFileLock([string]$Name, [int]$TimeoutMs = 10000, [scriptblock]$Script) { $global:smtAsked += "$Name/$TimeoutMs"; $fs = 'the lock''s own'; $result = & { & $Script }; $result }
         try {
@@ -109,7 +109,7 @@ try {
             Test-SmtSame ($global:smtAsked -join ',') 'ClipStudioClipNotes/15000' 'the lock asked for'
             $global:smtHeld = $null
             [void](Invoke-StageLocked { $ps = [PowerShell]::Create(); [void]$ps.AddScript("`$m = New-Object Threading.Mutex(`$false, 'ClipStudioClipNotes'); `$g = `$m.WaitOne(0); if (`$g) { `$m.ReleaseMutex() }; `$m.Dispose(); `$g"); $global:smtHeld = -not [bool]@($ps.Invoke())[0]; $ps.Dispose() })
-            Test-SmtSame $global:smtHeld ([bool](Test-ClipIsWindows)) 'the Windows mutex inside the file lock'
+            Test-SmtSame $global:smtHeld $false 'a mutex taken outside the door'
             # the Post-Rule.ps1 site itself: the posted map is written under the saved file's own name
             $pd = Join-Path $smtTmp 'posted'; [void](New-Item -ItemType Directory -Force $pd)
             function Invoke-SmtMap([string]$dir) { $name = 'Saved clip.mp4'; Invoke-StageLocked { $map = @{}; $map[$name] = 1; [IO.File]::WriteAllText((Join-Path $dir 'map.txt'), (@($map.Keys) -join ',')) } }

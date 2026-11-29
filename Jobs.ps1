@@ -107,32 +107,11 @@ function Get-ClipSoftEncoder([string]$Exe) {
 }
 
 # ---------- the lock that keeps clip makes one at a time ----------
-# A lock file under <temp>\clipstudio-locks, held open with no sharing for as long as the make runs: the next maker
-# (any process, either PowerShell, either machine) waits until it is let go. Ending the holder in any way (even
-# taskkill) lets it go, where an abandoned named mutex made the next WaitOne throw. The file itself is left in place:
-# on a Mac a lock is tied to the file, and deleting it while another maker waits on it would let a third one in.
-# Enter / Exit and not a script block on purpose: the clip maker's body is a thousand lines of script-scope code, and
-# run inside another function's script block every local of that function (a stopwatch $sw, say) would shadow the
-# body's own variable of the same name ($sw is the source width there).
-# With P1's Platform.ps1 loaded (Get-ClipLockFile, Open-ClipLockStream) this is P1's own lock, file and opening alike, only
-# without the script block, so it excludes Use-ClipFileLock of the same name; without it, the same file path opened the same way.
-function Enter-ClipFileLock([Parameter(Mandatory = $true)][string]$Name, [int]$TimeoutMs = -1, [int]$PollMs = 250) {
-    $p1 = [bool]((Get-Command Get-ClipLockFile -ErrorAction SilentlyContinue) -and (Get-Command Open-ClipLockStream -ErrorAction SilentlyContinue))
-    if ($p1) { $path = Get-ClipLockFile $Name } else { $path = Join-Path (Join-Path (Get-ClipTempDir) 'clipstudio-locks') (($Name -replace '[^A-Za-z0-9_.-]', '_') + '.lock') }
-    $dir = Split-Path $path -Parent; if (-not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ($true) {
-        if ($p1) { $h = Open-ClipLockStream $path; if ($h) { return $h } }
-        else {
-            try { return [IO.File]::Open($path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
-            catch [IO.IOException] { } catch [UnauthorizedAccessException] { }      # held; or (Windows) being deleted by a holder that opened it DeleteOnClose
-        }
-        if (Test-ClipStop) { return $null }
-        if ($TimeoutMs -ge 0 -and $clock.ElapsedMilliseconds -ge $TimeoutMs) { throw "the lock $Name is still held by another make after $TimeoutMs ms" }
-        Start-Sleep -Milliseconds $PollMs
-    }
-}
-function Exit-ClipFileLock($Handle) { if ($Handle) { try { $Handle.Dispose() } catch { Add-SilentError $_ } } }
+# The make queue's lock StreamClipVerticalQueue is THE LOCK's second shape, in Platform.ps1 (the one door, the join of 11-28):
+# Enter-ClipFileLock / Exit-ClipFileLock, so the maker's thousand lines of script-scope code run in the maker's own scope (a script
+# block inside another function would let that function's locals shadow the body's own, e.g. $sw, the source width). On Windows the
+# door takes the named mutex the app always took first, then the lock file; a holder ended in any way lets both go. Convert-Clip and
+# Convert-Vertical wait for ever (-TimeoutMs -1) and give up when their stop file appears (-StopCheck { Test-ClipStop }).
 
 # ---------- Cancel: the stop file ----------
 # A page's Cancel writes the file named by the script's -StopFile. The script checks it between its steps

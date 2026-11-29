@@ -360,7 +360,7 @@ $encode = $videoEnc + @('-c:a', 'copy', '-movflags', '+faststart')
 
 # One conversion at a time across all clips.
 Set-ClipJobFile 'waiting' 0 'Waiting for the make before it to finish.' 'convert' $clip.FullName
-$queueLock = Enter-ClipFileLock 'StreamClipVerticalQueue'      # (was a named mutex: Windows only, and an abandoned one made the next make throw)
+$queueLock = Enter-ClipFileLock -Name 'StreamClipVerticalQueue' -TimeoutMs -1 -StopCheck { Test-ClipStop }      # THE LOCK (Platform.ps1): on Windows the named mutex as always, then the lock file
 if (-not $queueLock -or (Test-ClipStop)) { Exit-ClipFileLock $queueLock; Write-Log "$($clip.Name): cancelled before it started"; Remove-ClipJobFile; exit $script:ClipCancelledCode }
 Set-ClipJobFile 'starting' 0 "Making $($clip.Name)."
 $srtRel = $null; $hasOwn = $false

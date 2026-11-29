@@ -172,7 +172,7 @@ try {
         if ($rt -match 'PostStandin' -or $rt -match '\$env:CLIPSTUDIO_WEB') { throw 'the route chooses a stand-in or reads a test environment variable of its own' }
         foreach ($seamName in 'PostQueueFile', 'PostDraftsFile', 'PostedLogFile') { if (-not $rt.Contains("Get-ClipSeam '$seamName'")) { throw "the route does not read $seamName through Get-ClipSeam" } }
     }
-    Check 'the Post engine is host-neutral: no copied block is left in the route; Post-Queue-Model.ps1, Draft-Post.ps1 and TikTok-Autopilot.ps1 name no Windows folder variable, drive, Program Files or Edge path, start nothing with Start-Process, and the named mutex is only the fallback until Use-ClipFileLock' {
+    Check 'the Post engine is host-neutral: no copied block is left in the route; Post-Queue-Model.ps1, Draft-Post.ps1 and TikTok-Autopilot.ps1 name no Windows folder variable, drive, Program Files or Edge path, start nothing with Start-Process, and take no named mutex of their own: the post locks go through THE LOCK (Platform.ps1 Use-ClipFileLock, -RunAnyway as today)' {
         if ([IO.File]::ReadAllText((Join-Path $root 'Routes\post.ps1')).Contains('COPIED FROM')) { throw 'Routes\post.ps1 still holds a copied block' }
         foreach ($f in 'Post-Queue-Model.ps1', 'Draft-Post.ps1', 'TikTok-Autopilot.ps1') {
             $x = [IO.File]::ReadAllText((Join-Path $root $f))
@@ -182,7 +182,7 @@ try {
         }
         foreach ($f in 'Draft-Post.ps1', 'TikTok-Autopilot.ps1') { if ([IO.File]::ReadAllText((Join-Path $root $f)).Contains('Threading.Mutex')) { throw "$f takes a mutex of its own" } }
         $m = [IO.File]::ReadAllText((Join-Path $root 'Post-Queue-Model.ps1'))
-        if (([regex]::Matches($m, 'Threading\.Mutex')).Count -ne 1 -or $m -notmatch 'if \(Get-Command Use-ClipFileLock -ErrorAction SilentlyContinue\) \{ return \(Use-ClipFileLock') { throw 'the mutex is not only the fallback of Invoke-PostLocked' }
+        if ($m.Contains('Threading.Mutex') -or $m -notmatch 'return \(Use-ClipFileLock -Name \$Name -TimeoutMs \$TimeoutMs -RunAnyway -Script \$Script\)') { throw 'Invoke-PostLocked does not go through THE LOCK (Use-ClipFileLock -RunAnyway) alone' }
         if ($m -notmatch 'ProcessStartInfo') { throw 'Start-PostBrowser does not start the browser through ProcessStartInfo' }
     }
     Check 'the three Post files: each seam (CLIP_POSTQUEUE_FILE, CLIP_POSTDRAFTS_FILE, CLIP_POSTEDLOG_FILE) moves exactly its own file; unset, each is the file beside the app, as Post-Queue.ps1 names it' {

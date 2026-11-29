@@ -183,17 +183,17 @@ Check 'a Mac: CapCut''s folder is ~/Movies/CapCut/User Data/Projects/com.lvedito
         if (-not [IO.Directory]::Exists('/Applications/CapCut.app')) { Equal (Show-InCapCut) 'CapCut is not installed, so only the separate pieces were saved.' } } }
 
 # ---------- the clip notes lock ----------
-Check 'the notes lock: a write inside a held record write just runs (it is taken once per runspace), and the busy and failing cases' {
+Check 'the notes lock: a write inside a held record write just runs (THE LOCK is re-entrant per runspace), and the busy and failing cases' {
     $mf = Join-Path $csT 'nest.json'
     Update-ClipMeta $mf 'a' @{ x = 1 }
     $r = Invoke-ClipRecordLocked { Update-ClipMeta $mf 'a' @{ y = 2 }; Invoke-ClipRecordLocked { 'deep' } }
-    Equal $r 'deep'; $e = (Get-Content -LiteralPath $mf -Raw | ConvertFrom-ClipJson)[0]; Equal "$($e.x)$($e.y)" '12'; Equal $script:ClipNotesHeld 0
-    $err = ''; try { Invoke-ClipRecordLocked { throw 'its own fault' } } catch { $err = $_.Exception.Message }; Equal $err 'its own fault'; Equal $script:ClipNotesHeld 0 }
-Check 'with Platform.ps1''s lock file (a stand-in here): it is asked once, by name, the nested write does not ask again; busy = the old busy words, and Update-ClipMeta still writes' {
+    Equal $r 'deep'; $e = (Get-Content -LiteralPath $mf -Raw | ConvertFrom-ClipJson)[0]; Equal "$($e.x)$($e.y)" '12'; Equal ([bool]$script:ClipLocksHeld['ClipStudioClipNotes']) $false
+    $err = ''; try { Invoke-ClipRecordLocked { throw 'its own fault' } } catch { $err = $_.Exception.Message }; Equal $err 'its own fault'; Equal ([bool]$script:ClipLocksHeld['ClipStudioClipNotes']) $false }
+Check 'with Platform.ps1''s lock (a stand-in here): it is asked by name, the nested write asks the door again (the door, not this file, is re-entrant); busy = the old busy words, and Update-ClipMeta still writes' {
     $mf = Join-Path $csT 'filelock.json'; $script:csAsked = New-Object Collections.ArrayList; $script:csLockBusy = $false
     & { function Use-ClipFileLock([string]$Name, [int]$TimeoutMs = 10000, [scriptblock]$Script) { [void]$script:csAsked.Add("$Name/$TimeoutMs"); if ($script:csLockBusy) { throw "the lock $Name is busy" }; return (& $Script) }
         $r = Invoke-ClipRecordLocked { Update-ClipMeta $mf 'a' @{ y = 2 }; 'done' }
-        Equal $r 'done'; Equal ($script:csAsked -join ',') 'ClipStudioClipNotes/15000'
+        Equal $r 'done'; Equal ($script:csAsked -join ',') 'ClipStudioClipNotes/15000,ClipStudioClipNotes/15000'
         $script:csLockBusy = $true
         $err = ''; try { Invoke-ClipRecordLocked { 'never' } } catch { $err = $_.Exception.Message }
         Equal $err 'The clip notes are busy with something else. Nothing was changed; try again in a moment.'
@@ -201,7 +201,7 @@ Check 'with Platform.ps1''s lock file (a stand-in here): it is asked once, by na
         $e = (Get-Content -LiteralPath $mf -Raw | ConvertFrom-ClipJson)[0]; Equal "$($e.y)$($e.z)" '23'
         $script:csLockBusy = $false
         $err = ''; try { Invoke-ClipRecordLocked { throw 'its own fault' } } catch { $err = $_.Exception.Message }; Equal $err 'its own fault' }
-    Equal $script:ClipNotesHeld 0 }
+    Equal ([bool]$script:ClipLocksHeld['ClipStudioClipNotes']) $false }
 Check 'two processes: a write waits while another process holds the record lock, and neither change is lost' {
     $mf = Join-Path $csT 'two.json'; $flag = Join-Path $csT 'held.flag'
     Update-ClipMeta $mf 'a' @{ start = 1 }

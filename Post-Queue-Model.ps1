@@ -26,15 +26,10 @@ function Get-PostFile([ValidateSet('postqueue.json', 'postdrafts.json', 'posted-
 }
 
 # Runs a script block while holding a lock every process of the app shares (two drafts finishing at once, the page and the
-# autopilot moving a clip): Platform.ps1's Use-ClipFileLock once it is there; until then the named mutex the app always used.
-# As before, a lock not had within the time still runs the block (a lost turn must not lose a draft).
+# autopilot moving a clip): THE LOCK, Platform.ps1's Use-ClipFileLock (on Windows the named mutex the app always used, then the
+# lock file). As before, a lock not had within the time still runs the block (-RunAnyway: a lost turn must not lose a draft).
 function Invoke-PostLocked([string]$Name, [scriptblock]$Script, [int]$TimeoutMs = 30000) {
-    if (Get-Command Use-ClipFileLock -ErrorAction SilentlyContinue) { return (Use-ClipFileLock -Name $Name -TimeoutMs $TimeoutMs -Script $Script) }
-    $m = New-Object Threading.Mutex($false, $Name); $got = $false
-    try {
-        try { $got = $m.WaitOne($TimeoutMs) } catch [Threading.AbandonedMutexException] { $got = $true }
-        return (& $Script)
-    } finally { if ($got) { try { $m.ReleaseMutex() } catch { Write-PostSilent $_ } }; $m.Dispose() }
+    return (Use-ClipFileLock -Name $Name -TimeoutMs $TimeoutMs -RunAnyway -Script $Script)
 }
 
 # ---------- the preferences (Post-Queue.ps1:25-26 read, 254-257 Save-Prefs) ----------

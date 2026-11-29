@@ -68,35 +68,21 @@ function Get-ClipVideosDir {
 
 # ---------- the clip notes lock ----------
 # One writer at a time on any clips.json, across every process of the app (the web server's runspaces, the jobs, the hotkeys,
-# the windows). The lock is held by this runspace from the outermost call: a call made while it is held (a record write that
-# saves through Update-ClipMeta) just runs. What is taken:
-#   Windows       the named mutex ClipStudioClipNotes, as the app always did (so any copy of the app still running is kept
-#                 out), and, when Platform.ps1 has it, the lock file of Use-ClipFileLock with the same name
-#   elsewhere     the lock file (Use-ClipFileLock); the named mutex only while that is not there
+# the windows): the clip notes' lock ClipStudioClipNotes, through THE LOCK's one door (Platform.ps1 Use-ClipFileLock): on Windows the
+# named mutex the app always took, then the lock file; elsewhere the lock file. The door is re-entrant per runspace, so a call made while
+# it is held (a record write that saves through Update-ClipMeta, a stage save around it) just runs. Every ClipStudioClipNotes site calls
+# this function (Update-ClipMeta, Clip-Record.ps1, Stages.ps1 Invoke-StageLocked), never the door or a mutex itself.
 # -TimeoutMs: how long to wait. Busy after that: -RunIfBusy runs the script anyway (what Update-ClipMeta always did), otherwise
-# it throws and nothing is changed. Returns what the script returns.
-$script:ClipNotesHeld = 0
+# it throws the old busy words and nothing is changed. Returns what the script returns.
 function Use-ClipNotesLock([Parameter(Mandatory = $true)][scriptblock]$Script, [int]$TimeoutMs = 15000, [switch]$RunIfBusy) {
     $cnlBody = $Script; $cnlBusy = 'The clip notes are busy with something else. Nothing was changed; try again in a moment.'
-    if ($script:ClipNotesHeld -gt 0) { return (& $cnlBody) }
-    $cnlFile = [bool](Get-Command Use-ClipFileLock -CommandType Function -ErrorAction SilentlyContinue)
-    $cnlMx = $null; $cnlGot = $false
-    if ((Test-ClipIsWindows) -or -not $cnlFile) {
-        $cnlMx = New-Object Threading.Mutex($false, 'ClipStudioClipNotes')
-        try { $cnlGot = $cnlMx.WaitOne($TimeoutMs) } catch [Threading.AbandonedMutexException] { $cnlGot = $true }      # the last holder was killed: the lock is ours
-        if (-not $cnlGot -and -not $RunIfBusy) { $cnlMx.Dispose(); throw $cnlBusy }
+    $cnlState = @{ Ran = $false }
+    try { return (Use-ClipFileLock -Name 'ClipStudioClipNotes' -TimeoutMs $TimeoutMs -Script { $cnlState.Ran = $true; & $cnlBody }) }
+    catch {
+        if ($cnlState.Ran) { throw }      # the script itself failed: its own error
+        if (-not $RunIfBusy) { throw $cnlBusy }
+        return (& $cnlBody)
     }
-    try {
-        if (-not $cnlFile) { $script:ClipNotesHeld++; try { return (& $cnlBody) } finally { $script:ClipNotesHeld-- } }
-        $cnlState = @{ Ran = $false }
-        try {
-            return (Use-ClipFileLock -Name 'ClipStudioClipNotes' -TimeoutMs $TimeoutMs -Script { $cnlState.Ran = $true; $script:ClipNotesHeld++; try { & $cnlBody } finally { $script:ClipNotesHeld-- } })
-        } catch {
-            if ($cnlState.Ran) { throw }      # the script itself failed: its own error
-            if (-not $RunIfBusy) { throw $cnlBusy }
-            $script:ClipNotesHeld++; try { return (& $cnlBody) } finally { $script:ClipNotesHeld-- }
-        }
-    } finally { if ($cnlMx) { if ($cnlGot) { try { $cnlMx.ReleaseMutex() } catch { } }; $cnlMx.Dispose() } }
 }
 
 function Get-ClipSettings {

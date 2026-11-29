@@ -898,10 +898,10 @@ function Show-Seats {
 (N 'SettingsButton').Add_Click({ Show-Page 'settings' })
 (N 'MinButton').Add_Click({ $win.WindowState = 'Minimized' })
 (N 'GalleryButton').Add_Click({ [void](Run-Hidden 'New-Gallery.ps1' '-Open') })
-# True while After-Stream.ps1 is working on this recording: it holds a named lock (one per recording) until it ends.
+# True while After-Stream.ps1 is working on this recording: it holds THE LOCK ClipStudioAfterStream-<recording> (one per recording) until it ends.
+# Platform.ps1 Test-ClipFileLockHeld asks the door's lock file and, on Windows, the named mutex (so an older copy's run is seen too).
 function Test-RecordingWorking($file) {
-    $m = $null
-    try { if ([Threading.Mutex]::TryOpenExisting('ClipStudioAfterStream-' + ($file.BaseName -replace '[^\w]', '_'), [ref]$m)) { return $true } } catch { Add-SilentError $_ } finally { if ($m) { $m.Dispose() } }
+    try { return [bool](Test-ClipFileLockHeld ('ClipStudioAfterStream-' + ($file.BaseName -replace '[^\w]', '_'))) } catch { Add-SilentError $_ }
     return $false
 }
 function Start-ForSelected([string]$do, [string]$what) {
