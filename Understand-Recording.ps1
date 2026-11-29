@@ -405,8 +405,9 @@ function Get-UnderstandPython {
     if (-not (Test-ClipIsWindows)) {
         $p3 = $null
         if (Get-Command Find-ClipPython -ErrorAction SilentlyContinue) { $p3 = [string](Find-ClipPython) }
-        if (-not $p3) { $g = Get-Command python3 -ErrorAction SilentlyContinue | Select-Object -First 1; if ($g) { $p3 = [string]$g.Source } }
-        if (-not $p3) { foreach ($c in '/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3') { if (Test-Path $c) { $p3 = $c; break } } }
+        # the plain lookup only where Platform.ps1 has none: Find-ClipPython already turns down /usr/bin/python3 when it is only Apple's stand-in (it would open the install window)
+        if (-not $p3 -and -not (Get-Command Find-ClipPython -ErrorAction SilentlyContinue)) { $g = Get-Command python3 -ErrorAction SilentlyContinue | Select-Object -First 1; if ($g) { $p3 = [string]$g.Source } }
+        if (-not $p3 -and -not (Get-Command Find-ClipPython -ErrorAction SilentlyContinue)) { foreach ($c in '/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3') { if (Test-Path $c) { $p3 = $c; break } } }
         if ($p3) { $script:UnderstandPy = [pscustomobject]@{ Exe = $p3; Pre = @() } }
         return $script:UnderstandPy
     }

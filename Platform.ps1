@@ -264,7 +264,17 @@ function Test-ClipFileLockHeld([Parameter(Mandatory = $true)][string]$Name) {
 # ----- a program of the Mac's own (security, osascript, open), by its full path -----
 # The first one on the PATH (so a test can put a stand-in that records its arguments first on the PATH), else
 # /usr/bin/<name>, where macOS keeps all three. $null when there is none.
+# TEST ONLY, THE REAL-TOOLS GUARD (JOIN 3, for a run on a real Mac): under a test (a -TestHooks server, the tests' seam CLIP_PLATFORM_TEST=1, or
+# CLIP_TESTS_NO_REAL_TOOLS=1, which Tests\Run-Tests.ps1 sets for a whole run on a real Mac) the four tools that reach something real on a Mac
+# (security: the login Keychain; osascript: the Finder and its Trash; open: a Finder window; xcode-select: the developer tools' install window)
+# are answered ONLY by a test's stand-in script, <name>.ps1 in a folder on the PATH (looked for by name, folder by folder, the same on every
+# system); the machine's own program is never returned then, so a test cannot reach it.
+function Test-ClipNoRealTools { return ([bool]$ClipShared.TestHooks -or [string]$env:CLIP_PLATFORM_TEST -eq '1' -or [string]$env:CLIP_TESTS_NO_REAL_TOOLS -eq '1') }
 function Get-ClipMacTool([Parameter(Mandatory = $true)][string]$Name) {
+    if ($Name -in 'security', 'osascript', 'open', 'xcode-select' -and (Test-ClipNoRealTools)) {
+        foreach ($d in @(([string]$env:PATH) -split [regex]::Escape([string][IO.Path]::PathSeparator))) { if ($d) { try { $s = Join-Path $d.Trim('"') "$Name.ps1"; if ([IO.File]::Exists($s)) { return $s } } catch { } } }
+        return $null
+    }
     $c = Get-Command $Name -CommandType Application, ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($c) { return [string]$c.Source }
     $p = '/usr/bin/' + $Name; if ([IO.File]::Exists($p)) { return $p }
@@ -345,6 +355,7 @@ function Remove-ClipFileToBin {
               if ($r.TimedOut) { $why = 'the Finder did not answer in 15 s' } elseif ($r.Code -ne 0) { $why = ([string]$r.Out).Trim() } } catch { $why = $_.Exception.Message }
     }
     if (-not [IO.File]::Exists($Path)) { return @{ ok = $true; said = 'Sent to the Trash.' } }
+    if (-not $env:CLIP_TRASH_DIR -and (Test-ClipNoRealTools)) { return @{ ok = $false; said = 'Not deleted: a test may not use this Mac''s real Trash (no CLIP_TRASH_DIR).' } }      # the guard above (JOIN 3)
     try {      # the Finder would not (no permission to script it, or no Finder): move it into the Trash folder ourselves
         $t = Get-ClipTrashDir; if (-not [IO.Directory]::Exists($t)) { [void][IO.Directory]::CreateDirectory($t) }
         $dest = Join-Path $t ([IO.Path]::GetFileName($Path))
@@ -395,8 +406,12 @@ function Show-ClipFile([Parameter(Mandatory = $true)][string]$Path, [switch]$Fol
 function Get-ClipBrowserCandidates {
     if (Test-ClipIsWindows) { return @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe", "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe") }
     if (Test-ClipIsMac) {
-        $h = Get-ClipDataDir 'Home'; $o = @()
-        foreach ($apps in @('/Applications', (Join-Path $h 'Applications'))) {
+        $h = Get-ClipDataDir 'Home'; $o = @(); $roots = @('/Applications', (Join-Path $h 'Applications'))
+        # TEST ONLY (JOIN 3): with CLIP_PLATFORM_TEST=1 and CLIP_BROWSER_APPS_DIR a test's folder, the two places are <that>/Applications and
+        # <that>/home/Applications, never the machine's own; a whole run on a real Mac (CLIP_TESTS_NO_REAL_TOOLS=1) without it lists none.
+        if ([string]$env:CLIP_PLATFORM_TEST -eq '1' -and $env:CLIP_BROWSER_APPS_DIR) { $roots = @((Join-Path ([string]$env:CLIP_BROWSER_APPS_DIR) 'Applications'), (Join-Path (Join-Path ([string]$env:CLIP_BROWSER_APPS_DIR) 'home') 'Applications')) }
+        elseif ([string]$env:CLIP_TESTS_NO_REAL_TOOLS -eq '1') { return @() }
+        foreach ($apps in $roots) {
             $o += (Join-Path $apps 'Google Chrome.app/Contents/MacOS/Google Chrome'); $o += (Join-Path $apps 'Microsoft Edge.app/Contents/MacOS/Microsoft Edge') }
         return $o
     }

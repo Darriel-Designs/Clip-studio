@@ -7,6 +7,7 @@
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Brand-Cover-Tests.ps1      (or the same with pwsh)
 # ASCII-only source.
 $bcAlone = -not (Get-Command Check -ErrorAction SilentlyContinue)
+if ($bcAlone -and $PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) { $env:CLIP_TESTS_NO_REAL_TOOLS = '1' }      # JOIN 3: run alone on a real Mac, the real-tools guard is on (Platform.ps1 Test-ClipNoRealTools), as Tests\Run-Tests.ps1 turns it on there
 if ($bcAlone) {
     $ErrorActionPreference = 'Stop'
     $root = Split-Path $PSScriptRoot -Parent

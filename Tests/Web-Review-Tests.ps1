@@ -563,7 +563,7 @@ else {
             }
         }
     } finally { Stop-RvServer $ss; $env:CLIPSTUDIO_RECORDINGS = $rvWasRecs }
-    foreach ($b in $b1, $b2, $b3) { Remove-Item -LiteralPath (Join-Path (Join-Path $env:TEMP 'clip-chat') (($b -replace '[^\w\- ]', '_') + '.json')) -Force -ErrorAction SilentlyContinue }
+    foreach ($b in $b1, $b2, $b3) { Remove-Item -LiteralPath (Join-Path (Join-Path (Get-ClipTempDir) 'clip-chat') (($b -replace '[^\w\- ]', '_') + '.json')) -Force -ErrorAction SilentlyContinue }
     Get-ChildItem -LiteralPath (Join-Path ([IO.Path]::GetTempPath()) 'clip-review') -Filter 'solo-*2026-11-0*' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 foreach ($n in $rvNotes) { Write-Output "  measured: $n" }

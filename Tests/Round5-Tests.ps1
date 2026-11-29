@@ -43,7 +43,7 @@ Check 'starring follows the setting: "starSwears": false leaves the words as the
     $was = $script:StarSwears
     try { $script:StarSwears = $null; Equal (ConvertTo-StarredSwears 'fucking') 'f*cking'; $script:StarSwears = $false; Equal (ConvertTo-StarredSwears 'fucking') 'fucking'; Equal @(Get-SwearSpans @([pscustomobject]@{ Start = 0.0; End = 1.0; Text = 'fucking' })).Count 0 } finally { $script:StarSwears = $was } }
 Check 'a starred caption keeps its timing and its lit words: the same Dialogue lines, only the vowel is a star' {
-    $f = Join-Path $env:TEMP ("r5-ass-" + [Guid]::NewGuid().ToString('N') + '.ass')
+    $f = Join-Path (Get-ClipTempDir) ("r5-ass-" + [Guid]::NewGuid().ToString('N') + '.ass')
     try { New-AssFile -OutPath $f -Cues @([pscustomobject]@{ Start = 1.0; End = 2.0; Text = 'that fucking song' }) -Style 'word' -W 1080 -H 1920
           $ev = @(Get-Content $f | Where-Object { $_ -match '^Dialogue: 0,' }); Equal $ev.Count 3; if (-not ($ev[1] -match '\{\\c&H0000E6FF&\}f\*cking\{')) { throw $ev[1] }; if (@($ev | Where-Object { $_ -match 'fucking' }).Count) { throw 'the swear is drawn in full' }
           if ($ev[0] -notmatch '^Dialogue: 0,0:00:01\.00,0:00:01\.2') { throw $ev[0] } } finally { Remove-Item $f -Force -ErrorAction SilentlyContinue } }
@@ -58,7 +58,7 @@ Check 'the mute: the swear''s own word times when the line has them, else the li
     $two = @(Get-SwearSpans @([pscustomobject]@{ Start = 0.0; End = 1.0; Text = 'fuck fuck'; Words = @([pscustomobject]@{ S = 0.0; E = 0.5 }, [pscustomobject]@{ S = 0.5; E = 1.0 }) })); Equal $two.Count 1 }
 Check 'the mute really is silent under the word and leaves the sound either side as it was (ffmpeg on a tone)' {
     $ff = Get-ClipFfmpeg; if (-not $ff) { Skip 'ffmpeg is not on this PC'; return }
-    $w = Join-Path $env:TEMP ("r5-mute-" + [Guid]::NewGuid().ToString('N') + '.wav')
+    $w = Join-Path (Get-ClipTempDir) ("r5-mute-" + [Guid]::NewGuid().ToString('N') + '.wav')
     try { [void](Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=3', '-af', (Get-SwearMuteFilter @(, @(1.2, 1.6))), $w) 'Normal')
           $lv = { param([double]$a, [double]$b) $o = & cmd /c "`"$ff`" -hide_banner -i `"$w`" -af atrim=$($a):$($b),astats=metadata=0:measure_overall=Peak_level:measure_perchannel=none -f null - 2>&1" | Select-String 'Peak level'; $v = (([string]$o[-1]) -replace '.*Peak level dB: ', '').Trim(); if ($v -eq '-inf') { -999.0 } else { [double]::Parse($v, [Globalization.CultureInfo]::InvariantCulture) } }
           $in = & $lv 1.2 1.6; $before = & $lv 0.5 1.17; $after = & $lv 1.63 2.3
@@ -81,7 +81,7 @@ Check 'the headline check reads a whole headline under its accent rule, and stil
               $g.DrawString('HE THOUGHT THIS', $fnt, [Drawing.Brushes]::White, 66, 266); $g.DrawString('WAS FROM 1998', $fnt, [Drawing.Brushes]::White, 66, 352)
               if ($cover) { $g.FillRectangle((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(28, 26, 30))), 140, 262, 330, 90) }
               $b.Save($file, [Drawing.Imaging.ImageFormat]::Png) } finally { $g.Dispose(); $b.Dispose() } }
-    $f1 = Join-Path $env:TEMP ("r5-head-" + [Guid]::NewGuid().ToString('N') + '.png'); $f2 = $f1 -replace '\.png$', '-cut.png'
+    $f1 = Join-Path (Get-ClipTempDir) ("r5-head-" + [Guid]::NewGuid().ToString('N') + '.png'); $f2 = $f1 -replace '\.png$', '-cut.png'
     try { & $draw $f1 $false; & $draw $f2 $true
           foreach ($pair in @(@($f1, $true), @($f2, $false))) {
               $ls = @(Read-ClipFrameText $pair[0] | ForEach-Object { [pscustomobject]@{ Text = [string]$_.Text; Y = $_.Y * 700; H = $_.H * 700 } })
