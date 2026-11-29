@@ -329,6 +329,9 @@
     document.documentElement.setAttribute('data-look', shell.look);
     buildMenu();
     shell.facts = f; (f.Pages || []).forEach(function (k) { shell.exists[k] = true; }); setCounts(f);
+    // M22: a missing tool (ffmpeg, ffprobe), said once at the top: /api/shell's Missing ('' when nothing is missing)
+    if (f.Missing && !$('tool-note')) { var tn = document.createElement('p'); tn.id = 'tool-note'; tn.setAttribute('role', 'status'); tn.textContent = String(f.Missing);
+      $('page-note').parentNode.insertBefore(tn, $('page-note')); }
     setMenuOpen(q.get('menu') ? q.get('menu') === 'open' : (shell.saveWanted ? restingFold(f) : false), false);
     shell.lastSaved = f.LastPage;
     // The first page: the address (?page=) wins. Otherwise the server's Opening (Get-OpeningPage): 'preview' when a finished clip exists, else 'home' (nothing made yet), which shows the first

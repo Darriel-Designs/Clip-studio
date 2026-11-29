@@ -72,3 +72,4 @@
 #page-home .ui-label, #page-home .rc-flabel, #page-home .ui-field-label { font-family: var(--font-label, var(--font)); }
 #page-home .ui-label.rc-sentence { font-family: var(--font); }      /* a sentence is condensed, not mono */
 #page-home .ui-chip { font-size: 12px; }
+#page-home .rc-door .ui-empty { text-wrap: balance; margin-bottom: 6px; }      /* the folder line and the skipped line are sentences: condensed, no word alone */
