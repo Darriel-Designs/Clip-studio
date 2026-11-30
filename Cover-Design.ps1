@@ -78,23 +78,40 @@ function Add-BrandMacFontFolders {
     foreach ($d in @(Get-BrandMacFontSubfolders)) { [ClipStudio.FontBook]::Add([string]$d, $false) }
 }
 $script:InstalledFontNames = $null
-# The family names a Mac (or PowerShell 7) offers the brand: Get-ClipFontFamilies, less what the app's own Fonts folder only LOOKS like it holds. That folder is read for the brand (Initialize-ClipFonts) so that
-# Inter, which a cover page loads itself (Get-BrandFontFaceCss), counts. Its other files are the shell's look fonts (Web/ui/ui.css), which no cover loads, and a variable one lists its named instances as
-# typefaces ('Archivo Black' from the Black instance of Archivo[wdth,wght].ttf): such a name must not make a pair that needs the real Archivo Black look available. A name still counts when any
-# other face (an installed one, or a static file) gives it.
+# The faces of the app's own Fonts folder that a cover page loads itself: one row for each @font-face rule of Get-BrandFontFaceCss (below), which writes its rules from this list and from nothing
+# else. family: the name the page gives the face. Both pages that draw a cover begin with these rules: a clip's own cover (Get-CoverPageHtml) and the Brand page's picture (Hook-Cover.ps1,
+# New-BrandPreview). That picture also loads Barlow Condensed (Hook-Cover.ps1, Get-BrandPageFaceCss) for its own words; a clip's cover does not, so that face is not in this list.
+$script:BrandCoverFaces = @(
+    @{ family = 'Inter'; weight = 400; file = 'Inter-Regular.ttf' }
+    @{ family = 'Inter'; weight = 500; file = 'Inter-Medium.ttf' }
+    @{ family = 'Inter'; weight = 600; file = 'Inter-SemiBold.ttf' }
+    @{ family = 'Inter'; weight = 700; file = 'Inter-Bold.ttf' }
+)
+# The family names a Mac (or PowerShell 7) offers the brand. THE RULE (FORGE, 11-29 3:51 pm): a face in the app's Fonts folder counts for a pair only if the cover page loads it.
+#   A face installed on the machine counts as a typeface list names it: its family, its typographic family, and a variable font's named instances.
+#   A face of the app's own Fonts folder (FontFace.App; Initialize-ClipFonts reads that folder) counts only when its file is in $script:BrandCoverFaces, and then under the one family name the
+#   page gives it there ('Inter'). Every other file in that folder is one of the shell's look fonts (Web/ui/ui.css) or something dropped in later: no cover page loads it, so a headline set
+#   in it would be drawn in a stand-in. That holds for a variable font's named instance ('Archivo Black' from Archivo[wdth,wght].ttf) and for a plain .ttf that has a pair's name alike.
+# Windows PowerShell 5.1 never comes here: it asks Windows for the installed faces (Test-BrandFont).
 function Get-BrandFamilies {
     $all = @(Get-ClipFontFamilies)
-    $viaApp = @{}; $real = @{}
+    $loaded = @{}; foreach ($row in $script:BrandCoverFaces) { $loaded[([string]$row.file).ToLower()] = [string]$row.family }
+    $counts = @{}
     foreach ($f in [ClipStudio.FontBook]::Faces) {
+        if ($f.App) {
+            $file = [IO.Path]::GetFileName([string]$f.Path).ToLower()
+            if ($loaded.ContainsKey($file)) { $counts[$loaded[$file].ToLower()] = 1 }
+            continue
+        }
         $fam = $(if ($f.TypoFamily) { [string]$f.TypoFamily } else { [string]$f.Family })
-        foreach ($n in @([string]$f.Family, [string]$f.TypoFamily)) { if ($n) { $real[$n.ToLower()] = 1 } }
+        foreach ($n in @([string]$f.Family, [string]$f.TypoFamily)) { if ($n) { $counts[$n.ToLower()] = 1 } }
         foreach ($inst in @($f.Instances)) {
             $w = @(([string]$inst -split ' ') | Where-Object { $_ -and $_ -ne 'Regular' -and $_ -ne 'Bold' -and $_ -ne 'Italic' })
             $n = $(if ($w.Count -eq 0) { $fam } else { $fam + ' ' + ($w -join ' ') }); if ($n.Length -gt 31) { $n = $n.Substring(0, 31) }
-            if ($f.App) { $viaApp[$n.ToLower()] = 1 } else { $real[$n.ToLower()] = 1 }
+            $counts[$n.ToLower()] = 1
         }
     }
-    return @($all | Where-Object { -not ($viaApp.ContainsKey($_.ToLower()) -and -not $real.ContainsKey($_.ToLower())) })
+    return @($all | Where-Object { $counts.ContainsKey($_.ToLower()) })
 }
 # Is a typeface family on this PC? ('' = nothing needed.) A family counts when any installed name starts with it.
 function Test-BrandFont([string]$family) {
@@ -116,12 +133,12 @@ function Get-BrandPair($Brand) {
     return @{ key = 'custom'; label = ($f -replace ' Heavy| Black', ''); head = $f; stack = "'$f','Segoe UI Black','Arial Black',sans-serif"; weight = 900; stretch = ''; wide = 0.60; wideCaps = 0.70; lh = 1.10; track = '-0.01em'; caps = $false
               sub = 'Inter'; subCss = 'font-weight:700;letter-spacing:.16em;text-transform:uppercase'; subScale = 1.0; band = @(12, 88); need = $f; says = 'The lettering this brand was saved with.' }
 }
-# Inter, from the app's own Fonts folder, for the page Edge draws.
+# The faces a cover page loads ($script:BrandCoverFaces: Inter), from the app's own Fonts folder, for the page Edge draws.
 function Get-BrandFontFaceCss {
     $dir = Join-Path $PSScriptRoot 'Fonts'; $css = ''
-    foreach ($w in @(@(400, 'Regular'), @(500, 'Medium'), @(600, 'SemiBold'), @(700, 'Bold'))) {
-        $f = Join-Path $dir "Inter-$($w[1]).ttf"
-        if (Test-Path $f) { $css += "@font-face{font-family:'Inter';font-weight:$($w[0]);src:url('$(ConvertTo-CoverFileUrl $f)')}`n" }
+    foreach ($w in $script:BrandCoverFaces) {
+        $f = Join-Path $dir ([string]$w.file)
+        if (Test-Path $f) { $css += "@font-face{font-family:'$($w.family)';font-weight:$($w.weight);src:url('$(ConvertTo-CoverFileUrl $f)')}`n" }
     }
     return $css
 }

@@ -107,6 +107,22 @@ Check 'a Mac with no brand faces offers the one pair that needs none' {
         Assert-BfStandIn
         Equal (@(Get-BrandPairNames) -join ',') 'swiss'
         foreach ($f in 'Anton', 'Archivo Black', 'Montserrat', 'Poppins', 'Bahnschrift') { if (Test-BrandFont $f) { throw "$f was found in an empty folder" } } } }
+# FORGE's rule (11-29 3:51 pm): a face in the app's Fonts folder counts for a pair only if the cover page loads it. The stand-in below is a second folder read AS the app's own
+# (FontBook.Add with app = true, so every face in it is FontFace.App): plain, static files that carry a pair's name, the fault a later file dropped in Fonts\ would be.
+$bfApp = Join-Path $bfT 'MadeUpApp\Fonts'; New-Item -ItemType Directory -Force $bfApp | Out-Null
+New-BfFontFile (Join-Path $bfApp 'Anton-Regular.ttf') 'Anton'
+New-BfFontFile (Join-Path $bfApp 'Poppins-Black.ttf') 'Poppins Black' 'Poppins'
+New-BfFontFile (Join-Path $bfApp 'Sorbet-Regular.ttf') 'Sorbet Made Up'
+Check 'a plain face dropped in the app''s Fonts folder makes no pair available: a face of that folder counts only if the cover page loads it (Inter does; a made-up Anton, Poppins and Sorbet beside it do not)' {
+    Invoke-BfMac $bfEmpty {
+        Assert-BfStandIn
+        Initialize-ClipFonts      # the empty Mac folder, then the app's real Fonts folder
+        [ClipStudio.FontBook]::Add($bfApp, $true); $script:InstalledFontNames = $null
+        $app = @([ClipStudio.FontBook]::Faces | Where-Object { $_.App -and $_.Path -like "$bfApp*" }); Equal $app.Count 3
+        $fam = @(Get-ClipFontFamilies); foreach ($f in 'Anton', 'Poppins', 'Sorbet Made Up') { if ($fam -notcontains $f) { throw "the stand-in face $f was not read, so this check would prove nothing" } }
+        foreach ($f in 'Anton', 'Poppins', 'Sorbet Made Up') { if (Test-BrandFont $f) { throw "$f counts for the brand though no cover page loads it" } }
+        if (-not (Test-BrandFont 'Inter')) { throw 'Inter, which the cover page loads, no longer counts' }
+        Equal (@(Get-BrandPairNames) -join ',') 'swiss' } }
 Check 'CLIP_BRAND_FONTS still decides first on a Mac: only the faces it names count, whatever the folder holds' {
     Invoke-BfMac $bfFonts {
         Assert-BfStandIn; $env:CLIP_BRAND_FONTS = 'Anton'
