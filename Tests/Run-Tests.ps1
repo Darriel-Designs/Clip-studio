@@ -43,6 +43,29 @@ foreach ($f in $live) {
     Check "$($f.Name) has no syntax errors" { $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e); if ($e.Count) { throw "line $($e[0].Extent.StartLineNumber): $($e[0].Message)" } }
     Check "$($f.Name) is plain ASCII (Windows PowerShell misreads anything else)" { $n = 0; foreach ($line in [IO.File]::ReadAllLines($f.FullName)) { $n++; if ($line -match '[^\x00-\x7F]') { throw "line $n" } } }
 }
+# M25 (11-29): no tracked source file holds a control byte (0x00-0x08, 0x0B, 0x0C, 0x0E-0x1F, 0x7F; tab, LF and CR are allowed). Stages.ps1:644 once held two
+# backspace bytes where the regex \b was meant (a "\b" in a processed string had become the control character), so its match could never be true. The files are
+# git's own list (git ls-files; without git, the tree but .git and node_modules); fonts and pictures are not read. Static only: this reads bytes and runs nothing.
+# The pattern is built from the codes, so this file holds no such byte itself.
+$ccPat = '[' + ((@(0..8) + @(11, 12) + @(14..31) + @(127) | ForEach-Object { '\x{0:X2}' -f $_ }) -join '') + ']'
+$ccAllow = @{      # exact path (as git lists it) = why the byte is still there
+    'Tests/Web-Stages-Tests.ps1' = 'Team A fixes its hex colour pattern (line 121) on another branch tonight'      # remove from this list when Team A's fix is merged
+}
+Check 'no tracked source file holds a control byte (0x00-0x08, 0x0B, 0x0C, 0x0E-0x1F, 0x7F); each one found is named as file:line (M25)' {
+    if (-not (('a' + [char]8 + 'AI' + [char]8) -match $ccPat)) { throw 'the pattern misses a backspace' }; if (('\bAI\b' + [char]9 + [char]13 + [char]10) -match $ccPat) { throw 'the pattern finds tab, CR, LF or the text \b' }
+    $ccExt = '.ps1', '.psm1', '.js', '.css', '.html', '.py', '.command', '.swift', '.md', '.json', '.txt', '.cmd', '.bat', '.vbs', '.sh'
+    $ccFiles = @(); try { $ccFiles = @(& git -C $root -c core.quotepath=off ls-files 2>$null); if ($LASTEXITCODE -ne 0) { $ccFiles = @() } } catch { $ccFiles = @() }
+    if (-not $ccFiles.Count) { $ccFiles = @(Get-ChildItem -LiteralPath $root -Recurse -File -Force | Where-Object { $_.FullName -notmatch '[\\/](\.git|node_modules)[\\/]' } | ForEach-Object { $_.FullName.Substring($root.Length).TrimStart('\', '/') -replace '\\', '/' }) }
+    $latin = [Text.Encoding]::GetEncoding(28591); $n = 0; $hits = @()      # one character per byte, so a line number is the file's own
+    foreach ($f in $ccFiles) {
+        if ($ccExt -notcontains [IO.Path]::GetExtension([string]$f).ToLower() -or $ccAllow.ContainsKey([string]$f)) { continue }
+        $p = Join-Path $root $f; if (-not [IO.File]::Exists($p)) { continue }
+        $n++; $i = 0
+        foreach ($l in ($latin.GetString([IO.File]::ReadAllBytes($p)) -split "`n")) { $i++; if ($l -match $ccPat) { $hits += "${f}:$i" } }
+    }
+    if ($n -lt 100) { throw "only $n source files were read: the list missed the tree" }
+    if ($hits.Count) { throw "$($hits.Count) line(s) hold a control byte: $($hits -join ', ')" }
+}
 
 . (Join-Path $root 'Common.ps1'); . (Join-Path $root 'Caption-Styles.ps1'); . (Join-Path $root 'Hook-Cover.ps1')
 

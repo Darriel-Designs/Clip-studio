@@ -181,7 +181,7 @@ try {
                 Test-WsSame $g.Name $w.File.Name "row $i Name"; Test-WsSame $g.Bytes $w.File.Length "row $i Bytes"; Test-WsSame $g.Highlights $w.Highlights "row $i Highlights"; Test-WsSame $g.Parts $w.Parts "row $i Parts"
                 Test-WsSame $g.When (Get-RecWhen $w.File) "row $i When"
                 Test-WsSame $g.Size $(if ($w.File.Length -ge 1e9) { '{0:N1} GB' -f ($w.File.Length / 1e9) } else { '{0:N0} MB' -f ($w.File.Length / 1e6) }) "row $i Size"
-                Test-WsSame (@($g.Chips | ForEach-Object { $_.Text }) -join '|') ((@($(if ($w.Highlights) { "$($w.Highlights) clips" } else { 'no clips yet' })) + @($(if ($w.Parts) { "$($w.Parts) parts" } elseif ($w.File.Length -gt 1e9) { 'not split' }))) -join '|') "row $i chips"
+                Test-WsSame (@($g.Chips | ForEach-Object { $_.Text }) -join '|') ((@($(if ($w.Highlights) { "$($w.Highlights) clip$(if ($w.Highlights -ne 1) { 's' })" } else { 'no clips yet' })) + @($(if ($w.Parts) { "$($w.Parts) part$(if ($w.Parts -ne 1) { 's' })" } elseif ($w.File.Length -gt 1e9) { 'not split' }))) -join '|') "row $i chips"
                 Test-WsSame $g.HasThumb (Test-HomeThumbMakeable $w.File) "row $i HasThumb (there, or it can be made now)"
                 Test-WsSame $g.Splittable ($w.File.Length -gt 1e9 -and $w.Parts -eq 0) "row $i Splittable"
             }
@@ -214,7 +214,7 @@ try {
                     Test-WsSame @($g.Clips)[$k].Song $song "clip $k Song"
                 }
                 Test-WsSame $g.CountText $(if ($w.Highlights) { "$($w.Highlights) clip$(if ($w.Highlights -ne 1) { 's' }) found" } else { 'No clips found yet' }) 'CountText'
-                Test-WsSame $g.SplitText $(if ($w.Parts) { "Split into $($w.Parts) parts" } elseif ($w.File.Length -gt 1e9) { 'Not split yet' } else { 'Under 1 GB: no need to split' }) 'SplitText'
+                Test-WsSame $g.SplitText $(if ($w.Parts) { "Split into $($w.Parts) part$(if ($w.Parts -ne 1) { 's' })" } elseif ($w.File.Length -gt 1e9) { 'Not split yet' } else { 'Under 1 GB: no need to split' }) 'SplitText'
             }
             foreach ($bad in 'nothing.mkv', '..\Common.ps1', '../2026-10-17 22-19-16.mkv', '') { $r = Invoke-WsRaw $wa.Port ('/api/home/rec?name=' + [Uri]::EscapeDataString($bad)) @{ 'X-Clip-Token' = $wa.Token }; if ($r.Status -ne 404) { throw "'$bad' answered $($r.Status)" } }
         }

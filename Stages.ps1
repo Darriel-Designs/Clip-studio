@@ -641,7 +641,7 @@ function Get-RecordingStages([string]$Dir) {
     # Story
     $heldYou = & $count 'story' 'held'
     $sub = if ($held.Count -or $heldYou) { "$($held.Count + $heldYou) held back" } else { 'none held back' }
-    $how = if ($decided -cmatch 'AI') { 'The AI judged the clips the rules found, and its answer was put through the same rules.' } elseif ($uf) { 'By the plain rules, from what was understood: no song, no clip; a cold viewer must get it; the song is about 75 percent of it and your best words 25.' } else { 'By loudness and what was said. The Story rules need a recording that was understood first.' }
+    $how = if ($decided -cmatch '\bAI\b') { 'The AI judged the clips the rules found, and its answer was put through the same rules.' } elseif ($uf) { 'By the plain rules, from what was understood: no song, no clip; a cold viewer must get it; the song is about 75 percent of it and your best words 25.' } else { 'By loudness and what was said. The Story rules need a recording that was understood first.' }
     $rail.story = & $mk $(if ($n -or $held.Count) { 'done' } else { 'not done yet' }) "$(Get-StagePlural ($n - $heldYou) 'clip') kept" $sub $how
     if ($story) { $wKeep = @($waiting | Where-Object { -not $_.HeldByYou }).Count + @($held | Where-Object { $_.PSObject.Properties['keep'] -and $_.keep }).Count
         $rail.story = & $mk 'needs you' "$(Get-StagePlural $wKeep 'clip') waiting for your yes" "nothing is cut yet; $($held.Count + @($waiting | Where-Object { $_.HeldByYou }).Count - @($held | Where-Object { $_.PSObject.Properties['keep'] -and $_.keep }).Count) held back" ($how + ' The run stopped here, as Settings asks: nothing is cut until you say so.') }

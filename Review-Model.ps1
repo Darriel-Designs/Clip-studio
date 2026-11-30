@@ -6,7 +6,7 @@
 # A function that does something answers a result: [ordered]@{ Ok; Code (the HTTP status of a refusal); Error (its sentence); Log (what changed, for the log); Data }.
 # ASCII-only source.
 
-$script:RvLayouts = [ordered]@{ gameplay = 'Camera on top'; fill = 'Full screen'; fit = 'Whole picture'; hook = 'Hook cut'; story = 'Story cut' }
+$script:RvLayouts = [ordered]@{ gameplay = 'Camera on top'; fill = 'Full screen'; fit = 'Whole picture'; hook = 'Opening cut'; story = 'Story cut' }
 $script:RvRawName = "Before it's made"
 $script:RvMadeName = [ordered]@{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Other version' }
 $script:RvLayoutKey = @{ hook = 'layoutHook'; gameplay = 'layoutGameplay'; story = 'layoutStory'; fill = 'layoutFill'; fit = 'layoutFit' }
@@ -97,7 +97,7 @@ function Get-RvShort([string]$Text, [int]$Words = 12) {
     return [ordered]@{ Text = ((($w | Select-Object -First $Words) -join ' ').TrimEnd(',', ';', ':') + '...'); Tip = $t }
 }
 # Clip-Review.ps1:333-337 (Show-Payoff): the Hook cut is built backwards from the payoff (up to 14 s of bridge before it, about 6 s after). An estimate, said as one.
-function Get-RvPayoffText([double]$p) { if ($p -lt 8) { return "Payoff at $(Format-RvTime $p): too early, no room for a build-up" }; return "Payoff at $(Format-RvTime $p). Hook cut: about $([int](2 + [Math]::Min(14, $p) + 6)) s" }
+function Get-RvPayoffText([double]$p) { if ($p -lt 8) { return "Payoff at $(Format-RvTime $p): too early, no room for a build-up" }; return "Payoff at $(Format-RvTime $p). Opening cut: about $([int](2 + [Math]::Min(14, $p) + 6)) s" }
 # Clip-Review.ps1:699-704 (Get-VideoSeconds): a file's length as ffmpeg reads it, 0 when it cannot.
 function Get-RvSeconds([string]$File) {
     $ff = Get-ClipFfmpeg; if (-not $ff) { return 0.0 }
@@ -110,7 +110,15 @@ function Get-RvSeconds([string]$File) {
 # ---------- the page's data ----------
 # The streams newest first (Clip-Review.ps1:800 Get-Recs), and which to open on: the one asked for, else the newest that still has a clip you have not dealt with, else the
 # newest (Get-StartStream, 826-831).
-function Get-RvRecs($Clips) { return @($Clips | ForEach-Object { $_.Rec } | Sort-Object -Unique -Descending) }
+# M24d: off Windows a recording may have any name (M23), so there the streams are newest first by the recording's own time (Common.ps1 Get-ClipRecFileTimes,
+# the time the Recordings list shows), else, when its film is gone, by the time of the folder its clips are in; the same time by name (Get-ClipNewestFirst).
+# Index 0 is still the newest, so Newer (RecIndex - 1) and Older (RecIndex + 1) still step forward and back in time. Windows: today's line, unchanged.
+function Get-RvRecs($Clips) {
+    if (Test-ClipIsWindows) { return @($Clips | ForEach-Object { $_.Rec } | Sort-Object -Unique -Descending) }
+    $rvTimes = Get-ClipRecFileTimes; $rvDirOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+    foreach ($c in @($Clips)) { if ($null -ne $c -and -not $rvDirOf.ContainsKey([string]$c.Rec)) { $rvDirOf[[string]$c.Rec] = [string]$c.Dir } }
+    return @(Get-ClipNewestFirst @($rvDirOf.Keys) { param($r) $rt = [DateTime]::MinValue; if ($rvTimes.TryGetValue($r, [ref]$rt)) { $rt } else { [IO.Directory]::GetLastWriteTimeUtc($rvDirOf[$r]) } } { param($r) $r })
+}
 function Get-RvStartStream($Clips, $Metas) {
     $recs = @(Get-RvRecs $Clips); if (-not $recs) { return '' }
     foreach ($r in $recs) { foreach ($cl in @($Clips | Where-Object { $_.Rec -eq $r })) { $mt = $Metas[$cl.Path]; if (-not $mt -or -not [string](Get-RvProp $mt 'status')) { return $r } } }
@@ -401,8 +409,8 @@ function Get-RvMakePlan($Clip, [hashtable]$Fields, [string]$Who, [string]$Result
     $peak = $Fields.payoff.ToString('0.0', $script:RvInv)
     if ($Who -eq 'me') {
         if (-not $Fields.formats.Count) { return (New-RvRefusal 400 'Tick at least one format first.') }
-        if ($Fields.formats -contains 'hook' -and $Fields.payoff -lt 8) { return (New-RvRefusal 400 "Payoff at $(Format-RvTime $Fields.payoff) is too early for a Hook cut.") }
-        if ($Fields.formats -contains 'hook' -and -not $Fields.title) { return (New-RvRefusal 400 'The Hook cut needs a headline: type one on the Edit tab.') }
+        if ($Fields.formats -contains 'hook' -and $Fields.payoff -lt 8) { return (New-RvRefusal 400 "Payoff at $(Format-RvTime $Fields.payoff) is too early for an Opening cut.") }
+        if ($Fields.formats -contains 'hook' -and -not $Fields.title) { return (New-RvRefusal 400 'The Opening cut needs a headline: type one on the Edit tab.') }
         Save-RvFields $Clip $Fields
         $ch = @{}; foreach ($l in $script:RvLayouts.Keys) { $ch[$script:RvLayoutKey[$l]] = ($Fields.formats.Count -lt 2 -and $Fields.formats -contains $l) }
         $ch.blur = $ch.layoutFit; $ch.crop = $ch.layoutFill; $ch.editKit = $false; $ch.hook = $true; $ch.hookText = $Fields.title; $ch.rehookText = $Fields.rehook

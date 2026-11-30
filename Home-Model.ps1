@@ -18,14 +18,20 @@ function Test-HomeHiddenFile($File) { return ($File.Name.StartsWith('.') -or [bo
 
 # ---------- the recordings ----------
 # Moved from Clip-Home.ps1:339-345 (Get-Recordings): the recordings, newest first, with how many clips were found in each and how many parts it was split into.
+# M24: on Windows newest first is the name (Streamlabs names each by its date), exactly as before. Off Windows a recording may have any name (M23), so there newest
+# first is the file's own time, the one the row shows (Get-HomeRecWhen: LastWriteTime; compared in UTC), and the same time breaks by name, ordinal, Z to A.
 function Get-HomeRecordings {
     $folder = Get-RecordingFolder
-    return @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { Test-HomeRecordingFile $_ } | Sort-Object Name -Descending | ForEach-Object {
+    $films = @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { Test-HomeRecordingFile $_ })
+    $films = @(if (Test-ClipIsWindows) { $films | Sort-Object Name -Descending } else { Get-HomeNewestFirst $films })
+    return @($films | ForEach-Object {
         $hl = @(Get-ChildItem -LiteralPath (Get-RecordingClipsFolder $_.FullName) -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue).Count
         $parts = @(Get-ChildItem -LiteralPath (Join-Path $folder "$($_.BaseName) clips") -File -Filter '*.mp4' -ErrorAction SilentlyContinue).Count
         [pscustomobject]@{ File = $_; Highlights = $hl; Parts = $parts }
     })
 }
+# M24: the films newest first by their own time (LastWriteTimeUtc), the same time by name (ordinal, Z to A). Off Windows only (Get-HomeRecordings).
+function Get-HomeNewestFirst($Files) { return @(Get-ClipNewestFirst $Files { param($f) $f.LastWriteTimeUtc } { param($f) $f.Name }) }      # M24d: the rule is Common.ps1's, one copy
 # A recording named by its file name, only when the list has it (never a path the browser made up).
 function Find-HomeRecording([string]$Name) {
     if (-not $Name -or (($Name -notmatch $script:HomeRecPattern) -and (Test-ClipIsWindows))) { return $null }      # off Windows any name, but only one the list has (M23)
@@ -46,8 +52,14 @@ function Get-HomeSkippedFilms([string]$Folder) {
         -not (Test-HomeRecordingFile $_) } | Sort-Object Name | ForEach-Object { $_.Name })      # M23: off Windows only found-clip look-alikes, empty films and partial downloads are left
 }
 $script:HomePartExt = @('.part', '.download', '.crdownload')
+# M24c (AMBER 11-29 8:31 pm): the whole sentence for N skipped films, '' for none. Sent as SkippedLine beside today's Skipped / ExpectedName, which stay as they are.
+function Get-HomeSkippedLine([int]$Count) {
+    if ($Count -le 0) { return '' }
+    if ($Count -eq 1) { return '1 video here is not shown. It is still copying, or its name looks like a found clip.' }
+    return "$Count videos here are not shown. Each is still copying, or has a name that looks like a found clip."
+}
 function Get-HomeFolderDoor {
-    if (Test-ClipIsWindows) { return [ordered]@{ CanOpenFolder = $false; Skipped = 0; SkippedNames = @(); ExpectedName = ''; EmptyHint = (Get-HomeEmptyHint) } }
+    if (Test-ClipIsWindows) { return [ordered]@{ CanOpenFolder = $false; Skipped = 0; SkippedNames = @(); ExpectedName = ''; EmptyHint = (Get-HomeEmptyHint); SkippedLine = '' } }
     $folder = [string](Get-RecordingFolder)
     $can = $false
     try { $can = [bool]$folder -and [IO.Directory]::Exists($folder) -and [bool](Get-ClipShowFileCall -Path $folder -Folder) } catch { Add-SilentError $_; $can = $false }
@@ -55,6 +67,7 @@ function Get-HomeFolderDoor {
     return [ordered]@{
         CanOpenFolder = $can; Skipped = $skipped.Count; SkippedNames = @($skipped | Select-Object -First 20)
         ExpectedName = 'A film still being copied, or named like a found clip (with "highlight 01 at" in it), is not listed'; EmptyHint = (Get-HomeEmptyHint)
+        SkippedLine = (Get-HomeSkippedLine $skipped.Count)
     }
 }
 # Opens the recordings folder in this machine's own file window (Platform.ps1 Show-ClipFile -Folder; the folder is always Get-RecordingFolder, never a path a page
@@ -78,8 +91,8 @@ function Get-HomeRecSize($file) { if ($file.Length -ge 1e9) { return ('{0:N1} GB
 # Moved from Clip-Home.ps1:368-369 (New-RecItem): the row's chips.
 function Get-HomeRecChips($r) {
     $chips = @()
-    $chips += $(if ($r.Highlights) { [ordered]@{ Text = "$($r.Highlights) clips"; Kind = 'on' } } else { [ordered]@{ Text = 'no clips yet'; Kind = '' } })
-    if ($r.Parts) { $chips += [ordered]@{ Text = "$($r.Parts) parts"; Kind = '' } } elseif ($r.File.Length -gt 1e9) { $chips += [ordered]@{ Text = 'not split'; Kind = '' } }
+    $chips += $(if ($r.Highlights) { [ordered]@{ Text = "$($r.Highlights) clip$(if ($r.Highlights -ne 1) { 's' })"; Kind = 'on' } } else { [ordered]@{ Text = 'no clips yet'; Kind = '' } })
+    if ($r.Parts) { $chips += [ordered]@{ Text = "$($r.Parts) part$(if ($r.Parts -ne 1) { 's' })"; Kind = '' } } elseif ($r.File.Length -gt 1e9) { $chips += [ordered]@{ Text = 'not split'; Kind = '' } }
     return @($chips)
 }
 # Moved from Clip-Home.ps1:432-437 (Update-Buttons): the count and split lines of the chosen recording, and whether it can be split.
@@ -87,7 +100,7 @@ function Get-HomeRecCounts($r) {
     $f = $r.File
     return [ordered]@{
         CountText = $(if ($r.Highlights) { "$($r.Highlights) clip$(if ($r.Highlights -ne 1) { 's' }) found" } else { 'No clips found yet' })
-        SplitText = $(if ($r.Parts) { "Split into $($r.Parts) parts" } elseif ($f.Length -gt 1e9) { 'Not split yet' } else { 'Under 1 GB: no need to split' })
+        SplitText = $(if ($r.Parts) { "Split into $($r.Parts) part$(if ($r.Parts -ne 1) { 's' })" } elseif ($f.Length -gt 1e9) { 'Not split yet' } else { 'Under 1 GB: no need to split' })
         Splittable = [bool]($f.Length -gt 1e9 -and $r.Parts -eq 0)
     }
 }

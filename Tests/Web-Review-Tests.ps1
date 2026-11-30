@@ -330,7 +330,7 @@ else {
             $m = Read-RvRecord $hA $b1; Test-RvSame $m.title 'A tone that changes' 'title'; Test-RvSame $m.story 'It starts low.' 'story'; Test-RvSame $m.rehook 'wait for it' 'rehook'; Test-RvSame $m.payoff 12.3 'payoff'
             Test-RvSame (@($m.formats) -join ',') 'fit,hook' 'formats (in the page''s order, once each)'; if (-not $m.reviewed) { throw 'no reviewed time' }; Test-RvSame $m.why 'A made-up moment for the tests: the tone changes and talk follows, said in more than twelve words on purpose.' 'the rest of the record kept'
             if ((Get-LogText) -notmatch "review\.save : saved the form of $([regex]::Escape($b1))") { throw 'not in the log' }
-            Test-RvSame (($r.Text | ConvertFrom-Json).data.PayoffText) 'Payoff at 0:12. Hook cut: about 20 s' 'PayoffText'
+            Test-RvSame (($r.Text | ConvertFrom-Json).data.PayoffText) 'Payoff at 0:12. Opening cut: about 20 s' 'PayoffText'
         }
         Check 'Payoff is here: the payoff at that second, saved with the form; the payoff line follows' {
             $r = Invoke-RvPost $ss $sess '/api/review/payoff' (Get-Fields $rA1 @{ at = 7.26; title = 'A tone that changes'; formats = @('fit') }); Test-RvSame $r.Status 200 $r.Text
