@@ -16,7 +16,9 @@ function Try-Get([scriptblock]$b) { try { return (& $b) } catch { return $null }
 $ff = Try-Get { Get-ClipFfmpeg }
 Add-Item 'Video tool (ffmpeg)' ([bool]$ff) 'must' 'Found.' 'Missing. Nothing can be cut or made. It belongs in the tools folder.'
 $full = Try-Get { Get-FullFfmpeg }
-Add-Item 'Caption tool' ([bool]$full -and [bool](Try-Get { Test-CaptionSupport })) 'should' 'Found, with the speech model.' 'Missing, or the speech model is missing. Clips are made without captions and highlights are picked by loudness only.'
+$draw = Try-Get { Get-ClipDrawTextSetup }
+if ($ff -and $draw) { Add-Item 'Headline and captions on a clip' ([bool]$draw.Ok) 'should' $draw.Good $draw.Bad }
+Add-Item 'Caption tool' ([bool]$full -and [bool](Try-Get { Test-CaptionSupport })) 'should' 'Found, with the speech model.' 'Missing: the ffmpeg found cannot hear speech, or the speech model is missing. Clips are made without captions and highlights are picked by loudness only.'
 $und = Try-Get { . (Join-Path $PSScriptRoot 'Understand-Recording.ps1'); Get-UnderstandingSupportText }
 if ($und) { Add-Item 'Understanding a recording before clips are picked (Reactions: which song plays, and when)' ([bool]$und.Ok) 'should' $und.Good $und.Bad }
 $nv = $false; if ($ff) { $nv = [bool](Try-Get { (& $ff -hide_banner -encoders 2>$null | Out-String) -match 'h264_nvenc' }) }

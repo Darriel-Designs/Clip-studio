@@ -178,10 +178,11 @@ Say line $line; Say lines (@($line -split "`n").Count)
     foreach ($w in '.exe', 'Streamlabs') { if ($l.Contains($w)) { throw "the Mac's line names '$w': $l" } }
     Test-SlSame $h.lines '1' 'lines'
 }
-Check 'item 4: ffmpeg found but no ffprobe beside it says so and where ffmpeg is; with ffprobe beside it nothing is said' {
+Check 'item 4: ffmpeg found but no ffprobe beside it says so and where ffmpeg is; with ffprobe beside it nothing is said when that ffmpeg can draw text, and only the no-text sentence when it cannot (M32)' {
     $h = Invoke-SlChild 'i4b' @'
-$empty = Join-Path $tmp 'i4b-empty'; $bin = Join-Path $tmp 'i4b-bin'; [void](New-Item -ItemType Directory -Force $empty, $bin)
-[IO.File]::WriteAllText((Join-Path $bin 'ffmpeg.cmd'), "@echo off`r`n")      # found by Get-Command ffmpeg through PATHEXT on this PC; on a Mac it is a file named ffmpeg
+$empty = Join-Path $tmp 'i4b-empty'; $bin = Join-Path $tmp 'i4b-bin'; $bin2 = Join-Path $tmp 'i4b-bin2'; [void](New-Item -ItemType Directory -Force $empty, $bin, $bin2)
+[IO.File]::WriteAllText((Join-Path $bin 'ffmpeg.cmd'), "@echo off`r`n")      # found by Get-Command ffmpeg through PATHEXT on this PC; on a Mac it is a file named ffmpeg. Lists no filters.
+[IO.File]::WriteAllText((Join-Path $bin2 'ffmpeg.cmd'), "@echo off`r`necho  .. subtitles         V-^>V       Render text subtitles onto input video using the libass library.`r`n")      # lists the subtitles filter
 function Test-Path { param([Parameter(Position = 0)]$Path, $LiteralPath, $PathType, $IsValid)
     $p = $(if ($PSBoundParameters.ContainsKey('LiteralPath')) { $LiteralPath } else { $Path }); if ([string]$p -like '*Streamlabs OBS*') { return $false }
     $a = @{}; foreach ($k in $PSBoundParameters.Keys) { $a[$k] = $PSBoundParameters[$k] }; Microsoft.PowerShell.Management\Test-Path @a }
@@ -190,13 +191,19 @@ Say found (Get-ClipFfmpeg)
 Say noProbe (Get-ClipToolsMissingLine)
 [IO.File]::WriteAllText((Join-Path $bin 'ffprobe'), 'x')
 Say withProbe (Get-ClipToolsMissingLine)
+$env:PATH = $bin2; [IO.File]::WriteAllText((Join-Path $bin2 'ffprobe'), 'x')
+Say found2 (Get-ClipFfmpeg)
+Say withProbe2 (Get-ClipToolsMissingLine)
 '@
-    $bin = Join-Path $slTmp 'i4b-bin'
+    $bin = Join-Path $slTmp 'i4b-bin'; $noText = 'Clips get no headline or captions: the ffmpeg found cannot draw text. Check setup says what to do.'
     if (-not [string]::Equals([string]$h.found, (Join-Path $bin 'ffmpeg.cmd'), [StringComparison]::OrdinalIgnoreCase)) { throw "ffmpeg found through the PATH: got '$($h.found)'" }
     $l = [string]$h.noProbe
     if ($l -notmatch '^Missing tool: ffprobe was not found\. ffmpeg is at ') { throw "the line says: $l" }
     if (-not $l.Contains($bin)) { throw "the line does not name the folder: $l" }
-    Test-SlSame $h.withProbe '' 'with both there'
+    if (-not $l.EndsWith(" start again. $noText")) { throw "the line does not end with the no-text sentence: $l" }
+    Test-SlSame $h.withProbe $noText 'with both there, an ffmpeg that cannot draw text'
+    if (-not [string]::Equals([string]$h.found2, (Join-Path (Join-Path $slTmp 'i4b-bin2') 'ffmpeg.cmd'), [StringComparison]::OrdinalIgnoreCase)) { throw "the ffmpeg that can draw text: got '$($h.found2)'" }
+    Test-SlSame $h.withProbe2 '' 'with both there, an ffmpeg that can draw text'
 }
 Check 'item 4: on the pretend Windows machine the line names the .exe files and the Streamlabs copy it looks in, and not the Homebrew folders' {
     $h = Invoke-SlChild 'i4c' @'

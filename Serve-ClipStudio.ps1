@@ -13,7 +13,7 @@
 #     -PrintUrl   prints one line "URL <address with the token>" first (a script reads it; nothing opens a browser). A second start of the same instance prints
 #                 "RUNNING <the first one's address>" and ends at once, starting nothing.
 #                 Then, once, only if ffmpeg or ffprobe is not found where the engine looks (Common.ps1 Get-ClipFfmpeg; ffprobe beside it): one line "Missing tool: ..." in plain
-#                 words, naming where it looked (Serve-Core.ps1 Get-ClipToolsMissingLine). Nothing is printed when both are there.
+#                 words, naming where it looked (Serve-Core.ps1 Get-ClipToolsMissingLine). Nothing is printed when both are there and an ffmpeg found can draw text (M32).
 #     -Once n     serves n requests, then stops (the tests)
 #     -TestHooks  also serves Web\test\ and the demo page, loads Routes\test.ps1, and accepts the probe's report at /api/probe-report (the measurements; never in normal use)
 #     -Workers n  how many requests are answered at the same time (1 = one at a time, as the proof did)

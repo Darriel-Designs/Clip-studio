@@ -26,6 +26,14 @@ You need three things. Two are installs, and installing is your decision: this p
    - then wherever your Terminal finds `ffmpeg`;
    - then `/opt/homebrew/bin` and `/usr/local/bin`, where Homebrew keeps them.
    It looks for `ffprobe` only beside the `ffmpeg` it found.
+
+   The headline and the captions are drawn on a clip by ffmpeg's `subtitles` filter, and not every ffmpeg has it. The plain Homebrew `ffmpeg` does not have it, so with it alone clips are made with no headline, no captions and no Opening cut, and Check setup says so. Homebrew's `ffmpeg-full` has it: `brew install ffmpeg-full`. Homebrew does not put that one in `/opt/homebrew/bin`, so Clip Studio also looks in `/opt/homebrew/opt/ffmpeg-full/bin` and `/usr/local/opt/ffmpeg-full/bin`. It uses the first ffmpeg, in the order above and then those two, that has the filter (one in `tools/ffmpeg` is used as it is, unchecked), and takes `ffprobe` from beside that one. To check an ffmpeg, type this in Terminal:
+
+   `ffmpeg -hide_banner -filters | grep -E 'subtitles|whisper'`
+
+   and for `ffmpeg-full`: `"$(brew --prefix ffmpeg-full)/bin/ffmpeg" -hide_banner -filters | grep -E 'subtitles|whisper'`
+
+   A line with `subtitles` means headlines can be drawn. A line with `whisper` means it can also hear speech, which captions need (see Captions below).
 3. **A browser**, only for `Start-ClipStudioWeb.command`: it opens Clip Studio in whichever browser your Mac opens web links in (your default browser; that is Safari only if you never chose another). Clip Studio has only been tested in Microsoft Edge on the PC, so if a page looks wrong, say so.
 
 Without ffmpeg the pages still open, but anything that needs a picture, a length or a clip will say so instead of working.
@@ -68,7 +76,7 @@ Clip Studio says "Not available on this machine" in plain words where something 
 - **DaVinci Resolve steps.** The Resolve page and the timeline file are written for a Mac but have never been tried on one.
 - **Camera recording and setting up the camera.** They need Windows and Streamlabs Desktop. These buttons are hidden.
 - **Reading the player off the screen and finding faces.** The helper that does this exists only on Windows. Anything that needs it is skipped.
-- **Captions.** They need an ffmpeg with the `whisper` filter placed in `tools/ffmpeg`, and the speech model in `tools/models`. A Homebrew ffmpeg alone does not give you captions.
+- **Captions.** They need an ffmpeg with both the `subtitles` and the `whisper` filter (in `tools/ffmpeg`, or the one Clip Studio finds as above), and the speech model file at `tools/models/ggml-small.en.bin` inside the Clip Studio folder. Without `whisper` or the model, clips are made without captions.
 - **The cover picture on a clip.** It needs Google Chrome or Microsoft Edge installed (Safari cannot be driven this way). Without one, the clip gets the plain headline box.
 - **"Post for me".** Posting for you runs on the PC, so on a Mac it is not offered, even with Chrome installed. Post still copies the caption and opens TikTok for you to finish.
 - **Brand type pairs.** Clip Studio reads the fonts in the Mac's font folders (the system's, `/Library/Fonts` and your own `Library/Fonts`, and folders inside them), and offers a pair when its fonts are there. Fonts in the old `.dfont` format are not read, and a font you install while Clip Studio is running is seen after you start it again.

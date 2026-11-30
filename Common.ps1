@@ -396,10 +396,42 @@ function Save-ClipSettings($settings) {
     Save-TextSafe $script:SettingsFile $json
 }
 
-# The full ffmpeg build (captions + Whisper) if installed, otherwise the one Streamlabs ships.
-function Get-FullFfmpeg {
+# The ffmpeg under tools\ffmpeg (the installer's full build), found exactly as it always was; $null when there is none.
+function Get-ClipToolsFfmpeg {
     $ff = Get-ChildItem (Join-Path $script:ToolsDir 'ffmpeg') -Recurse -Filter (Get-ClipToolName 'ffmpeg') -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($ff) { return $ff.FullName }
+    return $null
+}
+# Whether this ffmpeg has the named filter (subtitles, whisper ...). The list (`-hide_banner -filters`) is asked ONCE per ffmpeg per
+# process, with no window, and kept; an ffmpeg that cannot be run counts as having no filters (the reason goes to errors.log).
+$script:ClipFfmpegFilters = @{}
+function Test-ClipFfmpegFilter([string]$Exe, [string]$Name) {
+    if (-not $Exe) { return $false }
+    if (-not $script:ClipFfmpegFilters.ContainsKey($Exe)) {
+        $names = @{}
+        try {
+            $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $Exe; $psi.Arguments = '-hide_banner -filters'
+            $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+            $p = [Diagnostics.Process]::Start($psi); $errTask = $p.StandardError.ReadToEndAsync(); $out = $p.StandardOutput.ReadToEnd()
+            if (-not $p.WaitForExit(20000)) { try { $p.Kill() } catch { } }
+            foreach ($l in ($out -split "`n")) { if ($l -match '^\s*[A-Z.|]{2,3}\s+(\S+)\s+\S*->\S*') { $names[$Matches[1]] = $true } }
+        } catch { Add-SilentError $_ }
+        $script:ClipFfmpegFilters[$Exe] = $names
+    }
+    return [bool]$script:ClipFfmpegFilters[$Exe].ContainsKey($Name)
+}
+# The ffmpeg that can DRAW TEXT on a clip (the headline and captions are burned in with the subtitles filter): the one under
+# tools\ffmpeg if there is one, returned as always and never asked; otherwise the first other ffmpeg that has the subtitles filter:
+# the PATH's, then (not on Windows) Homebrew's two folders and its ffmpeg-full in the two opt folders (an ffmpeg that cannot does not stop
+# the search). $null when none can. Streamlabs' copy is never one of them (it cannot). ffprobe is then looked for beside the one returned.
+function Get-FullFfmpeg {
+    $tf = Get-ClipToolsFfmpeg
+    if ($tf) { return $tf }
+    $cands = @()
+    $cmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
+    if ($cmd) { $cands += @($cmd)[0].Source }
+    if (-not (Test-ClipIsWindows)) { foreach ($d in '/opt/homebrew/bin', '/usr/local/bin', '/opt/homebrew/opt/ffmpeg-full/bin', '/usr/local/opt/ffmpeg-full/bin') { $p = Join-Path $d 'ffmpeg'; if (Test-Path -LiteralPath $p) { $cands += $p } } }      # Homebrew's ffmpeg-full is not linked into bin; a missing folder is skipped
+    foreach ($c in ($cands | Select-Object -Unique)) { if (Test-ClipFfmpegFilter $c 'subtitles') { return $c } }
     return $null
 }
 function Get-ClipFfmpeg {
@@ -422,8 +454,20 @@ function Test-Nvenc([string]$exe) {
     $r = Invoke-ClipFfmpeg $exe @('-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=s=256x256:r=30:d=0.2', '-c:v', 'h264_nvenc', '-f', 'null', '-')
     return ($r.ExitCode -eq 0)
 }
+# Captions and words heard: the speech model, and an ffmpeg that draws text (Get-FullFfmpeg) and hears speech (the whisper filter).
+# The one under tools\ffmpeg is trusted as always and not asked; any other must list whisper, since Get-SpeechSegments, Get-SpeechText
+# and New-ClipCaptions run their whisper filter on Get-FullFfmpeg after this says yes.
 function Test-CaptionSupport {
-    return [bool]((Get-FullFfmpeg) -and (Test-Path (Join-Path $script:ToolsDir $script:WhisperModelRel)))
+    if (-not (Test-Path (Join-Path $script:ToolsDir $script:WhisperModelRel))) { return $false }
+    if (Get-ClipToolsFfmpeg) { return $true }
+    $full = Get-FullFfmpeg
+    return [bool]($full -and (Test-ClipFfmpegFilter $full 'whisper'))
+}
+# Check setup's line on drawing text (Check-Setup.ps1): Ok when the ffmpeg found can draw the headline and captions on a clip.
+function Get-ClipDrawTextSetup {
+    $fix = $(if (Test-ClipIsWindows) { 'Run Install.ps1 again and let it download the video tool.' } else { 'SETUP-MAC.md, What the Mac needs, says how to check an ffmpeg and what to do.' })
+    return [pscustomobject]@{ Ok = [bool](Get-FullFfmpeg); Good = 'Yes: the ffmpeg found can draw text on a clip.'
+        Bad = "No: the ffmpeg found cannot draw text, so clips are made with no headline, no captions and no Opening cut. $fix" }
 }
 
 function Invoke-ClipFfmpeg([string]$exe, [string[]]$ffArgs, [string]$priority = 'BelowNormal', [string]$workDir = $null) {

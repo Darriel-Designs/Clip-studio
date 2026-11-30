@@ -101,6 +101,88 @@ Check 'ffmpeg itself reads a subtitle file through that name (a full path with a
     $r2 = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=160x90:d=0.5', '-vf', "subtitles=f=$(Join-Path $csT 'missing.srt')", '-f', 'null', '-') 'Normal' $script:ToolsDir
     if ($r2.ExitCode -eq 0) { throw 'a missing subtitle file was not noticed, so the first run proves nothing' } }
 
+# ---------- M32: which ffmpeg draws text (Get-FullFfmpeg), and who is told when none can ----------
+# Made-up tools folders and made-up "ffmpeg" programs (.cmd files: Get-Command finds them through PATHEXT, and Process.Start runs them with no window) that list the
+# filters they are given and write one line to calls.log each time they are run. The PATH and the tools folder are changed in this process only and put back.
+function New-CsFakeFfmpeg([string]$Name, [string[]]$Filters) {
+    $d = Join-Path $csT "ff-$Name"; [void](New-Item -ItemType Directory -Force $d)
+    $lines = @('@echo off', 'echo probe %*>>"%~dp0calls.log"', 'echo Filters:', 'echo   T.. = Timeline support')
+    foreach ($f in $Filters) { $lines += "echo  .. $f         V-^>V       a made-up filter" }
+    [IO.File]::WriteAllText((Join-Path $d 'ffmpeg.cmd'), (($lines -join "`r`n") + "`r`n"))
+    return $d
+}
+function Get-CsFakeCalls([string]$Dir) { $f = Join-Path $Dir 'calls.log'; if (-not [IO.File]::Exists($f)) { return 0 }; return @([IO.File]::ReadAllLines($f) | Where-Object { $_ }).Count }
+function Use-CsFfmpegPlace([string]$PathDir, [string]$Tools, [scriptblock]$Body) {
+    $pathWas = $env:PATH; $toolsWas = $script:ToolsDir; $cacheWas = $script:ClipFfmpegFilters.Clone()
+    try { $env:PATH = "$PathDir;$env:SystemRoot\System32"; $script:ToolsDir = $Tools; & $Body } finally { $env:PATH = $pathWas; $script:ToolsDir = $toolsWas; $script:ClipFfmpegFilters = $cacheWas }
+}
+function New-CsTools([string]$Name, [switch]$Model, [switch]$Ffmpeg) {
+    $t = Join-Path $csT "tools-$Name"; [void](New-Item -ItemType Directory -Force $t)
+    if ($Model) { $m = Join-Path $t $script:WhisperModelRel; [void](New-Item -ItemType Directory -Force (Split-Path $m)); [IO.File]::WriteAllText($m, 'x') }
+    if ($Ffmpeg) { $b = Join-Path $t 'ffmpeg\bin'; [void](New-Item -ItemType Directory -Force $b); [IO.File]::WriteAllText((Join-Path $b (Get-ClipToolName 'ffmpeg')), 'not a program') }
+    return $t
+}
+$csNoTextBad = 'No: the ffmpeg found cannot draw text, so clips are made with no headline, no captions and no Opening cut. '
+Check 'M32: an ffmpeg under tools\ffmpeg is returned as always and never asked for its filters (it is not even a program here), and with the model captions are on' {
+    if (-not (Test-ClipIsWindows)) { Skip 'the made-up ffmpegs are .cmd files: Windows only'; return }
+    $t = New-CsTools 'with' -Model -Ffmpeg; $want = Join-Path $t ('ffmpeg\bin\' + (Get-ClipToolName 'ffmpeg')); $p = New-CsFakeFfmpeg 'beside-tools' @('subtitles', 'whisper')
+    Use-CsFfmpegPlace $p $t {
+        Equal (Get-FullFfmpeg) $want; Equal (Get-ClipFfmpeg) $want; Equal (Test-CaptionSupport) $true; Equal (Get-ClipDrawTextSetup).Ok $true
+        if ($script:ClipFfmpegFilters.ContainsKey($want)) { throw 'the tools\ffmpeg one was asked for its filters' }
+        Equal (Get-CsFakeCalls $p) 0      # nor was the PATH one: the tools one wins without asking anyone
+    }
+    $t2 = New-CsTools 'with-nomodel' -Ffmpeg
+    Use-CsFfmpegPlace $p $t2 { Equal (Test-CaptionSupport) $false } }
+Check 'M32: no tools\ffmpeg and an ffmpeg on the PATH that lists subtitles and whisper: it is the one that draws text and makes every clip, captions are on, and it is asked once' {
+    if (-not (Test-ClipIsWindows)) { Skip 'the made-up ffmpegs are .cmd files: Windows only'; return }
+    $t = New-CsTools 'without' -Model; $p = New-CsFakeFfmpeg 'able' @('drawtext', 'subtitles', 'whisper'); $want = Join-Path $p 'ffmpeg.cmd'
+    Use-CsFfmpegPlace $p $t {
+        Equal (Get-FullFfmpeg) $want; Equal (Get-FullFfmpeg) $want; Equal (Get-ClipFfmpeg) $want      # before Streamlabs' copy, which cannot draw text
+        Equal (Test-CaptionSupport) $true; Equal (Test-CaptionSupport) $true
+        $d = Get-ClipDrawTextSetup; Equal $d.Ok $true; Equal $d.Good 'Yes: the ffmpeg found can draw text on a clip.'
+        Equal (Get-CsFakeCalls $p) 1; if ([IO.File]::ReadAllText((Join-Path $p 'calls.log')) -notmatch '^probe -hide_banner -filters\s*$') { throw "it was asked: $([IO.File]::ReadAllText((Join-Path $p 'calls.log')))" }
+    } }
+Check 'M32: an ffmpeg that lists subtitles but not whisper draws text, and captions are off even with the model there' {
+    if (-not (Test-ClipIsWindows)) { Skip 'the made-up ffmpegs are .cmd files: Windows only'; return }
+    $t = New-CsTools 'nowhisper' -Model; $p = New-CsFakeFfmpeg 'nowhisper' @('subtitles'); $want = Join-Path $p 'ffmpeg.cmd'
+    Use-CsFfmpegPlace $p $t { Equal (Get-FullFfmpeg) $want; Equal (Test-CaptionSupport) $false; Equal (Get-ClipDrawTextSetup).Ok $true; Equal (Get-CsFakeCalls $p) 1 } }
+Check 'M32: only an ffmpeg that cannot draw text: none draws text, captions are off, any ffmpeg still makes clips, and Check setup''s line says so in its words on Windows and on a Mac' {
+    if (-not (Test-ClipIsWindows)) { Skip 'the made-up ffmpegs are .cmd files: Windows only'; return }
+    $t = New-CsTools 'unable' -Model; $p = New-CsFakeFfmpeg 'unable' @('drawtext', 'scale')
+    Use-CsFfmpegPlace $p $t {
+        Equal (Get-FullFfmpeg) ''; Equal (Test-CaptionSupport) $false
+        $sl = Get-BundledFfmpeg; Equal (Get-ClipFfmpeg) $(if ($sl) { $sl } else { Join-Path $p 'ffmpeg.cmd' })      # the order as before: Streamlabs' copy, then the PATH
+        $d = Get-ClipDrawTextSetup; Equal $d.Ok $false; Equal $d.Bad ($csNoTextBad + 'Run Install.ps1 again and let it download the video tool.')
+        $dm = & { function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }; Get-ClipDrawTextSetup }
+        Equal $dm.Ok $false; Equal $dm.Bad ($csNoTextBad + 'SETUP-MAC.md, What the Mac needs, says how to check an ffmpeg and what to do.')
+        Equal (Get-CsFakeCalls $p) 1
+    } }
+Check 'M32b: a pretend Mac whose PATH ffmpeg and /opt/homebrew/bin/ffmpeg cannot draw text, and whose Homebrew ffmpeg-full (opt folder, not linked) can: ffmpeg-full is returned, and a missing folder is skipped' {
+    if (-not (Test-ClipIsWindows)) { Skip 'the made-up ffmpegs are .cmd files: Windows only'; return }
+    $t = New-CsTools 'mac-order' -Model; $p = New-CsFakeFfmpeg 'mac-plain' @('scale')
+    $plainBrew = Join-Path '/opt/homebrew/bin' 'ffmpeg'; $fullBrew = Join-Path '/opt/homebrew/opt/ffmpeg-full/bin' 'ffmpeg'
+    Use-CsFfmpegPlace $p $t {
+        # the two Homebrew places cannot exist on a PC: Test-Path is answered for them, and their filter lists are put in the kept answers (as one probe of each would leave them)
+        $script:ClipFfmpegFilters[$plainBrew] = @{ scale = $true }; $script:ClipFfmpegFilters[$fullBrew] = @{ subtitles = $true; whisper = $true }
+        $got = & { function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }
+            function Test-Path { param([Parameter(Position = 0)]$Path, $LiteralPath) $q = $(if ($LiteralPath) { $LiteralPath } else { $Path }); if ($q -eq $plainBrew -or $q -eq $fullBrew) { return $true }; return (Microsoft.PowerShell.Management\Test-Path -LiteralPath $q) }
+            [pscustomobject]@{ Full = (Get-FullFfmpeg); Clip = (Get-ClipFfmpeg); Cap = (Test-CaptionSupport) } }
+        Equal $got.Full $fullBrew; Equal $got.Clip $fullBrew; Equal $got.Cap $true
+        Equal (Get-CsFakeCalls $p) 1      # the PATH one was asked, said no, and did not stop the search
+    } }
+Check 'M32: Check-Setup.ps1 shows Get-ClipDrawTextSetup as a "should" line when an ffmpeg was found, before the Caption tool line' {
+    $s = [IO.File]::ReadAllText((Join-Path $root 'Check-Setup.ps1'))
+    $a = $s.IndexOf("if (`$ff -and `$draw) { Add-Item 'Headline and captions on a clip' ([bool]`$draw.Ok) 'should' `$draw.Good `$draw.Bad }"); $b = $s.IndexOf("Add-Item 'Caption tool'")
+    if ($a -lt 0 -or $s.IndexOf('$draw = Try-Get { Get-ClipDrawTextSetup }') -lt 0) { throw 'the line is not in Check-Setup.ps1' }; if ($b -lt $a) { throw 'it is not before the Caption tool line' } }
+Check 'M32: the real ffmpegs on this PC: Streamlabs'' copy has no subtitles filter; the PATH one is asked once' {
+    $sl = 'C:\Program Files\Streamlabs OBS\resources\app.asar.unpacked\node_modules\obs-studio-node\ffmpeg.exe'
+    $pf = [string](@(Get-Command ffmpeg -ErrorAction SilentlyContinue)[0]).Source
+    if (-not (Test-Path -LiteralPath $sl) -and -not $pf) { Skip 'neither Streamlabs'' ffmpeg nor one on the PATH is on this PC'; return }
+    if (Test-Path -LiteralPath $sl) { Equal (Test-ClipFfmpegFilter $sl 'subtitles') $false; Equal (Test-ClipFfmpegFilter $sl 'whisper') $false; [void]$script:csNotes.Add("Streamlabs' ffmpeg lists $($script:ClipFfmpegFilters[$sl].Count) filters, without subtitles or whisper") }
+    if ($pf) { $sw = [Diagnostics.Stopwatch]::StartNew(); $sub = Test-ClipFfmpegFilter $pf 'subtitles'; $ms1 = $sw.ElapsedMilliseconds; $sw.Restart(); $wh = Test-ClipFfmpegFilter $pf 'whisper'; $ms2 = $sw.ElapsedMilliseconds
+        if ($ms2 -gt 50) { throw "the second question took $ms2 ms: it was asked again" }
+        [void]$script:csNotes.Add("the PATH ffmpeg ($pf): subtitles $sub, whisper $wh, $($script:ClipFfmpegFilters[$pf].Count) filters; asking took $ms1 ms, the second answer $ms2 ms") } }
+
 # The three listeners with a stand-in for ffmpeg (no whisper model is needed): the stand-in reads the destination out of the
 # filter as ffmpeg would and writes a subtitle file there.
 function Invoke-CsListeners {
