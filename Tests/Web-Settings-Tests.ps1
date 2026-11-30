@@ -54,7 +54,7 @@ function Invoke-WsRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [str
     }
     return [pscustomobject]@{ Status = $status; Headers = $hd; Body = $body; Text = [Text.Encoding]::UTF8.GetString($body) }
 }
-function Start-WsServer([string]$Recs, [string]$SettingsJson) {
+function Start-WsServer([string]$Recs, [string]$SettingsJson, [switch]$NoTools) {
     $exe = (Get-Process -Id $PID).Path
     $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12)
     $set = Join-Path $wsTmp "settings-$tag.json"; [IO.File]::WriteAllText($set, $SettingsJson, (New-Object Text.UTF8Encoding($false)))
@@ -62,6 +62,17 @@ function Start-WsServer([string]$Recs, [string]$SettingsJson) {
     $log = Join-Path $wsTmp "log-$tag.log"
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
     $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-TestHooks', '-Recordings', $Recs, '-Instance', "sxtest-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log, '-Seam', "SeatsFile=$sxSeatsFile")
+    if ($NoTools) {      # a pretend Mac that finds no ffmpeg, so the shell draws its missing-tool line: as Tests\Web-Menu-Fit-Tests.ps1 Start-MfServer -NoTools does it (the per-test seam, this child's alone; a PATH with no ffmpeg; its own temp, cache, work and trash folders)
+        $argv[-1] = "SeatsFile=$sxSeatsFile;Platform=mac"
+        $d = Join-Path $wsTmp "notools-$tag"; foreach ($sub in 'temp', 'home', 'cache', 'jobs', 'work', 'feedback', 'trash') { [void](New-Item -ItemType Directory -Force (Join-Path $d $sub)) }
+        $sys = [string]$env:SystemRoot; if (-not $sys) { $sys = 'C:\Windows' }
+        $e = $psi.EnvironmentVariables
+        foreach ($k in 'CLIPSTUDIO_RECORDINGS', 'CLIP_PLATFORM', 'CLIP_PLATFORM_TEST', 'ANTHROPIC_API_KEY') { if ($e.ContainsKey($k)) { $e.Remove($k) } }
+        $e['PATH'] = "$sys\System32;$sys;$sys\System32\WindowsPowerShell\v1.0"
+        $e['TEMP'] = Join-Path $d 'temp'; $e['TMP'] = Join-Path $d 'temp'; $e['TMPDIR'] = Join-Path $d 'temp'; $e['HOME'] = Join-Path $d 'home'
+        $e['CLIP_CACHE_DIR'] = Join-Path $d 'cache'; $e['CLIP_JOBS_DIR'] = Join-Path $d 'jobs'; $e['CLIP_WORK_DIR'] = Join-Path $d 'work'; $e['CLIP_FEEDBACK_DIR'] = Join-Path $d 'feedback'
+        $e['CLIP_TRASH_DIR'] = Join-Path $d 'trash'; $e['CLIP_FILEOPS_STUB'] = Join-Path $d 'fileops.log'; $e['CLIP_CLAUDE_EXE'] = Join-Path $d 'no-claude-here.exe'
+    }
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $p = [Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()
@@ -709,6 +720,41 @@ try {
                 }
             }
         } finally { if ($edge) { Stop-SxEdge $edge }; Stop-WsServer $wq }
+        # ---------- the smallest window on a Mac with a tool missing (W1 of the look review of 11-30) ----------
+        # The check above ('the whole Clips view fits the 1448 x 889 window') could not see this, for two reasons: its window is 889 tall, 29 px more than the smallest the app allows,
+        # and its server finds ffmpeg, so the shell draws no missing-tool line. With that line (19 px and its 12 px margin, Web\app.css #tool-note) the page is pushed down 31 px, and at
+        # 1448 x 860 the bottom bar ends below the window: SAVE by 13 px, Quit by 1 px, the help switch by 5 px (measured in the pictures of 11-30). The fix is the SHELL's (branch
+        # one-n3), not this page's. THIS CHECK IS RED UNTIL THAT FIX IS MERGED: it is here so the fault is seen by a test and cannot come back unseen.
+        if (-not ($PSVersionTable.PSEdition -ne 'Core' -or $IsWindows)) { Skip 'Settings at 1448 x 860 with a tool missing: the server with no tools is a PC pretending (a Windows PATH); on a real Mac run the app itself' }
+        else {
+            $wn = $null; $edN = $null
+            try {
+                $wn = Start-WsServer $sxRecs $sxStartJson -NoTools
+                $edN = Start-WebEdge ($wn.Url + '&page=settings&menu=open') 1448 860 $wsTmp      # a browser of its own: its own address, its own cookie
+                [void](Invoke-WebCdp $edN 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 860; deviceScaleFactor = 1; mobile = $false })
+                Wait-WebReady $edN 'settings' 60
+                [void](Wait-WebJs $edN 'window.ClipSettingsPage && window.ClipSettingsPage.state && window.ClipSettingsPage.state.st' 20000)
+                $sxToolLine = [string](Invoke-WebJs $edN '(function () { var n = document.getElementById(''tool-note''); return n ? n.textContent : ''''; })()')
+                if (-not $sxToolLine) { Skip 'Settings at 1448 x 860 with a tool missing: this server found its tools and drew no missing-tool line, so there is nothing to judge' }
+                else {
+                    Check 'Settings at the smallest window (1448 x 860) on a Mac with a tool missing: SAVE, Quit and the help switch end inside the window, on Clips and on Look (W1; RED until the shell''s fix for the missing-tool line, branch one-n3, is merged)' {
+                        $late = @(); $nm = @{ save = 'SAVE'; quit = 'Quit'; help = 'the help switch' }
+                        foreach ($vw in 'clips', 'look') {
+                            Invoke-WebJs $edN "document.querySelector('#page-settings #sx-tabs [data-value=$vw]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 400
+                            $o = Invoke-WebJs $edN '(function () { var b = function (sel) { var e = document.querySelector(sel); return (e && e.offsetParent) ? Math.round(e.getBoundingClientRect().bottom) : -1; }; return { winW: window.innerWidth, winH: window.innerHeight, save: b(''#sx-save''), quit: b(''#sx-quit''), help: b(''#sx-help [role=switch]''), bar: b(''#page-settings .sx-foot''), note: b(''#tool-note'') }; })()'
+                            Test-WsSame $o.winW 1448 'the window is 1448 wide'; Test-WsSame $o.winH 860 'the window is 860 tall'
+                            foreach ($k in 'save', 'quit', 'help') {
+                                if ([int]$o.$k -lt 0) { $late += "on $vw $($nm[$k]) is not shown" }
+                                elseif ([int]$o.$k -gt [int]$o.winH) { $late += "on $vw $($nm[$k]) ends $([int]$o.$k - [int]$o.winH) px below the window ($($o.$k) of $($o.winH))" }
+                            }
+                            [void]$wsNotes.Add("Settings $vw at 1448 x 860, a tool missing: the tool line ends at $($o.note), SAVE at $($o.save), Quit at $($o.quit), the help switch at $($o.help), the bar with its status line at $($o.bar), of $($o.winH)")
+                        }
+                        if (@($late).Count) { throw "the bottom bar is cut off: $($late -join '; ')" }
+                    }
+                }
+            } catch { $script:fail++; Write-Output "  FAIL  Settings at the smallest window with a tool missing: the check could not be set up  ->  $($_.Exception.Message)" }
+            finally { if ($edN) { Stop-WebEdge $edN }; Stop-WsServer $wn }
+        }
     }
 } finally {
     foreach ($k in $sxEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $sxEnv[$k]) }
