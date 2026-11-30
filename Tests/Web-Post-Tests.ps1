@@ -377,6 +377,20 @@ try {
             $r = Invoke-WsPost $wp $sp '/api/post/anyway' (@{ name = $poName04 } | ConvertTo-Json -Compress); Test-WsSame $r.Status 200 'a passed clip'
             $r = Invoke-WsPost $wp $sp '/api/post/anyway' '{"name":"nope.mp4"}'; Test-WsSame $r.Status 404 'an unknown clip'
         }
+        Check 'M29 Post it anyway for a clip on record whose folder cannot be found answers the ruled sentence in Said (the page shows it as it is), records nothing, and the queue''s line says so' {
+            $pd = Get-PostedFolder; $gn = 'Folder gone (Hook cut).mp4'; $gf = Join-Path $pd $gn; $gone = Join-Path $wsTmp 'a-folder-that-is-gone'
+            $mapFile = Join-Path $pd 'posted-from.json'; $mapWas = $(if (Test-Path -LiteralPath $mapFile) { [IO.File]::ReadAllBytes($mapFile) } else { $null })
+            try {
+                Copy-Item -LiteralPath (Join-Path $pd $poName04) -Destination $gf
+                $map = Read-PostedMap $pd; $map[$gn] = [pscustomobject][ordered]@{ dir = $gone; clip = 'Gone highlight 09 at 0-09-00'; layout = 'hook'; saved = '2031-01-02T05:00:00'; checked = '2031-01-02T04:00:00' }; Save-PostedMap $pd $map
+                $mapSet = [IO.File]::ReadAllText($mapFile)
+                $r = Invoke-WsPost $wp $sp '/api/post/anyway' (@{ name = $gn } | ConvertTo-Json -Compress); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
+                $x = ($r.Text | ConvertFrom-Json).data; Test-WsSame $x.Ok $false 'Ok'; Test-WsSame $x.Said 'Not recorded. This clip''s folder cannot be found on this computer.' 'Said'
+                Test-WsSame ([IO.File]::ReadAllText($mapFile)) $mapSet 'posted-from.json is untouched'
+                $q = @((Get-PoJson $wp '/api/post').Queue | Where-Object { $_.Name -eq $gn })[0]; Test-WsSame $q.Gate.Line 'Not checked: this clip''s folder cannot be found on this computer' 'the queue''s line'
+                if ([string]$q.Gate.Why -match 'Nothing is on record') { throw "the reason: $($q.Gate.Why)" }
+            } finally { Remove-Item -LiteralPath $gf -Force -ErrorAction SilentlyContinue; if ($null -ne $mapWas) { [IO.File]::WriteAllBytes($mapFile, $mapWas) } else { Remove-Item -LiteralPath $mapFile -Force -ErrorAction SilentlyContinue } }
+        }
         Check 'a draft is a job: Draft-Post.ps1 under the app''s dry setting writes the plain caption (no AI asked); the same clip twice at once is 409; a refused clip without force is 409' {
             $r = Invoke-WsPost $wp $sp '/api/post/draft' (@{ name = $poName04; force = $true } | ConvertTo-Json -Compress); if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }
             $id = ($r.Text | ConvertFrom-Json).data.JobId

@@ -40,6 +40,12 @@ function Save-ClipToPost([string]$File, [string]$PostedDir, [string]$Name, [stri
     if ($loose) { $g = Get-PostedGate (Join-Path $PostedDir $o.Name); $o.Gate = $g }
     $o.Ok = $true; $o.Said = $(if ($g.Anyway) { 'Saved as ready to post, on your say: it had not passed its check.' } else { 'Saved as ready to post.' }); return $o
 }
+# Why a clip that IS on record cannot be read here, as the end of one plain sentence: its folder is not on this computer
+# (moved, or the record came from another machine), or the folder is here but the clip is not in its list (clips.json).
+function Get-PostedLost($e) {
+    if (-not [string]$e.dir -or -not [IO.Directory]::Exists([string]$e.dir)) { return "this clip's folder cannot be found on this computer" }
+    return "this clip is not in its recording's list on this computer"
+}
 # The rule, for a file already in the folder of saved clips (the Post page and the queue ask this before anything goes on).
 function Get-PostedGate([string]$PostedFile) {
     $dir = Split-Path $PostedFile -Parent; $name = Split-Path $PostedFile -Leaf
@@ -51,6 +57,10 @@ function Get-PostedGate([string]$PostedFile) {
     }
     $meta = Read-StageMeta (Join-Path ([string]$e.dir) 'clips.json') ([string]$e.clip)
     $g = Get-ClipPostGate $meta ([string]$e.layout); $g | Add-Member -NotePropertyName Source -NotePropertyValue $e
+    if (-not $meta) {      # the record names a clip that cannot be read here: that is never "nothing is on record" (AMBER 11-30, M29)
+        $lost = Get-PostedLost $e; $g.Line = "Not checked: $lost"
+        $g.Why = "This file came from the clip '$([string]$e.clip)', but $lost, so its check cannot be read. Open it on the computer that made it, or save it again in the Library, under Finished."
+    }
     $ck = $null; if ($meta) { $ck = $meta."check_$([string]$e.layout)" }
     if ($g.Ok -and -not $g.Anyway -and $ck -and [string]$e.checked -cne [string]$ck.checked) {
         $g.Ok = $false; $g.Kind = 'not checked'; $g.Line = 'Not checked: the clip was made again after this copy was saved'; $g.Why = 'The clip was made again after this copy was saved, so the check on record is not for this file. Save it again in the Library, under Finished.'
@@ -76,6 +86,8 @@ function Set-PostedAnyway([string]$PostedFile) {
         # it is NOT the same as "nothing on record", so the record is left exactly as it is and your yes is refused in plain words.
         $g.Line = 'Not recorded: the clip this file came from cannot be found here'
         $g.Why = "Your yes was not recorded. This file came from the clip '$([string]$e.clip)', but its folder ('$([string]$e.dir)') cannot be read on this machine, so there is nowhere to write your call, and the note of where the file came from is left as it is. Open it on the machine that made it, or save it again in the Library, under Finished."
+        $lost = Get-PostedLost $e      # the one sentence the Post page shows as it is (AMBER 11-30, M29)
+        $g | Add-Member -NotePropertyName Said -NotePropertyValue ('Not recorded. ' + $lost.Substring(0, 1).ToUpper() + $lost.Substring(1) + '.') -Force
         return $g
     } else {
         Invoke-StageLocked { $map = Read-PostedMap $dir; $map[$name] = [pscustomobject][ordered]@{ dir = ''; clip = ''; layout = ''; saved = ''; checked = ''; anyway = ([pscustomobject][ordered]@{ by = 'you'; at = (Get-Date).ToString('s'); why = $g.Why }) }; Save-PostedMap $dir $map }

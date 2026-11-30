@@ -116,6 +116,42 @@ Check 'the refusal is not stuck: the folder comes back and the same yes then goe
 Check 'a file with nothing on record is still refused by the rule with the same wording' {
     $w = New-PaWorld; $f = Join-Path $w.Posted 'x.mp4'; [IO.File]::WriteAllText($f, 'x'); $g = Get-PostedGate $f; if ($g.Why -notmatch 'not on record which clip') { throw $g.Why } }
 
+# M29: what the Post page shows after "Post it anyway" (Set-PostAnyway's Said, shown as it is) and the gate line under the clip.
+# The folder-gone sentence is AMBER's ruling (11-30); the clip-not-in-its-list sentence is in the same shape.
+. (Join-Path $root 'Post-Queue-Model.ps1')
+$paGoneSaid = 'Not recorded. This clip''s folder cannot be found on this computer.'
+$paGoneLine = 'Not checked: this clip''s folder cannot be found on this computer'
+Check 'M29 the fault: Post it anyway for a clip whose folder is gone says exactly the ruled sentence, and records nothing' {
+    $w = New-PaWorld; $gone = Join-Path $paTmp 'a-folder-that-is-gone'
+    $f = Add-PaEntry $w 'Gone (Hook cut).mp4' ([pscustomobject]@{ dir = $gone; clip = $w.Clip; layout = 'hook'; checked = '2031-01-02T04:00:00' })
+    $before = Get-PaMapText $w; $a = Set-PostAnyway ([pscustomobject]@{ Path = $f; Name = 'Gone (Hook cut).mp4' })
+    Equal $a.Ok 'False'; Equal $a.Said $paGoneSaid; Equal (Get-PaMapText $w) $before }
+Check 'M29 the gate line for a clip on record whose folder is gone says so, never "Nothing is on record"; posting it is refused with that line' {
+    $w = New-PaWorld; $gone = Join-Path $paTmp 'another-folder-that-is-gone'
+    $f = Add-PaEntry $w 'Gone2 (Hook cut).mp4' ([pscustomobject]@{ dir = $gone; clip = $w.Clip; layout = 'hook'; checked = '2031-01-02T04:00:00' })
+    $g = Get-PostedGate $f; Equal $g.Ok 'False'; Equal $g.Kind 'not checked'; Equal $g.Line $paGoneLine
+    if ($g.Why -match 'Nothing is on record') { throw $g.Why }; if ($g.Why -notmatch [regex]::Escape($w.Clip)) { throw "it does not name the clip: $($g.Why)" }
+    Equal (Get-PostRefusal ([pscustomobject]@{ Path = $f })) "Not posted. $paGoneLine. Post it anyway is under More." }
+Check 'M29 the folder is there but the clip is not in its clips.json: its own sentence, in the same shape (Said and gate line)' {
+    $w = New-PaWorld; $f = Add-PaEntry $w 'Other2 (Hook cut).mp4' ([pscustomobject]@{ dir = $w.Dir; clip = 'Some other clip at 0-09-00'; layout = 'hook'; checked = '2031-01-02T04:00:00' })
+    Equal (Get-PostedGate $f).Line 'Not checked: this clip is not in its recording''s list on this computer'
+    $a = Set-PostAnyway ([pscustomobject]@{ Path = $f; Name = 'Other2 (Hook cut).mp4' }); Equal $a.Ok 'False'; Equal $a.Said 'Not recorded. This clip is not in its recording''s list on this computer.' }
+Check 'M29 the other cases'' words did not change: a yes recorded (folder here, nothing on record, a blank entry, already passes) says what it said before; their gate lines are as before' {
+    $w = New-PaWorld; $f = Add-PaEntry $w 'K (Hook cut).mp4' ([pscustomobject]@{ dir = $w.Dir; clip = $w.Clip; layout = 'hook'; checked = '2031-01-02T04:00:00' })
+    Equal (Get-PostedGate $f).Line 'Failed its check: passed 0 of 1'
+    $a = Set-PostAnyway ([pscustomobject]@{ Path = $f }); Equal $a.Ok 'True'; Equal $a.Said 'Recorded as your call. Nothing is posted yet.'
+    $w = New-PaWorld; $f = Join-Path $w.Posted 'N (Hook cut).mp4'; [IO.File]::WriteAllText($f, 'n')
+    $g = Get-PostedGate $f; Equal $g.Line 'Not checked: where it came from is not on record'; if ($g.Why -notmatch '^It is not on record which clip this file came from') { throw $g.Why }
+    $a = Set-PostAnyway ([pscustomobject]@{ Path = $f }); Equal $a.Ok 'True'; Equal $a.Said 'Recorded as your call. Nothing is posted yet.'
+    $w = New-PaWorld; $f = Add-PaEntry $w 'B (Hook cut).mp4' ([pscustomobject]@{ dir = ''; clip = ''; layout = ''; checked = '' })
+    Equal (Get-PostedGate $f).Line 'Not checked: where it came from is not on record'
+    $a = Set-PostAnyway ([pscustomobject]@{ Path = $f }); Equal $a.Ok 'True'; Equal $a.Said 'Recorded as your call. Nothing is posted yet.'
+    $w = New-PaWorld; $m = Read-StageMeta $w.Meta $w.Clip; $m.check_hook.result = 'passed'; Update-ClipMeta $w.Meta $w.Clip @{ check_hook = $m.check_hook } -OnlyIfExists
+    $f = Add-PaEntry $w 'P (Hook cut).mp4' ([pscustomobject]@{ dir = $w.Dir; clip = $w.Clip; layout = 'hook'; checked = '2031-01-02T04:00:00' })
+    Equal (Get-PostedGate $f).Line 'Passed 0 of 1 checks'      # the made-up check says passed while its one item says fail: the line counts the items
+    $a = Set-PostAnyway ([pscustomobject]@{ Path = $f }); Equal $a.Ok 'True'; Equal $a.Said 'Recorded as your call. Nothing is posted yet.'
+    Equal (Get-ClipPostGate $null 'hook').Why 'Nothing is on record for this clip, so it is not known whether it was checked.' }
+
 # Two different clips given one title must never replace each other's saved video (the title becomes the file name).
 function New-PaTwoClips {
     $script:paN++; $w = Join-Path $paTmp "w$($script:paN)"; $rec = Join-Path $w 'Highlights\2031-02-03 04-05-06'; $posted = Join-Path $w 'Highlights\Posted'

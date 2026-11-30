@@ -91,7 +91,8 @@ function Get-PostRefusal($q) {
 function Set-PostAnyway($q) {
     $g = Set-PostedAnyway $q.Path
     $ok = [bool]($g -and $g.Ok)
-    return @{ Ok = $ok; Said = $(if ($ok) { 'Recorded as your call. Nothing is posted yet.' } else { 'Your yes could not be recorded, so the clip is still refused.' }) }
+    # a refusal that says why (the clip's folder cannot be found: Set-PostedAnyway's Said) is shown as it is (M29)
+    return @{ Ok = $ok; Said = $(if ($ok) { 'Recorded as your call. Nothing is posted yet.' } elseif ($g -and $g.PSObject.Properties['Said'] -and [string]$g.Said) { [string]$g.Said } else { 'Your yes could not be recorded, so the clip is still refused.' }) }
 }
 
 # ---------- the drafts (Post-Queue.ps1:164 Get-Draft, 176-193 Format-Sec and Show-Draft) ----------
