@@ -54,7 +54,7 @@ function Invoke-WsRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [str
     }
     return [pscustomobject]@{ Status = $status; Headers = $hd; Body = $body; Text = [Text.Encoding]::UTF8.GetString($body) }
 }
-function Start-WsServer([string]$Recs, [string]$SettingsJson) {
+function Start-WsServer([string]$Recs, [string]$SettingsJson, [switch]$NoTools) {
     $exe = (Get-Process -Id $PID).Path
     $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12)
     $set = Join-Path $wsTmp "settings-$tag.json"; [IO.File]::WriteAllText($set, $SettingsJson, (New-Object Text.UTF8Encoding($false)))
@@ -62,6 +62,17 @@ function Start-WsServer([string]$Recs, [string]$SettingsJson) {
     $log = Join-Path $wsTmp "log-$tag.log"
     $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
     $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-TestHooks', '-Recordings', $Recs, '-Instance', "sxtest-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log, '-Seam', "SeatsFile=$sxSeatsFile")
+    if ($NoTools) {      # a pretend Mac that finds no ffmpeg, so the shell draws its missing-tool line: as Tests\Web-Menu-Fit-Tests.ps1 Start-MfServer -NoTools does it (the per-test seam, this child's alone; a PATH with no ffmpeg; its own temp, cache, work and trash folders)
+        $argv[-1] = "SeatsFile=$sxSeatsFile;Platform=mac"
+        $d = Join-Path $wsTmp "notools-$tag"; foreach ($sub in 'temp', 'home', 'cache', 'jobs', 'work', 'feedback', 'trash') { [void](New-Item -ItemType Directory -Force (Join-Path $d $sub)) }
+        $sys = [string]$env:SystemRoot; if (-not $sys) { $sys = 'C:\Windows' }
+        $e = $psi.EnvironmentVariables
+        foreach ($k in 'CLIPSTUDIO_RECORDINGS', 'CLIP_PLATFORM', 'CLIP_PLATFORM_TEST', 'ANTHROPIC_API_KEY') { if ($e.ContainsKey($k)) { $e.Remove($k) } }
+        $e['PATH'] = "$sys\System32;$sys;$sys\System32\WindowsPowerShell\v1.0"
+        $e['TEMP'] = Join-Path $d 'temp'; $e['TMP'] = Join-Path $d 'temp'; $e['TMPDIR'] = Join-Path $d 'temp'; $e['HOME'] = Join-Path $d 'home'
+        $e['CLIP_CACHE_DIR'] = Join-Path $d 'cache'; $e['CLIP_JOBS_DIR'] = Join-Path $d 'jobs'; $e['CLIP_WORK_DIR'] = Join-Path $d 'work'; $e['CLIP_FEEDBACK_DIR'] = Join-Path $d 'feedback'
+        $e['CLIP_TRASH_DIR'] = Join-Path $d 'trash'; $e['CLIP_FILEOPS_STUB'] = Join-Path $d 'fileops.log'; $e['CLIP_CLAUDE_EXE'] = Join-Path $d 'no-claude-here.exe'
+    }
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $p = [Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()
@@ -282,7 +293,7 @@ try {
         }
         Check 'every action is a guarded POST: refused without the form token and without Origin (403), and none answers a GET; nothing is changed' {
             $before = Get-SxBytes $w.Settings
-            foreach ($a in 'save', 'detect', 'ask-look', 'preview', 'seats-save', 'seats-rule-add', 'seats-rule-remove', 'ai-save', 'logins-change', 'logins-add', 'ai-test', 'logins-check', 'key-save', 'key-remove') {
+            foreach ($a in 'save', 'detect', 'ask-look', 'clips-more', 'preview', 'seats-save', 'seats-rule-add', 'seats-rule-remove', 'ai-save', 'logins-change', 'logins-add', 'ai-test', 'logins-check', 'key-save', 'key-remove') {
                 $p = "/api/settings/$a"
                 $r = Invoke-WsPost $w $sess $p (New-SxBody @{}) -Drop @('X-Clip-Form'); Test-WsSame $r.Status 403 "$a without the form token"
                 $r = Invoke-WsPost $w $sess $p (New-SxBody @{}) -Drop @('Origin'); Test-WsSame $r.Status 403 "$a without Origin"
@@ -295,6 +306,19 @@ try {
             Test-WsSame ((Get-Content -LiteralPath $w.Settings -Raw | ConvertFrom-Json).ratio) '1:1' 'the other keys kept'
             $r = Invoke-WsPost $w $sess '/api/settings/ask-look' '{"ask":true}'; Test-WsSame (Get-SkinAsk) $true 'askSkin back'
             $r = Invoke-WsPost $w $sess '/api/settings/ask-look' '{"ask":"no"}'; Test-WsSame $r.Status 400 'a word'
+        }
+        Check 'the Clips view''s More fold is kept by the server (settings.json clipsMore), as the menu''s fold is: nothing saved is folded; open and folded are written, read back by GET /api/settings and logged; every other key is kept; a word that is neither is refused' {
+            $was = [IO.File]::ReadAllText($w.Settings)
+            try {
+                Test-WsSame (Get-SxJson $w '/api/settings').ClipsMore 'folded' 'nothing saved yet'
+                $r = Invoke-WsPost $w $sess '/api/settings/clips-more' '{"state":"open"}'; Test-WsSame $r.Status 200 'status'
+                $j = Get-Content -LiteralPath $w.Settings -Raw | ConvertFrom-Json; Test-WsSame $j.clipsMore 'open' 'written'; Test-WsSame $j.ratio '1:1' 'the other keys kept'
+                Test-WsSame (Get-SxJson $w '/api/settings').ClipsMore 'open' 'read back'
+                $r = Invoke-WsPost $w $sess '/api/settings/clips-more' '{"state":"folded"}'; Test-WsSame $r.Status 200 'folded'; Test-WsSame (Get-SxJson $w '/api/settings').ClipsMore 'folded' 'read back folded'
+                foreach ($bad in '{"state":"wide"}', '{"state":"OPEN"}', '{"state":true}', '{}') { $r = Invoke-WsPost $w $sess '/api/settings/clips-more' $bad; Test-WsSame $r.Status 400 "refused: $bad" }
+                Test-WsSame (Get-Content -LiteralPath $w.Settings -Raw | ConvertFrom-Json).clipsMore 'folded' 'a refused word changes nothing'
+                if ((Get-Content -LiteralPath $w.Log -Raw) -notmatch "the Clips view's More fold: folded -> open \(settings\.json 'clipsMore'\)") { throw 'the change is not in the log' }
+            } finally { [IO.File]::WriteAllText($w.Settings, $was) }
         }
         Check 'Detect from Streamlabs answers what it found or why not, and saves nothing (on a computer that cannot read Streamlabs it is 501, and the page hides it)' {
             $before = Get-SxBytes $w.Settings
@@ -477,11 +501,21 @@ try {
                       pvwhich: on(''sx-pv-which''), pvstatus: g(''sx-pv-status'').textContent, from: g(''sx-pv-from'').textContent, detect: !g(''sx-detect'').closest(''.sx-detect'').hidden, look: ''dials: '' + [''sx-list-look'', ''sx-list-fonts'', ''sx-list-accent''].map(function (id) { var d = g(id); var o = d && d.querySelector(''[aria-checked="true"] .text''); return o ? o.textContent.replace(/^Font set /, '''') : ''none''; }).join(''|''), main: Array.prototype.filter.call(document.querySelectorAll(''#page-settings .ui-main''), function (b) { return b.offsetParent; }).length }; })()'
                 Test-WsSame $o.tabs 'Clips|Words|Finding|Look|Who does what|Your AI' 'the tabs'; Test-WsSame $o.sel 'Clips' 'on view'; Test-WsSame $o.clips $true 'Clips shown'; Test-WsSame $o.words $false 'Words hidden'; Test-WsSame $o.pv $true 'the Preview'
                 Test-WsSame $o.ratio '9:16' 'shape'; Test-WsSame $o.fit '4:3' 'whole picture'; Test-WsSame $o.rxtop 'Right person' 'who is on top'; Test-WsSame $o.low 'Under your chin' 'words'; Test-WsSame $o.waits 'After Story' 'waits'; Test-WsSame $o.style 'Pop' 'caption style'
-                Test-WsSame $o.hook 'true' 'Hook cut'; Test-WsSame $o.fill 'false' 'Full screen'; Test-WsSame $o.camx '0' 'cam'; Test-WsSame $o.focus 'police chases' 'focus'; Test-WsSame $o.hooktext 'Big line' 'headline'; Test-WsSame $o.count '8' 'clips per recording'
+                Test-WsSame $o.hook 'true' 'Opening cut'; Test-WsSame $o.fill 'false' 'Full screen'; Test-WsSame $o.camx '0' 'cam'; Test-WsSame $o.focus 'police chases' 'focus'; Test-WsSame $o.hooktext 'Big line' 'headline'; Test-WsSame $o.count '8' 'clips per recording'
                 if ($sxPvWorks) { $pw = Invoke-SxJs '(function () { var p = window.ClipSettingsPage.state.pv, imgs = p.info ? [].concat(p.info.images) : []; var first = ["hook", "gameplay", "story", "fill", "fit", "source"].filter(function (k) { return imgs.indexOf(k) >= 0; })[0]; return { which: p.which, first: first, shown: !document.getElementById("sx-pv-img").hidden, status: document.getElementById("sx-pv-status").textContent }; })()'; Test-WsSame $pw.which $pw.first 'the preview opens on the first layout that IS made with these settings'; Test-WsSame $pw.shown $true 'a picture, not the not-made line'; Test-WsSame $pw.status '' 'no not-made line' }
                 if ($sxPvWorks) { if ($o.from -notmatch [regex]::Escape("From $(Split-Path $sxClip -Leaf) at 0:0")) { throw "from: $($o.from)" } }
                 else { Test-WsSame $o.pvstatus 'The preview could not be made. See Activity on Recordings.' 'where Convert-Clip cannot run'; Test-WsSame $o.from '' 'no clip line' }
                 Test-WsSame $o.detect ([IO.Path]::DirectorySeparatorChar -eq '\') 'Detect shown only where it works'; Test-WsSame $o.look 'dials: Control room|Control room type|The look''s own' 'the three lists show the saved look, type and accent'; Test-WsSame $o.main 1 'one main button'
+            }
+            Check 'AMBER 8:31 pm: the format has ONE name, Opening cut: the layout switch and the preview choice say it, no text or tooltip of the Settings page and no line of its script says the old name, and what the page keeps and posts is still the key (layoutHook, hook)' {
+                $old = 'Hook' + ' cut'      # the old name, built here so this file does not pin it as a word of its own
+                $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\settings\page.js')); if ($js.Contains($old)) { throw "page.js still holds '$old'" }
+                $o = Invoke-SxJs '(function () { var p = document.getElementById(''page-settings''); var tips = Array.prototype.map.call(p.querySelectorAll(''[title]''), function (e) { return e.getAttribute(''title''); }).join('' | '');
+                    var pv = document.querySelector(''#sx-pv-which [data-value="hook"]''), st = window.ClipSettingsPage.state.st;
+                    return { sw: document.querySelector(''#sx-l-hook .text'').textContent, pv: pv ? pv.textContent : ''none'', text: p.textContent, tips: tips, key: typeof st.layoutHook, which: window.ClipSettingsPage.state.pv.which }; })()'
+                Test-WsSame $o.sw 'Opening cut' 'the layout switch'; Test-WsSame $o.pv 'Opening cut' 'the preview choice'
+                if (([string]$o.text).Contains($old)) { throw "the page still shows '$old'" }; if (([string]$o.tips).Contains($old)) { throw "a tooltip still says '$old'" }
+                Test-WsSame $o.key 'boolean' 'the choice is still kept as layoutHook'; if (@('hook', 'gameplay', 'story', 'fill', 'fit', 'source') -cnotcontains [string]$o.which) { throw "the preview's own key is '$($o.which)'" }
             }
             Check 'the Preview: Whole picture shows its still, served from the job''s answer; Another frame draws again 6 s on' {
                 if (-not $sxPvWorks) { Invoke-SxJs 'document.querySelector(''#sx-pv-which [data-value="fit"]'').click(); 1' | Out-Null; Test-WsSame (Invoke-SxJs 'document.getElementById(''sx-pv-img'').hidden') $true 'no still where Convert-Clip cannot run'; return }
@@ -500,11 +534,13 @@ try {
                 $seen = @(); $rings = @()
                 for ($i = 0; $i -lt 50; $i++) { Send-SxKey 'Tab'; $seen += (Invoke-SxJs '(function (a) { return a ? ((a.id || (a.closest(''[id]'') ? a.closest(''[id]'').id : a.tagName)) + '':'' + (a.getAttribute(''role'') || a.tagName) + '':'' + (a.textContent || a.value || '''').trim().slice(0, 18)) : ''''; })(document.activeElement)'); $rings += (Invoke-SxJs 'getComputedStyle(document.activeElement).outlineStyle') }
                 $ids = @($seen | ForEach-Object { ($_ -split ':')[0] })
-                $want = @('sx-tabs', 'sx-ratio', 'sx-l-hook', 'sx-fit', 'sx-l-story', 'sx-rxpic', 'sx-camx', 'sx-pv-which', 'sx-pv-refresh', 'sx-help', 'sx-save')
+                # AMBER 12:53 pm: the CapCut kit (only where CapCut can be done) and House finish are stops inside More now, after the facecam fields; Quit is the bottom bar's first stop, before the help switch and SAVE
+                $kitShown = [bool](Invoke-SxJs '!document.getElementById(''sx-kit'').hidden')
+                $want = @('sx-tabs', 'sx-ratio', 'sx-l-hook', 'sx-fit', 'sx-l-story', 'sx-rxpic', 'sx-camx'); if ($kitShown) { $want += 'sx-kit' }; $want += @('sx-finish', 'sx-pv-which', 'sx-pv-refresh', 'sx-quit', 'sx-help', 'sx-save')
                 $at = -1; foreach ($x in $want) { $k = [Array]::IndexOf($ids, $x, $at + 1); if ($k -lt 0) { throw "Tab never reached $x after position ${at}: $($seen -join ' | ')" }; $at = $k }
                 for ($i = 0; $i -lt $ids.Count; $i++) { if ($rings[$i] -match '^none' -and $ids[$i] -ne 'BODY') { throw "no focus ring on $($seen[$i])" } }
                 [void](Invoke-WebCdp $script:sxE 'Page.bringToFront' @{})      # the last Tab leaves the page for the browser's own bar; hand the keys back
-                [void]$wsNotes.Add("Settings page Tab order: $(($seen | Select-Object -First 22) -join ' > ')")
+                [void]$wsNotes.Add("Settings page Tab order: $(($seen | Select-Object -First 26) -join ' > ')")
                 Invoke-SxJs 'document.querySelector(''#sx-tabs [aria-selected="true"]'').focus(); 1' | Out-Null; Send-SxKey 'Right'
                 Test-WsSame (Invoke-SxJs '!document.getElementById(''sx-view-words'').hidden') $true 'Words after Right'
                 Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="clips"]'').click(); document.querySelector(''#sx-l-fill [role=switch]'').focus(); 1' | Out-Null; Send-SxKey 'Space'
@@ -568,13 +604,21 @@ try {
             }
             Check 'the preview box is 450 px tall and the whole Clips view fits the 1448 x 889 window with no page scroll; the empty line is the one grey line' {
                 Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="clips"]'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 300
-                $o = Invoke-SxJs '({ box: Math.round(document.getElementById(''sx-pv-box'').getBoundingClientRect().height), docH: document.documentElement.scrollHeight, winH: window.innerHeight, bodyH: document.body.scrollHeight, foot: Math.round(document.getElementById(''sx-save'').getBoundingClientRect().bottom), col: [document.getElementById(''sx-preview'').scrollHeight, document.getElementById(''sx-preview'').clientHeight], btns: [Math.round(document.getElementById(''sx-pv-refresh'').getBoundingClientRect().bottom), Math.round(document.getElementById(''sx-pv-next'').getBoundingClientRect().bottom)], empty: getComputedStyle(document.getElementById(''sx-pv-status'')).color === getComputedStyle(document.querySelector(''.ui-sub'')).color })'
+                $o = Invoke-SxJs '({ page: Math.round(document.getElementById(''page-settings'').getBoundingClientRect().height), box: Math.round(document.getElementById(''sx-pv-box'').getBoundingClientRect().height), docH: document.documentElement.scrollHeight, winH: window.innerHeight, bodyH: document.body.scrollHeight, foot: Math.round(document.getElementById(''sx-save'').getBoundingClientRect().bottom), col: [document.getElementById(''sx-preview'').scrollHeight, document.getElementById(''sx-preview'').clientHeight], btns: [Math.round(document.getElementById(''sx-pv-refresh'').getBoundingClientRect().bottom), Math.round(document.getElementById(''sx-pv-next'').getBoundingClientRect().bottom)], empty: getComputedStyle(document.getElementById(''sx-pv-status'')).color === getComputedStyle(document.querySelector(''.ui-sub'')).color })'
                 [void]$wsNotes.Add("Settings Clips view at 1448 x 889: preview box $($o.box) px, document $($o.docH) px of $($o.winH), SAVE bottom at $($o.foot)")
-                Test-WsSame $o.box 450 'the preview box'
+                # the page is never taller than the room the shell gives it (W1, 11-30). This window gives it a pixel or two less than its 790 (the window's own rim), and the picture's box
+                # may give up exactly that and no more: with the full 790 px it is 450 px, to the pixel
+                $short = [Math]::Max(0, 790 - [int]$o.page)
+                if ($short -gt 2) { throw "the page is $($o.page) px high in this window, $short px short of its 790" }
+                if ([int]$o.box -gt 450 -or [int]$o.box -lt 450 - $short) { throw "the preview box is $($o.box) px tall: it is 450 px, less at most the $short px the page is short of its 790" }
                 if ($o.docH -gt $o.winH -or $o.bodyH -gt $o.winH) { throw "the page scrolls: document $($o.docH), body $($o.bodyH), window $($o.winH)" }
                 if ([int]$o.col[0] -gt [int]$o.col[1]) { throw "the Preview column scrolls: scrollHeight $($o.col[0]) > clientHeight $($o.col[1])" }
                 if ([int]$o.btns[0] -gt $o.winH -or [int]$o.btns[1] -gt $o.winH) { throw "Refresh / Another frame are below the viewport: $($o.btns -join ', ') of $($o.winH)" }
                 if ($o.foot -gt $o.winH) { throw "SAVE is below the window: $($o.foot)" }
+            }
+            Check 'AMBER 1:23 pm (1): a worded button carries no icon: Refresh and Detect from Streamlabs are words alone' {
+                $o = Invoke-SxJs '(function () { var has = function (id) { var b = document.getElementById(id); return b ? (b.querySelector(''svg'') ? ''an icon'' : ''words alone: '' + b.textContent.trim()) : ''not on the page''; }; return { refresh: has(''sx-pv-refresh''), detect: has(''sx-detect'') }; })()'
+                Test-WsSame $o.refresh 'words alone: Refresh' 'Refresh'; Test-WsSame $o.detect 'words alone: Detect from Streamlabs' 'Detect from Streamlabs'
             }
             Check 'a tab whose part is changed and not saved carries the changed mark (markChanged); Save clears it; the other tabs are not marked' {
                 Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="words"]'').click(); document.querySelector(''#sx-view-words [role=switch]'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 300
@@ -582,6 +626,16 @@ try {
                 if (@($m -split ',') -notcontains 'words') { throw "Words is not marked: '$m'" }; if (@($m -split ',' | Where-Object { $_ -in 'clips', 'finding', 'look', 'seats' }).Count) { throw "a tab nothing was changed on is marked: '$m'" }      # (Your AI may still carry the mark of the pilot the Your AI check left changed)
                 Invoke-SxJs 'document.getElementById(''sx-save'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 1500
                 Test-WsSame (Invoke-SxJs 'document.querySelectorAll(''#sx-tabs .changed'').length') 0 'no mark after Save (it saves every changed part)'
+            }
+            Check 'AMBER 1:23 pm (1): no worded button of the Settings page carries an icon, on any of the six views (a fold keeps its chevron by her ruling; the bin on a red two-press delete is her open call and is not judged here)' {
+                $with = @()
+                foreach ($vw in 'clips', 'words', 'finding', 'look', 'seats', 'ai') {
+                    Invoke-SxJs "document.querySelector('#page-settings #sx-tabs [data-value=$vw]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 300
+                    $o = Invoke-SxJs '(function () { return Array.prototype.filter.call(document.querySelectorAll(''#page-settings button''), function (b) { return b.offsetParent && b.querySelector(''svg'') && b.textContent.trim() && !b.classList.contains(''ui-stop'') && !(b.parentElement && b.parentElement.classList.contains(''ui-fold'')); }).map(function (b) { return b.id || b.textContent.trim().slice(0, 24); }); })()'
+                    $with += @($o | Where-Object { $_ } | ForEach-Object { "$vw/$_" })
+                }
+                if (@($with).Count) { throw "a worded button with an icon: $($with -join ', ')" }
+                Invoke-SxJs "document.querySelector('#page-settings #sx-tabs [data-value=clips]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 300
             }
             Check 'the shell''s hand-over: showPage(seats, { seat }) opens Who does what with that seat chosen; showPage(settings, { view }) opens that view' {
                 Invoke-SxJs 'ClipStudio.showPage(''seats'', { seat: ''gate'' }); 1' | Out-Null
@@ -593,6 +647,63 @@ try {
                 # waits for the view to arrive (10 s at most, as the seat wait above), not a fixed 600 ms: the check below still fails if it never does (JOIN 2)
                 Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if (window.ClipSettingsPage.state.view === ''words'' || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
                 Test-WsSame (Invoke-SxJs 'window.ClipSettingsPage.state.view') 'words' 'settings { view: words }'
+            }
+            Check 'AMBER 12:53 pm: the Look view holds only Look, Type, Accent and the opening switch, its rows divided by hairlines with only the chosen row filled; the CapCut kit and House finish are on Clips, inside More, under the one label Editing, and are saved from there as before; How much to show labels the Whole picture choice' {
+                Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="clips"]'').click(); (function () { var b = document.querySelector(''#sx-clips-more > button''); if (b && b.getAttribute(''aria-expanded'') !== ''true'') { b.click(); } return 1; })()' | Out-Null; Start-Sleep -Milliseconds 300
+                $o = Invoke-SxJs '(function () { var g = function (id) { return document.getElementById(id); }; var inside = function (id, box) { return !!(g(id) && g(box) && g(box).contains(g(id))); }; var texts = function (sel) { return Array.prototype.map.call(document.querySelectorAll(sel), function (e) { return e.textContent; }).join(''|''); };
+                    var rows = Array.prototype.slice.call(document.querySelectorAll(''#sx-view-look .ui-pick'')); var boxed = rows.filter(function (r) { var c = getComputedStyle(r); return c.borderTopWidth !== ''0px'' || c.borderLeftWidth !== ''0px'' || c.borderRightWidth !== ''0px''; }).length;
+                    var filled = rows.filter(function (r) { return getComputedStyle(r).backgroundColor !== ''rgba(0, 0, 0, 0)''; }).map(function (r) { return r.getAttribute(''aria-checked''); }).join('','');
+                    var lab = g(''sx-fit'') ? g(''sx-fit'').previousElementSibling : null;
+                    return { lookIds: Array.prototype.map.call(g(''sx-view-look'').querySelectorAll(''[id]''), function (e) { return e.id; }).join('',''), lookLabels: texts(''#sx-view-look .ui-label''), rows: rows.length, boxed: boxed, filled: filled,
+                      edIn: inside(''sx-editing'', ''sx-clips-more''), kitIn: inside(''sx-kit'', ''sx-editing''), finIn: inside(''sx-finish'', ''sx-editing''), lineIn: inside(''sx-finish-line'', ''sx-editing''), edLabels: texts(''#sx-editing .ui-label''), finShown: !!(g(''sx-finish'') && g(''sx-finish'').offsetParent),
+                      fitLabel: lab ? lab.textContent : ''none'', fitShown: !!(lab && lab.offsetParent) }; })()'
+                Test-WsSame $o.lookIds 'sx-looks,sx-list-look,sx-list-fonts,sx-list-accent,sx-asklook' 'what the Look view holds, and nothing else'; Test-WsSame $o.lookLabels 'Look|Type|Accent' 'its three labels'
+                if ([int]$o.rows -lt 3) { throw "the Look view has only $($o.rows) rows" }
+                Test-WsSame $o.boxed 0 'Look rows with a line at the top or a side (an outlined box)'; Test-WsSame $o.filled 'true,true,true' 'the filled rows are the three chosen ones'
+                Test-WsSame $o.edIn $true 'Editing is inside More'; Test-WsSame $o.kitIn $true 'the kit is under Editing'; Test-WsSame $o.finIn $true 'House finish is under Editing'; Test-WsSame $o.lineIn $true 'the finish pack''s line is with it'
+                Test-WsSame $o.edLabels 'Editing' 'one small label over both'; Test-WsSame $o.finShown $true 'House finish shows on Clips with More open'
+                Test-WsSame $o.fitLabel 'How much to show' 'the label over Original, 4:3, 1:1'; Test-WsSame $o.fitShown $true 'and it shows while Whole picture is on'
+                # they behave as they did on Look: a press changes the choice and marks the tab it is on now; SAVE writes both to the file
+                $b = Invoke-SxJs '(function () { var s = window.ClipSettingsPage.state, kit = document.getElementById(''sx-kit''), kitShown = !kit.hidden, kit0 = !!s.st.editKit; if (kitShown) { kit.querySelector(''[role=switch]'').click(); } document.querySelector(''#sx-finish [data-value="clips"]'').click();
+                    return { kitShown: kitShown, kit0: kit0, kit1: !!s.st.editKit, fin: s.st.resolveFinish, mark: document.querySelector(''#sx-tabs [data-value="clips"]'').classList.contains(''changed''), lookMark: document.querySelector(''#sx-tabs [data-value="look"]'').classList.contains(''changed'') }; })()'
+                if ($b.kitShown) { Test-WsSame $b.kit1 (-not $b.kit0) 'the kit switch flips the choice' }
+                Test-WsSame $b.fin 'clips' 'House finish: Only clips I turn on'; Test-WsSame $b.mark $true 'the Clips tab carries the changed mark'; Test-WsSame $b.lookMark $false 'the Look tab does not'
+                Invoke-SxJs 'document.getElementById(''sx-save'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 1500
+                $j = Get-Content -LiteralPath $wq.Settings -Raw | ConvertFrom-Json; Test-WsSame $j.resolveFinish 'clips' 'House finish saved'
+                if ($b.kitShown) { Test-WsSame ([bool]$j.editKit) $b.kit1 'the kit saved' }
+            }
+            Check 'AMBER 12:53 pm: Quit Clip Studio is at the left end of the bottom bar on every view, left of the help switch and SAVE; one press only asks, and the line it asks with names unsaved changes while there are some' {
+                $q = @()
+                foreach ($vw in 'clips', 'words', 'finding', 'look', 'seats', 'ai') {
+                    Invoke-SxJs "document.querySelector('#sx-tabs [data-value=`"$vw`"]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 300
+                    $r = Invoke-SxJs '(function () { var q = document.getElementById(''sx-quit''), f = document.querySelector(''#page-settings .sx-foot''), s = document.getElementById(''sx-save''), h = document.getElementById(''sx-help''); if (!q || !q.offsetParent) { return ''is not shown''; } if (!f || !f.contains(q)) { return ''is not in the bottom bar''; }
+                        var qr = q.getBoundingClientRect(), fr = f.getBoundingClientRect(); if (qr.left - fr.left > 2) { return ''is '' + Math.round(qr.left - fr.left) + '' px in from the left end of the bar''; } if (qr.right > h.getBoundingClientRect().left || qr.right > s.getBoundingClientRect().left) { return ''is not left of the help switch and SAVE''; } return ''ok''; })()'
+                    if ("$r" -ne 'ok') { $q += "on $vw it $r" }
+                }
+                if (@($q).Count) { throw "Quit Clip Studio: $($q -join '; ')" }
+                Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="clips"]'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 300
+                # one script, nothing between its steps: Quit is never pressed twice while it is armed (the wrap's own disarm puts it down in between), so nothing here can stop the server
+                $a = Invoke-SxJs '(function () { var q = document.getElementById(''sx-quit''), w = q.parentElement, s = window.ClipSettingsPage.state, sw = document.querySelector(''#sx-l-story [role=switch]''), out = {}; out.dirty0 = !!(s.dirty.settings || s.dirty.seats || s.dirty.ai);
+                    q.click(); out.clean = w.querySelector(''.ask'').textContent; w.disarm(); sw.click(); out.dirty1 = !!s.dirty.settings; q.click(); out.unsaved = w.querySelector(''.ask'').textContent; out.armed = q.classList.contains(''ui-armed''); w.disarm(); out.left = q.classList.contains(''ui-armed''); sw.click(); return out; })()'
+                Test-WsSame $a.dirty0 $false 'nothing unsaved before the first press'; Test-WsSame $a.clean 'Press again to stop Clip Studio.' 'the line with nothing unsaved'
+                Test-WsSame $a.dirty1 $true 'a switch flipped is a change not saved'; Test-WsSame $a.unsaved 'You have unsaved changes. Press again to quit without saving.' 'the line with a change not saved'
+                Test-WsSame $a.armed $true 'one press arms it'; Test-WsSame $a.left $false 'and it is put down again'
+                Test-WsSame (Invoke-WsRaw $wq.Port '/api/shell' @{ 'X-Clip-Token' = $wq.Token }).Status 200 'the server still answers'
+            }
+            Check 'AMBER 11:15 am: mono is never under 12 px: no shown text in a mono face is smaller on any of the six views (the chips The app''s plan and a login''s state were 11 px)' {
+                $small = @(); $seen = 0
+                foreach ($vw in 'clips', 'words', 'finding', 'look', 'seats', 'ai') {
+                    Invoke-SxJs "document.querySelector('#page-settings #sx-tabs [data-value=$vw]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 300
+                    $o = Invoke-SxJs '(function () { var bad = [], seen = 0, all = document.querySelectorAll(''#page-settings *'');
+                        for (var i = 0; i < all.length; i++) { var e = all[i]; if (!e.offsetParent) { continue; } var own = (e.tagName === ''INPUT'' || e.tagName === ''TEXTAREA'');
+                          for (var k = 0; k < e.childNodes.length && !own; k++) { if (e.childNodes[k].nodeType === 3 && e.childNodes[k].nodeValue.trim()) { own = true; } } if (!own) { continue; }
+                          var cs = getComputedStyle(e), first = cs.fontFamily.split('','')[0].replace(/["'']/g, '''').trim(); if (!/mono/i.test(first)) { continue; } seen++;
+                          if (parseFloat(cs.fontSize) < 12) { bad.push((e.id || (typeof e.className === ''string'' && e.className) || e.tagName) + '' ['' + String(e.textContent || e.value || '''').trim().slice(0, 24) + ''] '' + cs.fontSize + '' '' + first); } }
+                        return { bad: bad, seen: seen }; })()'
+                    $seen += [int]$o.seen; $small += @($o.bad | Where-Object { $_ } | ForEach-Object { "$vw/$_" })
+                }
+                if ($seen -lt 10) { throw "only $seen pieces of mono text were found on the six views: the check did not see the page's labels" }
+                if (@($small).Count) { throw "mono under 12 px: $($small -join '; ')" }
             }
             Check 'every click target of the page is at least 44 px tall in every view, gold is on SAVE only, and Quit takes two presses (one press stops nothing)' {
                 $small = @(); $gold = @()
@@ -609,7 +720,57 @@ try {
                 Test-WsSame (Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="seats"]'').click() || 1; 1') 1 'x' | Out-Null
                 Test-WsSame (Invoke-WsRaw $wq.Port '/api/shell' @{ 'X-Clip-Token' = $wq.Token }).Status 200 'the server still answers after one press'
             }
+            Check 'AMBER 12:06 pm: the More fold remembers, by the server and not by the browser (whose own store is per address, and the address changes at each start): a press writes clipsMore, and a fresh load of the page shows the fold as it was left, folded and then open' {
+                foreach ($f in 'Web\pages\settings\page.js', 'Web\pages\brand\page.js') { $js = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($bad in 'localStorage', 'sessionStorage', 'indexedDB') { if ($js.Contains($bad)) { throw "$f keeps something in the browser's own store ($bad), which a new start forgets" } } }
+                foreach ($want in 'folded', 'open') {
+                    Invoke-SxJs "(function () { document.querySelector('#sx-tabs [data-value=clips]').click(); var b = document.querySelector('#sx-clips-more > button'); if ((b.getAttribute('aria-expanded') === 'true') !== ('$want' === 'open')) { b.click(); } return 1; })()" | Out-Null
+                    $ok = $false; for ($i = 0; $i -lt 50 -and -not $ok; $i++) { Start-Sleep -Milliseconds 100; try { $ok = ([string](Get-Content -LiteralPath $wq.Settings -Raw | ConvertFrom-Json).clipsMore -eq $want) } catch { $ok = $false } }
+                    if (-not $ok) { throw "after the press, settings.json does not say clipsMore = $want" }
+                    Invoke-SxJs 'window.sxBeforeLoad = 1; 1' | Out-Null      # a mark on the page as it is now: the fresh page has none, so what is read below cannot be the old page
+                    [void](Invoke-WebCdp $script:sxE 'Page.navigate' @{ url = ($wq.Url + '&page=settings&menu=folded') }); Start-Sleep -Milliseconds 300; Wait-WebReady $script:sxE 'settings' 60
+                    if (-not (Wait-WebJs $script:sxE '!window.sxBeforeLoad && window.ClipSettingsPage && window.ClipSettingsPage.state && window.ClipSettingsPage.state.st' 20000)) { throw 'the settings did not load on a fresh page' }
+                    Test-WsSame (Invoke-SxJs 'document.querySelector(''#sx-clips-more > button'').getAttribute(''aria-expanded'')') $(if ($want -eq 'open') { 'true' } else { 'false' }) "the fold after a fresh load, left $want"
+                    Test-WsSame (Invoke-SxJs '!document.querySelector(''#sx-clips-more > .body'').hidden') ($want -eq 'open') "its body after a fresh load, left $want"
+                }
+            }
         } finally { if ($edge) { Stop-SxEdge $edge }; Stop-WsServer $wq }
+        # ---------- the smallest window on a Mac with a tool missing (W1 of the look review of 11-30) ----------
+        # The check above ('the whole Clips view fits the 1448 x 889 window') could not see this, for two reasons: its window is 889 tall, 29 px more than the smallest the app allows,
+        # and its server finds ffmpeg, so the shell draws no missing-tool line. With that line (19 px and its 12 px margin, Web\app.css #tool-note) the page is pushed down 31 px, and at
+        # 1448 x 860 the bottom bar ends below the window: SAVE by 13 px, Quit by 1 px, the help switch by 5 px (measured in the pictures of 11-30). Two fixes meet here. This page's:
+        # its root is never taller than the room it is given (page.css), which by itself brings SAVE, Quit and the help switch back inside. The SHELL's (branch one-n3, d09b0c5): the
+        # line lies in the page area's own top padding, so the room the page is given ends where the page area ends; until then the page still starts 31 px low and the bar's status
+        # line ends about 10 px below the window. THIS CHECK IS RED UNTIL THE SHELL'S FIX IS MERGED INTO THIS BRANCH: it judges the whole bar, its status line too.
+        if (-not ($PSVersionTable.PSEdition -ne 'Core' -or $IsWindows)) { Skip 'Settings at 1448 x 860 with a tool missing: the server with no tools is a PC pretending (a Windows PATH); on a real Mac run the app itself' }
+        else {
+            $wn = $null; $edN = $null
+            try {
+                $wn = Start-WsServer $sxRecs $sxStartJson -NoTools
+                $edN = Start-WebEdge ($wn.Url + '&page=settings&menu=open') 1448 860 $wsTmp      # a browser of its own: its own address, its own cookie
+                [void](Invoke-WebCdp $edN 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 860; deviceScaleFactor = 1; mobile = $false })
+                Wait-WebReady $edN 'settings' 60
+                [void](Wait-WebJs $edN 'window.ClipSettingsPage && window.ClipSettingsPage.state && window.ClipSettingsPage.state.st' 20000)
+                $sxToolLine = [string](Invoke-WebJs $edN '(function () { var n = document.getElementById(''tool-note''); return n ? n.textContent : ''''; })()')
+                if (-not $sxToolLine) { Skip 'Settings at 1448 x 860 with a tool missing: this server found its tools and drew no missing-tool line, so there is nothing to judge' }
+                else {
+                    Check 'Settings at the smallest window (1448 x 860) on a Mac with a tool missing: the whole bottom bar (Quit, the help switch, SAVE and the status line under it) ends inside the window, on Clips and on Look (W1; RED until the shell''s fix for the missing-tool line, one-n3 d09b0c5, is merged)' {
+                        $late = @(); $nm = @{ save = 'SAVE'; quit = 'Quit'; help = 'the help switch'; bar = 'the bar with its status line' }
+                        foreach ($vw in 'clips', 'look') {
+                            Invoke-WebJs $edN "document.querySelector('#page-settings #sx-tabs [data-value=$vw]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 400
+                            $o = Invoke-WebJs $edN '(function () { var b = function (sel) { var e = document.querySelector(sel); return (e && e.offsetParent) ? Math.round(e.getBoundingClientRect().bottom) : -1; }; return { winW: window.innerWidth, winH: window.innerHeight, save: b(''#sx-save''), quit: b(''#sx-quit''), help: b(''#sx-help [role=switch]''), bar: b(''#page-settings .sx-foot''), note: b(''#tool-note'') }; })()'
+                            Test-WsSame $o.winW 1448 'the window is 1448 wide'; Test-WsSame $o.winH 860 'the window is 860 tall'
+                            foreach ($k in 'save', 'quit', 'help', 'bar') {
+                                if ([int]$o.$k -lt 0) { $late += "on $vw $($nm[$k]) is not shown" }
+                                elseif ([int]$o.$k -gt [int]$o.winH) { $late += "on $vw $($nm[$k]) ends $([int]$o.$k - [int]$o.winH) px below the window ($($o.$k) of $($o.winH))" }
+                            }
+                            [void]$wsNotes.Add("Settings $vw at 1448 x 860, a tool missing: the tool line ends at $($o.note), SAVE at $($o.save), Quit at $($o.quit), the help switch at $($o.help), the bar with its status line at $($o.bar), of $($o.winH)")
+                        }
+                        if (@($late).Count) { throw "the bottom bar is cut off: $($late -join '; ')" }
+                    }
+                }
+            } catch { $script:fail++; Write-Output "  FAIL  Settings at the smallest window with a tool missing: the check could not be set up  ->  $($_.Exception.Message)" }
+            finally { if ($edN) { Stop-WebEdge $edN }; Stop-WsServer $wn }
+        }
     }
 } finally {
     foreach ($k in $sxEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $sxEnv[$k]) }

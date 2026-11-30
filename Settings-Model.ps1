@@ -51,6 +51,14 @@ function Get-SmSettingsToSave($v) {
     $out['blur'] = [bool]$v.layoutFit; $out['crop'] = [bool]$v.layoutFill
     return $out
 }
+# The Clips view's More fold as he left it: 'open', or 'folded' (also when nothing is saved yet). The key clipsMore in settings.json, kept the way the menu's fold is (Skin-Picker.ps1
+# Get-MenuFold, key menu). It is kept here and not in the page's own browser store because that store is per address, and the engine takes a free port at each start
+# (Serve-ClipStudio.ps1), so the browser forgot it at every start (AMBER 12:06 pm: the fold remembers whether he left it open).
+function Get-SmClipsMore {
+    $raw = Get-SmRawSettings
+    if ($raw -and ([string]$raw.clipsMore).Trim().ToLower() -eq 'open') { return 'open' }
+    return 'folded'
+}
 # What this computer can do on the Settings page. Platform.ps1's Get-ClipCapabilities (P1) answers when it is there; until then Windows is the one machine with
 # Streamlabs' scene and the CapCut kit. SaveKey: whether a key can be kept here at all (KeyWhere says where, in plain words).
 function Get-SmCan {

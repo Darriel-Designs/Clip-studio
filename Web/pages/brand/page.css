@@ -12,7 +12,10 @@
 /* Fluid (data-fluid on its root; the shell widens #content while Brand is shown). The head and the right column take the width that is left; the page preview keeps its 700 x 640 and is scaled
    down (down to 0.6) when the window is narrower than 1340, so nothing is cut and nothing scrolls sideways. --br-over is where the layout starts beside the open menu (the shell's --menu-beside: the cover and the one gap),
    --br-s the preview's scale and --br-lw its width now: page.js sets all three, and the pieces below move with the fold (none under reduced motion). */
-#page-brand { position: relative; width: 100%; height: 790px; --br-over: 0px; --br-s: 1; --br-lw: 700px; }
+/* Its own 790 px, and never more than the room the shell gives it (W1 of the look review of 11-30: a window under 890 px high, or the shell's missing-tool line above the page).
+   Its pieces are placed, not flowed, so page.js fits them to a shorter root (fitFluid): the left column is scaled to the room under the head as it already is to a narrow window,
+   and --br-short, what the root is short of 790 px, is taken off the page check's list. With 790 px or more of room --br-short is 0px and nothing changes. */
+#page-brand { position: relative; width: 100%; height: 790px; max-height: 100%; --br-over: 0px; --br-s: 1; --br-lw: 700px; --br-short: 0px; }
 @media (prefers-reduced-motion: reduce) { #br-head, #br-left, #br-right { transition: none !important; } }
 
 /* ---------- the head ---------- */
@@ -129,7 +132,7 @@ input.br-nextbox { flex: none; width: 64px; font-family: var(--font-label, var(-
 .br-dot { flex: none; width: 7px; height: 7px; margin: 6px 9px 0 0; background: var(--faint); }
 .br-dot.bad { background: var(--text); }
 #br-check { position: relative; margin-top: 8px; border-top: 1px solid var(--hair); }
-#br-check > .body { max-height: 186px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+#br-check > .body { max-height: max(60px, calc(186px - var(--br-short, 0px))); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
 #br-count { position: absolute; right: 4px; top: 13px; font-family: var(--font); font-size: 15px; color: var(--sub); pointer-events: none; }
 
 /* the type-pair dial (W-0642): each choice shows its headline and series label in its own faces, then its name and its two faces' names */
