@@ -48,7 +48,7 @@ function Get-LibAt([string]$base) { $m = [regex]::Match([string]$base, ' at (?<a
 # told by its name rather than by a backslash pattern. Get-Made's own name pattern (no " v2" versions) is kept as it is.
 function Read-LibMeta([string]$dir) {
     $f = Join-Path $dir 'clips.json'
-    if (Test-Path -LiteralPath $f) { try { return @((Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
+    if (Test-Path -LiteralPath $f) { try { return @((Read-TextShared $f | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
     return @()
 }
 function Get-LibSavedName($m) {

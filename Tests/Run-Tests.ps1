@@ -73,6 +73,42 @@ Check 'a new file is written' { Save-TextSafe (Join-Path $tmp 'a.json') '{"n":1}
 Check 'an existing file is replaced' { Save-TextSafe (Join-Path $tmp 'a.json') '{"n":2}'; Equal ([IO.File]::ReadAllText((Join-Path $tmp 'a.json'))) '{"n":2}' }
 Check 'no side files are left behind' { Equal (@(Get-ChildItem $tmp -Filter *.tmp).Count) 0 }
 Check 'the file has no byte-order mark' { Equal ([IO.File]::ReadAllBytes((Join-Path $tmp 'a.json'))[0]) 123 }
+# M28 (11-30): a recording's clips.json is read whole while it is being replaced. The web server read it with Get-Content -Raw while a job swapped it
+# (Save-TextSafe), and errors.log got "being used by another process" (Home-Model.ps1:124); Read-TextShared opens it so the swap can go on and tries again.
+Check 'M28 (a): Read-TextShared gives back exactly the text written: UTF-8 without and with a byte-order mark (the mark is not part of the text), letters past ASCII, and nothing for an empty file, as Get-Content -Raw gives' {
+    $s = 'clip ' + [string][char]0x00E9 + [string][char]0x2019 + [char]::ConvertFromUtf32(0x1F480) + " end`r`nline two"
+    $p = Join-Path $tmp 'm28a.json'
+    [IO.File]::WriteAllText($p, $s, (New-Object Text.UTF8Encoding($false))); Equal (Read-TextShared $p) $s
+    [IO.File]::WriteAllText($p, $s, (New-Object Text.UTF8Encoding($true))); if ([IO.File]::ReadAllBytes($p)[0] -ne 0xEF) { throw 'no byte-order mark was written' }; Equal (Read-TextShared $p) $s
+    [IO.File]::WriteAllBytes($p, [byte[]]@()); Equal (@(Read-TextShared $p).Count) (@(Get-Content -LiteralPath $p -Raw -Encoding UTF8).Count); Equal (@(Read-TextShared $p).Count) 0
+}
+Check 'M28 (b): while another thread replaces a file with Save-TextSafe for 3 s, Read-TextShared never throws and always reads one whole text, and the writer never fails (the old Get-Content -Raw is measured beside it, not judged)' {
+    $p = Join-Path $tmp 'm28b.json'; $ta = '[{"clip":"a","t":"' + ('a' * 3000) + [string][char]0x00E9 + '"}]'; $tb = '[{"clip":"b","t":"' + ('b' * 9000) + [string][char]0x2019 + '"}]'; Save-TextSafe $p $ta
+    $wText = 'param($body, $p, $ta, $tb, $st) Set-Item -Path function:Save-TextSafe -Value ([scriptblock]::Create($body)); $i = 0; $bad = 0; $why = ''''; $until = [DateTime]::UtcNow.AddSeconds(3); while ([DateTime]::UtcNow -lt $until) { $i++; try { Save-TextSafe $p $(if ($i % 2) { $tb } else { $ta }) } catch { $bad++; $why = $_.Exception.Message } }; $st.Writes = $i; $st.WriteBad = $bad; $st.WriteWhy = $why; $st.Done = $true'
+    $run = { param([scriptblock]$Read)
+        $st = [hashtable]::Synchronized(@{ Done = $false; Writes = 0; WriteBad = 0; WriteWhy = '' })
+        $w = [PowerShell]::Create(); [void]$w.AddScript($wText).AddArgument([string]${function:Save-TextSafe}).AddArgument($p).AddArgument($ta).AddArgument($tb).AddArgument($st); $wh = $w.BeginInvoke()
+        $n = 0; $bad = 0; $part = 0; $why = ''; $until = [DateTime]::UtcNow.AddSeconds(30)
+        try { while (-not $st.Done -and [DateTime]::UtcNow -lt $until) { try { $t = & $Read; $n++; if ($t -cne $ta -and $t -cne $tb) { $part++ } } catch { $bad++; $why = $_.Exception.Message } } } finally { [void]$w.EndInvoke($wh); $w.Dispose() }
+        return [pscustomobject]@{ Reads = $n; Bad = $bad; Partial = $part; Why = $why; Writes = $st.Writes; WriteBad = $st.WriteBad; WriteWhy = $st.WriteWhy }
+    }
+    $new = & $run { Read-TextShared $p }
+    $old = & $run { Get-Content -LiteralPath $p -Raw -Encoding UTF8 }      # the old way, measured only: whether 3 s shows the fault on this machine
+    Write-Host "    M28 (b) measured (PowerShell $($PSVersionTable.PSVersion)): Read-TextShared $($new.Reads) reads, $($new.Bad) threw, $($new.Partial) not whole, beside $($new.Writes) writes ($($new.WriteBad) failed); the old Get-Content -Raw threw $($old.Bad) times in $($old.Reads + $old.Bad) tries ($($old.Partial) not whole), beside $($old.Writes) writes ($($old.WriteBad) failed)"
+    if ($new.Bad) { throw "Read-TextShared threw $($new.Bad) times ($($new.Why))" }
+    if ($new.Partial) { throw "Read-TextShared read $($new.Partial) texts that were not one whole text" }
+    if ($new.WriteBad) { throw "Save-TextSafe failed $($new.WriteBad) times while Read-TextShared read ($($new.WriteWhy))" }
+    if ($new.Reads -lt 50 -or $new.Writes -lt 50) { throw "too little was done to show anything: $($new.Reads) reads, $($new.Writes) writes" }
+}
+Check 'M28 (c): a file held shut (FileShare None) for longer than the tries makes Read-TextShared throw, so a real lock is still said; one held about 100 ms and then let go is read' {
+    $p = Join-Path $tmp 'm28c.json'; Save-TextSafe $p '{"n":3}'
+    $h = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None); $threw = ''
+    try { [void](Read-TextShared $p) } catch { $threw = $_.Exception.Message } finally { $h.Dispose() }
+    if (-not $threw) { throw 'a file held shut was read' }
+    $h = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $rel = [PowerShell]::Create(); [void]$rel.AddScript('param($h) Start-Sleep -Milliseconds 100; $h.Dispose()').AddArgument($h); $rh = $rel.BeginInvoke()
+    try { Equal (Read-TextShared $p) '{"n":3}' } finally { [void]$rel.EndInvoke($rh); $rel.Dispose(); $h.Dispose() }
+}
 
 Write-Output 'Captions:'
 Check 'subtitle time is written to the hundredth' { Equal (ConvertTo-AssTime 75.239) '0:01:15.24' }

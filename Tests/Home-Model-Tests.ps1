@@ -86,6 +86,33 @@ try {
         Test-HmSame ((Get-HomeRecChips $big | ForEach-Object { $_.Text }) -join '|') '1 clip|not split' 'chips over 1 GB (M24b: was 1 clips)'; Test-HmSame (Get-HomeRecCounts $big).SplitText 'Not split yet' 'SplitText over 1 GB'
         Test-HmSame (Get-HomeSummary 5 2) 'All recordings: 5 found, 2 ready to post.' 'Summary'
     }
+    Check 'M28: Get-HomeFoundList says Unreadable for a clips.json that is not JSON, and reads a good one whole, never Unreadable, while another thread replaces it again and again for 2 s (Save-TextSafe)' {
+        $rd = Join-Path $hmTmp 'm28recs'; $hd = Join-Path $rd 'Highlights\2026-11-01 10-00-00'; [void](New-Item -ItemType Directory -Force $hd)
+        $f = Join-Path $rd '2026-11-01 10-00-00.mkv'; [IO.File]::WriteAllBytes($f, [byte[]](1..100)); $fi = Get-Item -LiteralPath $f; $mf = Join-Path $hd 'clips.json'
+        $sil = @{ n = 0 }; function Add-SilentError { param($e) $sil.n++ }      # shadowed here: nothing is written to the tree's errors.log
+        $ra = @(); $rb = @()
+        foreach ($k in 1..3) { $c = "2026-11-01 10-00-00 highlight {0:00} at 0-{1:00}-10" -f $k, $k; [IO.File]::WriteAllText((Join-Path $hd "$c.mp4"), 'x'); $ra += [ordered]@{ clip = $c; title = "A $k " + ('a' * 2000) }; $rb += [ordered]@{ clip = $c; title = "B $k " + ('b' * 6000) } }
+        $ta = ConvertTo-Json @($ra) -Depth 5; $tb = ConvertTo-Json @($rb) -Depth 5
+        [IO.File]::WriteAllText($mf, '[{"clip": "2026-11-01 10-00-00 highlight 01 at 0-01-10", "title": ')
+        $l = Get-HomeFoundList $fi; Test-HmSame $l.Unreadable $true 'Unreadable, broken JSON'; Test-HmSame $sil.n 1 'the error noted'
+        Save-TextSafe $mf $ta; $l = Get-HomeFoundList $fi; Test-HmSame $l.Unreadable $false 'Unreadable, good JSON'; Test-HmSame @($l.Clips).Count 3 'clips, good JSON'
+        $wText = 'param($body, $p, $ta, $tb, $st) Set-Item -Path function:Save-TextSafe -Value ([scriptblock]::Create($body)); $i = 0; $bad = 0; $until = [DateTime]::UtcNow.AddSeconds(2); while ([DateTime]::UtcNow -lt $until) { $i++; try { Save-TextSafe $p $(if ($i % 2) { $tb } else { $ta }) } catch { $bad++ } }; $st.Writes = $i; $st.WriteBad = $bad; $st.Done = $true'
+        $st = [hashtable]::Synchronized(@{ Done = $false; Writes = 0; WriteBad = 0 })
+        $w = [PowerShell]::Create(); [void]$w.AddScript($wText).AddArgument([string]${function:Save-TextSafe}).AddArgument($mf).AddArgument($ta).AddArgument($tb).AddArgument($st); $wh = $w.BeginInvoke()
+        $n = 0; $unread = 0; $noRec = 0; $short = 0; $mixed = 0; $until = [DateTime]::UtcNow.AddSeconds(30)
+        try {
+            while (-not $st.Done -and [DateTime]::UtcNow -lt $until) {
+                $l = Get-HomeFoundList $fi; $n++
+                if ($l.Unreadable) { $unread++; continue }
+                if ($l.NoRecord) { $noRec++; continue }      # Test-Path before the read: measured, not judged here (see the note)
+                if (@($l.Clips).Count -ne 3) { $short++; continue }
+                if (@($l.Clips | ForEach-Object { ([string]$_.Title).Substring(0, 1) } | Select-Object -Unique).Count -ne 1) { $mixed++ }
+            }
+        } finally { [void]$w.EndInvoke($wh); $w.Dispose() }
+        [void]$hmNotes.Add("M28: $n reads of the found list beside $($st.Writes) replacements ($($st.WriteBad) failed); $noRec said no clips.json (its Test-Path answered no in the swap's instant)")
+        Test-HmSame $unread 0 "reads that were Unreadable (of $n; $($sil.n - 1) error(s) noted)"; Test-HmSame $short 0 'reads with clips missing'; Test-HmSame $mixed 0 'reads that mixed two versions'; Test-HmSame $st.WriteBad 0 'replacements that failed'
+        if (($n - $noRec) -lt 20 -or $st.Writes -lt 20) { throw "too little was done to show anything: $($n - $noRec) reads of the file, $($st.Writes) replacements" }
+    }
     Check 'M24b: one found clip or one part reads in the singular (1 clip, 1 part), 2 in the plural, and 0 keeps its own words (no clips yet, No clips found yet, no part chip)' {
         $f = [pscustomobject]@{ Length = 100 }
         foreach ($t in @(@(0, 'no clips yet', 'No clips found yet'), @(1, '1 clip', '1 clip found'), @(2, '2 clips', '2 clips found'))) {

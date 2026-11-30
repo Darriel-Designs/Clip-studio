@@ -149,6 +149,27 @@ function Save-TextSafe([string]$Path, [string]$Text) {
     try { [IO.File]::Delete($tmp) } catch { }
     throw "Could not save $(Split-Path $Path -Leaf): $($last.Exception.Message)"
 }
+# Reads a whole text file as UTF-8 (a byte-order mark is not part of the text) while another part of the app may be replacing it
+# (Save-TextSafe swaps a side file in; M28): the file is opened so that the writer can still replace or remove it, and a moment's
+# "being used by another process", or the instant inside the swap when it cannot be opened, is tried again: six tries, about half a
+# second in all. After the last try that error is thrown as it came, so a caller's catch sees a real lock as before. An empty file
+# gives nothing, as Get-Content -Raw does. A caller still asks Test-Path first: a file that is not there is an error here.
+function Read-TextShared([string]$Path) {
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path); $last = $null
+    for ($i = 0; $i -lt 6; $i++) {
+        if ($i) { Start-Sleep -Milliseconds (30 * $i) }
+        $fs = $null; $sr = $null; $text = $null
+        try {
+            $fs = [IO.File]::Open($full, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+            $sr = New-Object IO.StreamReader($fs, (New-Object Text.UTF8Encoding($false)), $true)
+            $text = $sr.ReadToEnd()
+        } catch [IO.IOException], [UnauthorizedAccessException] { $last = $_; continue }
+        finally { if ($sr) { $sr.Dispose() } elseif ($fs) { $fs.Dispose() } }
+        if ($text.Length) { return $text }
+        return
+    }
+    throw $last
+}
 # ---------- the camera recorded on its own ----------
 # Streamlabs bakes the camera into the stream picture, so in a clip it can only be moved as a box. When
 # "camRecord" is on, Clip Studio records the camera itself (Cam-Record.ps1) next to the Streamlabs recording:
