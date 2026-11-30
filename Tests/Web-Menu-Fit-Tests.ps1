@@ -203,6 +203,64 @@ return out;
                         if ([int]$o.r -gt [int]$o.winW + 1 -or $o.cut) { throw "$at : the tool line is cut off or runs past the window (right edge $($o.r) of $($o.winW))" }
                     }
                 }
+                # W1 (the next version's look review, 11-30): the tool line pushed every page down by its own height, and at the smallest window a page's foot fell below the
+                # window (Settings: SAVE 13 px below). On the same server, EVERY page the test visits, at both sizes, menu open and folded: each control's bottom edge (the part
+                # of it its own scrollers let through; the window is not a scroller, it cuts) is read with the line on show and again with the line hidden. The line may cost
+                # the page nothing: no control ends below the window that ends inside it without the line, the page does not reach further past the foot of its column, and the
+                # document does not start to scroll down. A page that is cut even WITHOUT the line is not this check's business, and is not blamed on the line.
+                $mfBotJs = @'
+function w(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+var CTL = 'button, input, select, textarea, a[href], [role=button], [role=tab], [role=radio], [role=switch], [role=slider], [role=checkbox]';
+var content = document.getElementById('content'), win = document.getElementById('win'), host = document.getElementById('host'), note = document.getElementById('tool-note');
+function shown(e) { for (var n = e; n && n !== document.body; n = n.parentElement) { var cs = getComputedStyle(n); if (n.hidden || cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') { return false; } } return true; }
+function name(e) { var t = (e.getAttribute('aria-label') || e.textContent || e.value || e.placeholder || '').replace(/\s+/g, ' ').trim().slice(0, 28); return e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (t ? ' "' + t + '"' : ''); }
+function look() {
+  var wb = win.getBoundingClientRect().bottom, out = { below: [], over: Math.max(0, content.scrollHeight - content.clientHeight), doc: Math.max(0, document.documentElement.scrollHeight - window.innerHeight) };
+  var all = content.querySelectorAll(CTL);
+  for (var i = 0; i < all.length; i++) {
+    var e = all[i]; if (!shown(e)) { continue; }
+    var r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) { continue; }
+    var top = r.top, bot = r.bottom;
+    for (var n = e.parentElement; n && n !== content && n !== document.body; n = n.parentElement) { var cs = getComputedStyle(n); if (cs.overflowY !== 'visible') { var q = n.getBoundingClientRect(); top = Math.max(top, q.top); bot = Math.min(bot, q.bottom); } }
+    if (bot - top < 1) { continue; }
+    if (bot > wb + 1) { out.below.push({ n: name(e), d: Math.round(bot - wb) }); }
+  }
+  return out;
+}
+if (!note) { return { there: false }; }
+await w(300);
+var page = document.querySelector('#host > section.page:not([hidden])');
+var on = look(), noteH = note.offsetHeight, pageH = page ? Math.round(page.getBoundingClientRect().height) : 0, room = Math.round(host.clientHeight - noteH);
+note.hidden = true; await w(450);
+var off = look();
+note.hidden = false; await w(450);
+return { there: true, on: on, off: off, noteH: noteH, pageH: pageH, room: room };
+'@
+                foreach ($cb in @(@(1500, 980, 'open'), @(1500, 980, 'folded'), @(1448, 860, 'open'), @(1448, 860, 'folded'))) {
+                    $w = $cb[0]; $h = $cb[1]; $mn = $cb[2]; $bad = New-Object Collections.ArrayList; $badOwn = New-Object Collections.ArrayList; $judged = 0; $notUp = @()
+                    foreach ($pg in $pages) {
+                        $res = Get-MfFacts $edT ($mfNoTool.Url + "&page=$pg&menu=$mn") $pg $w $h
+                        if (@($res.fails) -contains 'the page did not come up') { $notUp += $pg; continue }
+                        $o = Invoke-WebJsBody $edT $mfBotJs 60000
+                        if (-not $o.there) { [void]$bad.Add("${pg}: no tool line is drawn on this page"); continue }
+                        $judged++
+                        # a page whose own root is taller than the room the shell leaves under the line (a fixed height of its own) cannot be helped by the shell: it is listed apart
+                        $tall = ([int]$o.pageH -gt [int]$o.room + 1); $to = $(if ($tall) { $badOwn } else { $bad })
+                        $own = $(if ($tall) { " (its root is $($o.pageH) px high, the room under the line is $($o.room) px)" } else { '' })
+                        $was = @($o.off.below | ForEach-Object { [string]$_.n })
+                        foreach ($b in @($o.on.below)) { if ($was -notcontains [string]$b.n) { [void]$to.Add("${pg}: $($b.n) ends $($b.d) px below the window with the tool line on show, and inside it without$own") } }
+                        if ([int]$o.on.over -gt [int]$o.off.over + 1) { [void]$to.Add("${pg}: with the tool line on show the page reaches $([int]$o.on.over - [int]$o.off.over) px further past the foot of its column$own") }
+                        if ([int]$o.on.doc -gt [int]$o.off.doc + 1) { [void]$to.Add("${pg}: the document scrolls down with the tool line on show") }
+                    }
+                    if ($notUp.Count) { Write-Output "    not judged at ${w}x${h}, menu $mn (the page did not come up on the server with no tools): $($notUp -join ', ')" }
+                    Check "with a tool missing, at ${w}x${h}, menu $mn : the tool line costs no page that fills its room its foot (no control ends below the window because of it, no page reaches further past its column, nothing scrolls down)" {
+                        if (-not $judged) { throw 'no page came up on the server with no tools' }
+                        if ($bad.Count) { throw (($bad | Select-Object -First 5) -join ' | ') }
+                    }
+                    Check "with a tool missing, at ${w}x${h}, menu $mn : a page with a height of its own (taller than the room under the tool line) keeps its foot too" {
+                        if ($badOwn.Count) { throw (($badOwn | Select-Object -First 5) -join ' | ') }
+                    }
+                }
             }
         }
     } finally {

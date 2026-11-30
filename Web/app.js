@@ -215,6 +215,7 @@
     var m = $('side-menu'), def = shell.defs[menu.page], stop = (menu.open && def && def.menuStop && shell.mounted[menu.page]) ? def.menuStop() : null;
     var win = $('win').getBoundingClientRect();
     placeContent();
+    if (shell.toolRoom) { shell.toolRoom(); }      // the tool line's room, measured again where the window or the fold may have re-wrapped it
     if (stop) { m.style.bottom = 'auto'; m.style.height = Math.max(120, stop.getBoundingClientRect().top - win.top - 1) + 'px'; }
     else { m.style.height = ''; m.style.bottom = ''; }
   }
@@ -380,6 +381,11 @@
       tn.textContent = cut ? cut[1] : whole;
       if (cut) { UI.tip(tn, whole); }
       $('page-note').parentNode.insertBefore(tn, $('page-note'));
+      // The page area gives the line its height: the host is padded at its top by the line's own box, measured (no fixed number: the line may wrap), and by nothing when the
+      // line is not on show. So a page that fills the host still ends where the host ends, and each page's own fit rules work as with no line at all.
+      shell.toolRoom = function () { $('host').style.setProperty('--tool-h', tn.offsetHeight + 'px'); };
+      shell.toolRoom();
+      if (window.ResizeObserver) { new ResizeObserver(function () { requestAnimationFrame(shell.toolRoom); }).observe(tn); }      // a frame later, never inside the observer's own callback
     }
     setMenuOpen(q.get('menu') ? q.get('menu') === 'open' : (shell.saveWanted ? restingFold(f) : false), false);
     shell.lastSaved = f.LastPage;

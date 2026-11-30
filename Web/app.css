@@ -33,9 +33,11 @@ button { font: inherit; color: inherit; }
 #status-line { font-family: var(--font); font-size: 15px; line-height: 16px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 175px; }
 
 /* ---------- the host and its pages: one <section class="page" id="page-<name>"> per page, made by the shell on the page's first visit ---------- */
-#host { position: relative; height: calc(100% - 56px); }
+/* --tool-h: the missing-tool line's own height (app.js measures its box; 0px when there is no such line). The host is padded by it at the top, so what a page calls 100% is the
+   room that is really left under the line (W1 of the next version's look review, 11-30: the line pushed every page down and its foot fell below the window). */
+#host { position: relative; height: calc(100% - 56px); padding-top: var(--tool-h, 0px); }
 #page-note { margin: 0; padding-top: 2px; font-family: var(--font); font-size: 15px; color: var(--sub); }
-#tool-note { margin: 0 0 12px 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--text); }      /* a missing tool: one short line, its whole sentence in the tooltip */
+#tool-note { position: absolute; left: 0; right: 0; top: 0; margin: 0; padding-bottom: 12px; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--text); }      /* a missing tool: one short line, its whole sentence in the tooltip. It lies in the host's top padding (--tool-h): the 12 px under it are its own, so its box is the whole room it takes */
 /* The tool line starts beside the open menu like everything under it (F1 of the final look review, 11-29: 239 px of it lay under the panel). Where the column runs under the
    panel (#content.fill: every fluid page and the first screen) each page keeps clear by --menu-beside, the cover plus the shell's one gap, 0px folded; so does this line. A
    margin, not a padding: the line's own box starts beside the panel. Where the column itself is moved (#content.shift) nothing is added. It moves with the fold. */
