@@ -12,8 +12,8 @@
       var ui = api.ui, el = api.el, self = this;
       var st = { listKey: '', data: null, clip: null, rec: null, version: 'raw', hear: 'both', startAt: 0, loadSeq: 0, dirty: false, makeJob: null, aiJob: null, fmtJob: null, chatJob: null, chatFor: '', tab: 'info', fmtStamp: 0 };
       function short(node, text, tip) { node.textContent = text || ''; if (tip) { ui.tip(node, tip); } else { node.removeAttribute('title'); node.removeAttribute('aria-description'); } return node; }
-      // the format's name is the server's (Layouts: the 'hook' entry's Name), so the page says 'Opening cut' the moment the server does; until its first answer, today's name
-      function hookName() { var l = ((st.data && st.data.Layouts) || []).filter(function (x) { return x.Key === 'hook'; })[0]; return (l && l.Name) || 'Hook cut'; }
+      // the format's name is the server's (Layouts: the 'hook' entry's Name; 'Opening cut' since M24e), never a second copy written here; before the first answer, the same name
+      function hookName() { var l = ((st.data && st.data.Layouts) || []).filter(function (x) { return x.Key === 'hook'; })[0]; return (l && l.Name) || 'Opening cut'; }
       function msg(e) { return api.say(e); }      // the shell's one rule: the server's words or a plain sentence, never a raw error
 
       // ---------- left: the stream stepper and the list ----------
