@@ -1,12 +1,13 @@
 /* The Resolve page as a status page. Today's tab shows one grey line at the page's top left ("DaVinci Resolve is not open.", Resolve-Tab.ps1:15, 25); the same line is first
    here, in sentence case (the audit, ruling 1), then the one line of guidance and the timelines on record, one row each with a hairline under it (ruling 2). */
-#page-resolve { position: relative; height: 100%; }      /* fluid (data-fluid): the width the shell gives it */
+#page-resolve { position: relative; height: 100%; display: flex; flex-direction: column; }      /* fluid (data-fluid): the width the shell gives it; a column, so the list below takes the height that is left */
+#page-resolve > :not(.rv-list) { flex: none; }
 #page-resolve .rv-state { margin: 2px 0 0 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
 #page-resolve .rv-state.open { color: var(--text); }
 #page-resolve .rv-guide { margin: 6px 0 0 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
 #page-resolve .ui-rule { margin: 14px 0; width: min(900px, 100%); }
 #page-resolve .ui-label { margin: 0 0 6px 0; }
-#page-resolve .rv-list { width: min(900px, 100%); max-height: 660px; }
+#page-resolve .rv-list { width: min(900px, 100%); max-height: 660px; flex: 0 1 auto; min-height: 0; }      /* 660 px is the most it takes (as before); with less room under the page (the tool line on show) it shrinks and scrolls itself (.ui-scroll) rather than overrunning the column */
 #page-resolve .rv-row { padding: 10px 0 10px 0; border-bottom: 1px solid var(--hair); }
 #page-resolve .rv-name { font-family: var(--font); font-weight: 700; font-size: 17px; line-height: 22px; color: var(--text); overflow-wrap: anywhere; }
 #page-resolve .rv-what { overflow-wrap: anywhere; }
