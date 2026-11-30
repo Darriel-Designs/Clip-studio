@@ -549,7 +549,7 @@ function Invoke-ClipRequest($ctx) {
         $gate = Get-ClipRemoteGate $req $m $path $rt; if ($gate) { Send-ClipRemoteGate $res $gate; return }
     } else {
         $tok = [string]$req.Headers['X-Clip-Token']; if (-not $tok) { $tok = Get-CookieToken $req }
-        $viaQuery = $false; if (-not $tok -and $path -eq '/') { $tok = Get-QueryValue $req 't'; $viaQuery = [bool]$tok }
+        $viaQuery = $false; if (-not (Test-SameText $tok $ClipShared.Token) -and $path -eq '/') { $tok = Get-QueryValue $req 't'; $viaQuery = Test-SameText $tok $ClipShared.Token }      # M26: a right link wins over a stale cookie (an older start's) and replaces it
         $want = $ClipShared.Token      # this PC: the start token only
         if (-not (Test-SameText $tok $want)) { Send-Text $res 403 'This address needs the link Clip Studio printed when it started.'; return }
         if ($viaQuery) { $res.Headers.Add('Set-Cookie', "cs_token=$want; Path=/; HttpOnly; SameSite=Strict") }

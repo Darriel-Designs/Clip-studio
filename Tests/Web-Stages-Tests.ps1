@@ -422,7 +422,7 @@ else {
                 Test-WsSame @($o.rows).Count @($j6.Rows).Count 'rows on the page'
                 for ($i = 0; $i -lt @($j6.Rows).Count; $i++) {
                     $r = @($j6.Rows)[$i]; $x = @($o.rows)[$i]; $still = ''; if ($r.PSObject.Properties['Still']) { $still = [string]$r.Still }; $ck = ''; if ($r.PSObject.Properties['Checks']) { $ck = [string]$r.Checks }
-                    Test-WsSame $x.name ([string]$r.Name) "the name of row ${i}"
+                    Test-WsSame $x.name (([string]$r.Name) -replace 'Hook cut', 'Opening cut') "the name of row ${i} (in the page's words)"
                     Test-WsSame $x.checks ($ck -replace ' checks passed$', ' passed') "the Checks cell of row ${i}"
                     if ([bool]$x.img -ne [bool]$still) { throw "row ${i}: a picture on the page is $($x.img), its still is '$still'" }
                     if (-not $still -and ($x.edge -ne '0px' -or $x.back -ne 'rgba(0, 0, 0, 0)')) { throw "row ${i} has no picture but shows a box (edge $($x.edge), fill $($x.back))" }
@@ -511,6 +511,60 @@ else {
             Stop-WebEdge $ep
             Stop-WsServer $wp
         }
+        # ---------- F5 (the final look review, 11-29): the format's name is 'Opening cut' wherever Stages draws it ----------
+        # A scratch copy of the same recording in which ONE finished clip also exists under the hook cut's file name (Stages.ps1 reads a version from its file's name: the
+        # reviewer's way), on a server and a browser of its own, so no check above sees it. The server's own answers must say 'Hook cut' (else this would prove nothing: it is
+        # skipped, and says so). Then every clip row is opened in turn, and the clip's own page is opened, and each time everything under #page-stages is read: every word
+        # (textContent, shown or folded away) and every tooltip (title, aria-description, aria-label).
+        $wh = $null; $eh = $null
+        try {
+            $hkRecs = Join-Path $wsTmp 'recs-hook'; $hkDir = Join-Path (Join-Path $hkRecs 'Highlights') $refName; [void](New-Item -ItemType Directory -Force (Join-Path $hkRecs 'Highlights'))
+            Copy-Item -LiteralPath $scrDir -Destination $hkDir -Recurse
+            $hkRx = '^(?<base>.+ highlight \d\d at [\d-]+) (?<lay>gameplay|story|fill|fit|mix|alt) (?<tag>\d+x\d+)$'
+            $hkFile = @(Get-ChildItem -LiteralPath (Join-Path $hkDir 'Formatted') -File -Filter '*.mp4' | Where-Object { $_.BaseName -match $hkRx } | Sort-Object Name)[-1]
+            if (-not $hkFile) { Skip 'no Hook cut left in what Stages draws: the scratch recording has no finished clip to copy under the hook cut''s name' }
+            else {
+                $hkM = [regex]::Match($hkFile.BaseName, $hkRx); $hkClip = $hkM.Groups['base'].Value
+                Copy-Item -LiteralPath $hkFile.FullName -Destination (Join-Path (Join-Path $hkDir 'Formatted') ("$hkClip hook $($hkM.Groups['tag'].Value).mp4"))
+                $wh = Start-WsServer -Recs $hkRecs -StandIn
+                $hkSaid = (ConvertTo-Json -InputObject (Get-WsJson $wh '/api/stages') -Depth 30 -Compress) + (ConvertTo-Json -InputObject (Get-WsJson $wh ("/api/stages/clip?rec=$refQ&clip=" + [Uri]::EscapeDataString($hkClip))) -Depth 30 -Compress)
+                if ($hkSaid -cnotmatch 'Hook cut') { Skip "no Hook cut left in what Stages draws: the server does not say 'Hook cut' for $hkClip with a hook-named file beside it, so there is nothing to rename" }
+                else {
+                    $eh = Start-WebEdge "$($wh.Url)&page=stages&menu=folded" -TmpDir $wsTmp
+                    $hkJs = @'
+function w(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function read() {
+  var root = document.getElementById('page-stages'), out = root ? [root.textContent] : [];
+  if (root) { Array.prototype.forEach.call(root.querySelectorAll('[title], [aria-description], [aria-label]'), function (e) { ['title', 'aria-description', 'aria-label'].forEach(function (a) { var v = e.getAttribute(a); if (v) { out.push(v); } }); }); }
+  return out.join(' || ');
+}
+var t0 = Date.now();
+while (Date.now() - t0 < 40000 && !(document.documentElement.getAttribute('data-ready') === '1' && document.querySelectorAll('#st-rows .st-row.clip .st-rowbtn').length && window.ClipStudioStages)) { await w(100); }
+var n = document.querySelectorAll('#st-rows .st-row.clip .st-rowbtn').length, rows = [read()];
+for (var i = 0; i < n; i++) {
+  var b = document.querySelectorAll('#st-rows .st-row.clip .st-rowbtn')[i]; if (!b) { break; }
+  var row = b.closest('.st-row'); if (!row || !row.classList.contains('open')) { b.click(); }
+  var t1 = Date.now(); while (Date.now() - t1 < 4000 && !document.querySelector('#st-rows .st-row.clip.open .st-rowbody')) { await w(80); }
+  await w(400); rows.push(read());
+}
+await window.ClipStudioStages.loadClip(HKCLIP); await w(500);
+var clip = read(), title = (document.getElementById('st-cliptitle') || {}).textContent || '';
+return { rowCount: n, rows: rows.join(' ## '), clip: clip, title: title, clipShown: !document.getElementById('st-clip').hidden };
+'@
+                    $hk = Invoke-WebJsBody $eh ($hkJs.Replace('HKCLIP', (ConvertTo-Json $hkClip))) 120000
+                    Check 'no Hook cut is left in what Stages draws for a clip made as the hook cut: the recording''s rows (each opened) and the clip''s own page say Opening cut in every chip, sentence and tooltip' {
+                        if ([int]$hk.rowCount -lt 1) { throw 'the recording''s clip rows were not drawn' }
+                        if (-not $hk.clipShown) { throw "the clip's own page did not open for $hkClip" }
+                        foreach ($part in @(@('the recording''s rows', [string]$hk.rows), @('the clip''s own page', [string]$hk.clip))) {
+                            $m = [regex]::Match($part[1], '.{0,60}Hook cut.{0,60}'); if ($m.Success) { throw "$($part[0]) still say Hook cut: ...$($m.Value)..." }
+                        }
+                        if ([string]$hk.clip -cnotmatch 'Opening cut') { throw "the clip's own page ('$($hk.title)') names the format nowhere: neither Hook cut nor Opening cut is drawn, though the server said Hook cut" }
+                        [void]$wsNotes.Add("Opening cut: the clip page of '$($hk.title)' says it $(([regex]::Matches([string]$hk.clip, 'Opening cut')).Count) times; the $($hk.rowCount) rows, each opened, $(if ([string]$hk.rows -cmatch 'Opening cut') { 'say it too' } else { 'do not name the format' })")
+                    }
+                }
+            }
+        } catch { $script:fail++; Write-Output "  FAIL  no Hook cut left in what Stages draws: the check could not be set up  ->  $($_.Exception.Message)" }
+        finally { if ($eh) { Stop-WebEdge $eh }; if ($wh) { Stop-WsServer $wh } }
     }
     $env:CLIPSTUDIO_RECORDINGS = $wsWasRecs; $env:CLIP_SEATS_FILE = $wsWasSeats
 }

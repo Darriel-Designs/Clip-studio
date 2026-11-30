@@ -32,11 +32,25 @@ else {
     foreach ($f in 'clips.json', 'moments.json') { if (Test-Path -LiteralPath (Join-Path $mfSrc.FullName $f)) { Copy-Item -LiteralPath (Join-Path $mfSrc.FullName $f) -Destination $mfDst } }
     $mfClip = @(Get-ChildItem -LiteralPath (Join-Path $mfSrc.FullName 'Formatted') -Filter '*.mp4' | Sort-Object Length)[0]; Copy-Item -LiteralPath $mfClip.FullName -Destination (Join-Path $mfDst 'Formatted')      # the smallest finished clip
     $mfServers = @(); $mfRows = New-Object Collections.ArrayList
-    function Start-MfServer([string]$Recs) {
+    # -NoTools: a server that sends a Missing line, so the shell draws its tool line. A PC finds ffmpeg in more places than its PATH (Streamlabs' own copy), so this is the pretend
+    # Mac of Tests\Web-M22-Tests.ps1: the per-test seam (-Seam Platform=mac, this child's alone), a PATH that holds no ffmpeg, and its own temp, cache, work and trash folders with the
+    # file-actions stand-in, so nothing of the app's own is touched and no window can open.
+    function Start-MfServer([string]$Recs, [switch]$NoTools) {
         $exe = (Get-Process -Id $PID).Path; $tag = [Guid]::NewGuid().ToString('N').Substring(0, 10)
         $set = Join-Path $mfTmp "settings-$tag.json"; [IO.File]::WriteAllText($set, '{"menu":"open"}'); $seen = Join-Path $mfTmp "seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}'); $log = Join-Path $mfTmp "log-$tag.log"
         $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
         $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'Serve-ClipStudio.ps1'), '-PrintUrl', '-Recordings', $Recs, '-Instance', "menufit-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log, '-TestHooks')
+        if ($NoTools) {
+            $argv += @('-Seam', 'Platform=mac')
+            $d = Join-Path $mfTmp "notools-$tag"; foreach ($sub in 'temp', 'home', 'cache', 'jobs', 'work', 'feedback', 'trash') { [void](New-Item -ItemType Directory -Force (Join-Path $d $sub)) }
+            $sys = [string]$env:SystemRoot; if (-not $sys) { $sys = 'C:\Windows' }
+            $e = $psi.EnvironmentVariables
+            foreach ($k in 'CLIPSTUDIO_RECORDINGS', 'CLIP_PLATFORM', 'CLIP_PLATFORM_TEST', 'ANTHROPIC_API_KEY') { if ($e.ContainsKey($k)) { $e.Remove($k) } }
+            $e['PATH'] = "$sys\System32;$sys;$sys\System32\WindowsPowerShell\v1.0"
+            $e['TEMP'] = Join-Path $d 'temp'; $e['TMP'] = Join-Path $d 'temp'; $e['TMPDIR'] = Join-Path $d 'temp'; $e['HOME'] = Join-Path $d 'home'
+            $e['CLIP_CACHE_DIR'] = Join-Path $d 'cache'; $e['CLIP_JOBS_DIR'] = Join-Path $d 'jobs'; $e['CLIP_WORK_DIR'] = Join-Path $d 'work'; $e['CLIP_FEEDBACK_DIR'] = Join-Path $d 'feedback'
+            $e['CLIP_TRASH_DIR'] = Join-Path $d 'trash'; $e['CLIP_FILEOPS_STUB'] = Join-Path $d 'fileops.log'; $e['CLIP_CLAUDE_EXE'] = Join-Path $d 'no-claude-here.exe'
+        }
         $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
         $p = [Diagnostics.Process]::Start($psi); [void]$p.StandardError.ReadToEndAsync()
         $t = $p.StandardOutput.ReadLineAsync(); if (-not $t.Wait(90000) -or -not $t.Result -or -not $t.Result.StartsWith('URL ')) { try { $p.Kill() } catch { }; throw "the server did not start: $($t.Result)" }
@@ -79,7 +93,7 @@ return { fails: fails, seen: seen };
         Start-Sleep -Milliseconds 800      # its data and its first draw
         return (Invoke-WebJsBody $e $mfJs)
     }
-    $ed = $null; $edB = $null
+    $ed = $null; $edB = $null; $edT = $null
     try {
         $mfMain = Start-MfServer $mfRecs; $mfServers += $mfMain
         $mfBlank = Start-MfServer $mfEmpty; $mfServers += $mfBlank
@@ -155,9 +169,58 @@ return out;
             $f = @($res.fails | ForEach-Object { $_ }); [void]$mfRows.Add([pscustomobject]@{ Page = 'first screen'; Size = "${w}x${h}"; Menu = $mn; Fails = $f.Count })
             Check "the first screen at ${w}x${h}, menu $mn : nothing is cut off, under the menu or scrolled sideways" { if ($f.Count) { throw (($f | Select-Object -First 3) -join ' | ') } }
         }
+        # THE TOOL LINE (F1 of the final look review, 11-29): with a tool missing the shell draws one line above the page. It lay under the open panel (239 of its 527 px), and no
+        # check here could see it, because these servers find ffmpeg and draw no such line. One more server, which sends Missing (Start-MfServer -NoTools), its first screen in a
+        # browser of its own, at the same three sizes and menu states: the line's own box must start clear of the panel and the strip, on the same left edge as the first screen's
+        # line (the shell's one gap), and end inside the window.
+        $mfToolJs = @'
+var want = __OPEN__, w = __W__, t0 = Date.now(), n = null;
+while (Date.now() - t0 < 15000) {
+  n = document.getElementById('tool-note');
+  if (n && document.getElementById('first-main') && window.ClipStudio && ClipStudio.menu.open === want && window.innerWidth === w && document.documentElement.getAttribute('data-ready') === '1') { break; }
+  await new Promise(function (r) { setTimeout(r, 80); });
+}
+await new Promise(function (r) { setTimeout(r, 500); });
+var facts = (window.ClipStudio && ClipStudio.shell && ClipStudio.shell.facts) || {};
+var out = { missing: String(facts.Missing || ''), there: !!n, open: !!(window.ClipStudio && ClipStudio.menu.open), winW: window.innerWidth };
+if (!n) { return out; }
+var r = n.getBoundingClientRect(), m = document.getElementById('side-menu').getBoundingClientRect(), s = document.getElementById('menu-strip').getBoundingClientRect(), fl = document.querySelector('#first-screen .first-line');
+out.text = n.textContent; out.l = Math.round(r.left); out.r = Math.round(r.right); out.menuR = Math.round(m.right); out.menuW = Math.round(m.width); out.stripR = Math.round(s.right);
+out.cut = n.scrollWidth > n.clientWidth + 1; out.first = fl ? Math.round(fl.getBoundingClientRect().left) : -1;
+return out;
+'@
+        if (-not ($PSVersionTable.PSEdition -ne 'Core' -or $IsWindows)) { Skip 'the tool line beside the menu: the server with no tools is a PC pretending (a Windows PATH); on a real Mac run the app itself' }
+        else {
+            $mfNoTool = Start-MfServer $mfEmpty -NoTools; $mfServers += $mfNoTool
+            $edT = Start-WebEdge ($mfNoTool.Url + '&menu=open') -TmpDir $mfTmp      # its own browser: its own address, its own cookie
+            $mfToolSeen = @()
+            foreach ($cb in $combos) {
+                [void](Get-MfFacts $edT ($mfNoTool.Url + "&menu=$($cb[2])") '' $cb[0] $cb[1])
+                $js = $mfToolJs.Replace('__OPEN__', $(if ($cb[2] -eq 'open') { 'true' } else { 'false' })).Replace('__W__', [string]$cb[0])
+                $mfToolSeen += [pscustomobject]@{ W = $cb[0]; H = $cb[1]; Menu = $cb[2]; Saw = (Invoke-WebJsBody $edT $js) }
+            }
+            if (-not [string]$mfToolSeen[0].Saw.missing) { Skip 'the tool line beside the menu: this server found its tools and sent no Missing line, so no tool line is drawn to judge' }
+            else {
+                Check "the tool line's left edge is clear of the open panel, on a server that sends Missing, menu open and folded: its box starts beside the panel and the strip, on the first screen's own left edge, and ends inside the window" {
+                    foreach ($x in $mfToolSeen) {
+                        $o = $x.Saw; $at = "at $($x.W)x$($x.H), menu $($x.Menu)"
+                        if (-not $o.there) { throw "$at : no tool line is drawn, though the server sent '$($o.missing)'" }
+                        if ([string]$o.text -notmatch '^Missing tool: ') { throw "$at : the tool line reads '$($o.text)'" }
+                        if ($x.Menu -eq 'open') {
+                            if (-not $o.open -or [int]$o.menuW -lt 200) { throw "$at : the menu is not open (its panel is $($o.menuW) wide)" }
+                            if ([int]$o.l -lt [int]$o.menuR) { throw "$at : the tool line starts at $($o.l), under the open panel (the panel's right edge is $($o.menuR))" }
+                        }
+                        if ([int]$o.l -lt [int]$o.stripR) { throw "$at : the tool line starts at $($o.l), under the strip (its right edge is $($o.stripR))" }
+                        if ([Math]::Abs([int]$o.l - [int]$o.first) -gt 1) { throw "$at : the tool line starts at $($o.l) and the first screen's line at $($o.first): not the same left edge" }
+                        if ([int]$o.r -gt [int]$o.winW + 1 -or $o.cut) { throw "$at : the tool line is cut off or runs past the window (right edge $($o.r) of $($o.winW))" }
+                    }
+                }
+            }
+        }
     } finally {
         if ($ed) { Stop-WebEdge $ed }
         if ($edB) { Stop-WebEdge $edB }
+        if ($edT) { Stop-WebEdge $edT }
         foreach ($s in $mfServers) { if ($s.Process -and -not $s.Process.HasExited) { try { $s.Process.Kill(); [void]$s.Process.WaitForExit(5000) } catch { } } }
         if (Test-Path -LiteralPath $mfTmp) { Remove-Item -LiteralPath $mfTmp -Recurse -Force -ErrorAction SilentlyContinue }
     }

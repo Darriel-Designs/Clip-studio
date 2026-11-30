@@ -31,8 +31,8 @@
         return node;
       }
       // plain words for the engine's: who did a job ('Measured' is a count, 'The rules' is the fixed checks), and the layout name for a cut that opens on the song's line
-      // ('Hook cut' is 'Opening cut' wherever it is shown: in a line, a label or a chip)
       var PLAIN = { 'Measured': 'Counted', 'The rules': 'Automatic' };
+      // 'Hook cut' is 'Opening cut' wherever Stages shows it: in a line, a label, a chip or a tooltip (F5 of the final look review, 11-29: the clip's own page still said Hook cut)
       function plain(t) { return String(t === null || t === undefined ? '' : t).replace(/Hook cut/g, 'Opening cut'); }
       function plainWho(t) { t = plain(t); return Object.prototype.hasOwnProperty.call(PLAIN, t) ? PLAIN[t] : t; }
       function pchip(t, k) { return ui.chip(plainWho(t), k); }
@@ -147,15 +147,15 @@
           var b = el('button', { cls: 'st-rowbtn', attrs: { 'aria-expanded': r.Kind === 'clip' ? (st.open['row|' + r.Key] ? 'true' : 'false') : null } }); b.type = 'button';
           if (r.Kind !== 'clip') { b.removeAttribute('aria-expanded'); }
           var thumb = el('span', 'thumb' + (r.Still ? '' : ' empty')); if (r.Still) { var im = el('img', { attrs: { alt: '' } }); im.loading = 'lazy'; im.src = '/media/still?path=' + encodeURIComponent(r.Still) + '&at=1'; thumb.appendChild(im); } b.appendChild(thumb);
-          var nm = el('span', 'name'); nm.appendChild(keepEnd(el('span', 'n1'), r.Name)); b.appendChild(nm);
+          var nm = el('span', 'name'); nm.appendChild(keepEnd(el('span', 'n1'), plain(r.Name))); b.appendChild(nm);
           b.appendChild(keepEnd(el('span', 'where'), plain(r.Where).trim()));
           b.appendChild(keepEnd(el('span', 'checks'), shortChecks(r.Checks)));
           b.appendChild(caret(!!st.open['row|' + r.Key]));
           if (r.Kind === 'clip') {
-            ui.tip(b, r.Sub + '. Press to open or close it.');
+            ui.tip(b, plain(r.Sub) + '. Press to open or close it.');
             b.addEventListener('click', function () { toggleKey('row|' + r.Key); drawRows(st.data); var again = rows.querySelector('[data-key="' + cssKey(r.Key) + '"] .st-rowbtn'); if (again) { again.focus(); } });
           } else {
-            ui.tip(b, (r.Tip ? r.Tip + ' ' : '') + 'Press to see the Story writer\'s desk.');
+            ui.tip(b, (r.Tip ? plain(r.Tip) + ' ' : '') + 'Press to see the Story writer\'s desk.');
             b.addEventListener('click', function () { openDesk('story'); });
           }
           wrap.setAttribute('data-key', r.Key);
@@ -268,8 +268,8 @@
           var body = el('div', 'st-itembody');
           b.Versions.forEach(function (v) {
             body.appendChild(el('p', 'st-vhead', plain(v.Head))); if (v.Said) { body.appendChild(line('', v.Said)); }
-            v.Bad.forEach(function (f) { var g = el('div', 'st-bad'); g.appendChild(el('p', 'name', (f.Failed ? 'Failed: ' : 'Not checked: ') + f.Name)); g.appendChild(whole(el('p', 'said'), f.Said)); if (f.Value) { g.appendChild(line('', 'Measured: ' + f.Value)); } body.appendChild(g); });
-            v.All.forEach(function (k) { var g = el('div', 'st-ck'); ui.tip(g, k.Tip); g.appendChild(el('span', 'mark ' + (k.Result === 'pass' ? 'pass' : k.Result === 'fail' ? 'fail' : 'not'))); g.appendChild(el('span', 'name', k.Name)); g.appendChild(el('span', 'val', k.Value)); body.appendChild(g); });
+            v.Bad.forEach(function (f) { var g = el('div', 'st-bad'); g.appendChild(el('p', 'name', (f.Failed ? 'Failed: ' : 'Not checked: ') + plain(f.Name))); g.appendChild(whole(el('p', 'said'), f.Said)); if (f.Value) { g.appendChild(line('', 'Measured: ' + f.Value)); } body.appendChild(g); });
+            v.All.forEach(function (k) { var g = el('div', 'st-ck'); ui.tip(g, plain(k.Tip)); g.appendChild(el('span', 'mark ' + (k.Result === 'pass' ? 'pass' : k.Result === 'fail' ? 'fail' : 'not'))); g.appendChild(el('span', 'name', plain(k.Name))); g.appendChild(el('span', 'val', plain(k.Value))); body.appendChild(g); });
           });
           if (b.Action) { body.appendChild(el('div', 'st-acts', [actButton(b.Action)])); }
           wrap.appendChild(body);
@@ -416,7 +416,7 @@
         hd.appendChild(r); clipView.appendChild(hd);
         var fl = el('p', 'st-line st-mono', c.Folder); fl.hidden = true; clipView.appendChild(fl);
         var mr = el('div', 'st-mini');
-        c.Mini.forEach(function (m) { var s = el('span', 'step ' + stateCls(m.State) + (m.Now ? ' now' : '')); ui.tip(s, m.Line); s.appendChild(el('span', 'num', String(m.Number))); s.appendChild(el('span', 'seat', m.Seat)); mr.appendChild(s); });
+        c.Mini.forEach(function (m) { var s = el('span', 'step ' + stateCls(m.State) + (m.Now ? ' now' : '')); ui.tip(s, plain(m.Line)); s.appendChild(el('span', 'num', String(m.Number))); s.appendChild(el('span', 'seat', m.Seat)); mr.appendChild(s); });
         var wh = whole(el('span', 'where'), c.Where); mr.appendChild(wh); clipView.appendChild(mr);
         var cols = el('div', 'st-clipcols');
         var c1 = el('div', 'col c1');
@@ -431,8 +431,8 @@
         if (!c.Timeline.length) { c2.appendChild(ui.emptyLine(c.TimelineNone)); }
         c.Timeline.forEach(function (h) {
           var g = el('div', 'st-hist');
-          var t = el('div', 'top'); t.appendChild(el('span', 'ttl', h.Title)); var ch = el('span', 'chips'); h.Chips.forEach(function (x) { ch.appendChild(pchip(x)); }); t.appendChild(ch);
-          var tm = el('span', 'time', h.Time); if (h.TimeTip) { ui.tip(tm, h.TimeTip); } t.appendChild(tm); g.appendChild(t);
+          var t = el('div', 'top'); t.appendChild(el('span', 'ttl', plain(h.Title))); var ch = el('span', 'chips'); h.Chips.forEach(function (x) { ch.appendChild(pchip(x)); }); t.appendChild(ch);
+          var tm = el('span', 'time', h.Time); if (h.TimeTip) { ui.tip(tm, plain(h.TimeTip)); } t.appendChild(tm); g.appendChild(t);
           g.appendChild(whole(el('p', 'what'), h.What));
           if (h.Back) { var bk = el('div', 'st-back'); var bh = el('p', 'h'); bh.appendChild(document.createTextNode(h.Back.Head + ', ' + h.Back.Round)); bk.appendChild(bh); bk.appendChild(rowsBox(h.Back.Rows)); g.appendChild(bk); }
           else if (h.Why) { g.appendChild(line('', h.Why)); }
@@ -441,7 +441,7 @@
         if (c.TimelineNote) { c2.appendChild(line('', c.TimelineNote)); }
         var c3 = el('div', 'col c3');
         c3.appendChild(el('h3', 'st-label', 'Where it is now'));
-        c.Now.forEach(function (n) { var x = el('div', 'st-pair ' + stateCls(n.State)); x.appendChild(el('span', 'k', n.Seat)); var v = el('span', 'v'); v.appendChild(el('span', 'word', n.Word + ': ')); v.appendChild(document.createTextNode(plain(n.Line))); x.appendChild(v); c3.appendChild(x); });
+        c.Now.forEach(function (n) { var x = el('div', 'st-pair ' + stateCls(n.State)); x.appendChild(el('span', 'k', n.Seat)); var v = el('span', 'v'); v.appendChild(el('span', 'word', plain(n.Word) + ': ')); v.appendChild(document.createTextNode(plain(n.Line))); x.appendChild(v); c3.appendChild(x); });
         c3.appendChild(ui.rule());
         drawSend(c, c3);
         cols.appendChild(c1); cols.appendChild(c2); cols.appendChild(c3); clipView.appendChild(cols);

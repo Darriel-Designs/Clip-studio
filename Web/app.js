@@ -281,6 +281,17 @@
     });
   }
   // The first screen of a start with nothing made: no page is current, so no row is marked. Any page shown after it takes its place.
+  // Its words are the server's (/api/home): EmptyHint when there is no recording at all (a Mac cannot record a stream). Where the machine can open its recordings folder
+  // (CanOpenFolder, M22) one short line names the folder and the first button is 'Open the folder' (POST /api/home/open-folder, as the Recordings door), with
+  // 'Open Recordings' kept as the second, plain button. The page asks the server what the machine can do; it never guesses the machine.
+  var fscr = { door: false };
+  // What a person reads when a press did not work: the server's own words when it answered, one plain sentence when nothing answered (never the browser's raw error).
+  function plainError(e) { return (e && e.status) ? String(e.message || 'That did not work.') : 'Clip Studio did not answer. Try again.'; }
+  function firstSay(t, bad) { fscr.said.textContent = t; fscr.said.classList.toggle('bad', !!bad); fscr.said.hidden = !t; }
+  function firstMainPress() {
+    if (!fscr.door) { showPage('home'); return; }
+    postJson('/api/home/open-folder', {}).then(function (r) { firstSay(String((r && r.data && r.data.Said) || 'Opened the folder.'), false); }, function (e) { firstSay(plainError(e), true); });
+  }
   function showFirstScreen() {
     var box = $('first-screen');
     showSeq++; leaveCurrent(); menu.page = null;
@@ -288,12 +299,22 @@
     placeMark(false);
     $('page-note').hidden = true;
     if (!box.firstChild) {
-      box.appendChild(el('p', 'first-line', 'Nothing is made yet. Open Recordings to start.'));
-      box.appendChild(UI.button('Open Recordings', { size: 'big', onClick: function () { showPage('home'); } }));
+      fscr.line = el('p', 'first-line', 'Nothing is made yet. Open Recordings to start.'); box.appendChild(fscr.line);
+      fscr.where = el('p', { cls: 'first-where', id: 'first-where' }); fscr.where.hidden = true; box.appendChild(fscr.where);
+      var btns = el('div', 'first-btns');
+      fscr.main = UI.mainButton('Open Recordings', { onClick: firstMainPress }); fscr.main.id = 'first-main'; btns.appendChild(fscr.main);      // the first screen's ONE gold button: the next thing to do
+      fscr.second = UI.button('Open Recordings', { onClick: function () { showPage('home'); } }); fscr.second.id = 'first-second'; fscr.second.hidden = true; btns.appendChild(fscr.second);
+      box.appendChild(btns);
+      fscr.said = el('p', { cls: 'first-said', id: 'first-said', attrs: { role: 'status' } }); fscr.said.hidden = true; box.appendChild(fscr.said);
     }
-    // the words are true both ways: no recordings at all, or recordings but no finished clip
+    // the words are true both ways: no recordings at all (the server's EmptyHint, true on the machine it runs on), or recordings but no finished clip
     fetchJson('/api/home').then(function (h) {
-      box.firstChild.textContent = (h && Number(h.Count) > 0) ? 'No clips are made yet. Open Recordings and pick one to find its clips.' : 'No recordings yet. Record a stream and it shows up in Recordings.';
+      var recs = !!h && Number(h.Count) > 0;
+      fscr.line.textContent = recs ? 'No clips are made yet. Open Recordings and pick one to find its clips.' : String((h && h.EmptyHint) || 'No recordings yet.');
+      fscr.door = !recs && !!(h && h.CanOpenFolder && h.Folder);
+      fscr.where.textContent = fscr.door ? 'Your recordings folder is ' + h.Folder + '.' : ''; fscr.where.hidden = !fscr.door;
+      fscr.main.setText(fscr.door ? 'Open the folder' : 'Open Recordings'); fscr.second.hidden = !fscr.door;
+      setMenuReach();
     }, function () { /* the general line stays */ });
     box.hidden = false; setMenuReach();
     return Promise.resolve(null);
@@ -327,9 +348,16 @@
     document.documentElement.setAttribute('data-look', shell.look);
     buildMenu();
     shell.facts = f; (f.Pages || []).forEach(function (k) { shell.exists[k] = true; }); setCounts(f);
-    // M22: a missing tool (ffmpeg, ffprobe), said once at the top: /api/shell's Missing ('' when nothing is missing)
-    if (f.Missing && !$('tool-note')) { var tn = document.createElement('p'); tn.id = 'tool-note'; tn.setAttribute('role', 'status'); tn.textContent = String(f.Missing);
-      $('page-note').parentNode.insertBefore(tn, $('page-note')); }
+    // M22: a missing tool (ffmpeg, ffprobe), said once at the top: /api/shell's Missing ('' when nothing is missing).
+    // ONE short line, the whole sentence behind it as its tooltip (W-0560: no long sentence across the window). The words are the server's: the FIRST sentence of
+    // Missing is shown, and the whole of Missing is the tooltip.
+    if (f.Missing && !$('tool-note')) {
+      var tn = document.createElement('p'); tn.id = 'tool-note'; tn.setAttribute('role', 'status');
+      var whole = String(f.Missing), cut = /^(.*?[.!?])\s+\S/.exec(whole);
+      tn.textContent = cut ? cut[1] : whole;
+      if (cut) { UI.tip(tn, whole); }
+      $('page-note').parentNode.insertBefore(tn, $('page-note'));
+    }
     setMenuOpen(q.get('menu') ? q.get('menu') === 'open' : (shell.saveWanted ? restingFold(f) : false), false);
     shell.lastSaved = f.LastPage;
     // The first page: the address (?page=) wins. Otherwise the server's Opening (Get-OpeningPage): 'preview' when a finished clip exists, else 'home' (nothing made yet), which shows the first
