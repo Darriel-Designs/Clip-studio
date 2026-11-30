@@ -169,7 +169,7 @@
         if (d.Posting && !st.posting) { watchPost(d.Posting.JobId, find(d.Posting.Name)); }
       }
       function load(keep) {
-        return api.fetchJson('/api/post').then(function (d) { draw(d, keep); predraft(d.Queue || []); return d; }, function (e) { setStatus('The page could not read the post queue: ' + String(e.message || e), null, 'bad'); });
+        return api.fetchJson('/api/post').then(function (d) { draw(d, keep); predraft(d.Queue || []); return d; }, function (e) { setStatus('The page could not read the post queue: ' + api.say(e), null, 'bad'); });
       }
       // Today's 3 s timer: a draft shows as soon as it lands, new clips and changed checks redraw the list.
       function poll() {
@@ -234,7 +234,7 @@
       }
 
       // ---------- the preferences (postqueue.json) ----------
-      function savePrefs(o) { return api.postJson('/api/post/prefs', o).then(function (r) { return r; }, function (e) { setStatus('Not saved: ' + String(e.message || e), null, 'bad'); }); }
+      function savePrefs(o) { return api.postJson('/api/post/prefs', o).then(function (r) { return r; }, function (e) { setStatus('Not saved: ' + api.say(e), null, 'bad'); }); }
       function capBody() { return { name: st.cur.Name, caption: cap.get(), always: tags.get() }; }
 
       // ---------- copy caption: the browser's clipboard, with a plain fallback ----------
@@ -279,7 +279,7 @@
           st.lastCopy = o.text; st.lastCopyHow = o.how;
           if (o.how === 'none') { var kw = copyKeyWords(); cap.input.focus(); cap.input.select(); setStatus('Not copied: press ' + kw.short + ' to copy it.', 'The browser would not copy the caption. The caption box is selected: press ' + kw.long + '.'); }
           else { setStatus('Caption copied.'); }
-        }, function (e) { setStatus(String(e.message || e), null, 'bad'); });
+        }, function (e) { setStatus(api.say(e), null, 'bad'); });
       }
 
       // ---------- Post to TikTok: the rule, Claude's question, the confirm step, then the post ----------
@@ -334,7 +334,7 @@
         window.open(url, '_blank', 'noopener,noreferrer');
       }
       function closeTab(w) { if (w) { try { w.close(); } catch (x) { } } }
-      function refused(e) { setStatus(String(e.message || e), null, e.status === 409 ? '' : 'bad'); if (e.status === 409) { more.open(true); } }
+      function refused(e) { setStatus(api.say(e), null, e.status === 409 ? '' : 'bad'); if (e.status === 409) { more.open(true); } }
       // the autopilot job: Post is off while it runs; its result says what happened (Post-Queue.ps1:239-253 Check-Posting)
       function watchPost(id, q) {
         st.posting = { id: id, q: q }; postB.disabled = true;
@@ -356,25 +356,25 @@
         if (!st.cur) { return; }
         // The engine shows the file in its folder (POST /api/post/show: Platform.ps1 Show-ClipFile) and says what it did.
         var q = st.cur;
-        api.postJson('/api/post/show', { name: q.Name }).then(function (r) { setStatus(String(r && r.data && r.data.Said || 'Shown.')); }, function (e) { setStatus(String(e.message || e), 'The file is ' + (st.data.Folder || '') + ' / ' + q.Name, 'bad'); });
+        api.postJson('/api/post/show', { name: q.Name }).then(function (r) { setStatus(String(r && r.data && r.data.Said || 'Shown.')); }, function (e) { setStatus(api.say(e), 'The file is ' + (st.data.Folder || '') + ' / ' + q.Name, 'bad'); });
       }
       function markPosted() {
         var q = st.cur; if (!q) { return; }
         block.pause(); block.video.removeAttribute('src'); block.video.load();
         api.postJson('/api/post/markposted', capBody()).then(function () {
           st.cur = null; return load(null).then(function () { setStatus('Marked posted. Next one is up.'); });
-        }, function (e) { setStatus(String(e.message || e), null, 'bad'); loadMedia(st.cur, false); });
+        }, function (e) { setStatus(api.say(e), null, 'bad'); loadMedia(st.cur, false); });
       }
       function postAnyway() {
         var q = st.cur; if (!q) { return; }
         api.postJson('/api/post/anyway', { name: q.Name }).then(function (r) {
           return load(q.Name).then(function () { setStatus(r.data.Said); });
-        }, function (e) { setStatus(String(e.message || e), null, 'bad'); });
+        }, function (e) { setStatus(api.say(e), null, 'bad'); });
       }
       function openWindow() {
         api.startJob('/api/post/window', {}, function () { }, 2000).then(function () {
           setStatus('Clip Studio\'s TikTok window is opening. Sign in there once.', 'Clip Studio\'s TikTok window is opening. If TikTok asks, sign in there once; it stays signed in.');
-        }, function (e) { setStatus(String(e.message || e), null, 'bad'); });
+        }, function (e) { setStatus(api.say(e), null, 'bad'); });
       }
 
       this._load = function () { return load(st.cur ? st.cur.Name : null); };

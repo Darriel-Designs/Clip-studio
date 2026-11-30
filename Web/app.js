@@ -44,31 +44,55 @@
   var formToken = (document.querySelector('meta[name="cs-form"]') || { content: '' }).content;
 
   // ---------- talking to the server ----------
-  function fetchJson(url) {
-    return fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
-      if (!r.ok) { return r.text().then(function (t) { var e = new Error(t || ('the server answered ' + r.status)); e.status = r.status; throw e; }); }
-      return r.json();
+  // What a person may read when a request did not work is decided HERE, once. An error from this file is marked e.plain and its message is a sentence: the server's own
+  // words when it answered with a refusal (e.status), or one of two plain sentences when no answer came (e.noAnswer) or the answer could not be read. The browser's raw
+  // words ('TypeError: Failed to fetch', 'Load failed') never leave this file, so a page that prints e.message prints a sentence.
+  function plainFault(text, more) { var e = new Error(text); e.plain = true; Object.keys(more || {}).forEach(function (k) { e[k] = more[k]; }); return e; }
+  function refused(r) {
+    function give(t) { throw plainFault(t || ('the server answered ' + r.status), { status: r.status }); }
+    return r.text().then(give, function () { give(''); });
+  }
+  function answered(r) { if (!r.ok) { return refused(r); } return r.json().then(null, function () { throw plainFault('Clip Studio sent an answer that could not be read. Try again.'); }); }
+  function unanswered() { throw plainFault('Clip Studio did not answer. Try again.', { noAnswer: true }); }
+  // What a person reads when something did not work: an error this file marked plain is said as it is. Anything else is a fault in a page's own script: one plain
+  // sentence on the page, and its raw words to the console for whoever looks there.
+  function plainError(e) {
+    if (e && e.plain) { return String(e.message); }
+    if (window.console && console.error) { console.error(e); }
+    return 'Something went wrong. Try again.';
+  }
+  // A read (GET). One that gets no answer is asked ONCE more, a moment later, before anyone is told: one missed request changes nothing a person sees. A poll asks
+  // with tries = 1 (it has its own rule, below). A change (POST) is never sent twice.
+  function readJson(url, tries) {
+    return fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(answered, function () {
+      if (tries > 1) { return new Promise(function (res) { setTimeout(res, 300); }).then(function () { return readJson(url, tries - 1); }); }
+      return unanswered();
     });
   }
+  function fetchJson(url) { return readJson(url, 2); }
   // Every change is a POST of JSON with this page load's anti-forgery token; the cookie goes by itself. Answers { ok, changed, data } or rejects with the server's words.
   function postJson(url, body) {
     return fetch(url, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-Clip-Form': formToken }, body: JSON.stringify(body || {}) })
-      .then(function (r) {
-        if (!r.ok) { return r.text().then(function (t) { var e = new Error(t || ('the server answered ' + r.status)); e.status = r.status; throw e; }); }
-        return r.json();
-      });
+      .then(answered, unanswered);
   }
   // A long job: start it (a POST that answers { data: { JobId } }) and watch it until it ends. onUpdate gets the job's view each poll (State, Progress, Result ...).
   // onEnd(view), optional: called once when the job has ended (done, failed, cancelled); the shell also says so to every page with a 'cs-job-end' event on document.
+  // A poll that gets NO answer changes nothing a person sees: the job's last state and words stay, and it is asked again at its usual pace. Two missed in a row are the
+  // engine rule (engineStopped, below: the one plain line), and from then it asks every third beat; the next answer takes the line away. A poll the server REFUSES (it no
+  // longer knows the job) is told to the page as State 'unknown' with the server's own words, as before.
   function watchJob(id, onUpdate, everyMs, onEnd) {
-    var stopped = false, t = 0;
+    var stopped = false, t = 0, missed = 0, every = everyMs || 1000;
     function poll() {
       if (stopped) { return; }
-      fetchJson('/api/jobs/status?id=' + encodeURIComponent(id)).then(function (j) {
-        if (stopped) { return; } if (onUpdate) { onUpdate(j); }
-        if (j.State === 'running') { t = setTimeout(poll, everyMs || 1000); }
-        else { refreshShell(); if (onEnd) { try { onEnd(j); } catch (e) { UI.toast(String(e.message || e), { kind: 'bad' }); } } document.dispatchEvent(new CustomEvent('cs-job-end', { detail: j })); }
-      }, function (e) { if (!stopped) { onUpdate({ Id: id, State: 'unknown', Progress: String(e.message || e) }); t = setTimeout(poll, (everyMs || 1000) * 3); } });
+      readJson('/api/jobs/status?id=' + encodeURIComponent(id), 1).then(function (j) {
+        if (stopped) { return; } missed = 0; engineAnswered(); if (onUpdate) { onUpdate(j); }
+        if (j.State === 'running') { t = setTimeout(poll, every); }
+        else { refreshShell(); if (onEnd) { try { onEnd(j); } catch (e) { UI.toast(plainError(e), { kind: 'bad' }); } } document.dispatchEvent(new CustomEvent('cs-job-end', { detail: j })); }
+      }, function (e) {
+        if (stopped) { return; }
+        if (e && e.noAnswer) { missed++; if (missed >= 2) { engineStopped(); } t = setTimeout(poll, missed >= 2 ? every * 3 : every); return; }
+        if (onUpdate) { onUpdate({ Id: id, State: 'unknown', Progress: plainError(e) }); } t = setTimeout(poll, every * 3);
+      });
     }
     poll();
     return { stop: function () { stopped = true; clearTimeout(t); }, cancel: function () { return postJson('/api/jobs/cancel', { id: id }); } };
@@ -79,10 +103,7 @@
   // A file the person chose (an <input type=file>'s File): its bytes go in one guarded POST to an upload action (Register-ClipUpload). Answers { ok, changed, data }.
   function upload(url, file) {
     return fetch(url, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/octet-stream', 'X-Clip-Form': formToken, 'X-Clip-Name': encodeURIComponent(file && file.name ? file.name : 'upload') }, body: file })
-      .then(function (r) {
-        if (!r.ok) { return r.text().then(function (t) { var e = new Error(t || ('the server answered ' + r.status)); e.status = r.status; throw e; }); }
-        return r.json();
-      });
+      .then(answered, unanswered);
   }
   // The window is closing: one POST that outlives the page (keepalive). For a page's close hook only; its answer cannot be read.
   function sendOnClose(url, body) {
@@ -225,6 +246,7 @@
       setCounts: setCounts,
       refreshShell: refreshShell,
       toast: UI.toast,
+      say: plainError,      // say(e): what a person reads when a request or a press did not work (never the browser's raw error words)
       isCurrent: function () { return menu.page === key; },
       reachChanged: setMenuReach
     };
@@ -237,15 +259,15 @@
     shell.loading[key] = new Promise(function (resolve, reject) {
       var css = el('link'); css.rel = 'stylesheet'; css.href = '/static/pages/' + key + '/page.css'; document.head.appendChild(css);
       var s = el('script'); s.src = '/static/pages/' + key + '/page.js';
-      s.onload = function () { if (shell.defs[key]) { resolve(shell.defs[key]); } else { reject(new Error('the ' + key + ' page did not register itself')); } };
-      s.onerror = function () { reject(new Error('the ' + key + ' page could not be loaded')); };
+      s.onload = function () { if (shell.defs[key]) { resolve(shell.defs[key]); } else { reject(plainFault('This page could not be opened. Quit Clip Studio and open it again.')); } };
+      s.onerror = function () { reject(plainFault('This page could not be opened. Quit Clip Studio and open it again.')); };
       document.body.appendChild(s);
     });
     return shell.loading[key];
   }
   function leaveCurrent() {
     var k = menu.page; if (!k || !shell.mounted[k]) { return; }
-    var d = shell.defs[k]; if (d && d.leave) { try { d.leave(); } catch (e) { UI.toast(String(e.message || e), { kind: 'bad' }); } }
+    var d = shell.defs[k]; if (d && d.leave) { try { d.leave(); } catch (e) { UI.toast(plainError(e), { kind: 'bad' }); } }
     shell.roots[k].hidden = true;
   }
   var showSeq = 0;
@@ -276,7 +298,7 @@
       return Promise.resolve(def.enter ? def.enter(params || {}) : null).then(function () { setMenuReach(); return def; });      // a page's enter may return a promise (its first data)
     }, function (err) {
       if (seq !== showSeq) { return null; }
-      note.textContent = pageName(key) + ': ' + String(err.message || err); note.hidden = false; setMenuReach();
+      note.textContent = pageName(key) + ': ' + plainError(err); note.hidden = false; setMenuReach();
       return null;
     });
   }
@@ -285,8 +307,6 @@
   // (CanOpenFolder, M22) one short line names the folder and the first button is 'Open the folder' (POST /api/home/open-folder, as the Recordings door), with
   // 'Open Recordings' kept as the second, plain button. The page asks the server what the machine can do; it never guesses the machine.
   var fscr = { door: false };
-  // What a person reads when a press did not work: the server's own words when it answered, one plain sentence when nothing answered (never the browser's raw error).
-  function plainError(e) { return (e && e.status) ? String(e.message || 'That did not work.') : 'Clip Studio did not answer. Try again.'; }
   function firstSay(t, bad) { fscr.said.textContent = t; fscr.said.classList.toggle('bad', !!bad); fscr.said.hidden = !t; }
   function firstMainPress() {
     if (!fscr.door) { showPage('home'); return; }
@@ -322,12 +342,15 @@
   // The last page shown is remembered in settings.json (webPage). Not when the address chose the page or the fold (a picture, a test).
   function remember(key) { if (shell.saveWanted && key !== shell.lastSaved && key !== 'demo') { shell.lastSaved = key; postJson('/api/shell/page', { page: key }).catch(function () { /* not remembered */ }); } }
   // The engine stops (it is quit from Settings, or its process dies): the window stays up. Two polls in a row that fail say so, in one line; the next one that answers takes it away.
+  // A job's poll counts the same way (watchJob, above): one missed poll shows nothing, two in a row show the line.
   var pollFails = 0;
+  function engineAnswered() { pollFails = 0; $('engine-note').hidden = true; }
+  function engineStopped() { $('engine-note').textContent = "Clip Studio's engine has stopped. Quit and open it again."; $('engine-note').hidden = false; }
   function refreshShell() {
-    return fetchJson('/api/shell').then(function (f) {
-      pollFails = 0; $('engine-note').hidden = true; shell.facts = f; setCounts(f); return f;
+    return readJson('/api/shell', 1).then(function (f) {
+      engineAnswered(); shell.facts = f; setCounts(f); return f;
     }, function () {
-      pollFails++; if (pollFails >= 2) { $('engine-note').textContent = "Clip Studio's engine has stopped. Quit and open it again."; $('engine-note').hidden = false; }
+      pollFails++; if (pollFails >= 2) { engineStopped(); }
       return null;
     });
   }
@@ -369,7 +392,7 @@
     });
   }).then(function () {
     setMenuReach(); document.documentElement.setAttribute('data-ready', '1'); document.dispatchEvent(new CustomEvent('cs-ready'));
-  }, function (err) { var n = $('page-note'); n.textContent = String(err && err.message ? err.message : err); n.hidden = false; });
+  }, function (err) { var n = $('page-note'); n.textContent = plainError(err); n.hidden = false; });
   window.addEventListener('resize', function () { setMenuReach(); placeMark(false); });
   // The window is closing: each page shown so far gets its close hook (My socials saves what is unsaved, as today's Close-Page does).
   window.addEventListener('pagehide', function () { Object.keys(shell.mounted).forEach(function (k) { var d = shell.defs[k]; if (d && d.close) { try { d.close(); } catch (e) { /* closing */ } } }); });

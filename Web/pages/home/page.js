@@ -11,7 +11,7 @@
       var ui = api.ui, el = api.el, self = this;
       var st = { data: null, sig: '', chosen: null, detail: null, watchers: {}, ai: null, poll: 0, learnHoldUntil: 0, afterGen: 0, docWhich: null, updateApply: false, aiAsked: false, tab: 'stream' };
 
-      function sayErr(e) { return String((e && e.message) || e || 'Something went wrong.'); }
+      function sayErr(e) { return api.say(e); }      // the shell's one rule for what a person reads when something did not work: the server's words or a plain sentence, never a raw error
       // the engine's "Pilot: Claude. Co-pilot: nobody." in words anyone gets
       function plainSeats(t) {
         var m = /^Pilot: (.+?)\. Co-pilot: (.*?)\.?$/.exec(String(t || '')); if (!m) { return t; }

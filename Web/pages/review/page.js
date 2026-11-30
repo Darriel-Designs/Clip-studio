@@ -12,7 +12,7 @@
       var ui = api.ui, el = api.el, self = this;
       var st = { listKey: '', data: null, clip: null, rec: null, version: 'raw', hear: 'both', startAt: 0, loadSeq: 0, dirty: false, makeJob: null, aiJob: null, fmtJob: null, chatJob: null, chatFor: '', tab: 'info', fmtStamp: 0 };
       function short(node, text, tip) { node.textContent = text || ''; if (tip) { ui.tip(node, tip); } else { node.removeAttribute('title'); node.removeAttribute('aria-description'); } return node; }
-      function msg(e) { return String(e && e.message ? e.message : e); }
+      function msg(e) { return api.say(e); }      // the shell's one rule: the server's words or a plain sentence, never a raw error
 
       // ---------- left: the stream stepper and the list ----------
       var left = el('div', { id: 'rv-left' });

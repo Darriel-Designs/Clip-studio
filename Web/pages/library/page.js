@@ -50,7 +50,7 @@
         }
         if (window.ResizeObserver) { new ResizeObserver(function () { requestAnimationFrame(fit); }).observe(col); }      // a frame later: no resize inside the observer's own callback
       }
-      function errText(e) { return String(e && e.message ? e.message : e); }
+      function errText(e) { return api.say(e); }      // the shell's one rule: the server's words or a plain sentence, never a raw error
 
       // ---------- the switch between the two views (drawn once, above either, as today) ----------
       var viewTabs = ui.tabs([
