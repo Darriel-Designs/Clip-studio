@@ -217,7 +217,14 @@ Register-ClipJob -Page review -Name formats -Background -Start {
     $r = Start-ClipJobWithStop 'Convert-Clip.ps1' (Get-RvFormatArgs $c $at)
     $r.Note = "format stills of $($c.Base) at $([Math]::Round($at, 1)) s"
     return $r
-} -Cancel { param($Job) Stop-ClipJobWithStop $Job }
+} -Cancel { param($Job) Stop-ClipJobWithStop $Job } -Before {
+    # M27 (a): the stills before are stopped HERE, before Start-ClipJob takes the server's one lock (a stop can wait about 8 s, then 5 s more), and only for a start that
+    # names a found clip and a good 'at', as -Start checks. -Start's own loop above stays: it then finds nothing running, unless another start came in meanwhile.
+    param($Body)
+    $c = Get-RvPostClip ([pscustomobject]@{ Body = $Body }); if ($c -is [hashtable]) { return }
+    try { [void](Get-RvBodyNumber $Body 'at' 0 21600) } catch { return }
+    foreach ($old in @(Use-ClipLock { @($ClipShared.Jobs.Values) } | Where-Object { $_.Kind -eq 'review.formats' })) { if (Stop-ClipJob $old) { Write-ClipLog "review: stopped the format stills before ($($old.Note))" } }
+}
 # A chat message (Clip-Review.ps1:658-668 Start-Chat), one at a time per clip.
 Register-ClipJob -Page review -Name chat -Key { param($Body) [string]$Body.path } -Start {
     param($Body)

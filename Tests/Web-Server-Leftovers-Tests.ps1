@@ -285,5 +285,44 @@ Check 'after the freeze (M20): on a Mac (the per-test seam, a stand-in ps) a sta
     $l = @(Get-Content -LiteralPath $slPsLog -ErrorAction SilentlyContinue | Where-Object { $_ }); if (-not $l.Count) { throw 'ps was never asked' }
     Test-SlSame $l[0] "-o command= -ww -p $PID" 'how ps was asked' }
 
+# ---------- M27 (11-30): the server's concurrency paths ----------
+Check 'M27 (a): a job''s -Before runs OUTSIDE the server''s lock: while a 3 s -Before is running another thread takes the lock at once; the -Key check is still made (409) with or without a -Before' {
+    $h = Invoke-SlChild 'm27a' @'
+$app = Join-Path $tmp 'app-m27a'; [void](New-Item -ItemType Directory -Force $app); $script:CoreRoot = $app
+[IO.File]::WriteAllText((Join-Path $app 'slow.ps1'), "Start-Sleep -Seconds 60`n")
+$st = [hashtable]::Synchronized(@{ InBefore = $false; Befores = 0; LockMs = -1; ProbeInBefore = $false })
+Register-ClipJob -Page m27 -Name slow -Start { param($Body) Start-ClipJobChild 'slow.ps1' @() } -Before { param($Body) $st.Befores++; $st.InBefore = $true; Start-Sleep -Milliseconds 3000; $st.InBefore = $false }
+Register-ClipJob -Page m27 -Name keyed -Key { param($Body) 'one' } -Start { param($Body) Start-ClipJobChild 'slow.ps1' @() } -Before { param($Body) $st.Befores++ }
+Register-ClipJob -Page m27 -Name plain -Key { param($Body) 'one' } -Start { param($Body) Start-ClipJobChild 'slow.ps1' @() }
+# the lock Write-ClipLog, New-ClipFormToken, a job's end and every record save take: taken from another thread while the -Before sleeps
+$probe = [PowerShell]::Create()
+[void]$probe.AddScript('param($lk, $st) $until = [DateTime]::UtcNow.AddSeconds(60); while (-not $st.InBefore -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 20 }; Start-Sleep -Milliseconds 500; $sw = [Diagnostics.Stopwatch]::StartNew(); [Threading.Monitor]::Enter($lk); $st.LockMs = $sw.ElapsedMilliseconds; [Threading.Monitor]::Exit($lk); $st.ProbeInBefore = $st.InBefore').AddArgument($ClipShared.Lock).AddArgument($st)
+$ph = $probe.BeginInvoke()
+$a = Start-ClipJob 'm27.slow' @{}
+[void]$probe.EndInvoke($ph); $probe.Dispose()
+Say aReply $a.ClipReply; Say lockMs $st.LockMs; Say probeInBefore $st.ProbeInBefore
+$k1 = Start-ClipJob 'm27.keyed' @{}; $k2 = Start-ClipJob 'm27.keyed' @{}
+Say k1 $k1.ClipReply; Say k2 $k2.Status; Say befores $st.Befores
+$p1 = Start-ClipJob 'm27.plain' @{}; $p2 = Start-ClipJob 'm27.plain' @{}
+Say p1 $p1.ClipReply; Say p2 $p2.Status
+foreach ($j in @($ClipShared.Jobs.Values)) { Stop-ClipJobProcess $j.Process }
+'@
+    Test-SlSame $h.aReply 'done' 'the job with a slow -Before started'
+    Test-SlSame $h.probeInBefore 'True' 'the lock was taken while the -Before was still running'
+    if ([int]$h.lockMs -lt 0 -or [int]$h.lockMs -ge 1000) { throw "taking the lock during the -Before took $($h.lockMs) ms (under the lock it would be about 2500 ms)" }
+    Test-SlSame $h.k1 'done' 'the first keyed start'; Test-SlSame $h.k2 '409' 'a second start with the same key, with a -Before'
+    Test-SlSame $h.befores '3' 'the -Before ran once per start, the refused one too (it runs before the key check)'
+    Test-SlSame $h.p1 'done' 'the first start with no -Before'; Test-SlSame $h.p2 '409' 'a second start with the same key, no -Before'
+}
+Check 'M27 (a): the Found clips stills job stops the one before in its -Before (outside the lock), after the same clip and ''at'' checks as its -Start, and keeps its -Start loop and -Background' {
+    $src = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'Routes') 'review.ps1'))
+    $i = $src.IndexOf('Register-ClipJob -Page review -Name formats -Background -Start {'); if ($i -lt 0) { throw 'the formats job is not registered as before' }
+    $j = $src.IndexOf('Register-ClipJob', $i + 20); $block = $src.Substring($i, $j - $i)
+    $b = $block.IndexOf('-Before {'); if ($b -lt 0) { throw 'the formats job has no -Before' }
+    $before = $block.Substring($b); $start = $block.Substring(0, $b)
+    foreach ($w in 'Get-RvPostClip', "Get-RvBodyNumber `$Body 'at' 0 21600", 'Stop-ClipJob $old', 'review: stopped the format stills before') { if (-not $before.Contains($w)) { throw "the -Before does not have '$w'" } }
+    if (-not $start.Contains('Stop-ClipJob $old')) { throw 'the -Start loop that stops a job started meanwhile is gone' }
+}
+
 try { Remove-Item -LiteralPath $slTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
 if ($wsAlone) { Write-Output "$($script:pass) passed, $($script:fail) failed"; if ($script:fail) { exit 1 } }

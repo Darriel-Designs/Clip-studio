@@ -131,12 +131,14 @@ function Register-ClipRoute {
 #             Return a short line (it is logged). For what the server must do after a job, not the page: the Library's chat note, for example.
 #   -Background  (M22) a job the pages start BY THEMSELVES on a visit (a still, a preview, a draft), never on his press: GET /api/jobs marks it Background, the quit asks
 #             nothing about it (Start-ClipStudioWeb.command and the Mac host count only the others) and it is stopped quietly with the engine.
+#   -Before   { param($Body) }       (M27) runs on every start BEFORE the server's lock is taken (and before the -Key check, which stays under the lock): for slow work
+#             that must not hold every other request up, such as stopping the job this one replaces. What it returns is ignored. Optional: without it nothing runs.
 function Register-ClipJob {
     param([Parameter(Mandatory)][string]$Page, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Start,
-          [scriptblock]$Key, [scriptblock]$Progress, [scriptblock]$Cancel, [scriptblock]$OnEnd, [switch]$Background)
+          [scriptblock]$Key, [scriptblock]$Progress, [scriptblock]$Cancel, [scriptblock]$OnEnd, [switch]$Background, [scriptblock]$Before)
     $kind = "$Page.$Name"
     if ($script:ClipJobKinds.ContainsKey($kind)) { throw "Register-ClipJob: $kind is registered twice" }
-    $script:ClipJobKinds[$kind] = @{ Page = $Page; Name = $Name; Start = $Start; Key = $Key; Progress = $Progress; Cancel = $Cancel; OnEnd = $OnEnd; Background = [bool]$Background }
+    $script:ClipJobKinds[$kind] = @{ Page = $Page; Name = $Name; Start = $Start; Key = $Key; Progress = $Progress; Cancel = $Cancel; OnEnd = $OnEnd; Background = [bool]$Background; Before = $Before }
     $k = $kind
     Register-ClipRoute -Method POST -Page $Page -Path "/api/$Page/$Name" -Handler ([scriptblock]::Create("param(`$R) Start-ClipJob '$k' `$R.Body"))
 }
@@ -318,6 +320,7 @@ function Stop-ClipJobProcess($p) {
 function Start-ClipJob([string]$Kind, $Body) {
     $k = $script:ClipJobKinds[$Kind]; if (-not $k) { return (Out-ClipError 404 'Not a job.') }
     $key = ''; if ($k.Key) { $key = [string](& $k.Key $Body) }
+    if ($k.Before) { [void](& $k.Before $Body) }      # M27 (a): outside the lock
     $started = Use-ClipLock {
         if ($key) {
             foreach ($j in @($ClipShared.Jobs.Values)) { if ($j.Kind -eq $Kind -and $j.Key -eq $key) { Update-ClipJobState $j; if ($j.State -eq 'running') { return (Out-ClipError 409 'Already working on this.') } } }
