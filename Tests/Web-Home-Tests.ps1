@@ -522,6 +522,71 @@ try {
         }
     } finally { Stop-WsServer $wb }
 
+    # ---------- the first screen (R3, 11-29): its words are the server's, and the folder door shows only where the machine can open the folder and nothing is recorded ----------
+    # Three servers with nothing made: this PC with an empty recordings folder (on Windows the door is closed), a pretend Mac with the same empty folder, and the pretend
+    # Mac with one made-up recording and no clip. The pretend Mac is the per-test seam (-Seam Platform=mac, the server child's alone, as Tests\Web-M22-Tests.ps1 starts
+    # it), with this file's own stand-ins, so no file window can open. Each is drawn by headless Edge at its address with no ?page=, where the shell shows its first
+    # screen, and what is drawn is held against what THAT server's /api/home says, letter for letter. The page has no platform check of its own (Tests\Web-Words-Tests.ps1).
+    if (-not $script:WebEdgeExe) { Skip 'Microsoft Edge is not installed: the first screen was not drawn' }
+    elseif ($env:CLIP_PLATFORM -or $env:CLIP_PLATFORM_TEST) { Skip 'the first screen: CLIP_PLATFORM is set in this process; the Mac seam is the server child''s only' }
+    else {
+        $fsNone = Join-Path $wsTmp 'recs-none'; [void](New-Item -ItemType Directory -Force $fsNone)
+        $fsOne = Join-Path $wsTmp 'recs-one'; [void](New-Item -ItemType Directory -Force $fsOne); [IO.File]::WriteAllBytes((Join-Path $fsOne '2026-11-04 09-00-00.mp4'), [byte[]](1, 2, 3))
+        $fsMac = @('-TestHooks', '-Seam', ($homeSeam + ';Platform=mac'))
+        $fsOnPc = ($PSVersionTable.PSEdition -ne 'Core' -or $IsWindows)      # run alone on a real Mac, 'this machine' is a Mac too: only the two Mac cases are drawn there
+        $fsCases = @(
+            @{ What = 'a pretend Mac, no recordings'; More = $fsMac; Recs = $fsNone; Can = $true; Have = 0 },
+            @{ What = 'a pretend Mac, one recording and no clip'; More = $fsMac; Recs = $fsOne; Can = $true; Have = 1 })
+        if ($fsOnPc) { $fsCases = @(@{ What = 'this PC, no recordings'; More = $homeMore; Recs = $fsNone; Can = $false; Have = 0 }) + $fsCases }
+        $fsGeneral = 'Nothing is made yet. Open Recordings to start.'      # the line before /api/home has answered
+        $fsJs = @'
+var q = function (id) { return document.getElementById(id); };
+var shown = function (e) { return !!e && !e.hidden && e.getClientRects().length > 0; };
+var fs = q('first-screen'), line = fs ? fs.querySelector('.first-line') : null;
+if (!fs || !line || !q('first-main') || !q('first-where') || !q('first-second')) { return { built: false }; }
+return { built: true, screen: shown(fs), line: line.textContent, where: q('first-where').textContent, whereShown: shown(q('first-where')),
+  buttons: Array.prototype.filter.call(fs.querySelectorAll('button'), shown).map(function (b) { return b.textContent; }).join('|'),
+  page: (window.ClipStudio && ClipStudio.menu.page) || '' };
+'@
+        $fsServers = New-Object Collections.ArrayList; $fsSeen = New-Object Collections.ArrayList; $fsE = $null
+        try {
+            $fsE = Start-WebEdge $null -TmpDir $wsTmp
+            foreach ($c in $fsCases) {
+                $s = Start-WsServer $c.More -Recs $c.Recs; [void]$fsServers.Add($s)
+                $h = Get-WsJson $s '/api/home'
+                [void](Invoke-WebCdp $fsE 'Page.navigate' @{ url = ($s.Url + '&menu=folded') })
+                $drawn = Wait-WebJs $fsE "document.documentElement.getAttribute('data-ready') === '1' && location.port === '$($s.Port)' && !!document.getElementById('first-main') && document.querySelector('#first-screen .first-line').textContent !== '$fsGeneral'" 30000
+                $o = Invoke-WebJsBody $fsE $fsJs
+                [void]$fsSeen.Add([pscustomobject]@{ Case = $c; Home = $h; Drawn = $drawn; Page = $o })
+                Stop-WsServer $s
+            }
+            Check 'the first screen shows the server''s EmptyHint letter for letter, and the folder line and Open the folder show ONLY when CanOpenFolder is true and there is no recording (this PC: no door; a pretend Mac: the door; a pretend Mac with a recording: no door)' {
+                Test-WsSame $fsSeen.Count $fsCases.Count 'servers drawn'
+                foreach ($x in $fsSeen) {
+                    $n = $x.Case.What; $h = $x.Home; $o = $x.Page
+                    # the made-up world is the one this check needs: otherwise it would pass without seeing both sides
+                    Test-WsSame ([bool]$h.CanOpenFolder) $x.Case.Can "${n}: CanOpenFolder from /api/home"; Test-WsSame ([int]$h.Count) $x.Case.Have "${n}: Count from /api/home"
+                    if (-not ([string]$h.EmptyHint).Trim()) { throw "${n}: /api/home sent no EmptyHint" }
+                    if (-not $x.Drawn -or -not $o.built) { throw "${n}: the first screen was not drawn with the server's words in 30 s (line: '$($o.line)')" }
+                    if (-not $o.screen -or $o.page) { throw "${n}: the first screen is not what shows (page '$($o.page)')" }
+                    if ([int]$h.Count -eq 0) { Test-WsSame $o.line ([string]$h.EmptyHint) "${n}: the line (the server's EmptyHint)" }
+                    else { Test-WsSame $o.line 'No clips are made yet. Open Recordings and pick one to find its clips.' "${n}: the line" }
+                    if ([bool]$h.CanOpenFolder -and [int]$h.Count -eq 0) {
+                        if (-not $o.whereShown) { throw "${n}: the folder line does not show" }
+                        Test-WsSame $o.where ('Your recordings folder is ' + [string]$h.Folder + '.') "${n}: the folder line"
+                        Test-WsSame $o.buttons 'Open the folder|Open Recordings' "${n}: the buttons"
+                    } else {
+                        if ($o.whereShown) { throw "${n}: the folder line shows ('$($o.where)')" }
+                        Test-WsSame $o.buttons 'Open Recordings' "${n}: the buttons"
+                    }
+                }
+                # the two machines say different things, so a page that wrote its own sentence could not match both
+                if ($fsOnPc -and [string]$fsSeen[0].Home.EmptyHint -ceq [string]$fsSeen[1].Home.EmptyHint) { throw 'this PC and the pretend Mac sent the same EmptyHint: the Mac seam did not take' }
+            }
+        } catch { $script:fail++; Write-Output "  FAIL  the first screen could not be drawn  ->  $($_.Exception.Message)" }
+        finally { if ($fsE) { Stop-WebEdge $fsE }; foreach ($s in $fsServers) { Stop-WsServer $s } }
+    }
+
     # ---------- the REAL After-Stream.ps1 -NoDialog (no stand-in for it) on a made-up recording ----------
     $wc = $null
     $ffT = $null; try { $ffT = Get-ClipFfmpeg } catch { $ffT = $null }
