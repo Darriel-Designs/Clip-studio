@@ -194,6 +194,10 @@
         if (tip) { ui.tip(t.note, tip); } else { t.note.removeAttribute('title'); t.note.removeAttribute('aria-description'); }
       }
       function allStills(state, text, tip) { Object.keys(fmtBox).forEach(function (k) { stillState(k, state, text, tip); }); }
+      // The stills pass, said on the tiles' own box for whoever looks later (a test, a picture): data-pass counts the passes (a chosen clip or a new payoff starts one, and
+      // in that same step every tile says 'Making the still...') and data-pass-state is where the newest one stands: 'making', 'made' (the job brought its stills: each
+      // tile then shows its own, or says No still) or 'none' (the job could not be started, or did not finish). A still that is shown never hides that making was passed.
+      function stillsPass(n, state) { tiles.setAttribute('data-pass', String(n)); tiles.setAttribute('data-pass-state', state); }
       function drawVersions(c) {
         ui.clear(verBox);
         verSeg = ui.segmented(c.Versions.map(function (v) { return { value: v.Key, text: v.Name }; }), { value: 'raw', label: 'Version', onChange: function (k) { playVersion(k); } });
@@ -291,12 +295,13 @@
         Object.keys(fmtBox).forEach(function (k) { fmtBox[k].setStill(''); });
         allStills('making', 'Making the still...', 'The still of each format is being made at the payoff. It takes a few seconds.');
         var prev = st.fmtJob; st.fmtJob = null; var stamp = ++st.fmtStamp;
-        var noStill = function () { if (stamp === st.fmtStamp) { allStills('none', 'No still', 'The stills could not be made. The formats can still be ticked and made.'); } };
+        stillsPass(stamp, 'making');
+        var noStill = function () { if (stamp === st.fmtStamp) { stillsPass(stamp, 'none'); allStills('none', 'No still', 'The stills could not be made. The formats can still be ticked and made.'); } };
         (prev ? prev.cancel().catch(function () { return null; }).then(function () { prev.stop(); }) : Promise.resolve()).then(function () {
           if (stamp !== st.fmtStamp) { return; }
           return api.startJob('/api/review/formats', { path: c.Rel, at: c.Payoff }, function (j) {
             if (j.State === 'running' || stamp !== st.fmtStamp || !st.clip || st.clip.Rel !== c.Rel) { return; }
-            if (j.State === 'done') { Object.keys(fmtBox).forEach(function (k) { fmtBox[k].setStill('/api/review/format?path=' + encodeURIComponent(c.Rel) + '&layout=' + k + '&n=' + stamp); }); }
+            if (j.State === 'done') { stillsPass(stamp, 'made'); Object.keys(fmtBox).forEach(function (k) { fmtBox[k].setStill('/api/review/format?path=' + encodeURIComponent(c.Rel) + '&layout=' + k + '&n=' + stamp); }); }
             else { noStill(); }
           }, 1000).then(function (h) { if (stamp === st.fmtStamp) { st.fmtJob = h; } else { h.cancel().catch(function () { return null; }); h.stop(); } });
         }).catch(noStill);      // the stills are a help, not the page: the tiles say there is none

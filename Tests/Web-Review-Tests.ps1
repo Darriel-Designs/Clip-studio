@@ -552,18 +552,39 @@ else {
                     try {
                         $e2 = Start-WebEdge ($ss.Url + '&page=review&menu=folded&rvtab=formats&clip=' + [Uri]::EscapeDataString($rB1)) -TmpDir $rvTmp
                         Wait-WebReady $e2 'review'
-                        if (-not (Wait-WebJs $e2 "document.querySelectorAll('#rv-tiles [data-still=making]').length === 5" 20000)) { throw "the tiles never said they were making: $(Invoke-WebJs $e2 "Array.prototype.map.call(document.querySelectorAll('#rv-tiles .ui-tile'), function (t) { return t.getAttribute('data-still'); }).join(',')")" }
-                        $words = Invoke-WebJs $e2 "Array.prototype.map.call(document.querySelectorAll('#rv-tiles .rv-still-note'), function (n) { return n.hidden ? '' : n.textContent; }).join('|')"
-                        Test-RvSame $words (@(1..5 | ForEach-Object { 'Making the still...' }) -join '|') 'the tiles'' words while making'
+                        # The page says it is ready only after its first read of the found clips has ended (app.js sets data-ready after the page's enter), so there is nothing left to wait
+                        # for here but the page's own drawing. A first read that failed draws no tiles and says why in the page's status line: that line is what a failure prints. The stills
+                        # pass is read from the tiles' own box (data-pass and data-pass-state, set in the same step as the five 'Making the still...' lines), and the tiles' states and words
+                        # are read in the SAME look, so a look that comes a moment late cannot miss the pass or read the words of another state.
+                        $rvLook = @'
+function look() {
+  var box = document.getElementById('rv-tiles'), t = document.querySelectorAll('#rv-tiles .ui-tile'), s = document.getElementById('rv-status');
+  return { tiles: t.length, pass: box ? (box.getAttribute('data-pass') || '') : '', state: box ? (box.getAttribute('data-pass-state') || '') : '',
+    stills: Array.prototype.map.call(t, function (x) { return x.getAttribute('data-still'); }).join(','),
+    words: Array.prototype.map.call(document.querySelectorAll('#rv-tiles .rv-still-note'), function (n) { return n.hidden ? '' : n.textContent; }).join('|'),
+    status: s ? s.textContent : '' };
+}
+var t0 = Date.now(), v = look();
+while ((v.tiles !== 5 || !v.pass) && Date.now() - t0 < 20000) { await new Promise(function (r) { setTimeout(r, 80); }); v = look(); }
+return v;
+'@
+                        $mk = Invoke-WebJsBody $e2 $rvLook 50000
+                        if ([int]$mk.tiles -ne 5) { throw "the five format tiles were not drawn ($($mk.tiles) there): the page's first read of the found clips did not draw. Its status line: '$($mk.status)'" }
+                        if (-not $mk.pass) { throw "no stills pass was started for the chosen clip (tiles: $($mk.stills)). The page's status line: '$($mk.status)'" }
+                        if ($mk.state -eq 'none') { throw "the stills job could not be started, or ended at once with no still (pass $($mk.pass), tiles: $($mk.stills)). The page's status line: '$($mk.status)'" }
+                        if ($mk.state -eq 'making') {
+                            Test-RvSame $mk.stills 'making,making,making,making,making' 'the tiles'' states while the pass is making'
+                            Test-RvSame $mk.words (@(1..5 | ForEach-Object { 'Making the still...' }) -join '|') 'the tiles'' words while making'
+                        } else { [void]$rvNotes.Add("format tiles: the stills pass had already ended ('$($mk.state)') at the first look, so the making words were not read in this run") }
                         $f1 = Join-Path $shotDir 'review-formats-making.png'; Save-WebShot $e2 $f1
                         $t0 = Get-Date
                         # every tile leaves "making": a still the job made is shown, a format it made none of says No still (Convert-Clip.ps1 -PreviewDir makes what it can)
-                        if (-not (Wait-WebJs $e2 "document.querySelectorAll('#rv-tiles [data-still=making]').length === 0" 240000)) { throw "the tiles stayed on making: $(Invoke-WebJs $e2 "Array.prototype.map.call(document.querySelectorAll('#rv-tiles .ui-tile'), function (t) { return t.getAttribute('data-still') + ':' + t.textContent; }).join(', ')")" }
+                        if (-not (Wait-WebJs $e2 "document.querySelectorAll('#rv-tiles [data-still=making]').length === 0" 240000)) { $end = Invoke-WebJsBody $e2 $rvLook 50000; throw "the tiles stayed on making for 240 s (the stills pass says '$($end.state)', tiles: $($end.stills); the page's status line: '$($end.status)')" }
                         $sec = [Math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
                         $states = @((Invoke-WebJs $e2 "Array.prototype.map.call(document.querySelectorAll('#rv-tiles .ui-tile'), function (t) { return t.getAttribute('data-still'); }).join(',')") -split ',')
                         $keys = @('gameplay', 'fill', 'fit', 'hook', 'story'); $served = @($keys | ForEach-Object { (Invoke-WsRaw $ss.Port ("/api/review/format?path=$([Uri]::EscapeDataString($rB1))&layout=$_") @{ 'X-Clip-Token' = $ss.Token }).Status -eq 200 })
                         for ($i = 0; $i -lt 5; $i++) { Test-RvSame $states[$i] $(if ($served[$i]) { 'shown' } else { 'none' }) "tile $($keys[$i]) (still served: $($served[$i]))" }
-                        if (-not ($served -contains $true)) { throw 'no still was made at all' }
+                        if (-not ($served -contains $true)) { $end = Invoke-WebJsBody $e2 $rvLook 50000; throw "no still was made at all (the stills pass ended '$($end.state)', tiles: $($end.stills); the page's status line: '$($end.status)')" }
                         $px = Invoke-WebJs $e2 "Array.prototype.map.call(document.querySelectorAll('#rv-tiles .ui-tile'), function (t) { var i = t.querySelector('.pic img'), n = t.querySelector('.rv-still-note'); return t.getAttribute('data-still') + ' ' + (i.hidden ? 'no picture' : i.naturalWidth + 'x' + i.naturalHeight) + ' ' + (n.hidden ? '' : n.textContent); }).join('|')"
                         foreach ($t in ($px -split '\|')) { if ($t -match '^shown' -and $t -notmatch '^shown \d+x\d+ $') { throw "a shown tile has no picture or still has words: $t" }; if ($t -match '^none' -and $t -notmatch '^none no picture No still$') { throw "a tile with no still does not say so: $t" } }
                         $f2 = Join-Path $shotDir 'review-formats-stills.png'; Save-WebShot $e2 $f2
