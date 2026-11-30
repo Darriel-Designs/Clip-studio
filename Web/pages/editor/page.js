@@ -21,7 +21,7 @@
   ClipStudio.registerPage('editor', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
-      function plainLayout(n) { return String(n || '').replace(/^Hook cut$/, 'Opening cut'); }      // the engine's 'Hook cut' in plain words
+      // The format's name is shown as the server sends it: Editor-Model.ps1 names the hook layout 'Opening cut' itself (M24e), so the page's own rename is gone.
       root.setAttribute('data-fluid', 'beside');      // fills the column and starts beside the open menu: the shell pads it by --menu-beside and moves it with the fold (app.css)
       var S = null;            // the open clip and every edit on it (Clip-Editor.ps1:177-184, 276-278)
       var soundFiles = [];     // your sounds: [{ Name, Base }]
@@ -470,7 +470,7 @@
           para(props, 'To make a piece: Split where it begins and where it ends.', 'ed-faint', 'To make a piece: put the playhead where it should begin and press Split, then where it should end and press Split again.');
         } else {
           propHead.textContent = 'This clip';
-          para(props, plainLayout(S.clip.LayoutName) + ', ' + fmt(S.dur) + ' long now.', 'ed-big2');
+          para(props, String(S.clip.LayoutName || '') + ', ' + fmt(S.dur) + ' long now.', 'ed-big2');
           if (isDirty()) { para(props, 'With your edits it will be about ' + fmt(newLength()) + ' long.'); para(props, 'Press Make the clip again to keep them.'); } else { para(props, 'No edits yet.'); }
           var bits = [];
           if (S.startS < S.s0 - 0.01) { bits.push('Starts ' + r1(S.s0 - S.startS) + ' s earlier'); } else if (S.startS > S.s0 + 0.01) { bits.push('Starts ' + r1(S.startS - S.s0) + ' s later'); }
@@ -744,8 +744,8 @@
         var t = $('ed-title'), k = $('ed-kind');
         if (!c) { t.textContent = 'Clip editor'; k.textContent = 'Open a clip from the Library, under Finished, with Edit clip.'; ui.tip(k, ''); return; }
         t.textContent = c.Title || c.Shown || (c.Song ? c.Song + (c.At ? ', at ' + c.At : '') : c.Base); ui.tip(t, c.Name);
-        var full = plainLayout(c.LayoutName) + '. You are editing the finished clip. Trims and cuts preview straight away; the clip itself changes when you press "Make the clip again".';
-        k.textContent = plainLayout(c.LayoutName) + ': edits preview now, kept on Make the clip again.'; ui.tip(k, full);
+        var full = String(c.LayoutName || '') + '. You are editing the finished clip. Trims and cuts preview straight away; the clip itself changes when you press "Make the clip again".';
+        k.textContent = String(c.LayoutName || '') + ': edits preview now, kept on Make the clip again.'; ui.tip(k, full);
       }
       function openClip(rel) {
         stopSounds(); block.pause();
