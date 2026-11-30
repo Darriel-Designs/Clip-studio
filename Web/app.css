@@ -16,10 +16,14 @@ button { font: inherit; color: inherit; }
 
 /* ---------- the header ---------- */
 #header { position: relative; height: 40px; margin-bottom: 16px; display: flex; align-items: center; }
-.logo { position: relative; width: 40px; height: 40px; background: var(--on); border-radius: 2px; flex: none; align-self: flex-start; }
-.logo-frame { position: absolute; left: 7px; top: 12.5px; width: 26px; height: 15px; border: 1.6px solid var(--on-text); border-radius: 3px; opacity: 0.5; }
-.logo-phone { position: absolute; left: 13.5px; top: 8.5px; width: 13px; height: 23px; background: var(--on-text); border-radius: 3.5px; }
-.logo-play { position: absolute; left: 18.25px; top: 16.5px; width: 0; height: 0; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; border-left: 5.5px solid var(--on); }
+/* The app's mark, drawn as its Dock icon (AMBER's ruling (e), 6:41 pm 11-29; the drawing is data/ops/amber/icon-2026-11-29, A2): a dark plate with a thin rim, the wide
+   frame in grey, the tall clip in the look's accent, the play cut in the plate's colour. Same tile, same size, same shapes as before; only what each part is filled with.
+   The plate (#15171A) and the rim (#3A3E44) are her two named values: no token holds them, so they are written once, here. The rim is drawn inside the tile (no border),
+   so nothing in it moves. */
+.logo { --mark-plate: #15171A; --mark-rim: #3A3E44; position: relative; width: 40px; height: 40px; background: var(--mark-plate); box-shadow: inset 0 0 0 1px var(--mark-rim); border-radius: 2px; flex: none; align-self: flex-start; }
+.logo-frame { position: absolute; left: 7px; top: 12.5px; width: 26px; height: 15px; border: 1.6px solid var(--sub); border-radius: 3px; opacity: 0.8; }
+.logo-phone { position: absolute; left: 13.5px; top: 8.5px; width: 13px; height: 23px; background: var(--accent); border-radius: 3.5px; }
+.logo-play { position: absolute; left: 18.25px; top: 16.5px; width: 0; height: 0; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; border-left: 5.5px solid var(--mark-plate); }
 .brand { margin-left: 14px; display: flex; flex-direction: column; justify-content: center; }
 .wordmark { font-weight: 700; font-size: 17px; line-height: 20px; letter-spacing: 0; }
 .status { display: flex; align-items: center; margin-top: 1px; height: 16px; }
