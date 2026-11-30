@@ -364,7 +364,7 @@
       // ---------- Who does what ----------
       var seatsTop = el('div', 'sx-seatstop');
       var seatsSub = sline('p', 'sx-lead', 'Who works each stage: the AI, the rules, or you.', 'Who works each stage of a clip. The AI here is your own, set under Your AI. A job the AI does not do is done by the plain rules, or by you. Today the AI has a call for the Story writer only; the other jobs say "not built yet" when set to the AI.');
-      var toStages = ui.button('See them on Stages', { icon: 'stages', tip: 'Stages shows each job\'s desk and the notes passed along.', onClick: function () { api.navigate('stages'); } }); toStages.id = 'sx-to-stages';
+      var toStages = ui.button('See them on Stages', { tip: 'Stages shows each job\'s desk and the notes passed along.', onClick: function () { api.navigate('stages'); } }); toStages.id = 'sx-to-stages';
       seatsTop.appendChild(seatsSub); seatsTop.appendChild(toStages); views.seats.appendChild(seatsTop);
       var seatsCols = el('div', 'sx-seatcols'); views.seats.appendChild(seatsCols);
       var seatsLeft = el('div', 'sx-seatleft'), seatsRight = el('div', { cls: 'sx-seatright', id: 'sx-brief' }); seatsCols.appendChild(seatsLeft); seatsCols.appendChild(seatsRight);
@@ -434,11 +434,11 @@
       var briefTitle = el('h2', { cls: 'sx-brieftitle', id: 'sx-brief-title' }), briefChip = el('span', { cls: 'ui-chip', id: 'sx-brief-chip' });
       var briefHow = ui.fold('How this plan is used', function () { }, { open: false }); var briefSub = el('p', 'sx-note'); briefHow.body.appendChild(briefSub);
       var briefBox = ui.textField({ multiline: true, rows: 9, maxLength: 12000, ariaLabel: 'The plan of this job', onInput: function () { S.sp.briefs[S.sp.open] = briefBox.get(); markDirty('seats'); drawBriefState(); } }); briefBox.input.id = 'sx-brief-text';
-      var briefBack = ui.button('Put the app\'s plan back', { icon: 'refresh', tip: 'The text goes back to the one the app ships with. Yours is dropped when you press Save.', onClick: function () { briefBox.set(seatById(S.sp.open).BriefApp); S.sp.briefs[S.sp.open] = briefBox.get(); markDirty('seats'); drawBriefState(); } }); briefBack.id = 'sx-brief-back';
+      var briefBack = ui.button('Put the app\'s plan back', { tip: 'The text goes back to the one the app ships with. Yours is dropped when you press Save.', onClick: function () { briefBox.set(seatById(S.sp.open).BriefApp); S.sp.briefs[S.sp.open] = briefBox.get(); markDirty('seats'); drawBriefState(); } }); briefBack.id = 'sx-brief-back';
       var briefCount = el('span', { cls: 'ui-sub', id: 'sx-brief-count' });
       var rulesTitle = el('p', 'sx-rulestitle'), rulesSub = el('p', 'sx-note'), rulesList = el('div', { cls: 'sx-rules', id: 'sx-rules' });
       var ruleNew = ui.textField({ maxLength: 300, ariaLabel: 'A new rule for this job' }); ruleNew.input.id = 'sx-rule-new'; ui.tip(ruleNew.input, 'One rule, in plain words. It is kept for this job alone.');
-      var ruleAdd = ui.button('Add it as a rule for this job', { icon: 'plus', onClick: function () { addRule(); } }); ruleAdd.id = 'sx-rule-add';
+      var ruleAdd = ui.button('Add it as a rule for this job', { onClick: function () { addRule(); } }); ruleAdd.id = 'sx-rule-add';
       var rulePanel = el('div', 'sx-rulepanel', [ruleNew.root, ruleAdd]);
       var holds = ui.fold('Holds whatever the plan says', function () { }, { open: false }); holds.root.id = 'sx-holds';
       var bt = el('div', 'sx-briefhead', [briefTitle, briefChip]);
@@ -585,7 +585,7 @@
         loginRows = el('div', { cls: 'sx-loginrows', id: 'sx-login-rows' }); lg.appendChild(loginRows);
         var foundRow = el('div', 'sx-foundrow'); foundRow.appendChild(el('span', 'ui-sub', 'Sign-ins on this PC')); loginFound = el('div', { cls: 'sx-found', id: 'sx-login-found' }); foundRow.appendChild(loginFound); lg.appendChild(foundRow);
         loginFolder = ui.textField({ label: 'Another folder', maxLength: 400 }); loginFolder.input.id = 'sx-login-folder'; ui.tip(loginFolder.input, 'The folder that holds a Claude sign-in, for one the app did not find.');
-        var addF = ui.button('Add this folder', { icon: 'plus', onClick: function () { var f = String(loginFolder.get()).trim(); if (!f) { loginSay('Type the folder that holds the sign-in first.'); return; } addLogin(f, true); } }); addF.id = 'sx-login-addfolder';
+        var addF = ui.button('Add this folder', { onClick: function () { var f = String(loginFolder.get()).trim(); if (!f) { loginSay('Type the folder that holds the sign-in first.'); return; } addLogin(f, true); } }); addF.id = 'sx-login-addfolder';
         lg.appendChild(el('div', 'sx-folderrow', [loginFolder.root, addF]));
         loginSaidEl = el('p', { cls: 'sx-note', id: 'sx-login-said' }); lg.appendChild(loginSaidEl);
         var add = ui.fold('How to add another sign-in', function () { }, { open: false });
@@ -616,14 +616,14 @@
           var btns = el('div', 'sx-loginbtns');
           var up = ui.button('Sooner', { size: 'small', tip: 'Ask this one sooner', onClick: function () { loginChange({ key: s.Key, op: 'move', by: -1 }); } }); up.disabled = i === 0;
           var dn = ui.button('Later', { size: 'small', tip: 'Ask this one later', onClick: function () { loginChange({ key: s.Key, op: 'move', by: 1 }); } }); dn.disabled = i === n - 1;
-          var chk = ui.button('Check sign-in', { size: 'small', icon: 'check', tip: 'Asks the Claude tool whether this one login is signed in. Only when you press it.', onClick: function () { checkSignIn(s); } });
+          var chk = ui.button('Check sign-in', { size: 'small', tip: 'Asks the Claude tool whether this one login is signed in. Only when you press it.', onClick: function () { checkSignIn(s); } });
           var rm = ui.confirmButton('Remove', { size: 'small', ask: 'Press again to take it off the list.', tip: 'Takes this login off the list. Its sign-in on this PC is left as it is.', onConfirm: function () { loginChange({ key: s.Key, op: 'remove' }); } });
           [up, dn, chk, rm].forEach(function (b) { btns.appendChild(b); }); row.appendChild(btns);
           loginRows.appendChild(row);
         });
         ui.clear(loginFound);
         if (!S.ai.Found.length) { loginFound.appendChild(ui.emptyLine('Every sign-in found here is in the list.')); }
-        S.ai.Found.forEach(function (f) { var b = ui.button('Add ' + f.Name, { icon: 'plus', size: 'small', tip: (f.Usual ? 'The usual sign-in' : f.Folder) + '. Only whether a sign-in is there was looked at.', onClick: function () { addLogin(f.Folder, false); } }); loginFound.appendChild(b); });
+        S.ai.Found.forEach(function (f) { var b = ui.button('Add ' + f.Name, { size: 'small', tip: (f.Usual ? 'The usual sign-in' : f.Folder) + '. Only whether a sign-in is there was looked at.', onClick: function () { addLogin(f.Folder, false); } }); loginFound.appendChild(b); });
       }
       function reloadLogins() { return api.fetchJson('/api/settings/ai').then(function (d) { S.ai.Logins = d.Logins; S.ai.Found = d.Found; S.ai.KeySaved = d.KeySaved; drawLogins(); }); }
       function loginChange(body) { api.postJson('/api/settings/logins-change', body).then(function (a) { if (a.data && a.data.Said) { loginSay(a.data.Said); } reloadLogins(); }, function (e) { loginSay(String(e.message)); reloadLogins(); }); }

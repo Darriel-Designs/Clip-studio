@@ -623,6 +623,16 @@ try {
                 Invoke-SxJs 'document.getElementById(''sx-save'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 1500
                 Test-WsSame (Invoke-SxJs 'document.querySelectorAll(''#sx-tabs .changed'').length') 0 'no mark after Save (it saves every changed part)'
             }
+            Check 'AMBER 1:23 pm (1): no worded button of the Settings page carries an icon, on any of the six views (a fold keeps its chevron by her ruling; the bin on a red two-press delete is her open call and is not judged here)' {
+                $with = @()
+                foreach ($vw in 'clips', 'words', 'finding', 'look', 'seats', 'ai') {
+                    Invoke-SxJs "document.querySelector('#page-settings #sx-tabs [data-value=$vw]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 300
+                    $o = Invoke-SxJs '(function () { return Array.prototype.filter.call(document.querySelectorAll(''#page-settings button''), function (b) { return b.offsetParent && b.querySelector(''svg'') && b.textContent.trim() && !b.classList.contains(''ui-stop'') && !(b.parentElement && b.parentElement.classList.contains(''ui-fold'')); }).map(function (b) { return b.id || b.textContent.trim().slice(0, 24); }); })()'
+                    $with += @($o | Where-Object { $_ } | ForEach-Object { "$vw/$_" })
+                }
+                if (@($with).Count) { throw "a worded button with an icon: $($with -join ', ')" }
+                Invoke-SxJs "document.querySelector('#page-settings #sx-tabs [data-value=clips]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 300
+            }
             Check 'the shell''s hand-over: showPage(seats, { seat }) opens Who does what with that seat chosen; showPage(settings, { view }) opens that view' {
                 Invoke-SxJs 'ClipStudio.showPage(''seats'', { seat: ''gate'' }); 1' | Out-Null
                 Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { var s = window.ClipSettingsPage.state; if ((s.sp && s.sp.open === ''gate'' && !document.getElementById(''sx-view-seats'').hidden) || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
