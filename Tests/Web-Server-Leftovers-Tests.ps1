@@ -341,6 +341,37 @@ Invoke-ClipServe (New-M27Ctx 'POST'); Say okOrder ($global:M27Order -join ' | ')
     Test-SlSame $h.failOrder 'close:500 | log:error answering GET /api/m27/fail: made to fail' 'a failing request: what happened, in order'
     Test-SlSame $h.okOrder 'close:200' 'a request that does not fail'
 }
+# A real server for the M27 checks: -TestHooks, its own empty recordings folder, settings, seen file and log in this test's temp folder. Returns Process, Port, Token, Log, ReadyAt
+# (UTC, when its address line was read).
+function Start-SlServer([string[]]$More = @()) {
+    $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12); $recs = Join-Path $slTmp "m27-recs-$tag"; [void](New-Item -ItemType Directory -Force $recs)
+    $set = Join-Path $slTmp "m27-set-$tag.json"; [IO.File]::WriteAllText($set, '{}'); $seen = Join-Path $slTmp "m27-seen-$tag.json"; [IO.File]::WriteAllText($seen, '{}'); $log = Join-Path $slTmp "m27-log-$tag.log"
+    $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $slExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $slServer, '-PrintUrl', '-Recordings', $recs, '-Instance', "m27-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log) + $More
+    $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $p = [Diagnostics.Process]::Start($psi); $errTask = $p.StandardError.ReadToEndAsync()
+    $t = $p.StandardOutput.ReadLineAsync(); if (-not $t.Wait(90000) -or -not $t.Result -or -not $t.Result.StartsWith('URL ')) { try { $p.Kill() } catch { }; throw "the server did not start: $($t.Result) $(if ($errTask.Wait(3000)) { $errTask.Result })" }
+    $ready = [DateTime]::UtcNow; $u = [Uri]$t.Result.Substring(4)
+    return [pscustomobject]@{ Process = $p; Port = $u.Port; Token = ($u.Query -replace '^\?t=', ''); Log = $log; ReadyAt = $ready }
+}
+function Stop-SlServer($s) { if ($s -and $s.Process -and -not $s.Process.HasExited) { try { $s.Process.Kill(); [void]$s.Process.WaitForExit(5000) } catch { } } }
+# One GET with the reading token over a bare socket: Status, Text, Ms. No answer in $TimeoutMs is a failure that says so.
+function Invoke-SlGet($s, [string]$Path, [int]$TimeoutMs = 20000) {
+    $c = New-Object Net.Sockets.TcpClient; $c.ReceiveTimeout = $TimeoutMs; $c.Connect([Net.IPAddress]::Loopback, $s.Port); $sw = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $st = $c.GetStream(); $q = [Text.Encoding]::ASCII.GetBytes("GET $Path HTTP/1.1`r`nHost: 127.0.0.1:$($s.Port)`r`nX-Clip-Token: $($s.Token)`r`nConnection: close`r`n`r`n"); $st.Write($q, 0, $q.Length)
+        $ans = ''; try { $ans = (New-Object IO.StreamReader($st)).ReadToEnd() } catch { throw "GET $Path : no answer in $($sw.ElapsedMilliseconds) ms" }
+    } finally { $c.Close() }
+    if ($ans -notmatch '^HTTP/1\.\d (\d{3})') { throw "GET $Path : no HTTP answer ($($ans.Length) characters) in $($sw.ElapsedMilliseconds) ms" }
+    return [pscustomobject]@{ Status = [int]$Matches[1]; Text = ($ans -split "`r`n`r`n", 2)[-1]; Ms = $sw.ElapsedMilliseconds }
+}
+Check 'M27 (c): a request whose worker fails OUTSIDE the handler (a server with one worker whose Invoke-ClipServe a test route replaced by one that throws) is answered 500 and closed, not left open' {
+    $s = Start-SlServer @('-TestHooks', '-Workers', '1')
+    try {
+        $r = Invoke-SlGet $s '/api/test/break-worker'; Test-SlSame $r.Status 200 'the test route that breaks the worker'
+        $r = Invoke-SlGet $s '/api/test/slow?ms=0' 20000; Test-SlSame $r.Status 500 'the next request, on the broken worker'
+    } finally { Stop-SlServer $s }
+}
 
 try { Remove-Item -LiteralPath $slTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
 if ($wsAlone) { Write-Output "$($script:pass) passed, $($script:fail) failed"; if ($script:fail) { exit 1 } }

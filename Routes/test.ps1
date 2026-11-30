@@ -6,6 +6,8 @@
 #   POST /api/test/upload   the bytes of a png, jpg or wav (Register-ClipUpload), stored only in the UploadDir seam
 #   GET  /api/test/fileops  { Stub } the file-ops stand-in this server runs with (Platform.ps1 CLIP_FILEOPS_STUB), '' when none: a test asserts it BEFORE any
 #                           Delete or Show file, so nothing can reach this PC's Recycle Bin or open a window (J2, 11-29)
+#   GET  /api/test/break-worker  (M27 (c)) THIS worker's later turns fail OUTSIDE the handler (its Invoke-ClipServe is replaced by one that throws), so the server's
+#                           main loop is what must answer them; a test asks it of a server with -Workers 1 that it uses for nothing else
 # ASCII-only source.
 
 Register-ClipRoute -Method POST -Page test -Path '/api/test/echo' -MaxBody 4096 -Handler {
@@ -49,4 +51,9 @@ Register-ClipRoute -Method GET -Page test -Path '/api/test/slow' -Handler {
     param($R)
     $ms = 0; [void][int]::TryParse((Get-ClipQuery $R 'ms'), [ref]$ms); Start-Sleep -Milliseconds ([Math]::Max(0, [Math]::Min(10000, $ms)))
     Out-ClipJson @{ Slept = $ms; Thread = [Threading.Thread]::CurrentThread.ManagedThreadId }
+}
+Register-ClipRoute -Method GET -Page test -Path '/api/test/break-worker' -Handler {
+    param($R)
+    function global:Invoke-ClipServe($ctx) { throw 'M27 (c) test: this worker fails outside the handler' }
+    Out-ClipJson @{ Broken = $true }
 }

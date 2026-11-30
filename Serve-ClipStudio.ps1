@@ -200,13 +200,13 @@ Invoke-ClipServe $ctx
             if ($ctx) {
                 $ps = [PowerShell]::Create(); $ps.RunspacePool = $pool
                 [void]$ps.AddScript($work).AddArgument($ctx)
-                [void]$busy.Add(@{ PS = $ps; Handle = $ps.BeginInvoke() })
+                [void]$busy.Add(@{ PS = $ps; Handle = $ps.BeginInvoke(); Ctx = $ctx })      # M27 (c): the context is kept, so a turn that failed outside the handler can be answered
                 $served++
                 if ($Once -gt 0 -and $served -ge $Once) { break }
             }
         }
         for ($i = $busy.Count - 1; $i -ge 0; $i--) {      # the finished turns are put away (their errors were logged by the worker)
-            $b = $busy[$i]; if ($b.Handle.IsCompleted) { try { [void]$b.PS.EndInvoke($b.Handle) } catch { Add-SilentError $_ }; $b.PS.Dispose(); $busy.RemoveAt($i) }
+            $b = $busy[$i]; if ($b.Handle.IsCompleted) { try { [void]$b.PS.EndInvoke($b.Handle) } catch { $turnError = $_; if ($b.Ctx) { try { $b.Ctx.Response.StatusCode = 500 } catch { }; try { $b.Ctx.Response.Close() } catch { } }; Add-SilentError $turnError }; $b.PS.Dispose(); $busy.RemoveAt($i) }
         }
     }
 } finally {
