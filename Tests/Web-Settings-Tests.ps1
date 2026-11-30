@@ -661,6 +661,21 @@ try {
                 Test-WsSame $a.armed $true 'one press arms it'; Test-WsSame $a.left $false 'and it is put down again'
                 Test-WsSame (Invoke-WsRaw $wq.Port '/api/shell' @{ 'X-Clip-Token' = $wq.Token }).Status 200 'the server still answers'
             }
+            Check 'AMBER 11:15 am: mono is never under 12 px: no shown text in a mono face is smaller on any of the six views (the chips The app''s plan and a login''s state were 11 px)' {
+                $small = @(); $seen = 0
+                foreach ($vw in 'clips', 'words', 'finding', 'look', 'seats', 'ai') {
+                    Invoke-SxJs "document.querySelector('#page-settings #sx-tabs [data-value=$vw]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 300
+                    $o = Invoke-SxJs '(function () { var bad = [], seen = 0, all = document.querySelectorAll(''#page-settings *'');
+                        for (var i = 0; i < all.length; i++) { var e = all[i]; if (!e.offsetParent) { continue; } var own = (e.tagName === ''INPUT'' || e.tagName === ''TEXTAREA'');
+                          for (var k = 0; k < e.childNodes.length && !own; k++) { if (e.childNodes[k].nodeType === 3 && e.childNodes[k].nodeValue.trim()) { own = true; } } if (!own) { continue; }
+                          var cs = getComputedStyle(e), first = cs.fontFamily.split('','')[0].replace(/["'']/g, '''').trim(); if (!/mono/i.test(first)) { continue; } seen++;
+                          if (parseFloat(cs.fontSize) < 12) { bad.push((e.id || (typeof e.className === ''string'' && e.className) || e.tagName) + '' ['' + String(e.textContent || e.value || '''').trim().slice(0, 24) + ''] '' + cs.fontSize + '' '' + first); } }
+                        return { bad: bad, seen: seen }; })()'
+                    $seen += [int]$o.seen; $small += @($o.bad | Where-Object { $_ } | ForEach-Object { "$vw/$_" })
+                }
+                if ($seen -lt 10) { throw "only $seen pieces of mono text were found on the six views: the check did not see the page's labels" }
+                if (@($small).Count) { throw "mono under 12 px: $($small -join '; ')" }
+            }
             Check 'every click target of the page is at least 44 px tall in every view, gold is on SAVE only, and Quit takes two presses (one press stops nothing)' {
                 $small = @(); $gold = @()
                 foreach ($vw in 'clips', 'words', 'finding', 'look', 'seats', 'ai') {

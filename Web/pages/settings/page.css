@@ -146,6 +146,8 @@
 #page-settings .sx-lklist .text { font-size: 15px; line-height: 19px; min-width: 0; overflow-wrap: anywhere; }
 #page-settings .sx-lkfonts .text { font-size: 18px; line-height: 22px; }
 #page-settings .sx-lkfonts .ui-sub { font-size: 12px; line-height: 16px; }
+/* the chips of this page (The app's plan, a login's state) are short status in the mono face, and mono is never under 12 px (AMBER 11:15 am); the kit's own .ui-chip is 11 px (ui.css) */
+#page-settings .ui-chip { font-size: 12px; line-height: 16px; }
 /* the column heads are small labels: the label face (mono in the default type), like every other page's (the reviewer's fault 4) */
 #page-settings .ui-label { font-family: var(--font-label, var(--font-mono)); font-size: 14px; }
 
