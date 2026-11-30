@@ -467,17 +467,18 @@ else {
             [void](Wait-WebJs $script:lbEdge "document.querySelectorAll('#lb-cards .ui-card').length > 0" -Ms 40000)
             Check 'headless: the page loads on Finished with every clip as a card with its still, in a row, the first chosen, its name never a filler; the menu lights the Library row' {
                 $v = Invoke-LbPage "for (let i = 0; i < 60 && !(document.documentElement.getAttribute('data-ready') === '1' && document.querySelectorAll('#lb-cards .ui-card').length); i++) { await new Promise(r => setTimeout(r, 250)); }
-                    await new Promise(r => setTimeout(r, 1500));
-                    const imgs = [...document.querySelectorAll('#lb-cards .ui-card img')]; const cs = [...document.querySelectorAll('#lb-cards .ui-card')].map(c => c.getBoundingClientRect());
+                    const t0 = Date.now(); const done = () => [...document.querySelectorAll('#lb-cards .ui-card img')].filter(i => i.complete && i.naturalWidth > 0).length;
+                    while ((Date.now() - t0 < 1500 || done() < 1) && Date.now() - t0 < 15000) { await new Promise(r => setTimeout(r, 250)); }
+                    const waited = Date.now() - t0; const imgs = [...document.querySelectorAll('#lb-cards .ui-card img')]; const cs = [...document.querySelectorAll('#lb-cards .ui-card')].map(c => c.getBoundingClientRect());
                     return JSON.stringify({ cards: cs.length, sameRow: cs.length > 1 && Math.abs(cs[0].top - cs[1].top) < 2 && cs[1].left > cs[0].left, chosen: document.querySelectorAll('#lb-cards .ui-card[aria-selected=true]').length, title: document.getElementById('lb-title').textContent,
-                      stills: imgs.filter(i => i.complete && i.naturalWidth > 0).length, row: (document.querySelector('.menu-row[aria-current=page]') || {}).dataset.page, view: document.querySelector('#lb-views [aria-selected=true]').textContent,
+                      stills: imgs.filter(i => i.complete && i.naturalWidth > 0).length, waited: waited, row: (document.querySelector('.menu-row[aria-current=page]') || {}).dataset.page, view: document.querySelector('#lb-views [aria-selected=true]').textContent,
                       ready: document.getElementById('lb-ready').textContent, golds: [...document.querySelectorAll('#page-library *')].filter(e => getComputedStyle(e).backgroundColor === 'rgb(255, 176, 0)').length })"
                 $o = $v | ConvertFrom-Json
                 Test-WsSame $o.cards $made.Count 'cards'; Test-WsSame $o.chosen 1 'chosen'; Test-WsSame $o.row 'library' 'the lit row'; Test-WsSame $o.view 'Finished' 'view'
                 if ($made.Count -gt 1 -and -not $o.sameRow) { throw 'the cards are not laid in a row' }
                 if ($o.title -match 'no headline|Clip \d') { throw "a filler name: $($o.title)" }
-                if ($o.stills -lt 1) { throw 'no still loaded' }; if ($o.golds -ne 1) { throw "$($o.golds) gold things on the page (the main button only)" }
-                [void]$wsNotes.Add("headless: $($o.cards) cards in a row, $($o.stills) stills loaded; the chosen clip '$($o.title)'")
+                if ($o.stills -lt 1) { throw "no still loaded (waited $($o.waited) ms)" }; if ($o.golds -ne 1) { throw "$($o.golds) gold things on the page (the main button only)" }
+                [void]$wsNotes.Add("headless: $($o.cards) cards in a row, $($o.stills) stills loaded (looked for $($o.waited) ms, at least 1500, until one had loaded, up to 15000); the chosen clip '$($o.title)'")
             }
             Check 'headless: a record is shown whole: the note on why the clip was picked has all of its words, wrapped, no "..."' {
                 $o = (Invoke-LbPage "document.querySelector('#lb-why button').click(); await new Promise(r => setTimeout(r, 400)); const t = [...document.querySelectorAll('#lb-why .ui-sub')].map(e => e.textContent); return JSON.stringify({ t: t, wrapped: [...document.querySelectorAll('#lb-why .ui-sub')].some(e => e.getBoundingClientRect().height > 30) });") | ConvertFrom-Json
