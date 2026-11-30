@@ -83,8 +83,19 @@ try {
         Test-HmSame ((Get-HomeRecChips $r | ForEach-Object { $_.Text }) -join '|') '8 clips' 'chips'
         $c = Get-HomeRecCounts $r; Test-HmSame $c.CountText '8 clips found' 'CountText'; Test-HmSame $c.SplitText 'Under 1 GB: no need to split' 'SplitText'; Test-HmSame $c.Splittable $false 'Splittable'
         $big = [pscustomobject]@{ File = [pscustomobject]@{ Length = 2e9 }; Highlights = 1; Parts = 0 }
-        Test-HmSame ((Get-HomeRecChips $big | ForEach-Object { $_.Text }) -join '|') '1 clips|not split' 'chips over 1 GB'; Test-HmSame (Get-HomeRecCounts $big).SplitText 'Not split yet' 'SplitText over 1 GB'
+        Test-HmSame ((Get-HomeRecChips $big | ForEach-Object { $_.Text }) -join '|') '1 clip|not split' 'chips over 1 GB (M24b: was 1 clips)'; Test-HmSame (Get-HomeRecCounts $big).SplitText 'Not split yet' 'SplitText over 1 GB'
         Test-HmSame (Get-HomeSummary 5 2) 'All recordings: 5 found, 2 ready to post.' 'Summary'
+    }
+    Check 'M24b: one found clip or one part reads in the singular (1 clip, 1 part), 2 in the plural, and 0 keeps its own words (no clips yet, No clips found yet, no part chip)' {
+        $f = [pscustomobject]@{ Length = 100 }
+        foreach ($t in @(@(0, 'no clips yet', 'No clips found yet'), @(1, '1 clip', '1 clip found'), @(2, '2 clips', '2 clips found'))) {
+            $r = [pscustomobject]@{ File = $f; Highlights = $t[0]; Parts = 0 }
+            Test-HmSame ((Get-HomeRecChips $r | ForEach-Object { $_.Text }) -join '|') $t[1] "chips, $($t[0]) found"; Test-HmSame (Get-HomeRecCounts $r).CountText $t[2] "CountText, $($t[0]) found"
+        }
+        foreach ($t in @(@(0, 'no clips yet', 'Under 1 GB: no need to split'), @(1, 'no clips yet|1 part', 'Split into 1 part'), @(2, 'no clips yet|2 parts', 'Split into 2 parts'))) {
+            $r = [pscustomobject]@{ File = $f; Highlights = 0; Parts = $t[0] }
+            Test-HmSame ((Get-HomeRecChips $r | ForEach-Object { $_.Text }) -join '|') $t[1] "chips, $($t[0]) parts"; Test-HmSame (Get-HomeRecCounts $r).SplitText $t[2] "SplitText, $($t[0]) parts"
+        }
     }
     Check 'what each of the three buttons asks After-Stream.ps1 for is Clip-Home.ps1''s (Process stream: clips, and parts when over 1 GB and not split; Find clips; Split into parts only when it needs it)' {
         $small = [pscustomobject]@{ File = [pscustomobject]@{ Length = 5e8 }; Parts = 0 }; $big = [pscustomobject]@{ File = [pscustomobject]@{ Length = 2e9 }; Parts = 0 }; $split = [pscustomobject]@{ File = [pscustomobject]@{ Length = 2e9 }; Parts = 3 }

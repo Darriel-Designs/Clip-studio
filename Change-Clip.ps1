@@ -221,7 +221,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
             elseif ($a -match '(?i)(\bend\w*\b.{0,12}\blater\b|more reaction)') { $p.resolution_seconds = $cur.resolution_seconds + 3; $said += 'runs longer after the payoff' }
             if ($a -match "(?i)(no tease|without the tease|don'?t open on|skip the (glimpse|tease))") { $p.open_on_tease = $false; $said += 'opens straight on the build-up' }
             foreach ($ln in 'gameplay', 'story', 'fill', 'fit') { if ($a -match "(?i)\b$ln\b.{0,10}\b(layout|cut|version|format)\b|\b(as|in|to)\b\s+(the\s+)?$ln\b") { $p.layout = $ln; $said += "made as $($LayoutName[$ln])"; break } }
-            if ($a -match '(?i)\bhook cut\b' -and $layout -ne 'hook') { $p.layout = 'hook'; $said += 'made as Hook cut' }
+            if ($a -match '(?i)\b(hook|opening) cut\b' -and $layout -ne 'hook') { $p.layout = 'hook'; $said += 'made as Opening cut' }
             if ($a -match '(?i)\bwasted\b') { if ($a -match '(?i)\b(no|remove|without|take off|drop)\b') { $p.ending = 'none'; $said += 'WASTED ending removed' } else { $p.ending = 'wasted'; $said += 'WASTED ending added' } }
         }
         if (-not $said) { Finish $false "I could not work out that change with the simple rules. Connect Claude on the Home tab to ask in your own words, or try one of these: `"headline: ...`", `"re-hook: ...`", `"yellow captions`", `"no captions`", `"shorter`", `"start 5 seconds earlier`", `"payoff 2 seconds later`", `"end sooner`"." '' '' $how }
@@ -339,7 +339,7 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
     if (-not $Remake -and [string]$new.layout -ne 'hook' -and -not ($isMix -and $mixFormats -contains 'hook') -and $gained -le 0 -and -not @($changed | Where-Object { $hookOnly -notcontains $_ })) {
         Save-Meta @{ rehook = [string]$new.rehook; bridgeSeconds = [double]$new.bridge_seconds; resolutionSeconds = [double]$new.resolution_seconds; hookTease = [bool]$new.open_on_tease }
         Write-Log "$($made.Name): asked `"$($Ask.Trim())`" -> saved for the Hook cut only; this layout was not remade"
-        Finish $true "Saved, but this clip was not remade because it would look the same: the re-hook line, build-up length, reaction length and tease opening only show in the Hook cut, and this is the $($LayoutName[[string]$new.layout]) version. Ask for the Hook cut to see it." $cannot $made.FullName $how
+        Finish $true "Saved, but this clip was not remade because it would look the same: the re-hook line, build-up length, reaction length and tease opening only show in the Opening cut, and this is the $($LayoutName[[string]$new.layout]) version. Ask for the Opening cut to see it." $cannot $made.FullName $how
     }
 
     # ---------- make it again ----------

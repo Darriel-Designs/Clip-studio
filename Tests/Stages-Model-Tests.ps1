@@ -158,6 +158,32 @@ try {
         if ($null -ne (Get-StRelPath (Join-Path $smtTmp 'elsewhere.mp4'))) { throw 'a file outside the recordings folder' }
     }
 
+    # ---------- M24d: the order of the recordings, on a made-up recordings folder ----------
+    # Films with set times whose names sort the other way, two with one time, a recording whose film is gone ('gone': its folder's own time), and two folders
+    # that are not listed (Posted; one with no notes). The Mac is the per-test seam (CLIP_PLATFORM_TEST=1, CLIP_PLATFORM=mac), set inside the check only.
+    $smtOrd = Join-Path $smtTmp 'order-recs'; $smtOrdHl = Join-Path $smtOrd 'Highlights'
+    foreach ($n in 'b film', '2026-01-02 03-04-05', 'Zed', 'y tie', 'x tie', 'gone', 'Posted') { $d = Join-Path $smtOrdHl $n; [void](New-Item -ItemType Directory -Force $d); [IO.File]::WriteAllText((Join-Path $d 'clips.json'), '[]') }
+    [void](New-Item -ItemType Directory -Force (Join-Path $smtOrdHl 'no notes'))
+    $smtOrdTimes = [ordered]@{ 'b film.mov' = (New-Object DateTime 2026, 11, 20, 10, 0, 0); '2026-01-02 03-04-05.mkv' = (New-Object DateTime 2026, 11, 25, 9, 0, 0); 'Zed.mp4' = (New-Object DateTime 2026, 5, 5, 5, 5, 0)
+        'y tie.mov' = (New-Object DateTime 2026, 7, 7, 7, 0, 0); 'x tie.mov' = (New-Object DateTime 2026, 7, 7, 7, 0, 0) }
+    foreach ($n in @($smtOrdTimes.Keys)) { $p = Join-Path $smtOrd $n; [IO.File]::WriteAllBytes($p, [byte[]](1, 2, 3)); [IO.File]::SetLastWriteTime($p, $smtOrdTimes[$n]) }
+    [IO.Directory]::SetLastWriteTime((Join-Path $smtOrdHl 'gone'), (New-Object DateTime 2026, 9, 1, 12, 0, 0))      # after its clips.json was written
+    function Get-SmtOrder { $env:CLIPSTUDIO_RECORDINGS = $smtOrd; try { return (@(Get-StRecordings | ForEach-Object { Split-Path $_ -Leaf }) -join '|') } finally { $env:CLIPSTUDIO_RECORDINGS = $smtRecs } }
+    Check 'M24d a Mac: Stages lists the recordings newest first by the recording''s own time (a gone film: its folder''s time; one time: by name, Z to A); index 0 is the newest' {
+        $pl = @($env:CLIP_PLATFORM_TEST, $env:CLIP_PLATFORM)
+        try {
+            $env:CLIP_PLATFORM_TEST = '1'; $env:CLIP_PLATFORM = 'mac'; if (Test-ClipIsWindows) { throw 'the seam did not take' }
+            Test-SmtSame (Get-SmtOrder) '2026-01-02 03-04-05|b film|gone|y tie|x tie|Zed' 'the recordings'
+            $env:CLIPSTUDIO_RECORDINGS = $smtOrd; try { $r = Resolve-StRec ''; Test-SmtSame (Split-Path $r.Dir -Leaf) '2026-01-02 03-04-05' 'the newest (no name asked)'; Test-SmtSame $r.Index 0 'Index' } finally { $env:CLIPSTUDIO_RECORDINGS = $smtRecs }
+        } finally { $env:CLIP_PLATFORM_TEST = $pl[0]; $env:CLIP_PLATFORM = $pl[1] }
+    }
+    Check 'M24d this PC (no seam, Windows): Stages lists the SAME folders in name order, Z to A, exactly as today' {
+        if (-not (Test-ClipIsWindows)) { Skip 'not Windows: the Windows order of Stages was not checked'; return }
+        Test-SmtSame (Get-SmtOrder) 'Zed|y tie|x tie|gone|b film|2026-01-02 03-04-05' 'the recordings'
+        $today = @(Get-ChildItem -LiteralPath $smtOrdHl -Directory | Where-Object { $_.Name -ne 'Posted' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'clips.json')) } | Sort-Object Name -Descending | ForEach-Object { $_.Name }) -join '|'      # the line as it was before M24d
+        Test-SmtSame (Get-SmtOrder) $today 'the same as the code before M24d'
+    }
+
     # ---------- the fresh recordings, read only ----------
     $env:CLIPSTUDIO_RECORDINGS = $smtRecs
     if (-not (Test-Path -LiteralPath $smtRecs)) { Skip "the model on the fresh test recordings (the folder $smtRecs is not on this machine)" }

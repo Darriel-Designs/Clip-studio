@@ -1196,6 +1196,25 @@ function Get-FoundClipFiles {
     return @(Get-ChildItem (Get-HighlightsRoot) -Recurse -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -notmatch '[\\/](Formatted|Vertical|CapCut|Posted|AI cuts|Earlier)[\\/]' } | Sort-Object FullName)
 }
+# M24d: the one order rule for the lists of recordings off Windows (Home-Model.ps1 Get-HomeNewestFirst, Review-Model.ps1 Get-RvRecs, Stages-Model.ps1
+# Get-StRecordings; each keeps Windows on its own code, as before): newest first by a time (compared in UTC), the same time by name (ordinal, Z to A).
+# $TimeOf and $NameOf are each given one item.
+function Get-ClipNewestFirst($Items, [scriptblock]$TimeOf, [scriptblock]$NameOf) {
+    $cnfList = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($cnfIt in @($Items)) { if ($null -ne $cnfIt) { $cnfList.Add([pscustomobject]@{ T = ([DateTime](& $TimeOf $cnfIt)).ToUniversalTime(); N = [string](& $NameOf $cnfIt); O = $cnfIt }) } }
+    $cnfList.Sort([Comparison[object]] { param($x, $y) $c = $y.T.CompareTo($x.T); if ($c -ne 0) { return $c }; return [string]::CompareOrdinal($y.N, $x.N) })
+    return @($cnfList | ForEach-Object { $_.O })
+}
+# M24d: each recording's own time by its name (the base name of a film of the four kinds in the recordings folder: the time the Recordings list shows, in
+# UTC; of two films with one base name, the newer). Ordinal names. Only names and times are read.
+function Get-ClipRecFileTimes {
+    $d = New-Object 'System.Collections.Generic.Dictionary[string,datetime]' ([StringComparer]::Ordinal)
+    foreach ($f in @(Get-ChildItem -LiteralPath (Get-RecordingFolder) -File -ErrorAction SilentlyContinue)) {
+        if (@('.mp4', '.mov', '.mkv', '.m4v') -notcontains $f.Extension.ToLowerInvariant()) { continue }
+        $was = [DateTime]::MinValue; if (-not $d.TryGetValue($f.BaseName, [ref]$was) -or $f.LastWriteTimeUtc -gt $was) { $d[$f.BaseName] = $f.LastWriteTimeUtc }
+    }
+    return , $d
+}
 
 # ---------- finding highlights again never deletes ----------
 # Before a recording is searched again, what was found and made for it is moved, whole, into
