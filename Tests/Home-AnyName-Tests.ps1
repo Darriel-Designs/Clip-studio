@@ -68,6 +68,17 @@ try {
             foreach ($n in @($door.SkippedNames)) { if ($listed -contains $n) { throw "both listed and skipped: $n" } }
         }
     }
+    Check 'M24c: the skipped-videos sentence is sent whole as SkippedLine in AMBER''s words (0, 1, 2 letter for letter; the Mac door 3; Windows none), and today''s fields stay' {
+        Test-AnSame (Get-HomeSkippedLine 0) '' 'none'
+        Test-AnSame (Get-HomeSkippedLine 1) '1 video here is not shown. It is still copying, or its name looks like a found clip.' 'one'
+        Test-AnSame (Get-HomeSkippedLine 2) '2 videos here are not shown. Each is still copying, or has a name that looks like a found clip.' 'two'
+        Use-AnMac {
+            $door = Get-HomeFolderDoor
+            Test-AnSame $door.SkippedLine '3 videos here are not shown. Each is still copying, or has a name that looks like a found clip.' 'the Mac door'
+            Test-AnSame $door.Skipped 3 'Skipped as today'; Test-AnSame $door.ExpectedName 'A film still being copied, or named like a found clip (with "highlight 01 at" in it), is not listed' 'ExpectedName as today'
+        }
+        if (Test-ClipIsWindows) { $door = Get-HomeFolderDoor; Test-AnSame $door.SkippedLine '' 'Windows'; Test-AnSame $door.Skipped 0 'Windows Skipped as today'; Test-AnSame $door.ExpectedName '' 'Windows ExpectedName as today' }
+    }
     Check 'a Mac: the time of a name with no date in it is the file''s own (Get-HomeRecWhen; Found clips'' label and day); a date name keeps the time in its name' {
         Use-AnMac {
             Test-AnSame (Get-HomeRecWhen $anFilm) $anTime.ToString('ddd d MMM, h:mm tt') 'Get-HomeRecWhen'

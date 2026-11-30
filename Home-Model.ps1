@@ -57,8 +57,14 @@ function Get-HomeSkippedFilms([string]$Folder) {
         -not (Test-HomeRecordingFile $_) } | Sort-Object Name | ForEach-Object { $_.Name })      # M23: off Windows only found-clip look-alikes, empty films and partial downloads are left
 }
 $script:HomePartExt = @('.part', '.download', '.crdownload')
+# M24c (AMBER 11-29 8:31 pm): the whole sentence for N skipped films, '' for none. Sent as SkippedLine beside today's Skipped / ExpectedName, which stay as they are.
+function Get-HomeSkippedLine([int]$Count) {
+    if ($Count -le 0) { return '' }
+    if ($Count -eq 1) { return '1 video here is not shown. It is still copying, or its name looks like a found clip.' }
+    return "$Count videos here are not shown. Each is still copying, or has a name that looks like a found clip."
+}
 function Get-HomeFolderDoor {
-    if (Test-ClipIsWindows) { return [ordered]@{ CanOpenFolder = $false; Skipped = 0; SkippedNames = @(); ExpectedName = ''; EmptyHint = (Get-HomeEmptyHint) } }
+    if (Test-ClipIsWindows) { return [ordered]@{ CanOpenFolder = $false; Skipped = 0; SkippedNames = @(); ExpectedName = ''; EmptyHint = (Get-HomeEmptyHint); SkippedLine = '' } }
     $folder = [string](Get-RecordingFolder)
     $can = $false
     try { $can = [bool]$folder -and [IO.Directory]::Exists($folder) -and [bool](Get-ClipShowFileCall -Path $folder -Folder) } catch { Add-SilentError $_; $can = $false }
@@ -66,6 +72,7 @@ function Get-HomeFolderDoor {
     return [ordered]@{
         CanOpenFolder = $can; Skipped = $skipped.Count; SkippedNames = @($skipped | Select-Object -First 20)
         ExpectedName = 'A film still being copied, or named like a found clip (with "highlight 01 at" in it), is not listed'; EmptyHint = (Get-HomeEmptyHint)
+        SkippedLine = (Get-HomeSkippedLine $skipped.Count)
     }
 }
 # Opens the recordings folder in this machine's own file window (Platform.ps1 Show-ClipFile -Folder; the folder is always Get-RecordingFolder, never a path a page
