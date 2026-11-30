@@ -16,13 +16,13 @@
 
       // ---------- the head: the page's name and the summary under it ----------
       var head = el('div', { id: 'po-head' });
-      head.appendChild(el('h1', { id: 'po-title', text: 'Post queue' }));
+      head.appendChild(el('h1', { id: 'po-title', text: 'Clips to post' }));
       var summary = el('div', { id: 'po-summary' }); head.appendChild(summary);
       root.appendChild(head);
 
       // ---------- in: the queue ----------
       var listCol = el('div', { id: 'po-listcol', cls: 'ui-scroll' });
-      var list = ui.list({ label: 'Post queue', onPick: function (it) { pick(it.data, true); }, make: makeRow });
+      var list = ui.list({ label: 'Clips to post', onPick: function (it) { pick(it.data, true); }, make: makeRow });
       list.root.id = 'po-list';
       listCol.appendChild(list.root);
       root.appendChild(listCol);
@@ -180,7 +180,7 @@
           if (sig !== st.sig || gsig !== st.gsig) {
             var before = st.sig ? st.sig.split('|') : [], added = sig.split('|').filter(function (n) { return n && before.indexOf(n) < 0; }).length;
             draw(d, st.cur ? st.cur.Name : null);
-            if (added) { setStatus(added + ' new clip' + (added > 1 ? 's' : '') + ' added to the queue.'); }
+            if (added) { setStatus(added + ' new clip' + (added > 1 ? 's' : '') + ' added to the list.'); }
           } else {
             st.data = d; st.items = items; drawSummary(d);
             if (st.cur) { var q = find(st.cur.Name); if (q) { st.cur = q; drawDraft(); } }

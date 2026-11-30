@@ -231,7 +231,7 @@
         if (!hintBody) { return; } ui.clear(hintBody);
         if (F.hint === null) { hintBody.appendChild(el('div', 'ui-sub', 'Reading whether Claude is connected...')); return; }
         var full = F.hint ? 'Say it your own way: "make the headline about the cop", "start a bit earlier", "yellow captions". Claude works out the change and the clip is made again.'
-          : 'Claude is not connected, so keep it simple: "headline: ...", "re-hook: ...", "yellow captions", "no captions", "shorter", "start 5 seconds earlier", "payoff 2 seconds later", "end sooner". Connect Claude on the Home tab to ask in your own words.';
+          : 'Claude is not connected, so keep it simple: "headline: ...", "re-hook: ...", "yellow captions", "no captions", "shorter", "start 5 seconds earlier", "payoff 2 seconds later", "end sooner". Connect Claude in Settings, under Your AI, to ask in your own words.';
         var d = el('div', 'ui-sub', F.hint ? 'Your own words: "start a bit earlier", "yellow captions".' : 'Keep it simple: "shorter", "yellow captions", "headline: ...".'); ui.tip(d, full); hintBody.appendChild(d);
       }
       function loadHint() { if (F.hint !== null) { return; } api.fetchJson('/api/library/askhint').then(function (h) { F.hint = !!h.Connected; drawHint(); }, function () { F.hint = false; drawHint(); }); }

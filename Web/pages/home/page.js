@@ -148,10 +148,10 @@
         api.postJson('/api/home/connect', {}).then(function (r) { keyStatus.set(String(r && r.data && r.data.Status || '')); st.connectUntil = Date.now() + 600000; loadAi(); }, function (e) { keyStatus.set(sayErr(e), 'bad'); });
       } });
       connect.id = 'rc-connect'; connect.classList.add('rc-wide'); A.appendChild(connect);
-      var keyToggle = el('button', { cls: 'rc-link', id: 'rc-keytoggle', text: 'Use an API key instead' }); keyToggle.type = 'button'; keyToggle.hidden = true;
+      var keyToggle = el('button', { cls: 'rc-link', id: 'rc-keytoggle', text: 'Use a key instead' }); keyToggle.type = 'button'; keyToggle.hidden = true;
       keyToggle.addEventListener('click', function () { st.keyOpen = true; paintAi(); keyBox.focus(); }); A.appendChild(keyToggle);
       var keyMore = el('div', { id: 'rc-keymore' });
-      keyMore.appendChild(el('label', { cls: 'ui-label rc-flabel', text: 'Or paste an API key', attrs: { for: 'rc-keybox' } }));
+      keyMore.appendChild(el('label', { cls: 'ui-label rc-flabel', text: 'Or paste a key', attrs: { for: 'rc-keybox' } }));
       var keyBox = el('input', { cls: 'ui-input rc-keybox', id: 'rc-keybox', attrs: { type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: '220' } });
       ui.tip(keyBox, 'Paste your key here. It starts with sk-ant-'); keyMore.appendChild(keyBox);
       var keyRow = row('rc-btnrow rc-keyrow');
@@ -172,7 +172,7 @@
       var noStore = el('div', { cls: 'ui-sub', id: 'rc-nostore', text: 'Saving a key is not available on this computer yet.' }); noStore.hidden = true; keyMore.appendChild(noStore);
       var why = ui.fold('Why?', function (body) {
         var t = el('p', { cls: 'ui-sub rc-why', text: 'Connected, Claude judges each clip, titles it and trims it.' });
-        ui.tip(t, 'Connected, Claude judges each clip, writes the headline and trims the clip. Your Claude login counts toward your plan\'s usage. An API key is billed separately (console.anthropic.com).');
+        ui.tip(t, 'Connected, Claude judges each clip, writes the headline and trims the clip. Your Claude login counts toward your plan\'s usage. A key is a long code from console.anthropic.com (an API key); it is billed separately.');
         body.appendChild(t);
         body.appendChild(el('p', { cls: 'ui-sub rc-why', text: 'Your login counts toward your plan. A key is billed separately.' }));
       });

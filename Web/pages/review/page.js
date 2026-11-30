@@ -37,7 +37,7 @@
       block.root.id = 'rv-video'; block.video.id = 'rv-media'; mid.appendChild(block.root);
       var tr = ui.transport(block); tr.root.id = 'rv-transport'; tr.button.id = 'rv-play'; mid.appendChild(tr.root);
       var payRow = el('div', { id: 'rv-payrow' });
-      var payB = ui.button('Payoff is here', { icon: 'flag', tip: 'Pause on the big moment, then press this. The cuts are built around it.', onClick: markPayoff }); payB.id = 'rv-payoff';
+      var payB = ui.button('Key moment is here', { icon: 'flag', tip: 'Pause on the big moment, then press this. The cuts are built around it.', onClick: markPayoff }); payB.id = 'rv-payoff';
       var payText = el('span', { id: 'rv-paytext', cls: 'ui-sub' }); payRow.appendChild(payB); payRow.appendChild(payText); mid.appendChild(payRow);
       var verBox = el('div', { id: 'rv-versions' }); ui.tip(verBox, 'Switch between the clip before it is made and the versions already made'); mid.appendChild(verBox);
       var verSeg = null;
@@ -71,18 +71,18 @@
       var whyText = el('p', { id: 'rv-why', cls: 'rv-note' });
       var fWhy = ui.fold('Why?', function (b) { b.appendChild(whyText); }, { tip: 'Why the tool picked this clip.' }); pInfo.appendChild(fWhy.root);
       var needsText = el('p', { id: 'rv-needs', cls: 'rv-note' }); var hookText = el('p', { id: 'rv-hooknote', cls: 'rv-note' }); var payNote = el('p', { id: 'rv-paynote', cls: 'rv-note' });
-      var fMore = ui.fold('How it opens, and where the payoff is', function (b) {
-        b.appendChild(el('div', 'rv-minor', 'Hook')); b.appendChild(needsText); b.appendChild(hookText); b.appendChild(el('div', 'rv-minor', 'Payoff')); b.appendChild(payNote);
+      var fMore = ui.fold('How it opens, and where the key moment is', function (b) {
+        b.appendChild(el('div', 'rv-minor', 'Hook')); b.appendChild(needsText); b.appendChild(hookText); b.appendChild(el('div', 'rv-minor', 'Key moment')); b.appendChild(payNote);
       }); fMore.root.id = 'rv-fold-hook'; pInfo.appendChild(fMore.root);
       var TERMS = [
         ['Hook', 'the first 1 to 3 seconds: the reason to keep watching.', 'Hook: the first 1 to 3 seconds, the reason to keep watching. It never shows the outcome.'],
         ['Bridge', 'the build-up, only what is needed to follow.', 'Bridge: the build-up, only what is needed to follow what is coming.'],
-        ['Re-hook', 'a line just before the payoff.', 'Re-hook: a line just before the payoff, for anyone about to leave.'],
-        ['Payoff', 'the event that answers the hook. It comes late.', 'Payoff: the event that answers the hook. It comes late, never in the first seconds.'],
+        ['Re-hook', 'a line just before the key moment.', 'Re-hook: a line just before the key moment, for anyone about to leave.'],
+        ['Key moment', 'the event that answers the hook. It comes late.', 'Key moment: the event that answers the hook. It comes late, never in the first seconds.'],
         ['Resolution', 'a few seconds of reaction, then the clip ends.', 'Resolution: a few seconds of reaction, then the clip ends.']];
       var fGloss = ui.fold('What the terms mean', function (b) {
         TERMS.forEach(function (t) { var p = el('p', 'rv-note'); p.appendChild(el('span', 'rv-term', t[0] + ': ')); p.appendChild(document.createTextNode(t[1])); ui.tip(p, t[2]); b.appendChild(p); });
-      }, { tip: 'What Hook, Bridge, Re-hook, Payoff and Resolution mean.' }); pInfo.appendChild(fGloss.root);
+      }, { tip: 'What Hook, Bridge, Re-hook, Key moment and Resolution mean.' }); pInfo.appendChild(fGloss.root);
       body.appendChild(pInfo);
 
       // Edit
@@ -93,7 +93,7 @@
       var fRehook = ui.textField({ ariaLabel: 'Re-hook line', maxLength: 40, onChange: fieldChanged }); fRehook.input.id = 'rv-rehook';
       pEdit.appendChild(fieldBlock('Headline (the hook)', fTitle, 'The headline shown at the start. Example: This police chase went wrong'));
       pEdit.appendChild(fieldBlock('Story', fStory, 'The set-up and what happens. Kept with the clip and carried into the CapCut project name and notes.'));
-      pEdit.appendChild(fieldBlock('Re-hook line', fRehook, 'A line just before the payoff, for anyone about to leave.'));
+      pEdit.appendChild(fieldBlock('Re-hook line', fRehook, 'A line just before the key moment, for anyone about to leave.'));
       pEdit.appendChild(ui.sectionLabel('Who edits it', { tag: 'div' }));
       var who = ui.segmented([
         { value: 'me', text: 'My choices', tip: 'Makes the clip from the formats you ticked and what you typed here. A few minutes.' },
@@ -128,7 +128,7 @@
       var chatLog = el('div', { id: 'rv-chatlog', cls: 'ui-scroll', attrs: { 'aria-live': 'polite' } }); pChat.appendChild(chatLog);
       var chatRow = el('div', { id: 'rv-chatrow' });
       var chatBox = ui.textField({ ariaLabel: 'Message to Claude about this clip', maxLength: 600 }); chatBox.input.id = 'rv-chatbox';
-      ui.tip(chatBox.input, 'Ask about this clip, then press Enter. Claude can say if it is worth making, what the hook should say, where the payoff is and which formats. When you are happy, say make it. It has what is said and six frames, not the video. Answers take up to a minute.');
+      ui.tip(chatBox.input, 'Ask about this clip, then press Enter. Claude can say if it is worth making, what the headline should say, where the key moment is and which formats. When you are happy, say make it. It has what is said and six frames, not the video. Answers take up to a minute.');
       chatBox.input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); sendChat(); } });
       var chatSend = ui.button('Send', { onClick: sendChat }); chatSend.id = 'rv-chatsend';
       var chatClear = ui.button('Clear', { tip: 'Forget this chat and start over for this clip.', onClick: clearChat }); chatClear.id = 'rv-chatclear';
@@ -181,7 +181,7 @@
           t.note = el('span', { cls: 'rv-still-note' }); if (pic) { pic.appendChild(t.note); }
           if (img) {
             img.addEventListener('load', function () { if (img.getAttribute('src')) { stillState(l.Key, 'shown'); } });
-            img.addEventListener('error', function () { if (img.getAttribute('src')) { stillState(l.Key, 'none', 'No still', 'No still of this format could be made at the payoff.'); } });
+            img.addEventListener('error', function () { if (img.getAttribute('src')) { stillState(l.Key, 'none', 'No still', 'No still of this format could be made at the key moment.'); } });
           }
           tiles.appendChild(t.root); fmtBox[l.Key] = t; stillState(l.Key, 'none', '', '');
         });
@@ -229,7 +229,7 @@
         }
         block.note.hidden = true;
         fTitle.set(c.Title); fStory.set(c.Story); fRehook.set(c.Rehook);
-        payText.textContent = c.PayoffText; ui.tip(payText, 'The Hook cut is built backwards from the payoff: up to 14 s before it, about 6 s after. An estimate.');
+        payText.textContent = c.PayoffText; ui.tip(payText, 'The Hook cut is built backwards from the key moment: up to 14 seconds before it, about 6 after. An estimate.');
         setFormats(c.Formats || []);
         short(infoLine, c.Info, c.InfoTip);
         short(whyText, c.Why, c.WhyTip);
@@ -285,7 +285,7 @@
       }
       function markPayoff() {
         var c = st.clip; if (!c) { return; }
-        if (st.version !== 'raw') { status("Switch back to Before it's made to mark the payoff."); return; }
+        if (st.version !== 'raw') { status("Switch back to Before it's made to mark the key moment."); return; }
         var f = fields(); f.at = Math.round(block.video.currentTime * 10) / 10;
         api.postJson('/api/review/payoff', f).then(function (a) { c.Payoff = a.data.Payoff; payText.textContent = a.data.PayoffText; status(a.data.Said); st.dirty = false; startFormatStills(); }, function (e) { status(msg(e), 'bad'); });
       }
@@ -293,7 +293,7 @@
       function startFormatStills() {
         var c = st.clip; if (!c) { return; }
         Object.keys(fmtBox).forEach(function (k) { fmtBox[k].setStill(''); });
-        allStills('making', 'Making the still...', 'The still of each format is being made at the payoff. It takes a few seconds.');
+        allStills('making', 'Making the still...', 'The still of each format is being made at the key moment. It takes a few seconds.');
         var prev = st.fmtJob; st.fmtJob = null; var stamp = ++st.fmtStamp;
         stillsPass(stamp, 'making');
         var noStill = function () { if (stamp === st.fmtStamp) { stillsPass(stamp, 'none'); allStills('none', 'No still', 'The stills could not be made. The formats can still be ticked and made.'); } };
@@ -339,7 +339,7 @@
         if (w === 'me') {
           if (st.makeJob) { status('A clip is already being made. Make this one when it is done.'); return Promise.resolve(false); }
           if (!f.formats.length) { showTab('formats'); status('Tick at least one format first.'); return Promise.resolve(false); }
-          if (f.formats.indexOf('hook') >= 0 && f.payoff < 8) { status('The payoff is too early for a Hook cut: mark a later one.', '', 'The payoff is marked ' + ui.formatTime(f.payoff) + ' into this clip. A Hook cut needs the viewer to be hooked first and then wait for the payoff, so it has to be at least 8 seconds in. Mark a later payoff, or untick Hook cut.'); return Promise.resolve(false); }
+          if (f.formats.indexOf('hook') >= 0 && f.payoff < 8) { status('The key moment is too early for a Hook cut: mark a later one.', '', 'The key moment is marked ' + ui.formatTime(f.payoff) + ' into this clip. A Hook cut needs the viewer to be hooked first and then wait for the key moment, so it has to be at least 8 seconds in. Mark a later one, or untick Hook cut.'); return Promise.resolve(false); }
           if (f.formats.indexOf('hook') >= 0 && !f.title) { showTab('edit'); status('The Hook cut needs a hook: type a headline.', '', 'The Hook cut needs a hook. Say what this clip is in the first box, or untick Hook cut.'); fTitle.input.focus(); return Promise.resolve(false); }
         } else if (st.aiJob) { status('The AI editor is still on a clip. One at a time.', '', 'The AI editor is still working on a clip. It can take one at a time; this one can be made when that is done.'); return Promise.resolve(false); }
         status('Starting...'); st.dirty = false; if (w === 'me') { make.disabled = true; }
