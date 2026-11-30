@@ -302,7 +302,7 @@
       fscr.line = el('p', 'first-line', 'Nothing is made yet. Open Recordings to start.'); box.appendChild(fscr.line);
       fscr.where = el('p', { cls: 'first-where', id: 'first-where' }); fscr.where.hidden = true; box.appendChild(fscr.where);
       var btns = el('div', 'first-btns');
-      fscr.main = UI.button('Open Recordings', { size: 'big', onClick: firstMainPress }); fscr.main.id = 'first-main'; btns.appendChild(fscr.main);
+      fscr.main = UI.mainButton('Open Recordings', { onClick: firstMainPress }); fscr.main.id = 'first-main'; btns.appendChild(fscr.main);      // the first screen's ONE gold button: the next thing to do
       fscr.second = UI.button('Open Recordings', { onClick: function () { showPage('home'); } }); fscr.second.id = 'first-second'; fscr.second.hidden = true; btns.appendChild(fscr.second);
       box.appendChild(btns);
       fscr.said = el('p', { cls: 'first-said', id: 'first-said', attrs: { role: 'status' } }); fscr.said.hidden = true; box.appendChild(fscr.said);
