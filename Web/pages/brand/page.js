@@ -70,6 +70,7 @@
         if (short) { root.setAttribute('data-short', ''); } else { root.removeAttribute('data-short'); }
         root.style.setProperty('--br-room', short ? Math.floor(room / s) + 'px' : 'none');      // the column is scaled by s (a narrow window), so its own height is the room divided by it
         root.style.setProperty('--br-short', lack + 'px');
+        root.style.setProperty('--br-rroom', short ? Math.floor(room) + 'px' : 'none');      // the right column is not scaled: the room under the head as it is (page.css, the page check's list)
         root.style.setProperty('--br-over', over + 'px'); root.style.setProperty('--br-s', String(s)); root.style.setProperty('--br-lw', Math.round(700 * s) + 'px');
       }
       self._fit = fitFluid;

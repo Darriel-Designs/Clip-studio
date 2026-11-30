@@ -15,8 +15,10 @@
 /* Its own 790 px, and never more than the room the shell gives it (W1 of the look review of 11-30: a window under 890 px high, or the shell's missing-tool line above the page).
    Its pieces are placed, not flowed, so page.js fits them to a shorter root (fitFluid): when the root is short by more than 4 px, the left column keeps every control at full size (44 px targets) and scrolls inside itself,
    capped to the room under the head (--br-room), and --br-short, what the root is short of 790 px, is taken off the page check's list. With 790 px of room, or one a few px short (the test window's 1 px rim), nothing changes. */
-#page-brand { position: relative; width: 100%; height: 790px; max-height: 100%; --br-over: 0px; --br-s: 1; --br-lw: 700px; --br-short: 0px; --br-room: none; }
+#page-brand { position: relative; width: 100%; height: 790px; max-height: 100%; --br-over: 0px; --br-s: 1; --br-lw: 700px; --br-short: 0px; --br-room: none; --br-rroom: none; }
 #page-brand[data-short] #br-left { max-height: var(--br-room); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+/* The right column is not scaled or scrolled, so its open page check is what reaches past a short root: 68 (the head) + tabs 49 + 8 + body 440 + 8 + the check's rule 1 + its button 44 = 618 shut, and its list adds up to 186 - --br-short (the list's own height is what the page has). Short, the list takes only what is left under 550 + 2 px of the column (--br-rroom is the root minus 68, unscaled): the list scrolls inside itself, the tabs, the body and every control keep their size. */
+#page-brand[data-short] #br-check > .body { max-height: max(0px, calc(var(--br-rroom) - 552px)); }
 @media (prefers-reduced-motion: reduce) { #br-head, #br-left, #br-right { transition: none !important; } }
 
 /* ---------- the head ---------- */
