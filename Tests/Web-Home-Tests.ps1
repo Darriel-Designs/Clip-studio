@@ -543,21 +543,23 @@ try {
 var q = function (id) { return document.getElementById(id); };
 var shown = function (e) { return !!e && !e.hidden && e.getClientRects().length > 0; };
 var fs = q('first-screen'), line = fs ? fs.querySelector('.first-line') : null;
-if (!fs || !line || !q('first-main') || !q('first-where') || !q('first-second')) { return { built: false }; }
+if (!fs || !line || !q('first-main') || !q('first-where') || !q('first-second')) { return { built: false, saw: (document.body ? document.body.innerText : '').replace(/\s+/g, ' ').substring(0, 160) }; }
 return { built: true, screen: shown(fs), line: line.textContent, where: q('first-where').textContent, whereShown: shown(q('first-where')),
   buttons: Array.prototype.filter.call(fs.querySelectorAll('button'), shown).map(function (b) { return b.textContent; }).join('|'),
   page: (window.ClipStudio && ClipStudio.menu.page) || '' };
 '@
         $fsServers = New-Object Collections.ArrayList; $fsSeen = New-Object Collections.ArrayList; $fsE = $null
         try {
-            $fsE = Start-WebEdge $null -TmpDir $wsTmp
             foreach ($c in $fsCases) {
                 $s = Start-WsServer $c.More -Recs $c.Recs; [void]$fsServers.Add($s)
                 $h = Get-WsJson $s '/api/home'
-                [void](Invoke-WebCdp $fsE 'Page.navigate' @{ url = ($s.Url + '&menu=folded') })
+                # A browser of its own for each server. A browser keeps the session cookie by host name, not by port, so one browser sent on to a second server would
+                # carry the first server's cookie, and a server reads the cookie BEFORE the ?t= of its link (Serve-Core.ps1, "3. reading"): it would refuse the page (403).
+                $fsE = Start-WebEdge ($s.Url + '&menu=folded') -TmpDir $wsTmp
                 $drawn = Wait-WebJs $fsE "document.documentElement.getAttribute('data-ready') === '1' && location.port === '$($s.Port)' && !!document.getElementById('first-main') && document.querySelector('#first-screen .first-line').textContent !== '$fsGeneral'" 30000
                 $o = Invoke-WebJsBody $fsE $fsJs
                 [void]$fsSeen.Add([pscustomobject]@{ Case = $c; Home = $h; Drawn = $drawn; Page = $o })
+                Stop-WebEdge $fsE; $fsE = $null
                 Stop-WsServer $s
             }
             Check 'the first screen shows the server''s EmptyHint letter for letter, and the folder line and Open the folder show ONLY when CanOpenFolder is true and there is no recording (this PC: no door; a pretend Mac: the door; a pretend Mac with a recording: no door)' {
@@ -567,7 +569,7 @@ return { built: true, screen: shown(fs), line: line.textContent, where: q('first
                     # the made-up world is the one this check needs: otherwise it would pass without seeing both sides
                     Test-WsSame ([bool]$h.CanOpenFolder) $x.Case.Can "${n}: CanOpenFolder from /api/home"; Test-WsSame ([int]$h.Count) $x.Case.Have "${n}: Count from /api/home"
                     if (-not ([string]$h.EmptyHint).Trim()) { throw "${n}: /api/home sent no EmptyHint" }
-                    if (-not $x.Drawn -or -not $o.built) { throw "${n}: the first screen was not drawn with the server's words in 30 s (line: '$($o.line)')" }
+                    if (-not $x.Drawn -or -not $o.built) { throw "${n}: the first screen was not drawn with the server's words in 30 s (line: '$($o.line)'$(if (-not $o.built) { "; the window shows: '$($o.saw)'" }))" }
                     if (-not $o.screen -or $o.page) { throw "${n}: the first screen is not what shows (page '$($o.page)')" }
                     if ([int]$h.Count -eq 0) { Test-WsSame $o.line ([string]$h.EmptyHint) "${n}: the line (the server's EmptyHint)" }
                     else { Test-WsSame $o.line 'No clips are made yet. Open Recordings and pick one to find its clips.' "${n}: the line" }
