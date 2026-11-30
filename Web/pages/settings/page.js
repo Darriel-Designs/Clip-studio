@@ -1,6 +1,7 @@
 // The Settings page (Clip-Settings.glass.ps1), with Who does what (Clip-Seats.ps1) and Your AI (Clip-Ai.ps1), which open as windows of their own today, as views of it.
 // The audit's ruling 11: today's one screen of 15 groups is split into views behind one tab strip, nothing more than one click deeper than today:
-//   Clips          Shape, Layouts to make, Whole picture, the three Reactions choices, Facecam area (7)
+//   Clips          Shape, Layouts to make, Whole picture (with 'How much to show' under it); behind the More fold: the three Reactions choices, Facecam area, and Editing
+//                  (the CapCut kit and House finish in Resolve, one small label over both)
 //   Words          Captions, Hook headline (2)
 //   Finding        Finding clips by itself, Where a run waits for you (2; "Who does what", today a button here, is the tab beside it)
 //   Look           Look, Type and Accent (three lists: each pick is worn at once and saved at once, Web/ui/look.js) and Don't ask me when opening. Nothing else (AMBER 12:53 pm):
@@ -13,10 +14,10 @@
 (function () {
   'use strict';
   var VIEWS = [
-    { value: 'clips', text: 'Clips', tip: 'Shape, layouts, whole picture, reactions and the facecam area.' },
+    { value: 'clips', text: 'Clips', tip: 'Shape, layouts, whole picture, reactions, the facecam area and editing.' },
     { value: 'words', text: 'Words', tip: 'Captions and the hook headline.' },
     { value: 'finding', text: 'Finding', tip: 'Finding clips by itself, and where a run waits for you.' },
-    { value: 'look', text: 'Look', tip: 'The look, and the CapCut kit.' },
+    { value: 'look', text: 'Look', tip: 'The look, the type and the accent.' },
     { value: 'seats', text: 'Who does what', tip: 'Who works on each step of a clip (the AI, the plain rules, or you), what stays on this PC, what waits for you, each one\'s plan and its own rules, and the limits of a run.' },
     { value: 'ai', text: 'Your AI', tip: 'Which AI does the work, an optional second AI, and the Claude logins.' }
   ];
@@ -29,6 +30,8 @@
     if (w.length <= n + 2) { return { text: t, tip: '' }; }
     return { text: w.slice(0, n).join(' ') + '...', tip: t };
   }
+  // atMost(t, 12): the text itself when it is n words or fewer, else its first n words and three dots (for a sentence the server wrote, where shortText's two spare words are too many)
+  function atMost(t, n) { t = String(t === undefined || t === null ? '' : t); var w = t.split(/\s+/).filter(function (x) { return x; }); return w.length <= n ? t : w.slice(0, n).join(' ') + '...'; }
   function wordCount(t) { return String(t || '').split(/\s+/).filter(function (x) { return x; }).length; }      // Seats.ps1 Get-CrewWordCount, on the text being typed
 
   ClipStudio.registerPage('settings', {
@@ -65,11 +68,13 @@
       var saveBox = el('div', 'sx-savebox');
       var save = ui.mainButton('Save', { onClick: function () { saveAll(); } }); save.id = 'sx-save';
       saveBox.appendChild(save); saveBox.appendChild(status.root); foot.appendChild(saveBox);
-      // Quit Clip Studio: not a setting of the look, so it lives in the bottom bar, at its left end, on every tab. A plain two-press button (never gold, never red); the second press says so when anything is unsaved.
-      var quit = ui.confirmButton('Quit Clip Studio', { plain: true, icon: '', ask: 'Press again to stop Clip Studio.', armedText: 'Quit: press again', tip: 'Stops Clip Studio\'s server. Closing the window does not.', onConfirm: function () {
+      // Quit Clip Studio (AMBER 12:53 pm): not a setting of the look, so it is in the bottom bar, at its LEFT end, on every tab. A plain two-press button (never gold, never red). The first press
+      // always asks; while anything on the page is changed and not saved, the line it asks with says so (refreshQuitAsk, kept true by markDirty and setClean). One press stops nothing.
+      var QUIT_ASK = 'Press again to stop Clip Studio.', QUIT_ASK_UNSAVED = 'You have unsaved changes. Press again to quit without saving.';
+      var quit = ui.confirmButton('Quit Clip Studio', { plain: true, icon: '', ask: QUIT_ASK, armedText: 'Quit: press again', tip: 'Stops Clip Studio\'s server. Closing the window does not.', onConfirm: function () {
         api.postJson('/api/shell/quit', {}).then(function () { say('Clip Studio is stopping. You can close this window.'); }, function (e) { say(String(e.message), 'bad'); });
       } }); quit.button.id = 'sx-quit'; foot.insertBefore(quit.root, foot.firstChild);
-      function refreshQuitAsk() { quit.setAsk((S.dirty.settings || S.dirty.seats || S.dirty.ai) ? 'You have unsaved changes. Press again to stop Clip Studio without saving them.' : 'Press again to stop Clip Studio.'); }
+      function refreshQuitAsk() { quit.setAsk((S.dirty.settings || S.dirty.seats || S.dirty.ai) ? QUIT_ASK_UNSAVED : QUIT_ASK); }
       refreshQuitAsk();
 
       function showView(v) {
@@ -106,7 +111,7 @@
       // (this browser only: localStorage, a convenience, never needed). The Whole picture choice is not in it: it shows under the Whole picture row while that switch is on. The freed middle goes to the Preview.
       var MORE_KEY = 'clipstudio.settings.clips.more', moreOpen = false;
       try { moreOpen = localStorage.getItem(MORE_KEY) === '1'; } catch (e) { /* no storage: closed */ }
-      var moreFold = ui.fold('More', function () { }, { open: moreOpen, tip: 'The Reactions choices and the Facecam area.' }); moreFold.root.id = 'sx-clips-more'; var clipsMore = moreFold.body;
+      var moreFold = ui.fold('More', function () { }, { open: moreOpen, tip: 'The Reactions choices, the Facecam area and Editing.' }); moreFold.root.id = 'sx-clips-more'; var clipsMore = moreFold.body;
       moreFold.root.querySelector('button').addEventListener('click', function () { try { localStorage.setItem(MORE_KEY, moreFold.body.hidden ? '0' : '1'); } catch (e) { /* not remembered */ } });
       views.clips.appendChild(el('div', 'sx-cols', [clipsA]));
       clipsA.appendChild(group('Shape', [seg('ratio', [{ value: '9:16', text: '9:16' }, { value: '16:9', text: '16:9' }, { value: '1:1', text: '1:1' }, { value: '4:5', text: '4:5' }], redraw, { id: 'sx-ratio', label: 'Shape' }),
@@ -118,7 +123,7 @@
         tog('layoutGameplay', 'Camera on top', 'Your camera on top, the picture underneath', { id: 'sx-l-gameplay' }),
         tog('layoutStory', 'Story cut', 'Camera on top, full screen at the big moment', { id: 'sx-l-story' }),
         help('Hook cut and Story cut need clips found automatically.')], { cls: 'sx-layouts' }));
-      var fitWrap = el('div', 'sx-fitcrop', [el('div', 'ui-sub sx-fitlabel', 'How much to show'), seg('fitCrop', [{ value: 'original', text: 'Original' }, { value: '4:3', text: '4:3' }, { value: '1:1', text: '1:1' }], redraw, { id: 'sx-fit', label: 'Whole picture: how much of the picture to show' }).root,
+      var fitWrap = el('div', 'sx-fitcrop', [el('p', 'sx-fieldlabel', 'How much to show'), seg('fitCrop', [{ value: 'original', text: 'Original' }, { value: '4:3', text: '4:3' }, { value: '1:1', text: '1:1' }], redraw, { id: 'sx-fit', label: 'Whole picture: how much of the picture to show' }).root,
         help('4:3 and 1:1 trim the sides so the picture is bigger.')]);
       C.layoutFit.root.insertAdjacentElement('afterend', fitWrap);
       function syncFit() { fitWrap.hidden = !(S.st && S.st.layoutFit); }
@@ -144,7 +149,8 @@
       var detect = ui.button('Detect from Streamlabs', { icon: 'search', onClick: function () { detectCam(); } }); detect.id = 'sx-detect';
       var detectWrap = el('div', 'sx-detect', [detect, detectNote]);
       clipsMore.appendChild(group('Facecam area (for the Gameplay layout)', [camRow, detectWrap], { id: 'sx-facecam' }));
-      // Editing: what a clip is made into. In the More fold, under one small label; the two controls behave exactly as they did on Look.
+      // Editing (AMBER 12:53 pm): what a clip is made into. In the More fold, under ONE small label; the two controls behave exactly as they did on Look. House finish keeps its name as the row's own
+      // name (the body face, like the kit's), not as a second label. The kit is withdrawn where CapCut cannot be done (Can.CapCut); House finish then stands alone under the label.
       var kitT = tog('editKit', 'Also save a CapCut kit', 'Separate camera, game and captions', { id: 'sx-kit' });
       // R4 (W-0626): House finish in Resolve, the three choices one under another and the finish pack's line under them (Clip-Settings.glass.ps1, skin 7e16d06)
       var finSeg = ui.segmented([
@@ -153,7 +159,7 @@
         { value: 'off', text: 'Off', tip: 'No clip gets the house finish in Resolve.' }], { value: null, vertical: true, label: 'House finish in Resolve', onChange: function (v) { S.st.resolveFinish = v; markDirty('settings'); } });
       finSeg.root.id = 'sx-finish'; C.resolveFinish = { set: function (v) { finSeg.set(v); }, root: finSeg.root };
       var finLine = el('p', { cls: 'sx-help', id: 'sx-finish-line' });
-      var finHead = el('p', 'ui-sub sx-finhead', 'House finish in Resolve');
+      var finHead = el('div', 'sx-rowname', 'House finish in Resolve');
       clipsMore.appendChild(group('Editing', [kitT, finHead, finSeg.root, finLine], { id: 'sx-editing' }));
       clipsA.appendChild(moreFold.root);
       // Words
@@ -311,7 +317,9 @@
         detectNote.textContent = 'Read from your Streamlabs scene.'; ui.tip(detectNote, 'Read from your Streamlabs scene. The Before it\'s made preview shows it in green.');
         kitT.root.hidden = !d.Can.CapCut;
         C.resolveFinish.set(st.resolveFinish || 'all');
-        var fp = d.FinishPack || {}; finLine.textContent = fp.Line || ''; if (fp.Tip) { ui.tip(finLine, fp.Tip); } else { finLine.removeAttribute('title'); finLine.removeAttribute('aria-description'); }
+        // the finish pack's line is the server's own sentence: shown whole when it is 12 words or fewer, else its first 12 (ruling 17) with the whole reason in the tooltip
+        var fp = d.FinishPack || {}, fpLine = String(fp.Line || ''), fpShown = atMost(fpLine, 12), fpTip = fp.Tip || (fpShown !== fpLine ? fpLine : '');
+        finLine.textContent = fpShown; if (fpTip) { ui.tip(finLine, fpTip); } else { finLine.removeAttribute('title'); finLine.removeAttribute('aria-description'); }
         askT.set(!d.AskLook);
         syncFit();
         pvWhich.set(pv.which);

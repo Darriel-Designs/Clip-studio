@@ -131,10 +131,13 @@
 #page-settings #sx-view-look .sx-col:first-child { flex: 1.8 1 0; }
 #page-settings .sx-lkcol:last-child { padding-right: 0; }
 #page-settings .sx-lklist { flex-direction: column; flex-wrap: nowrap; gap: 0; }
-/* rows are divided by hairlines, not boxed (W-0617: no cards where a hairline will do); the chosen row is the filled one */
+/* AMBER 12:53 pm: rows are divided by hairlines only, no outlined box round a row (W-0617: no cards where a hairline will do); the chosen row is the filled one, in the fill the Clips
+   view's own choices wear when chosen (--seg-on). No hairline under the last row: a hairline divides two rows. The focus ring sits inside the row, so it is never cut by the next one. */
 #page-settings .sx-lklist .ui-pick { width: 100%; padding: 4px 10px; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; background: transparent; }
+#page-settings .sx-lklist .ui-pick:last-child { border-bottom: 0; }
 #page-settings .sx-lklist .ui-pick:hover { background: var(--sec); }
-#page-settings .sx-lklist .ui-pick[aria-checked="true"] { background: var(--sel-page); border-bottom-color: var(--hair); }
+#page-settings .sx-lklist .ui-pick[aria-checked="true"] { background: var(--seg-on); }
+#page-settings .sx-lklist .ui-pick:focus-visible { outline-offset: -2px; }
 #page-settings .sx-lkfonts .ui-pick { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 56px; }
 #page-settings .sx-lkrow { display: flex; align-items: center; min-width: 0; min-height: 36px; }
 #page-settings .sx-swpair { display: inline-flex; flex: none; margin-right: 10px; }
@@ -153,8 +156,11 @@
 #page-settings .sx-fitcrop .ui-seg { border-bottom: 0; }
 #page-settings #sx-clips-more { margin-top: 4px; }
 
-/* Quit Clip Studio at the left end of the bottom bar (every tab); its ask line follows it */
-#page-settings .sx-foot .ui-confirm { margin-right: auto; display: flex; align-items: center; }
-#page-settings .sx-foot .ui-confirm .ask { margin: 0 0 0 12px; }
-/* the small labels inside the Clips view: How much to show, House finish in Resolve */
-#page-settings .sx-fitlabel, #page-settings .sx-finhead { margin: 0 0 6px 0; font-size: 14px; color: var(--sub); }
+/* Quit Clip Studio (AMBER 12:53 pm): at the LEFT end of the bottom bar, on every tab; the rest of the bar (the help switch, SAVE) stays at the right. A plain hairline button, never gold.
+   The line it asks with shows UNDER it, as SAVE's status line shows under SAVE: nothing in the bar moves when it appears, and the bar grows no taller (44 + 6 + 19 is under SAVE's 56 + 6 + 19). */
+#page-settings .sx-foot .ui-confirm { margin-right: auto; flex-direction: column; align-items: flex-start; flex-wrap: nowrap; }
+#page-settings .sx-foot .ui-confirm .ask { margin: 6px 0 0 0; line-height: 19px; white-space: nowrap; }
+/* Editing, in the More fold (AMBER 12:53 pm): one small label over both; the kit's row, a hairline, then House finish under its own name. A row's own name is the body face (11:15 am), as the
+   kit's is. Where the kit is withdrawn (no CapCut on this computer) there is no hairline: House finish stands alone under the label. */
+#page-settings .sx-rowname { margin: 0 0 6px 0; font-size: 15px; line-height: 19px; color: var(--text); }
+#page-settings #sx-editing .ui-toggle:not([hidden]) + .sx-rowname { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--hair); }
