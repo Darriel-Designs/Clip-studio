@@ -3,6 +3,7 @@
 // tooltip: the audit, ruling 17), and sends your calls back as guarded POSTs. Long work (Hand on, keep a held-back moment, send a clip back) is a registered job.
 // The audit's structural rulings are kept here: one level of box (hairlines, no cards), each thing said once ("Needs you" in its own column only, one "Open clip"
 // button per item), red only on the rail's stopped stage and the Needs you count, no chevrons except the caret of an open row, no middle dots, sentence case.
+// A button with words has no icon: the word is enough (AMBER 1:23 pm 11-29, W-0617).
 // Text is only ever set with textContent; elements only with createElement (through api.el and the components).
 (function () {
   'use strict';
@@ -65,7 +66,7 @@
       var recCount = el('span', { id: 'st-reccount', cls: 'st-count' });
       var older = ui.button('Older', { tip: 'An older recording', onClick: function () { pickRec(1); } }); older.id = 'st-older';
       picker.appendChild(newer); picker.appendChild(recCount); picker.appendChild(older);
-      var folderB = ui.button('Open its folder', { icon: 'folder', tip: 'Shows where this recording\'s clips are kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { st.folder = !st.folder; drawFolder(); } }); folderB.id = 'st-folder';
+      var folderB = ui.button('Open its folder', { tip: 'Shows where this recording\'s clips are kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { st.folder = !st.folder; drawFolder(); } }); folderB.id = 'st-folder';
       var mainB = ui.mainButton('', { onClick: function () { doMain(); } }); mainB.id = 'st-main'; mainB.classList.add('st-main');
       headR.appendChild(picker); headR.appendChild(folderB); headR.appendChild(mainB);
       head.appendChild(headL); head.appendChild(headR); recView.appendChild(head);
@@ -410,7 +411,7 @@
         l.appendChild(back); l.appendChild(el('h1', { cls: 'st-title', id: 'st-cliptitle', text: c.Name })); var csub = whole(el('p', 'st-sub'), c.Sub); l.appendChild(csub); hd.appendChild(l);
         var r = el('div', 'st-head-r');
         r.appendChild(ui.button('All clips', { tip: 'Back to the recording\'s clips', onClick: function () { showRec(); load(true); } }));
-        var fb = ui.button('Open its folder', { icon: 'folder', tip: 'Shows where this clip is kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { fl.hidden = !fl.hidden; } }); r.appendChild(fb);
+        var fb = ui.button('Open its folder', { tip: 'Shows where this clip is kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { fl.hidden = !fl.hidden; } }); r.appendChild(fb);
         var nx = ui.mainButton(c.Next.Text, { onClick: function () { doButton(c.Next); } }); nx.id = 'st-clipmain'; nx.classList.add('st-main'); r.appendChild(nx);
         hd.appendChild(r); clipView.appendChild(hd);
         var fl = el('p', 'st-line st-mono', c.Folder); fl.hidden = true; clipView.appendChild(fl);
@@ -465,7 +466,7 @@
           sb.disabled = true;
         } }); sb.id = 'st-sendbtn'; sb.disabled = busy; box.appendChild(sb);
         if (sd.Pass) {
-          var pa = ui.confirmButton('Pass it anyway', { plain: true, icon: 'check', ask: 'Press again: your call, written in its history as yours.', tip: 'Your call, and yours alone: lets this clip go on to Post though the check stopped it. It is written in the clip\'s history as yours.',
+          var pa = ui.confirmButton('Pass it anyway', { plain: true, ask: 'Press again: your call, written in its history as yours.', tip: 'Your call, and yours alone: lets this clip go on to Post though the check stopped it. It is written in the clip\'s history as yours.',
             onConfirm: function () { api.postJson('/api/stages/pass-anyway', { rec: c.Rec, clip: c.Clip }).then(function (r) { var dd = r.data || {}; clipStatus.set(dd.Said || 'Passed anyway.', dd.Ok === false ? 'bad' : ''); load(true); }, function (e) { clipStatus.set(String(e.message || e), 'bad'); }); } });
           pa.id = 'st-pass'; box.appendChild(pa);
         }
