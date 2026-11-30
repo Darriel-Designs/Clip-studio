@@ -500,11 +500,13 @@ try {
                 $seen = @(); $rings = @()
                 for ($i = 0; $i -lt 50; $i++) { Send-SxKey 'Tab'; $seen += (Invoke-SxJs '(function (a) { return a ? ((a.id || (a.closest(''[id]'') ? a.closest(''[id]'').id : a.tagName)) + '':'' + (a.getAttribute(''role'') || a.tagName) + '':'' + (a.textContent || a.value || '''').trim().slice(0, 18)) : ''''; })(document.activeElement)'); $rings += (Invoke-SxJs 'getComputedStyle(document.activeElement).outlineStyle') }
                 $ids = @($seen | ForEach-Object { ($_ -split ':')[0] })
-                $want = @('sx-tabs', 'sx-ratio', 'sx-l-hook', 'sx-fit', 'sx-l-story', 'sx-rxpic', 'sx-camx', 'sx-pv-which', 'sx-pv-refresh', 'sx-help', 'sx-save')
+                # AMBER 12:53 pm: the CapCut kit (only where CapCut can be done) and House finish are stops inside More now, after the facecam fields; Quit is the bottom bar's first stop, before the help switch and SAVE
+                $kitShown = [bool](Invoke-SxJs '!document.getElementById(''sx-kit'').hidden')
+                $want = @('sx-tabs', 'sx-ratio', 'sx-l-hook', 'sx-fit', 'sx-l-story', 'sx-rxpic', 'sx-camx'); if ($kitShown) { $want += 'sx-kit' }; $want += @('sx-finish', 'sx-pv-which', 'sx-pv-refresh', 'sx-quit', 'sx-help', 'sx-save')
                 $at = -1; foreach ($x in $want) { $k = [Array]::IndexOf($ids, $x, $at + 1); if ($k -lt 0) { throw "Tab never reached $x after position ${at}: $($seen -join ' | ')" }; $at = $k }
                 for ($i = 0; $i -lt $ids.Count; $i++) { if ($rings[$i] -match '^none' -and $ids[$i] -ne 'BODY') { throw "no focus ring on $($seen[$i])" } }
                 [void](Invoke-WebCdp $script:sxE 'Page.bringToFront' @{})      # the last Tab leaves the page for the browser's own bar; hand the keys back
-                [void]$wsNotes.Add("Settings page Tab order: $(($seen | Select-Object -First 22) -join ' > ')")
+                [void]$wsNotes.Add("Settings page Tab order: $(($seen | Select-Object -First 26) -join ' > ')")
                 Invoke-SxJs 'document.querySelector(''#sx-tabs [aria-selected="true"]'').focus(); 1' | Out-Null; Send-SxKey 'Right'
                 Test-WsSame (Invoke-SxJs '!document.getElementById(''sx-view-words'').hidden') $true 'Words after Right'
                 Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="clips"]'').click(); document.querySelector(''#sx-l-fill [role=switch]'').focus(); 1' | Out-Null; Send-SxKey 'Space'
@@ -593,6 +595,48 @@ try {
                 # waits for the view to arrive (10 s at most, as the seat wait above), not a fixed 600 ms: the check below still fails if it never does (JOIN 2)
                 Invoke-SxJs 'new Promise(function (r) { var n = 0; (function w() { if (window.ClipSettingsPage.state.view === ''words'' || n++ > 100) { r(1); } else { setTimeout(w, 100); } })(); })' | Out-Null
                 Test-WsSame (Invoke-SxJs 'window.ClipSettingsPage.state.view') 'words' 'settings { view: words }'
+            }
+            Check 'AMBER 12:53 pm: the Look view holds only Look, Type, Accent and the opening switch, its rows divided by hairlines with only the chosen row filled; the CapCut kit and House finish are on Clips, inside More, under the one label Editing, and are saved from there as before; How much to show labels the Whole picture choice' {
+                Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="clips"]'').click(); (function () { var b = document.querySelector(''#sx-clips-more > button''); if (b && b.getAttribute(''aria-expanded'') !== ''true'') { b.click(); } return 1; })()' | Out-Null; Start-Sleep -Milliseconds 300
+                $o = Invoke-SxJs '(function () { var g = function (id) { return document.getElementById(id); }; var inside = function (id, box) { return !!(g(id) && g(box) && g(box).contains(g(id))); }; var texts = function (sel) { return Array.prototype.map.call(document.querySelectorAll(sel), function (e) { return e.textContent; }).join(''|''); };
+                    var rows = Array.prototype.slice.call(document.querySelectorAll(''#sx-view-look .ui-pick'')); var boxed = rows.filter(function (r) { var c = getComputedStyle(r); return c.borderTopWidth !== ''0px'' || c.borderLeftWidth !== ''0px'' || c.borderRightWidth !== ''0px''; }).length;
+                    var filled = rows.filter(function (r) { return getComputedStyle(r).backgroundColor !== ''rgba(0, 0, 0, 0)''; }).map(function (r) { return r.getAttribute(''aria-checked''); }).join('','');
+                    var lab = g(''sx-fit'') ? g(''sx-fit'').previousElementSibling : null;
+                    return { lookIds: Array.prototype.map.call(g(''sx-view-look'').querySelectorAll(''[id]''), function (e) { return e.id; }).join('',''), lookLabels: texts(''#sx-view-look .ui-label''), rows: rows.length, boxed: boxed, filled: filled,
+                      edIn: inside(''sx-editing'', ''sx-clips-more''), kitIn: inside(''sx-kit'', ''sx-editing''), finIn: inside(''sx-finish'', ''sx-editing''), lineIn: inside(''sx-finish-line'', ''sx-editing''), edLabels: texts(''#sx-editing .ui-label''), finShown: !!(g(''sx-finish'') && g(''sx-finish'').offsetParent),
+                      fitLabel: lab ? lab.textContent : ''none'', fitShown: !!(lab && lab.offsetParent) }; })()'
+                Test-WsSame $o.lookIds 'sx-looks,sx-list-look,sx-list-fonts,sx-list-accent,sx-asklook' 'what the Look view holds, and nothing else'; Test-WsSame $o.lookLabels 'Look|Type|Accent' 'its three labels'
+                if ([int]$o.rows -lt 3) { throw "the Look view has only $($o.rows) rows" }
+                Test-WsSame $o.boxed 0 'Look rows with a line at the top or a side (an outlined box)'; Test-WsSame $o.filled 'true,true,true' 'the filled rows are the three chosen ones'
+                Test-WsSame $o.edIn $true 'Editing is inside More'; Test-WsSame $o.kitIn $true 'the kit is under Editing'; Test-WsSame $o.finIn $true 'House finish is under Editing'; Test-WsSame $o.lineIn $true 'the finish pack''s line is with it'
+                Test-WsSame $o.edLabels 'Editing' 'one small label over both'; Test-WsSame $o.finShown $true 'House finish shows on Clips with More open'
+                Test-WsSame $o.fitLabel 'How much to show' 'the label over Original, 4:3, 1:1'; Test-WsSame $o.fitShown $true 'and it shows while Whole picture is on'
+                # they behave as they did on Look: a press changes the choice and marks the tab it is on now; SAVE writes both to the file
+                $b = Invoke-SxJs '(function () { var s = window.ClipSettingsPage.state, kit = document.getElementById(''sx-kit''), kitShown = !kit.hidden, kit0 = !!s.st.editKit; if (kitShown) { kit.querySelector(''[role=switch]'').click(); } document.querySelector(''#sx-finish [data-value="clips"]'').click();
+                    return { kitShown: kitShown, kit0: kit0, kit1: !!s.st.editKit, fin: s.st.resolveFinish, mark: document.querySelector(''#sx-tabs [data-value="clips"]'').classList.contains(''changed''), lookMark: document.querySelector(''#sx-tabs [data-value="look"]'').classList.contains(''changed'') }; })()'
+                if ($b.kitShown) { Test-WsSame $b.kit1 (-not $b.kit0) 'the kit switch flips the choice' }
+                Test-WsSame $b.fin 'clips' 'House finish: Only clips I turn on'; Test-WsSame $b.mark $true 'the Clips tab carries the changed mark'; Test-WsSame $b.lookMark $false 'the Look tab does not'
+                Invoke-SxJs 'document.getElementById(''sx-save'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 1500
+                $j = Get-Content -LiteralPath $wq.Settings -Raw | ConvertFrom-Json; Test-WsSame $j.resolveFinish 'clips' 'House finish saved'
+                if ($b.kitShown) { Test-WsSame ([bool]$j.editKit) $b.kit1 'the kit saved' }
+            }
+            Check 'AMBER 12:53 pm: Quit Clip Studio is at the left end of the bottom bar on every view, left of the help switch and SAVE; one press only asks, and the line it asks with names unsaved changes while there are some' {
+                $q = @()
+                foreach ($vw in 'clips', 'words', 'finding', 'look', 'seats', 'ai') {
+                    Invoke-SxJs "document.querySelector('#sx-tabs [data-value=`"$vw`"]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 300
+                    $r = Invoke-SxJs '(function () { var q = document.getElementById(''sx-quit''), f = document.querySelector(''#page-settings .sx-foot''), s = document.getElementById(''sx-save''), h = document.getElementById(''sx-help''); if (!q || !q.offsetParent) { return ''is not shown''; } if (!f || !f.contains(q)) { return ''is not in the bottom bar''; }
+                        var qr = q.getBoundingClientRect(), fr = f.getBoundingClientRect(); if (qr.left - fr.left > 2) { return ''is '' + Math.round(qr.left - fr.left) + '' px in from the left end of the bar''; } if (qr.right > h.getBoundingClientRect().left || qr.right > s.getBoundingClientRect().left) { return ''is not left of the help switch and SAVE''; } return ''ok''; })()'
+                    if ("$r" -ne 'ok') { $q += "on $vw it $r" }
+                }
+                if (@($q).Count) { throw "Quit Clip Studio: $($q -join '; ')" }
+                Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="clips"]'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 300
+                # one script, nothing between its steps: Quit is never pressed twice while it is armed (the wrap's own disarm puts it down in between), so nothing here can stop the server
+                $a = Invoke-SxJs '(function () { var q = document.getElementById(''sx-quit''), w = q.parentElement, s = window.ClipSettingsPage.state, sw = document.querySelector(''#sx-l-story [role=switch]''), out = {}; out.dirty0 = !!(s.dirty.settings || s.dirty.seats || s.dirty.ai);
+                    q.click(); out.clean = w.querySelector(''.ask'').textContent; w.disarm(); sw.click(); out.dirty1 = !!s.dirty.settings; q.click(); out.unsaved = w.querySelector(''.ask'').textContent; out.armed = q.classList.contains(''ui-armed''); w.disarm(); out.left = q.classList.contains(''ui-armed''); sw.click(); return out; })()'
+                Test-WsSame $a.dirty0 $false 'nothing unsaved before the first press'; Test-WsSame $a.clean 'Press again to stop Clip Studio.' 'the line with nothing unsaved'
+                Test-WsSame $a.dirty1 $true 'a switch flipped is a change not saved'; Test-WsSame $a.unsaved 'You have unsaved changes. Press again to quit without saving.' 'the line with a change not saved'
+                Test-WsSame $a.armed $true 'one press arms it'; Test-WsSame $a.left $false 'and it is put down again'
+                Test-WsSame (Invoke-WsRaw $wq.Port '/api/shell' @{ 'X-Clip-Token' = $wq.Token }).Status 200 'the server still answers'
             }
             Check 'every click target of the page is at least 44 px tall in every view, gold is on SAVE only, and Quit takes two presses (one press stops nothing)' {
                 $small = @(); $gold = @()
