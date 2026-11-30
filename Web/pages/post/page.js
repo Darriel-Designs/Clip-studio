@@ -16,13 +16,13 @@
 
       // ---------- the head: the page's name and the summary under it ----------
       var head = el('div', { id: 'po-head' });
-      head.appendChild(el('h1', { id: 'po-title', text: 'Post queue' }));
+      head.appendChild(el('h1', { id: 'po-title', text: 'Clips to post' }));
       var summary = el('div', { id: 'po-summary' }); head.appendChild(summary);
       root.appendChild(head);
 
       // ---------- in: the queue ----------
       var listCol = el('div', { id: 'po-listcol', cls: 'ui-scroll' });
-      var list = ui.list({ label: 'Post queue', onPick: function (it) { pick(it.data, true); }, make: makeRow });
+      var list = ui.list({ label: 'Clips to post', onPick: function (it) { pick(it.data, true); }, make: makeRow });
       list.root.id = 'po-list';
       listCol.appendChild(list.root);
       root.appendChild(listCol);
@@ -32,7 +32,9 @@
         var b = el('button', { cls: 'ui-row po-row' }); b.type = 'button';
         b.appendChild(el('span', 'title', q.Title || q.Name));
         b.appendChild(el('span', 'ui-sub', (q.Layout ? q.Layout + ', saved ' : 'Saved ') + q.SavedText));
-        var g = el('span', 'po-gate' + (q.Gate.Ok ? '' : ' bad'), q.Gate.Line); b.appendChild(g);
+        // 'Passed 14 of 14 checks' is said once, under the monitor (AMBER 8:31 pm). A row repeats its line only when the rule holds the clip back: that is the one thing
+        // the list must show without opening the clip.
+        if (!q.Gate.Ok) { b.appendChild(el('span', 'po-gate bad', q.Gate.Line)); }
         ui.tip(b, q.Gate.Why);
         return b;
       }
@@ -50,8 +52,8 @@
       var postB = ui.mainButton('Post to TikTok', { onClick: pressPost, confirm: postConfirm, tip: 'Uses the drafted caption (waits for it if Claude is still writing), copies it, opens TikTok\'s upload page.' });
       postB.id = 'po-post'; media.appendChild(postB); media.appendChild(postB.askLine);
       var status = ui.statusLine(); status.root.id = 'po-status'; media.appendChild(status.root);
-      var showB = ui.button('Show file', { icon: 'folder', onClick: showFile }); showB.id = 'po-show';
-      var doneB = ui.button('Mark posted', { icon: 'check', onClick: markPosted, tip: 'Takes it off this list and files it with the clips you have already posted. Press it after you post by hand.' }); doneB.id = 'po-done';
+      var showB = ui.button('Show file', { onClick: showFile }); showB.id = 'po-show';
+      var doneB = ui.button('Mark posted', { onClick: markPosted, tip: 'Takes it off this list and files it with the clips you have already posted. Press it after you post by hand.' }); doneB.id = 'po-done';
       var anyway = ui.confirmButton('Post it anyway', { plain: true, ask: 'Press again: your call, written in its history.', tip: 'Your call: overrules the rule for this one clip. It is written in the clip\'s history as yours. Nothing is posted until you press Post.', onConfirm: postAnyway });
       anyway.id = 'po-anyway-wrap'; anyway.button.id = 'po-anyway';
       var more = ui.fold('More', function (body) {
@@ -79,14 +81,14 @@
       var askText = el('div', { id: 'po-asktext' }); askBlock.appendChild(askText);
       var askRow = el('div', 'po-askrow');
       var answer = ui.textField({ ariaLabel: 'Your answer', maxLength: 1000 }); answer.root.id = 'po-answer-field'; answer.input.id = 'po-answer'; ui.tip(answer.input, 'Answer in a few words. Leave out anything you don\'t know.');
-      var answerB = ui.button('Answer and redraft', { icon: 'post', onClick: answerRedraft }); answerB.id = 'po-answerbtn';
+      var answerB = ui.button('Answer and redraft', { onClick: answerRedraft }); answerB.id = 'po-answerbtn';
       askRow.appendChild(answer.root); askRow.appendChild(answerB); askBlock.appendChild(askRow);
       capTab.appendChild(askBlock);
       var tags = ui.textField({ label: 'Always add these hashtags:', maxLength: 500, onChange: function () { savePrefs({ always: tags.get() }); } });
       tags.root.id = 'po-tags-field'; tags.input.id = 'po-tags'; capTab.appendChild(tags.root);
       var pair = el('div', 'po-pair');
-      var redraftB = ui.button('Redraft', { icon: 'refresh', onClick: redraft, tip: 'Ask Claude for a fresh caption and hashtags.' }); redraftB.id = 'po-redraft';
-      var copyB = ui.button('Copy caption', { icon: 'save', onClick: copyCaption }); copyB.id = 'po-copy';
+      var redraftB = ui.button('Redraft', { onClick: redraft, tip: 'Ask Claude for a fresh caption and hashtags.' }); redraftB.id = 'po-redraft';
+      var copyB = ui.button('Copy caption', { onClick: copyCaption }); copyB.id = 'po-copy';
       pair.appendChild(redraftB); pair.appendChild(copyB); capTab.appendChild(pair);
       insp.appendChild(capTab);
 
@@ -169,7 +171,7 @@
         if (d.Posting && !st.posting) { watchPost(d.Posting.JobId, find(d.Posting.Name)); }
       }
       function load(keep) {
-        return api.fetchJson('/api/post').then(function (d) { draw(d, keep); predraft(d.Queue || []); return d; }, function (e) { setStatus('The page could not read the post queue: ' + String(e.message || e), null, 'bad'); });
+        return api.fetchJson('/api/post').then(function (d) { draw(d, keep); predraft(d.Queue || []); return d; }, function (e) { setStatus('The page could not read the post queue: ' + api.say(e), null, 'bad'); });
       }
       // Today's 3 s timer: a draft shows as soon as it lands, new clips and changed checks redraw the list.
       function poll() {
@@ -180,7 +182,7 @@
           if (sig !== st.sig || gsig !== st.gsig) {
             var before = st.sig ? st.sig.split('|') : [], added = sig.split('|').filter(function (n) { return n && before.indexOf(n) < 0; }).length;
             draw(d, st.cur ? st.cur.Name : null);
-            if (added) { setStatus(added + ' new clip' + (added > 1 ? 's' : '') + ' added to the queue.'); }
+            if (added) { setStatus(added + ' new clip' + (added > 1 ? 's' : '') + ' added to the list.'); }
           } else {
             st.data = d; st.items = items; drawSummary(d);
             if (st.cur) { var q = find(st.cur.Name); if (q) { st.cur = q; drawDraft(); } }
@@ -234,7 +236,7 @@
       }
 
       // ---------- the preferences (postqueue.json) ----------
-      function savePrefs(o) { return api.postJson('/api/post/prefs', o).then(function (r) { return r; }, function (e) { setStatus('Not saved: ' + String(e.message || e), null, 'bad'); }); }
+      function savePrefs(o) { return api.postJson('/api/post/prefs', o).then(function (r) { return r; }, function (e) { setStatus('Not saved: ' + api.say(e), null, 'bad'); }); }
       function capBody() { return { name: st.cur.Name, caption: cap.get(), always: tags.get() }; }
 
       // ---------- copy caption: the browser's clipboard, with a plain fallback ----------
@@ -279,7 +281,7 @@
           st.lastCopy = o.text; st.lastCopyHow = o.how;
           if (o.how === 'none') { var kw = copyKeyWords(); cap.input.focus(); cap.input.select(); setStatus('Not copied: press ' + kw.short + ' to copy it.', 'The browser would not copy the caption. The caption box is selected: press ' + kw.long + '.'); }
           else { setStatus('Caption copied.'); }
-        }, function (e) { setStatus(String(e.message || e), null, 'bad'); });
+        }, function (e) { setStatus(api.say(e), null, 'bad'); });
       }
 
       // ---------- Post to TikTok: the rule, Claude's question, the confirm step, then the post ----------
@@ -334,7 +336,7 @@
         window.open(url, '_blank', 'noopener,noreferrer');
       }
       function closeTab(w) { if (w) { try { w.close(); } catch (x) { } } }
-      function refused(e) { setStatus(String(e.message || e), null, e.status === 409 ? '' : 'bad'); if (e.status === 409) { more.open(true); } }
+      function refused(e) { setStatus(api.say(e), null, e.status === 409 ? '' : 'bad'); if (e.status === 409) { more.open(true); } }
       // the autopilot job: Post is off while it runs; its result says what happened (Post-Queue.ps1:239-253 Check-Posting)
       function watchPost(id, q) {
         st.posting = { id: id, q: q }; postB.disabled = true;
@@ -356,25 +358,25 @@
         if (!st.cur) { return; }
         // The engine shows the file in its folder (POST /api/post/show: Platform.ps1 Show-ClipFile) and says what it did.
         var q = st.cur;
-        api.postJson('/api/post/show', { name: q.Name }).then(function (r) { setStatus(String(r && r.data && r.data.Said || 'Shown.')); }, function (e) { setStatus(String(e.message || e), 'The file is ' + (st.data.Folder || '') + ' / ' + q.Name, 'bad'); });
+        api.postJson('/api/post/show', { name: q.Name }).then(function (r) { setStatus(String(r && r.data && r.data.Said || 'Shown.')); }, function (e) { setStatus(api.say(e), 'The file is ' + (st.data.Folder || '') + ' / ' + q.Name, 'bad'); });
       }
       function markPosted() {
         var q = st.cur; if (!q) { return; }
         block.pause(); block.video.removeAttribute('src'); block.video.load();
         api.postJson('/api/post/markposted', capBody()).then(function () {
           st.cur = null; return load(null).then(function () { setStatus('Marked posted. Next one is up.'); });
-        }, function (e) { setStatus(String(e.message || e), null, 'bad'); loadMedia(st.cur, false); });
+        }, function (e) { setStatus(api.say(e), null, 'bad'); loadMedia(st.cur, false); });
       }
       function postAnyway() {
         var q = st.cur; if (!q) { return; }
         api.postJson('/api/post/anyway', { name: q.Name }).then(function (r) {
           return load(q.Name).then(function () { setStatus(r.data.Said); });
-        }, function (e) { setStatus(String(e.message || e), null, 'bad'); });
+        }, function (e) { setStatus(api.say(e), null, 'bad'); });
       }
       function openWindow() {
         api.startJob('/api/post/window', {}, function () { }, 2000).then(function () {
           setStatus('Clip Studio\'s TikTok window is opening. Sign in there once.', 'Clip Studio\'s TikTok window is opening. If TikTok asks, sign in there once; it stays signed in.');
-        }, function (e) { setStatus(String(e.message || e), null, 'bad'); });
+        }, function (e) { setStatus(api.say(e), null, 'bad'); });
       }
 
       this._load = function () { return load(st.cur ? st.cur.Name : null); };

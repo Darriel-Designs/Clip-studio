@@ -20,19 +20,24 @@ button { font: inherit; color: inherit; }
    frame in grey, the tall clip in the look's accent, the play cut in the plate's colour. Same tile, same size, same shapes as before; only what each part is filled with.
    The plate (#15171A) and the rim (#3A3E44) are her two named values: no token holds them, so they are written once, here. The rim is drawn inside the tile (no border),
    so nothing in it moves. */
-.logo { --mark-plate: #15171A; --mark-rim: #3A3E44; position: relative; width: 40px; height: 40px; background: var(--mark-plate); box-shadow: inset 0 0 0 1px var(--mark-rim); border-radius: 2px; flex: none; align-self: flex-start; }
-.logo-frame { position: absolute; left: 7px; top: 12.5px; width: 26px; height: 15px; border: 1.6px solid var(--sub); border-radius: 3px; opacity: 0.8; }
-.logo-phone { position: absolute; left: 13.5px; top: 8.5px; width: 13px; height: 23px; background: var(--accent); border-radius: 3.5px; }
-.logo-play { position: absolute; left: 18.25px; top: 16.5px; width: 0; height: 0; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; border-left: 5.5px solid var(--mark-plate); }
+/* The Dock icon's own shape and proportions (AMBER 8:31 pm 11-29: 'rounded corners, frame and clip at the Dock icon's proportions (clip 67% of the height)'). In the icon
+   (draw_icon.py, A2) the plate is 824 px with corners of 185, and the mark is drawn at 24 px a unit, centred: 1 unit is 40 x 24 / 824 = 1.165 px on this 40 px tile. So the
+   corner is 9 px, the clip 15.1 x 26.8 (67% of the height), the frame 30.3 x 17.5 with a 1.9 px line, the play cut 6.4 x 8.2; each is centred as in the icon. */
+.logo { --mark-plate: #15171A; --mark-rim: #3A3E44; position: relative; width: 40px; height: 40px; background: var(--mark-plate); box-shadow: inset 0 0 0 1px var(--mark-rim); border-radius: 9px; flex: none; align-self: flex-start; }
+.logo-frame { position: absolute; left: 4.85px; top: 11.25px; width: 30.3px; height: 17.5px; border: 1.9px solid var(--sub); border-radius: 3.5px; opacity: 0.8; }
+.logo-phone { position: absolute; left: 12.45px; top: 6.6px; width: 15.1px; height: 26.8px; background: var(--accent); border-radius: 4.1px; }
+.logo-play { position: absolute; left: 17.95px; top: 15.9px; width: 0; height: 0; border-top: 4.1px solid transparent; border-bottom: 4.1px solid transparent; border-left: 6.4px solid var(--mark-plate); }
 .brand { margin-left: 14px; display: flex; flex-direction: column; justify-content: center; }
 .wordmark { font-weight: 700; font-size: 17px; line-height: 20px; letter-spacing: 0; }
 .status { display: flex; align-items: center; margin-top: 1px; height: 16px; }
 #status-line { font-family: var(--font); font-size: 15px; line-height: 16px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 175px; }
 
 /* ---------- the host and its pages: one <section class="page" id="page-<name>"> per page, made by the shell on the page's first visit ---------- */
-#host { position: relative; height: calc(100% - 56px); }
+/* --tool-h: the missing-tool line's own height (app.js measures its box; 0px when there is no such line). The host is padded by it at the top, so what a page calls 100% is the
+   room that is really left under the line (W1 of the next version's look review, 11-30: the line pushed every page down and its foot fell below the window). */
+#host { position: relative; height: calc(100% - 56px); padding-top: var(--tool-h, 0px); }
 #page-note { margin: 0; padding-top: 2px; font-family: var(--font); font-size: 15px; color: var(--sub); }
-#tool-note { margin: 0 0 12px 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--text); }      /* a missing tool: one short line, its whole sentence in the tooltip */
+#tool-note { position: absolute; left: 0; right: 0; top: 0; margin: 0; padding-bottom: 12px; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--text); }      /* a missing tool: one short line, its whole sentence in the tooltip. It lies in the host's top padding (--tool-h): the 12 px under it are its own, so its box is the whole room it takes */
 /* The tool line starts beside the open menu like everything under it (F1 of the final look review, 11-29: 239 px of it lay under the panel). Where the column runs under the
    panel (#content.fill: every fluid page and the first screen) each page keeps clear by --menu-beside, the cover plus the shell's one gap, 0px folded; so does this line. A
    margin, not a padding: the line's own box starts beside the panel. Where the column itself is moved (#content.shift) nothing is added. It moves with the fold. */

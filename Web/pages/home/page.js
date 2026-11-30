@@ -11,7 +11,7 @@
       var ui = api.ui, el = api.el, self = this;
       var st = { data: null, sig: '', chosen: null, detail: null, watchers: {}, ai: null, poll: 0, learnHoldUntil: 0, afterGen: 0, docWhich: null, updateApply: false, aiAsked: false, tab: 'stream' };
 
-      function sayErr(e) { return String((e && e.message) || e || 'Something went wrong.'); }
+      function sayErr(e) { return api.say(e); }      // the shell's one rule for what a person reads when something did not work: the server's words or a plain sentence, never a raw error
       // the engine's "Pilot: Claude. Co-pilot: nobody." in words anyone gets
       function plainSeats(t) {
         var m = /^Pilot: (.+?)\. Co-pilot: (.*?)\.?$/.exec(String(t || '')); if (!m) { return t; }
@@ -148,10 +148,10 @@
         api.postJson('/api/home/connect', {}).then(function (r) { keyStatus.set(String(r && r.data && r.data.Status || '')); st.connectUntil = Date.now() + 600000; loadAi(); }, function (e) { keyStatus.set(sayErr(e), 'bad'); });
       } });
       connect.id = 'rc-connect'; connect.classList.add('rc-wide'); A.appendChild(connect);
-      var keyToggle = el('button', { cls: 'rc-link', id: 'rc-keytoggle', text: 'Use an API key instead' }); keyToggle.type = 'button'; keyToggle.hidden = true;
+      var keyToggle = el('button', { cls: 'rc-link', id: 'rc-keytoggle', text: 'Use a key instead' }); keyToggle.type = 'button'; keyToggle.hidden = true;
       keyToggle.addEventListener('click', function () { st.keyOpen = true; paintAi(); keyBox.focus(); }); A.appendChild(keyToggle);
       var keyMore = el('div', { id: 'rc-keymore' });
-      keyMore.appendChild(el('label', { cls: 'ui-label rc-flabel', text: 'Or paste an API key', attrs: { for: 'rc-keybox' } }));
+      keyMore.appendChild(el('label', { cls: 'ui-label rc-flabel', text: 'Or paste a key', attrs: { for: 'rc-keybox' } }));
       var keyBox = el('input', { cls: 'ui-input rc-keybox', id: 'rc-keybox', attrs: { type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: '220' } });
       ui.tip(keyBox, 'Paste your key here. It starts with sk-ant-'); keyMore.appendChild(keyBox);
       var keyRow = row('rc-btnrow rc-keyrow');
@@ -172,7 +172,7 @@
       var noStore = el('div', { cls: 'ui-sub', id: 'rc-nostore', text: 'Saving a key is not available on this computer yet.' }); noStore.hidden = true; keyMore.appendChild(noStore);
       var why = ui.fold('Why?', function (body) {
         var t = el('p', { cls: 'ui-sub rc-why', text: 'Connected, Claude judges each clip, titles it and trims it.' });
-        ui.tip(t, 'Connected, Claude judges each clip, writes the headline and trims the clip. Your Claude login counts toward your plan\'s usage. An API key is billed separately (console.anthropic.com).');
+        ui.tip(t, 'Connected, Claude judges each clip, writes the headline and trims the clip. Your Claude login counts toward your plan\'s usage. A key is a long code from console.anthropic.com (an API key); it is billed separately.');
         body.appendChild(t);
         body.appendChild(el('p', { cls: 'ui-sub rc-why', text: 'Your login counts toward your plan. A key is billed separately.' }));
       });
@@ -263,7 +263,8 @@
           recDoor.hidden = !d.CanOpenFolder || (d.Recordings.length > 0 && !d.Skipped);
           recWhere.textContent = 'Your recordings folder is ' + d.Folder + '.';
           recSkipped.hidden = !d.Skipped; ui.tip(recSkipped, (d.SkippedNames || []).join(', '));
-          recSkipped.textContent = !d.Skipped ? '' : (d.Skipped === 1 ? '1 video here is not listed. ' : d.Skipped + ' videos here are not listed. ') + d.ExpectedName + '.';      // M23's words
+          // the skipped line is the server's own sentence (SkippedLine, AMBER's words, 8:31 pm 11-29) when it sends one; until it does, the line the page built before. The file names stay in the tip.
+          recSkipped.textContent = !d.Skipped ? '' : (d.SkippedLine ? String(d.SkippedLine) : ((d.Skipped === 1 ? '1 video here is not listed. ' : d.Skipped + ' videos here are not listed. ') + d.ExpectedName + '.'));
           var i = 0; d.Recordings.forEach(function (r, k) { if (r.Name === st.chosen) { i = k; } });
           if (d.Recordings.length) { recList.choose(i); if (keep) { recList.root.children[i].focus(); } pick(d.Recordings[i].Name, true); } else { st.chosen = null; drawDetail(null); }
         } else if (st.chosen) { pick(st.chosen, true); }

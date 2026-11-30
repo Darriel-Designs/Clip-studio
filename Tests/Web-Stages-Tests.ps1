@@ -496,8 +496,8 @@ else {
         }
         # ---------- F5 (the final look review, 11-29): the format's name is 'Opening cut' wherever Stages draws it ----------
         # A scratch copy of the same recording in which ONE finished clip also exists under the hook cut's file name (Stages.ps1 reads a version from its file's name: the
-        # reviewer's way), on a server and a browser of its own, so no check above sees it. The server's own answers must say 'Hook cut' (else this would prove nothing: it is
-        # skipped, and says so). Then every clip row is opened in turn, and the clip's own page is opened, and each time everything under #page-stages is read: every word
+        # reviewer's way), on a server and a browser of its own, so no check above sees it. The server's own answers must name the format, as 'Hook cut' or (since M24e, where
+        # the server itself words it) as 'Opening cut': else this would prove nothing, and it is skipped and says so. Then every clip row is opened in turn, and the clip's own page is opened, and each time everything under #page-stages is read: every word
         # (textContent, shown or folded away) and every tooltip (title, aria-description, aria-label).
         $wh = $null; $eh = $null
         try {
@@ -511,7 +511,7 @@ else {
                 Copy-Item -LiteralPath $hkFile.FullName -Destination (Join-Path (Join-Path $hkDir 'Formatted') ("$hkClip hook $($hkM.Groups['tag'].Value).mp4"))
                 $wh = Start-WsServer -Recs $hkRecs -StandIn
                 $hkSaid = (ConvertTo-Json -InputObject (Get-WsJson $wh '/api/stages') -Depth 30 -Compress) + (ConvertTo-Json -InputObject (Get-WsJson $wh ("/api/stages/clip?rec=$refQ&clip=" + [Uri]::EscapeDataString($hkClip))) -Depth 30 -Compress)
-                if ($hkSaid -cnotmatch 'Hook cut') { Skip "no Hook cut left in what Stages draws: the server does not say 'Hook cut' for $hkClip with a hook-named file beside it, so there is nothing to rename" }
+                if ($hkSaid -cnotmatch 'Hook cut|Opening cut') { Skip "no Hook cut left in what Stages draws: the server does not name the format for $hkClip with a hook-named file beside it, so there is nothing to judge" }
                 else {
                     $eh = Start-WebEdge "$($wh.Url)&page=stages&menu=folded" -TmpDir $wsTmp
                     $hkJs = @'

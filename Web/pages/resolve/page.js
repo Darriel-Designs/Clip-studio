@@ -68,7 +68,7 @@
         d.Timelines.forEach(function (t) { list.appendChild(row(t)); });
       }
       function load() {
-        return api.fetchJson('/api/resolve').then(draw, function (e) { state.textContent = 'What Clip Studio knows of Resolve could not be read: ' + String(e.message || e); });
+        return api.fetchJson('/api/resolve').then(draw, function (e) { state.textContent = 'What Clip Studio knows of Resolve could not be read: ' + api.say(e); });
       }
       function poll() {
         clearTimeout(st.poll); if (!st.shown) { return; }
