@@ -12,6 +12,8 @@
       var ui = api.ui, el = api.el, self = this;
       var st = { listKey: '', data: null, clip: null, rec: null, version: 'raw', hear: 'both', startAt: 0, loadSeq: 0, dirty: false, makeJob: null, aiJob: null, fmtJob: null, chatJob: null, chatFor: '', tab: 'info', fmtStamp: 0 };
       function short(node, text, tip) { node.textContent = text || ''; if (tip) { ui.tip(node, tip); } else { node.removeAttribute('title'); node.removeAttribute('aria-description'); } return node; }
+      // the format's name is the server's (Layouts: the 'hook' entry's Name), so the page says 'Opening cut' the moment the server does; until its first answer, today's name
+      function hookName() { var l = ((st.data && st.data.Layouts) || []).filter(function (x) { return x.Key === 'hook'; })[0]; return (l && l.Name) || 'Hook cut'; }
       function msg(e) { return api.say(e); }      // the shell's one rule: the server's words or a plain sentence, never a raw error
 
       // ---------- left: the stream stepper and the list ----------
@@ -229,7 +231,7 @@
         }
         block.note.hidden = true;
         fTitle.set(c.Title); fStory.set(c.Story); fRehook.set(c.Rehook);
-        payText.textContent = c.PayoffText; ui.tip(payText, 'The Hook cut is built backwards from the key moment: up to 14 seconds before it, about 6 after. An estimate.');
+        payText.textContent = c.PayoffText; ui.tip(payText, 'The ' + hookName() + ' is built backwards from the key moment: up to 14 seconds before it, about 6 after. An estimate.');
         setFormats(c.Formats || []);
         short(infoLine, c.Info, c.InfoTip);
         short(whyText, c.Why, c.WhyTip);
@@ -339,8 +341,8 @@
         if (w === 'me') {
           if (st.makeJob) { status('A clip is already being made. Make this one when it is done.'); return Promise.resolve(false); }
           if (!f.formats.length) { showTab('formats'); status('Tick at least one format first.'); return Promise.resolve(false); }
-          if (f.formats.indexOf('hook') >= 0 && f.payoff < 8) { status('The key moment is too early for a Hook cut: mark a later one.', '', 'The key moment is marked ' + ui.formatTime(f.payoff) + ' into this clip. A Hook cut needs the viewer to be hooked first and then wait for the key moment, so it has to be at least 8 seconds in. Mark a later one, or untick Hook cut.'); return Promise.resolve(false); }
-          if (f.formats.indexOf('hook') >= 0 && !f.title) { showTab('edit'); status('The Hook cut needs a hook: type a headline.', '', 'The Hook cut needs a hook. Say what this clip is in the first box, or untick Hook cut.'); fTitle.input.focus(); return Promise.resolve(false); }
+          if (f.formats.indexOf('hook') >= 0 && f.payoff < 8) { status('The key moment is too early for the ' + hookName() + ': mark a later one.', '', 'The key moment is marked ' + ui.formatTime(f.payoff) + ' into this clip. The ' + hookName() + ' needs the viewer to be hooked first and then wait for the key moment, so it has to be at least 8 seconds in. Mark a later one, or untick ' + hookName() + '.'); return Promise.resolve(false); }
+          if (f.formats.indexOf('hook') >= 0 && !f.title) { showTab('edit'); status('The ' + hookName() + ' needs a headline: type one.', '', 'The ' + hookName() + ' needs a headline. Say what this clip is in the first box, or untick ' + hookName() + '.'); fTitle.input.focus(); return Promise.resolve(false); }
         } else if (st.aiJob) { status('The AI editor is still on a clip. One at a time.', '', 'The AI editor is still working on a clip. It can take one at a time; this one can be made when that is done.'); return Promise.resolve(false); }
         status('Starting...'); st.dirty = false; if (w === 'me') { make.disabled = true; }
         var names = f.formats.map(function (k) { return st.data.Layouts.filter(function (l) { return l.Key === k; })[0].Name; });
