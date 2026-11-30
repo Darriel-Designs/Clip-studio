@@ -601,6 +601,10 @@ try {
                 if ([int]$o.btns[0] -gt $o.winH -or [int]$o.btns[1] -gt $o.winH) { throw "Refresh / Another frame are below the viewport: $($o.btns -join ', ') of $($o.winH)" }
                 if ($o.foot -gt $o.winH) { throw "SAVE is below the window: $($o.foot)" }
             }
+            Check 'AMBER 1:23 pm (1): a worded button carries no icon: Refresh and Detect from Streamlabs are words alone' {
+                $o = Invoke-SxJs '(function () { var has = function (id) { var b = document.getElementById(id); return b ? (b.querySelector(''svg'') ? ''an icon'' : ''words alone: '' + b.textContent.trim()) : ''not on the page''; }; return { refresh: has(''sx-pv-refresh''), detect: has(''sx-detect'') }; })()'
+                Test-WsSame $o.refresh 'words alone: Refresh' 'Refresh'; Test-WsSame $o.detect 'words alone: Detect from Streamlabs' 'Detect from Streamlabs'
+            }
             Check 'a tab whose part is changed and not saved carries the changed mark (markChanged); Save clears it; the other tabs are not marked' {
                 Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="words"]'').click(); document.querySelector(''#sx-view-words [role=switch]'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 300
                 $m = Invoke-SxJs 'Array.prototype.filter.call(document.querySelectorAll(''#sx-tabs [role=tab]''), function (b) { return b.classList.contains(''changed''); }).map(function (b) { return b.dataset.value; }).join('','')'

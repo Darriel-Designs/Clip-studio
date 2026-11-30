@@ -153,7 +153,7 @@
         box.appendChild(inp); camRow.appendChild(box); camFields[f[0]] = inp;
       });
       var detectNote = el('p', { cls: 'sx-note', id: 'sx-detect-note' });
-      var detect = ui.button('Detect from Streamlabs', { icon: 'search', onClick: function () { detectCam(); } }); detect.id = 'sx-detect';
+      var detect = ui.button('Detect from Streamlabs', { onClick: function () { detectCam(); } }); detect.id = 'sx-detect';
       var detectWrap = el('div', 'sx-detect', [detect, detectNote]);
       clipsMore.appendChild(group('Facecam area (for the Gameplay layout)', [camRow, detectWrap], { id: 'sx-facecam' }));
       // Editing (AMBER 12:53 pm): what a clip is made into. In the More fold, under ONE small label; the two controls behave exactly as they did on Look. House finish keeps its name as the row's own
@@ -252,7 +252,7 @@
       var pvStrip = el('div', 'sx-pvstrip'); pvBox.appendChild(pvStrip);
       var pvNote = el('p', { cls: 'sx-note', id: 'sx-pv-note' }); pvStrip.appendChild(pvNote);
       var pvFrom = el('p', { cls: 'sx-note sx-from', id: 'sx-pv-from' }); pvStrip.appendChild(pvFrom);
-      var pvRefresh = ui.button('Refresh', { icon: 'refresh', onClick: function () { startPreview(pv.at); } }); pvRefresh.id = 'sx-pv-refresh';
+      var pvRefresh = ui.button('Refresh', { onClick: function () { startPreview(pv.at); } }); pvRefresh.id = 'sx-pv-refresh';
       var pvNext = ui.button('Another frame', { onClick: function () { startPreview(Math.max(0, pv.at) + 6); } }); pvNext.id = 'sx-pv-next';
       pvCol.appendChild(el('div', 'sx-pvbtns', [pvRefresh, pvNext]));
       function setNote(t, full) { var s = shortText(t); pvNote.textContent = s.text; if (full || s.tip) { ui.tip(pvNote, full || s.tip); } else { pvNote.removeAttribute('title'); pvNote.removeAttribute('aria-description'); } }
