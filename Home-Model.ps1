@@ -18,13 +18,24 @@ function Test-HomeHiddenFile($File) { return ($File.Name.StartsWith('.') -or [bo
 
 # ---------- the recordings ----------
 # Moved from Clip-Home.ps1:339-345 (Get-Recordings): the recordings, newest first, with how many clips were found in each and how many parts it was split into.
+# M24: on Windows newest first is the name (Streamlabs names each by its date), exactly as before. Off Windows a recording may have any name (M23), so there newest
+# first is the file's own time, the one the row shows (Get-HomeRecWhen: LastWriteTime; compared in UTC), and the same time breaks by name, ordinal, Z to A.
 function Get-HomeRecordings {
     $folder = Get-RecordingFolder
-    return @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { Test-HomeRecordingFile $_ } | Sort-Object Name -Descending | ForEach-Object {
+    $films = @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { Test-HomeRecordingFile $_ })
+    $films = @(if (Test-ClipIsWindows) { $films | Sort-Object Name -Descending } else { Get-HomeNewestFirst $films })
+    return @($films | ForEach-Object {
         $hl = @(Get-ChildItem -LiteralPath (Get-RecordingClipsFolder $_.FullName) -File -Filter '* highlight ?? at *.mp4' -ErrorAction SilentlyContinue).Count
         $parts = @(Get-ChildItem -LiteralPath (Join-Path $folder "$($_.BaseName) clips") -File -Filter '*.mp4' -ErrorAction SilentlyContinue).Count
         [pscustomobject]@{ File = $_; Highlights = $hl; Parts = $parts }
     })
+}
+# M24: the films newest first by their own time (LastWriteTimeUtc), the same time by name (ordinal, Z to A). Off Windows only (Get-HomeRecordings).
+function Get-HomeNewestFirst($Files) {
+    $l = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($f in @($Files)) { if ($null -ne $f) { $l.Add($f) } }
+    $l.Sort([Comparison[object]] { param($a, $b) $c = $b.LastWriteTimeUtc.CompareTo($a.LastWriteTimeUtc); if ($c -ne 0) { return $c }; return [string]::CompareOrdinal([string]$b.Name, [string]$a.Name) })
+    return $l.ToArray()
 }
 # A recording named by its file name, only when the list has it (never a path the browser made up).
 function Find-HomeRecording([string]$Name) {

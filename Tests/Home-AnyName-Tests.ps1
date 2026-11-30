@@ -1,6 +1,7 @@
 # M23: on a Mac a film of ANY name in the recordings folder is a recording (Home-Model.ps1 Test-HomeRecordingFile: the list, Find-HomeRecording, the menu's count), its
 # time is the file's own when the name has none (Get-HomeRecWhen, Review-Model.ps1 Get-RvRecLabel / Get-RvRecDay), and /api/home's Skipped counts only what is still
 # left out (found-clip look-alikes, empty films, partial downloads). The SAME made-up folder with no seam (this PC: Windows) lists only the date-named one, as before.
+# M24: on a Mac the list is newest first by the file's own time; on Windows the same made-up films come out in name order, as before.
 # In this process: the Mac is the per-test seam (CLIP_PLATFORM_TEST=1, CLIP_PLATFORM=mac), set inside each check and cleared after it. Nothing of the app's own is
 # touched: a made-up recordings folder of tiny files in a temp folder, only read (checked). Run on its own under both hosts:
 #     powershell -NoProfile -ExecutionPolicy Bypass -File Tests\Home-AnyName-Tests.ps1
@@ -26,6 +27,18 @@ $anHd = Join-Path (Join-Path $anRecs 'Highlights') 'Grammys review'; [void](New-
 [IO.File]::WriteAllBytes((Join-Path $anHd 'Grammys review highlight 01 at 0-05.mp4'), [byte[]](1, 2, 3))
 $anTime = New-Object DateTime 2026, 3, 4, 17, 6, 7; [IO.File]::SetLastWriteTime((Join-Path $anRecs 'Grammys review.mov'), $anTime)
 $anBefore = @(Get-ChildItem -LiteralPath $anRecs -Recurse -Force | Sort-Object FullName | ForEach-Object { "$($_.FullName)|$(if (-not $_.PSIsContainer) { "$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" })" }) -join ';'
+# M24: a second made-up folder for the list's order: films of any name, each given its own time so that time order and name order differ (two share one time),
+# and an empty folder (no rows, not one empty row)
+$anOrd = Join-Path $anTmp 'order'; [void](New-Item -ItemType Directory -Force $anOrd)
+$anEmpty = Join-Path $anTmp 'empty'; [void](New-Item -ItemType Directory -Force $anEmpty)
+$anOrdTimes = [ordered]@{
+    'holiday clip.m4v' = (New-Object DateTime 2026, 6, 1, 8, 30, 0); 'take [1].mp4' = (New-Object DateTime 2026, 11, 20, 10, 0, 0); 'a tie.mov' = (New-Object DateTime 2026, 9, 9, 12, 0, 0)
+    '2026-10-17 22-19-16.mkv' = (New-Object DateTime 2026, 1, 5, 14, 0, 0); 'IMG_1234.MOV' = (New-Object DateTime 2026, 11, 25, 20, 15, 0); 'b tie.mov' = (New-Object DateTime 2026, 9, 9, 12, 0, 0)
+    'Grammys review.mov' = (New-Object DateTime 2026, 3, 4, 17, 6, 7); '2026-01-02 03-04-05.mp4' = (New-Object DateTime 2026, 11, 28, 9, 0, 0)
+}
+foreach ($n in @($anOrdTimes.Keys)) { $p = Join-Path $anOrd $n; [IO.File]::WriteAllBytes($p, [byte[]](1, 2, 3)); [IO.File]::SetLastWriteTime($p, $anOrdTimes[$n]) }
+function Get-AnOrder([string]$Folder) { $env:CLIPSTUDIO_RECORDINGS = $Folder; try { return (@(Get-HomeRecordings | ForEach-Object { $_.File.Name }) -join '|') } finally { $env:CLIPSTUDIO_RECORDINGS = $anRecs } }
+function Get-AnCount([string]$Folder) { $env:CLIPSTUDIO_RECORDINGS = $Folder; try { return @(Get-HomeRecordings).Count } finally { $env:CLIPSTUDIO_RECORDINGS = $anRecs } }
 
 $anEnvWas = @{}; foreach ($k in 'CLIPSTUDIO_RECORDINGS', 'CLIP_PLATFORM', 'CLIP_PLATFORM_TEST') { $anEnvWas[$k] = [Environment]::GetEnvironmentVariable($k, 'Process') }
 $env:CLIPSTUDIO_RECORDINGS = $anRecs
@@ -40,7 +53,8 @@ try {
     Check 'a Mac: every film of the four kinds in the folder itself is listed whatever its name; a found-clip look-alike, an empty film, a partial, a dot file and films in sub-folders are not' {
         Use-AnMac {
             $l = @(Get-HomeRecordings)
-            Test-AnSame (@($l | ForEach-Object { $_.File.Name }) -join '|') 'IMG_1234.MOV|Grammys review.mov|2026-10-17 22-19-16.mkv' 'the list'
+            $ln = [string[]]@($l | ForEach-Object { $_.File.Name }); [Array]::Sort($ln, [StringComparer]::Ordinal)
+            Test-AnSame ($ln -join '|') '2026-10-17 22-19-16.mkv|Grammys review.mov|IMG_1234.MOV' 'the list (which films; their order is M24''s check below)'
             Test-AnSame @($l | Where-Object { $_.File.Name -eq 'Grammys review.mov' })[0].Highlights 1 'its found clip (Highlights\Grammys review)'
             Test-AnSame (Find-HomeRecording 'Grammys review.mov').File.FullName $anFilm.FullName 'Find-HomeRecording'
             foreach ($n in 'x highlight 01 at 0-10.mp4', 'half.mov.part', 'empty.mov', '.hidden.mov', 'Camera\in a folder.mov', 'Camera/in a folder.mov', '..\recs\Grammys review.mov', 'grammys review.mov') { if (Find-HomeRecording $n) { throw "found: $n" } }
@@ -72,6 +86,19 @@ try {
         $door = Get-HomeFolderDoor; Test-AnSame $door.Skipped 0 'Skipped'; Test-AnSame $door.ExpectedName '' 'ExpectedName'
         Test-AnSame (Get-HomeRecWhen $anFilm) 'that day' 'Get-HomeRecWhen (as today)'; Test-AnSame (Get-RvRecLabel 'Grammys review') 'Grammys review' 'Get-RvRecLabel (as today)'
         if (Get-Command Test-HomeRecordingFile -ErrorAction SilentlyContinue) { Test-AnSame (Test-HomeRecordingFile $anFilm) $false 'Test-HomeRecordingFile' }      # absent in the code before M23
+    }
+    Check 'M24 a Mac: the list is newest first by the file''s own time whatever the name; the same time goes by name (ordinal, Z to A); an empty folder has no rows' {
+        Use-AnMac {
+            Test-AnSame (Get-AnOrder $anOrd) '2026-01-02 03-04-05.mp4|IMG_1234.MOV|take [1].mp4|b tie.mov|a tie.mov|holiday clip.m4v|Grammys review.mov|2026-10-17 22-19-16.mkv' 'the order'
+            Test-AnSame (Get-AnCount $anEmpty) 0 'an empty folder'
+        }
+    }
+    Check 'M24 this PC (no seam, Windows): the SAME order folder is in name order, Z to A, exactly as today (by time it would be the other way round); an empty folder has no rows' {
+        if (-not (Test-ClipIsWindows)) { Skip 'not Windows: the Windows order was not checked'; return }
+        Test-AnSame (Get-AnOrder $anOrd) '2026-10-17 22-19-16.mkv|2026-01-02 03-04-05.mp4' 'the order'
+        $today = @(Get-ChildItem -LiteralPath $anOrd -File -ErrorAction SilentlyContinue | Where-Object { Test-HomeRecordingFile $_ } | Sort-Object Name -Descending | ForEach-Object { $_.Name }) -join '|'      # the pipeline as it was before M24
+        Test-AnSame (Get-AnOrder $anOrd) $today 'the same as the code before M24'
+        Test-AnSame (Get-AnCount $anEmpty) 0 'an empty folder'
     }
     Check 'the folder was only read: the same names, and the files'' sizes and times (a folder''s own time is not compared: Windows may set it late), nothing added, moved or removed' {
         Test-AnSame (@(Get-ChildItem -LiteralPath $anRecs -Recurse -Force | Sort-Object FullName | ForEach-Object { "$($_.FullName)|$(if (-not $_.PSIsContainer) { "$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" })" }) -join ';') $anBefore 'the folder'
