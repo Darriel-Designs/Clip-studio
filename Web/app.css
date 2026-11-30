@@ -98,6 +98,10 @@ button { font: inherit; color: inherit; }
 #first-screen button.ui-main { width: auto; }      /* the gold main button at its words' width, as the Preview's empty room has it (pages/preview/page.css #pv-first) */
 #first-screen .first-said { margin: 12px 0 0 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
 #first-screen .first-said.bad { color: var(--bad); }
+/* CANDIDATE (F2 of the final look review, 11-29; AMBER rules): the open menu's shadow fell on the page beside it and dimmed the first 75 px of the gold button, so his gold
+   read as a gradient fill. The first screen's own lines and buttons sit one layer above the menu and its shadow (12: the menu is 10, the strip 11; toasts 30 and the search 40
+   stay above). They never lie under the panel itself, they start one gap to its right, so nothing covers the menu. The shadow is not changed: it still falls on the page. */
+#first-screen > * { position: relative; z-index: 12; }
 /* the page column: a fluid page (data-fluid on its root) fills the window; any other page, while the open menu would cover its left edge, starts to the right of the menu (6 px clear) and scrolls
    sideways where 1340 no longer fits. app.js sets the classes and --menu-over. The column moves with the fold. */
 #content { transition: left var(--menu-fold) var(--ease); }
