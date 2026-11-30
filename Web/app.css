@@ -28,6 +28,7 @@ button { font: inherit; color: inherit; }
 /* ---------- the host and its pages: one <section class="page" id="page-<name>"> per page, made by the shell on the page's first visit ---------- */
 #host { position: relative; height: calc(100% - 56px); }
 #page-note { margin: 0; padding-top: 2px; font-family: var(--font); font-size: 15px; color: var(--sub); }
+#tool-note { margin: 0 0 12px 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--text); }      /* a missing tool: one short line, its whole sentence in the tooltip */
 
 /* ---------- the menu: an icon strip that is always there (56, the full height) and a glass panel that slides out to its right (Side-Menu.ps1; the approved picture) ----------
    The panel is 265 wide open, 0 folded; the fold 180 ms; the one glowing mark slides 220 ms. The panel stops above the timeline where the page says so (setMenuReach in app.js). */
