@@ -122,7 +122,7 @@ function New-CsTools([string]$Name, [switch]$Model, [switch]$Ffmpeg) {
     if ($Ffmpeg) { $b = Join-Path $t 'ffmpeg\bin'; [void](New-Item -ItemType Directory -Force $b); [IO.File]::WriteAllText((Join-Path $b (Get-ClipToolName 'ffmpeg')), 'not a program') }
     return $t
 }
-$csNoTextBad = 'No: the ffmpeg found cannot draw text, so clips are made with no headline, no captions and no Opening cut. '
+$csNoTextBad = 'No: the video tool (ffmpeg) here cannot draw text. Clips are made with no headline, no captions and no Opening cut. '
 Check 'M32: an ffmpeg under tools\ffmpeg is returned as always and never asked for its filters (it is not even a program here), and with the model captions are on' {
     if (-not (Test-ClipIsWindows)) { Skip 'the made-up ffmpegs are .cmd files: Windows only'; return }
     $t = New-CsTools 'with' -Model -Ffmpeg; $want = Join-Path $t ('ffmpeg\bin\' + (Get-ClipToolName 'ffmpeg')); $p = New-CsFakeFfmpeg 'beside-tools' @('subtitles', 'whisper')
@@ -139,7 +139,7 @@ Check 'M32: no tools\ffmpeg and an ffmpeg on the PATH that lists subtitles and w
     Use-CsFfmpegPlace $p $t {
         Equal (Get-FullFfmpeg) $want; Equal (Get-FullFfmpeg) $want; Equal (Get-ClipFfmpeg) $want      # before Streamlabs' copy, which cannot draw text
         Equal (Test-CaptionSupport) $true; Equal (Test-CaptionSupport) $true
-        $d = Get-ClipDrawTextSetup; Equal $d.Ok $true; Equal $d.Good 'Yes: the ffmpeg found can draw text on a clip.'
+        $d = Get-ClipDrawTextSetup; Equal $d.Ok $true; Equal $d.Good 'Yes: the video tool can draw text on a clip.'
         Equal (Get-CsFakeCalls $p) 1; if ([IO.File]::ReadAllText((Join-Path $p 'calls.log')) -notmatch '^probe -hide_banner -filters\s*$') { throw "it was asked: $([IO.File]::ReadAllText((Join-Path $p 'calls.log')))" }
     } }
 Check 'M32: an ffmpeg that lists subtitles but not whisper draws text, and captions are off even with the model there' {
@@ -154,7 +154,7 @@ Check 'M32: only an ffmpeg that cannot draw text: none draws text, captions are 
         $sl = Get-BundledFfmpeg; Equal (Get-ClipFfmpeg) $(if ($sl) { $sl } else { Join-Path $p 'ffmpeg.cmd' })      # the order as before: Streamlabs' copy, then the PATH
         $d = Get-ClipDrawTextSetup; Equal $d.Ok $false; Equal $d.Bad ($csNoTextBad + 'Run Install.ps1 again and let it download the video tool.')
         $dm = & { function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }; Get-ClipDrawTextSetup }
-        Equal $dm.Ok $false; Equal $dm.Bad ($csNoTextBad + 'SETUP-MAC.md, What the Mac needs, says how to check an ffmpeg and what to do.')
+        Equal $dm.Ok $false; Equal $dm.Bad ($csNoTextBad + 'The fix is in SETUP-MAC.md, under What the Mac needs.')
         Equal (Get-CsFakeCalls $p) 1
     } }
 Check 'M32b: a pretend Mac whose PATH ffmpeg and /opt/homebrew/bin/ffmpeg cannot draw text, and whose Homebrew ffmpeg-full (opt folder, not linked) can: ffmpeg-full is returned, and a missing folder is skipped' {

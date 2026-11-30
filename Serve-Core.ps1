@@ -47,15 +47,18 @@ function Get-ClipStandIn([string]$Script) { return (Get-ClipSeam ('StandIn:' + (
 
 # The one line the server prints when it starts if a tool every clip, still and length needs is not on this machine: '' when ffmpeg and ffprobe are both there. It asks the
 # engine's own lookup (Common.ps1 Get-ClipFfmpeg; ffprobe is looked for BESIDE it, as Common.ps1 does at every use), and says where that lookup looks, so nobody has to guess.
-# M32: when ffmpeg is there but no ffmpeg found can draw text (Common.ps1 Get-FullFfmpeg is $null), one more sentence says so; with ffprobe there too, that is the whole line.
+# M32: when ffmpeg and ffprobe are both there but no ffmpeg found can draw text (Common.ps1 Get-FullFfmpeg is $null), the line says that instead. Only one line ever
+# shows: a missing ffmpeg or ffprobe wins, and the no-text line is not added to it. The page shows the first sentence and the whole line as its tip (Web\app.js).
 function Get-ClipToolsMissingLine {
     $ff = Get-ClipFfmpeg
     $name = Get-ClipToolName 'ffprobe'
     if ($ff) {
         $dir = Split-Path $ff
-        $noText = $(if (Get-FullFfmpeg) { '' } else { 'Clips get no headline or captions: the ffmpeg found cannot draw text. Check setup says what to do.' })
-        if (Test-Path -LiteralPath (Join-Path $dir $name)) { return $noText }
-        return ("Missing tool: $name was not found. ffmpeg is at $ff, and $name is looked for beside it, so lengths and sound waves cannot be read. Put $name in $dir and start again. $noText").TrimEnd()
+        if (Test-Path -LiteralPath (Join-Path $dir $name)) {
+            if (Get-FullFfmpeg) { return '' }
+            return 'No headline or captions on this computer yet. The video tool (ffmpeg) found here cannot draw text. Check setup says what to do.'
+        }
+        return "Missing tool: $name was not found. ffmpeg is at $ff, and $name is looked for beside it, so lengths and sound waves cannot be read. Put $name in $dir and start again."
     }
     $where = @("the app's own tools folder ($(Join-Path $script:ToolsDir 'ffmpeg'))")
     if (Test-ClipIsWindows) { $where += "Streamlabs OBS's own copy" }

@@ -195,12 +195,15 @@ $env:PATH = $bin2; [IO.File]::WriteAllText((Join-Path $bin2 'ffprobe'), 'x')
 Say found2 (Get-ClipFfmpeg)
 Say withProbe2 (Get-ClipToolsMissingLine)
 '@
-    $bin = Join-Path $slTmp 'i4b-bin'; $noText = 'Clips get no headline or captions: the ffmpeg found cannot draw text. Check setup says what to do.'
+    $bin = Join-Path $slTmp 'i4b-bin'; $noText = 'No headline or captions on this computer yet. The video tool (ffmpeg) found here cannot draw text. Check setup says what to do.'
     if (-not [string]::Equals([string]$h.found, (Join-Path $bin 'ffmpeg.cmd'), [StringComparison]::OrdinalIgnoreCase)) { throw "ffmpeg found through the PATH: got '$($h.found)'" }
     $l = [string]$h.noProbe
     if ($l -notmatch '^Missing tool: ffprobe was not found\. ffmpeg is at ') { throw "the line says: $l" }
     if (-not $l.Contains($bin)) { throw "the line does not name the folder: $l" }
-    if (-not $l.EndsWith(" start again. $noText")) { throw "the line does not end with the no-text sentence: $l" }
+    if (-not $l.EndsWith(' and start again.')) { throw "the missing-tool line does not end where it always ended: $l" }
+    if ($l.Contains('No headline or captions') -or $l.Contains('cannot draw text')) { throw "the missing-tool line wins, yet the no-text line was added to it: $l" }
+    # The page shows the first sentence and the whole line as its tip (Web\app.js): the shown part is exactly the designer's short sentence.
+    $cut = [regex]::Match($noText, '^(.*?[.!?])\s+\S'); Test-SlSame $cut.Groups[1].Value 'No headline or captions on this computer yet.' 'the part the page shows'
     Test-SlSame $h.withProbe $noText 'with both there, an ffmpeg that cannot draw text'
     if (-not [string]::Equals([string]$h.found2, (Join-Path (Join-Path $slTmp 'i4b-bin2') 'ffmpeg.cmd'), [StringComparison]::OrdinalIgnoreCase)) { throw "the ffmpeg that can draw text: got '$($h.found2)'" }
     Test-SlSame $h.withProbe2 '' 'with both there, an ffmpeg that can draw text'
@@ -218,6 +221,7 @@ Say line (Get-ClipToolsMissingLine)
     if ($l -notmatch '^Missing tool: ffmpeg\.exe and ffprobe\.exe were not found on this machine') { throw "the line says: $l" }
     foreach ($w in 'Streamlabs OBS', 'the PATH') { if (-not $l.Contains($w)) { throw "the line does not name '$w': $l" } }
     if ($l.Contains('homebrew')) { throw "the Windows line names Homebrew: $l" }
+    if ($l.Contains('No headline or captions') -or $l.Contains('cannot draw text')) { throw "the missing-tool line wins, yet the no-text line was added to it: $l" }
 }
 Check 'item 4: the server prints the line once, after its address (a script reads the first line), and also writes it to its log, and never lets it stop the start' {
     $src = [IO.File]::ReadAllText($slServer)
