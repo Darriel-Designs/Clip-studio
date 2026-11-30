@@ -263,7 +263,8 @@
           recDoor.hidden = !d.CanOpenFolder || (d.Recordings.length > 0 && !d.Skipped);
           recWhere.textContent = 'Your recordings folder is ' + d.Folder + '.';
           recSkipped.hidden = !d.Skipped; ui.tip(recSkipped, (d.SkippedNames || []).join(', '));
-          recSkipped.textContent = !d.Skipped ? '' : (d.Skipped === 1 ? '1 video here is not listed. ' : d.Skipped + ' videos here are not listed. ') + d.ExpectedName + '.';      // M23's words
+          // the skipped line is the server's own sentence (SkippedLine, AMBER's words, 8:31 pm 11-29) when it sends one; until it does, the line the page built before. The file names stay in the tip.
+          recSkipped.textContent = !d.Skipped ? '' : (d.SkippedLine ? String(d.SkippedLine) : ((d.Skipped === 1 ? '1 video here is not listed. ' : d.Skipped + ' videos here are not listed. ') + d.ExpectedName + '.'));
           var i = 0; d.Recordings.forEach(function (r, k) { if (r.Name === st.chosen) { i = k; } });
           if (d.Recordings.length) { recList.choose(i); if (keep) { recList.root.children[i].focus(); } pick(d.Recordings[i].Name, true); } else { st.chosen = null; drawDetail(null); }
         } else if (st.chosen) { pick(st.chosen, true); }
