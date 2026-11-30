@@ -604,9 +604,13 @@ try {
             }
             Check 'the preview box is 450 px tall and the whole Clips view fits the 1448 x 889 window with no page scroll; the empty line is the one grey line' {
                 Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="clips"]'').click(); 1' | Out-Null; Start-Sleep -Milliseconds 300
-                $o = Invoke-SxJs '({ box: Math.round(document.getElementById(''sx-pv-box'').getBoundingClientRect().height), docH: document.documentElement.scrollHeight, winH: window.innerHeight, bodyH: document.body.scrollHeight, foot: Math.round(document.getElementById(''sx-save'').getBoundingClientRect().bottom), col: [document.getElementById(''sx-preview'').scrollHeight, document.getElementById(''sx-preview'').clientHeight], btns: [Math.round(document.getElementById(''sx-pv-refresh'').getBoundingClientRect().bottom), Math.round(document.getElementById(''sx-pv-next'').getBoundingClientRect().bottom)], empty: getComputedStyle(document.getElementById(''sx-pv-status'')).color === getComputedStyle(document.querySelector(''.ui-sub'')).color })'
+                $o = Invoke-SxJs '({ page: Math.round(document.getElementById(''page-settings'').getBoundingClientRect().height), box: Math.round(document.getElementById(''sx-pv-box'').getBoundingClientRect().height), docH: document.documentElement.scrollHeight, winH: window.innerHeight, bodyH: document.body.scrollHeight, foot: Math.round(document.getElementById(''sx-save'').getBoundingClientRect().bottom), col: [document.getElementById(''sx-preview'').scrollHeight, document.getElementById(''sx-preview'').clientHeight], btns: [Math.round(document.getElementById(''sx-pv-refresh'').getBoundingClientRect().bottom), Math.round(document.getElementById(''sx-pv-next'').getBoundingClientRect().bottom)], empty: getComputedStyle(document.getElementById(''sx-pv-status'')).color === getComputedStyle(document.querySelector(''.ui-sub'')).color })'
                 [void]$wsNotes.Add("Settings Clips view at 1448 x 889: preview box $($o.box) px, document $($o.docH) px of $($o.winH), SAVE bottom at $($o.foot)")
-                Test-WsSame $o.box 450 'the preview box'
+                # the page is never taller than the room the shell gives it (W1, 11-30). This window gives it a pixel or two less than its 790 (the window's own rim), and the picture's box
+                # may give up exactly that and no more: with the full 790 px it is 450 px, to the pixel
+                $short = [Math]::Max(0, 790 - [int]$o.page)
+                if ($short -gt 2) { throw "the page is $($o.page) px high in this window, $short px short of its 790" }
+                if ([int]$o.box -gt 450 -or [int]$o.box -lt 450 - $short) { throw "the preview box is $($o.box) px tall: it is 450 px, less at most the $short px the page is short of its 790" }
                 if ($o.docH -gt $o.winH -or $o.bodyH -gt $o.winH) { throw "the page scrolls: document $($o.docH), body $($o.bodyH), window $($o.winH)" }
                 if ([int]$o.col[0] -gt [int]$o.col[1]) { throw "the Preview column scrolls: scrollHeight $($o.col[0]) > clientHeight $($o.col[1])" }
                 if ([int]$o.btns[0] -gt $o.winH -or [int]$o.btns[1] -gt $o.winH) { throw "Refresh / Another frame are below the viewport: $($o.btns -join ', ') of $($o.winH)" }
@@ -733,8 +737,10 @@ try {
         # ---------- the smallest window on a Mac with a tool missing (W1 of the look review of 11-30) ----------
         # The check above ('the whole Clips view fits the 1448 x 889 window') could not see this, for two reasons: its window is 889 tall, 29 px more than the smallest the app allows,
         # and its server finds ffmpeg, so the shell draws no missing-tool line. With that line (19 px and its 12 px margin, Web\app.css #tool-note) the page is pushed down 31 px, and at
-        # 1448 x 860 the bottom bar ends below the window: SAVE by 13 px, Quit by 1 px, the help switch by 5 px (measured in the pictures of 11-30). The fix is the SHELL's (branch
-        # one-n3), not this page's. THIS CHECK IS RED UNTIL THAT FIX IS MERGED: it is here so the fault is seen by a test and cannot come back unseen.
+        # 1448 x 860 the bottom bar ends below the window: SAVE by 13 px, Quit by 1 px, the help switch by 5 px (measured in the pictures of 11-30). Two fixes meet here. This page's:
+        # its root is never taller than the room it is given (page.css), which by itself brings SAVE, Quit and the help switch back inside. The SHELL's (branch one-n3, d09b0c5): the
+        # line lies in the page area's own top padding, so the room the page is given ends where the page area ends; until then the page still starts 31 px low and the bar's status
+        # line ends about 10 px below the window. THIS CHECK IS RED UNTIL THE SHELL'S FIX IS MERGED INTO THIS BRANCH: it judges the whole bar, its status line too.
         if (-not ($PSVersionTable.PSEdition -ne 'Core' -or $IsWindows)) { Skip 'Settings at 1448 x 860 with a tool missing: the server with no tools is a PC pretending (a Windows PATH); on a real Mac run the app itself' }
         else {
             $wn = $null; $edN = $null
@@ -747,13 +753,13 @@ try {
                 $sxToolLine = [string](Invoke-WebJs $edN '(function () { var n = document.getElementById(''tool-note''); return n ? n.textContent : ''''; })()')
                 if (-not $sxToolLine) { Skip 'Settings at 1448 x 860 with a tool missing: this server found its tools and drew no missing-tool line, so there is nothing to judge' }
                 else {
-                    Check 'Settings at the smallest window (1448 x 860) on a Mac with a tool missing: SAVE, Quit and the help switch end inside the window, on Clips and on Look (W1; RED until the shell''s fix for the missing-tool line, branch one-n3, is merged)' {
-                        $late = @(); $nm = @{ save = 'SAVE'; quit = 'Quit'; help = 'the help switch' }
+                    Check 'Settings at the smallest window (1448 x 860) on a Mac with a tool missing: the whole bottom bar (Quit, the help switch, SAVE and the status line under it) ends inside the window, on Clips and on Look (W1; RED until the shell''s fix for the missing-tool line, one-n3 d09b0c5, is merged)' {
+                        $late = @(); $nm = @{ save = 'SAVE'; quit = 'Quit'; help = 'the help switch'; bar = 'the bar with its status line' }
                         foreach ($vw in 'clips', 'look') {
                             Invoke-WebJs $edN "document.querySelector('#page-settings #sx-tabs [data-value=$vw]').click(); 1" | Out-Null; Start-Sleep -Milliseconds 400
                             $o = Invoke-WebJs $edN '(function () { var b = function (sel) { var e = document.querySelector(sel); return (e && e.offsetParent) ? Math.round(e.getBoundingClientRect().bottom) : -1; }; return { winW: window.innerWidth, winH: window.innerHeight, save: b(''#sx-save''), quit: b(''#sx-quit''), help: b(''#sx-help [role=switch]''), bar: b(''#page-settings .sx-foot''), note: b(''#tool-note'') }; })()'
                             Test-WsSame $o.winW 1448 'the window is 1448 wide'; Test-WsSame $o.winH 860 'the window is 860 tall'
-                            foreach ($k in 'save', 'quit', 'help') {
+                            foreach ($k in 'save', 'quit', 'help', 'bar') {
                                 if ([int]$o.$k -lt 0) { $late += "on $vw $($nm[$k]) is not shown" }
                                 elseif ([int]$o.$k -gt [int]$o.winH) { $late += "on $vw $($nm[$k]) ends $([int]$o.$k - [int]$o.winH) px below the window ($($o.$k) of $($o.winH))" }
                             }

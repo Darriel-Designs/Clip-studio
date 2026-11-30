@@ -3,7 +3,10 @@
    and the text fields. Every rule is scoped under #page-settings and uses only ui.css's colours. */
 /* Fluid (data-fluid="beside" on its root): it fills the column the shell gives it, and while the menu rests open it starts right of the panel: the shell's rule for a page beside the menu
    (app.css: padding-left: var(--menu-beside), the cover and the one gap, moving with the fold and not at all under reduced motion). Nothing is cut and nothing scrolls sideways. */
-#page-settings { position: relative; width: 100%; height: 790px; display: flex; flex-direction: column; }
+/* Its own 790 px, and never more than the room the shell gives it (W1 of the look review of 11-30: in a window under 890 px high, or with the shell's missing-tool line above the
+   page, a fixed 790 px ended below the window and took the bottom bar with it). The tab strip and the bottom bar keep their heights; what gives is the middle, which scrolls inside
+   itself (the views already do; the Preview column is below). With 790 px or more of room nothing changes. */
+#page-settings { position: relative; width: 100%; height: 790px; max-height: 100%; display: flex; flex-direction: column; }
 #page-settings .sx-top { flex: none; }
 #page-settings .sx-main { flex: 1; min-height: 0; display: flex; margin-top: 16px; }
 #page-settings .sx-views { flex: 1; min-width: 0; overflow-y: auto; padding-right: 6px; }
@@ -51,6 +54,11 @@
 #page-settings .sx-pvbtns { display: flex; margin-top: 6px; }
 #page-settings .sx-pvbtns .ui-pill { flex: 1; }
 #page-settings .sx-pvbtns .ui-pill + .ui-pill { margin-left: 8px; }
+/* Where the page has less than its 790 px, the picture's box alone gives up the height in this column (down to 300 px), so the layout choice, Refresh and Another frame stay in
+   view; under that the column scrolls inside itself. With the full 790 px the column is exactly as tall as what it holds, so nothing shrinks and the box is its 450 px. */
+#page-settings .sx-preview { display: flex; flex-direction: column; }
+#page-settings .sx-preview > * { flex: none; }
+#page-settings .sx-preview > .sx-pvbox { flex: 0 1 auto; min-height: 300px; }
 
 /* Who does what: the table of seats, the limits and the cost under it, the chosen seat's plan on the right */
 #page-settings .sx-seatstop { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
