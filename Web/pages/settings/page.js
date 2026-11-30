@@ -2,7 +2,7 @@
 // The audit's ruling 11: today's one screen of 15 groups is split into views behind one tab strip, nothing more than one click deeper than today:
 //   Clips          Shape, Layouts to make, Whole picture (with 'How much to show' under it); behind the More fold: the three Reactions choices, Facecam area, and Editing
 //                  (the CapCut kit and House finish in Resolve, one small label over both)
-//   Words          Captions, Hook headline (2)
+//   Words          Captions, Opening headline (2)
 //   Finding        Finding clips by itself, Where a run waits for you (2; "Who does what", today a button here, is the tab beside it)
 //   Look           Look, Type and Accent (three lists: each pick is worn at once and saved at once, Web/ui/look.js) and Don't ask me when opening. Nothing else (AMBER 12:53 pm):
 //                  Editing (the CapCut kit, House finish in Resolve) is on Clips, in the More fold; Quit Clip Studio is at the left end of the bottom bar on every tab.
@@ -15,7 +15,7 @@
   'use strict';
   var VIEWS = [
     { value: 'clips', text: 'Clips', tip: 'Shape, layouts, whole picture, reactions, the facecam area and editing.' },
-    { value: 'words', text: 'Words', tip: 'Captions and the hook headline.' },
+    { value: 'words', text: 'Words', tip: 'Captions and the opening headline.' },
     { value: 'finding', text: 'Finding', tip: 'Finding clips by itself, and where a run waits for you.' },
     { value: 'look', text: 'Look', tip: 'The look, the type and the accent.' },
     { value: 'seats', text: 'Who does what', tip: 'Who works on each step of a clip (the AI, the plain rules, or you), what stays on this PC, what waits for you, each one\'s plan and its own rules, and the limits of a run.' },
@@ -176,9 +176,9 @@
       var hookT = tog('hook', 'Show a headline for the first 3 seconds', 'The clip\'s title, or your text below, or what you said', { id: 'sx-hook', redraw: true });
       var hookText = ui.textField({ label: 'Headline', maxLength: 60, onInput: function (v) { S.st.hookText = v; markDirty('settings'); }, onChange: function () { startPreview(); } }); hookText.input.id = 'sx-hooktext';
       ui.tip(hookText.input, 'Headline for clips that have no title. Leave empty to use what you said at the big moment.');
-      var rehook = ui.textField({ label: 'Re-hook', maxLength: 40, onInput: function (v) { S.st.rehookText = v; markDirty('settings'); } }); rehook.input.id = 'sx-rehook';
-      ui.tip(rehook.input, 'The line shown just before the payoff in the ' + HOOK_NAME + '.');
-      wordsB.appendChild(group('Hook headline', [hookT, hookText.root, rehook.root], { cls: 'sx-hookgroup' }));
+      var rehook = ui.textField({ label: 'Line before the key moment', maxLength: 40, onInput: function (v) { S.st.rehookText = v; markDirty('settings'); } }); rehook.input.id = 'sx-rehook';
+      ui.tip(rehook.input, 'A few words to keep a viewer watching, up to 40 letters.');
+      wordsB.appendChild(group('Opening headline', [hookT, hookText.root, rehook.root, help('Shown once, just before the key moment. ' + HOOK_NAME + ' only.')], { cls: 'sx-hookgroup' }));
       // Finding
       var findA = el('div', 'sx-col'), findB = el('div', 'sx-col'); views.finding.appendChild(el('div', 'sx-cols', [findA, findB]));
       var focus = ui.textField({ multiline: true, rows: 2, maxLength: 300, ariaLabel: 'Clips to include', onInput: function (v) { S.st.focus = v; markDirty('settings'); } }); focus.input.id = 'sx-focus';
@@ -280,7 +280,7 @@
           if (!info && pv.tried) { ui.tip(pvStatus, 'The preview could not be made. The details are in the Activity list on Recordings.'); }
         }
         if (info) {
-          var what = { hook: ['Opens on a flash of the payoff, with your headline.', 'How the ' + HOOK_NAME + ' starts: a flash of the payoff with your headline. Then the build-up, the re-hook line, the payoff and your reaction.'],
+          var what = { hook: ['Opens on a flash of the key moment, with your headline.', 'How the ' + HOOK_NAME + ' starts: a flash of the key moment with your headline. Then the build-up, the line before the key moment, the key moment and your reaction.'],
             story: ['Starts as Camera on top, full screen at the big moment.', 'Story cut starts like Camera on top and switches to this full-screen view at the big moment.'],
             source: ['The untouched frame. The green box is your facecam area.', ''] }[which] || ['Sample caption and headline. Yours come from what is said.', ''];
           setNote(what[0], what[1]); pvFrom.textContent = 'From ' + info.clip + ' at ' + clockOf(info.at) + '.'; ui.tip(pvFrom, pvFrom.textContent);
