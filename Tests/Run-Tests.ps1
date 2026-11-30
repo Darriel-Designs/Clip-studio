@@ -49,7 +49,6 @@ foreach ($f in $live) {
 # The pattern is built from the codes, so this file holds no such byte itself.
 $ccPat = '[' + ((@(0..8) + @(11, 12) + @(14..31) + @(127) | ForEach-Object { '\x{0:X2}' -f $_ }) -join '') + ']'
 $ccAllow = @{      # exact path (as git lists it) = why the byte is still there
-    'Web/pages/stages/page.js'   = 'Team A fixes its /<0x08>Hook cut<0x08>/ (line 37) on another branch tonight'      # remove from this list when Team A's fix is merged
     'Tests/Web-Stages-Tests.ps1' = 'Team A fixes its hex colour pattern (line 121) on another branch tonight'      # remove from this list when Team A's fix is merged
 }
 Check 'no tracked source file holds a control byte (0x00-0x08, 0x0B, 0x0C, 0x0E-0x1F, 0x7F); each one found is named as file:line (M25)' {
