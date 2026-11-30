@@ -22,6 +22,9 @@
     { value: 'ai', text: 'Your AI', tip: 'Which AI does the work, an optional second AI, and the Claude logins.' }
   ];
   var FORM_VIEWS = { clips: 1, words: 1, finding: 1, look: 1 };
+  // The format's ONE shown name (AMBER 8:31 pm, 11-29: 'Opening cut' everywhere). Written once, here, because the server sends Settings no layout names (Found clips gets its own
+  // from Review-Model.ps1's Layouts); every place below that shows the name reads this. What the code keeps and posts is still the key: layoutHook, and 'hook' for the preview.
+  var HOOK_NAME = 'Opening cut';
 
   // A shown line is 12 words or fewer; the whole sentence goes in its tooltip (the audit, ruling 17).
   function shortText(t, n) {
@@ -121,12 +124,12 @@
       clipsA.appendChild(group('Shape', [seg('ratio', [{ value: '9:16', text: '9:16' }, { value: '16:9', text: '16:9' }, { value: '1:1', text: '1:1' }, { value: '4:5', text: '4:5' }], redraw, { id: 'sx-ratio', label: 'Shape' }),
         help('9:16 suits TikTok and Shorts. 16:9 only adds captions.')]));
       clipsA.appendChild(group('Layouts to make', [
-        tog('layoutHook', 'Hook cut', 'The best moment first, then the build-up', { id: 'sx-l-hook' }),
+        tog('layoutHook', HOOK_NAME, 'The best moment first, then the build-up', { id: 'sx-l-hook' }),
         tog('layoutFill', 'Full screen', 'The picture zoomed to fill the frame, sides cut off', { id: 'sx-l-fill' }),
         tog('layoutFit', 'Whole picture', 'Everything in the middle, blurred background', { id: 'sx-l-fit' }),
         tog('layoutGameplay', 'Camera on top', 'Your camera on top, the picture underneath', { id: 'sx-l-gameplay' }),
         tog('layoutStory', 'Story cut', 'Camera on top, full screen at the big moment', { id: 'sx-l-story' }),
-        help('Hook cut and Story cut need clips found automatically.')], { cls: 'sx-layouts' }));
+        help(HOOK_NAME + ' and Story cut need clips found automatically.')], { cls: 'sx-layouts' }));
       var fitWrap = el('div', 'sx-fitcrop', [el('p', 'sx-fieldlabel', 'How much to show'), seg('fitCrop', [{ value: 'original', text: 'Original' }, { value: '4:3', text: '4:3' }, { value: '1:1', text: '1:1' }], redraw, { id: 'sx-fit', label: 'Whole picture: how much of the picture to show' }).root,
         help('4:3 and 1:1 trim the sides so the picture is bigger.')]);
       C.layoutFit.root.insertAdjacentElement('afterend', fitWrap);
@@ -174,7 +177,7 @@
       var hookText = ui.textField({ label: 'Headline', maxLength: 60, onInput: function (v) { S.st.hookText = v; markDirty('settings'); }, onChange: function () { startPreview(); } }); hookText.input.id = 'sx-hooktext';
       ui.tip(hookText.input, 'Headline for clips that have no title. Leave empty to use what you said at the big moment.');
       var rehook = ui.textField({ label: 'Re-hook', maxLength: 40, onInput: function (v) { S.st.rehookText = v; markDirty('settings'); } }); rehook.input.id = 'sx-rehook';
-      ui.tip(rehook.input, 'The line shown just before the payoff in the Hook cut.');
+      ui.tip(rehook.input, 'The line shown just before the payoff in the ' + HOOK_NAME + '.');
       wordsB.appendChild(group('Hook headline', [hookT, hookText.root, rehook.root], { cls: 'sx-hookgroup' }));
       // Finding
       var findA = el('div', 'sx-col'), findB = el('div', 'sx-col'); views.finding.appendChild(el('div', 'sx-cols', [findA, findB]));
@@ -239,7 +242,7 @@
       lookA.appendChild(group('', [lookRow, askT.root]));      // each list carries its own label
 
       // ---------- the Preview ----------
-      var PV = [{ value: 'hook', text: 'Hook cut' }, { value: 'gameplay', text: 'Camera on top' }, { value: 'story', text: 'Story cut' }, { value: 'fill', text: 'Full screen' }, { value: 'fit', text: 'Whole picture' }, { value: 'source', text: 'Before it\'s made' }];
+      var PV = [{ value: 'hook', text: HOOK_NAME }, { value: 'gameplay', text: 'Camera on top' }, { value: 'story', text: 'Story cut' }, { value: 'fill', text: 'Full screen' }, { value: 'fit', text: 'Whole picture' }, { value: 'source', text: 'Before it\'s made' }];
       var pv = { running: false, pending: false, pendingAt: -1, at: -1, info: null, stamp: 0, which: 'gameplay', watch: null, tried: false, picked: false };
       S.pv = pv;
       pvCol.appendChild(ui.sectionLabel('Preview'));
@@ -277,7 +280,7 @@
           if (!info && pv.tried) { ui.tip(pvStatus, 'The preview could not be made. The details are in the Activity list on Recordings.'); }
         }
         if (info) {
-          var what = { hook: ['Opens on a flash of the payoff, with your headline.', 'How the Hook cut opens: a flash of the payoff with your headline. Then the build-up, the re-hook line, the payoff and your reaction.'],
+          var what = { hook: ['Opens on a flash of the payoff, with your headline.', 'How the ' + HOOK_NAME + ' starts: a flash of the payoff with your headline. Then the build-up, the re-hook line, the payoff and your reaction.'],
             story: ['Starts as Camera on top, full screen at the big moment.', 'Story cut starts like Camera on top and switches to this full-screen view at the big moment.'],
             source: ['The untouched frame. The green box is your facecam area.', ''] }[which] || ['Sample caption and headline. Yours come from what is said.', ''];
           setNote(what[0], what[1]); pvFrom.textContent = 'From ' + info.clip + ' at ' + clockOf(info.at) + '.'; ui.tip(pvFrom, pvFrom.textContent);
