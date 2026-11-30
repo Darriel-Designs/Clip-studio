@@ -136,6 +136,13 @@ Check 'every long maker takes -StopFile and passes it on to the Convert-Clip.ps1
 Check 'Change-Clip, the AI''s cut and the free cut ask Test-ClipFileFree, and the chat uses Get-ClipChatDir' {
     foreach ($f in 'Change-Clip.ps1', 'Make-AiCut.ps1', 'Make-FreeCut.ps1') { $t = Get-MkText $f; if ($t -match "'ReadWrite', 'None'" -or $t -notmatch 'Test-ClipFileFree') { throw $f } }
     foreach ($f in 'Change-Clip.ps1', 'Chat-Clip.ps1') { if ((Get-MkText $f) -notmatch 'Get-ClipChatDir') { throw $f } } }
+Check 'M30: Change-Clip''s simple rules say "key moment" to him and hear both words: "payoff 2 seconds later" (what he typed before) and "key moment 2 seconds later" (what the hint offers now); the saved setting is still payoff' {
+    $t = Get-MkText 'Change-Clip.ps1'
+    $rx = [regex]::Match($t, '\$m2 = \[regex\]::Match\(\$a, ''([^'']+)''\)'); if (-not $rx.Success) { throw 'the rule that moves the key moment is not found' }
+    foreach ($ask in 'payoff 2 seconds later', 'pay-off 3 s earlier', 'key moment 2 seconds later', 'Key-moment 1.5 sooner', 'move the key moment 4 seconds later') { $m = [regex]::Match($ask, $rx.Groups[1].Value); if (-not $m.Success -or -not $m.Groups[1].Value -or -not $m.Groups[2].Value) { throw "not heard: $ask" } }
+    if ([regex]::Match('make the headline bigger', $rx.Groups[1].Value).Success) { throw 'it hears a key moment where none was named' }
+    foreach ($need in '"key moment moved to $([int]$p.payoff) seconds', '"key moment 2 seconds later', "'payoff', 'captionStyle'", 'payoff = [double]$new.payoff') { if (-not $t.Contains($need)) { throw "Change-Clip.ps1 does not have: $need" } }
+    foreach ($old in '"payoff moved to', 'bridge_seconds) seconds before the payoff','after the payoff''', '`"payoff 2 seconds later') { if ($t.Contains($old)) { throw "a simple-rules sentence still says: $old" } } }
 
 # ---------- is a made clip free to replace? ----------
 Check 'Test-ClipFileFree: free -> yes; held by a reader that does not share Delete -> no; by one that does -> yes; the file is unchanged after' {

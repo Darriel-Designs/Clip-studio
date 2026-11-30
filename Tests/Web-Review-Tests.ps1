@@ -162,6 +162,12 @@ Check 'one copy of the chat: Found clips reads, keeps and adds to the chat throu
     if ($m.Contains("'clip-chat'")) { throw 'Review-Model.ps1 still names the chat folder itself' }
     & { . (Join-Path $root 'Review-Model.ps1'); $rc = [pscustomobject]@{ Base = '2026-11-01 10-00-00 highlight 01 at 0-00-20' }; Test-RvSame (Get-RvChatFile $rc) (Get-ClipChatFile $rc.Base) 'the chat file' }
 }
+Check 'M30: he reads "Key moment", never "Payoff"; the saved name stays payoff (the form''s field and the clip''s record keep the key, or every clip he made stops reading)' {
+    & { . (Join-Path $root 'Review-Model.ps1')
+        Test-RvSame (Get-RvPayoffText 12.34) 'Key moment at 0:12. Opening cut: about 20 s' 'the line beside the button'; Test-RvSame (Get-RvPayoffText 7) 'Key moment at 0:07: too early, no room for a build-up' 'the line, too early'
+        $f = Get-RvFields ([pscustomobject]@{ title = 'x'; story = ''; rehook = ''; payoff = 12.34; formats = @('fit') }); Test-RvSame (@($f.Keys | Where-Object { $_ -eq 'payoff' }).Count) 1 'the field is still called payoff'; Test-RvSame $f.payoff 12.3 'payoff' }
+    $m = [IO.File]::ReadAllText((Join-Path $root 'Review-Model.ps1')); if (-not $m.Contains('payoff = $Fields.payoff;')) { throw 'Save-RvFields no longer writes the record''s payoff' }; if ($m -cmatch '"Payoff (at|set|is)|with Payoff is here') { throw 'a sentence he reads still says Payoff' }
+}
 
 # ---------- the fresh recordings: read only ----------
 if (-not (Test-Path -LiteralPath $rvFresh)) { Skip "the reading checks (the test recordings folder $rvFresh is not on this machine)" }
@@ -330,11 +336,11 @@ else {
             $m = Read-RvRecord $hA $b1; Test-RvSame $m.title 'A tone that changes' 'title'; Test-RvSame $m.story 'It starts low.' 'story'; Test-RvSame $m.rehook 'wait for it' 'rehook'; Test-RvSame $m.payoff 12.3 'payoff'
             Test-RvSame (@($m.formats) -join ',') 'fit,hook' 'formats (in the page''s order, once each)'; if (-not $m.reviewed) { throw 'no reviewed time' }; Test-RvSame $m.why 'A made-up moment for the tests: the tone changes and talk follows, said in more than twelve words on purpose.' 'the rest of the record kept'
             if ((Get-LogText) -notmatch "review\.save : saved the form of $([regex]::Escape($b1))") { throw 'not in the log' }
-            Test-RvSame (($r.Text | ConvertFrom-Json).data.PayoffText) 'Payoff at 0:12. Opening cut: about 20 s' 'PayoffText'
+            Test-RvSame (($r.Text | ConvertFrom-Json).data.PayoffText) 'Key moment at 0:12. Opening cut: about 20 s' 'PayoffText'
         }
         Check 'Payoff is here: the payoff at that second, saved with the form; the payoff line follows' {
             $r = Invoke-RvPost $ss $sess '/api/review/payoff' (Get-Fields $rA1 @{ at = 7.26; title = 'A tone that changes'; formats = @('fit') }); Test-RvSame $r.Status 200 $r.Text
-            $a = ($r.Text | ConvertFrom-Json).data; Test-RvSame $a.Payoff 7.3 'Payoff'; Test-RvSame $a.PayoffText 'Payoff at 0:07: too early, no room for a build-up' 'PayoffText'
+            $a = ($r.Text | ConvertFrom-Json).data; Test-RvSame $a.Payoff 7.3 'Payoff'; Test-RvSame $a.PayoffText 'Key moment at 0:07: too early, no room for a build-up' 'PayoffText'
             Test-RvSame (Read-RvRecord $hA $b1).payoff 7.3 'record'
         }
         Check 'Subtitle from me on a clip with separate tracks is kept (captionFrom); on a clip with one mixed track it is refused (409) and nothing changes' {
@@ -430,7 +436,7 @@ else {
             $c = Get-RvJson $ss ('/api/review/chat?path=' + [Uri]::EscapeDataString($rB1)); Test-RvSame @($c.Items).Count 1 'items'; Test-RvSame $c.Items[0].Who 'note' 'who'; Test-RvSame $c.Items[0].Text 'A test note.' 'text'
             $plan = '{"headline":"Planned headline","payoff":4.5,"formats":["fit","nope"],"caption_from":"me","ending":"wasted","zooms":[{"at":2,"seconds":20,"amount":9,"target":"x"}]}'
             $r = Invoke-RvPost $ss $sess '/api/review/chat-plan' ((Get-Fields $rB1 @{ payoff = 3 }) + @{ plan = $plan }); Test-RvSame $r.Status 200 $r.Text
-            $a = ($r.Text | ConvertFrom-Json).data; Test-RvSame $a.Did 'headline, payoff at 0:04, formats, WASTED ending, 1 zoom' 'Did (captions from me refused: one track)'
+            $a = ($r.Text | ConvertFrom-Json).data; Test-RvSame $a.Did 'headline, key moment at 0:04, formats, WASTED ending, 1 zoom' 'Did (captions from me refused: one track)'
             $m = Read-RvRecord $hB $b3; Test-RvSame $m.title 'Planned headline' 'title'; Test-RvSame $m.payoff 4.5 'payoff'; Test-RvSame (@($m.formats) -join ',') 'fit' 'formats'; Test-RvSame $m.ending 'wasted' 'ending'
             Test-RvSame $m.zooms[0].seconds 8 'zoom seconds held to 8'; Test-RvSame $m.zooms[0].amount 2.5 'zoom amount held to 2.5'; Test-RvSame $m.zooms[0].target 'game' 'zoom target'
             $r = Invoke-RvPost $ss $sess '/api/review/chat-plan' ((Get-Fields $rB1) + @{ plan = 'not json' }); Test-RvSame (($r.Text | ConvertFrom-Json).data.Said) 'Nothing in that plan could be used, so nothing was made.' 'a plan that is not one'
@@ -520,7 +526,7 @@ else {
                     if (-not $probe) { throw 'no probe report came back' }; if ($probe.error) { throw "the probe failed: $($probe.error)" }
                     if (-not $probe.playingAfterPlay -or $probe.advanced -lt 0.5 -or -not $probe.pausedAfterSecondPress) { throw "play: $($probe.playingAfterPlay) advanced $($probe.advanced) paused $($probe.pausedAfterSecondPress)" }
                     if ([Math]::Abs($probe.currentTimeAfterSeek - 12) -gt 0.5) { throw "seek to 12 gave $($probe.currentTimeAfterSeek)" }
-                    if ($probe.statusAfterPayoff -notmatch '^Payoff set at 0:1[01]\.') { throw "status '$($probe.statusAfterPayoff)'" }
+                    if ($probe.statusAfterPayoff -notmatch '^Key moment set at 0:1[01]\.') { throw "status '$($probe.statusAfterPayoff)'" }
                     [void]$rvNotes.Add("probe: duration $($probe.duration) (route $($probe.apiDuration)); payoff line '$($probe.payoffTextAfter)'")
                 }
                 Check 'the page in headless Edge: the tabs show one pane each (and the arrow keys move along them), the format tick toggles, Hear me plays the one-track copy, a made version plays in a tall picture' {

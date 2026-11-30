@@ -134,7 +134,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
           <TextBlock Text="Layouts to make" Style="{StaticResource Head}" Margin="$headMar22"/>
           <Border Style="{StaticResource Group}">
             <StackPanel>
-              <CheckBox x:Name="HookCut" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Hook cut"/><TextBlock Text="Payoff flash, build-up, re-hook, payoff, reaction" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
+              <CheckBox x:Name="HookCut" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Hook cut"/><TextBlock Text="Key moment flash, build-up, re-hook, key moment, reaction" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
               <Border Style="{StaticResource Hair}"/>
               <CheckBox x:Name="Fill" Style="{StaticResource Switch}"><StackPanel><TextBlock Text="Full screen"/><TextBlock Text="The picture zoomed to fill the frame, sides cut off" Style="{StaticResource Sub}"/></StackPanel></CheckBox>
               <Border Style="{StaticResource Hair}"/>
@@ -230,7 +230,7 @@ $(Get-ClipThemeXaml $c @('Group','Head','Sub'))
                 <TextBlock Text="Headline" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0"/>
                 <TextBox Grid.Column="2" x:Name="HookText" Style="{StaticResource Txt}" VerticalContentAlignment="Center" MaxLength="60" ToolTip="Headline for clips that have no title. Leave empty to use what you said at the big moment."/>
                 <TextBlock Grid.Row="2" Text="Re-hook" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0"/>
-                <TextBox Grid.Row="2" Grid.Column="2" x:Name="RehookText" Style="{StaticResource Txt}" VerticalContentAlignment="Center" MaxLength="40" ToolTip="The line shown just before the payoff in the Hook cut."/>
+                <TextBox Grid.Row="2" Grid.Column="2" x:Name="RehookText" Style="{StaticResource Txt}" VerticalContentAlignment="Center" MaxLength="40" ToolTip="The line shown just before the key moment in the Hook cut."/>
               </Grid>
             </StackPanel>
           </Border>
@@ -448,7 +448,7 @@ function Show-PreviewImage {
     }
     if ($info) {
         $what = switch ($which) {
-            'hook' { 'How the Hook cut opens: a flash of the payoff with your headline. Then the build-up, the re-hook line, the payoff and your reaction.' }
+            'hook' { 'How the Hook cut opens: a flash of the key moment with your headline. Then the build-up, the re-hook line, the key moment and your reaction.' }
             'story' { 'Story cut starts like Camera on top and switches to this full-screen view at the big moment.' }
             'source' { 'The untouched frame. The green box is your facecam area.' }
             default { 'Sample caption and headline. Yours come from what is said.' }

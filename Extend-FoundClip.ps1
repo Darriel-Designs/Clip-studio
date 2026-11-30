@@ -85,4 +85,4 @@ if ($Side -eq 'start') {
         tip = "Added $n seconds to the start. Press again for more. Versions and CapCut projects made before still have the old start: press Send to CapCut (or Make clip) to get one with the new start." }
 }
 Stop-Extend 0 @{ gained = [Math]::Round($gained, 2); at = [Math]::Max(0.0, $oldDur - 3); said = "Added $n seconds to the end. Press again for more."
-    tip = "Added $n seconds to the end. Press again for more. If the big moment is now later, mark it with Payoff is here. Versions made before still have the old ending: press Make clip to get one with the new one." }
+    tip = "Added $n seconds to the end. Press again for more. If the big moment is now later, mark it with Key moment is here. Versions made before still have the old ending: press Make clip to get one with the new one." }

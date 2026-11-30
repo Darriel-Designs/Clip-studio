@@ -307,7 +307,7 @@ function Show-Clip($m) {
         elseif ($m.Ai) { "The AI editor's own cut of this clip, made by its own judgement.`n" + $(if ($meta -and $meta.aiNote) { [string]$meta.aiNote + "`n" } else { '' }) + $(if ($meta -and $meta.structureMix) { [string]$meta.structureMix } else { '' }) + $(if ($meta -and $meta.aiWishes) { "`nIt also wanted, but has no tool for yet: " + ((@($meta.aiWishes | ForEach-Object { $_ }) | ForEach-Object { [string]$_ }) -join ' ') } else { '' }) }
         elseif ($m.Layout -eq 'mix') { $(if ($meta -and $meta.structureMix) { [string]$meta.structureMix } else { 'One clip that switches between the formats you ticked.' }) + $(if ($meta -and $meta.shotsNote) { "`n" + [string]$meta.shotsNote } else { '' }) }
                              elseif ($m.Layout -eq 'alt') { $(if ($meta -and $meta.altWhy) { 'A second way to cut the same clip: ' + [string]$meta.altWhy + "`n" } else { 'A second way to cut the same clip.' + "`n" }) + $(if ($meta -and $meta.structureAlt) { [string]$meta.structureAlt } else { '' }) }
-                             elseif ($m.Layout -eq 'hook' -and $meta -and $meta.structure) { [string]$meta.structure } elseif ($m.Layout -eq 'hook') { 'Hook, bridge, re-hook, payoff, resolution. Timings were not recorded for this one; make it again to see them.' } elseif ($m.Layout -eq 'story') { 'The whole clip: camera on top, full screen around the big moment.' } else { 'The whole clip in this layout, start to finish.' }
+                             elseif ($m.Layout -eq 'hook' -and $meta -and $meta.structure) { [string]$meta.structure } elseif ($m.Layout -eq 'hook') { 'Hook, bridge, re-hook, key moment, resolution. Timings were not recorded for this one; make it again to see them.' } elseif ($m.Layout -eq 'story') { 'The whole clip: camera on top, full screen around the big moment.' } else { 'The whole clip in this layout, start to finish.' }
     Show-ResolveRows $meta
     (N 'WhyText').Text = $(if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'No note on record.' })
     (N 'StoryText').Text = if ($meta -and $meta.story) { [string]$meta.story } else { 'None written. Add one on Found clips.' }
@@ -468,7 +468,7 @@ function Set-AskHint {
     $ok = $false; $ok = [bool](Get-AnthropicKey)
     if (-not $ok) { try { $ok = [bool](Get-ClaudeCliStatus).LoggedIn } catch { Add-SilentError $_ } }
     (N 'AskHint').Text = if ($ok) { 'Say it your own way: "make the headline about the cop", "start a bit earlier", "yellow captions". Claude works out the change and the clip is made again.' }
-                         else { 'Claude is not connected, so keep it simple: "headline: ...", "re-hook: ...", "yellow captions", "no captions", "shorter", "start 5 seconds earlier", "payoff 2 seconds later", "end sooner". Connect Claude on the Home tab to ask in your own words.' }
+                         else { 'Claude is not connected, so keep it simple: "headline: ...", "re-hook: ...", "yellow captions", "no captions", "shorter", "start 5 seconds earlier", "key moment 2 seconds later", "end sooner". Connect Claude on the Home tab to ask in your own words.' }
 }
 function Start-Change([switch]$UndoIt, [string]$Text) {
     $m = $script:cur; if (-not $m -or $script:chg -or $script:job) { return $false }

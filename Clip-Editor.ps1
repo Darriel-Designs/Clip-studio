@@ -245,7 +245,7 @@ function Get-PieceAt([double]$f) { return (Get-Pieces | Where-Object { $f -ge $_
 function Split-AtPlayhead {
     if (-not $script:clip) { return }
     $f = $script:lastPos; $pc = Get-PieceAt $f
-    if ($f -lt $script:T0) { Set-Status 'The playhead is in the opening tease, which is a preview of the payoff and cannot be split. Move it past the tease.'; return }
+    if ($f -lt $script:T0) { Set-Status 'The playhead is in the opening tease, which is a preview of the key moment and cannot be split. Move it past the tease.'; return }
     if (-not $pc) { Set-Status 'There is nothing to split here: this part is already deleted.'; return }
     if ($f - $pc.A -lt 0.2 -or $pc.B - $f -lt 0.2) { Set-Status 'Too close to the edge of this piece to split. Move the playhead a little.'; return }
     $script:splits = @($script:splits) + [Math]::Round($f, 2)
@@ -262,7 +262,7 @@ function Remove-Selected {
     $sa = FinToSrc $s.A; $sb = FinToSrc ($s.B - 0.001); if ($null -eq $sa -or $null -eq $sb) { return }
     $sa = [Math]::Round($sa, 2); $sb = [Math]::Round($sb + 0.001, 2); $len = $s.B - $s.A
     if ((Get-NewLength) - $len -lt 3 + $script:T0) { Set-Status 'Deleting that would leave under 3 seconds of clip.'; return }
-    if ($script:hookShaped -and $sa -lt $script:payoff + 1 -and $sb -gt $script:payoff - 1) { Set-Status 'That piece holds the payoff, which the clip is built around. Split it smaller and delete around the payoff instead.'; return }
+    if ($script:hookShaped -and $sa -lt $script:payoff + 1 -and $sb -gt $script:payoff - 1) { Set-Status 'That piece holds the key moment, which the clip is built around. Split it smaller and delete around the key moment instead.'; return }
     $first = ($s.A -le (Get-KeptStart) + 0.02); $last = ($s.B -ge (Get-KeptEnd) - 0.02)
     if ($first) { $script:startS = $sb } elseif ($last) { $script:endS = $sa } else { $script:cuts = @($script:cuts) + [pscustomobject]@{ from = $sa; to = $sb } }
     $script:sel = $null; Refresh-All
@@ -379,7 +379,7 @@ function Draw-Timeline {
     }
     # the tease is the payoff shown early, so both wear the same calm grey (11-27: no amber, nothing on this timeline needs him to act); their words are tags because they sit on the pictures
     if ($script:T0 -gt 0.3) { [void](Add-Rect 0 $script:T0 $TL.VidY $TL.VidH (Tint $c.Sub '59') 6); Add-Label 'tease' 4 ($TL.VidY + 4) $c.Stage 11 $c.Sub }
-    $pf = SrcToFin $script:payoff; if ($null -ne $pf) { [void](Add-Rect $pf ($pf + 0.0001) ($TL.VidY - 2) ($TL.VidH + 4) $c.Sub); $px = TX $pf; Add-Label 'payoff' $(if ($px -gt $w - 56) { $px - 50 } else { $px + 4 }) ($TL.VidY + $TL.VidH - 19) $c.Stage 11 $c.Sub }
+    $pf = SrcToFin $script:payoff; if ($null -ne $pf) { [void](Add-Rect $pf ($pf + 0.0001) ($TL.VidY - 2) ($TL.VidH + 4) $c.Sub); $px = TX $pf; Add-Label 'key moment' $(if ($px -gt $w - 80) { $px - 74 } else { $px + 4 }) ($TL.VidY + $TL.VidH - 19) $c.Stage 11 $c.Sub }
     # the pieces of the clip: a gap at every split, an accent frame round the selected one
     foreach ($pc in (Get-Pieces)) {
         $isSel = ($script:sel -and $script:sel.Kind -eq 'piece' -and [Math]::Abs($script:sel.A - $pc.A) -lt 0.02 -and [Math]::Abs($script:sel.B - $pc.B) -lt 0.02)
@@ -648,17 +648,17 @@ function Refresh-All {
     if ($script:clip -and -not $script:playing) { foreach ($g in $script:gone) { if ($script:lastPos -gt $g.A + 0.01 -and $script:lastPos -lt $g.B) { Seek-To $(if ($g.B -ge (Get-BodyEnd) - 0.02) { [Math]::Max(0.0, $g.A - 0.05) } else { $g.B }) } } }      # the playhead never sits in a deleted part
     Track-Edits; Show-AiButton
     Show-Captions; Show-Props; Draw-Timeline; (N 'ApplyButton').IsEnabled = [bool]$script:clip -and -not $script:job -and (Test-Path $script:clip.Src); (N 'ResetButton').IsEnabled = [bool]$script:clip -and (Get-Dirty) }
-function Get-PlayheadSrc { $sv = FinToSrc $script:lastPos; if ($null -eq $sv) { Set-Status 'The playhead is in the opening tease, which is a preview of the payoff and cannot be cut or used as a start or end. Move it past the tease.'; return $null }; return $sv }
-function Get-SrcAt([double]$f) { $sv = FinToSrc $f; if ($null -eq $sv) { Set-Status 'That is in the opening tease, which is a preview of the payoff and cannot be cut or used as a start or end. Go past the tease.'; return $null }; return $sv }
+function Get-PlayheadSrc { $sv = FinToSrc $script:lastPos; if ($null -eq $sv) { Set-Status 'The playhead is in the opening tease, which is a preview of the key moment and cannot be cut or used as a start or end. Move it past the tease.'; return $null }; return $sv }
+function Get-SrcAt([double]$f) { $sv = FinToSrc $f; if ($null -eq $sv) { Set-Status 'That is in the opening tease, which is a preview of the key moment and cannot be cut or used as a start or end. Go past the tease.'; return $null }; return $sv }
 function Set-StartAt([double]$f) {
     if (-not $script:clip) { return $false }; $sv = Get-SrcAt $f; if ($null -eq $sv) { return $false }
-    if ($script:hookShaped -and $sv -gt $script:payoff - 2) { Set-Status 'That is too close to the payoff. A clip with the hook structure needs at least 2 seconds of build-up before it.'; return $false }
+    if ($script:hookShaped -and $sv -gt $script:payoff - 2) { Set-Status 'That is too close to the key moment. A clip with the hook structure needs at least 2 seconds of build-up before it.'; return $false }
     if ($sv -gt $script:endS - 3) { Set-Status 'That would leave under 3 seconds of clip.'; return $false }
     $script:startS = [Math]::Round($sv, 2); $script:sel = $null; Refresh-All; Set-Status 'The clip starts here now. Ctrl+Z undoes it.'; return $true
 }
 function Set-EndAt([double]$f) {
     if (-not $script:clip) { return $false }; $sv = Get-SrcAt $f; if ($null -eq $sv) { return $false }
-    if ($script:hookShaped -and $sv -lt $script:payoff + 1) { Set-Status 'That is before the payoff has landed. End a little later.'; return $false }
+    if ($script:hookShaped -and $sv -lt $script:payoff + 1) { Set-Status 'That is before the key moment has landed. End a little later.'; return $false }
     if ($sv -lt $script:startS + 3) { Set-Status 'That would leave under 3 seconds of clip.'; return $false }
     $script:endS = [Math]::Round($sv, 2); $script:sel = $null; Refresh-All; Set-Status 'The clip ends here now. Ctrl+Z undoes it.'; return $true
 }

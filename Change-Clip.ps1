@@ -211,20 +211,20 @@ Rules: the payoff must stay at least 8 seconds into the source highlight and the
             if ($a -match '(?i)\b(no|remove|without|turn off|hide)\b.{0,12}\bcaptions?\b') { $p.captions = $false; $said += 'captions are off' }
             elseif ($a -match '(?i)\b(add|show|turn on)\b.{0,12}\bcaptions?\b') { $p.captions = $true; $said += 'captions are on' }
             if ($a -match '(?i)\b(caption|captions|style|subtitles?)\b') { foreach ($sn in $styles) { if ($a -match "(?i)\b$sn\b") { $p.caption_style = $sn; $said += "captions use the $sn style"; break } } }
-            $m2 = [regex]::Match($a, '(?i)\bpay-?off\b.*?(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds?)?\s*(earlier|sooner|later)')
-            if ($m2.Success) { $d = [double]::Parse($m2.Groups[1].Value, $inv); if ($m2.Groups[2].Value -eq 'later') { $p.payoff = $cur.payoff + $d } else { $p.payoff = $cur.payoff - $d }; $said += "payoff moved to $([int]$p.payoff) seconds into the highlight" }
+            $m2 = [regex]::Match($a, '(?i)\b(?:pay-?off|key[- ]?moment)\b.*?(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds?)?\s*(earlier|sooner|later)')
+            if ($m2.Success) { $d = [double]::Parse($m2.Groups[1].Value, $inv); if ($m2.Groups[2].Value -eq 'later') { $p.payoff = $cur.payoff + $d } else { $p.payoff = $cur.payoff - $d }; $said += "key moment moved to $([int]$p.payoff) seconds into the highlight" }
             $m3 = [regex]::Match($a, '(?i)\bstart\w*\b.*?(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds?)?\s*(earlier|sooner|later)')
-            if ($m3.Success) { $d = [double]::Parse($m3.Groups[1].Value, $inv); if ($m3.Groups[2].Value -eq 'later') { $p.bridge_seconds = $cur.bridge_seconds - $d } else { $p.bridge_seconds = $cur.bridge_seconds + $d }; $said += "starts $([int]$p.bridge_seconds) seconds before the payoff" }
-            elseif ($a -match '(?i)\b(shorter|faster|tighter|trim)\b') { $p.bridge_seconds = $cur.bridge_seconds - 4; $said += "shorter build-up ($([int]$p.bridge_seconds) seconds before the payoff)" }
-            elseif ($a -match '(?i)\b(longer|more build|start earlier|more context)\b') { $p.bridge_seconds = $cur.bridge_seconds + 5; $said += "longer build-up ($([int]$p.bridge_seconds) seconds before the payoff)" }
-            if ($a -match '(?i)\bend\w*\b.{0,12}\b(sooner|earlier)\b') { $p.resolution_seconds = $cur.resolution_seconds - 2; $said += 'ends sooner after the payoff' }
-            elseif ($a -match '(?i)(\bend\w*\b.{0,12}\blater\b|more reaction)') { $p.resolution_seconds = $cur.resolution_seconds + 3; $said += 'runs longer after the payoff' }
+            if ($m3.Success) { $d = [double]::Parse($m3.Groups[1].Value, $inv); if ($m3.Groups[2].Value -eq 'later') { $p.bridge_seconds = $cur.bridge_seconds - $d } else { $p.bridge_seconds = $cur.bridge_seconds + $d }; $said += "starts $([int]$p.bridge_seconds) seconds before the key moment" }
+            elseif ($a -match '(?i)\b(shorter|faster|tighter|trim)\b') { $p.bridge_seconds = $cur.bridge_seconds - 4; $said += "shorter build-up ($([int]$p.bridge_seconds) seconds before the key moment)" }
+            elseif ($a -match '(?i)\b(longer|more build|start earlier|more context)\b') { $p.bridge_seconds = $cur.bridge_seconds + 5; $said += "longer build-up ($([int]$p.bridge_seconds) seconds before the key moment)" }
+            if ($a -match '(?i)\bend\w*\b.{0,12}\b(sooner|earlier)\b') { $p.resolution_seconds = $cur.resolution_seconds - 2; $said += 'ends sooner after the key moment' }
+            elseif ($a -match '(?i)(\bend\w*\b.{0,12}\blater\b|more reaction)') { $p.resolution_seconds = $cur.resolution_seconds + 3; $said += 'runs longer after the key moment' }
             if ($a -match "(?i)(no tease|without the tease|don'?t open on|skip the (glimpse|tease))") { $p.open_on_tease = $false; $said += 'opens straight on the build-up' }
             foreach ($ln in 'gameplay', 'story', 'fill', 'fit') { if ($a -match "(?i)\b$ln\b.{0,10}\b(layout|cut|version|format)\b|\b(as|in|to)\b\s+(the\s+)?$ln\b") { $p.layout = $ln; $said += "made as $($LayoutName[$ln])"; break } }
             if ($a -match '(?i)\b(hook|opening) cut\b' -and $layout -ne 'hook') { $p.layout = 'hook'; $said += 'made as Opening cut' }
             if ($a -match '(?i)\bwasted\b') { if ($a -match '(?i)\b(no|remove|without|take off|drop)\b') { $p.ending = 'none'; $said += 'WASTED ending removed' } else { $p.ending = 'wasted'; $said += 'WASTED ending added' } }
         }
-        if (-not $said) { Finish $false "I could not work out that change with the simple rules. Connect Claude on the Home tab to ask in your own words, or try one of these: `"headline: ...`", `"re-hook: ...`", `"yellow captions`", `"no captions`", `"shorter`", `"start 5 seconds earlier`", `"payoff 2 seconds later`", `"end sooner`"." '' '' $how }
+        if (-not $said) { Finish $false "I could not work out that change with the simple rules. Connect Claude on the Home tab to ask in your own words, or try one of these: `"headline: ...`", `"re-hook: ...`", `"yellow captions`", `"no captions`", `"shorter`", `"start 5 seconds earlier`", `"key moment 2 seconds later`", `"end sooner`"." '' '' $how }
         $p.summary = 'Changed: ' + ($said -join '; ') + '.'; $p.cannot = $null
         $plan = [pscustomobject]$p
     }

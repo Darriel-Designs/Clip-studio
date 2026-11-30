@@ -133,7 +133,7 @@ $(Get-ClipThemeXaml $c)
           </Grid>
           <Grid Margin="0,10,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Button x:Name="PayoffButton" Tag="&#xE7C1;" Style="{StaticResource Pill}" Height="44" Content="Payoff is here" ToolTip="Pause on the big moment, then press this. The cuts are built around it."/>
+            <Button x:Name="PayoffButton" Tag="&#xE7C1;" Style="{StaticResource Pill}" Height="44" Content="Key moment is here" ToolTip="Pause on the big moment, then press this. The cuts are built around it."/>
             <TextBlock x:Name="PayoffText" Grid.Column="1" Text="" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,10,0"/>
           </Grid>
           <Border HorizontalAlignment="Left" CornerRadius="12" Background="$($c.Track)" Padding="3" Margin="0,10,0,0" ToolTip="Switch between the clip before it is made and the versions already made"><WrapPanel x:Name="Versions" Orientation="Horizontal"/></Border>
@@ -158,16 +158,16 @@ $(Get-ClipThemeXaml $c)
               <Expander x:Name="FoldWhy" Style="{StaticResource Fold}" Header="Why?" Margin="0,4,0,0" IsExpanded="False" ToolTip="Why the tool picked this clip.">
                 <TextBlock x:Name="WhyText" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
               </Expander>
-              <Expander x:Name="FoldWhyMore" Style="{StaticResource Fold}" Header="How it opens, and where the payoff is" Margin="0,0,0,0" IsExpanded="False">
+              <Expander x:Name="FoldWhyMore" Style="{StaticResource Fold}" Header="How it opens, and where the key moment is" Margin="0,0,0,0" IsExpanded="False">
                 <StackPanel>
                   <TextBlock Text="Hook" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,2,0,1"/>
                   <TextBlock x:Name="HookNote" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
-                  <TextBlock Text="Payoff" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,8,0,1"/>
+                  <TextBlock Text="Key moment" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Margin="0,8,0,1"/>
                   <TextBlock x:Name="PayoffNote" Text="" Style="{StaticResource Sub}" LineHeight="17"/>
                 </StackPanel>
               </Expander>
-              <Expander x:Name="FoldGloss" Style="{StaticResource Fold}" Header="What the terms mean" ToolTip="What Hook, Bridge, Re-hook, Payoff and Resolution mean." Margin="0,0,0,0" IsExpanded="False">
-                <TextBlock Style="{StaticResource Sub}" LineHeight="17" FontSize="11.5"><Run FontWeight="SemiBold" Text="Hook"/><Run Text=": the first 1 to 3 seconds, the reason to keep watching. It never shows the outcome.  "/><Run FontWeight="SemiBold" Text="Bridge"/><Run Text=": the build-up, only what is needed to follow what is coming.  "/><Run FontWeight="SemiBold" Text="Re-hook"/><Run Text=": a line just before the payoff, for anyone about to leave.  "/><Run FontWeight="SemiBold" Text="Payoff"/><Run Text=": the event that answers the hook. It comes late, never in the first seconds.  "/><Run FontWeight="SemiBold" Text="Resolution"/><Run Text=": a few seconds of reaction, then the clip ends."/></TextBlock>
+              <Expander x:Name="FoldGloss" Style="{StaticResource Fold}" Header="What the terms mean" ToolTip="What Hook, Bridge, Re-hook, Key moment and Resolution mean." Margin="0,0,0,0" IsExpanded="False">
+                <TextBlock Style="{StaticResource Sub}" LineHeight="17" FontSize="11.5"><Run FontWeight="SemiBold" Text="Hook"/><Run Text=": the first 1 to 3 seconds, the reason to keep watching. It never shows the outcome.  "/><Run FontWeight="SemiBold" Text="Bridge"/><Run Text=": the build-up, only what is needed to follow what is coming.  "/><Run FontWeight="SemiBold" Text="Re-hook"/><Run Text=": a line just before the key moment, for anyone about to leave.  "/><Run FontWeight="SemiBold" Text="Key moment"/><Run Text=": the event that answers the hook. It comes late, never in the first seconds.  "/><Run FontWeight="SemiBold" Text="Resolution"/><Run Text=": a few seconds of reaction, then the clip ends."/></TextBlock>
               </Expander>
             </StackPanel>
           </Border>
@@ -176,8 +176,8 @@ $(Get-ClipThemeXaml $c)
             <TextBox MinHeight="44" x:Name="TitleBox" Style="{StaticResource Txt}" MaxLength="60" ToolTip="The headline shown at the start. Example: This police chase went wrong"/>
             <TextBlock Text="Story" Style="{StaticResource Head}" Margin="4,14,0,7"/>
             <TextBox x:Name="StoryBox" Style="{StaticResource Txt}" Height="84" MaxLength="400" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" ToolTip="The set-up and what happens. Kept with the clip and carried into the CapCut project name and notes."/>
-            <TextBlock Text="Re-hook line" Style="{StaticResource Head}" Margin="4,14,0,7" ToolTip="A line just before the payoff, for anyone about to leave."/>
-            <TextBox MinHeight="44" x:Name="RehookBox" Style="{StaticResource Txt}" MaxLength="40" ToolTip="A line just before the payoff, for anyone about to leave."/>
+            <TextBlock Text="Re-hook line" Style="{StaticResource Head}" Margin="4,14,0,7" ToolTip="A line just before the key moment, for anyone about to leave."/>
+            <TextBox MinHeight="44" x:Name="RehookBox" Style="{StaticResource Txt}" MaxLength="40" ToolTip="A line just before the key moment, for anyone about to leave."/>
             <TextBlock Text="Who edits it" Style="{StaticResource Head}" Margin="4,14,0,7"/>
             <Border CornerRadius="11" Background="$($c.Track)" Padding="3">
               <UniformGrid Rows="1">
@@ -229,7 +229,7 @@ $formatCards
               <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="6"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="6"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Border CornerRadius="10" Background="$($c.Track)" Padding="8,0" Height="44">
-                  <TextBox x:Name="ChatBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" FontSize="13" VerticalContentAlignment="Center" MaxLength="600" ToolTip="Ask about this clip, then press Enter. Claude can say if it is worth making, what the hook should say, where the payoff is and which formats. When you are happy, say make it. It has what is said and six frames, not the video. Answers take up to a minute."/>
+                  <TextBox x:Name="ChatBox" Background="Transparent" BorderThickness="0" Foreground="$($c.Text)" CaretBrush="$($c.Text)" FontSize="13" VerticalContentAlignment="Center" MaxLength="600" ToolTip="Ask about this clip, then press Enter. Claude can say if it is worth making, what the hook should say, where the key moment is and which formats. When you are happy, say make it. It has what is said and six frames, not the video. Answers take up to a minute."/>
                 </Border>
                 <Button x:Name="ChatSend" Tag="&#xE724;" Grid.Column="2" Style="{StaticResource Pill}" Height="44" FontSize="13" Content="Send"/>
                 <Button x:Name="ChatClear" Grid.Column="4" Style="{StaticResource Pill}" Height="44" FontSize="12.5" Content="Clear" ToolTip="Forget this chat and start over for this clip."/>
@@ -334,7 +334,7 @@ function Set-Status([string]$t, [string]$tip = '') { (N 'StatusText').Text = $t;
 function Show-Payoff {
     # the Hook cut is built backwards from the payoff: up to 14 s of bridge before it, about 6 s of resolution after
     $p = $script:payoff
-    (N 'PayoffText').Text = if ($p -lt 8) { "Payoff at $(Fmt $p): too early, no room for a build-up" } else { "Payoff at $(Fmt $p). Hook cut: about $([int](2 + [Math]::Min(14, $p) + 6)) s" }
+    (N 'PayoffText').Text = if ($p -lt 8) { "Key moment at $(Fmt $p): too early, no room for a build-up" } else { "Key moment at $(Fmt $p). Hook cut: about $([int](2 + [Math]::Min(14, $p) + 6)) s" }
 }
 function Play-File([string]$file, [double]$at = 0) {
     $m = N 'Media'; $m.Stop(); $script:playing = $false; Set-PlayLook $false
@@ -377,7 +377,7 @@ function Select-Clip($clip) {
         if ($recD) { (N 'InfoText').ToolTip = (N 'InfoText').Text; (N 'InfoText').Text = "$($recD.ToString('ddd d MMM', [Globalization.CultureInfo]::InvariantCulture)) stream, at $atT. Ranked $($clip.Rank)." } }
     (N 'WhyText').Text = if ($meta -and $meta.why) { [string]$meta.why } elseif ($meta -and $meta.reason) { [string]$meta.reason } else { 'No note was kept for this clip. It was found before the tool started recording its reasons.' }
     (N 'HookNote').Text = $(if ($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim()) { 'NEEDS A HEADLINE: none was written for this clip, so none is put on it. Type one on the Edit tab. ' } else { '' }) + $(if ($meta -and $meta.hookNote) { [string]$meta.hookNote } else { 'No note on record.' })
-    (N 'PayoffNote').Text = if ($meta -and $meta.payoffNote) { [string]$meta.payoffNote } else { "Assumed to be $(Fmt $script:payoff) into the clip. Mark it yourself with Payoff is here." }
+    (N 'PayoffNote').Text = if ($meta -and $meta.payoffNote) { [string]$meta.payoffNote } else { "Assumed to be $(Fmt $script:payoff) into the clip. Mark it yourself with Key moment is here." }
     (N 'HookNote').ToolTip = $null; (N 'PayoffNote').ToolTip = $null
     if ($c.Room) {      # short lines, each whole sentence kept as the tooltip of the same line (W-0560; the AI-tells audit L4, L5, L6)
         $hk = @(); if ($meta -and $meta.needsHeadline -and -not ([string]$meta.title).Trim()) { $hk += 'Needs a headline. Type one on the Edit tab.' }
@@ -481,9 +481,9 @@ $seek.Add_PreviewMouseLeftButtonDown({ $script:drag = $true })
 $seek.Add_PreviewMouseLeftButtonUp({ $media.Position = [TimeSpan]::FromSeconds($seek.Value); $script:drag = $false })
 $seek.Add_ValueChanged({ if ($script:drag) { $media.Position = [TimeSpan]::FromSeconds($seek.Value) } })
 (N 'PayoffButton').Add_Click({
-    if (-not $script:cur -or ($media.Source.LocalPath -ne $script:cur.Path -and -not $script:solo)) { Set-Status "Switch back to $RawName to mark the payoff."; return }
+    if (-not $script:cur -or ($media.Source.LocalPath -ne $script:cur.Path -and -not $script:solo)) { Set-Status "Switch back to $RawName to mark the key moment."; return }
     $script:payoff = [Math]::Round($media.Position.TotalSeconds, 1); Show-Payoff; Save-Fields; Start-FormatPreview
-    Set-Status "Payoff set at $(Fmt $script:payoff). The cuts are built around this moment."
+    Set-Status "Key moment set at $(Fmt $script:payoff). The cuts are built around this moment."
 })
 (N 'List').Add_SelectionChanged({ if ($script:quiet) { return }; $it = (N 'List').SelectedItem; if ($it) { if ($script:cur) { Save-Fields }; Select-Clip $it.Tag } })
 # Makes the clip from what the form says now. Returns $true when it started; otherwise the status line says why not.
@@ -492,7 +492,7 @@ function Start-MakeFromForm {
     if ($script:job) { Set-Status 'A clip is already being made. This one can be made when that is done.'; return $false }
     $formats = @($Layouts.Keys | Where-Object { (N "Fmt_$_").IsChecked })
     if (-not $formats) { Show-Tab 'ModeFormats'; Set-Status 'Tick at least one format first.'; return $false }
-    if ($formats -contains 'hook' -and $script:payoff -lt 8) { Set-Status "The payoff is marked $(Fmt $script:payoff) into this clip. A Hook cut needs the viewer to be hooked first and then wait for the payoff, so it has to be at least 8 seconds in. Mark a later payoff, or untick Hook cut."; return $false }
+    if ($formats -contains 'hook' -and $script:payoff -lt 8) { Set-Status "The key moment is marked $(Fmt $script:payoff) into this clip. A Hook cut needs the viewer to be hooked first and then wait for the key moment, so it has to be at least 8 seconds in. Mark a later key moment, or untick Hook cut."; return $false }
     if ($formats -contains 'hook' -and -not ([string](N 'TitleBox').Text).Trim()) { Show-Tab 'ModeEdit'; Set-Status 'The Hook cut needs a hook. Say what this clip is in the first box, or untick Hook cut.'; (N 'TitleBox').Focus() | Out-Null; return $false }
     Set-Status 'Starting...'; (N 'MakeButton').IsEnabled = $false; $win.Dispatcher.Invoke([Action] { }, [Windows.Threading.DispatcherPriority]::Render)
     Save-Fields; Start-Convert 'make'
@@ -611,7 +611,7 @@ function Set-FormFromChat([string]$json) {
     if (& $has 'headline') { (N 'TitleBox').Text = ([string]$f.headline).Trim(); $did += 'headline' }
     if (& $has 'story') { (N 'StoryBox').Text = ([string]$f.story).Trim(); $did += 'story' }
     if (& $has 'rehook') { (N 'RehookBox').Text = ([string]$f.rehook).Trim(); $did += 're-hook line' }
-    if (& $has 'payoff') { try { $p = [double]$f.payoff; if ($p -ge 0 -and $p -lt $script:dur) { $script:payoff = [Math]::Round($p, 1); Show-Payoff; Start-FormatPreview; $did += "payoff at $(Fmt $script:payoff)" } } catch { Add-SilentError $_ } }
+    if (& $has 'payoff') { try { $p = [double]$f.payoff; if ($p -ge 0 -and $p -lt $script:dur) { $script:payoff = [Math]::Round($p, 1); Show-Payoff; Start-FormatPreview; $did += "key moment at $(Fmt $script:payoff)" } } catch { Add-SilentError $_ } }
     if (& $has 'formats') { $want = @($f.formats | ForEach-Object { ([string]$_).ToLower() }); if (@($want | Where-Object { $Layouts.Contains($_) })) { foreach ($l in $Layouts.Keys) { (N "Fmt_$l").IsChecked = ($want -contains $l) }; $did += 'formats' } }
     $metaSet = @{}
     if (& $has 'caption_from') { $cf = ([string]$f.caption_from).ToLower(); if (@('me', 'game', 'both') -contains $cf -and ($cf -eq 'both' -or $script:hasTracks)) { $script:quietSeg = $true; foreach ($n in 'CapBoth', 'CapMe', 'CapGame') { (N $n).IsChecked = ([string](N $n).Tag -eq $cf) }; $script:quietSeg = $false; $metaSet.captionFrom = $cf; $did += "captions from $cf" } }
@@ -760,7 +760,7 @@ function Get-VideoSeconds([string]$file) {
     Set-ClipMeta $clip @{ tailAdded = [Math]::Round($tail + $gained, 1) }
     Write-Log "$($clip.Base): end moved $([Math]::Round($gained, 1)) s later"
     Select-Clip $clip; Play-File $clip.Path ([Math]::Max(0.0, $oldDur - 3))
-    Set-Status "Added $([int][Math]::Round($gained)) seconds to the end. Press again for more. If the big moment is now later, mark it with Payoff is here. Versions made before still have the old ending: press Make clip to get one with the new one."
+    Set-Status "Added $([int][Math]::Round($gained)) seconds to the end. Press again for more. If the big moment is now later, mark it with Key moment is here. Versions made before still have the old ending: press Make clip to get one with the new one."
 })
 (N 'CloseButton').Add_Click({ $win.Close() })
 
