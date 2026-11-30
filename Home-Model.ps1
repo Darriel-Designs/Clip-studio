@@ -89,8 +89,8 @@ function Get-HomeRecSize($file) { if ($file.Length -ge 1e9) { return ('{0:N1} GB
 # Moved from Clip-Home.ps1:368-369 (New-RecItem): the row's chips.
 function Get-HomeRecChips($r) {
     $chips = @()
-    $chips += $(if ($r.Highlights) { [ordered]@{ Text = "$($r.Highlights) clips"; Kind = 'on' } } else { [ordered]@{ Text = 'no clips yet'; Kind = '' } })
-    if ($r.Parts) { $chips += [ordered]@{ Text = "$($r.Parts) parts"; Kind = '' } } elseif ($r.File.Length -gt 1e9) { $chips += [ordered]@{ Text = 'not split'; Kind = '' } }
+    $chips += $(if ($r.Highlights) { [ordered]@{ Text = "$($r.Highlights) clip$(if ($r.Highlights -ne 1) { 's' })"; Kind = 'on' } } else { [ordered]@{ Text = 'no clips yet'; Kind = '' } })
+    if ($r.Parts) { $chips += [ordered]@{ Text = "$($r.Parts) part$(if ($r.Parts -ne 1) { 's' })"; Kind = '' } } elseif ($r.File.Length -gt 1e9) { $chips += [ordered]@{ Text = 'not split'; Kind = '' } }
     return @($chips)
 }
 # Moved from Clip-Home.ps1:432-437 (Update-Buttons): the count and split lines of the chosen recording, and whether it can be split.
@@ -98,7 +98,7 @@ function Get-HomeRecCounts($r) {
     $f = $r.File
     return [ordered]@{
         CountText = $(if ($r.Highlights) { "$($r.Highlights) clip$(if ($r.Highlights -ne 1) { 's' }) found" } else { 'No clips found yet' })
-        SplitText = $(if ($r.Parts) { "Split into $($r.Parts) parts" } elseif ($f.Length -gt 1e9) { 'Not split yet' } else { 'Under 1 GB: no need to split' })
+        SplitText = $(if ($r.Parts) { "Split into $($r.Parts) part$(if ($r.Parts -ne 1) { 's' })" } elseif ($f.Length -gt 1e9) { 'Not split yet' } else { 'Under 1 GB: no need to split' })
         Splittable = [bool]($f.Length -gt 1e9 -and $r.Parts -eq 0)
     }
 }
