@@ -144,6 +144,11 @@ Check 'no word on any page says payoff, in a label, a line or a tip: the page sa
     $lib = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\library\page.js'))
     if ($lib -notmatch 'function keyMoment' -or $lib -notmatch 'keyMoment\(p\[1\]\)') { throw 'the Why? fold does not run its words through keyMoment()' }
 }
+Check 'the shell''s missing-tool line: its tip holds only what the line does not already say (the short sentence is never read twice)' {
+    $app = [IO.File]::ReadAllText((Join-Path $root 'Web\app.js'))
+    if ($app -match 'UI\.tip\(tn, whole\)') { throw 'the tool line''s tip is the whole message again, so it repeats the line''s own sentence' }
+    if ($app -notmatch 'whole\.slice\(cut\[1\]\.length\)' -or $app -notmatch 'UI\.tip\(tn, rest\)') { throw 'the tool line''s tip is not the rest of the message' }
+}
 Check 'the page''s files are ASCII only, with LF line endings; its styles are all scoped under its own page and type no colour of their own' {
     foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'Web\pages\library') -File) + @(Get-Item (Join-Path $root 'Routes\library.ps1'), $PSCommandPath)) {
         $b = [IO.File]::ReadAllBytes($f.FullName); foreach ($x in $b) { if ($x -gt 127) { throw "$($f.Name) has a byte over 127" } }

@@ -373,13 +373,14 @@
     buildMenu();
     shell.facts = f; (f.Pages || []).forEach(function (k) { shell.exists[k] = true; }); setCounts(f);
     // M22: a missing tool (ffmpeg, ffprobe), said once at the top: /api/shell's Missing ('' when nothing is missing).
-    // ONE short line, the whole sentence behind it as its tooltip (W-0560: no long sentence across the window). The words are the server's: the FIRST sentence of
-    // Missing is shown, and the whole of Missing is the tooltip.
+    // ONE short line, the rest of the words behind it as its tooltip (W-0560: no long sentence across the window). The words are the server's: the FIRST sentence of
+    // Missing is shown, and the rest of Missing is the tooltip.
     if (f.Missing && !$('tool-note')) {
       var tn = document.createElement('p'); tn.id = 'tool-note'; tn.setAttribute('role', 'status');
       var whole = String(f.Missing), cut = /^(.*?[.!?])\s+\S/.exec(whole);
       tn.textContent = cut ? cut[1] : whole;
-      if (cut) { UI.tip(tn, whole); }
+      var rest = cut ? whole.slice(cut[1].length).trim() : '';      // the tip holds only what the line does not already say (AMBER 11-30: the short sentence was read twice)
+      if (rest) { UI.tip(tn, rest); }
       $('page-note').parentNode.insertBefore(tn, $('page-note'));
       // The page area gives the line its height: the host is padded at its top by the line's own box, measured (no fixed number: the line may wrap), and by nothing when the
       // line is not on show. So a page that fills the host still ends where the host ends, and each page's own fit rules work as with no line at all.
