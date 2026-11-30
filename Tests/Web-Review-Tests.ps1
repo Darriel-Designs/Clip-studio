@@ -535,12 +535,14 @@ else {
                     Test-RvSame $probe.afterAll.head 'Found clips [3], 2 streams' 'All'; Test-RvSame $probe.afterAll.rows 3 'rows'; Test-RvSame $probe.afterAll.allDisabled $true 'All off when shown'
                     if ($probe.afterOlderFromAll -notmatch '^Found clips \[\d\], stream 1 of 2$') { throw "after the stepper: '$($probe.afterOlderFromAll)'" }
                 }
-                Check 'the page in headless Edge: keyboard and look: every control a native button or field, no positive tabindex, focus goes left to right by column, the focus ring shows; every shown target 44 px or more; gold only on the menu''s page and Make clip; no middle dot; nothing made from HTML' {
+                Check 'the page in headless Edge: keyboard and look: every control a native button or field, no positive tabindex, focus goes left to right by column, the focus ring shows; every shown target 44 px or more; gold only on the menu''s page, Make clip and the app''s own mark in the header (the Dock mark: not a control); no middle dot; nothing made from HTML' {
                     Test-RvSame $probe.positiveTabindex 0 'tabindex > 0'; Test-RvSame $probe.nonButtonClickables 0 'clickables that are not buttons'
                     Test-RvSame $probe.focusColumns 'LMR' 'the focus order by column'
                     if (-not $probe.focusRingOnMake.focusVisible -or $probe.focusRingOnMake.outline -notmatch '^solid 2px') { throw "Make clip's ring: $($probe.focusRingOnMake | ConvertTo-Json -Compress)" }
                     if (@($probe.under44).Count) { throw "under 44 px: $($probe.under44 -join '; ')" }
-                    $g = @($probe.goldThings | Where-Object { $_ -notmatch '^(menu-row|name|cnt|ico|rv-make|words|ui-main)$' }); if ($g.Count) { throw "gold on: $($g -join ', ')" }
+                    # this sweep is over the whole window (#win), so it also meets the header's tile: the app's mark, drawn as its Dock icon since round 3 (e), whose clip is the look's
+                    # gold (app.css .logo-phone). It is the mark, not a control, and is exempt by its own name; what counts as gold is unchanged.
+                    $g = @($probe.goldThings | Where-Object { $_ -notmatch '^(menu-row|name|cnt|ico|rv-make|words|ui-main|logo-phone)$' }); if ($g.Count) { throw "gold on: $($g -join ', ')" }
                     if (@($probe.middleDots).Count) { throw "middle dots: $($probe.middleDots -join '; ')" }; if (@($probe.inlineHandlersOrScripts).Count) { throw 'inline handlers' }
                     $n = 0; foreach ($t in 'info', 'edit', 'formats', 'chat') { $n += @($probe.inventory.$t).Count }; [void]$rvNotes.Add("probe inventory: $n controls listed over the four tabs (More open)")
                 }
