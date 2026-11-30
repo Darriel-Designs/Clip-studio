@@ -23,7 +23,7 @@ $brandPanelH = $(if ($c.Room) { 544 } else { 440 }); $nextH = $(if ($c.Room) { 4
 # Control room: a short label where a sentence stood; the whole sentence is the control's tooltip (nothing is dropped)
 $brandSub = $(if ($c.Room) { 'Your page, as a stranger sees it' } else { 'Your page, as a stranger sees it. Every cover takes its colour, lettering and layout from here.' }); $brandSubTip = $(if ($c.Room) { ' ToolTip="Your page, as a stranger sees it. Every cover takes its colour, lettering and layout from here."' } else { '' })
 $punchSub = $(if ($c.Room) { 'CAPITALS or *stars* mark the punch words' } else { 'Words in CAPITALS, or between *stars*, are the punch words and get the accent.' }); $punchSubTip = $(if ($c.Room) { ' ToolTip="Words in CAPITALS, or between *stars*, are the punch words and get the accent."' } else { '' })
-# The swatches and the three colours' names come from Brand-Model.ps1, shared with the web page (Routesrand.ps1).
+# The swatches and the three colours' names come from Brand-Model.ps1, shared with the web page (Routes\brand.ps1).
 . (Join-Path $PSScriptRoot 'Brand-Model.ps1')
 $swatches = $script:BrandSwatches
 $roles = @($script:BrandRoles | ForEach-Object { , @($_.Key, $_.Label, $_.Tip) })
