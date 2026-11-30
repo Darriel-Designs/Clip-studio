@@ -323,6 +323,24 @@ Check 'M27 (a): the Found clips stills job stops the one before in its -Before (
     foreach ($w in 'Get-RvPostClip', "Get-RvBodyNumber `$Body 'at' 0 21600", 'Stop-ClipJob $old', 'review: stopped the format stills before') { if (-not $before.Contains($w)) { throw "the -Before does not have '$w'" } }
     if (-not $start.Contains('Stop-ClipJob $old')) { throw 'the -Start loop that stops a job started meanwhile is gone' }
 }
+Check 'M27 (b): a request that fails is answered 500 and CLOSED before its log line is written (the line''s words unchanged); one that does not fail is closed and logs nothing here' {
+    $h = Invoke-SlChild 'm27b' @'
+$global:M27Order = New-Object Collections.ArrayList
+function Add-SilentError { param($e) }      # stand-ins after the load: nothing is written to the tree's errors.log or a log file
+function Write-ClipLog([string]$Text) { [void]$global:M27Order.Add('log:' + $Text) }
+function Invoke-ClipRequest($ctx) { if ($ctx.Request.HttpMethod -eq 'GET') { throw 'made to fail' } }
+function New-M27Ctx([string]$Method) {
+    $res = [pscustomobject]@{ StatusCode = 200 }
+    $res | Add-Member -MemberType ScriptMethod -Name Close -Value { [void]$global:M27Order.Add('close:' + $this.StatusCode) }
+    return [pscustomobject]@{ Request = [pscustomobject]@{ HttpMethod = $Method; Url = [Uri]'http://127.0.0.1:1/api/m27/fail' }; Response = $res }
+}
+Invoke-ClipServe (New-M27Ctx 'GET'); Say failOrder ($global:M27Order -join ' | ')
+$global:M27Order.Clear()
+Invoke-ClipServe (New-M27Ctx 'POST'); Say okOrder ($global:M27Order -join ' | ')
+'@
+    Test-SlSame $h.failOrder 'close:500 | log:error answering GET /api/m27/fail: made to fail' 'a failing request: what happened, in order'
+    Test-SlSame $h.okOrder 'close:200' 'a request that does not fail'
+}
 
 try { Remove-Item -LiteralPath $slTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
 if ($wsAlone) { Write-Output "$($script:pass) passed, $($script:fail) failed"; if ($script:fail) { exit 1 } }

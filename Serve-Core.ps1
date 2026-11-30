@@ -609,12 +609,17 @@ function Invoke-ClipProbeReport($req, $res) {
     Send-Text $res 200 'ok'
 }
 # A worker's whole turn with one request: never leaves the connection open.
+# M27 (b): a failed request is closed FIRST and logged after, so the browser is never kept waiting for the log's lock (the line is made before the close, as before).
 function Invoke-ClipServe($ctx) {
+    $failed = $null
     try { Invoke-ClipRequest $ctx } catch {
         Add-SilentError $_
-        try { Write-ClipLog "error answering $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath): $($_.Exception.Message)" } catch { }
+        try { $failed = "error answering $($ctx.Request.HttpMethod) $($ctx.Request.Url.AbsolutePath): $($_.Exception.Message)" } catch { }
         try { $ctx.Response.StatusCode = 500 } catch { }
-    } finally { try { $ctx.Response.Close() } catch { } }
+    } finally {
+        try { $ctx.Response.Close() } catch { }
+        if ($null -ne $failed) { try { Write-ClipLog $failed } catch { } }
+    }
 }
 
 # ---------- the pages' route files ----------
