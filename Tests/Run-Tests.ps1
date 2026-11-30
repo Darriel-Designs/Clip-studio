@@ -48,9 +48,7 @@ foreach ($f in $live) {
 # git's own list (git ls-files; without git, the tree but .git and node_modules); fonts and pictures are not read. Static only: this reads bytes and runs nothing.
 # The pattern is built from the codes, so this file holds no such byte itself.
 $ccPat = '[' + ((@(0..8) + @(11, 12) + @(14..31) + @(127) | ForEach-Object { '\x{0:X2}' -f $_ }) -join '') + ']'
-$ccAllow = @{      # exact path (as git lists it) = why the byte is still there
-    'Tests/Web-Stages-Tests.ps1' = 'Team A fixes its hex colour pattern (line 121) on another branch tonight'      # remove from this list when Team A's fix is merged
-}
+$ccAllow = @{ }      # exact path (as git lists it) = why the byte is still there. EMPTY, so the check is strict: the one entry (Tests/Web-Stages-Tests.ps1, its hex colour pattern) left when Team A's fix of that byte was merged (N2, 11-29)
 Check 'no tracked source file holds a control byte (0x00-0x08, 0x0B, 0x0C, 0x0E-0x1F, 0x7F); each one found is named as file:line (M25)' {
     if (-not (('a' + [char]8 + 'AI' + [char]8) -match $ccPat)) { throw 'the pattern misses a backspace' }; if (('\bAI\b' + [char]9 + [char]13 + [char]10) -match $ccPat) { throw 'the pattern finds tab, CR, LF or the text \b' }
     $ccExt = '.ps1', '.psm1', '.js', '.css', '.html', '.py', '.command', '.swift', '.md', '.json', '.txt', '.cmd', '.bat', '.vbs', '.sh'

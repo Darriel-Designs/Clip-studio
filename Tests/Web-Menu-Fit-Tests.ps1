@@ -115,28 +115,40 @@ return { fails: fails, seen: seen };
             if (-not $named.Count) { throw "check (b) did not report the box under the panel: $(@($hit.fails) -join ' | ')" }
             if (@($after.fails).Count) { throw "after the box was removed the page still fails: $(@($after.fails) -join ' | ')" }
         }
-        # THE OPENED CHECKS (AMBER 12:50): pressing 'N more passed' must not move Play clip, Previous or Next, they stay whole inside the window and uncovered, and 'Show fewer' folds it back to 8 rows.
+        # THE CHECKS LIST (AMBER 12:18, 12:50 and 1:03 pm). CLOSED: every failed or not-checked row, then as many passed rows as fit the band above the button, then 'N more passed'; the list does not
+        # scroll inside the page and the band is filled (less than 70 px, two rows, left free). OPENED: pressing that line must not move Play clip, Previous or Next, they stay whole inside the
+        # window and uncovered, every check shows, and 'Show fewer' folds it back to the closed list. No no-break space is written on the page (a test would read it back broken).
         $mfBtnJs = @'
 function rects() { return ['pv-play', 'pv-prev', 'pv-next'].map(function (id) { var e = document.getElementById(id), r = e.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return { id: id, t: Math.round(r.top), b: Math.round(r.bottom), l: Math.round(r.left), r: Math.round(r.right), inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, covered: !(hit === e || e.contains(hit)) }; }); }
 function wait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
-var out = { closed: rects(), rows0: document.querySelectorAll('#pv-checks .check').length, label0: (document.getElementById('pv-more') || {}).textContent || null };
+function rows() { return document.querySelectorAll('#pv-checks .check').length; }
+function label() { return (document.getElementById('pv-more') || {}).textContent || null; }
+var sc = document.getElementById('pv-checks-scroll'), list = document.getElementById('pv-checks'), all = ((window.ClipStudioPage.state || {}).clip || {}).Checks || [];
+var out = { total: all.length, bad: all.filter(function (k) { return k.Result !== 'pass'; }).length, closed: rects(), rows0: rows(), label0: label(),
+  over0: sc.scrollHeight - sc.clientHeight, free0: Math.round(sc.clientHeight - list.getBoundingClientRect().height),
+  nbsp: document.getElementById('page-preview').textContent.indexOf(String.fromCharCode(160)) >= 0, which: document.getElementById('pv-which').textContent };
 if (!document.getElementById('pv-more')) { return out; }
 document.getElementById('pv-more').click(); await wait(300);
-out.opened = rects(); out.rows1 = document.querySelectorAll('#pv-checks .check').length; out.label1 = (document.getElementById('pv-more') || {}).textContent || null;
+out.opened = rects(); out.rows1 = rows(); out.label1 = label();
 document.getElementById('pv-more').click(); await wait(300);
-out.fewer = rects(); out.rows2 = document.querySelectorAll('#pv-checks .check').length;
+out.fewer = rects(); out.rows2 = rows(); out.label2 = label();
 return out;
 '@
         foreach ($sz in @(@(1500, 980), @(1448, 860))) {
-            Check "the opened checks at $($sz[0])x$($sz[1]), menu open: Play clip, Previous and Next do not move and stay whole and uncovered; 'Show fewer' folds back to 8 rows" {
+            Check "the checks list at $($sz[0])x$($sz[1]), menu open: closed it fills the band with as many passed rows as fit and does not scroll; opened, Play clip, Previous and Next do not move and stay whole and uncovered; 'Show fewer' folds back to the closed list" {
                 [void](Get-MfFacts $ed ($mfMain.Url + '&page=preview&menu=open') 'preview' $sz[0] $sz[1])
                 $o = Invoke-WebJsBody $ed $mfBtnJs
-                if (-not $o.label0) { throw "the fixture clip has no 'N more passed' line (only $($o.rows0) rows): nothing to open" }
-                if ($o.rows0 -ne 8) { throw "closed shows $($o.rows0) rows, not 8" }
-                if ($o.label0 -notmatch '^\d+ more passed$') { throw "the closed line reads '$($o.label0)'" }
+                if ($o.nbsp) { throw 'a no-break space is written on the Preview page' }
+                if ($o.which -notmatch '^Clip \d+ of \d+, (heard|not heard yet)$') { throw "the tag line reads '$($o.which)'" }
+                if (-not $o.label0) { throw "the fixture clip has no 'N more passed' line (all $($o.rows0) of its $($o.total) checks fit the band): nothing to open" }
+                if ($o.rows0 -ge $o.total -or $o.rows0 -lt $o.bad) { throw "closed shows $($o.rows0) rows of $($o.total) checks ($($o.bad) of them failed or not checked): every failed or not-checked row and as many passed rows as fit, not all of them" }
+                if ($o.label0 -ne "$($o.total - $o.rows0) more passed") { throw "the closed line reads '$($o.label0)' with $($o.rows0) of $($o.total) rows shown" }
+                if ($o.over0 -gt 1) { throw "the closed list scrolls inside the page: it is $($o.over0) px taller than its band" }
+                if ($o.free0 -gt 70) { throw "the closed list leaves $($o.free0) px of its band empty: another passed row would fit" }
                 if ($o.label1 -ne 'Show fewer') { throw "the opened line reads '$($o.label1)'" }
-                if ($o.rows1 -le 8) { throw "opened shows only $($o.rows1) rows" }
-                if ($o.rows2 -ne 8) { throw "'Show fewer' leaves $($o.rows2) rows" }
+                if ($o.rows1 -ne $o.total) { throw "opened shows $($o.rows1) of the $($o.total) checks" }
+                if ($o.rows2 -ne $o.rows0) { throw "'Show fewer' leaves $($o.rows2) rows, not the $($o.rows0) it showed closed" }
+                if ($o.label2 -ne $o.label0) { throw "after 'Show fewer' the line reads '$($o.label2)', not '$($o.label0)'" }
                 foreach ($st in 'closed', 'opened', 'fewer') {
                     foreach ($b in @($o.$st)) {
                         if (-not $b.inside) { throw "$($b.id) is not whole inside the window ($st): top $($b.t) bottom $($b.b) left $($b.l) right $($b.r)" }

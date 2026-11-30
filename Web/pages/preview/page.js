@@ -30,8 +30,22 @@
       var ui = api.ui, el = api.el, approved = api.look === 'approved';
       root.setAttribute('data-fluid', '');      // this page fills whatever column it is given: the shell widens #content while it is shown
       var DOT = String.fromCharCode(183);      // the middle dot the approved look put between words (the engine's labels use a comma now)
-      var pv = { clip: null, idx: 0, count: 0, drag: false, at: 0, loadSeq: 0, checksOpen: false };
+      var pv = { clip: null, idx: 0, count: 0, drag: false, at: 0, loadSeq: 0, checksOpen: false, fitN: 8 };
       function $(id) { return document.getElementById(id); }
+      // Words that must stay together sit in one span the stylesheet keeps whole (.keep in page.css), with PLAIN spaces: a no-break space comes back from a headless probe as a broken
+      // character, and a test reads these lines. keepParts(node, ['Clip 1 of 2', 'not heard yet'], ', '): the line breaks only after a separator, so no word and no number is left alone.
+      // keepEnd(node, 'a check name'): its last two words stay together (a pair over 32 letters is left to wrap as it will).
+      function keepParts(node, parts, sep) {
+        ui.clear(node); var tail = String(sep).replace(/\s+$/, '');
+        parts.forEach(function (p, i) { if (i) { node.appendChild(document.createTextNode(' ')); } node.appendChild(el('span', 'keep', String(p) + (i < parts.length - 1 ? tail : ''))); });
+        return node;
+      }
+      function keepEnd(node, text) {
+        ui.clear(node); var t = String(text), m = /^(?:(.*\S) )?(\S+ \S+)$/.exec(t);
+        if (!m || m[2].length > 32) { node.textContent = t; return node; }
+        if (m[1]) { node.appendChild(document.createTextNode(m[1] + ' ')); }
+        node.appendChild(el('span', 'keep', m[2])); return node;
+      }
 
       // ---------- the structure (ids as the proof's, so its measurements still hold) ----------
       var block = ui.videoBlock({ blur: approved, onTime: function (t) { if (!pv.drag) { pv.at = t; setPlayhead(t); } }, onPlay: setPlayLook, onPause: setPlayLook, onEnded: function () { setPlayhead(block.video.currentTime); }, onError: videoError });
@@ -55,6 +69,8 @@
       insp.appendChild(figs);
       if (approved) { var hc = ui.sectionLabel('CHECKS'); hc.classList.add('head-checks'); insp.appendChild(hc); }
       var scroll = el('div', { id: 'pv-checks-scroll' }); scroll.appendChild(el('div', { id: 'pv-checks' })); insp.appendChild(scroll);
+      function refitChecks() { if (pv.clip && !pv.checksOpen) { buildChecks(pv.clip); } }      // the closed list is fitted to the band again; an opened list is left as he opened it
+      if (window.ResizeObserver) { var lastBand = ''; new ResizeObserver(function () { var k = scroll.clientWidth + 'x' + scroll.clientHeight; if (k === lastBand) { return; } lastBand = k; refitChecks(); }).observe(scroll); }      // the window changed the band (or the page was just shown)
       var play = ui.mainButton('PLAY CLIP', { hint: 'SPACE', tip: 'Play or pause this clip (Space).', onClick: togglePlay }); play.id = 'pv-play'; play.querySelector('.words').id = 'pv-play-text'; insp.appendChild(play);
       var pn = el('div', 'prevnext');
       // Previous and Next: the words and the Left and Right keys say it; no chevrons (ruling 13). The approved look had them.
@@ -131,8 +147,8 @@
       function setWhich() {
         var w = $('pv-which');
         if (!pv.clip) { w.textContent = ''; return; }
-        w.textContent = approved ? ('CLIP ' + (pv.idx + 1) + ' OF ' + pv.count + ' ' + DOT + ' ' + (pv.clip.Seen ? 'HEARD' : 'NOT YET HEARD'))
-          : ('Clip ' + (pv.idx + 1) + ' of ' + pv.count + ', ' + (pv.clip.Seen ? 'heard' : 'not heard yet')).split(', ').map(function (p) { return p.replace(/ /g, '\u00a0'); }).join(', ');      // breaks only at the comma
+        if (approved) { w.textContent = 'CLIP ' + (pv.idx + 1) + ' OF ' + pv.count + ' ' + DOT + ' ' + (pv.clip.Seen ? 'HEARD' : 'NOT YET HEARD'); return; }
+        keepParts(w, ['Clip ' + (pv.idx + 1) + ' of ' + pv.count, pv.clip.Seen ? 'heard' : 'not heard yet'], ', ');      // breaks only at the comma
       }
       function setPlayhead(t) {
         var c = pv.clip; var len = (c && c.Length > 0) ? c.Length : 0;
@@ -192,30 +208,39 @@
         }
       }
       if (window.ResizeObserver) { new ResizeObserver(thinTicks).observe(cvs); }
+      // The checks list (AMBER 12:18, 12:50, 1:03 pm). The list has the band between the labels and the main button, and nothing here can move Play clip, Previous or Next (page.css).
+      // Every check that FAILED or was NOT CHECKED shows, always, first. CLOSED: the passed ones follow, as many as fit the band (measured, about 11 at 1500 x 980; not a fixed 8), then
+      // ONE line, 'N more passed'; nothing scrolls. OPENED (he pressed that line): every check shows, the rows tighten (26 px, 12 px mono), and only where they still cannot fit does the
+      // list area alone scroll; the line reads 'Show fewer' and folds it back.
       function buildChecks(c) {
-        var box = $('pv-checks'); ui.clear(box);
-        if (!c || !(c.Checks && c.Checks.length)) { box.appendChild(el('p', 'nochecks', 'No checks on record for this clip.')); return; }
-        // No list that scrolls: every check that failed or was not checked shows, always, at the top; the passed ones fill what is left up to 8 rows in all; then ONE line, 'N more passed',
-        // which opens the rest in place (AMBER 12:18).
-        var bad = c.Checks.filter(function (k) { return k.Result !== 'pass'; }), good = c.Checks.filter(function (k) { return k.Result === 'pass'; });
-        var room = Math.max(0, 8 - bad.length), shown = bad.concat(pv.checksOpen ? good : good.slice(0, room));
-        shown.forEach(function (ck) {
+        var box = $('pv-checks'); ui.clear(box); scroll.classList.remove('spill'); scroll.scrollTop = 0;      // a list he scrolled while it was open starts at its top again
+        if (!c || !(c.Checks && c.Checks.length)) { scroll.classList.remove('opened'); box.appendChild(el('p', 'nochecks', 'No checks on record for this clip.')); return; }
+        var bad = c.Checks.filter(function (k) { return k.Result !== 'pass'; }), good = c.Checks.filter(function (k) { return k.Result === 'pass'; }), open = !!pv.checksOpen;
+        function makeRow(ck) {
           var row = el('div', 'check');
-          row.appendChild(el('span', 'name', ck.Name ? String(ck.Name).replace(/ (\S+)$/, '\u00a0$1') : 'A check with no name'));      // the last two words stay together
+          row.appendChild(keepEnd(el('span', 'name'), ck.Name || 'A check with no name'));      // the last two words stay together
           if (ck.Result === 'pass') { var p = el('span', 'pass'); p.appendChild(api.icon('check', 2)); p.setAttribute('aria-label', 'passed'); row.appendChild(p); }
           else {
             var word = ck.Result === 'fail' ? 'failed' : (ck.Result ? ck.Result : 'not on record');
             row.appendChild(el('span', ck.Result === 'fail' ? 'state bad' : 'state', word));
             var tip = [ck.Value, ck.Said].filter(function (s) { return !!s; }).join('\n'); if (tip) { row.title = tip; }
           }
-          box.appendChild(row);
-        });
-        scroll.classList.toggle('opened', pv.checksOpen);
-        if (good.length > room) {      // one line: 'N more passed' opens the rest in place; once opened it reads 'Show fewer' and folds it back to 8
-          var more = el('button', 'pv-more', pv.checksOpen ? 'Show fewer' : (good.length - room) + ' more passed'); more.type = 'button'; more.id = 'pv-more';
-          more.addEventListener('click', function () { pv.checksOpen = !pv.checksOpen; buildChecks(pv.clip); });
-          box.appendChild(more);
+          return row;
         }
+        scroll.classList.toggle('opened', open);
+        bad.forEach(function (ck) { box.appendChild(makeRow(ck)); });
+        var goodRows = good.map(function (ck) { return box.appendChild(makeRow(ck)); });
+        var more = el('button', 'pv-more', 'Show fewer'); more.type = 'button'; more.id = 'pv-more';
+        more.addEventListener('click', function () { pv.checksOpen = !pv.checksOpen; buildChecks(pv.clip); var again = $('pv-more'); if (again) { again.focus(); } });
+        if (open) { box.appendChild(more); return; }
+        // closed: passed rows come off the end, one at a time, until the list (with its 'N more passed' line) fits the band
+        var n = good.length;
+        function dropOne() { n -= 1; box.removeChild(goodRows[n]); if (!more.parentNode) { box.appendChild(more); } more.textContent = (good.length - n) + ' more passed'; }
+        function over() { return scroll.scrollHeight > scroll.clientHeight + 1; }
+        if (scroll.clientHeight > 0) { while (n > 0 && over()) { dropOne(); } }
+        else { while (n > Math.max(0, 8 - bad.length)) { dropOne(); } }      // the page is not laid out yet (it is hidden): 8 rows in all until the band can be measured (the observer above fits it then)
+        pv.fitN = n;
+        scroll.classList.toggle('spill', scroll.clientHeight > 0 && over());      // the failed and not-checked rows alone are taller than the band: they must all be reachable, so only then may the closed list scroll
       }
       function showNone() {
         pv.clip = null; pv.idx = -1; emptyRoom(true);
@@ -249,7 +274,7 @@
         var sep = approved ? (' ' + DOT + ' ') : ', ';
         var parts = []; if (c.Opening) { parts.push(c.Opening); } if (c.SongPct !== null && c.SongPct !== undefined) { parts.push(c.SongPct + '% song'); }
         if (c.Length !== null && c.Length !== undefined) { var secs = roundEven(c.Length); parts.push(secs + ' second' + (secs !== 1 ? 's' : '')); }
-        var nums = $('pv-numbers'); nums.textContent = parts.map(function (p) { return String(p).replace(/ /g, '\u00a0'); }).join(sep); nums.hidden = !parts.length;      // a line breaks only at a comma: no word, and no number from its unit, is left alone
+        var nums = $('pv-numbers'); keepParts(nums, parts, sep); nums.hidden = !parts.length;      // a line breaks only at a comma: no word, and no number from its unit, is left alone
         $('pv-checks-fig').textContent = c.ChecksTotal > 0 ? (c.ChecksPassed + '/' + c.ChecksTotal) : ''; $('pv-checks-fig-box').hidden = !(c.ChecksTotal > 0);
         $('pv-len-fig').textContent = c.LengthText || '';
         buildChecks(c);
@@ -300,7 +325,7 @@
       cvs.addEventListener('pointerup', endDrag);
       cvs.addEventListener('pointercancel', function () { pv.drag = false; });
 
-      if (document.fonts && document.fonts.addEventListener) { document.fonts.addEventListener('loadingdone', fitTitle); }      // a font set that loads late refits the title
+      if (document.fonts && document.fonts.addEventListener) { document.fonts.addEventListener('loadingdone', function () { fitTitle(); refitChecks(); }); }      // a font set that loads late refits the title, and the closed checks (their names wrap differently)
       this._load = load; this._pause = function () { block.pause(); };
       // what the test probe reads (the proof's names)
       window.ClipStudioPage = { timecode: timecode, state: pv, menu: ClipStudio.menu, showPage: ClipStudio.showPage, setMenuOpen: ClipStudio.setMenuOpen, setPosition: setPosition };

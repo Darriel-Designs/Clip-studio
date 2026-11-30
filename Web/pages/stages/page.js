@@ -3,6 +3,7 @@
 // tooltip: the audit, ruling 17), and sends your calls back as guarded POSTs. Long work (Hand on, keep a held-back moment, send a clip back) is a registered job.
 // The audit's structural rulings are kept here: one level of box (hairlines, no cards), each thing said once ("Needs you" in its own column only, one "Open clip"
 // button per item), red only on the rail's stopped stage and the Needs you count, no chevrons except the caret of an open row, no middle dots, sentence case.
+// A button with words has no icon: the word is enough (AMBER 1:23 pm 11-29, W-0617).
 // Text is only ever set with textContent; elements only with createElement (through api.el and the components).
 (function () {
   'use strict';
@@ -35,7 +36,16 @@
       function plain(t) { return String(t === null || t === undefined ? '' : t).replace(/Hook cut/g, 'Opening cut'); }
       function plainWho(t) { t = plain(t); return Object.prototype.hasOwnProperty.call(PLAIN, t) ? PLAIN[t] : t; }
       function pchip(t, k) { return ui.chip(plainWho(t), k); }
-      function tie(t) { return String(t || '').replace(/ (\S+)$/, '\u00a0$1'); }      // the last two words stay together: no word stands alone on a line
+      // The last two words stay together, so no word stands alone on a line: they sit in one span the stylesheet keeps whole (.keep in page.css), with a PLAIN space between them.
+      // (A no-break space comes back from a headless probe as a broken character, and tests read these lines.) A pair over 32 letters is left to wrap as it will.
+      function keepEnd(node, t) {
+        ui.clear(node); t = String(t === null || t === undefined ? '' : t); var m = /^(?:(.*\S) )?(\S+ \S+)$/.exec(t);
+        if (!m || m[2].length > 32) { node.textContent = t; return node; }
+        if (m[1]) { node.appendChild(document.createTextNode(m[1] + ' ')); }
+        node.appendChild(el('span', 'keep', m[2])); return node;
+      }
+      // '14 of 14 checks passed' reads '14 of 14 passed' in the narrow Checks column, on one line (AMBER 1:23 pm): the column's head already says Checks
+      function shortChecks(t) { return plain(t).replace(/ checks passed$/, ' passed'); }
       function whole(node, t) { node.textContent = plain(t).trim(); node.removeAttribute('title'); return node; }
       function line(cls, t, tip) { return whole(el('p', 'st-line' + (cls ? ' ' + cls : '')), t); }
       function help(cls, t, tip) { return say(el('p', 'st-line' + (cls ? ' ' + cls : '')), t, tip); }
@@ -56,7 +66,7 @@
       var recCount = el('span', { id: 'st-reccount', cls: 'st-count' });
       var older = ui.button('Older', { tip: 'An older recording', onClick: function () { pickRec(1); } }); older.id = 'st-older';
       picker.appendChild(newer); picker.appendChild(recCount); picker.appendChild(older);
-      var folderB = ui.button('Open its folder', { icon: 'folder', tip: 'Shows where this recording\'s clips are kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { st.folder = !st.folder; drawFolder(); } }); folderB.id = 'st-folder';
+      var folderB = ui.button('Open its folder', { tip: 'Shows where this recording\'s clips are kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { st.folder = !st.folder; drawFolder(); } }); folderB.id = 'st-folder';
       var mainB = ui.mainButton('', { onClick: function () { doMain(); } }); mainB.id = 'st-main'; mainB.classList.add('st-main');
       headR.appendChild(picker); headR.appendChild(folderB); headR.appendChild(mainB);
       head.appendChild(headL); head.appendChild(headR); recView.appendChild(head);
@@ -120,10 +130,11 @@
       function drawRail(d) {
         rail.setItems(d.Rail.map(function (r) {
           var chips = r.Whos.map(plainWho); if (r.Extra) { chips.push(plain(r.Extra)); }
-          return { value: r.Id, num: r.Number, state: r.State, word: r.Word, title: r.Title, name: r.SeatName, chips: chips, head: tie(plain(r.Head)), sub: tie(plain(r.Sub)),
-            tip: r.SeatName + ': ' + r.Does + ' ' + (r.Id === d.Stage ? 'Its desk is shown below.' : 'Press to see its desk below.'),
-            ariaLabel: r.Number + ', ' + r.Title + ', ' + r.SeatName + ': ' + r.Word + '. ' + r.Head };
+          return { value: r.Id, num: r.Number, state: r.State, word: r.Word, title: r.Title, name: r.SeatName, chips: chips, head: plain(r.Head), sub: plain(r.Sub),
+            tip: r.SeatName + ': ' + plain(r.Does) + ' ' + (r.Id === d.Stage ? 'Its desk is shown below.' : 'Press to see its desk below.'),
+            ariaLabel: r.Number + ', ' + r.Title + ', ' + r.SeatName + ': ' + r.Word + '. ' + plain(r.Head) };      // the tooltip and the spoken label in the page's words too
         }), d.Stage);
+        Array.prototype.forEach.call(rail.root.querySelectorAll('.rhead, .rsub'), function (n) { keepEnd(n, n.textContent); });      // '0 ready / to post': no word alone under a stage
       }
       function caret(open) { var c = el('span', { cls: 'st-caret' + (open ? ' open' : ''), attrs: { 'aria-hidden': 'true' } }); c.appendChild(api.icon('chevron', 2)); return c; }
       function toggleKey(k) { st.open[k] = !st.open[k]; }
@@ -135,10 +146,10 @@
           var wrap = el('div', 'st-row ' + r.Kind + (st.open['row|' + r.Key] ? ' open' : ''));
           var b = el('button', { cls: 'st-rowbtn', attrs: { 'aria-expanded': r.Kind === 'clip' ? (st.open['row|' + r.Key] ? 'true' : 'false') : null } }); b.type = 'button';
           if (r.Kind !== 'clip') { b.removeAttribute('aria-expanded'); }
-          var thumb = el('span', 'thumb'); if (r.Still) { var im = el('img', { attrs: { alt: '' } }); im.loading = 'lazy'; im.src = '/media/still?path=' + encodeURIComponent(r.Still) + '&at=1'; thumb.appendChild(im); } b.appendChild(thumb);
-          var nm = el('span', 'name'); nm.appendChild(el('span', 'n1', plain(r.Name))); b.appendChild(nm);
-          b.appendChild(whole(el('span', 'where'), r.Where));
-          b.appendChild(el('span', 'checks', tie(plain(r.Checks))));
+          var thumb = el('span', 'thumb' + (r.Still ? '' : ' empty')); if (r.Still) { var im = el('img', { attrs: { alt: '' } }); im.loading = 'lazy'; im.src = '/media/still?path=' + encodeURIComponent(r.Still) + '&at=1'; thumb.appendChild(im); } b.appendChild(thumb);
+          var nm = el('span', 'name'); nm.appendChild(keepEnd(el('span', 'n1'), plain(r.Name))); b.appendChild(nm);
+          b.appendChild(keepEnd(el('span', 'where'), plain(r.Where).trim()));
+          b.appendChild(keepEnd(el('span', 'checks'), shortChecks(r.Checks)));
           b.appendChild(caret(!!st.open['row|' + r.Key]));
           if (r.Kind === 'clip') {
             ui.tip(b, plain(r.Sub) + '. Press to open or close it.');
@@ -400,7 +411,7 @@
         l.appendChild(back); l.appendChild(el('h1', { cls: 'st-title', id: 'st-cliptitle', text: c.Name })); var csub = whole(el('p', 'st-sub'), c.Sub); l.appendChild(csub); hd.appendChild(l);
         var r = el('div', 'st-head-r');
         r.appendChild(ui.button('All clips', { tip: 'Back to the recording\'s clips', onClick: function () { showRec(); load(true); } }));
-        var fb = ui.button('Open its folder', { icon: 'folder', tip: 'Shows where this clip is kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { fl.hidden = !fl.hidden; } }); r.appendChild(fb);
+        var fb = ui.button('Open its folder', { tip: 'Shows where this clip is kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { fl.hidden = !fl.hidden; } }); r.appendChild(fb);
         var nx = ui.mainButton(c.Next.Text, { onClick: function () { doButton(c.Next); } }); nx.id = 'st-clipmain'; nx.classList.add('st-main'); r.appendChild(nx);
         hd.appendChild(r); clipView.appendChild(hd);
         var fl = el('p', 'st-line st-mono', c.Folder); fl.hidden = true; clipView.appendChild(fl);
@@ -455,7 +466,7 @@
           sb.disabled = true;
         } }); sb.id = 'st-sendbtn'; sb.disabled = busy; box.appendChild(sb);
         if (sd.Pass) {
-          var pa = ui.confirmButton('Pass it anyway', { plain: true, icon: 'check', ask: 'Press again: your call, written in its history as yours.', tip: 'Your call, and yours alone: lets this clip go on to Post though the check stopped it. It is written in the clip\'s history as yours.',
+          var pa = ui.confirmButton('Pass it anyway', { plain: true, ask: 'Press again: your call, written in its history as yours.', tip: 'Your call, and yours alone: lets this clip go on to Post though the check stopped it. It is written in the clip\'s history as yours.',
             onConfirm: function () { api.postJson('/api/stages/pass-anyway', { rec: c.Rec, clip: c.Clip }).then(function (r) { var dd = r.data || {}; clipStatus.set(dd.Said || 'Passed anyway.', dd.Ok === false ? 'bad' : ''); load(true); }, function (e) { clipStatus.set(String(e.message || e), 'bad'); }); } });
           pa.id = 'st-pass'; box.appendChild(pa);
         }

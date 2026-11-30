@@ -21,7 +21,7 @@
   ClipStudio.registerPage('editor', {
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
-      function plainLayout(n) { return String(n || '').replace(/^Hook cut$/, 'Opening cut'); }      // the engine's 'Hook cut' in plain words
+      // The format's name is shown as the server sends it: Editor-Model.ps1 names the hook layout 'Opening cut' itself (M24e), so the page's own rename is gone.
       root.setAttribute('data-fluid', 'beside');      // fills the column and starts beside the open menu: the shell pads it by --menu-beside and moves it with the fold (app.css)
       var S = null;            // the open clip and every edit on it (Clip-Editor.ps1:177-184, 276-278)
       var soundFiles = [];     // your sounds: [{ Name, Base }]
@@ -32,12 +32,13 @@
 
       // ---------- the page's frame ----------
       var head = el('div', { id: 'ed-head' });
-      var back = ui.button('Finished clips', { icon: 'left', tip: 'Back to the Library, under Finished, with this clip chosen.', onClick: goBack }); back.id = 'ed-back';
+      // A button with words has no icon: the word is enough (AMBER 1:23 pm 11-29, W-0617). Play keeps its triangle; a tool that is an icon alone keeps its icon.
+      var back = ui.button('Finished clips', { tip: 'Back to the Library, under Finished, with this clip chosen.', onClick: goBack }); back.id = 'ed-back';
       var titles = el('div', { id: 'ed-titles' }); titles.appendChild(el('div', { id: 'ed-title', text: 'Clip editor' })); titles.appendChild(el('div', { id: 'ed-kind', cls: 'ui-sub' }));
       var acts = el('div', { id: 'ed-acts' });
-      var resetB = ui.confirmButton('Drop my edits', { plain: true, icon: 'refresh', tip: 'Forget everything changed on this page since the clip was opened.', ask: 'Press again to drop every edit on this page.', onConfirm: dropEdits }); resetB.id = 'ed-reset';
-      var aiB = ui.confirmButton('Send markers to the AI', { plain: true, icon: 'flag', tip: 'The AI editor reads the note on each marker and changes the clip at those spots.', ask: 'Press again to send them. It takes a few minutes.', onConfirm: startAsk }); aiB.root.id = 'ed-ai';
-      var prevB = ui.confirmButton('Previous version', { plain: true, icon: 'refresh', tip: 'Go back to the version from before the last time this clip was made again.', ask: 'Press again: the earlier version replaces this one.', onConfirm: function () { startMake(true); } }); prevB.root.id = 'ed-prev';
+      var resetB = ui.confirmButton('Drop my edits', { plain: true, tip: 'Forget everything changed on this page since the clip was opened.', ask: 'Press again to drop every edit on this page.', onConfirm: dropEdits }); resetB.id = 'ed-reset';
+      var aiB = ui.confirmButton('Send markers to the AI', { plain: true, tip: 'The AI editor reads the note on each marker and changes the clip at those spots.', ask: 'Press again to send them. It takes a few minutes.', onConfirm: startAsk }); aiB.root.id = 'ed-ai';
+      var prevB = ui.confirmButton('Previous version', { plain: true, tip: 'Go back to the version from before the last time this clip was made again.', ask: 'Press again: the earlier version replaces this one.', onConfirm: function () { startMake(true); } }); prevB.root.id = 'ed-prev';
       var makeB = ui.mainButton('Make the clip again', { tip: 'Make the clip again with your edits. The version it replaces is kept for Previous version.', onClick: function () { startMake(false); } }); makeB.id = 'ed-make';
       acts.appendChild(resetB); acts.appendChild(aiB.root); acts.appendChild(prevB.root); acts.appendChild(makeB);
       head.appendChild(back); head.appendChild(titles); head.appendChild(acts);
@@ -57,7 +58,7 @@
       var placeB = ui.button('Add here', { tip: 'Adds the chosen sound where the playhead is.', onClick: placeSound }); placeB.id = 'ed-place';
       sndBtns.appendChild(addFileB); sndBtns.appendChild(hearB); sndBtns.appendChild(placeB);
       left.appendChild(sndBtns); left.appendChild(fileIn);
-      var addArm = ui.confirmButton('Add', { plain: true, icon: 'plus', ask: '', onConfirm: uploadChosen }); addArm.root.id = 'ed-addconfirm'; addArm.root.hidden = true; left.appendChild(addArm.root);
+      var addArm = ui.confirmButton('Add', { plain: true, ask: '', onConfirm: uploadChosen }); addArm.root.id = 'ed-addconfirm'; addArm.root.hidden = true; left.appendChild(addArm.root);
       var capHead = ui.sectionLabel('Caption lines'); capHead.id = 'ed-caphead'; left.appendChild(capHead);
       var capList = ui.list({ label: 'Caption lines', onPick: function (it) { selectThing({ Kind: 'cap', Index: it.index }); } }); capList.root.id = 'ed-caps'; capList.root.classList.add('ui-scroll');
       left.appendChild(capList.root);
@@ -229,7 +230,7 @@
         var sa = finToSrc(s.A), sb = finToSrc(s.B - 0.001); if (sa === null || sb === null) { return; }
         sa = r2(sa); sb = r2(sb + 0.001); var len = s.B - s.A;
         if (newLength() - len < 3 + S.T0) { say('Deleting that would leave under 3 seconds of clip.'); return; }
-        if (S.hookShaped && sa < S.payoff + 1 && sb > S.payoff - 1) { say('That piece holds the key moment. Split it smaller.', 'That piece holds the key moment, which the clip is built around. Split it smaller and delete around the payoff instead.'); return; }
+        if (S.hookShaped && sa < S.payoff + 1 && sb > S.payoff - 1) { say('That piece holds the key moment. Split it smaller.', 'That piece holds the key moment, which the clip is built around. Split it smaller and delete around the key moment instead.'); return; }
         var first = s.A <= keptStart() + 0.02, last = s.B >= keptEnd() - 0.02;
         if (first) { S.startS = sb; } else if (last) { S.endS = sa; } else { S.cuts.push({ from: sa, to: sb }); }
         S.sel = null; refreshAll();
@@ -240,7 +241,7 @@
       function srcAt(f) { var sv = finToSrc(f); if (sv === null) { say('That is in the opening tease. Go past it.', 'That is in the opening tease, which is a preview of the key moment and cannot be cut or used as a start or end. Go past the tease.'); return null; } return sv; }
       function setStartAt(f) {
         if (!S) { return false; } var sv = srcAt(f); if (sv === null) { return false; }
-        if (S.hookShaped && sv > S.payoff - 2) { say('Too close to the key moment: keep 2 seconds before it.', 'That is too close to the key moment. A clip with the hook structure needs at least 2 seconds of build-up before it.'); return false; }
+        if (S.hookShaped && sv > S.payoff - 2) { say('Too close to the key moment: keep 2 seconds before it.', 'That is too close to the key moment. This kind of clip needs at least 2 seconds of build-up before it.'); return false; }
         if (sv > S.endS - 3) { say('That would leave under 3 seconds of clip.'); return false; }
         S.startS = r2(sv); S.sel = null; refreshAll(); say('The clip starts here now. Ctrl+Z undoes it.'); return true;
       }
@@ -339,7 +340,7 @@
           if (!(how.ask && r && r.ok)) { S.marks = keepMarks; S.editKey = null; refreshAll(); }
           var sum = r ? String(r.summary || '') : '';
           if (j.State === 'cancelled') { say('Stopped. Nothing more was changed.'); }
-          else if (!r) { say('It did not finish. The reason is in the activity log.', 'It did not finish. The reason is in the activity log on the Home tab.', 'bad'); }
+          else if (!r) { say('It did not finish. See Activity on Recordings.', 'It did not finish. The details are in the Activity list on Recordings.', 'bad'); }
           else if (r.ok && how.undo) { say('Back to the earlier version.'); }
           else if (r.ok) { var full = 'Done: the player shows the new version. ' + sum; say(words(full) > 12 ? 'Done: the player shows the new version.' : full, full); }
           else { say(words(sum) > 12 ? sum.split(/\s+/).slice(0, 12).join(' ') + '...' : sum, sum, 'bad'); }
@@ -469,7 +470,7 @@
           para(props, 'To make a piece: Split where it begins and where it ends.', 'ed-faint', 'To make a piece: put the playhead where it should begin and press Split, then where it should end and press Split again.');
         } else {
           propHead.textContent = 'This clip';
-          para(props, plainLayout(S.clip.LayoutName) + ', ' + fmt(S.dur) + ' long now.', 'ed-big2');
+          para(props, String(S.clip.LayoutName || '') + ', ' + fmt(S.dur) + ' long now.', 'ed-big2');
           if (isDirty()) { para(props, 'With your edits it will be about ' + fmt(newLength()) + ' long.'); para(props, 'Press Make the clip again to keep them.'); } else { para(props, 'No edits yet.'); }
           var bits = [];
           if (S.startS < S.s0 - 0.01) { bits.push('Starts ' + r1(S.s0 - S.startS) + ' s earlier'); } else if (S.startS > S.s0 + 0.01) { bits.push('Starts ' + r1(S.startS - S.s0) + ' s later'); }
@@ -743,8 +744,8 @@
         var t = $('ed-title'), k = $('ed-kind');
         if (!c) { t.textContent = 'Clip editor'; k.textContent = 'Open a clip from the Library, under Finished, with Edit clip.'; ui.tip(k, ''); return; }
         t.textContent = c.Title || c.Shown || (c.Song ? c.Song + (c.At ? ', at ' + c.At : '') : c.Base); ui.tip(t, c.Name);
-        var full = plainLayout(c.LayoutName) + '. You are editing the finished clip. Trims and cuts preview straight away; the clip itself changes when you press "Make the clip again".';
-        k.textContent = plainLayout(c.LayoutName) + ': edits preview now, kept on Make the clip again.'; ui.tip(k, full);
+        var full = String(c.LayoutName || '') + '. You are editing the finished clip. Trims and cuts preview straight away; the clip itself changes when you press "Make the clip again".';
+        k.textContent = String(c.LayoutName || '') + ': edits preview now, kept on Make the clip again.'; ui.tip(k, full);
       }
       function openClip(rel) {
         stopSounds(); block.pause();

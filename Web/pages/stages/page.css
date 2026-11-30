@@ -10,6 +10,12 @@
 #page-stages .st-mono { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
 #page-stages .st-label { margin: 18px 0 6px 0; font-family: var(--font-label, var(--font)); font-size: 14px; font-weight: 400; color: var(--sub); line-height: 19px; }
 #page-stages #st-empty { margin-top: 2px; font-size: 15px; }
+/* No word alone on a line (AMBER 1:23 pm), with plain spaces and no no-break space. page.js keepEnd puts a line's last two words in one span: it is one box on the line, so the line breaks before
+   it and never inside it (only a pair wider than its whole column wraps inside itself). On top of that the short lines that wrap are broken evenly, and the sentences keep their last line from
+   being one word, where the browser can do it. */
+#page-stages .keep { display: inline-block; max-width: 100%; }
+#page-stages .st-title, #page-stages .st-row .n1, #page-stages .st-row .where, #page-stages .st-row .checks, #page-stages .ui-step .rhead, #page-stages .ui-step .rsub, #page-stages .st-needbtn .short, #page-stages .st-needbtn .who { text-wrap: balance; }
+#page-stages .st-line, #page-stages .st-sub, #page-stages .st-says, #page-stages .st-pair .v, #page-stages .st-need .reason p, #page-stages .st-hline .what, #page-stages .st-hist .what { text-wrap: pretty; }
 
 /* ---------- the header ---------- */
 #page-stages .st-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 0 0 14px 0; }
@@ -42,6 +48,7 @@
 #page-stages .st-row .thumb { width: 20px; height: 34px; border: 1px solid var(--hair); background: var(--stage); overflow: hidden; display: block; }
 #page-stages .st-row .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 #page-stages .st-row.held .thumb, #page-stages .st-row.wait .thumb { border-style: dashed; }
+#page-stages .st-row .thumb.empty { border: 0; background: transparent; }      /* a mark stays only where it tells him something: a clip with no still has no empty square (the column keeps its width, so the names line up) */
 #page-stages .st-row .name { min-width: 0; display: flex; flex-direction: column; }
 #page-stages .st-row .n1 { font-size: 15px; font-weight: 500; }
 #page-stages .st-row.held .n1, #page-stages .st-row.wait .n1 { font-weight: 400; color: var(--sub); }

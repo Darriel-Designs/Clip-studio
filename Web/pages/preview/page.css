@@ -21,6 +21,9 @@
 #pv-where { font-family: var(--font-label, var(--font)); font-size: 14px; line-height: 18px; color: var(--sub); margin-bottom: 2px; }      /* grey: gold is for three things only (ruling 9) */
 #pv-title { font-weight: 700; font-size: 52px; line-height: 1.12; white-space: nowrap; text-overflow: clip; overflow: hidden; color: var(--text); }      /* one line, in its own face: page.js steps the size down to the side's width, never wraps, never dots */
 #pv-numbers { font-size: 19px; line-height: 25px; margin-top: 2px; color: var(--text); overflow-wrap: anywhere; }
+/* words that stay together (page.js keepParts, keepEnd), with plain spaces and no no-break space: the span is one box on the line, so the line breaks before it and never inside it; only a piece
+   wider than its whole column wraps inside itself (evenly), so it can never run out over the clip */
+#page-preview .keep { display: inline-block; max-width: 100%; text-wrap: balance; }
 /* no finished clip: the first screen's style, one line and one button (app.css #first-screen), clear of the open menu */
 #pv-first { grid-column: 1 / -1; grid-row: 1 / -1; padding: 96px 0 0 calc(var(--menu-over, 0px) + clamp(0px, calc(var(--menu-over, 0px) * 1000), 20px) + 24px); }
 #pv-first .first-line { margin: 0 0 20px 0; font-family: var(--font); font-size: 26px; line-height: 32px; color: var(--text); }
@@ -35,8 +38,11 @@
 .figures > div + div { margin-left: 28px; }
 .fig { font-weight: 700; font-size: 58px; line-height: 64px; height: 64px; color: var(--text); }
 .fig-sub { font-family: var(--font-label, var(--font)); font-size: 14px; color: var(--sub); margin: 2px 0 0 2px; line-height: 17px; }
-/* the checks take what is left between the labels and the main button, which stay where they are whatever is opened (AMBER 12:50); closed, the list does not scroll; opened, the rows tighten (26 px, 12 px mono) and only where they still cannot fit does the list area alone scroll */
-#pv-checks-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+/* the checks take what is left between the labels and the main button, which stay where they are whatever is opened (AMBER 12:50): the band's height never depends on the list. Closed, the list
+   does not scroll: page.js shows as many passed rows as fit the band, then 'N more passed' (AMBER 1:03). Opened, the rows tighten (26 px, 12 px mono) and only where they still cannot fit does the
+   list area alone scroll. 'spill' is the one closed case that may scroll: the failed and not-checked rows, which always show, are taller than the band by themselves. */
+#pv-checks-scroll { flex: 1 1 auto; min-height: 0; overflow-y: hidden; scrollbar-width: thin; }
+#pv-checks-scroll.opened, #pv-checks-scroll.spill { overflow-y: auto; }
 #pv-checks-scroll.opened .check { min-height: 26px; padding: 2px 0; }
 #pv-checks-scroll.opened .check .name { font-size: 12px; line-height: 16px; }
 .pv-more { position: sticky; bottom: 0; display: block; width: 100%; min-height: 34px; padding: 5px 0; border: 0; background: var(--top); text-align: left; cursor: pointer; font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); }
