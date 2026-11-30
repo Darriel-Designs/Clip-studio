@@ -83,6 +83,11 @@ button { font: inherit; color: inherit; }
 .menu-foot { position: absolute; left: 22px; right: 12px; bottom: 14px; margin: 0; font-family: var(--font-menu, var(--font)); font-size: 12px; line-height: 19px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }      /* one line, no dots */
 #first-screen { padding: 96px 0 0 var(--menu-beside, 0px); transition: padding-left var(--menu-fold) var(--ease); }
 #first-screen .first-line { margin: 0 0 20px 0; font-family: var(--font); font-size: 26px; line-height: 32px; color: var(--text); }
+/* where the machine can open its recordings folder: one grey line that names it (a sentence: condensed), then the two buttons side by side, and the answer of a press under them */
+#first-screen .first-where { margin: -8px 0 20px 0; font-family: var(--font); font-size: 16px; line-height: 20px; color: var(--sub); overflow-wrap: anywhere; }
+#first-screen .first-btns { display: flex; align-items: center; gap: 12px; }
+#first-screen .first-said { margin: 12px 0 0 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); }
+#first-screen .first-said.bad { color: var(--bad); }
 /* the page column: a fluid page (data-fluid on its root) fills the window; any other page, while the open menu would cover its left edge, starts to the right of the menu (6 px clear) and scrolls
    sideways where 1340 no longer fits. app.js sets the classes and --menu-over. The column moves with the fold. */
 #content { transition: left var(--menu-fold) var(--ease); }
