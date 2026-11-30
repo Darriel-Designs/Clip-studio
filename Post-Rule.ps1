@@ -44,7 +44,7 @@ function Save-ClipToPost([string]$File, [string]$PostedDir, [string]$Name, [stri
 # (moved, or the record came from another machine), or the folder is here but the clip is not in its list (clips.json).
 function Get-PostedLost($e) {
     if (-not [string]$e.dir -or -not [IO.Directory]::Exists([string]$e.dir)) { return "this clip's folder cannot be found on this computer" }
-    return "this clip is not in its recording's list on this computer"
+    return "this recording does not list this clip"
 }
 # The rule, for a file already in the folder of saved clips (the Post page and the queue ask this before anything goes on).
 function Get-PostedGate([string]$PostedFile) {

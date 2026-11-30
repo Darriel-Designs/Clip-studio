@@ -117,7 +117,7 @@ Check 'a file with nothing on record is still refused by the rule with the same 
     $w = New-PaWorld; $f = Join-Path $w.Posted 'x.mp4'; [IO.File]::WriteAllText($f, 'x'); $g = Get-PostedGate $f; if ($g.Why -notmatch 'not on record which clip') { throw $g.Why } }
 
 # M29: what the Post page shows after "Post it anyway" (Set-PostAnyway's Said, shown as it is) and the gate line under the clip.
-# The folder-gone sentence is AMBER's ruling (11-30); the clip-not-in-its-list sentence is in the same shape.
+# Both sentences (the folder is gone; the recording does not list the clip) are AMBER's ruling (11-30, M29 and M29b).
 . (Join-Path $root 'Post-Queue-Model.ps1')
 $paGoneSaid = 'Not recorded. This clip''s folder cannot be found on this computer.'
 $paGoneLine = 'Not checked: this clip''s folder cannot be found on this computer'
@@ -134,8 +134,8 @@ Check 'M29 the gate line for a clip on record whose folder is gone says so, neve
     Equal (Get-PostRefusal ([pscustomobject]@{ Path = $f })) "Not posted. $paGoneLine. Post it anyway is under More." }
 Check 'M29 the folder is there but the clip is not in its clips.json: its own sentence, in the same shape (Said and gate line)' {
     $w = New-PaWorld; $f = Add-PaEntry $w 'Other2 (Hook cut).mp4' ([pscustomobject]@{ dir = $w.Dir; clip = 'Some other clip at 0-09-00'; layout = 'hook'; checked = '2031-01-02T04:00:00' })
-    Equal (Get-PostedGate $f).Line 'Not checked: this clip is not in its recording''s list on this computer'
-    $a = Set-PostAnyway ([pscustomobject]@{ Path = $f; Name = 'Other2 (Hook cut).mp4' }); Equal $a.Ok 'False'; Equal $a.Said 'Not recorded. This clip is not in its recording''s list on this computer.' }
+    Equal (Get-PostedGate $f).Line 'Not checked: this recording does not list this clip'
+    $a = Set-PostAnyway ([pscustomobject]@{ Path = $f; Name = 'Other2 (Hook cut).mp4' }); Equal $a.Ok 'False'; Equal $a.Said 'Not recorded. This recording does not list this clip.' }
 Check 'M29 the other cases'' words did not change: a yes recorded (folder here, nothing on record, a blank entry, already passes) says what it said before; their gate lines are as before' {
     $w = New-PaWorld; $f = Add-PaEntry $w 'K (Hook cut).mp4' ([pscustomobject]@{ dir = $w.Dir; clip = $w.Clip; layout = 'hook'; checked = '2031-01-02T04:00:00' })
     Equal (Get-PostedGate $f).Line 'Failed its check: passed 0 of 1'
