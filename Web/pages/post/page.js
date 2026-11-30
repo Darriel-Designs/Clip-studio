@@ -32,7 +32,9 @@
         var b = el('button', { cls: 'ui-row po-row' }); b.type = 'button';
         b.appendChild(el('span', 'title', q.Title || q.Name));
         b.appendChild(el('span', 'ui-sub', (q.Layout ? q.Layout + ', saved ' : 'Saved ') + q.SavedText));
-        var g = el('span', 'po-gate' + (q.Gate.Ok ? '' : ' bad'), q.Gate.Line); b.appendChild(g);
+        // 'Passed 14 of 14 checks' is said once, under the monitor (AMBER 8:31 pm). A row repeats its line only when the rule holds the clip back: that is the one thing
+        // the list must show without opening the clip.
+        if (!q.Gate.Ok) { b.appendChild(el('span', 'po-gate bad', q.Gate.Line)); }
         ui.tip(b, q.Gate.Why);
         return b;
       }
@@ -50,8 +52,8 @@
       var postB = ui.mainButton('Post to TikTok', { onClick: pressPost, confirm: postConfirm, tip: 'Uses the drafted caption (waits for it if Claude is still writing), copies it, opens TikTok\'s upload page.' });
       postB.id = 'po-post'; media.appendChild(postB); media.appendChild(postB.askLine);
       var status = ui.statusLine(); status.root.id = 'po-status'; media.appendChild(status.root);
-      var showB = ui.button('Show file', { icon: 'folder', onClick: showFile }); showB.id = 'po-show';
-      var doneB = ui.button('Mark posted', { icon: 'check', onClick: markPosted, tip: 'Takes it off this list and files it with the clips you have already posted. Press it after you post by hand.' }); doneB.id = 'po-done';
+      var showB = ui.button('Show file', { onClick: showFile }); showB.id = 'po-show';
+      var doneB = ui.button('Mark posted', { onClick: markPosted, tip: 'Takes it off this list and files it with the clips you have already posted. Press it after you post by hand.' }); doneB.id = 'po-done';
       var anyway = ui.confirmButton('Post it anyway', { plain: true, ask: 'Press again: your call, written in its history.', tip: 'Your call: overrules the rule for this one clip. It is written in the clip\'s history as yours. Nothing is posted until you press Post.', onConfirm: postAnyway });
       anyway.id = 'po-anyway-wrap'; anyway.button.id = 'po-anyway';
       var more = ui.fold('More', function (body) {
@@ -79,14 +81,14 @@
       var askText = el('div', { id: 'po-asktext' }); askBlock.appendChild(askText);
       var askRow = el('div', 'po-askrow');
       var answer = ui.textField({ ariaLabel: 'Your answer', maxLength: 1000 }); answer.root.id = 'po-answer-field'; answer.input.id = 'po-answer'; ui.tip(answer.input, 'Answer in a few words. Leave out anything you don\'t know.');
-      var answerB = ui.button('Answer and redraft', { icon: 'post', onClick: answerRedraft }); answerB.id = 'po-answerbtn';
+      var answerB = ui.button('Answer and redraft', { onClick: answerRedraft }); answerB.id = 'po-answerbtn';
       askRow.appendChild(answer.root); askRow.appendChild(answerB); askBlock.appendChild(askRow);
       capTab.appendChild(askBlock);
       var tags = ui.textField({ label: 'Always add these hashtags:', maxLength: 500, onChange: function () { savePrefs({ always: tags.get() }); } });
       tags.root.id = 'po-tags-field'; tags.input.id = 'po-tags'; capTab.appendChild(tags.root);
       var pair = el('div', 'po-pair');
-      var redraftB = ui.button('Redraft', { icon: 'refresh', onClick: redraft, tip: 'Ask Claude for a fresh caption and hashtags.' }); redraftB.id = 'po-redraft';
-      var copyB = ui.button('Copy caption', { icon: 'save', onClick: copyCaption }); copyB.id = 'po-copy';
+      var redraftB = ui.button('Redraft', { onClick: redraft, tip: 'Ask Claude for a fresh caption and hashtags.' }); redraftB.id = 'po-redraft';
+      var copyB = ui.button('Copy caption', { onClick: copyCaption }); copyB.id = 'po-copy';
       pair.appendChild(redraftB); pair.appendChild(copyB); capTab.appendChild(pair);
       insp.appendChild(capTab);
 
