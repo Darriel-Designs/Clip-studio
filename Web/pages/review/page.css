@@ -10,7 +10,7 @@
 #rv-steps { display: flex; align-items: center; margin-bottom: 10px; }
 #rv-steps .ui-pill svg { margin: 0; }
 #rv-newer, #rv-older { width: 44px; padding: 0; }
-#rv-reclabel { flex: 1; min-width: 0; margin: 0 6px; font-size: 15px; line-height: 19px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#rv-reclabel { flex: 1; min-width: 0; margin: 0 6px; font-size: 15px; line-height: 19px; color: var(--text); text-wrap: balance; overflow-wrap: anywhere; }      /* the recording's name is never ended in dots: it wraps to a second line between the arrows (AMBER 8:31 pm) */
 #rv-all { margin-left: 6px; }
 #rv-listbox { flex: 1; min-height: 0; padding-right: 6px; }
 #page-review .rv-empty { margin: 2px 0 0 0; font-size: 15px; color: var(--sub); }
@@ -32,7 +32,8 @@
 #page-review .rv-pane .ui-label { margin: 12px 0 6px 0; }
 #page-review .rv-pane > .ui-label:first-child, #page-review .rv-field:first-child .ui-label { margin-top: 0; }
 #page-review .rv-line { margin: 0 0 6px 0; font-size: 15px; line-height: 19px; color: var(--text); }
-#page-review .rv-note { margin: 0 0 6px 0; font-size: 14px; line-height: 18px; color: var(--sub); }
+#page-review .rv-note { margin: 0 0 6px 0; font-size: 14px; line-height: 18px; color: var(--sub); text-wrap: balance; }      /* no word alone on a note's last line ('9:45).') */
+#page-review .ui-chip { font-size: 12px; line-height: 16px; }      /* a card's tag ('In Post') is mono: never under 12 px */
 #page-review .rv-minor { margin: 6px 0 2px 0; font-size: 14px; color: var(--text); }
 #page-review .rv-term { color: var(--text); }
 #page-review .rv-field .ui-input { width: 100%; }
