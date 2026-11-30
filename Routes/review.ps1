@@ -108,7 +108,7 @@ Register-ClipRoute -Method POST -Page review -Path '/api/review/payoff' -MaxBody
     $c = Get-RvPostClip $R; if ($c -is [hashtable]) { return $c }
     try { $f = Get-RvFields $R.Body; $at = [Math]::Round((Get-RvBodyNumber $R.Body 'at' 0 21600), 1) } catch { return (Out-ClipError 400 $_.Exception.Message) }
     $f.payoff = $at; Save-RvFields $c $f
-    Out-ClipDone "payoff of $($c.Base) set at $at s (clips.json)" @{ Payoff = $at; PayoffText = (Get-RvPayoffText $at); Said = "Payoff set at $(Format-RvTime $at). The cuts are built around it." }
+    Out-ClipDone "payoff of $($c.Base) set at $at s (clips.json)" @{ Payoff = $at; PayoffText = (Get-RvPayoffText $at); Said = "Key moment set at $(Format-RvTime $at). The cuts are built around it." }
 }
 Register-ClipRoute -Method POST -Page review -Path '/api/review/caption-from' -MaxBody 2048 -Handler {
     param($R)

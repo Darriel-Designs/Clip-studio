@@ -213,7 +213,7 @@ else {
                 Test-RvSame $c.NeedsHeadline ([bool]($m.needsHeadline -and -not ([string]$m.title).Trim())) 'NeedsHeadline'
                 if ($m.hookNote) { Test-RvSame $c.HookNote ([string]$m.hookNote).Trim() 'HookNote (whole, a record)' }; if ($m.payoffNote) { Test-RvSame $c.PayoffNote ([string]$m.payoffNote).Trim() 'PayoffNote (whole, a record)' }
                 foreach ($t in $c.Info, $c.NeedsText) { if (@(([string]$t -split '\s+') | Where-Object { $_ }).Count -gt 12) { throw "shown text over 12 words: $t" } }
-                if ($c.Info -notmatch "^\w{3} \d{1,2} \w{3} stream, at \d+:\d\d\. Ranked $($c.Rank)\.$") { throw "Info '$($c.Info)'" }
+                if ($c.Info -notmatch "^\w{3} \d{1,2} \w{3} stream, at \d+:\d\d\. The tool's number $($c.Rank) pick\.$") { throw "Info '$($c.Info)'" }
             }
         }
         Check 'every stream at once (rec=all) and a recording with no clips (want=) are said in the head line and the status note; the stepper says what it can do' {
@@ -330,11 +330,11 @@ else {
             $m = Read-RvRecord $hA $b1; Test-RvSame $m.title 'A tone that changes' 'title'; Test-RvSame $m.story 'It starts low.' 'story'; Test-RvSame $m.rehook 'wait for it' 'rehook'; Test-RvSame $m.payoff 12.3 'payoff'
             Test-RvSame (@($m.formats) -join ',') 'fit,hook' 'formats (in the page''s order, once each)'; if (-not $m.reviewed) { throw 'no reviewed time' }; Test-RvSame $m.why 'A made-up moment for the tests: the tone changes and talk follows, said in more than twelve words on purpose.' 'the rest of the record kept'
             if ((Get-LogText) -notmatch "review\.save : saved the form of $([regex]::Escape($b1))") { throw 'not in the log' }
-            Test-RvSame (($r.Text | ConvertFrom-Json).data.PayoffText) 'Payoff at 0:12. Hook cut: about 20 s' 'PayoffText'
+            Test-RvSame (($r.Text | ConvertFrom-Json).data.PayoffText) 'Key moment at 0:12. Hook cut: about 20 seconds' 'PayoffText'
         }
         Check 'Payoff is here: the payoff at that second, saved with the form; the payoff line follows' {
             $r = Invoke-RvPost $ss $sess '/api/review/payoff' (Get-Fields $rA1 @{ at = 7.26; title = 'A tone that changes'; formats = @('fit') }); Test-RvSame $r.Status 200 $r.Text
-            $a = ($r.Text | ConvertFrom-Json).data; Test-RvSame $a.Payoff 7.3 'Payoff'; Test-RvSame $a.PayoffText 'Payoff at 0:07: too early, no room for a build-up' 'PayoffText'
+            $a = ($r.Text | ConvertFrom-Json).data; Test-RvSame $a.Payoff 7.3 'Payoff'; Test-RvSame $a.PayoffText 'Key moment at 0:07: too early, no room for a build-up' 'PayoffText'
             Test-RvSame (Read-RvRecord $hA $b1).payoff 7.3 'record'
         }
         Check 'Subtitle from me on a clip with separate tracks is kept (captionFrom); on a clip with one mixed track it is refused (409) and nothing changes' {
@@ -520,7 +520,7 @@ else {
                     if (-not $probe) { throw 'no probe report came back' }; if ($probe.error) { throw "the probe failed: $($probe.error)" }
                     if (-not $probe.playingAfterPlay -or $probe.advanced -lt 0.5 -or -not $probe.pausedAfterSecondPress) { throw "play: $($probe.playingAfterPlay) advanced $($probe.advanced) paused $($probe.pausedAfterSecondPress)" }
                     if ([Math]::Abs($probe.currentTimeAfterSeek - 12) -gt 0.5) { throw "seek to 12 gave $($probe.currentTimeAfterSeek)" }
-                    if ($probe.statusAfterPayoff -notmatch '^Payoff set at 0:1[01]\.') { throw "status '$($probe.statusAfterPayoff)'" }
+                    if ($probe.statusAfterPayoff -notmatch '^Key moment set at 0:1[01]\.') { throw "status '$($probe.statusAfterPayoff)'" }
                     [void]$rvNotes.Add("probe: duration $($probe.duration) (route $($probe.apiDuration)); payoff line '$($probe.payoffTextAfter)'")
                 }
                 Check 'the page in headless Edge: the tabs show one pane each (and the arrow keys move along them), the format tick toggles, Hear me plays the one-track copy, a made version plays in a tall picture' {

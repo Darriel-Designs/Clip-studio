@@ -97,7 +97,9 @@ function Get-RvShort([string]$Text, [int]$Words = 12) {
     return [ordered]@{ Text = ((($w | Select-Object -First $Words) -join ' ').TrimEnd(',', ';', ':') + '...'); Tip = $t }
 }
 # Clip-Review.ps1:333-337 (Show-Payoff): the Hook cut is built backwards from the payoff (up to 14 s of bridge before it, about 6 s after). An estimate, said as one.
-function Get-RvPayoffText([double]$p) { if ($p -lt 8) { return "Payoff at $(Format-RvTime $p): too early, no room for a build-up" }; return "Payoff at $(Format-RvTime $p). Hook cut: about $([int](2 + [Math]::Min(14, $p) + 6)) s" }
+# The words (N3, 11-29, the fresh review's finding 9): 'payoff' is said as 'key moment' (the editor's word), seconds are spelled out, and the format is named by its own
+# name in $script:RvLayouts, so the line follows the format's name wherever that is decided.
+function Get-RvPayoffText([double]$p) { if ($p -lt 8) { return "Key moment at $(Format-RvTime $p): too early, no room for a build-up" }; return "Key moment at $(Format-RvTime $p). $($script:RvLayouts['hook']): about $([int](2 + [Math]::Min(14, $p) + 6)) seconds" }
 # Clip-Review.ps1:699-704 (Get-VideoSeconds): a file's length as ffmpeg reads it, 0 when it cannot.
 function Get-RvSeconds([string]$File) {
     $ff = Get-ClipFfmpeg; if (-not $ff) { return 0.0 }
@@ -145,15 +147,15 @@ function Get-RvDetail($Clip, $Meta, $s) {
     $made = Get-RvMadeFiles $Clip $tag
     $versions = @([ordered]@{ Key = 'raw'; Name = $script:RvRawName; Rel = $Clip.Rel; Made = $false })
     foreach ($l in $made.Keys) { $versions += [ordered]@{ Key = $l; Name = [string]$script:RvMadeName[$l]; Rel = (Get-RvRel $made[$l]); Made = $true } }
-    $recLine = "$(Get-RvRecDay $Clip.Rec) stream, at $(Format-RvAt $Clip.At). Ranked $($Clip.Rank)."
+    $recLine = "$(Get-RvRecDay $Clip.Rec) stream, at $(Format-RvAt $Clip.At). The tool's number $($Clip.Rank) pick."
     $whyS = $(if ($why) { [ordered]@{ Text = $why.Trim(); Tip = '' } } else { [ordered]@{ Text = 'No note on record.'; Tip = 'No note was kept for this clip. It was found before the tool started recording its reasons.' } })
     $hookS = $(if ($hook) { [ordered]@{ Text = $hook.Trim(); Tip = '' } } else { [ordered]@{ Text = 'No note on record.'; Tip = '' } })
-    $payS = $(if ($pnote) { [ordered]@{ Text = $pnote.Trim(); Tip = '' } } else { [ordered]@{ Text = "Assumed at $(Format-RvTime $payoff). Mark it with Payoff is here."; Tip = "Assumed to be $(Format-RvTime $payoff) into the clip. Mark it yourself with Payoff is here." } })
+    $payS = $(if ($pnote) { [ordered]@{ Text = $pnote.Trim(); Tip = '' } } else { [ordered]@{ Text = "Assumed at $(Format-RvTime $payoff). Mark it with Key moment is here."; Tip = "Assumed to be $(Format-RvTime $payoff) into the clip. Mark it yourself with Key moment is here." } })
     return [ordered]@{
         Rel = $Clip.Rel; Base = $Clip.Base; Rec = $Clip.Rec; Rank = $Clip.Rank; At = $Clip.At; Status = [string](Get-RvProp $Meta 'status')
         Title = $title; Story = $story; Rehook = $rehook; Payoff = [Math]::Round($payoff, 1); PayoffText = (Get-RvPayoffText $payoff); Duration = [Math]::Round($dur, 2)
         Formats = @($chosen | Where-Object { $script:RvLayouts.Contains($_) }); HasTracks = $tracks; CaptionFrom = $cf
-        Info = $recLine; InfoTip = "From the $($Clip.Rec) stream, at $($Clip.At). Ranked $($Clip.Rank) by the tool."
+        Info = $recLine; InfoTip = "From the $($Clip.Rec) stream, at $($Clip.At). The tool ranks the clips it finds, best first: this is number $($Clip.Rank)."
         Why = $whyS.Text; WhyTip = $whyS.Tip
         NeedsHeadline = $needs; NeedsText = 'Needs a headline. Type one on the Edit tab.'; NeedsTip = 'Needs a headline: none was written for this clip, so none is put on it. Type one on the Edit tab.'
         HookNote = $hookS.Text; HookTip = $hookS.Tip; PayoffNote = $payS.Text; PayoffTip = $payS.Tip
@@ -401,7 +403,7 @@ function Get-RvMakePlan($Clip, [hashtable]$Fields, [string]$Who, [string]$Result
     $peak = $Fields.payoff.ToString('0.0', $script:RvInv)
     if ($Who -eq 'me') {
         if (-not $Fields.formats.Count) { return (New-RvRefusal 400 'Tick at least one format first.') }
-        if ($Fields.formats -contains 'hook' -and $Fields.payoff -lt 8) { return (New-RvRefusal 400 "Payoff at $(Format-RvTime $Fields.payoff) is too early for a Hook cut.") }
+        if ($Fields.formats -contains 'hook' -and $Fields.payoff -lt 8) { return (New-RvRefusal 400 "The key moment at $(Format-RvTime $Fields.payoff) is too early for a $($script:RvLayouts['hook']).") }
         if ($Fields.formats -contains 'hook' -and -not $Fields.title) { return (New-RvRefusal 400 'The Hook cut needs a headline: type one on the Edit tab.') }
         Save-RvFields $Clip $Fields
         $ch = @{}; foreach ($l in $script:RvLayouts.Keys) { $ch[$script:RvLayoutKey[$l]] = ($Fields.formats.Count -lt 2 -and $Fields.formats -contains $l) }
