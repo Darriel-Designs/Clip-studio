@@ -251,18 +251,20 @@ return { there: true, on: on, off: off, noteH: noteH, pageH: pageH, room: room }
                 foreach ($cb in @(@(1500, 980, 'open'), @(1500, 980, 'folded'), @(1448, 860, 'open'), @(1448, 860, 'folded'))) {
                     $w = $cb[0]; $h = $cb[1]; $mn = $cb[2]; $bad = New-Object Collections.ArrayList; $badOwn = New-Object Collections.ArrayList; $judged = 0; $notUp = @()
                     foreach ($pg in $pages) {
+                      try {
                         $res = Get-MfFacts $edT ($mfNoTool.Url + "&page=$pg&menu=$mn") $pg $w $h
                         if (@($res.fails) -contains 'the page did not come up') { $notUp += $pg; continue }
                         $o = Invoke-WebJsBody $edT $mfBotJs 60000
                         if (-not $o.there) { [void]$bad.Add("${pg}: no tool line is drawn on this page"); continue }
                         $judged++
                         # a page whose own root is taller than the room the shell leaves under the line (a fixed height of its own) cannot be helped by the shell: it is listed apart
-                        $tall = ([int]$o.pageH -gt [int]$o.room + 1); $to = $(if ($tall) { $badOwn } else { $bad })
+                        $tall = ([int]$o.pageH -gt [int]$o.room + 1); if ($tall) { $to = $badOwn } else { $to = $bad }
                         $own = $(if ($tall) { " (its root is $($o.pageH) px high, the room under the line is $($o.room) px)" } else { '' })
                         $was = @($o.off.below | ForEach-Object { [string]$_.n })
                         foreach ($b in @($o.on.below)) { if ($was -notcontains [string]$b.n) { [void]$to.Add("${pg}: $($b.n) ends $($b.d) px below the window with the tool line on show, and inside it without$own") } }
                         if ([int]$o.on.over -gt [int]$o.off.over + 1) { [void]$to.Add("${pg}: with the tool line on show the page reaches $([int]$o.on.over - [int]$o.off.over) px further past the foot of its column$own") }
                         if ([int]$o.on.doc -gt [int]$o.off.doc + 1) { [void]$to.Add("${pg}: the document scrolls down with the tool line on show") }
+                      } catch { [void]$bad.Add("${pg}: the probe threw: $($_.Exception.Message)") }
                     }
                     if ($notUp.Count) { Write-Output "    not judged at ${w}x${h}, menu $mn (the page did not come up on the server with no tools): $($notUp -join ', ')" }
                     Check "with a tool missing, at ${w}x${h}, menu $mn : the tool line costs no page that fills its room its foot (no control ends below the window because of it, no page reaches further past its column, nothing scrolls down)" {
