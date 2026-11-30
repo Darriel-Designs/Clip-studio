@@ -193,7 +193,7 @@ function Set-ClipJobFile([string]$Stage, [int]$Pct = -1, [string]$Said = '', [st
 }
 # A layout's name in plain words, as the Library shows it (Change-Clip.ps1's names), for the progress line.
 function Get-ClipLayoutWords([string]$Layout) {
-    $w = @{ hook = 'the Hook cut'; gameplay = 'Camera on top'; story = 'the Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'the mixed version'; alt = 'the other version'; captioned = 'the captioned version' }[$Layout]
+    $w = @{ hook = 'the Opening cut'; gameplay = 'Camera on top'; story = 'the Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'the mixed version'; alt = 'the other version'; captioned = 'the captioned version' }[$Layout]
     if ($w) { return $w }; return $Layout
 }
 function Remove-ClipJobFile { if ($script:ClipJobFile) { try { [IO.File]::Delete($script:ClipJobFile) } catch { Add-SilentError $_ } } }

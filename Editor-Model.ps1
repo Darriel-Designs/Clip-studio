@@ -21,7 +21,7 @@ if (-not (Get-Command Get-ClipFfmpeg -ErrorAction SilentlyContinue)) { . (Join-P
 
 $script:EditorInv = [Globalization.CultureInfo]::InvariantCulture
 # Clip-Editor.ps1:22
-$script:EditorLayoutName = @{ hook = 'Hook cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Other version'; captioned = 'Captioned' }
+$script:EditorLayoutName = @{ hook = 'Opening cut'; gameplay = 'Camera on top'; story = 'Story cut'; fill = 'Full screen'; fit = 'Whole picture'; mix = 'Mixed'; alt = 'Other version'; captioned = 'Captioned' }
 # Clip-Editor.ps1:736 (the finished clip's name: <found clip> <layout> <W>x<H>)
 $script:EditorNamePat = '^(?<base>.+) (?<layout>hook|gameplay|story|fill|fit|mix|alt|captioned) (?<tag>\d+x\d+)$'
 $script:EditorSoundExt = '^\.(mp3|wav|m4a|ogg)$'

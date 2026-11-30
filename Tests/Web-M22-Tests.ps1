@@ -101,7 +101,8 @@ try {
     Check 'A1 a Mac: /api/home carries the folder, that it can be opened, the films not named like a recording (count and names), the name it expects, and the hint for no recordings' {
         $h = Get-MzJson $mzMac '/api/home'
         Test-MzSame $h.Folder $mzRecs 'Folder'; Test-MzSame $h.Count 4 'Count (M23: every film of any name)'
-        Test-MzSame (@($h.Recordings | ForEach-Object { $_.Name }) -join '|') 'IMG_1234.MOV|holiday.m4v|Grammys review.mov|2026-10-17 22-19-16.mkv' 'the rows (M23)'
+        $mzRows = [string[]]@($h.Recordings | ForEach-Object { $_.Name }); [Array]::Sort($mzRows, [StringComparer]::Ordinal)      # M24: their order is Home-AnyName-Tests' check
+        Test-MzSame ($mzRows -join '|') '2026-10-17 22-19-16.mkv|Grammys review.mov|IMG_1234.MOV|holiday.m4v' 'the rows (M23)'
         $g = @($h.Recordings | Where-Object { $_.Name -eq 'Grammys review.mov' })[0]; Test-MzSame $g.When $mzGrammysTime.ToString('ddd d MMM, h:mm tt') 'its time is the file''s own (M23)'; Test-MzSame $g.Highlights 1 'its found clip'
         Test-MzSame $h.CanOpenFolder $true 'CanOpenFolder'; Test-MzSame $h.Skipped 2 'Skipped (M23: only the found-clip look-alike and the partial; the ._ file and the picture are not counted)'
         Test-MzSame (@($h.SkippedNames) -join '|') 'half.mov.part|x highlight 01 at 0-10.mp4' 'SkippedNames'
