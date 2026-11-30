@@ -546,6 +546,17 @@ else {
                     if (@($probe.middleDots).Count) { throw "middle dots: $($probe.middleDots -join '; ')" }; if (@($probe.inlineHandlersOrScripts).Count) { throw 'inline handlers' }
                     $n = 0; foreach ($t in 'info', 'edit', 'formats', 'chat') { $n += @($probe.inventory.$t).Count }; [void]$rvNotes.Add("probe inventory: $n controls listed over the four tabs (More open)")
                 }
+                Check 'the page in headless Edge: the line beside Key moment is here leaves no word alone on its last line: its last two words (a number and its unit) are one piece, as drawn and when the line is made so narrow that it must wrap; the server''s words are unchanged' {
+                    $pl = $probe.payLine; if (-not $pl) { throw 'the probe did not measure the line' }; if ($pl.failed) { throw "the probe could not measure the line: $($pl.failed)" }
+                    Test-RvSame $pl.text $probe.payoffTextAfter 'the line''s words (the server''s, whole)'
+                    $ws = @(([string]$pl.text) -split ' ' | Where-Object { $_ }); if ($ws.Count -lt 3) { throw "the line has only $($ws.Count) words: '$($pl.text)'" }
+                    Test-RvSame $pl.keep (($ws[-2], $ws[-1]) -join ' ') 'the piece that is kept together (the last two words)'
+                    Test-RvSame $pl.keepDisplay 'inline-block' 'how that piece is laid out'
+                    if ([int]$pl.asDrawn.lines -gt 1 -and [int]$pl.asDrawn.onLast -lt 2) { throw "as drawn the line is $($pl.asDrawn.lines) lines and its last holds one word alone: '$($pl.text)'" }
+                    if ([int]$pl.narrow.lines -lt 2) { throw "made 120 px wide the line did not wrap ($($pl.narrow.lines) line): the narrow case proves nothing" }
+                    if ([int]$pl.narrow.onLast -lt 2) { throw "made 120 px wide the line's last line holds one word alone: '$($pl.text)'" }
+                    [void]$rvNotes.Add("key-moment line '$($pl.text)': $($pl.asDrawn.lines) line(s) as drawn; 120 px wide $($pl.narrow.lines) lines with $($pl.narrow.onLast) words on the last")
+                }
                 # The format tiles' stills come from a job that takes seconds: until they are there each tile says "Making the still..." (never an empty frame), and they fill in.
                 # Two pictures of the Formats tab in headless Edge: while the job runs, and after the stills have arrived (kept when CLIPSTUDIO_REVIEW_SHOT_DIR is set).
                 Check 'the page in headless Edge: the format tiles say "Making the still..." while their stills are made, then each fills in, or says No still where the job made none (a picture of each state)' {

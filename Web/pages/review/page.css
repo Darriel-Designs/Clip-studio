@@ -21,6 +21,7 @@
 #rv-video { width: 620px; height: 349px; }
 #rv-payrow { display: flex; align-items: center; margin-top: 10px; }
 #rv-paytext { margin-left: 12px; font-family: var(--font); font-size: 15px; }
+#rv-paytext .keep { display: inline-block; max-width: 100%; }      /* the line's last two words are one piece: 'about 19 s' never leaves 's' alone on a second line */
 #rv-versions { margin-top: 10px; }
 #rv-versions .ui-seg { display: inline-flex; }
 

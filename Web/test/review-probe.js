@@ -41,6 +41,20 @@
     var before = $('rv-status').textContent; $('rv-payoff').click();
     await until(function () { return $('rv-status').textContent !== before ? 1 : null; }, 8000);
     note('statusAfterPayoff', $('rv-status').textContent); note('payoffTextAfter', $('rv-paytext').textContent); note('payoffInState', st.clip.Payoff);
+    // 2b. the key-moment line: no word alone on its last line, as it is drawn and again made so narrow that it must wrap (its last two words are one piece)
+    try { (function () {
+      var p = $('rv-paytext'), k = p.querySelector('.keep');
+      function lines() {
+        var tops = [], tw = document.createTreeWalker(p, NodeFilter.SHOW_TEXT), n, r = document.createRange();
+        while ((n = tw.nextNode())) { var re = /\S+/g, m; while ((m = re.exec(n.nodeValue))) { r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); tops.push(Math.round(r.getBoundingClientRect().top)); } }
+        var last = tops[tops.length - 1];
+        return { words: tops.length, lines: tops.filter(function (t, i) { return i === 0 || Math.abs(t - tops[i - 1]) >= 3; }).length, onLast: tops.filter(function (t) { return Math.abs(t - last) < 3; }).length };
+      }
+      var asDrawn = lines(), was = p.style.cssText;
+      p.style.display = 'inline-block'; p.style.flex = 'none'; p.style.width = '120px';
+      var narrow = lines(); p.style.cssText = was;
+      note('payLine', { text: p.textContent, keep: k ? k.textContent : '', keepDisplay: k ? getComputedStyle(k).display : '', asDrawn: asDrawn, narrow: narrow });
+    })(); } catch (x) { note('payLine', { failed: String(x) }); }      // this measure never stops the rest of the probe
     // 3. the tabs: a click shows its pane only; the arrow keys move along them
     var panes = ['info', 'edit', 'formats', 'chat'], tabRes = {};
     for (var i = 0; i < panes.length; i++) {

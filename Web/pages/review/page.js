@@ -11,6 +11,15 @@
       root.setAttribute('data-fluid', 'beside');      // a fluid page: it takes the width #content.fill gives it, and starts right of the open menu (app.css)
       var ui = api.ui, el = api.el, self = this;
       var st = { listKey: '', data: null, clip: null, rec: null, version: 'raw', hear: 'both', startAt: 0, loadSeq: 0, dirty: false, makeJob: null, aiJob: null, fmtJob: null, chatJob: null, chatFor: '', tab: 'info', fmtStamp: 0 };
+      // The last two words of a line stay together (a number with its unit: 'about 19 s'), so no word stands alone on a second line (W3 of the next version's look review,
+      // 11-30). The server's words are not changed and no no-break space is used: the last two words are one inline-block piece (page.css .keep), the shape of the
+      // Stages page's keepEnd.
+      function keepEnd(node, t) {
+        ui.clear(node); t = String(t === null || t === undefined ? '' : t); var m = /^(?:(.*\S) )?(\S+ \S+)$/.exec(t);
+        if (!m || m[2].length > 32) { node.textContent = t; return node; }
+        if (m[1]) { node.appendChild(document.createTextNode(m[1] + ' ')); }
+        node.appendChild(el('span', 'keep', m[2])); return node;
+      }
       function short(node, text, tip) { node.textContent = text || ''; if (tip) { ui.tip(node, tip); } else { node.removeAttribute('title'); node.removeAttribute('aria-description'); } return node; }
       // the format's name is the server's (Layouts: the 'hook' entry's Name; 'Opening cut' since M24e), never a second copy written here; before the first answer, the same name
       function hookName() { var l = ((st.data && st.data.Layouts) || []).filter(function (x) { return x.Key === 'hook'; })[0]; return (l && l.Name) || 'Opening cut'; }
@@ -231,7 +240,7 @@
         }
         block.note.hidden = true;
         fTitle.set(c.Title); fStory.set(c.Story); fRehook.set(c.Rehook);
-        payText.textContent = c.PayoffText; ui.tip(payText, 'The ' + hookName() + ' is built backwards from the key moment: up to 14 seconds before it, about 6 after. An estimate.');
+        keepEnd(payText, c.PayoffText); ui.tip(payText, 'The ' + hookName() + ' is built backwards from the key moment: up to 14 seconds before it, about 6 after. An estimate.');
         setFormats(c.Formats || []);
         short(infoLine, c.Info, c.InfoTip);
         short(whyText, c.Why, c.WhyTip);
@@ -257,7 +266,7 @@
       function refreshClip(c) {
         st.clip = c; readyB.disabled = !(c.MadeCount > 0);
         var v = st.version; drawVersions(c); if (verSeg) { verSeg.set(c.Versions.some(function (x) { return x.Key === v; }) ? v : 'raw'); }
-        payText.textContent = c.PayoffText;
+        keepEnd(payText, c.PayoffText);
       }
       function load(rec, clip, want) {
         var seq = ++st.loadSeq, q = [];
@@ -283,13 +292,13 @@
       function fieldChanged() { st.dirty = true; saveNow(); }
       function saveNow() {
         if (!st.clip || !st.dirty) { return Promise.resolve(); } st.dirty = false;
-        return api.postJson('/api/review/save', fields()).then(function (a) { if (a.data && a.data.PayoffText) { payText.textContent = a.data.PayoffText; } }, function (e) { status('Not saved: ' + msg(e), 'bad'); });
+        return api.postJson('/api/review/save', fields()).then(function (a) { if (a.data && a.data.PayoffText) { keepEnd(payText, a.data.PayoffText); } }, function (e) { status('Not saved: ' + msg(e), 'bad'); });
       }
       function markPayoff() {
         var c = st.clip; if (!c) { return; }
         if (st.version !== 'raw') { status("Switch back to Before it's made to mark the key moment."); return; }
         var f = fields(); f.at = Math.round(block.video.currentTime * 10) / 10;
-        api.postJson('/api/review/payoff', f).then(function (a) { c.Payoff = a.data.Payoff; payText.textContent = a.data.PayoffText; status(a.data.Said); st.dirty = false; startFormatStills(); }, function (e) { status(msg(e), 'bad'); });
+        api.postJson('/api/review/payoff', f).then(function (a) { c.Payoff = a.data.Payoff; keepEnd(payText, a.data.PayoffText); status(a.data.Said); st.dirty = false; startFormatStills(); }, function (e) { status(msg(e), 'bad'); });
       }
       // the format tiles' stills, made at the payoff (today's Start-FormatPreview: the one before is stopped)
       function startFormatStills() {
@@ -446,7 +455,7 @@
         var f = fields(); f.plan = plan;
         api.postJson('/api/review/chat-plan', f).then(function (a) {
           var d = a.data; if (!d.Did) { bubble(d.Said, 'note'); return; }
-          fTitle.set(d.Title); fStory.set(d.Story); fRehook.set(d.Rehook); c.Payoff = d.Payoff; payText.textContent = d.PayoffText; setFormats(d.Formats || []); if (d.CaptionFrom) { cap.set(d.CaptionFrom); c.CaptionFrom = d.CaptionFrom; }
+          fTitle.set(d.Title); fStory.set(d.Story); fRehook.set(d.Rehook); c.Payoff = d.Payoff; keepEnd(payText, d.PayoffText); setFormats(d.Formats || []); if (d.CaptionFrom) { cap.set(d.CaptionFrom); c.CaptionFrom = d.CaptionFrom; }
           st.dirty = false;
           return makeClip({ who: 'me' }).then(function (started) {
             var note = started ? ('The clip is being made with: ' + d.Did + '.') : ('The form was filled in (' + d.Did + ') but the clip was not made: ' + stl.root.textContent);
