@@ -42,7 +42,7 @@ function Get-EditorSoundList([string]$Dir = '') { return @(Get-EditorSounds $Dir
 # ---------- reading a clip ----------
 function Read-EditorMeta([string]$Dir, [string]$Base) {
     $f = Join-Path $Dir 'clips.json'
-    if (Test-Path -LiteralPath $f) { try { return (@((Read-TextShared $f | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $Base } | Select-Object -First 1) } catch { Add-SilentError $_ } }
+    if (Test-FileSteady $f) { try { return (@((Read-TextShared $f | ConvertFrom-ClipJson) | ForEach-Object { $_ }) | Where-Object { $_.clip -eq $Base } | Select-Object -First 1) } catch { Add-SilentError $_ } }
     return $null
 }
 function Get-EditorSeconds([string]$Path) {

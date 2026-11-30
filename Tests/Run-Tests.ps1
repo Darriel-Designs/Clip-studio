@@ -100,16 +100,34 @@ Check 'M28 (b): while another thread replaces a file with Save-TextSafe for 3 s,
     if ($new.WriteBad) { throw "Save-TextSafe failed $($new.WriteBad) times while Read-TextShared read ($($new.WriteWhy))" }
     if ($new.Reads -lt 50 -or $new.Writes -lt 50) { throw "too little was done to show anything: $($new.Reads) reads, $($new.Writes) writes" }
 }
-Check 'M28 (c): a file held shut (FileShare None) for longer than the tries makes Read-TextShared throw, so a real lock is still said; one held about 100 ms and then let go is read' {
+Check 'M28 (c): a file held shut (FileShare None) for longer than the tries makes Read-TextShared throw, so a real lock is still said (judged on real Windows only: elsewhere that share mode is advisory); one held about 100 ms and then let go is read' {
     $p = Join-Path $tmp 'm28c.json'; Save-TextSafe $p '{"n":3}'
-    $h = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None); $threw = ''
-    try { [void](Read-TextShared $p) } catch { $threw = $_.Exception.Message } finally { $h.Dispose() }
-    if (-not $threw) { throw 'a file held shut was read' }
+    $m28RealWin = -not ($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows)      # the real system, asked as the guard at the top of this file asks it (never the CLIP_PLATFORM seam)
+    if ($m28RealWin) {
+        $h = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None); $threw = ''
+        try { [void](Read-TextShared $p) } catch { $threw = $_.Exception.Message } finally { $h.Dispose() }
+        if (-not $threw) { throw 'a file held shut was read' }
+    }
     $h = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     $rel = [PowerShell]::Create(); [void]$rel.AddScript('param($h) Start-Sleep -Milliseconds 100; $h.Dispose()').AddArgument($h); $rh = $rel.BeginInvoke()
     try { Equal (Read-TextShared $p) '{"n":3}' } finally { [void]$rel.EndInvoke($rh); $rel.Dispose(); $h.Dispose() }
 }
-
+Check 'M28b (d): Test-FileSteady never says no for a file Save-TextSafe replaces for 3 s (the plain Test-Path is measured beside it, not judged); it says no at once for a missing folder and for a missing file in a folder nobody changed for an hour' {
+    $p = Join-Path $tmp 'm28d.json'; Save-TextSafe $p 'aaaa'
+    $wText = 'param($body, $p, $st) Set-Item -Path function:Save-TextSafe -Value ([scriptblock]::Create($body)); $i = 0; $until = [DateTime]::UtcNow.AddSeconds(3); while ([DateTime]::UtcNow -lt $until) { $i++; try { Save-TextSafe $p $(if ($i % 2) { ''bbbbbbbb'' } else { ''aaaa'' }) } catch { $st.WriteBad++ } }; $st.Writes = $i; $st.Done = $true'
+    $st = [hashtable]::Synchronized(@{ Done = $false; Writes = 0; WriteBad = 0 })
+    $w = [PowerShell]::Create(); [void]$w.AddScript($wText).AddArgument([string]${function:Save-TextSafe}).AddArgument($p).AddArgument($st); $wh = $w.BeginInvoke()
+    $n = 0; $no = 0; $tpNo = 0; $until = [DateTime]::UtcNow.AddSeconds(30)
+    try { while (-not $st.Done -and [DateTime]::UtcNow -lt $until) { $n++; if (-not (Test-FileSteady $p)) { $no++ }; if (-not (Test-Path -LiteralPath $p)) { $tpNo++ } } } finally { [void]$w.EndInvoke($wh); $w.Dispose() }
+    Write-Host "    M28b (d) measured (PowerShell $($PSVersionTable.PSVersion)): Test-FileSteady said no $no times in $n asks; the plain Test-Path said no $tpNo times in as many; beside $($st.Writes) writes ($($st.WriteBad) failed)"
+    if ($no) { throw "Test-FileSteady said no $no times for a file that was always there but for the swap" }
+    if ($n -lt 50 -or $st.Writes -lt 50) { throw "too little was done to show anything: $n asks, $($st.Writes) writes" }
+    $sw = [Diagnostics.Stopwatch]::StartNew(); if (Test-FileSteady (Join-Path (Join-Path $tmp 'm28-no-folder') 'clips.json')) { throw 'a file in a missing folder was found' }
+    if ($sw.ElapsedMilliseconds -gt 100) { throw "a missing folder took $($sw.ElapsedMilliseconds) ms (it must not look again)" }
+    $od = Join-Path $tmp 'm28-old'; [void](New-Item -ItemType Directory -Force $od); [IO.Directory]::SetLastWriteTimeUtc($od, [DateTime]::UtcNow.AddHours(-1))
+    $sw.Restart(); if (Test-FileSteady (Join-Path $od 'clips.json')) { throw 'a missing file was found' }
+    if ($sw.ElapsedMilliseconds -gt 100) { throw "a missing file in a folder unchanged for an hour took $($sw.ElapsedMilliseconds) ms (it must not look again)" }
+}
 Write-Output 'Captions:'
 Check 'subtitle time is written to the hundredth' { Equal (ConvertTo-AssTime 75.239) '0:01:15.24' }
 Check 'subtitle time never goes below zero' { Equal (ConvertTo-AssTime -3) '0:00:00.00' }

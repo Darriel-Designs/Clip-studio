@@ -86,7 +86,7 @@ try {
         Test-HmSame ((Get-HomeRecChips $big | ForEach-Object { $_.Text }) -join '|') '1 clip|not split' 'chips over 1 GB (M24b: was 1 clips)'; Test-HmSame (Get-HomeRecCounts $big).SplitText 'Not split yet' 'SplitText over 1 GB'
         Test-HmSame (Get-HomeSummary 5 2) 'All recordings: 5 found, 2 ready to post.' 'Summary'
     }
-    Check 'M28: Get-HomeFoundList says Unreadable for a clips.json that is not JSON, and reads a good one whole, never Unreadable, while another thread replaces it again and again for 2 s (Save-TextSafe)' {
+    Check 'M28: Get-HomeFoundList says Unreadable for a clips.json that is not JSON, and reads a good one whole, never Unreadable and never "no record" (M28b), while another thread replaces it again and again for 2 s (Save-TextSafe)' {
         $rd = Join-Path $hmTmp 'm28recs'; $hd = Join-Path $rd 'Highlights\2026-11-01 10-00-00'; [void](New-Item -ItemType Directory -Force $hd)
         $f = Join-Path $rd '2026-11-01 10-00-00.mkv'; [IO.File]::WriteAllBytes($f, [byte[]](1..100)); $fi = Get-Item -LiteralPath $f; $mf = Join-Path $hd 'clips.json'
         $sil = @{ n = 0 }; function Add-SilentError { param($e) $sil.n++ }      # shadowed here: nothing is written to the tree's errors.log
@@ -104,14 +104,14 @@ try {
             while (-not $st.Done -and [DateTime]::UtcNow -lt $until) {
                 $l = Get-HomeFoundList $fi; $n++
                 if ($l.Unreadable) { $unread++; continue }
-                if ($l.NoRecord) { $noRec++; continue }      # Test-Path before the read: measured, not judged here (see the note)
+                if ($l.NoRecord) { $noRec++; continue }      # M28b: Test-FileSteady before the read, so a file being replaced is never taken for missing
                 if (@($l.Clips).Count -ne 3) { $short++; continue }
                 if (@($l.Clips | ForEach-Object { ([string]$_.Title).Substring(0, 1) } | Select-Object -Unique).Count -ne 1) { $mixed++ }
             }
         } finally { [void]$w.EndInvoke($wh); $w.Dispose() }
-        [void]$hmNotes.Add("M28: $n reads of the found list beside $($st.Writes) replacements ($($st.WriteBad) failed); $noRec said no clips.json (its Test-Path answered no in the swap's instant)")
-        Test-HmSame $unread 0 "reads that were Unreadable (of $n; $($sil.n - 1) error(s) noted)"; Test-HmSame $short 0 'reads with clips missing'; Test-HmSame $mixed 0 'reads that mixed two versions'; Test-HmSame $st.WriteBad 0 'replacements that failed'
-        if (($n - $noRec) -lt 20 -or $st.Writes -lt 20) { throw "too little was done to show anything: $($n - $noRec) reads of the file, $($st.Writes) replacements" }
+        [void]$hmNotes.Add("M28: $n reads of the found list beside $($st.Writes) replacements ($($st.WriteBad) failed); $noRec said no clips.json")
+        Test-HmSame $unread 0 "reads that were Unreadable (of $n; $($sil.n - 1) error(s) noted)"; Test-HmSame $noRec 0 'reads that said no clips.json (M28b)'; Test-HmSame $short 0 'reads with clips missing'; Test-HmSame $mixed 0 'reads that mixed two versions'; Test-HmSame $st.WriteBad 0 'replacements that failed'
+        if ($n -lt 20 -or $st.Writes -lt 20) { throw "too little was done to show anything: $n reads, $($st.Writes) replacements" }
     }
     Check 'M24b: one found clip or one part reads in the singular (1 clip, 1 part), 2 in the plural, and 0 keeps its own words (no clips yet, No clips found yet, no part chip)' {
         $f = [pscustomobject]@{ Length = 100 }

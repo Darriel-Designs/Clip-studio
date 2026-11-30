@@ -170,6 +170,21 @@ function Read-TextShared([string]$Path) {
     }
     throw $last
 }
+# True when the file is there, and a file that is being replaced is not taken for missing (M28b): on Windows File.Replace leaves an
+# instant in which Test-Path and File.Exists answer no. So when the file's folder is there and was changed in the last 2 s (a replace
+# changes it), it looks again every 10 ms or so for 120 ms (two looks at 40 and 120 ms still missed it 1 time in 150 against a writer
+# swapping a small file 350 times a second). No folder (a recording never clipped), or a folder nobody changed for 2 s (a find that found
+# nothing, a run waiting at Story), answers at once.
+function Test-FileSteady([string]$Path) {
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    if ([IO.File]::Exists($full)) { return $true }
+    $dir = [IO.Path]::GetDirectoryName($full)
+    if (-not $dir -or -not [IO.Directory]::Exists($dir)) { return $false }
+    try { if (([DateTime]::UtcNow - [IO.Directory]::GetLastWriteTimeUtc($dir)).TotalSeconds -gt 2) { return $false } } catch { return $false }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 120) { Start-Sleep -Milliseconds 10; if ([IO.File]::Exists($full)) { return $true } }
+    return $false
+}
 # ---------- the camera recorded on its own ----------
 # Streamlabs bakes the camera into the stream picture, so in a clip it can only be moved as a box. When
 # "camRecord" is on, Clip Studio records the camera itself (Cam-Record.ps1) next to the Streamlabs recording:

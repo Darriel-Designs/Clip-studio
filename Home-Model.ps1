@@ -120,7 +120,7 @@ function Get-HomeSongOf($row) {
 function Get-HomeFoundList($file) {
     $dir = Get-RecordingClipsFolder $file.FullName; $f = Join-Path $dir 'clips.json'
     $out = [ordered]@{ Clips = @(); More = 0; Unreadable = $false; NoRecord = $false }
-    if (-not (Test-Path -LiteralPath $f)) { $out.NoRecord = $true; return $out }
+    if (-not (Test-FileSteady $f)) { $out.NoRecord = $true; return $out }
     $rows = @(); try { $rows = @((Read-TextShared $f | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_; $out.Unreadable = $true; return $out }
     $found = @(); $k = 0
     foreach ($row in $rows) {

@@ -45,7 +45,7 @@ function Find-RvClip([string]$Full) {
 # Clip-Review.ps1:29-35 (Read-Meta, Get-ClipMeta): the clip's entry in clips.json beside it.
 function Read-RvMeta([string]$Dir) {
     $f = Join-Path $Dir 'clips.json'
-    if (Test-Path -LiteralPath $f) { try { return @((Read-TextShared $f | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
+    if (Test-FileSteady $f) { try { return @((Read-TextShared $f | ConvertFrom-ClipJson) | ForEach-Object { $_ }) } catch { Add-SilentError $_ } }
     return @()
 }
 function Get-RvMeta($Clip) { return (Read-RvMeta $Clip.Dir | Where-Object { $_.clip -eq $Clip.Base } | Select-Object -First 1) }
