@@ -33,6 +33,10 @@ button { font: inherit; color: inherit; }
 #host { position: relative; height: calc(100% - 56px); }
 #page-note { margin: 0; padding-top: 2px; font-family: var(--font); font-size: 15px; color: var(--sub); }
 #tool-note { margin: 0 0 12px 0; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--text); }      /* a missing tool: one short line, its whole sentence in the tooltip */
+/* The tool line starts beside the open menu like everything under it (F1 of the final look review, 11-29: 239 px of it lay under the panel). Where the column runs under the
+   panel (#content.fill: every fluid page and the first screen) each page keeps clear by --menu-beside, the cover plus the shell's one gap, 0px folded; so does this line. A
+   margin, not a padding: the line's own box starts beside the panel. Where the column itself is moved (#content.shift) nothing is added. It moves with the fold. */
+#content.fill #tool-note { margin-left: var(--menu-beside, 0px); transition: margin-left var(--menu-fold) var(--ease); }
 
 /* ---------- the menu: an icon strip that is always there (56, the full height) and a glass panel that slides out to its right (Side-Menu.ps1; the approved picture) ----------
    The panel is 265 wide open, 0 folded; the fold 180 ms; the one glowing mark slides 220 ms. The panel stops above the timeline where the page says so (setMenuReach in app.js). */
@@ -108,7 +112,7 @@ section.page[data-fluid="beside"] { box-sizing: border-box; padding-left: var(--
 /* beside an open menu the menu's own wordmark is the only one */
 #win.menu-open #header .logo, #win.menu-open #header .brand { visibility: hidden; }      /* hidden, not removed: the page does not move when the menu opens */
 #engine-note { margin: 0 0 0 auto; font-family: var(--font); font-size: 16px; line-height: 20px; color: var(--bad); }
-@media (prefers-reduced-motion: reduce) { #side-menu, #menu-mark.moving, #content, section.page[data-fluid="beside"], #first-screen { transition-duration: 1ms; } }
+@media (prefers-reduced-motion: reduce) { #side-menu, #menu-mark.moving, #content, section.page[data-fluid="beside"], #first-screen, #content.fill #tool-note { transition-duration: 1ms; } }
 
 /* ---------- the look as he approved it (TEST ONLY: ?look=approved with -TestHooks), kept for the before/after picture the audit asks for. No page builds on it. ---------- */
 html[data-look="approved"] #status-line { font-family: var(--font-mono); font-size: 11.5px; line-height: normal; text-transform: uppercase; }
