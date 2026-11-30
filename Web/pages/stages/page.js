@@ -25,16 +25,27 @@
         return first;
       }
       function say(node, t, tipAlso) {
-        t = String(t || ''); var s = shortWords(t); node.textContent = s;
-        var full = tipAlso || (s !== t.trim() ? t : ''); if (full) { ui.tip(node, full); } else { node.removeAttribute('title'); }
+        t = plain(t); var s = shortWords(t); node.textContent = s;
+        var full = (tipAlso ? plain(tipAlso) : '') || (s !== t.trim() ? t : ''); if (full) { ui.tip(node, full); } else { node.removeAttribute('title'); }
         return node;
       }
       // plain words for the engine's: who did a job ('Measured' is a count, 'The rules' is the fixed checks), and the layout name for a cut that opens on the song's line
+      // ('Hook cut' is 'Opening cut' wherever it is shown: in a line, a label or a chip)
       var PLAIN = { 'Measured': 'Counted', 'The rules': 'Automatic' };
-      function plainWho(t) { return Object.prototype.hasOwnProperty.call(PLAIN, t) ? PLAIN[t] : t; }
+      function plain(t) { return String(t === null || t === undefined ? '' : t).replace(/Hook cut/g, 'Opening cut'); }
+      function plainWho(t) { t = plain(t); return Object.prototype.hasOwnProperty.call(PLAIN, t) ? PLAIN[t] : t; }
       function pchip(t, k) { return ui.chip(plainWho(t), k); }
-      function tie(t) { return String(t || '').replace(/ (\S+)$/, '\u00a0$1'); }      // the last two words stay together: no word stands alone on a line
-      function whole(node, t) { node.textContent = (String(t || '').trim().replace(/Hook cut/g, 'Opening cut')); node.removeAttribute('title'); return node; }
+      // The last two words stay together, so no word stands alone on a line: they sit in one span the stylesheet keeps whole (.keep in page.css), with a PLAIN space between them.
+      // (A no-break space comes back from a headless probe as a broken character, and tests read these lines.) A pair over 32 letters is left to wrap as it will.
+      function keepEnd(node, t) {
+        ui.clear(node); t = String(t === null || t === undefined ? '' : t); var m = /^(?:(.*\S) )?(\S+ \S+)$/.exec(t);
+        if (!m || m[2].length > 32) { node.textContent = t; return node; }
+        if (m[1]) { node.appendChild(document.createTextNode(m[1] + ' ')); }
+        node.appendChild(el('span', 'keep', m[2])); return node;
+      }
+      // '14 of 14 checks passed' reads '14 of 14 passed' in the narrow Checks column, on one line (AMBER 1:23 pm): the column's head already says Checks
+      function shortChecks(t) { return plain(t).replace(/ checks passed$/, ' passed'); }
+      function whole(node, t) { node.textContent = plain(t).trim(); node.removeAttribute('title'); return node; }
       function line(cls, t, tip) { return whole(el('p', 'st-line' + (cls ? ' ' + cls : '')), t); }
       function help(cls, t, tip) { return say(el('p', 'st-line' + (cls ? ' ' + cls : '')), t, tip); }
       function label(t) { return el('h3', 'st-label', t); }
@@ -117,11 +128,12 @@
       function stateCls(s) { return 'is-' + String(s || 'not').replace(/\s+/g, '-'); }
       function drawRail(d) {
         rail.setItems(d.Rail.map(function (r) {
-          var chips = r.Whos.map(plainWho); if (r.Extra) { chips.push(r.Extra); }
-          return { value: r.Id, num: r.Number, state: r.State, word: r.Word, title: r.Title, name: r.SeatName, chips: chips, head: tie(r.Head), sub: tie(r.Sub),
+          var chips = r.Whos.map(plainWho); if (r.Extra) { chips.push(plain(r.Extra)); }
+          return { value: r.Id, num: r.Number, state: r.State, word: r.Word, title: r.Title, name: r.SeatName, chips: chips, head: plain(r.Head), sub: plain(r.Sub),
             tip: r.SeatName + ': ' + r.Does + ' ' + (r.Id === d.Stage ? 'Its desk is shown below.' : 'Press to see its desk below.'),
             ariaLabel: r.Number + ', ' + r.Title + ', ' + r.SeatName + ': ' + r.Word + '. ' + r.Head };
         }), d.Stage);
+        Array.prototype.forEach.call(rail.root.querySelectorAll('.rhead, .rsub'), function (n) { keepEnd(n, n.textContent); });      // '0 ready / to post': no word alone under a stage
       }
       function caret(open) { var c = el('span', { cls: 'st-caret' + (open ? ' open' : ''), attrs: { 'aria-hidden': 'true' } }); c.appendChild(api.icon('chevron', 2)); return c; }
       function toggleKey(k) { st.open[k] = !st.open[k]; }
@@ -134,9 +146,9 @@
           var b = el('button', { cls: 'st-rowbtn', attrs: { 'aria-expanded': r.Kind === 'clip' ? (st.open['row|' + r.Key] ? 'true' : 'false') : null } }); b.type = 'button';
           if (r.Kind !== 'clip') { b.removeAttribute('aria-expanded'); }
           var thumb = el('span', 'thumb' + (r.Still ? '' : ' empty')); if (r.Still) { var im = el('img', { attrs: { alt: '' } }); im.loading = 'lazy'; im.src = '/media/still?path=' + encodeURIComponent(r.Still) + '&at=1'; thumb.appendChild(im); } b.appendChild(thumb);
-          var nm = el('span', 'name'); nm.appendChild(el('span', 'n1', tie(r.Name))); b.appendChild(nm);
-          b.appendChild(whole(el('span', 'where'), r.Where));
-          b.appendChild(el('span', 'checks', tie(r.Checks || '')));
+          var nm = el('span', 'name'); nm.appendChild(keepEnd(el('span', 'n1'), r.Name)); b.appendChild(nm);
+          b.appendChild(keepEnd(el('span', 'where'), plain(r.Where).trim()));
+          b.appendChild(keepEnd(el('span', 'checks'), shortChecks(r.Checks)));
           b.appendChild(caret(!!st.open['row|' + r.Key]));
           if (r.Kind === 'clip') {
             ui.tip(b, r.Sub + '. Press to open or close it.');
@@ -156,7 +168,7 @@
         var dt = r.Detail, box = el('div', 'st-rowbody');
         if (dt.Sub) { box.appendChild(line('', dt.Sub)); }
         dt.Stages.forEach(function (s) { var g = el('div', 'st-pair ' + stateCls(s.State)); g.appendChild(el('span', 'k', s.Seat)); g.appendChild(whole(el('span', 'v'), s.Line)); box.appendChild(g); });
-        dt.Versions.forEach(function (v) { var g = el('div', 'st-pair'); g.appendChild(el('span', 'k', v.Label)); g.appendChild(whole(el('span', 'v'), v.Said)); box.appendChild(g); });
+        dt.Versions.forEach(function (v) { var g = el('div', 'st-pair'); g.appendChild(el('span', 'k', plain(v.Label))); g.appendChild(whole(el('span', 'v'), v.Said)); box.appendChild(g); });
         var acts = el('div', 'st-acts');
         acts.appendChild(ui.button('Open clip', { tip: 'See how it was made, and send it back with a note or pass it anyway.', onClick: function () { loadClip(r.Key); } }));
         if (dt.HasChecks) { acts.appendChild(ui.button('See every check', { tip: 'Opens this clip\'s checks, with what each one measured.', onClick: function () { st.open['check|check|' + r.Key] = true; openDesk('check'); } })); }
@@ -171,11 +183,11 @@
           var key = 'need|' + it.Key, open = !!st.open[key];
           var item = el('div', 'st-need' + (open ? ' open' : ''));
           var b = el('button', { cls: 'st-needbtn', attrs: { 'aria-expanded': open ? 'true' : 'false' } }); b.type = 'button';
-          var w = el('span', 'w'); w.appendChild(el('span', 'short', it.Short)); if (it.Clip) { w.appendChild(el('span', 'who', it.Clip)); } b.appendChild(w);
+          var w = el('span', 'w'); w.appendChild(el('span', 'short', plain(it.Short))); if (it.Clip) { w.appendChild(el('span', 'who', plain(it.Clip))); } b.appendChild(w);
           b.appendChild(caret(open)); ui.tip(b, 'Press the line to see the whole reason.');
           b.addEventListener('click', function () { toggleKey(key); drawNeeds(st.data); var again = needs.querySelectorAll('.st-needbtn')[d.Needs.Items.indexOf(it)]; if (again) { again.focus(); } });
           item.appendChild(b);
-          if (open) { var rs = el('div', 'reason'); String(it.Reason || '').split('\n').forEach(function (t) { if (t) { rs.appendChild(el('p', null, t)); } }); item.appendChild(rs); }
+          if (open) { var rs = el('div', 'reason'); plain(it.Reason).split('\n').forEach(function (t) { if (t) { rs.appendChild(el('p', null, t)); } }); item.appendChild(rs); }
           var bt = it.Button;
           if (bt) { var x = ui.button(bt.Text, { size: 'small', tip: bt.Tip, onClick: function () { doButton(bt); } }); item.appendChild(el('div', 'st-acts', [x])); }
           needs.appendChild(item);
@@ -228,13 +240,13 @@
       function actButton(a, extra) { var b = ui.button(a.Text, { size: 'small', tip: a.Tip, onClick: function () { runAct(a, typeof extra === 'function' ? extra() : extra); } }); if (a.Job && jobRunning('desk')) { b.disabled = true; } return b; }
       function rowsBox(list, cls) {
         var box = el('div', 'st-pairs' + (cls ? ' ' + cls : ''));
-        (list || []).forEach(function (r) { var g = el('div', 'st-pair' + (r.Dim ? ' dim' : '')); g.appendChild(el('span', 'k', r.Label)); g.appendChild(whole(el('span', 'v'), r.Text)); if (r.Who) { g.appendChild(pchip(r.Who)); } box.appendChild(g); });
+        (list || []).forEach(function (r) { var g = el('div', 'st-pair' + (r.Dim ? ' dim' : '')); g.appendChild(el('span', 'k', plain(r.Label))); g.appendChild(whole(el('span', 'v'), r.Text)); if (r.Who) { g.appendChild(pchip(r.Who)); } box.appendChild(g); });
         return box;
       }
       function drawBlock(b) {
         var key = 'block|' + b.Key, open = !!st.open[key], wrap = el('div', 'st-item' + (open ? ' open' : ''));
         var h = el('button', { cls: 'st-itembtn', attrs: { 'aria-expanded': open ? 'true' : 'false' } }); h.type = 'button';
-        h.appendChild(el('span', 'dot ' + stateCls(b.State))); h.appendChild(el('span', 'name', b.Title)); h.appendChild(whole(el('span', 'v'), b.Line)); h.appendChild(caret(open));
+        h.appendChild(el('span', 'dot ' + stateCls(b.State))); h.appendChild(el('span', 'name', plain(b.Title))); h.appendChild(whole(el('span', 'v'), b.Line)); h.appendChild(caret(open));
         h.addEventListener('click', function () { toggleKey(key); drawDesk(st.data.Desk); });
         wrap.appendChild(h);
         if (open) {
@@ -248,13 +260,13 @@
       function drawCheck(b) {
         var key = 'check|' + b.Key, open = !!st.open[key], wrap = el('div', 'st-item' + (open ? ' open' : ''));
         var h = el('button', { cls: 'st-itembtn', attrs: { 'aria-expanded': open ? 'true' : 'false' } }); h.type = 'button';
-        h.appendChild(el('span', 'name', b.Title)); var c = el('span', 'chips'); b.Chips.forEach(function (t) { c.appendChild(pchip(t)); }); h.appendChild(c); h.appendChild(caret(open));
+        h.appendChild(el('span', 'name', plain(b.Title))); var c = el('span', 'chips'); b.Chips.forEach(function (t) { c.appendChild(pchip(t)); }); h.appendChild(c); h.appendChild(caret(open));
         h.addEventListener('click', function () { toggleKey(key); drawDesk(st.data.Desk); });
         wrap.appendChild(h);
         if (open) {
           var body = el('div', 'st-itembody');
           b.Versions.forEach(function (v) {
-            body.appendChild(el('p', 'st-vhead', v.Head)); if (v.Said) { body.appendChild(line('', v.Said)); }
+            body.appendChild(el('p', 'st-vhead', plain(v.Head))); if (v.Said) { body.appendChild(line('', v.Said)); }
             v.Bad.forEach(function (f) { var g = el('div', 'st-bad'); g.appendChild(el('p', 'name', (f.Failed ? 'Failed: ' : 'Not checked: ') + f.Name)); g.appendChild(whole(el('p', 'said'), f.Said)); if (f.Value) { g.appendChild(line('', 'Measured: ' + f.Value)); } body.appendChild(g); });
             v.All.forEach(function (k) { var g = el('div', 'st-ck'); ui.tip(g, k.Tip); g.appendChild(el('span', 'mark ' + (k.Result === 'pass' ? 'pass' : k.Result === 'fail' ? 'fail' : 'not'))); g.appendChild(el('span', 'name', k.Name)); g.appendChild(el('span', 'val', k.Value)); body.appendChild(g); });
           });
@@ -273,7 +285,7 @@
           ui.tip(edit.input, b.Edit.Tip); edit.root.classList.add('st-headline');
           edit.input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); saveEdit(); } });
           top.appendChild(edit.root);
-        } else if (b.Title) { top.appendChild(el('span', 'ctitle', b.Title)); }
+        } else if (b.Title) { top.appendChild(el('span', 'ctitle', plain(b.Title))); }
         if (b.Right) { top.appendChild(el('span', 'right', b.Right)); }
         var chips = el('span', 'chips'); (b.Chips || []).forEach(function (t) { if (t) { chips.appendChild(pchip(t)); } }); if (b.Chip) { chips.appendChild(pchip(b.Chip)); } top.appendChild(chips);
         card.appendChild(top);
@@ -412,7 +424,7 @@
         c1.appendChild(el('h3', 'st-label', 'Rounds'));
         var bars = el('div', 'st-rounds'); for (var i = 1; i <= Math.max(1, c.Rounds.Limit); i++) { bars.appendChild(el('span', i <= c.Rounds.ByApp ? 'on' : '')); } c1.appendChild(bars); c1.appendChild(line('', c.Rounds.Text));
         c1.appendChild(el('h3', 'st-label', 'Who decided what'));
-        c.Legend.forEach(function (g) { var x = el('div', 'st-pair' + (g.N ? '' : ' dim')); x.appendChild(pchip(g.Who)); x.appendChild(el('span', 'v', g.Text)); c1.appendChild(x); });
+        c.Legend.forEach(function (g) { var x = el('div', 'st-pair' + (g.N ? '' : ' dim')); x.appendChild(pchip(g.Who)); x.appendChild(el('span', 'v', plain(g.Text))); c1.appendChild(x); });
         var c2 = el('div', 'col c2');
         var tlh = el('div', 'st-wrote'); tlh.appendChild(el('h3', 'st-label', 'How this clip was made')); tlh.appendChild(el('span', 'note', 'oldest first')); c2.appendChild(tlh);
         if (!c.Timeline.length) { c2.appendChild(ui.emptyLine(c.TimelineNone)); }
@@ -428,7 +440,7 @@
         if (c.TimelineNote) { c2.appendChild(line('', c.TimelineNote)); }
         var c3 = el('div', 'col c3');
         c3.appendChild(el('h3', 'st-label', 'Where it is now'));
-        c.Now.forEach(function (n) { var x = el('div', 'st-pair ' + stateCls(n.State)); x.appendChild(el('span', 'k', n.Seat)); var v = el('span', 'v'); v.appendChild(el('span', 'word', n.Word + ': ')); v.appendChild(document.createTextNode(n.Line)); x.appendChild(v); c3.appendChild(x); });
+        c.Now.forEach(function (n) { var x = el('div', 'st-pair ' + stateCls(n.State)); x.appendChild(el('span', 'k', n.Seat)); var v = el('span', 'v'); v.appendChild(el('span', 'word', n.Word + ': ')); v.appendChild(document.createTextNode(plain(n.Line))); x.appendChild(v); c3.appendChild(x); });
         c3.appendChild(ui.rule());
         drawSend(c, c3);
         cols.appendChild(c1); cols.appendChild(c2); cols.appendChild(c3); clipView.appendChild(cols);

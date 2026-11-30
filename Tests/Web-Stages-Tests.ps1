@@ -115,10 +115,14 @@ Check 'the page''s files are there, ASCII only; the page never builds HTML from 
     foreach ($f in $stFiles) { $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -gt 127) { throw "$f has a byte over 127" } } }
     $js = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\stages\page.js'))
     foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(', 'localStorage') { if ($js.Contains($bad)) { throw "page.js uses $bad" } }
+    # a control byte in the page is a mistake: until 11-29 two backspaces stood where '\b' was meant in the Hook cut pattern, so 'Opening cut' was never shown
+    foreach ($f in 'Web\pages\stages\page.js', 'Web\pages\stages\page.css') { $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; foreach ($x in [IO.File]::ReadAllBytes($p)) { if ($x -lt 9 -or ($x -gt 13 -and $x -lt 32)) { throw "$f holds a control byte ($x)" } } }
+    # no no-break space is written into the page (it comes back from the headless probe as a broken character): words are kept together by the stylesheet (.keep)
+    if ($js -match '\\u00[aA]0|\\xa0|&nbsp;') { throw "page.js writes a no-break space: $($Matches[0])" }
     foreach ($l in ([IO.File]::ReadAllText((Join-Path $root 'Web\pages\stages\page.css')) -split "`n")) {
         $t = $l.Trim(); if (-not $t -or $t.StartsWith('/*') -or $t.StartsWith('}') -or -not $t.Contains('{')) { continue }
         if (-not $t.StartsWith('#page-stages')) { throw "a rule not under #page-stages: $t" }
-        if ($t -match '\{[^}]*(#[0-9a-fA-F]{3,6}|rgba?\()') { throw "a colour typed into page.css: $t" }
+        if ($t -match '\{[^}]*(#[0-9a-fA-F]{3,6}\b|rgba?\()') { throw "a colour typed into page.css: $t" }
     }
 }
 Check 'the route file and the page''s model (Stages-Model.ps1, Desks-Model.ps1) make no Windows-only call and have no generic "run this"; the WPF logic the route used to copy lives in the model files (each marked FROM <file>:<lines>), none is left in the route' {
@@ -411,6 +415,19 @@ else {
                 $kinds = @($o.red | ForEach-Object { if ($_ -match 'node|mark') { 'node' } elseif ($_ -match 'st-needsn') { 'count' } else { $_ } } | Select-Object -Unique)
                 if (@($kinds | Where-Object { $_ -notin 'node', 'count' }).Count) { throw "red on: $($kinds -join ', ')" }
             }
+            Check 'the clip rows: the name is the route''s, the Checks cell reads "N of M passed" (the engine''s line without the word checks), a row with no picture shows no box, and no no-break space is on the page' {
+                $j6 = Get-WsJson $wp '/api/stages'
+                $o = Invoke-WebJsBody $ep 'var rows = document.querySelectorAll("#st-rows .st-row"); return { nbsp: document.getElementById("page-stages").textContent.indexOf(String.fromCharCode(160)) >= 0, rows: Array.prototype.map.call(rows, function (r) { var t = r.querySelector(".thumb"), s = getComputedStyle(t); return { name: r.querySelector(".n1").textContent, checks: r.querySelector(".checks").textContent, img: !!t.querySelector("img"), edge: s.borderTopWidth, back: s.backgroundColor }; }) };'
+                if ($o.nbsp) { throw 'a no-break space is written on the Stages page' }
+                Test-WsSame @($o.rows).Count @($j6.Rows).Count 'rows on the page'
+                for ($i = 0; $i -lt @($j6.Rows).Count; $i++) {
+                    $r = @($j6.Rows)[$i]; $x = @($o.rows)[$i]; $still = ''; if ($r.PSObject.Properties['Still']) { $still = [string]$r.Still }; $ck = ''; if ($r.PSObject.Properties['Checks']) { $ck = [string]$r.Checks }
+                    Test-WsSame $x.name ([string]$r.Name) "the name of row ${i}"
+                    Test-WsSame $x.checks ($ck -replace ' checks passed$', ' passed') "the Checks cell of row ${i}"
+                    if ([bool]$x.img -ne [bool]$still) { throw "row ${i}: a picture on the page is $($x.img), its still is '$still'" }
+                    if (-not $still -and ($x.edge -ne '0px' -or $x.back -ne 'rgba(0, 0, 0, 0)')) { throw "row ${i} has no picture but shows a box (edge $($x.edge), fill $($x.back))" }
+                }
+            }
             Check 'the controls respond: a clip row opens and shows Open clip; a rail job shows its desk; Open clip shows the clip, and its All clips comes back; Show how it works opens' {
                 $o = Invoke-StJs '(async function(){var w=function(ms){return new Promise(function(r){setTimeout(r,ms);});};var r={};var b=document.querySelector("#st-rows .st-row.clip .st-rowbtn");b.click();await w(100);r.opened=document.querySelector("#st-rows .st-row.clip.open .st-rowbody .st-acts button").textContent;document.querySelector(".ui-step[data-stage=cut]").click();for(var i=0;i<60&&document.getElementById("st-desktitle").textContent!=="Editor";i++){await w(100);}r.desk=document.getElementById("st-desktitle").textContent;r.cutrows=document.querySelectorAll("#st-deskbody .st-cut").length;document.querySelector("#st-rows .st-row.clip.open .st-acts button").click();for(i=0;i<60&&(!document.getElementById("st-cliptitle")||document.getElementById("st-clip").hidden);i++){await w(100);}r.clip=document.getElementById("st-cliptitle").textContent;r.seats=document.querySelectorAll("#st-sendseat [role=radio]").length;Array.prototype.filter.call(document.querySelectorAll("#st-clip button"),function(x){return x.textContent==="All clips";})[0].click();for(i=0;i<60&&document.getElementById("st-rec").hidden;i++){await w(100);}r.back=!document.getElementById("st-rec").hidden;document.querySelector("#st-how > button").click();await w(100);r.how=document.querySelectorAll("#st-how .st-howcols .col").length;return JSON.stringify(r);})()' | ConvertFrom-Json
                 if ($o.opened -notmatch '(?i)open clip') { throw "opened: $($o.opened)" }
@@ -434,12 +451,12 @@ else {
                 foreach ($p in @($dk.Pick)) { Test-WsSame $p.Text $p.Full 'the picker label is the whole name'; if ($p.Text.EndsWith('...')) { throw "cut: $($p.Text)" } }
                 if (-not @($dk.Pick | Where-Object { $_.Full.Length -gt 26 }).Count) { throw 'no clip name longer than the old 26 letters to prove it with' }
                 $o = Invoke-WebJsBody $ep 'await window.ClipStudioStages.openDesk("sound", ""); return { scope: document.querySelector("#st-desk .st-deskhead .st-sub").textContent, pick: Array.prototype.map.call(document.querySelectorAll("#st-desk .st-pick [role=radio]"), function (b) { return b.textContent; }), wrap: getComputedStyle(document.querySelector("#st-desk .st-deskhead .st-sub")).whiteSpace };'
-                Test-WsSame $o.scope $dk.Scope 'the scope line'; if ($o.scope.EndsWith('...')) { throw 'the scope is cut' }
+                Test-WsSame $o.scope (([string]$dk.Scope) -replace 'Hook cut', 'Opening cut') 'the scope line (the page says Opening cut for the engine''s Hook cut)'; if ($o.scope.EndsWith('...')) { throw 'the scope is cut' }
                 Test-WsSame (@($o.pick) -join '|') (@($dk.Pick | ForEach-Object { $_.Full }) -join '|') 'the picker labels on the page'
                 $cq = [Uri]::EscapeDataString($failClip); $cj = Get-WsJson $wp "/api/stages/clip?rec=$refQ&clip=$cq"
                 $o = Invoke-WebJsBody $ep ('await window.ClipStudioStages.loadClip("' + $failClip + '"); return Array.prototype.map.call(document.querySelectorAll("#st-clip .st-hist .what"), function (e) { return e.textContent; });')
                 Test-WsSame @($o).Count @($cj.Timeline).Count 'history lines on the page'
-                for ($i = 0; $i -lt @($cj.Timeline).Count; $i++) { Test-WsSame @($o)[$i] ([string]@($cj.Timeline)[$i].What).Trim() "history line $i"; if (@($o)[$i].EndsWith('...') -and -not ([string]@($cj.Timeline)[$i].What).EndsWith('...')) { throw "history line $i is cut" } }
+                for ($i = 0; $i -lt @($cj.Timeline).Count; $i++) { Test-WsSame @($o)[$i] (([string]@($cj.Timeline)[$i].What).Trim() -replace 'Hook cut', 'Opening cut') "history line $i"; if (@($o)[$i].EndsWith('...') -and -not ([string]@($cj.Timeline)[$i].What).EndsWith('...')) { throw "history line $i is cut" } }
             }
             Check 'the send-back seats are the framework''s vertical choice; "Pass it anyway" is the plain two-press button (armed it is outlined, never red)' {
                 $o = Invoke-WebJsBody $ep ('await window.ClipStudioStages.loadClip("' + $failClip + '"); var seg = document.getElementById("st-sendseat"); var pa = document.querySelector("#st-pass > button"); var r = { vertical: seg.classList.contains("vertical"), old: document.querySelectorAll(".st-seats").length, plain: pa.classList.contains("ui-plain"), stop: pa.classList.contains("ui-stop") }; pa.click(); r.armed = pa.classList.contains("ui-armed"); var s = getComputedStyle(pa); r.red = (s.color === "rgb(255, 59, 48)" || s.borderTopColor === "rgb(255, 59, 48)"); r.text = pa.textContent; return r;')
