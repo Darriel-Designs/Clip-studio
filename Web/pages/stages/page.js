@@ -131,8 +131,8 @@
         rail.setItems(d.Rail.map(function (r) {
           var chips = r.Whos.map(plainWho); if (r.Extra) { chips.push(plain(r.Extra)); }
           return { value: r.Id, num: r.Number, state: r.State, word: r.Word, title: r.Title, name: r.SeatName, chips: chips, head: plain(r.Head), sub: plain(r.Sub),
-            tip: r.SeatName + ': ' + r.Does + ' ' + (r.Id === d.Stage ? 'Its desk is shown below.' : 'Press to see its desk below.'),
-            ariaLabel: r.Number + ', ' + r.Title + ', ' + r.SeatName + ': ' + r.Word + '. ' + r.Head };
+            tip: r.SeatName + ': ' + plain(r.Does) + ' ' + (r.Id === d.Stage ? 'Its desk is shown below.' : 'Press to see its desk below.'),
+            ariaLabel: r.Number + ', ' + r.Title + ', ' + r.SeatName + ': ' + r.Word + '. ' + plain(r.Head) };      // the tooltip and the spoken label in the page's words too
         }), d.Stage);
         Array.prototype.forEach.call(rail.root.querySelectorAll('.rhead, .rsub'), function (n) { keepEnd(n, n.textContent); });      // '0 ready / to post': no word alone under a stage
       }
