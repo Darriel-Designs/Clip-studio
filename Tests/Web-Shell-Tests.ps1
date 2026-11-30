@@ -181,6 +181,16 @@ else {
             $a = (Get-WsSession $ws).Form; $b = (Get-WsSession $ws).Form; if ($a -eq $b -or $a -eq $ws.Token) { throw 'the anti-forgery token is not new on each load' }
             $r2 = Invoke-WsRaw $ws.Port '/api/preview' @{ Cookie = "cs_token=$($ws.Token)" }; if ($r2.Status -ne 200) { throw "the cookie did not open the data ($($r2.Status))" }
         }
+        Check 'M26: the right link opens the page and replaces a stale cookie (an older start''s); a wrong link is still refused, a right cookie still opens it, and the link opens nothing but the page' {
+            $old = 'cs_token=' + ('e' * 64); $right = "cs_token=$($ws.Token)"; $no = 'This address needs the link Clip Studio printed when it started.'
+            $r = Invoke-WsRaw $ws.Port ('/?t=' + $ws.Token) @{ Cookie = $old }; if ($r.Status -ne 200) { throw "(a) the right link with a stale cookie answered $($r.Status)" }
+            $ck = ($r.Headers['set-cookie'] -join ' | '); if ($ck -notmatch "cs_token=$($ws.Token)" -or $ck -notmatch 'HttpOnly' -or $ck -notmatch 'SameSite=Strict') { throw "(a) cookie: $ck" }
+            $r = Invoke-WsRaw $ws.Port ('/?t=' + ('f' * 64)) @{ Cookie = $old }; if ($r.Status -ne 403 -or $r.Text -cne $no) { throw "(b) a wrong link with a wrong cookie answered $($r.Status): $($r.Text)" }
+            $r = Invoke-WsRaw $ws.Port ('/?t=' + ('f' * 64)) @{ Cookie = $right }; if ($r.Status -ne 200) { throw "(c) a wrong link with the right cookie answered $($r.Status)" }
+            if ($r.Headers.ContainsKey('set-cookie')) { throw "(c) the cookie was set again: $($r.Headers['set-cookie'] -join ' | ')" }
+            $r = Invoke-WsRaw $ws.Port '/' @{ Cookie = $old }; if ($r.Status -ne 403 -or $r.Text -cne $no) { throw "(d) no link with a wrong cookie answered $($r.Status): $($r.Text)" }
+            $r = Invoke-WsRaw $ws.Port ('/api/shell?t=' + $ws.Token) @{ Cookie = $old }; if ($r.Status -ne 403) { throw "(e) the right link on /api/shell with a wrong cookie answered $($r.Status)" }
+        }
         Check 'a Host header that is not this server is refused, even with the right token (DNS rebinding)' {
             foreach ($hh in "evil.example:$($ws.Port)", 'evil.example', "127.0.0.1:$($ws.Port + 1)", "127.0.0.1.evil.example:$($ws.Port)") {
                 $r = Invoke-WsRaw $ws.Port '/api/preview' $tokH 'GET' $hh; if ($r.Status -eq 200) { throw "Host '$hh' was answered" }
