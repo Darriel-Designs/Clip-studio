@@ -229,7 +229,7 @@
         var sa = finToSrc(s.A), sb = finToSrc(s.B - 0.001); if (sa === null || sb === null) { return; }
         sa = r2(sa); sb = r2(sb + 0.001); var len = s.B - s.A;
         if (newLength() - len < 3 + S.T0) { say('Deleting that would leave under 3 seconds of clip.'); return; }
-        if (S.hookShaped && sa < S.payoff + 1 && sb > S.payoff - 1) { say('That piece holds the key moment. Split it smaller.', 'That piece holds the key moment, which the clip is built around. Split it smaller and delete around the payoff instead.'); return; }
+        if (S.hookShaped && sa < S.payoff + 1 && sb > S.payoff - 1) { say('That piece holds the key moment. Split it smaller.', 'That piece holds the key moment, which the clip is built around. Split it smaller and delete around the key moment instead.'); return; }
         var first = s.A <= keptStart() + 0.02, last = s.B >= keptEnd() - 0.02;
         if (first) { S.startS = sb; } else if (last) { S.endS = sa; } else { S.cuts.push({ from: sa, to: sb }); }
         S.sel = null; refreshAll();
@@ -240,7 +240,7 @@
       function srcAt(f) { var sv = finToSrc(f); if (sv === null) { say('That is in the opening tease. Go past it.', 'That is in the opening tease, which is a preview of the key moment and cannot be cut or used as a start or end. Go past the tease.'); return null; } return sv; }
       function setStartAt(f) {
         if (!S) { return false; } var sv = srcAt(f); if (sv === null) { return false; }
-        if (S.hookShaped && sv > S.payoff - 2) { say('Too close to the key moment: keep 2 seconds before it.', 'That is too close to the key moment. A clip with the hook structure needs at least 2 seconds of build-up before it.'); return false; }
+        if (S.hookShaped && sv > S.payoff - 2) { say('Too close to the key moment: keep 2 seconds before it.', 'That is too close to the key moment. This kind of clip needs at least 2 seconds of build-up before it.'); return false; }
         if (sv > S.endS - 3) { say('That would leave under 3 seconds of clip.'); return false; }
         S.startS = r2(sv); S.sel = null; refreshAll(); say('The clip starts here now. Ctrl+Z undoes it.'); return true;
       }
@@ -339,7 +339,7 @@
           if (!(how.ask && r && r.ok)) { S.marks = keepMarks; S.editKey = null; refreshAll(); }
           var sum = r ? String(r.summary || '') : '';
           if (j.State === 'cancelled') { say('Stopped. Nothing more was changed.'); }
-          else if (!r) { say('It did not finish. The reason is in the activity log.', 'It did not finish. The reason is in the activity log on the Home tab.', 'bad'); }
+          else if (!r) { say('It did not finish. See Activity on Recordings.', 'It did not finish. The details are in the Activity list on Recordings.', 'bad'); }
           else if (r.ok && how.undo) { say('Back to the earlier version.'); }
           else if (r.ok) { var full = 'Done: the player shows the new version. ' + sum; say(words(full) > 12 ? 'Done: the player shows the new version.' : full, full); }
           else { say(words(sum) > 12 ? sum.split(/\s+/).slice(0, 12).join(' ') + '...' : sum, sum, 'bad'); }
