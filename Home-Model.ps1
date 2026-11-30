@@ -31,12 +31,7 @@ function Get-HomeRecordings {
     })
 }
 # M24: the films newest first by their own time (LastWriteTimeUtc), the same time by name (ordinal, Z to A). Off Windows only (Get-HomeRecordings).
-function Get-HomeNewestFirst($Files) {
-    $l = New-Object 'System.Collections.Generic.List[object]'
-    foreach ($f in @($Files)) { if ($null -ne $f) { $l.Add($f) } }
-    $l.Sort([Comparison[object]] { param($a, $b) $c = $b.LastWriteTimeUtc.CompareTo($a.LastWriteTimeUtc); if ($c -ne 0) { return $c }; return [string]::CompareOrdinal([string]$b.Name, [string]$a.Name) })
-    return $l.ToArray()
-}
+function Get-HomeNewestFirst($Files) { return @(Get-ClipNewestFirst $Files { param($f) $f.LastWriteTimeUtc } { param($f) $f.Name }) }      # M24d: the rule is Common.ps1's, one copy
 # A recording named by its file name, only when the list has it (never a path the browser made up).
 function Find-HomeRecording([string]$Name) {
     if (-not $Name -or (($Name -notmatch $script:HomeRecPattern) -and (Test-ClipIsWindows))) { return $null }      # off Windows any name, but only one the list has (M23)

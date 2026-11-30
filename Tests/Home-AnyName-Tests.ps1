@@ -39,6 +39,15 @@ $anOrdTimes = [ordered]@{
 foreach ($n in @($anOrdTimes.Keys)) { $p = Join-Path $anOrd $n; [IO.File]::WriteAllBytes($p, [byte[]](1, 2, 3)); [IO.File]::SetLastWriteTime($p, $anOrdTimes[$n]) }
 function Get-AnOrder([string]$Folder) { $env:CLIPSTUDIO_RECORDINGS = $Folder; try { return (@(Get-HomeRecordings | ForEach-Object { $_.File.Name }) -join '|') } finally { $env:CLIPSTUDIO_RECORDINGS = $anRecs } }
 function Get-AnCount([string]$Folder) { $env:CLIPSTUDIO_RECORDINGS = $Folder; try { return @(Get-HomeRecordings).Count } finally { $env:CLIPSTUDIO_RECORDINGS = $anRecs } }
+# M24d: Found clips' streams (Review-Model.ps1 Get-RvRecs) on a made-up recordings folder: films with set times whose names sort the other way, two with one
+# time, and a stream whose film is gone ('gone': its clips folder's own time is used). The clips are made-up rows (Rec, Dir), two for one stream.
+$anRv = Join-Path $anTmp 'rv'; [void](New-Item -ItemType Directory -Force $anRv)
+$anRvTimes = [ordered]@{ 'b film.mov' = (New-Object DateTime 2026, 11, 20, 10, 0, 0); '2026-01-02 03-04-05.mkv' = (New-Object DateTime 2026, 11, 25, 9, 0, 0); 'Zed.mp4' = (New-Object DateTime 2026, 5, 5, 5, 5, 0)
+    'y tie.mov' = (New-Object DateTime 2026, 7, 7, 7, 0, 0); 'x tie.mov' = (New-Object DateTime 2026, 7, 7, 7, 0, 0) }
+foreach ($n in @($anRvTimes.Keys)) { $p = Join-Path $anRv $n; [IO.File]::WriteAllBytes($p, [byte[]](1, 2, 3)); [IO.File]::SetLastWriteTime($p, $anRvTimes[$n]) }
+$anRvGone = Join-Path (Join-Path $anRv 'Highlights') 'gone'; [void](New-Item -ItemType Directory -Force $anRvGone); [IO.Directory]::SetLastWriteTime($anRvGone, (New-Object DateTime 2026, 9, 1, 12, 0, 0))
+$anRvClips = @(foreach ($r in 'Zed', 'b film', 'gone', 'x tie', '2026-01-02 03-04-05', 'y tie', 'b film') { [pscustomobject]@{ Rec = $r; Dir = (Join-Path (Join-Path $anRv 'Highlights') $r) } })
+function Get-AnRvOrder { $env:CLIPSTUDIO_RECORDINGS = $anRv; try { return (@(Get-RvRecs $anRvClips) -join '|') } finally { $env:CLIPSTUDIO_RECORDINGS = $anRecs } }
 
 $anEnvWas = @{}; foreach ($k in 'CLIPSTUDIO_RECORDINGS', 'CLIP_PLATFORM', 'CLIP_PLATFORM_TEST') { $anEnvWas[$k] = [Environment]::GetEnvironmentVariable($k, 'Process') }
 $env:CLIPSTUDIO_RECORDINGS = $anRecs
@@ -110,6 +119,20 @@ try {
         $today = @(Get-ChildItem -LiteralPath $anOrd -File -ErrorAction SilentlyContinue | Where-Object { Test-HomeRecordingFile $_ } | Sort-Object Name -Descending | ForEach-Object { $_.Name }) -join '|'      # the pipeline as it was before M24
         Test-AnSame (Get-AnOrder $anOrd) $today 'the same as the code before M24'
         Test-AnSame (Get-AnCount $anEmpty) 0 'an empty folder'
+    }
+    Check 'M24d a Mac: Found clips'' streams are newest first by the recording''s own time (a gone film: its clips folder''s time; one time: by name, Z to A), so Newer (index - 1) is never older' {
+        Use-AnMac {
+            Test-AnSame (Get-AnRvOrder) '2026-01-02 03-04-05|b film|gone|y tie|x tie|Zed' 'the streams'
+            $when = @{ '2026-01-02 03-04-05' = $anRvTimes['2026-01-02 03-04-05.mkv']; 'b film' = $anRvTimes['b film.mov']; 'gone' = (New-Object DateTime 2026, 9, 1, 12, 0, 0); 'y tie' = $anRvTimes['y tie.mov']; 'x tie' = $anRvTimes['x tie.mov']; 'Zed' = $anRvTimes['Zed.mp4'] }
+            $o = @((Get-AnRvOrder) -split '\|')
+            for ($i = 1; $i -lt $o.Count; $i++) { if ($when[$o[$i - 1]] -lt $when[$o[$i]]) { throw "Newer from $($o[$i]) would step to the older $($o[$i - 1])" } }      # the page: Newer = RecIndex - 1, CanNewer = RecIndex > 0
+            $env:CLIPSTUDIO_RECORDINGS = $anRv; try { Test-AnSame @(Get-RvRecs @()).Count 0 'no clips, no streams' } finally { $env:CLIPSTUDIO_RECORDINGS = $anRecs }
+        }
+    }
+    Check 'M24d this PC (no seam, Windows): Found clips'' streams of the SAME clips are in name order, Z to A, exactly as today' {
+        if (-not (Test-ClipIsWindows)) { Skip 'not Windows: the Windows stream order was not checked'; return }
+        Test-AnSame (Get-AnRvOrder) 'Zed|y tie|x tie|gone|b film|2026-01-02 03-04-05' 'the streams'
+        Test-AnSame (Get-AnRvOrder) (@($anRvClips | ForEach-Object { $_.Rec } | Sort-Object -Unique -Descending) -join '|') 'the same as the code before M24d'
     }
     Check 'the folder was only read: the same names, and the files'' sizes and times (a folder''s own time is not compared: Windows may set it late), nothing added, moved or removed' {
         Test-AnSame (@(Get-ChildItem -LiteralPath $anRecs -Recurse -Force | Sort-Object FullName | ForEach-Object { "$($_.FullName)|$(if (-not $_.PSIsContainer) { "$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" })" }) -join ';') $anBefore 'the folder'

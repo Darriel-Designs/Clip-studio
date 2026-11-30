@@ -44,7 +44,12 @@ function W([string]$s) { return (ConvertTo-StWords $s) }
 function Get-StRecordings {
     $root = Get-HighlightsRoot
     if (-not (Test-Path -LiteralPath $root)) { return @() }
-    return @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'Posted' -and ((Test-Path -LiteralPath (Join-Path $_.FullName 'clips.json')) -or (Test-Path -LiteralPath (Join-Path $_.FullName 'moments.json')) -or (Test-Path -LiteralPath (Join-Path $_.FullName 'story.json'))) } | Sort-Object Name -Descending | ForEach-Object { $_.FullName })
+    $dirs = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'Posted' -and ((Test-Path -LiteralPath (Join-Path $_.FullName 'clips.json')) -or (Test-Path -LiteralPath (Join-Path $_.FullName 'moments.json')) -or (Test-Path -LiteralPath (Join-Path $_.FullName 'story.json'))) })
+    if (Test-ClipIsWindows) { return @($dirs | Sort-Object Name -Descending | ForEach-Object { $_.FullName }) }
+    # M24d: off Windows newest first by the recording's own time (Common.ps1 Get-ClipRecFileTimes: its film, by the folder's name), else, when the film is gone,
+    # the folder's own time; the same time by name (Get-ClipNewestFirst). Index 0 is still the newest (Resolve-StRec, the crumb).
+    $stTimes = Get-ClipRecFileTimes
+    return @(Get-ClipNewestFirst $dirs { param($sd) $st = [DateTime]::MinValue; if ($stTimes.TryGetValue($sd.Name, [ref]$st)) { $st } else { $sd.LastWriteTimeUtc } } { param($sd) $sd.Name } | ForEach-Object { $_.FullName })
 }
 # A recording named by the page: only a folder name that Get-StRecordings lists (never a path the browser sent). '' takes the newest.
 function Resolve-StRec([string]$Name) {

@@ -110,7 +110,15 @@ function Get-RvSeconds([string]$File) {
 # ---------- the page's data ----------
 # The streams newest first (Clip-Review.ps1:800 Get-Recs), and which to open on: the one asked for, else the newest that still has a clip you have not dealt with, else the
 # newest (Get-StartStream, 826-831).
-function Get-RvRecs($Clips) { return @($Clips | ForEach-Object { $_.Rec } | Sort-Object -Unique -Descending) }
+# M24d: off Windows a recording may have any name (M23), so there the streams are newest first by the recording's own time (Common.ps1 Get-ClipRecFileTimes,
+# the time the Recordings list shows), else, when its film is gone, by the time of the folder its clips are in; the same time by name (Get-ClipNewestFirst).
+# Index 0 is still the newest, so Newer (RecIndex - 1) and Older (RecIndex + 1) still step forward and back in time. Windows: today's line, unchanged.
+function Get-RvRecs($Clips) {
+    if (Test-ClipIsWindows) { return @($Clips | ForEach-Object { $_.Rec } | Sort-Object -Unique -Descending) }
+    $rvTimes = Get-ClipRecFileTimes; $rvDirOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+    foreach ($c in @($Clips)) { if ($null -ne $c -and -not $rvDirOf.ContainsKey([string]$c.Rec)) { $rvDirOf[[string]$c.Rec] = [string]$c.Dir } }
+    return @(Get-ClipNewestFirst @($rvDirOf.Keys) { param($r) $rt = [DateTime]::MinValue; if ($rvTimes.TryGetValue($r, [ref]$rt)) { $rt } else { [IO.Directory]::GetLastWriteTimeUtc($rvDirOf[$r]) } } { param($r) $r })
+}
 function Get-RvStartStream($Clips, $Metas) {
     $recs = @(Get-RvRecs $Clips); if (-not $recs) { return '' }
     foreach ($r in $recs) { foreach ($cl in @($Clips | Where-Object { $_.Rec -eq $r })) { $mt = $Metas[$cl.Path]; if (-not $mt -or -not [string](Get-RvProp $mt 'status')) { return $r } } }
