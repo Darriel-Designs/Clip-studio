@@ -50,7 +50,7 @@ function Test-PostCaptionBody($Body) {
 }
 
 # The jobs this server runs for the Post page: the running draft per clip, and the running post (one at a time, as today's $script:posting).
-function Get-PostJobs([string]$Kind) { return @($ClipShared.Jobs.Values | ForEach-Object { Update-ClipJobState $_; $_ } | Where-Object { $_.Kind -eq $Kind -and $_.State -eq 'running' }) }
+function Get-PostJobs([string]$Kind) { return @(Get-ClipJobList | ForEach-Object { Update-ClipJobState $_; $_ } | Where-Object { $_.Kind -eq $Kind -and $_.State -eq 'running' }) }
 # Under -TestHooks a step that would reach outside the app (open TikTok, show the file in the file manager) only records itself, beside the queue file a test
 # points the route at (the PostQueueFile seam), else in the temp folder. Returns nothing.
 function Write-PostTestStep([hashtable]$What) {

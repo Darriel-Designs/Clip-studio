@@ -372,6 +372,28 @@ Check 'M27 (c): a request whose worker fails OUTSIDE the handler (a server with 
         $r = Invoke-SlGet $s '/api/test/slow?ms=0' 20000; Test-SlSame $r.Status 500 'the next request, on the broken worker'
     } finally { Stop-SlServer $s }
 }
+Check 'M27 (d): the jobs table and the form tokens are copied safely while another thread adds and removes entries: Get-ClipJobList and Test-ClipFormToken never throw in 4 s of hammering each' {
+    $h = Invoke-SlChild 'm27d' @'
+$writerText = 'param($t, $st) $i = 0; $until = [DateTime]::UtcNow.AddSeconds(4); while ([DateTime]::UtcNow -lt $until) { $i++; $t[[string]$i] = @{ Id = [string]$i; Kind = ''x''; Started = [DateTime]::UtcNow }; if ($i -gt 20) { $t.Remove([string]($i - 20)) } }; $st.Writes = $i; $st.Done = $true'
+function Invoke-M27Hammer($Table, [scriptblock]$Read) {
+    $st = [hashtable]::Synchronized(@{ Done = $false; Writes = 0 })
+    $w = [PowerShell]::Create(); [void]$w.AddScript($writerText).AddArgument($Table).AddArgument($st); $wh = $w.BeginInvoke()
+    $n = 0; $bad = 0; $why = ''; $until = [DateTime]::UtcNow.AddSeconds(30)
+    while (-not $st.Done -and [DateTime]::UtcNow -lt $until) { try { [void](& $Read); $n++ } catch { $bad++; $why = $_.Exception.Message } }
+    [void]$w.EndInvoke($wh); $w.Dispose()
+    return [pscustomobject]@{ Reads = $n; Bad = $bad; Why = $why; Writes = $st.Writes }
+}
+$a = Invoke-M27Hammer $ClipShared.Jobs { @(Get-ClipJobList).Count }
+Say jobsReads $a.Reads; Say jobsBad $a.Bad; Say jobsWhy $a.Why; Say jobsWrites $a.Writes
+$b = Invoke-M27Hammer $ClipShared.Forms { Test-ClipFormToken ('0' * 64) }
+Say formsReads $b.Reads; Say formsBad $b.Bad; Say formsWhy $b.Why
+$c = Invoke-M27Hammer $ClipShared.Jobs { @($ClipShared.Jobs.Values).Count }      # the old way, measured only: whether 4 s shows the fault on this machine
+Say oldBad $c.Bad; Say oldReads $c.Reads
+'@
+    Write-Host "    M27 (d) measured (PowerShell $($PSVersionTable.PSVersion)): jobs $($h.jobsReads) copies, $($h.jobsWrites) writes; tokens $($h.formsReads) checks; the old walk threw $($h.oldBad) times in $($h.oldReads) reads"
+    Test-SlSame $h.jobsBad '0' "Get-ClipJobList threw ($($h.jobsWhy))"; Test-SlSame $h.formsBad '0' "Test-ClipFormToken threw ($($h.formsWhy))"
+    if ([int]$h.jobsReads -lt 50 -or [int]$h.formsReads -lt 50 -or [int]$h.jobsWrites -lt 50) { throw "too little was done to show anything: $($h.jobsReads) and $($h.formsReads) reads, $($h.jobsWrites) writes" }
+}
 
 try { Remove-Item -LiteralPath $slTmp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
 if ($wsAlone) { Write-Output "$($script:pass) passed, $($script:fail) failed"; if ($script:fail) { exit 1 } }

@@ -218,7 +218,7 @@ Invoke-ClipServe $ctx
         if ($busy.Count) { Start-Sleep -Milliseconds 50 }
     }
     # M22: the jobs the pages started by themselves (Register-ClipJob -Background: a still, a preview, a draft) are stopped with the engine; his own are left as before
-    try { foreach ($j in @($ClipShared.Jobs.Values)) { try { $jk = $script:ClipJobKinds[$j.Kind]; if ($j.State -eq 'running' -and $jk -and $jk.Background) { [void](Stop-ClipJob $j) } } catch { } } } catch { }
+    try { foreach ($j in @(Get-ClipJobList)) { try { $jk = $script:ClipJobKinds[$j.Kind]; if ($j.State -eq 'running' -and $jk -and $jk.Background) { [void](Stop-ClipJob $j) } } catch { } } } catch { }
     if ($listener) { try { $listener.Stop(); $listener.Close() } catch { } }
     foreach ($b in @($busy)) { try { $b.PS.Stop(); $b.PS.Dispose() } catch { } }
     if ($pool) { try { $pool.Close(); $pool.Dispose() } catch { } }

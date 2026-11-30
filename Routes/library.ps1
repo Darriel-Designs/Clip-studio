@@ -134,7 +134,7 @@ Register-ClipRoute -Method GET -Page library -Path '/api/library/chat' -Handler 
 Register-ClipRoute -Method POST -Page library -Path '/api/library/chat-clear' -MaxBody 2048 -Handler {
     param($R)
     $m = Get-LibMadeByRel ([string]$R.Body.path); if (-not $m) { return (Out-ClipError 404 'Not a finished clip.') }
-    foreach ($j in @($ClipShared.Jobs.Values)) { if ($j.Kind -eq 'library.chat' -and $j.Key -eq [string]$R.Body.path) { Update-ClipJobState $j; if ($j.State -eq 'running') { return (Out-ClipError 409 'Claude is still answering about this clip.') } } }
+    foreach ($j in @(Get-ClipJobList)) { if ($j.Kind -eq 'library.chat' -and $j.Key -eq [string]$R.Body.path) { Update-ClipJobState $j; if ($j.State -eq 'running') { return (Out-ClipError 409 'Claude is still answering about this clip.') } } }
     $f = Get-LibChatFile $m; if (-not (Test-Path -LiteralPath $f)) { return (Out-ClipDone '') }
     Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
     Out-ClipDone "forgot the chat about $($m.File.Name)"

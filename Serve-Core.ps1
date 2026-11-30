@@ -317,6 +317,16 @@ function Stop-ClipJobProcess($p) {
     try { Stop-ClipProcessTree $p } catch { Add-SilentError $_ }
     try { if (-not $p.HasExited) { $p.Kill() } } catch { Add-SilentError $_ }
 }
+# M27 (d): a copy of a shared table's values (or -Keys), safe while another worker adds or removes an entry. $ClipShared.Jobs and .Forms are synchronized Hashtables:
+# each write locks the table's SyncRoot, but walking .Values or .Keys does not, so a reader that walks one while a job starts (or a page load adds a form token) could
+# throw 'Collection was modified'. The copy is made holding that SyncRoot, for the copy only (nothing else is locked or run while it is held), then handed out.
+function Get-ClipTableCopy($Table, [switch]$Keys) {
+    if ($null -eq $Table) { return }
+    $copy = @(); [Threading.Monitor]::Enter($Table.SyncRoot)
+    try { if ($Keys) { $copy = @($Table.Keys) } else { $copy = @($Table.Values) } } finally { [Threading.Monitor]::Exit($Table.SyncRoot) }
+    return $copy      # each entry, after the lock is let go (an empty table gives nothing); callers wrap it in @()
+}
+function Get-ClipJobList { Get-ClipTableCopy $ClipShared.Jobs }
 function Start-ClipJob([string]$Kind, $Body) {
     $k = $script:ClipJobKinds[$Kind]; if (-not $k) { return (Out-ClipError 404 'Not a job.') }
     $key = ''; if ($k.Key) { $key = [string](& $k.Key $Body) }
@@ -443,7 +453,7 @@ function New-ClipFormToken {
 }
 function Test-ClipFormToken([string]$t) {
     if (-not $t) { return $false }
-    foreach ($k in @($ClipShared.Forms.Keys)) { if (Test-SameText $t $k) { return $true } }
+    foreach ($k in @(Get-ClipTableCopy $ClipShared.Forms -Keys)) { if (Test-SameText $t $k) { return $true } }
     return $false
 }
 

@@ -34,7 +34,7 @@
 # The running job of this page that works on a recording, started by this server. Runs started elsewhere (the WPF window, the hotkeys) are found by their run file
 # (Home-Model.ps1 Get-RecordingRun / Test-RecordingBusy), which After-Stream.ps1 keeps on every host.
 function Get-HomeRunningJob([string]$Name) {
-    foreach ($j in @($ClipShared.Jobs.Values)) { if ($j.Kind -eq 'home.process' -and $j.Key -eq $Name) { Update-ClipJobState $j; if ($j.State -eq 'running') { return $j } } }
+    foreach ($j in @(Get-ClipJobList)) { if ($j.Kind -eq 'home.process' -and $j.Key -eq $Name) { Update-ClipJobState $j; if ($j.State -eq 'running') { return $j } } }
     return $null
 }
 function ConvertTo-HomeRow($r, $HaveFfmpeg = $null) {
@@ -74,7 +74,7 @@ Register-ClipRoute -Method GET -Page home -Path '/api/home' -Handler {
     $ff = $null; try { $ff = Get-ClipFfmpeg } catch { Add-SilentError $_ }
     $found = [int](($recs | Measure-Object Highlights -Sum).Sum)
     $posted = @(Get-ReadyToPostClips).Count
-    $jobs = @(@($ClipShared.Jobs.Values) | Where-Object { $_.Page -eq 'home' } | ForEach-Object { Update-ClipJobState $_; $_ } | Where-Object { $_.State -eq 'running' } | ForEach-Object { [ordered]@{ Id = $_.Id; Kind = $_.Kind; Key = $_.Key } })
+    $jobs = @(@(Get-ClipJobList) | Where-Object { $_.Page -eq 'home' } | ForEach-Object { Update-ClipJobState $_; $_ } | Where-Object { $_.State -eq 'running' } | ForEach-Object { [ordered]@{ Id = $_.Id; Kind = $_.Kind; Key = $_.Key } })
     $o = [ordered]@{
         Folder = [string](Get-RecordingFolder); Count = $recs.Count
         Recordings = @($recs | ForEach-Object { ConvertTo-HomeRow $_ ([bool]$ff) })

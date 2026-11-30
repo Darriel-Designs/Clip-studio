@@ -64,7 +64,7 @@ function Get-ShellLooks {
 Register-ClipRoute -Method GET -Page shell -Path '/api/shell' -Handler {
     param($R)
     $s = Get-ShellFacts
-    $running = @($ClipShared.Jobs.Values | ForEach-Object { Update-ClipJobState $_; $_ } | Where-Object { $_.State -eq 'running' }).Count
+    $running = @(Get-ClipJobList | ForEach-Object { Update-ClipJobState $_; $_ } | Where-Object { $_.State -eq 'running' }).Count
     Out-ClipJson ([ordered]@{
         Pages = @(Get-ClipPageNames); Fold = (Get-MenuFold); FoldSaved = [bool](Test-MenuFoldSaved); LastPage = (Get-WebLastPage); Opening = (Get-OpeningPage $s.Rows.Count)
         Unseen = $s.Unseen; Found = $s.Found; Posted = $s.Posted; Status = $s.Status; Running = $running; TestHooks = [bool]$ClipShared.TestHooks

@@ -40,7 +40,7 @@ function Stop-ClipJobWithStop($Job, [int]$WaitMs = 8000) {
 
 Register-ClipRoute -Method GET -Page jobs -Path '/api/jobs' -Handler {
     param($R)
-    Out-ClipJson @(@($ClipShared.Jobs.Values) | Sort-Object { $_.Started } -Descending | ForEach-Object { Get-ClipJobView $_ })
+    Out-ClipJson @(@(Get-ClipJobList) | Sort-Object { $_.Started } -Descending | ForEach-Object { Get-ClipJobView $_ })
 }
 Register-ClipRoute -Method GET -Page jobs -Path '/api/jobs/status' -Handler {
     param($R)

@@ -46,7 +46,7 @@ function Get-RvPostClip($R) {
 # A model result as the answer: its refusal, or what changed and its data.
 function Out-RvResult($x) { if (-not $x.Ok) { return (Out-ClipError $x.Code $x.Error) }; return (Out-ClipDone $x.Log $x.Data) }
 function Test-RvJobRunning([string]$Kind, [string]$Key) {
-    foreach ($j in @($ClipShared.Jobs.Values)) { if ($j.Kind -eq $Kind -and (-not $Key -or $j.Key -eq $Key)) { Update-ClipJobState $j; if ($j.State -eq 'running') { return $j } } }
+    foreach ($j in @(Get-ClipJobList)) { if ($j.Kind -eq $Kind -and (-not $Key -or $j.Key -eq $Key)) { Update-ClipJobState $j; if ($j.State -eq 'running') { return $j } } }
     return $null
 }
 function Get-RvShared { Use-ClipLock { if (-not $ClipShared.ContainsKey('ReviewJobs')) { $ClipShared['ReviewJobs'] = [hashtable]::Synchronized(@{}) } }; return $ClipShared['ReviewJobs'] }
@@ -138,7 +138,7 @@ Register-ClipRoute -Method POST -Page review -Path '/api/review/delete' -MaxBody
     param($R)
     $c = Get-RvPostClip $R; if ($c -is [hashtable]) { return $c }
     $busy = Get-RvBusy $c 'Delete it'; if ($busy) { return (Out-ClipError 409 $busy) }
-    foreach ($old in @($ClipShared.Jobs.Values | Where-Object { $_.Kind -eq 'review.formats' })) { if (Stop-ClipJob $old) { Write-ClipLog "review: stopped the format stills before a delete ($($old.Note))" } }
+    foreach ($old in @(Get-ClipJobList | Where-Object { $_.Kind -eq 'review.formats' })) { if (Stop-ClipJob $old) { Write-ClipLog "review: stopped the format stills before a delete ($($old.Note))" } }
     Out-RvResult (Remove-RvFoundClip $c)
 }
 Register-ClipRoute -Method POST -Page review -Path '/api/review/ready' -MaxBody 4096 -Handler {
@@ -223,7 +223,7 @@ Register-ClipJob -Page review -Name formats -Background -Start {
     param($Body)
     $c = Get-RvPostClip ([pscustomobject]@{ Body = $Body }); if ($c -is [hashtable]) { return }
     try { [void](Get-RvBodyNumber $Body 'at' 0 21600) } catch { return }
-    foreach ($old in @(Use-ClipLock { @($ClipShared.Jobs.Values) } | Where-Object { $_.Kind -eq 'review.formats' })) { if (Stop-ClipJob $old) { Write-ClipLog "review: stopped the format stills before ($($old.Note))" } }
+    foreach ($old in @(Get-ClipJobList | Where-Object { $_.Kind -eq 'review.formats' })) { if (Stop-ClipJob $old) { Write-ClipLog "review: stopped the format stills before ($($old.Note))" } }
 }
 # A chat message (Clip-Review.ps1:658-668 Start-Chat), one at a time per clip.
 Register-ClipJob -Page review -Name chat -Key { param($Body) [string]$Body.path } -Start {
