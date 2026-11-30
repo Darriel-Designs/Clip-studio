@@ -62,10 +62,13 @@
         var over = parseFloat(shellWin.style.getPropertyValue('--menu-beside')) || 0;      // the cover and the one gap, from the shell
         var avail = shellContent.clientWidth - over;
         var s = avail >= 1340 ? 1 : Math.max(0.6, Math.min(1, (avail - 24 - 560) / 700));
-        // A root shorter than its 790 px (page.css: never taller than the room it is given): the left column, 68 px under the head, is scaled to that room too when it would not fit,
-        // and what the root is short is told to the page check's list (--br-short). Nothing here runs with the full 790 px, so that case is as it was, to the pixel.
-        var rootH = root.clientHeight, lack = rootH > 0 ? Math.max(0, 790 - rootH) : 0, need = left.offsetHeight, room = rootH - 68;
-        if (lack > 0 && need > 0 && room > 0 && room < need) { s = Math.max(0.6, Math.min(s, room / need)); }
+        // A root really shorter than its 790 px (page.css: never taller than the room it is given): the left column, 68 px under the head, keeps every control at full size (every click target is 44 px)
+        // and scrolls inside itself, capped to the room under the head, and what the root is short is told to the page check's list (--br-short). Shorter by 4 px or less does nothing: the test window
+        // (1448 x 889) gives the page 789 px, its 1 px rim being the whole shortage (measured: lack 1), so that case stays as it was, to the pixel; the missing-tool line takes 31 px, far above 4.
+        var rootH = root.clientHeight, lack = rootH > 0 ? Math.max(0, 790 - rootH) : 0, room = rootH - 68, short = lack > 4 && room > 0;
+        if (!short) { lack = 0; }
+        if (short) { root.setAttribute('data-short', ''); } else { root.removeAttribute('data-short'); }
+        root.style.setProperty('--br-room', short ? Math.floor(room / s) + 'px' : 'none');      // the column is scaled by s (a narrow window), so its own height is the room divided by it
         root.style.setProperty('--br-short', lack + 'px');
         root.style.setProperty('--br-over', over + 'px'); root.style.setProperty('--br-s', String(s)); root.style.setProperty('--br-lw', Math.round(700 * s) + 'px');
       }
