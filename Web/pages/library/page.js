@@ -209,11 +209,13 @@
         if (!c) { fBlock.load(null); fBlock.picture.hidden = true; fNote('Nothing to watch yet. A made clip plays here.'); return; }
         if (newFile) { fBlock.picture.hidden = false; fNote(''); fBlock.load(c.Rel, '/media/still?path=' + encodeURIComponent(c.Rel) + '&at=1'); }
       }
+      // The Info line's stored word stays "payoff" (two files read it back), so it is renamed only here, where it is shown: "payoff at 0:12" reads "key moment at 0:12".
+      function keyMoment(t) { return String(t === null || t === undefined ? '' : t).replace(/pay-?off/g, 'key moment').replace(/Pay-?off/g, 'Key moment'); }
       function drawWhy() {
         if (!whyBody) { return; } ui.clear(whyBody); var c = cur(); if (!c) { return; }
         [['Structure', c.Structure], ['Why it was picked', c.Why], ['Story', c.Story]].forEach(function (p) {
           whyBody.appendChild(el('div', 'lb-minor', p[0]));
-          String(p[1] || '').split(/\r?\n/).forEach(function (l) { if (l.trim()) { whyBody.appendChild(sub(l)); } });
+          keyMoment(p[1]).split(/\r?\n/).forEach(function (l) { if (l.trim()) { whyBody.appendChild(sub(l)); } });
         });
       }
       function drawTimelines() {
@@ -231,7 +233,7 @@
         if (!hintBody) { return; } ui.clear(hintBody);
         if (F.hint === null) { hintBody.appendChild(el('div', 'ui-sub', 'Reading whether Claude is connected...')); return; }
         var full = F.hint ? 'Say it your own way: "make the headline about the cop", "start a bit earlier", "yellow captions". Claude works out the change and the clip is made again.'
-          : 'Claude is not connected, so keep it simple: "headline: ...", "re-hook: ...", "yellow captions", "no captions", "shorter", "start 5 seconds earlier", "payoff 2 seconds later", "end sooner". Connect Claude in Settings, under Your AI, to ask in your own words.';
+          : 'Claude is not connected, so keep it simple: "headline: ...", "re-hook: ...", "yellow captions", "no captions", "shorter", "start 5 seconds earlier", "key moment 2 seconds later", "end sooner". Connect Claude in Settings, under Your AI, to ask in your own words.';
         var d = el('div', 'ui-sub', F.hint ? 'Your own words: "start a bit earlier", "yellow captions".' : 'Keep it simple: "shorter", "yellow captions", "headline: ...".'); ui.tip(d, full); hintBody.appendChild(d);
       }
       function loadHint() { if (F.hint !== null) { return; } api.fetchJson('/api/library/askhint').then(function (h) { F.hint = !!h.Connected; drawHint(); }, function () { F.hint = false; drawHint(); }); }

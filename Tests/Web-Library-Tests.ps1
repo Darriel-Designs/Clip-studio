@@ -109,6 +109,41 @@ Check 'the page''s files are there; its scripts build no HTML from text and neve
     foreach ($f in 'Routes\library.ps1', 'Web\pages\library\page.js', 'Web\pages\library\page.css') { $p = $root; foreach ($seg in $f.Split('\')) { $p = Join-Path $p $seg }; if (-not (Test-Path -LiteralPath $p)) { throw "missing $f" } }
     foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'Web\pages\library') -Filter '*.js')) { $x = [IO.File]::ReadAllText($f.FullName); foreach ($bad in 'innerHTML', 'insertAdjacentHTML', 'outerHTML', 'document.write', 'eval(', 'new Function', 'alert(', 'confirm(', 'localStorage') { if ($x.Contains($bad)) { throw "$($f.Name) uses $bad" } } }
 }
+# No word he reads says "payoff" (AMBER, 11-30: it is "key moment"). The stored word stays in the files; only SHOWN words change. A static scan of every string literal in every page script
+# under Web\pages (comments are skipped; a string that is one identifier-like token, a path or a selector is code, not a shown word, so S.payoff, 'rv-payoff', '/api/review/payoff' stay).
+# A hint that names a typed command is a shown string too: the parser (Change-Clip.ps1) reads "key moment" as well as "payoff", so the hint says "key moment".
+function Get-LbStringLiterals([string]$x) {
+    $out = New-Object Collections.ArrayList; $i = 0; $n = $x.Length
+    while ($i -lt $n) {
+        $c = $x[$i]; $d = $(if ($i + 1 -lt $n) { $x[$i + 1] } else { [char]0 })
+        if ($c -eq '/' -and $d -eq '/') { while ($i -lt $n -and $x[$i] -ne "`n") { $i++ }; continue }
+        if ($c -eq '/' -and $d -eq '*') { $e = $x.IndexOf('*/', $i + 2); if ($e -lt 0) { break }; $i = $e + 2; continue }
+        if ($c -eq "'" -or $c -eq '"' -or $c -eq '`') {
+            $q = $c; $j = $i + 1; $sb = New-Object Text.StringBuilder
+            while ($j -lt $n -and $x[$j] -ne $q) { if ($x[$j] -eq '\' -and $j + 1 -lt $n) { [void]$sb.Append($x[$j + 1]); $j += 2 } else { [void]$sb.Append($x[$j]); $j++ } }
+            [void]$out.Add($sb.ToString()); $i = $j + 1; continue
+        }
+        $i++
+    }
+    return ,$out
+}
+function Get-LbShownPayoff([string]$root) {
+    $hits = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'Web\pages') -Recurse -Filter '*.js')) {
+        $x = [IO.File]::ReadAllText($f.FullName); $ln = 0
+        foreach ($s in (Get-LbStringLiterals $x)) {
+            if ($s -notmatch '(?i)pay-?off') { continue }
+            if ($s -notmatch '\s' -and $s -match '^([/#.]|[A-Za-z_$][\w.$-]*$)') { continue }      # a path, a selector, an id, a class name, a field name: code
+            $hits += ($f.Directory.Name + '/' + $f.Name + ': ' + $s.Substring(0, [Math]::Min(90, $s.Length)))
+        }
+    }
+    return $hits
+}
+Check 'no word on any page says payoff, in a label, a line or a tip: the page says key moment, and the Info line''s stored word is swapped as it is drawn' {
+    $h = @(Get-LbShownPayoff $root); if ($h.Count) { throw ('shown "payoff": ' + ($h -join ' | ')) }
+    $lib = [IO.File]::ReadAllText((Join-Path $root 'Web\pages\library\page.js'))
+    if ($lib -notmatch 'function keyMoment' -or $lib -notmatch 'keyMoment\(p\[1\]\)') { throw 'the Why? fold does not run its words through keyMoment()' }
+}
 Check 'the page''s files are ASCII only, with LF line endings; its styles are all scoped under its own page and type no colour of their own' {
     foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'Web\pages\library') -File) + @(Get-Item (Join-Path $root 'Routes\library.ps1'), $PSCommandPath)) {
         $b = [IO.File]::ReadAllBytes($f.FullName); foreach ($x in $b) { if ($x -gt 127) { throw "$($f.Name) has a byte over 127" } }
