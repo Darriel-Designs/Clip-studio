@@ -62,10 +62,16 @@
         var over = parseFloat(shellWin.style.getPropertyValue('--menu-beside')) || 0;      // the cover and the one gap, from the shell
         var avail = shellContent.clientWidth - over;
         var s = avail >= 1340 ? 1 : Math.max(0.6, Math.min(1, (avail - 24 - 560) / 700));
+        // A root shorter than its 790 px (page.css: never taller than the room it is given): the left column, 68 px under the head, is scaled to that room too when it would not fit,
+        // and what the root is short is told to the page check's list (--br-short). Nothing here runs with the full 790 px, so that case is as it was, to the pixel.
+        var rootH = root.clientHeight, lack = rootH > 0 ? Math.max(0, 790 - rootH) : 0, need = left.offsetHeight, room = rootH - 68;
+        if (lack > 0 && need > 0 && room > 0 && room < need) { s = Math.max(0.6, Math.min(s, room / need)); }
+        root.style.setProperty('--br-short', lack + 'px');
         root.style.setProperty('--br-over', over + 'px'); root.style.setProperty('--br-s', String(s)); root.style.setProperty('--br-lw', Math.round(700 * s) + 'px');
       }
       self._fit = fitFluid;
       if (window.ResizeObserver && shellContent) { new ResizeObserver(fitFluid).observe(shellContent); }
+      if (window.ResizeObserver) { new ResizeObserver(fitFluid).observe(root); }      // the root's own height changes without the window changing (the shell's missing-tool line comes and goes)
       if (window.MutationObserver && shellWin) { new MutationObserver(fitFluid).observe(shellWin, { attributes: true, attributeFilter: ['style'] }); }
       if (window.MutationObserver) { new MutationObserver(fitFluid).observe(root, { attributes: true, attributeFilter: ['hidden'] }); if (shellContent) { new MutationObserver(fitFluid).observe(shellContent, { attributes: true, attributeFilter: ['class'] }); } }
       window.addEventListener('resize', fitFluid); document.addEventListener('cs-ready', fitFluid);
