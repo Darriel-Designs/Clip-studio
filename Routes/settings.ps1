@@ -5,6 +5,8 @@
 #   POST /api/settings/save                { settings }   every choice checked, then Save-ClipSettings with every other key of settings.json kept (Get-NewSettings)
 #   POST /api/settings/detect              {}             Get-FacecamFromStreamlabs: the area found, or why not. Saves nothing (the page puts it in the four fields)
 #   POST /api/settings/ask-look            { ask }        Save-SkinChoice '' <ask>: whether the Windows app asks which look when it opens
+#   POST /api/settings/clips-more          { state: 'open' | 'folded' }   the Clips view's More fold as he left it, key 'clipsMore' in settings.json (written the way the shell writes 'webPage');
+#                                          GET /api/settings gives it back as ClipsMore (Settings-Model.ps1 Get-SmClipsMore)
 #   POST /api/settings/preview             job            Convert-Clip.ps1 -PreviewDir: a still of every layout from the newest clip, drawn with the choices on screen
 #   GET  /api/settings/preview-image?name= one of those stills (a fixed list of names, from this server's own preview folder)
 #   GET  /api/settings/seats               Who does what: the eight seats (Get-CrewSeat, Get-CrewSeatWorker for every choice), the limits, the house rules' count
@@ -83,6 +85,7 @@ Register-ClipRoute -Method GET -Page settings -Path '/api/settings' -Handler {
         Can = (Get-SmCan)      # Detect (Streamlabs' scene), CapCut (the kit), SaveKey / KeyWhere (a place to keep a key): hidden where false, never faked
         Look = $look; WindowsLook = $winLook; AskLook = [bool](Get-SkinAsk)
         PreviewClip = $(if ($clip) { $clip.Name } else { '' }); FinishPack = (Get-SxFinishLine)
+        ClipsMore = (Get-SmClipsMore)      # the Clips view's More fold as he left it: open or folded
     })
 }
 Register-ClipRoute -Method POST -Page settings -Path '/api/settings/save' -MaxBody 8192 -Handler {
@@ -111,6 +114,15 @@ Register-ClipRoute -Method POST -Page settings -Path '/api/settings/ask-look' -M
     $ok = Use-ClipLock { Save-SkinChoice '' $ask }
     if (-not $ok) { return (Out-ClipError 500 'That could not be saved.') }
     Out-ClipDone "the look question when Clip Studio opens: $(if ($ask) { 'asked' } else { 'not asked' }) (settings.json 'askSkin')" ([ordered]@{ Said = $(if ($ask) { 'Clip Studio will ask which look when it opens.' } else { 'Clip Studio will open without asking.' }) })
+}
+# The Clips view's More fold, on each press of it: kept in settings.json beside the menu's fold, every other key as it is (Serve-Core.ps1 Set-ClipSettingKey, under the one lock).
+Register-ClipRoute -Method POST -Page settings -Path '/api/settings/clips-more' -MaxBody 256 -Handler {
+    param($R)
+    $st = $R.Body.state
+    if (-not ($st -is [string]) -or $st -cnotin 'open', 'folded') { return (Out-ClipError 400 'More is open or folded.') }
+    $was = Get-SmClipsMore
+    Set-ClipSettingKey 'clipsMore' $st
+    Out-ClipDone "the Clips view's More fold: $was -> $st (settings.json 'clipsMore')"
 }
 # The preview: Convert-Clip.ps1's own -PreviewDir mode, as the window runs it (Clip-Settings.glass.ps1:450-462), as a job. One at a time (the key); its result is preview.json.
 # M22: Background: Settings starts it by itself on a visit and on each change (page.js startPreview); the quit asks nothing about it

@@ -282,7 +282,7 @@ try {
         }
         Check 'every action is a guarded POST: refused without the form token and without Origin (403), and none answers a GET; nothing is changed' {
             $before = Get-SxBytes $w.Settings
-            foreach ($a in 'save', 'detect', 'ask-look', 'preview', 'seats-save', 'seats-rule-add', 'seats-rule-remove', 'ai-save', 'logins-change', 'logins-add', 'ai-test', 'logins-check', 'key-save', 'key-remove') {
+            foreach ($a in 'save', 'detect', 'ask-look', 'clips-more', 'preview', 'seats-save', 'seats-rule-add', 'seats-rule-remove', 'ai-save', 'logins-change', 'logins-add', 'ai-test', 'logins-check', 'key-save', 'key-remove') {
                 $p = "/api/settings/$a"
                 $r = Invoke-WsPost $w $sess $p (New-SxBody @{}) -Drop @('X-Clip-Form'); Test-WsSame $r.Status 403 "$a without the form token"
                 $r = Invoke-WsPost $w $sess $p (New-SxBody @{}) -Drop @('Origin'); Test-WsSame $r.Status 403 "$a without Origin"
@@ -295,6 +295,19 @@ try {
             Test-WsSame ((Get-Content -LiteralPath $w.Settings -Raw | ConvertFrom-Json).ratio) '1:1' 'the other keys kept'
             $r = Invoke-WsPost $w $sess '/api/settings/ask-look' '{"ask":true}'; Test-WsSame (Get-SkinAsk) $true 'askSkin back'
             $r = Invoke-WsPost $w $sess '/api/settings/ask-look' '{"ask":"no"}'; Test-WsSame $r.Status 400 'a word'
+        }
+        Check 'the Clips view''s More fold is kept by the server (settings.json clipsMore), as the menu''s fold is: nothing saved is folded; open and folded are written, read back by GET /api/settings and logged; every other key is kept; a word that is neither is refused' {
+            $was = [IO.File]::ReadAllText($w.Settings)
+            try {
+                Test-WsSame (Get-SxJson $w '/api/settings').ClipsMore 'folded' 'nothing saved yet'
+                $r = Invoke-WsPost $w $sess '/api/settings/clips-more' '{"state":"open"}'; Test-WsSame $r.Status 200 'status'
+                $j = Get-Content -LiteralPath $w.Settings -Raw | ConvertFrom-Json; Test-WsSame $j.clipsMore 'open' 'written'; Test-WsSame $j.ratio '1:1' 'the other keys kept'
+                Test-WsSame (Get-SxJson $w '/api/settings').ClipsMore 'open' 'read back'
+                $r = Invoke-WsPost $w $sess '/api/settings/clips-more' '{"state":"folded"}'; Test-WsSame $r.Status 200 'folded'; Test-WsSame (Get-SxJson $w '/api/settings').ClipsMore 'folded' 'read back folded'
+                foreach ($bad in '{"state":"wide"}', '{"state":"OPEN"}', '{"state":true}', '{}') { $r = Invoke-WsPost $w $sess '/api/settings/clips-more' $bad; Test-WsSame $r.Status 400 "refused: $bad" }
+                Test-WsSame (Get-Content -LiteralPath $w.Settings -Raw | ConvertFrom-Json).clipsMore 'folded' 'a refused word changes nothing'
+                if ((Get-Content -LiteralPath $w.Log -Raw) -notmatch "the Clips view's More fold: folded -> open \(settings\.json 'clipsMore'\)") { throw 'the change is not in the log' }
+            } finally { [IO.File]::WriteAllText($w.Settings, $was) }
         }
         Check 'Detect from Streamlabs answers what it found or why not, and saves nothing (on a computer that cannot read Streamlabs it is 501, and the page hides it)' {
             $before = Get-SxBytes $w.Settings
@@ -652,6 +665,19 @@ try {
                 Test-WsSame (Invoke-SxJs 'document.getElementById(''sx-quit'').classList.contains(''ui-stop'')') $false 'Quit is not red (a plain two-press step)'
                 Test-WsSame (Invoke-SxJs 'document.querySelector(''#sx-tabs [data-value="seats"]'').click() || 1; 1') 1 'x' | Out-Null
                 Test-WsSame (Invoke-WsRaw $wq.Port '/api/shell' @{ 'X-Clip-Token' = $wq.Token }).Status 200 'the server still answers after one press'
+            }
+            Check 'AMBER 12:06 pm: the More fold remembers, by the server and not by the browser (whose own store is per address, and the address changes at each start): a press writes clipsMore, and a fresh load of the page shows the fold as it was left, folded and then open' {
+                foreach ($f in 'Web\pages\settings\page.js', 'Web\pages\brand\page.js') { $js = [IO.File]::ReadAllText((Join-Path $root $f)); foreach ($bad in 'localStorage', 'sessionStorage', 'indexedDB') { if ($js.Contains($bad)) { throw "$f keeps something in the browser's own store ($bad), which a new start forgets" } } }
+                foreach ($want in 'folded', 'open') {
+                    Invoke-SxJs "(function () { document.querySelector('#sx-tabs [data-value=clips]').click(); var b = document.querySelector('#sx-clips-more > button'); if ((b.getAttribute('aria-expanded') === 'true') !== ('$want' === 'open')) { b.click(); } return 1; })()" | Out-Null
+                    $ok = $false; for ($i = 0; $i -lt 50 -and -not $ok; $i++) { Start-Sleep -Milliseconds 100; try { $ok = ([string](Get-Content -LiteralPath $wq.Settings -Raw | ConvertFrom-Json).clipsMore -eq $want) } catch { $ok = $false } }
+                    if (-not $ok) { throw "after the press, settings.json does not say clipsMore = $want" }
+                    Invoke-SxJs 'window.sxBeforeLoad = 1; 1' | Out-Null      # a mark on the page as it is now: the fresh page has none, so what is read below cannot be the old page
+                    [void](Invoke-WebCdp $script:sxE 'Page.navigate' @{ url = ($wq.Url + '&page=settings&menu=folded') }); Start-Sleep -Milliseconds 300; Wait-WebReady $script:sxE 'settings' 60
+                    if (-not (Wait-WebJs $script:sxE '!window.sxBeforeLoad && window.ClipSettingsPage && window.ClipSettingsPage.state && window.ClipSettingsPage.state.st' 20000)) { throw 'the settings did not load on a fresh page' }
+                    Test-WsSame (Invoke-SxJs 'document.querySelector(''#sx-clips-more > button'').getAttribute(''aria-expanded'')') $(if ($want -eq 'open') { 'true' } else { 'false' }) "the fold after a fresh load, left $want"
+                    Test-WsSame (Invoke-SxJs '!document.querySelector(''#sx-clips-more > .body'').hidden') ($want -eq 'open') "its body after a fresh load, left $want"
+                }
             }
         } finally { if ($edge) { Stop-SxEdge $edge }; Stop-WsServer $wq }
     }

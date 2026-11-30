@@ -108,11 +108,15 @@
       // Clips
       var clipsA = el('div', 'sx-col'), clipsB = el('div', 'sx-col');
       // Shape and Layouts first (finding 13, W-0560; AMBER 12:06 pm); the Reactions choices and the Facecam area sit behind one More fold at the foot of this column, which remembers whether he left it open
-      // (this browser only: localStorage, a convenience, never needed). The Whole picture choice is not in it: it shows under the Whole picture row while that switch is on. The freed middle goes to the Preview.
-      var MORE_KEY = 'clipstudio.settings.clips.more', moreOpen = false;
-      try { moreOpen = localStorage.getItem(MORE_KEY) === '1'; } catch (e) { /* no storage: closed */ }
-      var moreFold = ui.fold('More', function () { }, { open: moreOpen, tip: 'The Reactions choices, the Facecam area and Editing.' }); moreFold.root.id = 'sx-clips-more'; var clipsMore = moreFold.body;
-      moreFold.root.querySelector('button').addEventListener('click', function () { try { localStorage.setItem(MORE_KEY, moreFold.body.hidden ? '0' : '1'); } catch (e) { /* not remembered */ } });
+      // (AMBER 12:06 pm). It is remembered by the SERVER, as the menu's fold is: settings.json 'clipsMore', read with the settings (ClipsMore) and saved on each press
+      // (POST /api/settings/clips-more). Never in the browser's own store: that is kept per address, and the engine takes a free port at each start, so it was forgotten at every start.
+      // The Whole picture choice is not in the fold: it shows under the Whole picture row while that switch is on. The freed middle goes to the Preview.
+      var moreFold = ui.fold('More', function () { }, { open: false, tip: 'The Reactions choices, the Facecam area and Editing.' }); moreFold.root.id = 'sx-clips-more'; var clipsMore = moreFold.body;
+      // the fold's own press handler has already run, so body.hidden is the new state. A press before the first answer counts as his choice: the saved state is then not laid over it.
+      moreFold.root.querySelector('button').addEventListener('click', function () {
+        S.moreRead = true;
+        api.postJson('/api/settings/clips-more', { state: moreFold.body.hidden ? 'folded' : 'open' }).catch(function () { /* not remembered: nothing else is wrong */ });
+      });
       views.clips.appendChild(el('div', 'sx-cols', [clipsA]));
       clipsA.appendChild(group('Shape', [seg('ratio', [{ value: '9:16', text: '9:16' }, { value: '16:9', text: '16:9' }, { value: '1:1', text: '1:1' }, { value: '4:5', text: '4:5' }], redraw, { id: 'sx-ratio', label: 'Shape' }),
         help('9:16 suits TikTok and Shorts. 16:9 only adds captions.')]));
@@ -336,6 +340,7 @@
       function loadSettings() {
         return api.fetchJson('/api/settings').then(function (d) {
           S.data = d; S.st = JSON.parse(JSON.stringify(d.Choices)); setClean('settings');
+          if (!S.moreRead) { S.moreRead = true; moreFold.open(d.ClipsMore === 'open'); }      // once, at the page's first load: after that the page itself is the newest word
           if (!pv.tried) { pv.which = S.st.layoutHook ? 'hook' : 'gameplay'; }
           drawSettings();
         });
