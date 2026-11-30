@@ -136,7 +136,7 @@ function Get-PreviewPeaks([IO.FileInfo]$File) {
     $key = Get-PreviewKey $File 'peaks'; $cf = Join-Path (Get-PreviewCacheDir) "peaks-$key.txt"
     if (Test-Path -LiteralPath $cf) { try { return @((([IO.File]::ReadAllText($cf)) -split ' ') | Where-Object { $_ } | ForEach-Object { [double]::Parse($_, $script:PvInv) }) } catch { Add-SilentError $_ } }
     $ff = Get-ClipFfmpeg; if (-not $ff) { return $null }
-    $raw = Join-Path (Get-PreviewCacheDir) "raw-$key-$PID.pcm"; $peaks = $null
+    $raw = Join-Path (Get-PreviewCacheDir) ("raw-$key-" + [Guid]::NewGuid().ToString('N') + '.pcm'); $peaks = $null      # M27 (f): this call's own file (the server's workers share one $PID)
     try {
         $r = Invoke-ClipFfmpeg $ff @('-hide_banner', '-loglevel', 'error', '-y', '-i', $File.FullName, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', $raw) 'Normal'
         if ($r.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $raw)) { $peaks = @() }
@@ -145,7 +145,14 @@ function Get-PreviewPeaks([IO.FileInfo]$File) {
             $peaks = @(foreach ($v in $p) { if ($mx -gt 0) { [Math]::Round($v / $mx, 3) } else { 0.0 } })
         }
     } catch { Add-SilentError $_; $peaks = $null } finally { Remove-Item -LiteralPath $raw -Force -ErrorAction SilentlyContinue }
-    if ($null -ne $peaks) { try { [IO.File]::WriteAllText($cf, ((@($peaks) | ForEach-Object { ([double]$_).ToString('0.###', $script:PvInv) }) -join ' ')) } catch { Add-SilentError $_ } }
+    if ($null -ne $peaks) {      # M27 (f): written whole under this call's own name, then moved into place (replacing one another call put there meanwhile)
+        $tmp = "$cf." + [Guid]::NewGuid().ToString('N') + '.tmp'
+        try {
+            [IO.File]::WriteAllText($tmp, ((@($peaks) | ForEach-Object { ([double]$_).ToString('0.###', $script:PvInv) }) -join ' '))
+            if ([IO.File]::Exists($cf)) { [IO.File]::Replace($tmp, $cf, [NullString]::Value) } else { [IO.File]::Move($tmp, $cf) }
+        } catch { if (-not [IO.File]::Exists($cf)) { Add-SilentError $_ } }      # another call's whole file got there first: nothing is wrong
+        finally { try { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } } catch { } }
+    }
     return $peaks
 }
 

@@ -131,6 +131,22 @@ try {
         $said = @($tm.Missing) -join ' | '
         foreach ($w in 'no headline', 'no moment', 'no checks', 'no Resolve markers') { if ($said -notmatch $w) { throw "the missing list does not say '$w': $said" } }
     }
+    Check 'M27 (f): two waveform reads of one clip at once (two threads of one process, as the server''s workers are) each get the whole waveform, leave one whole cache file, and leave no sound or temp file behind' {
+        $key = Get-PreviewKey $richFi 'peaks'; $cd = Get-PreviewCacheDir; $cf = Join-Path $cd "peaks-$key.txt"
+        if ([IO.File]::Exists($cf)) { [IO.File]::Delete($cf) }      # this made-up clip's own cache entry, so both reads make it
+        $st = [hashtable]::Synchronized(@{ Ready = 0 }); $go = New-Object Threading.ManualResetEvent($false)
+        $text = 'param($root, $file, $st, $go) $ErrorActionPreference = ''Stop''; . (Join-Path $root ''Common.ps1''); . (Join-Path $root ''Preview-Model.ps1''); $script:m27Err = @(); function Add-SilentError { param($e) $script:m27Err += [string]$e }; $st.Ready++; [void]$go.WaitOne(60000); $p = Get-PreviewPeaks (Get-Item -LiteralPath $file); if ($null -eq $p) { ''null|'' + ($script:m27Err -join '';'') } else { [string]@($p).Count + ''|'' + ($script:m27Err -join '';'') }'
+        $turns = @(1..2 | ForEach-Object { $p = [PowerShell]::Create(); [void]$p.AddScript($text).AddArgument($root).AddArgument($fx.RichFile).AddArgument($st).AddArgument($go); [pscustomobject]@{ P = $p; H = $p.BeginInvoke() } })
+        $until = (Get-Date).AddSeconds(60); while ($st.Ready -lt 2 -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 50 }
+        [void]$go.Set()
+        $said = @($turns | ForEach-Object { $o = $_.P.EndInvoke($_.H); $_.P.Dispose(); [string](@($o)[-1]) })
+        $counts = @(); foreach ($s in $said) { $n, $err = $s -split '\|', 2; if ($n -eq 'null' -or [int]$n -lt 50) { throw "a read gave $n values ($s)" }; if ($err) { throw "a read logged: $err" }; $counts += $n }
+        Equal $counts[0] $counts[1]
+        if (-not [IO.File]::Exists($cf)) { throw 'no cache file was left' }
+        $cached = @(([IO.File]::ReadAllText($cf) -split ' ') | Where-Object { $_ }); Equal $cached.Count $counts[0]
+        $left = @(Get-ChildItem -LiteralPath $cd -File | Where-Object { $_.Name -like "raw-$key-*" -or $_.Name -like "peaks-$key.txt.*" } | ForEach-Object { $_.Name })
+        if ($left.Count) { throw "left behind: $($left -join ', ')" }
+    }
     }
 } finally {
     foreach ($n in $pmOld.Keys) { [Environment]::SetEnvironmentVariable($n, $pmOld[$n]) }
