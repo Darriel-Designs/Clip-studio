@@ -839,6 +839,52 @@ return null;
                 if (-not $heldNames.Count) { throw 'no held-back moment on this recording to prove it with' }
                 [void]$wsNotes.Add("ruling 7, held-back moments: $($heldNames.Count), each in the Story desk (press Story, About this stage); fact lines: $($where -join '; ')")
             }
+            # slice 3b, ruling 8 (proof before the removal): each kind of Needs-you item's button is reached from the floor. stopped ('Open clip', Do clip): its clip's row in
+            # its section's panel, the card, Open clip -> that clip's view. story and seat ('Open the desk', Do desk): the stage's section, About this stage -> that desk (a
+            # seat item's clip is one of the desk's picker). ready ('Watch in the Library', Do made): the clip's row at Post, the card, Open clip, the clip view's own
+            # 'Watch it in the Library' -> the Library. A kind the recording has no item of is proven on the route with the recording's own rows, and said.
+            Check 'slice 3b, ruling 8: every kind of Needs-you item''s button (stopped, story, seat, ready) is reached from the floor, each pressed through to where it leads' {
+                $jn = Get-WsJson $wp '/api/stages'; $said = @()
+                $goDesk = { param($stage) Invoke-WebJsBody $ep ('var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var S = window.ClipStudioStages; S.panel.close(); await w(100); document.querySelector("#st-scene .st-press[data-key=' + $stage + ']").dispatchEvent(new MouseEvent("click", { bubbles: true })); await w(200); document.getElementById("st-about").click();' +
+                    ' for (var i = 0; i < 80 && !(document.getElementById("st-panel").contains(document.getElementById("st-desk")) && document.getElementById("st-desktitle") && S.state.data.Desk && S.state.data.Desk.Stage === "' + $stage + '"); i++) { await w(100); } await w(300);' +
+                    ' var o = { stage: S.state.data.Desk.Stage, title: document.getElementById("st-desktitle").textContent, inPanel: document.getElementById("st-panel").contains(document.getElementById("st-desk")), pick: Array.prototype.map.call(document.querySelectorAll("#st-desk .st-pick [role=radio]"), function (b) { return b.textContent; }) }; S.panel.close(); return o;') }
+                $goClip = { param($key) $kq = ConvertTo-Json -Compress -InputObject ([string]$key); Invoke-WebJsBody $ep ('var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var S = window.ClipStudioStages, row = S.state.data.Rows.filter(function (x) { return x.Key === ' + $kq + '; })[0]; if (!row) { return { err: "no row" }; } S.panel.close(); await w(100);' +
+                    ' document.querySelector("#st-scene .st-press[data-key=" + row.Stage + "]").dispatchEvent(new MouseEvent("click", { bubbles: true })); await w(200); var b = Array.prototype.filter.call(document.querySelectorAll("#st-panlist .st-panrow"), function (x) { return x.getAttribute("data-key") === ' + $kq + '; })[0]; if (!b) { return { err: "not in the " + row.Stage + " panel" }; } b.click(); await w(200);' +
+                    ' document.getElementById("st-cardopen").click(); for (var i = 0; i < 80 && (document.getElementById("st-clip").hidden || !document.getElementById("st-cliptitle")); i++) { await w(100); } await w(300); var n = document.getElementById("st-clipmain");' +
+                    ' return { stage: row.Stage, title: (document.getElementById("st-cliptitle") || {}).textContent || "", shown: !document.getElementById("st-clip").hidden, next: n ? n.textContent.trim() : "" };') }
+                $back = { [void](Invoke-WebJsBody $ep 'var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; if (!document.getElementById("st-clip").hidden) { document.getElementById("st-back").click(); for (var i = 0; i < 60 && document.getElementById("st-floor").hidden; i++) { await w(100); } } window.ClipStudioStages.panel.close(); return 1;') }
+                foreach ($kind in 'stopped', 'story', 'seat', 'ready') {
+                    $items = @($jn.Needs.Items | Where-Object { $_.Kind -eq $kind })
+                    if ($kind -eq 'stopped') {
+                        $keys = @($items | ForEach-Object { [string]$_.Button.Clip }); $how = 'its items'
+                        if (-not $keys.Count) { $keys = @(@($jn.Rows | Where-Object { $_.Kind -eq 'clip' -and $_.Counted })[0].Key); $how = 'NO ITEM on this recording: the route on the first clip row' }
+                        foreach ($k in $keys) { $cj = Get-WsJson $wp ("/api/stages/clip?rec=$refQ&clip=" + [Uri]::EscapeDataString($k)); $o = & $goClip $k; if ($o.err -or -not $o.shown) { throw "stopped $k : $($o.err) shown $($o.shown)" }; Test-WsSame $o.title ([string]$cj.Name) "stopped $k : its clip view"; & $back }
+                        $said += "stopped ($how, $($keys.Count)): row in its section's panel, card, Open clip, the clip view"
+                    } elseif ($kind -in 'story', 'seat') {
+                        $stages = @($items | ForEach-Object { [string]$_.Button.Stage } | Select-Object -Unique); $how = 'its items'
+                        if (-not $stages.Count) { $stages = @($(if ($kind -eq 'story') { 'story' } else { @($jn.Rail | ForEach-Object { [string]$_.Id }) })); $how = 'NO ITEM on this recording: the route on ' + $(if ($kind -eq 'story') { 'Story' } else { 'every stage' }) }
+                        foreach ($sg in $stages) {
+                            $o = & $goDesk $sg; if ($o.stage -ne $sg -or -not $o.inPanel) { throw "$kind $sg : the desk opened is $($o.stage), in the panel $($o.inPanel)" }
+                            foreach ($it in @($items | Where-Object { [string]$_.Button.Stage -eq $sg -and $_.Button.Clip })) {
+                                $nm = [string]@($jn.Rows | Where-Object { $_.Key -ceq [string]$it.Button.Clip })[0].Name; if (@($o.pick) -notcontains $nm) { throw "$kind $sg : the item's clip '$nm' is not in the desk's picker ($(@($o.pick) -join ' | '))" }
+                            }
+                        }
+                        $said += "$kind ($how): $($stages -join ', '): section, About this stage, the desk"
+                    } else {
+                        $keys = @($items | ForEach-Object { [string]$_.Button.Clip }); $how = 'its items'
+                        if (-not $keys.Count) { $keys = @(@($jn.Rows | Where-Object { $_.Kind -eq 'clip' -and $_.Counted -and $_.Still })[0].Key); $how = 'NO ITEM on this recording: the route on the first clip row with a finished file' }
+                        foreach ($k in $keys) {
+                            $o = & $goClip $k; if ($o.err -or -not $o.shown) { throw "ready $k : $($o.err) shown $($o.shown)" }
+                            Test-WsSame $o.next 'Watch it in the Library' "ready $k : the clip view's own button"
+                            [void](Invoke-StJs 'document.getElementById("st-clipmain").click();true')
+                            if (-not (Wait-WebJs $ep "!!document.getElementById('page-library') && !document.getElementById('page-library').hidden && document.getElementById('page-stages').hidden" 15000)) { throw "ready $k : the Library did not open" }
+                            [void](Invoke-StJs 'ClipStudio.showPage("stages", {}); true'); [void](Wait-WebJs $ep '!document.getElementById("page-stages").hidden' 10000); Wait-StMs 800; & $back
+                        }
+                        $said += "ready ($how, $($keys.Count)): row at $($o.stage), card, Open clip, Watch it in the Library, the Library"
+                    }
+                }
+                [void]$wsNotes.Add("ruling 8, the Needs-you items' buttons from the floor: $($said -join '; ')")
+            }
             Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
                 $mk = @'
 (function (list) { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;
