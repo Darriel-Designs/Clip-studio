@@ -945,7 +945,9 @@ var ks = Array.prototype.map.call(C.querySelectorAll('.st-cardk'), function (x) 
 return { open: !P.hidden, key: S.key, mode: S.mode, clip: S.clip, shown: !C.hidden, title: document.getElementById('st-cardtitle').textContent, where: wv.textContent, whereRed: wv.classList.contains('red'), whereColor: getComputedStyle(wv).color,
   ks: ks, checks: document.getElementById('st-cardchecks').textContent, open1: op.textContent.trim(), openH: op.getBoundingClientRect().height, back: bk.textContent, backH: bk.getBoundingClientRect().height, backShown: !bk.hidden, backChev: bk.querySelectorAll('svg polyline').length,
   still: sb.hidden ? null : (im ? { src: im.getAttribute('src'), done: im.complete && im.naturalWidth > 0, nw: im.naturalWidth, nh: im.naturalHeight, w: im.getBoundingClientRect().width, h: im.getBoundingClientRect().height } : 'box'), stillBoxShown: !sb.hidden && sb.getBoundingClientRect().width > 0,
-  golds: golds, active: an, activeIn: P.contains(ae), bad: getComputedStyle(document.documentElement).getPropertyValue('--bad').trim() };
+  golds: golds, active: an, activeIn: P.contains(ae), bad: getComputedStyle(document.documentElement).getPropertyValue('--bad').trim(),
+  reason: Array.prototype.map.call(document.querySelectorAll('#st-cardreason p'), function (x) { return x.textContent; }), reasonShown: !document.getElementById('st-cardreason').hidden, reasonUnder: wv.parentNode.contains(document.getElementById('st-cardreason')) && !!(wv.compareDocumentPosition(document.getElementById('st-cardreason')) & 4),
+  reasonCut: Array.prototype.some.call(document.querySelectorAll('#st-cardreason p'), function (x) { var s = getComputedStyle(x); return x.scrollWidth > x.clientWidth + 1 || s.textOverflow === 'ellipsis' || s.whiteSpace === 'nowrap' || /\.\.\.$/.test(x.textContent); }) };
 '@
             function Get-StCard { return (Invoke-WebJsBody $ep $cdJs) }
             Check 'slice 3: a clip row in a section''s panel opens its card in the panel''s place (click, Enter, Space): its name, its still at its own proportions (no picture box without one), Where it is now with the row''s Where (red when it needs him), Checks with the row''s checks line, ONE gold Open clip and no other gold on screen; controls 44 px; focus goes in; the way back (the stage''s name, a back chevron) returns to the rows with focus on that row; Escape closes the panel' {
@@ -966,6 +968,12 @@ return { open: !P.hidden, key: S.key, mode: S.mode, clip: S.clip, shown: !C.hidd
                         Test-WsSame (@($o.ks) -join '|') 'Where it is now|Checks' "$at : the card's two heads (today's column heads)"
                         Test-WsSame $o.where ((([string]$row.Where) -replace 'Hook cut', 'Opening cut').Trim()) "$at : Where it is now (the row's Where)"
                         Test-WsSame $o.whereRed ([bool]$row.NeedsYou) "$at : the Where is red exactly when it needs him"
+                        # slice 3b, ruling 4: the whole reason under Where it is now: the row's Reason (the Needs-you list's own), each of its lines, wrapped, never cut
+                        $rw = @(([string]$row.Reason -replace 'Hook cut', 'Opening cut').Split("`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                        Test-WsSame (@($o.reason) -join '|') ($rw -join '|') "$at : the whole reason (the row's Reason, line by line)"
+                        Test-WsSame $o.reasonShown ([bool]$rw.Count) "$at : the reason shown exactly when the row has one"
+                        if ($rw.Count -and (-not $o.reasonUnder -or $o.reasonCut)) { throw "$at : the reason under Where it is now $($o.reasonUnder), cut $($o.reasonCut)" }
+                        if ($rw.Count) { $jn = @($jc.Needs.Items | Where-Object { $_.Reason -ceq [string]$row.Reason }); if (-not $jn.Count) { throw "$at : no Needs-you item has this reason" } }
                         Test-WsSame $o.checks (([string]$row.Checks -replace 'Hook cut', 'Opening cut') -replace ' checks passed$', ' passed') "$at : Checks (the list's own short line)"
                         Test-WsSame $o.open1 'Open clip' "$at : the gold button's words"
                         Test-WsSame (@($o.golds) -join ',') 'st-cardopen' "$at : one gold on screen, Open clip"

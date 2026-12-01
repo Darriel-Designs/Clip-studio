@@ -108,7 +108,20 @@ try {
             $row = @($p.Rows | Where-Object { $_.Key -ceq $k })[0]; Test-SmtSame ([string]$row.Short) $want[$k] "Short of $k"
             if ($row.Short) { $it = @($p.Needs.Items | Where-Object { $_.Key -ceq "stopped|$k|$($row.Stage)" })[0]; Test-SmtSame $it.Short $row.Short "the Needs-you item's Short for $k" }
         }
-        Test-SmtSame (@($p.Rows[0].Keys) -join ',') 'Kind,Key,Name,NoHeadline,Sub,Where,WhereTip,Checks,Still,Detail,Stage,NeedsYou,Counted,Short' 'a clip row''s fields: the old ones unchanged, Short after them'
+        # slice 3b, ruling 4: Reason follows Short (the old fields and Short unchanged, in their order)
+        Test-SmtSame (@($p.Rows[0].Keys) -join ',') 'Kind,Key,Name,NoHeadline,Sub,Where,WhereTip,Checks,Still,Detail,Stage,NeedsYou,Counted,Short,Reason' 'a clip row''s fields: the old ones unchanged, Short after them, Reason after Short'
+    }
+    # slice 3b, ruling 4 (AMBER 12-01 5:56 am): each row carries the whole reason, the Needs-you list's own Reason for the same entry its Short comes from (Get-StRowNeed:
+    # one match, the list's Get-StNeedReason on it); a row that does not need him has none
+    Check 'slice 3b, ruling 4: the rows'' whole reason (Reason): each equals the Needs-you item''s Reason for the same clip and stage, whole (every line); 01 (ready to watch) none; a held-back row none' {
+        $p = Get-StPage '' '' ''
+        foreach ($k in '2031-01-02 03-04-05 highlight 01 at 0-01-40', '2031-01-02 03-04-05 highlight 02 at 0-02-10', '2031-01-02 03-04-05 highlight 03 at 0-03-20') {
+            $row = @($p.Rows | Where-Object { $_.Key -ceq $k })[0]
+            if (-not $row.Short) { Test-SmtSame ([string]$row.Reason) '' "Reason of $k (no reason: it does not need him)"; continue }
+            $it = @($p.Needs.Items | Where-Object { $_.Key -ceq "stopped|$k|$($row.Stage)" })[0]; if (-not $it) { throw "no Needs-you item for $k" }
+            Test-SmtSame ([string]$row.Reason) ([string]$it.Reason) "Reason of $k, the Needs-you item's own"; if (-not $row.Reason) { throw "the Needs-you item for $k has no reason to compare" }
+        }
+        Test-SmtSame (@($p.Rows | Where-Object { $_.Kind -eq 'held' -and $_.Reason }).Count) 0 'a held-back row has no reason'
     }
     Check 'E2: seven stations in Get-StageList''s order, each Key, Name, Count, Needs, State, Look and Number (look red 2; post lit 1; the rest dark with no number; Understand done, dark, never a number)' {
         $p = Get-StPage '' '' ''; $sl = @(Get-StageList)
@@ -144,6 +157,14 @@ try {
         Test-SmtSame $by.story '1|1|red|1' 'story: the one waiting moment he has not held back'
         $short = [ordered]@{ 'wait:1' = 'Story is waiting for you'; 'wait:2' = ''; '2031-01-02 03-04-05 highlight 01 at 0-01-40' = ''; '2031-01-02 03-04-05 highlight 02 at 0-02-10' = 'Designer''s desk is waiting for you'; '2031-01-02 03-04-05 highlight 03 at 0-03-20' = ''; 'held:0:04:00' = '' }
         foreach ($k in $short.Keys) { $row = @($rows | Where-Object { $_.Key -ceq $k })[0]; Test-SmtSame ([string]$row.Short) $short[$k] "the reason (Short) of $($k): a waiting moment and a desk wait take the entry with no clip at their stage; nothing that does not need him has one" }
+        # slice 3b, ruling 4: the whole reason comes from the same entry: the Needs-you item's Reason (the list's own) for a waiting moment and a desk wait; none elsewhere
+        $its = @(Get-StNeeds $db @($db.ReadyToWatch))
+        foreach ($k in $short.Keys) {
+            $row = @($rows | Where-Object { $_.Key -ceq $k })[0]
+            $want = $(if ($short[$k]) { [string]@($its | Where-Object { $_.Short -ceq $short[$k] })[0].Reason } else { '' })
+            if ($short[$k] -and -not $want) { throw "no Needs-you item says '$($short[$k])'" }
+            Test-SmtSame ([string]$row.Reason) $want "the whole reason (Reason) of $k"
+        }
         Test-SmtSame $by.look '2|1|red|1' 'look: the desk wait is red, the changed clip a plain count'
         Test-SmtSame $by.post '0|0|dark|' 'post: the saved clip is in no count'
         Test-SmtSame (@($st | ForEach-Object { $_.Key }) -join ',') 'understand,story,cut,look,sound,check,post' 'the order'

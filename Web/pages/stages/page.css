@@ -74,6 +74,7 @@
 #page-stages .st-cardk { font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); }
 #page-stages .st-cardv { margin-top: 2px; font-size: 17px; line-height: 20px; color: var(--text); overflow-wrap: anywhere; text-wrap: balance; }
 #page-stages .st-cardv.red { color: var(--bad); }
+#page-stages .st-cardreason p { margin-top: 6px; font-size: 15px; line-height: 19px; color: var(--sub); overflow-wrap: anywhere; text-wrap: pretty; }      /* the whole reason, under Where it is now: wrapped, never cut */
 #page-stages .st-pancard button.ui-main { margin-top: 16px; padding: 0 20px; justify-content: flex-start; border-radius: 8px; }
 #page-stages .st-pandesk { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
 #page-stages.st-panelopen .st-goldrow { visibility: hidden; }      /* s2 and s2d show no gold action while a panel is open (nor the words beside it) */

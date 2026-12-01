@@ -257,7 +257,11 @@
       var panCard = el('div', { id: 'st-pancard', cls: 'st-pancard' });
       var cardTitle = el('h2', { id: 'st-cardtitle', cls: 'st-cardtitle' }), cardRow = el('div', 'st-cardrow'), cardStill = el('div', { id: 'st-cardstill', cls: 'st-cardstill' }), cardFacts = el('div', 'st-cardfacts');
       function cardFact(k, id) { var f = el('div', 'st-cardfact'); f.appendChild(el('p', { cls: 'st-cardk', text: k })); var v = el('p', { id: id, cls: 'st-cardv' }); f.appendChild(v); cardFacts.appendChild(f); return v; }
-      var cardWhere = cardFact('Where it is now', 'st-cardwhere'), cardChecks = cardFact('Checks', 'st-cardchecks');
+      var cardWhere = cardFact('Where it is now', 'st-cardwhere');
+      // under it, the whole reason (AMBER 12-01 5:56 am, ruling 4): the row's Reason, the Needs-you list's own for the same entry (Stages-Model.ps1 Get-StRowReason),
+      // a line per line it has, wrapped, never cut
+      var cardReason = el('div', { id: 'st-cardreason', cls: 'st-cardreason' }); cardWhere.parentNode.appendChild(cardReason);
+      var cardChecks = cardFact('Checks', 'st-cardchecks');
       cardRow.appendChild(cardStill); cardRow.appendChild(cardFacts);
       var cardOpen = ui.mainButton('Open clip', { tip: 'See how it was made, and send it back with a note or pass it anyway.', onClick: function () { if (pan.clip) { loadClip(pan.clip); } } }); cardOpen.id = 'st-cardopen';
       panCard.appendChild(cardTitle); panCard.appendChild(cardRow); panCard.appendChild(cardOpen);
@@ -300,6 +304,7 @@
       function drawClipCard(row) {
         cardTitle.textContent = plain(row.Name);
         cardWhere.textContent = plain(row.Where).trim(); cardWhere.classList.toggle('red', !!row.NeedsYou);
+        ui.clear(cardReason); plain(row.Reason).split('\n').forEach(function (t) { if (t.trim()) { cardReason.appendChild(whole(el('p'), t)); } }); cardReason.hidden = !cardReason.firstChild;
         cardChecks.textContent = shortChecks(row.Checks);
         var src = row.Still ? '/media/still?path=' + encodeURIComponent(row.Still) + '&at=1' : '', im = cardStill.querySelector('img');
         if (!src) { ui.clear(cardStill); } else if (!im || im.getAttribute('src') !== src) { ui.clear(cardStill); im = el('img', { attrs: { alt: '' } }); im.src = src; cardStill.appendChild(im); }
