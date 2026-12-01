@@ -270,7 +270,80 @@ else {
             $j = (Invoke-WsRaw $ws.Port '/api/shell' $tokH).Text | ConvertFrom-Json
             if (@($j.Pages) -notcontains 'preview') { throw "pages: $(@($j.Pages) -join ',')" }
             if (@($j.Pages) -contains 'demo') { throw 'the demo page is listed without -TestHooks' }
-            Test-WsSame $j.Fold 'folded' 'Fold'; Test-WsSame $j.FoldSaved $false 'FoldSaved (a menu nobody set)'; Test-WsSame $j.Opening 'preview' 'Opening'; Test-WsSame $j.LastPage '' 'LastPage'
+            Test-WsSame $j.Fold 'folded' 'Fold'; Test-WsSame $j.FoldSaved $false 'FoldSaved (a menu nobody set)'; Test-WsSame $j.Opening 'stages' 'Opening (E4: Stages where the rule says Preview and Stages has a recording)'; Test-WsSame $j.LastPage '' 'LastPage'
+        }
+
+        # ---------- E4 (SABLE 12-01 5:57 am): the app opens on Stages where the rule said Preview; its holds, each with a test ----------
+        # Routes\shell.ps1 tells the pages 'stages' where Get-OpeningPage says 'preview' and Stages has a recording to show (Stages-Model.ps1 Get-StRecordings), else what the
+        # rule says; Web\app.js opens 'stages' as it opened 'preview'. In a headless Edge of the test's own (Tests\Web-Cdp.ps1: its own temp profile, no window), on servers of
+        # the test's own: the fresh recordings (finished clips and a Stages recording), a copy with no finished clip, an empty folder, and a folder whose only finished clip
+        # stands in a recording Stages does not list (no clips.json, moments.json or story.json beside it).
+        . (Join-Path $root 'Tests\Web-Cdp.ps1')
+        if (-not $script:WebEdgeExe) { Skip 'E4''s holds in a browser (no Microsoft Edge on this machine)' }
+        else {
+            function Get-E4First($srv, [string]$Extra) {
+                $e = Start-WebEdge ($srv.Url + $Extra) -TmpDir $wsTmp
+                try {
+                    [void](Wait-WebJs $e "document.documentElement.getAttribute('data-ready') === '1'" 60000); Start-Sleep -Milliseconds 800
+                    $o = Invoke-WebJsBody $e 'var shown = Array.prototype.filter.call(document.querySelectorAll("section.page"), function (x) { return !x.hidden; }).map(function (x) { return x.id; }); var f = document.getElementById("first-screen"); return { pages: shown.join(","), first: !!(f && !f.hidden), text: (document.getElementById("content") || document.body).innerText.trim().length };'
+                    return [pscustomobject]@{ Edge = $e; Pages = [string]$o.pages; First = [bool]$o.first; Text = [int]$o.text }
+                } catch { Stop-WebEdge $e; throw }
+            }
+            function Use-E4Recs([string]$Recs) { $was = $script:wsRecs; $script:wsRecs = $Recs; try { return (Start-WsServer) } finally { $script:wsRecs = $was } }
+            $script:e4 = $null
+            try {
+                Check 'E4: on the fresh recordings (finished clips, a Stages recording) the app opens on Stages; the address (?page=preview) still wins; Preview stays in the strip, one press away' {
+                    $script:e4 = Get-E4First $ws '&menu=folded'
+                    Test-WsSame $script:e4.Pages 'page-stages' 'the opening page with no page in the address'
+                    if ($script:e4.First) { throw 'the first screen is shown over Stages' }
+                    $b = Invoke-WebJsBody $script:e4.Edge 'var b = document.querySelector("#strip-rows [data-strip=preview]"), r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, shown: r.width > 0 && getComputedStyle(b).visibility === "visible" };'
+                    if (-not $b.shown) { throw 'Preview is not in the strip' }
+                    foreach ($t in 'mousePressed', 'mouseReleased') { [void](Invoke-WebCdp $script:e4.Edge 'Input.dispatchMouseEvent' @{ type = $t; x = $b.x; y = $b.y; button = 'left'; clickCount = 1 }) }
+                    if (-not (Wait-WebJs $script:e4.Edge "!!document.getElementById('page-preview') && !document.getElementById('page-preview').hidden" 20000)) { throw 'one press on Preview in the strip did not open Preview' }
+                    Stop-WebEdge $script:e4.Edge; $script:e4 = $null
+                    $script:e4 = Get-E4First $ws '&page=preview&menu=folded'; Test-WsSame $script:e4.Pages 'page-preview' 'the address (?page=preview) wins'; Stop-WebEdge $script:e4.Edge; $script:e4 = $null
+                    $script:e4 = Get-E4First $ws '&page=home&menu=folded'; Test-WsSame $script:e4.Pages 'page-home' 'the address (?page=home) wins'; Stop-WebEdge $script:e4.Edge; $script:e4 = $null
+                    [void]$wsNotes.Add('E4: the fresh recordings open on Stages; ?page=preview and ?page=home win; Preview is one press away in the strip')
+                }
+            } finally { if ($script:e4) { Stop-WebEdge $script:e4.Edge; $script:e4 = $null } }
+            # with no finished clip the first screen is as today (Opening 'home': the first screen, one line): a copy of the fresh recording's notes with no Formatted folder,
+            # and an empty recordings folder
+            foreach ($case in 'notes, no finished clip', 'no recording') {
+                $wx = $null; $ex = $null
+                try {
+                    $dir = Join-Path $wsTmp ('recs-e4-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)); [void](New-Item -ItemType Directory -Force (Join-Path $dir 'Highlights'))
+                    if ($case -eq 'notes, no finished clip') {
+                        $src = Get-ChildItem -LiteralPath (Join-Path $wsRecs 'Highlights') -Directory | Where-Object { $_.Name -ne 'Posted' } | Select-Object -First 1
+                        $to = Join-Path (Join-Path $dir 'Highlights') $src.Name; [void](New-Item -ItemType Directory -Force $to)
+                        Get-ChildItem -LiteralPath $src.FullName -File -Filter '*.json' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $to }
+                    }
+                    $wx = Use-E4Recs $dir
+                    $jx = (Invoke-WsRaw $wx.Port '/api/shell' @{ 'X-Clip-Token' = $wx.Token }).Text | ConvertFrom-Json
+                    $ex = Get-E4First $wx '&menu=folded'
+                    Check "E4: with no finished clip ($case) the first screen is as today: Opening home, the first screen shown, no page behind it" {
+                        Test-WsSame $jx.Opening 'home' 'Opening'
+                        if (-not $ex.First -or $ex.Pages) { throw "the first screen $($ex.First), pages shown '$($ex.Pages)'" }
+                    }
+                } catch { $script:fail++; Write-Output "  FAIL  E4: with no finished clip ($case): could not be set up  ->  $($_.Exception.Message)" }
+                finally { if ($ex) { Stop-WebEdge $ex.Edge }; if ($wx) { Stop-WsServer $wx } }
+            }
+            # finished clips but no recording Stages can show: the one finished clip in a folder with no notes (so Get-StRecordings lists nothing): the opening falls back to
+            # Preview, never an empty page
+            $wy = $null; $ey = $null
+            try {
+                $dir = Join-Path $wsTmp ('recs-e4-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)); $fmt = Join-Path (Join-Path (Join-Path $dir 'Highlights') '2026-10-17 22-19-16') 'Formatted'; [void](New-Item -ItemType Directory -Force $fmt)
+                $one = Get-ChildItem -LiteralPath (Join-Path (Join-Path (Join-Path $wsRecs 'Highlights') '2026-10-17 22-19-16') 'Formatted') -File -Filter '*.mp4' | Sort-Object Length | Select-Object -First 1
+                Copy-Item -LiteralPath $one.FullName -Destination $fmt
+                $wy = Use-E4Recs $dir
+                $jy = (Invoke-WsRaw $wy.Port '/api/shell' @{ 'X-Clip-Token' = $wy.Token }).Text | ConvertFrom-Json
+                $ey = Get-E4First $wy '&menu=folded'
+                Check 'E4: finished clips but no recording Stages can show: the opening falls back to Preview (Opening preview, the Preview page shown, words on it), never an empty page' {
+                    Test-WsSame $jy.Opening 'preview' 'Opening'
+                    Test-WsSame $ey.Pages 'page-preview' 'the page shown'; if ($ey.First) { throw 'the first screen is shown' }; if ($ey.Text -lt 1) { throw 'the page is empty' }
+                    [void]$wsNotes.Add("E4: a finished clip with no Stages recording opens on Preview ($($ey.Text) characters of words on it)")
+                }
+            } catch { $script:fail++; Write-Output "  FAIL  E4: finished clips but no Stages recording: could not be set up  ->  $($_.Exception.Message)" }
+            finally { if ($ey) { Stop-WebEdge $ey.Edge }; if ($wy) { Stop-WsServer $wy } }
         }
 
         # ---------- writes: every guard ----------

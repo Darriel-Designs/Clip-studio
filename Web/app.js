@@ -390,9 +390,10 @@
     }
     setMenuOpen(q.get('menu') ? q.get('menu') === 'open' : (shell.saveWanted ? restingFold(f) : false), false);
     shell.lastSaved = f.LastPage;
-    // The first page: the address (?page=) wins. Otherwise the server's Opening (Get-OpeningPage): 'preview' when a finished clip exists, else 'home' (nothing made yet), which shows the first
-    // screen, one line that says what to do first. The last page used is not read.
-    var first = q.get('page') || (f.Opening === 'preview' ? 'preview' : null);
+    // The first page: the address (?page=) wins. Otherwise the server's Opening (Routes\shell.ps1): 'stages' when a finished clip exists and Stages has a recording to show,
+    // 'preview' when finished clips exist but Stages has none, else 'home' (nothing made yet), which shows the first screen, one line that says what to do first.
+    // The last page used is not read.
+    var first = q.get('page') || (f.Opening === 'preview' || f.Opening === 'stages' ? f.Opening : null);
     return setFooter().then(function () {
       if (!first) { return showFirstScreen(); }
       return showPage(first, { clip: q.get('clip') });

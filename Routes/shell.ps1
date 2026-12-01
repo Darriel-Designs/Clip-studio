@@ -66,7 +66,7 @@ Register-ClipRoute -Method GET -Page shell -Path '/api/shell' -Handler {
     $s = Get-ShellFacts
     $running = @(Get-ClipJobList | ForEach-Object { Update-ClipJobState $_; $_ } | Where-Object { $_.State -eq 'running' }).Count
     Out-ClipJson ([ordered]@{
-        Pages = @(Get-ClipPageNames); Fold = (Get-MenuFold); FoldSaved = [bool](Test-MenuFoldSaved); LastPage = (Get-WebLastPage); Opening = (Get-OpeningPage $s.Rows.Count)
+        Pages = @(Get-ClipPageNames); Fold = (Get-MenuFold); FoldSaved = [bool](Test-MenuFoldSaved); LastPage = (Get-WebLastPage); Opening = $(if ((Get-OpeningPage $s.Rows.Count) -eq 'preview' -and @(Get-StRecordings).Count) { 'stages' } else { Get-OpeningPage $s.Rows.Count })
         Unseen = $s.Unseen; Found = $s.Found; Posted = $s.Posted; Status = $s.Status; Running = $running; TestHooks = [bool]$ClipShared.TestHooks
         Remote = (Get-ClipRemoteView $R)      # Remote-View.ps1 (M8): did this request come from another device, and what may one do; Remote and Lan false without -Lan
         Version = $(if ($ClipShared.ContainsKey('Version')) { [string]$ClipShared.Version } else { [string](Get-ClipCodeVersion) })      # M22: the code this engine runs (Serve-Core.ps1 Get-ClipCodeVersion, read at its start)
