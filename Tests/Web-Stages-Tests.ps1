@@ -865,7 +865,7 @@ return null;
             # seat item's clip is one of the desk's picker). ready ('Watch in the Library', Do made): the clip's row at Post, the card, Open clip, the clip view's own
             # 'Watch it in the Library' -> the Library. A kind the recording has no item of is proven on the route with the recording's own rows, and said.
             Check 'slice 3b, ruling 8: every kind of Needs-you item''s button (stopped, story, seat, ready) is reached from the floor, each pressed through to where it leads' {
-                $jn = Get-WsJson $wp '/api/stages'; $said = @(); $script:stBackAgain = 0
+                $jn = Get-WsJson $wp '/api/stages'; $said = @()
                 $goDesk = { param($stage) Invoke-WebJsBody $ep ('var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var S = window.ClipStudioStages; S.panel.close(); await w(100); document.querySelector("#st-scene .st-press[data-key=' + $stage + ']").dispatchEvent(new MouseEvent("click", { bubbles: true })); await w(200); document.getElementById("st-about").click();' +
                     ' for (var i = 0; i < 80 && !(document.getElementById("st-panel").contains(document.getElementById("st-desk")) && document.getElementById("st-desktitle") && S.state.data.Desk && S.state.data.Desk.Stage === "' + $stage + '"); i++) { await w(100); } await w(300);' +
                     ' var o = { stage: S.state.data.Desk.Stage, title: document.getElementById("st-desktitle").textContent, inPanel: document.getElementById("st-panel").contains(document.getElementById("st-desk")), pick: Array.prototype.map.call(document.querySelectorAll("#st-desk .st-pick [role=radio]"), function (b) { return b.textContent; }) }; S.panel.close(); return o;') }
@@ -873,7 +873,8 @@ return null;
                     ' document.querySelector("#st-scene .st-press[data-key=" + row.Stage + "]").dispatchEvent(new MouseEvent("click", { bubbles: true })); await w(200); var b = Array.prototype.filter.call(document.querySelectorAll("#st-panlist .st-panrow"), function (x) { return x.getAttribute("data-key") === ' + $kq + '; })[0]; if (!b) { return { err: "not in the " + row.Stage + " panel" }; } b.click(); await w(200);' +
                     ' document.getElementById("st-cardopen").click(); for (var i = 0; i < 150 && (document.getElementById("st-clip").hidden || !document.getElementById("st-cliptitle")); i++) { await w(100); } await w(300); var n = document.getElementById("st-clipmain");' +
                     ' return { stage: row.Stage, title: (document.getElementById("st-cliptitle") || {}).textContent || "", shown: !document.getElementById("st-clip").hidden, next: n ? n.textContent.trim() : "", view: S.state.view, pan: JSON.stringify(S.panel.state()) };') }
-                $back = { $bk = Invoke-WebJsBody $ep 'var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages; var tries = 0; for (var t = 0; t < 3; t++) { for (var i = 0; i < 100 && S.state.view === "clip" && document.getElementById("st-clip").hidden; i++) { await w(100); } await w(1500); if (document.getElementById("st-clip").hidden) { break; } tries++; document.getElementById("st-back").click(); for (i = 0; i < 100 && (document.getElementById("st-floor").hidden || S.state.view !== "rec"); i++) { await w(100); } for (i = 0; i < 60 && document.getElementById("st-panel").hidden; i++) { await w(100); } await w(1500); } S.panel.close(); return { view: S.state.view, floor: !document.getElementById("st-floor").hidden, tries: tries };'; if ($bk.view -ne 'rec' -or -not $bk.floor) { throw "not back on the floor (view $($bk.view), floor $($bk.floor), back pressed $($bk.tries) times)" }; if ([int]$bk.tries -gt 1) { $script:stBackAgain++ } }
+                # the clip view's way back, pressed ONCE (as soon as the view is drawn, while a reload of the clip may still be on its way), then 1.5 s for any late answer to land
+                $back = { $bk = Invoke-WebJsBody $ep 'var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages; for (var i = 0; i < 100 && S.state.view === "clip" && document.getElementById("st-clip").hidden; i++) { await w(100); } var pressed = 0; if (!document.getElementById("st-clip").hidden) { pressed = 1; document.getElementById("st-back").click(); for (i = 0; i < 100 && (document.getElementById("st-floor").hidden || S.state.view !== "rec"); i++) { await w(100); } for (i = 0; i < 60 && document.getElementById("st-panel").hidden; i++) { await w(100); } await w(1500); } var o = { view: S.state.view, floor: !document.getElementById("st-floor").hidden, clip: !document.getElementById("st-clip").hidden, pressed: pressed }; S.panel.close(); return o;'; if ($bk.view -ne 'rec' -or -not $bk.floor -or $bk.clip) { throw "not back on the floor after ONE press of the way back (view $($bk.view), floor $($bk.floor), clip view $($bk.clip))" } }
                 foreach ($kind in 'stopped', 'story', 'seat', 'ready') {
                     $items = @($jn.Needs.Items | Where-Object { $_.Kind -eq $kind })
                     if ($kind -eq 'stopped') {
@@ -904,7 +905,92 @@ return null;
                         $said += "ready ($how, $($keys.Count)): row at $($o.stage), card, Open clip, Watch it in the Library, the Library"
                     }
                 }
-                [void]$wsNotes.Add("ruling 8, the Needs-you items' buttons from the floor: $($said -join '; '); the clip view's way back had to be pressed again $($script:stBackAgain) time(s) (a reload of the clip, started before the press, opened it again)")
+                [void]$wsNotes.Add("ruling 8, the Needs-you items' buttons from the floor: $($said -join '; '); the clip view's way back pressed once each time")
+            }
+            # ---------- an answer that lands after he moved on (12-01): a clip's load never opens the clip view after he chose something else ----------
+            # The page's own reads are held in the browser (window.fetch wrapped: an answer whose address starts with the held one waits until it is released), so the order is
+            # fixed: he acts while the read is on its way, then the answer lands. S.load(true) is exactly what the 3 s watch calls when the page changed (watch(), page.js):
+            # on the clip view it reads the stages, then the clip again.
+            $raceJs = @'
+var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages, real = window.fetch, held = [], pat = '';
+var byId = function (id) { return document.getElementById(id); };
+async function until(f, n) { for (var i = 0; i < (n || 100) && !f(); i++) { await w(100); } return !!f(); }
+var row = S.state.data.Rows.filter(function (x) { return x.Kind === 'clip' && x.Counted && S.floor.outlines[x.Stage]; })[0];
+if (!row) { return { err: 'no clip row in a section' }; }
+var other = Object.keys(S.floor.outlines).filter(function (k) { return k !== row.Stage; })[0];
+window.fetch = function (u, o) { var p = real.call(window, u, o); if (pat && String(u).indexOf(pat) === 0) { return new Promise(function (res) { held.push(function () { res(p); }); }); } return p; };
+function release() { pat = ''; held.splice(0).forEach(function (f) { f(); }); }
+function press(k) { document.querySelector('#st-scene .st-press[data-key=' + k + ']').dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+async function toCard() { S.panel.close(); await w(100); press(row.Stage); await w(200); var b = Array.prototype.filter.call(document.querySelectorAll('#st-panlist .st-panrow'), function (x) { return x.getAttribute('data-key') === row.Key; })[0]; b.click(); await w(200); }
+async function toClip() { await toCard(); byId('st-cardopen').click(); return until(function () { return S.state.view === 'clip' && !byId('st-clip').hidden && !!byId('st-cliptitle'); }, 150); }
+function seen() { var a = document.activeElement, p = S.panel.state(); return { view: S.state.view, floor: !byId('st-floor').hidden, clip: !byId('st-clip').hidden, open: p.open, key: p.key, mode: p.mode, deskIn: byId('st-panel').contains(byId('st-desk')), active: a ? (a.getAttribute('data-key') || a.id || '') : '', inPage: !!(a && byId('page-stages').contains(a)), held: held.length }; }
+var out = { row: row.Key, stage: row.Stage, other: other };
+try {
+/*SCENARIO*/
+} finally {
+  window.fetch = real; release(); await w(300);
+  if (!byId('page-stages') || byId('page-stages').hidden) { ClipStudio.showPage('stages', {}); await until(function () { return !byId('page-stages').hidden; }); await w(800); }
+  if (S.state.view === 'clip') { await until(function () { return !byId('st-clip').hidden; }); if (byId('st-back')) { byId('st-back').click(); } await until(function () { return S.state.view === 'rec' && !byId('st-floor').hidden; }); await w(1500); }
+  S.panel.close();
+}
+return out;
+'@
+            function Invoke-StRace([string]$Scenario) { $o = Invoke-WebJsBody $ep ($raceJs.Replace('/*SCENARIO*/', $Scenario)) 120000; if ($o.err) { throw $o.err }; return $o }
+            function Test-StOnFloor($s, [string]$what, [string]$key, [string]$mode, [string]$active) {
+                if ($s.view -ne 'rec' -or -not $s.floor -or $s.clip) { throw "$what : view $($s.view), floor shown $($s.floor), clip view shown $($s.clip) (the late answer opened the clip view)" }
+                if ($key) { Test-WsSame "$($s.open)|$($s.key)|$($s.mode)" "True|$key|$mode" "$what : the panel" } else { if ($s.open) { throw "$what : a panel is open ($($s.key))" } }
+                if ($active) { Test-WsSame $s.active $active "$what : focus" }
+            }
+            $backJs = 'if (!(await toClip())) { return { err: "the clip view did not open" }; } pat = "/api/stages/clip?"; S.load(true); if (!(await until(function () { return held.length > 0; }))) { return { err: "the reload of the clip was not held" }; }' +
+                ' __PRESS__; await until(function () { return S.state.view === "rec" && !byId("st-floor").hidden && S.panel.state().open; }); out.before = seen(); release(); await w(1500); out.after = seen();'
+            Check 'a reload of the clip still on its way when the clip view''s way back is pressed (ONE press) never opens the view again: the floor stays, the clip''s section''s panel open, focus on its row' {
+                $o = Invoke-StRace $backJs.Replace('__PRESS__', 'byId("st-back").click()')
+                Test-WsSame $o.before.held 1 'the clip''s reload held while back was pressed'
+                Test-StOnFloor $o.after 'after the late answer' $o.stage 'list' $o.row
+            }
+            Check 'the same with Escape on the clip view: the late reload never opens it again; the panel open on the clip''s row' {
+                $o = Invoke-StRace $backJs.Replace('__PRESS__', 'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))')
+                Test-WsSame $o.before.held 1 'the clip''s reload held while Escape was pressed'
+                Test-StOnFloor $o.after 'after the late answer' $o.stage 'list' $o.row
+            }
+            Check 'the same with a desk opened from the clip view (a desk act, openDesk) while the reload is on its way: the desk stays in its panel, the clip view does not come back' {
+                $o = Invoke-StRace ('if (!(await toClip())) { return { err: "the clip view did not open" }; } pat = "/api/stages/clip?"; S.load(true); if (!(await until(function () { return held.length > 0; }))) { return { err: "the reload of the clip was not held" }; }' +
+                    ' S.openDesk(row.Stage); await until(function () { return S.state.view === "rec" && S.panel.state().mode === "desk"; }); await w(800); out.before = seen(); release(); await w(1500); out.after = seen();')
+                Test-StOnFloor $o.after 'after the late answer' $o.stage 'desk' ''
+                if (-not $o.after.deskIn) { throw 'the desk is not in the panel' }
+            }
+            Check 'Open clip pressed, then another section pressed before the clip came: the late clip never covers the floor; the section he pressed last stays open' {
+                $o = Invoke-StRace ('await toCard(); pat = "/api/stages/clip?"; byId("st-cardopen").click(); if (!(await until(function () { return held.length > 0; }))) { return { err: "the clip was not held" }; }' +
+                    ' press(other); await until(function () { return S.panel.state().open; }); out.before = seen(); release(); await w(1500); out.after = seen();')
+                Test-StOnFloor $o.after 'after the late answer' $o.other 'list' ''
+            }
+            Check 'a desk still loading when its panel is closed (About this stage, then the section pressed again): the panel stays closed, the desk out of the page, focus on the section' {
+                $o = Invoke-StRace ('S.panel.close(); await w(100); press(row.Stage); await w(200); pat = "/api/stages?"; byId("st-about").click(); if (!(await until(function () { return held.length > 0; }))) { return { err: "the desk''s read was not held" }; }' +
+                    ' press(row.Stage); await w(200); out.before = seen(); release(); await w(1500); out.after = seen();')
+                Test-StOnFloor $o.after 'after the late answer' '' '' $o.stage
+                if ($o.after.deskIn) { throw 'the desk came back into the panel' }
+            }
+            Check 'a desk still loading when another section is pressed: that section''s rows stay, the desk does not come back' {
+                $o = Invoke-StRace ('S.panel.close(); await w(100); press(row.Stage); await w(200); pat = "/api/stages?"; byId("st-about").click(); if (!(await until(function () { return held.length > 0; }))) { return { err: "the desk''s read was not held" }; }' +
+                    ' press(other); await w(200); out.before = seen(); release(); await w(1500); out.after = seen();')
+                Test-StOnFloor $o.after 'after the late answer' $o.other 'list' ''
+                if ($o.after.deskIn) { throw 'the desk came back into the panel' }
+            }
+            Check 'leaving the page while the way back''s read is on its way: nothing on the hidden page takes the focus; back on Stages the floor with the clip''s section''s panel open (no clip view)' {
+                $o = Invoke-StRace ('if (!(await toClip())) { return { err: "the clip view did not open" }; } pat = "/api/stages?"; byId("st-back").click(); if (!(await until(function () { return held.length > 0; }))) { return { err: "the way back''s read was not held" }; }' +
+                    ' ClipStudio.showPage("library", {}); await until(function () { var l = byId("page-library"); return !!l && !l.hidden; }, 150); release(); await w(1500); out.away = seen();' +
+                    ' ClipStudio.showPage("stages", {}); await until(function () { return !byId("page-stages").hidden; }); await w(2000); out.after = seen();')
+                if ($o.away.inPage) { throw "the focus went to '$($o.away.active)' on the hidden Stages page" }
+                Test-StOnFloor $o.after 'back on Stages' $o.stage 'list' ''
+            }
+            Check 'leaving the page while a clip is still opening (Open clip, then the Library): back on Stages the page is one whole screen (the floor, or the clip view he asked for), never both or neither' {
+                $o = Invoke-StRace ('await toCard(); pat = "/api/stages/clip?"; byId("st-cardopen").click(); if (!(await until(function () { return held.length > 0; }))) { return { err: "the clip was not held" }; }' +
+                    ' ClipStudio.showPage("library", {}); await until(function () { var l = byId("page-library"); return !!l && !l.hidden; }, 150); release(); await w(1500); out.away = seen();' +
+                    ' ClipStudio.showPage("stages", {}); await until(function () { return !byId("page-stages").hidden; }); await w(2500); out.after = seen();')
+                if ($o.away.inPage) { throw "the focus went to '$($o.away.active)' on the hidden Stages page" }
+                $a = $o.after; $one = ($a.view -eq 'clip' -and $a.clip -and -not $a.floor) -or ($a.view -eq 'rec' -and $a.floor -and -not $a.clip)
+                if (-not $one) { throw "back on Stages: view $($a.view), floor $($a.floor), clip view $($a.clip)" }
+                [void]$wsNotes.Add("a clip still opening when the page was left: back on Stages the $(if ($a.view -eq 'clip') { 'clip view he asked for' } else { 'floor' })")
             }
             Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
                 $mk = @'

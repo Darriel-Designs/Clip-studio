@@ -12,7 +12,7 @@
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
       root.setAttribute('data-fluid', 'beside');      // fills the column and starts beside the open menu: the shell pads it by --menu-beside and moves it with the fold (app.css)
-      var st = { rec: '', stage: '', desk: '', data: null, clip: null, view: 'rec', open: {}, how: false, sig: '', poll: 0, seq: 0, jobs: {}, said: null, folder: false, back: '' };
+      var st = { rec: '', stage: '', desk: '', data: null, clip: null, view: 'rec', open: {}, how: false, sig: '', poll: 0, seq: 0, cseq: 0, jobs: {}, said: null, folder: false, back: '' };
 
       // ---------- words ----------
       // A help sentence or label is shown as its first sentence, or its first 12 words, with the whole line as the tooltip (ruling 17). A RECORD (a history line, a note,
@@ -308,7 +308,7 @@
         cardStill.hidden = !src;
       }
       function openPanel(k) {
-        closeMenu(false);
+        dropClip(); closeMenu(false);
         if (!panel.hidden && pan.mode === 'desk') { deskOut(); }
         pan.key = k; pan.mode = 'list'; pan.clip = ''; panel.hidden = false; root.classList.add('st-panelopen');
         drawPanel(); drawReds(stations);
@@ -356,7 +356,7 @@
       var folderM = menuItem('Open its folder', 'Shows where this recording\'s clips are kept. A page cannot open a folder window: the path is shown under it.', function () { st.folder = !st.folder; drawFolder(); }); folderM.id = 'st-mfolder';
       var folderPath = el('p', { id: 'st-mpath', cls: 'st-mpath' }); folderPath.hidden = true; titleMenu.appendChild(folderPath);
       floor.appendChild(titleMenu);
-      function openMenu() { closePanel(false); titleMenu.hidden = false; floorTitle.setAttribute('aria-expanded', 'true'); var f = titleMenu.querySelector('button:not([disabled])'); if (f) { f.focus(); } }
+      function openMenu() { dropClip(); closePanel(false); titleMenu.hidden = false; floorTitle.setAttribute('aria-expanded', 'true'); var f = titleMenu.querySelector('button:not([disabled])'); if (f) { f.focus(); } }
       function closeMenu(focusBack) { if (titleMenu.hidden) { return; } titleMenu.hidden = true; floorTitle.setAttribute('aria-expanded', 'false'); if (focusBack) { floorTitle.focus(); } }
       floorTitle.addEventListener('click', function () { if (titleMenu.hidden) { openMenu(); } else { closeMenu(true); } });
       // a press on the bare floor (outside any section, the panel, the title and its menu, the gold button's chip) closes what is open
@@ -380,15 +380,19 @@
       }
       // TODAY'S CLIP VIEW, as its own screen of this page (slice 3): the floor is not drawn behind it (the view has its own ground, as today) and the header shows its words
       // as on every other page; its way back (its crumb button, All clips, Escape) returns to the floor with the panel of the section the clip stands at open on its row.
+      // Each read of a clip has its turn (st.cseq). Whatever he chooses after it (the way back, a desk, a section, the title's menu, another recording) takes the turn
+      // (dropClip), and an answer that lands after that is dropped: it never opens the clip view over what he chose (12-01: a reload still on its way when back was
+      // pressed opened the view again).
+      function dropClip() { st.cseq++; }
       function loadClip(base, keepScroll) {
         if (!keepScroll) { st.back = pan.key || stationOf(base); closePanel(false); closeMenu(false); }
-        var top = root.scrollTop;
-        return api.fetchJson('/api/stages/clip?' + q({ rec: st.rec, clip: base })).then(function (c) { st.clip = c; st.view = 'clip'; drawClip(c); floor.hidden = true; markFloor(); if (keepScroll) { root.scrollTop = top; } else { root.scrollTop = 0; } return c; },
-          function (e) { api.toast('Not opened: ' + String(e.message || e), { kind: 'bad' }); });
+        var top = root.scrollTop, cs = ++st.cseq;
+        return api.fetchJson('/api/stages/clip?' + q({ rec: st.rec, clip: base })).then(function (c) { if (cs !== st.cseq) { return c; } st.clip = c; st.view = 'clip'; drawClip(c); floor.hidden = true; markFloor(); if (keepScroll) { root.scrollTop = top; } else { root.scrollTop = 0; } return c; },
+          function (e) { if (cs !== st.cseq) { return; } api.toast('Not opened: ' + String(e.message || e), { kind: 'bad' }); });
       }
       function stationOf(key) { var r = ((st.data && st.data.Rows) || []).filter(function (x) { return x.Kind === 'clip' && x.Key === key && x.Counted && OUT[x.Stage]; })[0]; return r ? r.Stage : ''; }
-      function pickRec(step) { var d = st.data; if (!d || !d.Recs) { return; } var i = d.Index + step; if (i < 0 || i >= d.Recs.length) { return; } st.rec = d.Recs[i]; st.stage = ''; st.desk = ''; st.open = {}; st.said = null; load(false); }
-      function showRec() { st.view = 'rec'; st.clip = null; clipView.hidden = true; floor.hidden = !(st.data && !st.data.Empty); root.scrollTop = 0; markFloor(); }
+      function pickRec(step) { var d = st.data; if (!d || !d.Recs) { return; } var i = d.Index + step; if (i < 0 || i >= d.Recs.length) { return; } dropClip(); st.rec = d.Recs[i]; st.stage = ''; st.desk = ''; st.open = {}; st.said = null; load(false); }
+      function showRec() { dropClip(); st.view = 'rec'; st.clip = null; clipView.hidden = true; floor.hidden = !(st.data && !st.data.Empty); root.scrollTop = 0; markFloor(); }
       // back from the clip view to the floor, with the panel of the clip's section open and the clip's row in focus
       function backToFloor() {
         var k = st.back, key = st.clip ? st.clip.Clip : ''; st.back = '';
