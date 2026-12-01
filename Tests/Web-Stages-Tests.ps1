@@ -817,6 +817,28 @@ return null;
                 }
                 [void]$wsNotes.Add("ruling 3, the rail's chips in their desks: $(if ($seen.Count) { $seen -join '; ' } else { 'NONE on this recording (each desk shows none, checked)' })")
             }
+            # slice 3b, ruling 7: where the held-back moments and each stage's fact lines are reached from the floor (which presses): the stage's section, About this stage, its desk
+            Check 'slice 3b, ruling 7: each stage''s fact lines (the rail''s Head and Sub) are in its desk, reached by pressing its section and About this stage; every held-back moment (by its title) is in the Story desk reached the same way' {
+                $jr = Get-WsJson $wp '/api/stages'; $where = @(); $miss = @()
+                $heldNames = @($jr.Rows | Where-Object { $_.Kind -eq 'held' } | ForEach-Object { ([string]$_.Name -replace 'Hook cut', 'Opening cut') })
+                foreach ($r in @($jr.Rail)) {
+                    $o = Invoke-WebJsBody $ep ('var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var S = window.ClipStudioStages; S.panel.close(); await w(100); document.querySelector("#st-scene .st-press[data-key=' + $r.Id + ']").dispatchEvent(new MouseEvent("click", { bubbles: true })); await w(200);' +
+                        ' var pk = S.panel.state().key; document.getElementById("st-about").click();' +
+                        ' for (var i = 0; i < 80 && !(document.getElementById("st-panel").contains(document.getElementById("st-desk")) && document.getElementById("st-desktitle") && S.state.data.Desk && S.state.data.Desk.Stage === "' + $r.Id + '"); i++) { await w(100); } await w(300);' +
+                        ' var D = document.getElementById("st-desk"), facts = Array.prototype.map.call(D.querySelectorAll(".st-deskfact"), function (p) { return p.textContent; }); var o = { pk: pk, inPanel: document.getElementById("st-panel").contains(D), text: D.textContent, facts: facts }; S.panel.close(); return o;')
+                    if ($o.pk -ne $r.Id -or -not $o.inPanel) { throw "$($r.Id): its press opened '$($o.pk)', its desk in the panel $($o.inPanel)" }
+                    $low = ([string]$o.text).ToLowerInvariant()
+                    foreach ($f in @([string]$r.Head, [string]$r.Sub)) {
+                        $fw = ($f -replace 'Hook cut', 'Opening cut').Trim(); if (-not $fw) { continue }
+                        if ($low.IndexOf($fw.ToLowerInvariant(), [StringComparison]::Ordinal) -lt 0) { $miss += "$($r.Id): '$fw'" }
+                        else { $where += "$($r.Id) '$fw' $(if (@($o.facts) -contains $fw) { 'under the desk''s Did line (said there for this ruling)' } else { 'in the desk''s Did line' })" }
+                    }
+                    if ($r.Id -eq 'story') { foreach ($h in $heldNames) { if (([string]$o.text).IndexOf($h, [StringComparison]::Ordinal) -lt 0) { $miss += "story: the held-back moment '$h'" } } }
+                }
+                if ($miss.Count) { throw "reached nowhere from the floor: $($miss -join '; ')" }
+                if (-not $heldNames.Count) { throw 'no held-back moment on this recording to prove it with' }
+                [void]$wsNotes.Add("ruling 7, held-back moments: $($heldNames.Count), each in the Story desk (press Story, About this stage); fact lines: $($where -join '; ')")
+            }
             Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
                 $mk = @'
 (function (list) { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;

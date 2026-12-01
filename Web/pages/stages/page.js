@@ -611,6 +611,10 @@
         desk.appendChild(say(el('p', 'st-says' + (k.SaysDim ? ' dim' : '')), k.Says));
         var wrote = el('div', 'st-wrote'); wrote.appendChild(el('h3', 'st-label', 'What it wrote')); wrote.appendChild(el('span', 'note', k.Wrote)); desk.appendChild(wrote);
         desk.appendChild(line('', k.Did));
+        // the rail's two fact lines for this stage (its Head and Sub, e.g. '5 clips kept', '7 held back') are the desk's Did line; a fact the Did line does not say
+        // (Post's ', N ready to post', which Get-StRail adds) is said under it, in the rail's own words (AMBER 12-01 5:56 am, ruling 7: reached nowhere -> the desk)
+        var rf = railOf(k.Stage), did = plain(k.Did).toLowerCase();
+        if (rf) { [rf.Head, rf.Sub].forEach(function (t) { t = plain(t).trim(); if (t && did.indexOf(t.toLowerCase()) < 0) { desk.appendChild(line('st-deskfact', t)); } }); }
         drawSaid(); desk.appendChild(deskSaid.root);
         if (k.Pick.length) {
           var pk = ui.segmented(k.Pick.map(function (p) { return { value: p.Clip, text: p.Full || p.Text }; }), { value: k.Clip, label: 'Which clip', onChange: function (v) { st.desk = v; st.said = null; load(true); } });
