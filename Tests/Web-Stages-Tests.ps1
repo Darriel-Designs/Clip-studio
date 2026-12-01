@@ -1134,7 +1134,8 @@ return out;
                         $o = Invoke-WebJsBody $ep (@'
 var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages;
 S.panel.close(); await w(100); document.querySelector('#st-scene .st-press[data-key=check]').dispatchEvent(new MouseEvent('click', { bubbles: true })); await w(200); document.getElementById('st-about').click();
-for (var i = 0; i < 80 && !(S.state.data.Desk && S.state.data.Desk.Stage === 'check' && document.querySelector('#st-pandesk .st-itembtn')); i++) { await w(100); } await w(300);
+for (var i = 0; i < 80 && !(S.state.data.Desk && S.state.data.Desk.Stage === 'check' && document.querySelector('#st-pandesk .st-itembtn')); i++) { await w(100); }
+await S.load(true);      // the page's own newest read: an older one still on its way (About this stage's) is then dropped by the page (st.seq), so the names set below stay drawn
 var items = S.state.data.Desk.Body.filter(function (b) { return b.T === 'check'; }); if (items.length < 2) { return { err: 'the Check desk has ' + items.length + ' clip rows' }; }
 items[0].Title = 'Let Me Love U Better, at 11:10, a long name that has to wrap in its own column'; items[1].Title = 'Short';
 var b0 = document.querySelector('#st-pandesk .st-itembtn'); b0.click(); await w(100); document.querySelector('#st-pandesk .st-itembtn').click(); await w(300);
