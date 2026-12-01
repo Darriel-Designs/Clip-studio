@@ -1156,6 +1156,58 @@ return { rows: rows };
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
                 [void]$wsNotes.Add("item 4, the Check desk's rows: $($seen -join '; ')")
             }
+            # ---------- 'Recording N of M' in the title's menu with two recordings (AMBER 12-01 8:46 am, item 5 (C)) ----------
+            # page.js drawRec: menuCount says 'Recording ' + (Index + 1) + ' of ' + Count and is hidden unless Count > 1 (the header's own rule). The test recording is one, so
+            # the slice 3b ruling 1 check proves the one-recording case; here the page is given a made-up answer of two recordings (the page's own /api/stages answer, with
+            # Count 2, Recs and Index set), served to its own read, as the made-up days are given to its drawing.
+            Check 'item 5: with two recordings the title''s menu says ''Recording 1 of 2'' (Newer disabled) and ''Recording 2 of 2'' (Older disabled) above Newer, as plain words' {
+                $seen = @()
+                try {
+                    [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 860; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep 'innerWidth === 1448' 5000); Wait-StMs 300
+                    foreach ($ix in 0, 1) {
+                        $o = Invoke-WebJsBody $ep (@'
+var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages, real = window.fetch, ix = __IX__;
+var d = JSON.parse(JSON.stringify(S.state.data)); d.Recs = [d.Rec.Name, d.Rec.Name + ' (made-up second)']; if (ix === 1) { d.Recs.reverse(); } d.Count = 2; d.Index = ix;
+window.fetch = function (u, o) { if (String(u).indexOf('/api/stages?') === 0) { return Promise.resolve(new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } })); } return real.call(window, u, o); };
+try { await S.load(true); } finally { window.fetch = real; }
+S.panel.close(); document.getElementById('st-floortitle').click(); await w(300);
+var M = document.getElementById('st-titlemenu'), c = document.getElementById('st-mcount'), kids = Array.prototype.slice.call(M.children), nw = document.getElementById('st-mnewer');
+return { c: c.textContent, shown: !c.hidden && c.getBoundingClientRect().height > 0, above: kids.indexOf(c) < kids.indexOf(nw), newer: nw.disabled, older: document.getElementById('st-molder').disabled, tag: c.tagName, tab: c.tabIndex };
+'@.Replace('__IX__', [string]$ix))
+                        Test-WsSame "$($o.c)|$($o.shown)|$($o.above)|$($o.tag)|$($o.tab)" "Recording $($ix + 1) of 2|True|True|P|-1" "index $ix : the count in the menu"
+                        Test-WsSame "$($o.newer)|$($o.older)" $(if ($ix -eq 0) { 'True|False' } else { 'False|True' }) "index $ix : Newer and Older"
+                        if ($ix -eq 0) { Save-StShot 'item5-title-menu-recording-1-of-2-1448x860-madeup.png' }
+                        $seen += "'$($o.c)'"
+                        [void](Invoke-StJs 'document.getElementById("st-floortitle").click(); true'); Wait-StMs 200
+                    }
+                } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.load(true).then(function(){return true;})'); Wait-StMs 800 }
+                [void]$wsNotes.Add("item 5, two recordings: $($seen -join ', ') above Newer")
+            }
+            # ---------- pictures owed (AMBER 12-01 8:46 am, item 6 (a)): the Story desk's held-back moments and the Post desk's fact line, at 1448 x 860 ----------
+            # The proof is the slice 3b ruling 7 check (each stage's fact lines and every held-back moment in its desk); these are its pictures.
+            Check 'item 6: pictures at 1448 x 860: the Story desk with its held-back moments in view, the Post desk with its fact line in view' {
+                $seen = @()
+                try {
+                    [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 860; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep 'innerWidth === 1448' 5000); Wait-StMs 300
+                    foreach ($pk in @(@('story', 'held'), @('post', 'fact'))) {
+                        $o = Invoke-WebJsBody $ep (@'
+var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages, k = '__K__', want = '__W__';
+S.panel.close(); await w(100); document.querySelector('#st-scene .st-press[data-key=' + k + ']').dispatchEvent(new MouseEvent('click', { bubbles: true })); await w(200); document.getElementById('st-about').click();
+for (var i = 0; i < 80 && !(S.state.data.Desk && S.state.data.Desk.Stage === k && document.getElementById('st-panel').contains(document.getElementById('st-desk'))); i++) { await w(100); } await w(500);
+var D = document.getElementById('st-pandesk'), el = null;
+if (want === 'held') { el = Array.prototype.filter.call(D.querySelectorAll('*'), function (e) { return e.childElementCount === 0 && /^Held back/.test(e.textContent.trim()); })[0]; }
+else { el = D.querySelector('.st-deskfact') || Array.prototype.filter.call(D.querySelectorAll('.st-line'), function (e) { return /ready to post|posted|held/i.test(e.textContent); })[0]; }
+if (!el) { return { err: k + ': no ' + want + ' line in its desk' }; }
+var r = el.getBoundingClientRect(), b = D.getBoundingClientRect(); D.scrollTop += Math.round((r.top + r.bottom) / 2 - (b.top + b.bottom) / 2); await w(300); r = el.getBoundingClientRect(); b = D.getBoundingClientRect();
+return { t: el.textContent.trim(), inView: r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5 };
+'@.Replace('__K__', $pk[0]).Replace('__W__', $pk[1]))
+                        if ($o.err) { throw $o.err }; if (-not $o.inView) { throw "$($pk[0]): '$($o.t)' is not in view" }
+                        Save-StShot "item6-$($pk[0])-desk-$($pk[1])-1448x860.png"; $seen += "$($pk[0]) desk: '$($o.t)'"
+                        [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 200
+                    }
+                } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
+                [void]$wsNotes.Add("item 6, pictures: $($seen -join '; ')")
+            }
             Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
                 $mk = @'
 (function (list) { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;
