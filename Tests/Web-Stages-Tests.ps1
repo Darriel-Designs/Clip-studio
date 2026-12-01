@@ -1007,7 +1007,8 @@ if (!window.__stJob) {
     return { there: !s.hidden, shown: !s.hidden && getComputedStyle(byId('st-goldrow')).visibility === 'visible' && r.width > 0, t: s.textContent, bad: s.classList.contains('bad'), color: cs.color, bgRed: getComputedStyle(document.documentElement).getPropertyValue('--bad').trim(),
       press: !!b, h: r.height, w: r.width, name: b ? (b.getAttribute('aria-label') || b.textContent) : '', tab: b ? b.tabIndex : -1, role: s.getAttribute('role'), live: s.getAttribute('aria-live'), left: r.right <= q.left + 0.5, mid: Math.abs((r.top + r.bottom) / 2 - (q.top + q.bottom) / 2),
       lines: Math.round((r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth)) / parseFloat(cs.lineHeight)), cut: e.scrollWidth > e.clientWidth + 1 || cs.textOverflow === 'ellipsis',
-      running: !!(jm && jm.running), active: a ? (a.id || a.className || a.tagName) : '', cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2 };
+      running: !!(jm && jm.running), active: a ? (a.id || a.className || a.tagName) : '', cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2,
+      fs: cs.fontSize, lh: cs.lineHeight, fw: cs.fontWeight, ff: cs.fontFamily, ffLine: getComputedStyle(s).fontFamily };
   };
   window.__stJob = J;
 }
@@ -1055,6 +1056,32 @@ return 1;
                     if ($c.there) { throw "the error line stayed after Enter on it: '$($c.t)'" }
                     Test-WsSame $c.active 'st-main' 'focus on the gold button after the line went'
                     [void]$wsNotes.Add("item 2, a failed job: '$($a.t)' in $($a.color), $([Math]::Round([double]$a.h, 1)) px tall, $($a.lines) line(s); stayed through a floor press, went at Enter on it")
+                }
+                # (D) AMBER 12-01 12:33 pm: the error line pays in size as the panel head's red line does (page.css .st-panstate.red): its size, line height and weight,
+                # read from that rule itself; its own face (the status line's) kept
+                Check '(D): the error line beside the gold chip is drawn as the panel head''s red line (15 px, medium), its own face, at 1448 x 860 and 1500 x 950: one line or wrapped (never cut), 44 px tall, left of the chip' {
+                    $ref = Invoke-WebJsBody $ep 'var out = null; Array.prototype.forEach.call(document.styleSheets, function (sh) { var rs; try { rs = sh.cssRules; } catch (e) { return; } Array.prototype.forEach.call(rs || [], function (r) { if (r.selectorText === "#page-stages .st-panstate.red") { out = { fs: r.style.fontSize, lh: r.style.lineHeight, fw: r.style.fontWeight }; } }); }); return out;'
+                    if (-not $ref) { throw 'the panel head''s red rule (#page-stages .st-panstate.red) was not found in the page''s style sheets' }
+                    Test-WsSame "$($ref.fs)|$($ref.lh)|$($ref.fw)" '15px|19px|500' 'the panel head''s red rule (page.css)'
+                    $seen = @()
+                    try {
+                        foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                            [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
+                            Reset-StFloor
+                            [void](Invoke-StJs 'window.__stJob.fail = true; true')
+                            try { Start-StJob 'handon'; Wait-StJobEnd } finally { [void](Invoke-StJs 'window.__stJob.fail = false; true') }
+                            $a = Get-StJob
+                            if (-not $a.shown -or -not $a.bad -or -not $a.press) { throw "$($sz[0]): the error line: shown $($a.shown), red $($a.bad), a button $($a.press): '$($a.t)'" }
+                            Test-WsSame "$($a.fs)|$($a.lh)|$($a.fw)" "$($ref.fs)|$($ref.lh)|$($ref.fw)" "$($sz[0]): the error line's size, line height and weight (the panel head's red rule)"
+                            Test-WsSame $a.ff $a.ffLine "$($sz[0]): the error line's face (the status line's own)"
+                            if ([double]$a.h -lt 43.5) { throw "$($sz[0]): the error line is $($a.h) px tall" }
+                            if (-not $a.left -or $a.cut -or [int]$a.lines -lt 1) { throw "$($sz[0]): the error line: left of the chip $($a.left), cut $($a.cut), $($a.lines) line(s)" }
+                            Save-StShot "itemD-job-error-$($sz[0])x$($sz[1])-testpage-failed.png"
+                            $seen += "$($sz[0]): $($a.fs)/$($a.lh) weight $($a.fw), $([Math]::Round([double]$a.h, 1)) px tall, $($a.lines) line(s), $([Math]::Round([double]$a.w, 1)) px wide"
+                            [void](Invoke-StJs 'document.querySelector("#st-status button").click(); true'); Wait-StMs 200
+                        }
+                    } finally { [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 860; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep 'innerWidth === 1448' 5000); Wait-StMs 300 }
+                    [void]$wsNotes.Add("(D) the error line as the panel head's red rule ($($ref.fs)/$($ref.lh) weight $($ref.fw)): $($seen -join '; ')")
                 }
                 Check 'item 2: could not start (rest, refused by the route): the engine''s words in his red, stay through a press on the bare floor and on a section; go at a real press on the line, at Space on it, and when the job is started again' {
                     Reset-StFloor; $bare = Get-StBare
