@@ -95,6 +95,23 @@
       var pic = sv('image', { x: 0, y: 0, width: FLOOR.w, height: FLOOR.h, preserveAspectRatio: 'none' }, scene);
       pic.setAttribute('href', FLOOR.src);      // plain href (SVG 2: Safari 12 and later, every Edge): no xlink namespace
       var dimLayer = sv('g', { 'class': 'st-dimlayer' }, scene);      // what drawDim draws: today the one masked rect; a fall-back would put its polygons here
+      // THE GROUND AT THE PICTURE'S EDGE (AMBER 12-01 6:17 am, ruling 9): where the picture is drawn smaller than the room (an edge of it inside the floor), its outer
+      // GROUND.fade picture px (per edge) fade into the page ground (--studio-ground: the picture's own edge tone as drawn, measured) by one plain gradient per edge, and the ground
+      // runs on past that edge (the svg draws outside its box), so the row an edge falls inside is ground, never a line. The picture itself is never retouched.
+      // Over the dim, under the red marks and the presses; placeFloor shows only the edges that lie inside the floor.
+      // fade, per edge, measured: the bottom's 60 ends below the platform's front rim (picture y about 1440), so it never runs into a prop; the top's 100 takes in the wall's
+      // faint line about 60 px down (a fade that ended on it left a step of 1.03 at 1500 x 950); past: how far the ground runs on beyond the edge
+      var GROUND = { fade: { top: 100, bottom: 60, left: 60, right: 60 }, past: 400 }, groundOf = {}, GF = GROUND.fade;
+      var grounds = sv('g', { 'class': 'st-grounds' }, scene);
+      [['top', 0, 0, 0, GF.top, -GROUND.past, -GROUND.past, FLOOR.w + 2 * GROUND.past, GROUND.past + GF.top],
+        ['bottom', 0, FLOOR.h, 0, FLOOR.h - GF.bottom, -GROUND.past, FLOOR.h - GF.bottom, FLOOR.w + 2 * GROUND.past, GF.bottom + GROUND.past],
+        ['left', 0, 0, GF.left, 0, -GROUND.past, -GROUND.past, GROUND.past + GF.left, FLOOR.h + 2 * GROUND.past],
+        ['right', FLOOR.w, 0, FLOOR.w - GF.right, 0, FLOOR.w - GF.right, -GROUND.past, GF.right + GROUND.past, FLOOR.h + 2 * GROUND.past]].forEach(function (g) {
+        // the gradient runs from the edge (the ground whole) to fade px in (none of it); before the edge it pads with the ground whole
+        var lg = sv('linearGradient', { id: 'st-ground-' + g[0], gradientUnits: 'userSpaceOnUse', x1: g[1], y1: g[2], x2: g[3], y2: g[4] }, defs);
+        sv('stop', { 'class': 'st-groundstop', offset: 0, 'stop-opacity': 1 }, lg); sv('stop', { 'class': 'st-groundstop', offset: 1, 'stop-opacity': 0 }, lg);
+        groundOf[g[0]] = sv('rect', { x: g[5], y: g[6], width: g[7], height: g[8], fill: 'url(#st-ground-' + g[0] + ')', 'data-edge': g[0] }, grounds);
+      });
       var reds = sv('g', { 'class': 'st-reds' }, scene);
       var presses = sv('g', { 'class': 'st-presses' }, scene), pressOf = {};
       Object.keys(OUT).forEach(function (k) { sv('clipPath', { id: 'st-clip-' + k }, defs).appendChild(sv('polygon', { points: pts(OUT[k].press) })); });
@@ -168,6 +185,9 @@
         var fw = FIT[2] - FIT[0], fh = FIT[3] - FIT[1], k = Math.min(bw / fw, bh / fh);
         place = { k: k, ox: (bw - fw * k) / 2 - FIT[0] * k, oy: (bh - fh * k) / 2 - FIT[1] * k };
         scene.style.left = place.ox + 'px'; scene.style.top = place.oy + 'px'; scene.style.width = (FLOOR.w * k) + 'px'; scene.style.height = (FLOOR.h * k) + 'px';
+        // ruling 9: an edge's fade only where that edge of the drawn picture lies inside the floor (where the floor crops the picture there is no edge to meet)
+        var inside = { top: place.oy > 0.5, bottom: place.oy + FLOOR.h * k < bh - 0.5, left: place.ox > 0.5, right: place.ox + FLOOR.w * k < bw - 0.5 };
+        Object.keys(groundOf).forEach(function (e) { groundOf[e].style.display = inside[e] ? '' : 'none'; });
         Array.prototype.forEach.call(chips.children, function (c) { var f = OUT[c.getAttribute('data-key')].press[3]; c.style.left = Math.round(place.ox + f[0] * k + 6) + 'px'; c.style.top = Math.round(place.oy + f[1] * k - 50) + 'px'; });      // inside the tile, at its front-left corner
       }
       // The scene from a Stations list: the svg is built once and only its contents change, so a change seen by the 3 s watch never flashes.
@@ -734,7 +754,7 @@
         st.sig = ''; watch(); return p;
       };
       this._leave = function () { clearTimeout(st.poll); };
-      window.ClipStudioStages = { state: st, load: load, openDesk: openDesk, loadClip: loadClip, shortWords: shortWords, drawScene: drawScene, floor: { file: FLOOR, fit: FIT, outlines: OUT, edge: EDGE, place: function () { return place; }, emptyLevel: emptyLevel },
+      window.ClipStudioStages = { state: st, load: load, openDesk: openDesk, loadClip: loadClip, shortWords: shortWords, drawScene: drawScene, floor: { file: FLOOR, fit: FIT, outlines: OUT, edge: EDGE, ground: GROUND, place: function () { return place; }, emptyLevel: emptyLevel },
         panel: { open: function (k) { openPanel(k); }, close: function () { closePanel(false); }, card: function (key) { panToCard(key); }, state: function () { return { open: !panel.hidden, key: pan.key, mode: pan.mode, clip: pan.clip }; }, rows: stationRows } };
     },
     enter: function (params) { return this._enter(params); },

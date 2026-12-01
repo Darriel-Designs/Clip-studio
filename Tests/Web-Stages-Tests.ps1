@@ -1306,7 +1306,7 @@ return nodes.length;
                 if (@($dk.Pick).Count -lt 2) { throw 'no clip picker to look at' }
                 foreach ($p in @($dk.Pick)) { Test-WsSame $p.Text $p.Full 'the picker label is the whole name'; if ($p.Text.EndsWith('...')) { throw "cut: $($p.Text)" } }
                 if (-not @($dk.Pick | Where-Object { $_.Full.Length -gt 26 }).Count) { throw 'no clip name longer than the old 26 letters to prove it with' }
-                $o = Invoke-WebJsBody $ep 'await window.ClipStudioStages.openDesk("sound", ""); return { scope: document.querySelector("#st-desk .st-deskhead .st-sub").textContent, pick: Array.prototype.map.call(document.querySelectorAll("#st-desk .st-pick [role=radio]"), function (b) { return b.textContent; }), wrap: getComputedStyle(document.querySelector("#st-desk .st-deskhead .st-sub")).whiteSpace };'
+                $o = Invoke-WebJsBody $ep 'var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, ok = function () { var D = document.getElementById("st-desk"); return !!(D && D.isConnected && document.querySelector("#st-desk .st-deskhead .st-sub") && window.ClipStudioStages.state.data.Desk.Stage === "sound"); }; await w(1500); for (var n = 0; n < 2 && !ok(); n++) { await window.ClipStudioStages.openDesk("sound", ""); for (var i = 0; i < 60 && !ok(); i++) { await w(100); } } return { scope: document.querySelector("#st-desk .st-deskhead .st-sub").textContent, pick: Array.prototype.map.call(document.querySelectorAll("#st-desk .st-pick [role=radio]"), function (b) { return b.textContent; }), wrap: getComputedStyle(document.querySelector("#st-desk .st-deskhead .st-sub")).whiteSpace };'
                 Test-WsSame $o.scope (([string]$dk.Scope) -replace 'Hook cut', 'Opening cut') 'the scope line (the page says Opening cut for the engine''s Hook cut)'; if ($o.scope.EndsWith('...')) { throw 'the scope is cut' }
                 Test-WsSame (@($o.pick) -join '|') (@($dk.Pick | ForEach-Object { $_.Full }) -join '|') 'the picker labels on the page'
                 $cq = [Uri]::EscapeDataString($failClip); $cj = Get-WsJson $wp "/api/stages/clip?rec=$refQ&clip=$cq"
@@ -1398,6 +1398,76 @@ return out;
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); Wait-StMs 300 }
                 [void]$wsNotes.Add("slice 3b, the page at rest: $($sc -join '; ')")
                 if ($scrolls.Count) { throw "the page scrolls at rest: $($scrolls -join '; ')" }
+            }
+            # slice 3b, ruling 9 (AMBER 12-01 6:17 am): where the floor picture is drawn smaller than the window, the page ground meets the picture's edge with no step: across each
+            # edge of the drawn picture that lies inside the floor, the mean of each pixel row (top, bottom) or column (left, right) over the edge's length, words and controls
+            # left out, changes by no more than 1 level in any channel from one line to the next (which also leaves no one-pixel line). At 1448 x 860 and 1500 x 950, menu
+            # folded and open; an edge the floor crops (the picture runs past the floor there) is said, not measured.
+            $groundDraw = $true; try { Add-Type -AssemblyName System.Drawing -ErrorAction Stop } catch { $groundDraw = $false }
+            if (-not $groundDraw) { Skip 'the ground at the picture''s edge measured (no System.Drawing on this host to read the shots)' }
+            else {
+                Check 'slice 3b, ruling 9: across each edge of the drawn floor picture inside the window (12 px of ground, the edge, its fade and 2 px more), no step above 1 level between neighbouring pixel lines (mean over the edge''s length, words left out), no one-pixel line; the picture''s own lines past the fade said; 1448 x 860 and 1500 x 950, menu folded and open' {
+                    $tab = @(); $over = @()
+                    try {
+                        foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                            [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
+                            foreach ($mn in 'folded', 'open') {
+                                $want = $(if ($mn -eq 'open') { 'true' } else { 'false' })
+                                if ([string](Invoke-StJs 'String(ClipStudio.menu.open)') -ne $want) { [void](Invoke-StJs 'document.getElementById("menu-toggle").click();true'); [void](Wait-WebJs $ep "ClipStudio.menu.open === $want" 5000) }
+                                [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); document.getElementById("page-stages").scrollTop = 0; if (document.activeElement) { document.activeElement.blur(); } true'); Wait-StMs 900
+                                $bx = Invoke-WebJsBody $ep 'var b = function (e) { var r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, ex = []; Array.prototype.forEach.call(document.querySelectorAll("#header .logo, #tool-note, #st-floortitle, #st-floor .st-num, #st-goldrow"), function (e) { var r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility === "visible") { ex.push([r.left - 2, r.top - 2, r.right + 2, r.bottom + 2]); } }); return { sc: b(document.getElementById("st-scene")), fl: b(document.getElementById("st-floor")), ex: ex, ground: getComputedStyle(document.getElementById("st-floor")).backgroundColor, fade: (function () { var g = window.ClipStudioStages.floor.ground.fade, k = window.ClipStudioStages.floor.place().k; return { top: g.top * k, bottom: g.bottom * k, left: g.left * k, right: g.right * k }; })() };'
+                                $png = Join-Path $wsTmp "ground-$mn-$($sz[0])-$($PSVersionTable.PSVersion.Major).png"; Save-WebShot $ep $png
+                                if ($env:CLIPSTUDIO_WEB_STAGES_SHOTS) { Copy-Item -LiteralPath $png -Destination $env:CLIPSTUDIO_WEB_STAGES_SHOTS }
+                                $bmp = [Drawing.Bitmap]::FromFile($png)
+                                try {
+                                    $rc = New-Object Drawing.Rectangle 0, 0, $bmp.Width, $bmp.Height; $bd = $bmp.LockBits($rc, [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+                                    $px = New-Object byte[] ($bd.Stride * $bmp.Height); [Runtime.InteropServices.Marshal]::Copy($bd.Scan0, $px, 0, $px.Length); $stride = $bd.Stride; $bmp.UnlockBits($bd)
+                                    $W = $bmp.Width; $H = $bmp.Height
+                                    $fl = @($bx.fl | ForEach-Object { [double]$_ }); $sc = @($bx.sc | ForEach-Object { [double]$_ })
+                                    $flx0 = [int][Math]::Ceiling($fl[0]) + 1; $fly0 = [int][Math]::Ceiling($fl[1]) + 1; $flx1 = [int][Math]::Floor($fl[2]) - 1; $fly1 = [int][Math]::Floor($fl[3]) - 1
+                                    foreach ($edge in 'top', 'bottom', 'left', 'right') {
+                                        $at = "$($sz[0]) menu $mn $edge"
+                                        $inside = switch ($edge) { 'top' { $sc[1] -gt $fl[1] + 1 } 'bottom' { $sc[3] -lt $fl[3] - 1 } 'left' { $sc[0] -gt $fl[0] + 1 } 'right' { $sc[2] -lt $fl[2] - 1 } }
+                                        if (-not $inside) { $tab += "$at : not drawn inside the floor (the floor crops the picture there)"; continue }
+                                        $horiz = $edge -in 'top', 'bottom'
+                                        $e0 = switch ($edge) { 'top' { $sc[1] } 'bottom' { $sc[3] } 'left' { $sc[0] } 'right' { $sc[2] } }
+                                        $inward = $(if ($edge -in 'top', 'left') { 1 } else { -1 })
+                                        # the lines across the edge: 12 px of ground outside, then the picture's fade (page.js GROUND.fade, scaled) and 2 px more; past that the picture's
+                                        # own lines (the platform's rim) are its content, not the edge: their largest step is said beside, not held
+                                        $fpx = [int][Math]::Ceiling([double]$bx.fade.$edge) + 2
+                                        $l0 = [int][Math]::Floor($e0) - 12 * $inward; $l1 = [int][Math]::Floor($e0) + ($fpx + 40) * $inward
+                                        $lo = [Math]::Min($l0, $l1); $hi = [Math]::Max($l0, $l1)
+                                        if ($horiz) { $lo = [Math]::Max($lo, $fly0); $hi = [Math]::Min($hi, $fly1); $a0 = [int][Math]::Max([Math]::Ceiling($sc[0]), $flx0) + 2; $a1 = [int][Math]::Min([Math]::Floor($sc[2]), $flx1) - 2 }
+                                        else { $lo = [Math]::Max($lo, $flx0); $hi = [Math]::Min($hi, $flx1); $a0 = [int][Math]::Max([Math]::Ceiling($sc[1]), $fly0) + 2; $a1 = [int][Math]::Min([Math]::Floor($sc[3]), $fly1) - 2 }
+                                        # the positions along the edge, words and controls that cross the band left out
+                                        $along = New-Object Collections.Generic.List[int]
+                                        for ($a = $a0; $a -le $a1; $a++) {
+                                            $hit = $false
+                                            foreach ($x in @($bx.ex)) { if ($horiz) { if ($a -ge $x[0] -and $a -le $x[2] -and $hi -ge $x[1] -and $lo -le $x[3]) { $hit = $true; break } } else { if ($a -ge $x[1] -and $a -le $x[3] -and $hi -ge $x[0] -and $lo -le $x[2]) { $hit = $true; break } } }
+                                            if (-not $hit) { $along.Add($a) }
+                                        }
+                                        if ($along.Count -lt 50) { throw "$at : only $($along.Count) px along the edge clear of words" }
+                                        $means = @()
+                                        for ($l = $lo; $l -le $hi; $l++) {
+                                            $s0 = 0.0; $s1 = 0.0; $s2 = 0.0
+                                            foreach ($a in $along) { if ($horiz) { $i = $l * $stride + $a * 3 } else { $i = $a * $stride + $l * 3 }; $s2 += $px[$i]; $s1 += $px[$i + 1]; $s0 += $px[$i + 2] }
+                                            $n = $along.Count; $means += , @($l, ($s0 / $n), ($s1 / $n), ($s2 / $n))
+                                        }
+                                        $worst = 0.0; $wAt = ''; $beyond = 0.0; $bAt = ''; $lim = [int][Math]::Floor($e0) + $fpx * $inward
+                                        for ($k = 1; $k -lt $means.Count; $k++) { $past = ($inward -gt 0 -and $means[$k][0] -gt $lim) -or ($inward -lt 0 -and $means[$k - 1][0] -lt $lim); for ($c = 1; $c -le 3; $c++) { $dlt = [Math]::Abs($means[$k][$c] - $means[$k - 1][$c]); if ($past) { if ($dlt -gt $beyond) { $beyond = $dlt; $bAt = "$($means[$k - 1][0])->$($means[$k][0])" } } elseif ($dlt -gt $worst) { $worst = $dlt; $wAt = "$($means[$k - 1][0])->$($means[$k][0])" } } }
+                                        $gIn = $means | Where-Object { [Math]::Abs($_[0] - [Math]::Floor($e0)) -eq 12 } | Select-Object -First 1; $pIn = $means | Where-Object { $_[0] -eq [int][Math]::Floor($e0) + 3 * $inward } | Select-Object -First 1
+                                        $tone = { param($m) if ($m) { '{0:N1},{1:N1},{2:N1}' -f $m[1], $m[2], $m[3] } else { '-' } }
+                                        $tab += "$at : edge at $([Math]::Round($e0, 1)), $($along.Count) px along it, largest step $([Math]::Round($worst, 2)) ($wAt) over the edge and its $fpx px fade, the picture's own past it $([Math]::Round($beyond, 2)) ($bAt), ground $(& $tone $gIn), picture 3 px in $(& $tone $pIn)"
+                                        if ($worst -gt 1.0) { $over += "$at : a step of $([Math]::Round($worst, 2)) at $wAt" }
+                                    }
+                                } finally { $bmp.Dispose() }
+                            }
+                            if ([string](Invoke-StJs 'String(ClipStudio.menu.open)') -eq 'true') { [void](Invoke-StJs 'document.getElementById("menu-toggle").click();true'); [void](Wait-WebJs $ep 'ClipStudio.menu.open === false' 5000); Wait-StMs 500 }
+                        }
+                    } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); Wait-StMs 300 }
+                    [void]$wsNotes.Add("ruling 9, the ground at the picture's edges: $($tab -join '; ')")
+                    if ($over.Count) { throw "a step above 1 level: $($over -join '; ')" }
+                }
             }
             Check 'every control on the page is at least 44 px tall (ruling 10), measured' {
                 $small = Invoke-StJs 'JSON.stringify(Array.prototype.filter.call(document.querySelectorAll("#page-stages button, #page-stages input, #page-stages textarea, #page-stages [role=radio], #page-stages [role=tab], #page-stages [role=switch]"),function(e){return e.offsetParent&&e.getBoundingClientRect().height<43.5;}).map(function(e){return (e.id||e.className)+" "+Math.round(e.getBoundingClientRect().height)+": "+e.textContent.trim().slice(0,20);}))' | ConvertFrom-Json

@@ -34,7 +34,7 @@
   /* the studio floor (the Stages page, slice 1, 11-30): ONE picture, gold, worn under every look (green is a later picture). Its ground round the picture, the dim over an
      empty section (black at 60 percent: pages/stages/page.js scales a plain-lit section's own level from it), and its glass: a thin tint, a hairline edge, one top
      highlight, the number chip's darker tint, and the plain dark panel worn where a window cannot frost. Red on the floor is --tally (the picture's red). */
-  --studio-ground: #060505; --studio-dim: #000000; --studio-dim-level: 0.6;
+  --studio-ground: #050505; --studio-dim: #000000; --studio-dim-level: 0.6;      /* ground (ruling 9, 12-01): the picture's edge as drawn, measured: top 4.7,4.1,4.3; bottom 6.0,5.9,5.8 */
   --glass-tint: rgba(12, 12, 14, 0.30); --glass-tint-strong: rgba(12, 12, 14, 0.50); --glass-num: rgba(8, 8, 10, 0.82); --glass-plain: rgba(12, 12, 14, 0.90);
   --glass-edge: rgba(255, 255, 255, 0.16); --glass-hi: rgba(255, 255, 255, 0.12);
   --glass-tint-menu: rgba(12, 12, 14, 0.62);      /* the title's menu on the floor (slice 2, s5): its tint */

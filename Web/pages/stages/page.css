@@ -11,7 +11,9 @@
 #page-stages .st-band { position: sticky; top: 0; height: calc(76px + var(--tool-h, 0px)); background: var(--top); }      /* the window above the host, as it was: the header lies on it */
 #page-stages .st-below > #st-empty, #page-stages .st-below > #st-clip { margin-left: 26px; margin-right: 34px; }
 #page-stages .st-floor { position: relative; height: 100%; overflow: hidden; background: var(--studio-ground); }
-#page-stages #st-scene { position: absolute; display: block; }
+#page-stages #st-scene { position: absolute; display: block; overflow: visible; }      /* the ground runs on past the picture's edge (ruling 9); the floor clips it */
+#page-stages .st-grounds { pointer-events: none; }
+#page-stages .st-groundstop { stop-color: var(--studio-ground); }
 #page-stages .st-dim { fill: var(--studio-dim); fill-opacity: var(--studio-dim-level); pointer-events: none; }
 #page-stages .st-reds, #page-stages .st-chips, #page-stages .st-num { pointer-events: none; }
 #page-stages .st-poolstop { stop-color: var(--tally); }
