@@ -1046,16 +1046,60 @@ return { open: !P.hidden, key: S.key, mode: S.mode, clip: S.clip, shown: !C.hidd
             }
             Check 'contrast: every word in the panel (its rows, its desk''s first screen, a clip''s card) and in the title''s menu against what is behind it (the mock''s method: the words made clear, the 2 % worst pixel under each), 7:1 or better and the red line 4.5:1 or better at 1448 x 860 and 1500 x 950, the lowest said' {
                 Add-Type -AssemblyName System.Drawing
+                # each word's box is cut to every clipping or scrolling box between it and the panel (their inside, borders and scroll bars left out), then
+                # to the panel; the pixel box is end-exclusive (a box never takes the row or column past its own edge). A word wholly drawn is measured where it
+                # stands; a word partly drawn is measured on its drawn part where it stands AND whole after it is scrolled into view; a word not drawn at all
+                # is measured only after it is scrolled into view (AMBER 12-01 6:11 am: every word is measured). A word no scroll shows whole is the page's
+                # fault: the check fails on it and names it. Scroll positions are put back after each state.
                 $cwJs = @'
-var out = [], R = document.querySelector(SEL), C = R.getBoundingClientRect(), tw = document.createTreeWalker(R, NodeFilter.SHOW_TEXT);
-while (tw.nextNode()) { var tn = tw.currentNode, t = tn.textContent.trim(); if (!t) { continue; } var pe = tn.parentElement, cs = getComputedStyle(pe); if (cs.visibility !== 'visible') { continue; }
-  var hid = false; for (var a = pe; a && a !== R.parentElement; a = a.parentElement) { if (a.hidden || getComputedStyle(a).display === 'none') { hid = true; break; } } if (hid) { continue; }
-  var rg = document.createRange(); rg.selectNodeContents(tn); var r = rg.getBoundingClientRect(); var top = Math.max(r.top, C.top), bot = Math.min(r.bottom, C.bottom); if (!r.width || bot - top < 4) { continue; }
-  out.push({ t: t.slice(0, 40), c: cs.color, box: [Math.floor(r.left), Math.floor(top), Math.ceil(r.width), Math.ceil(bot - top)] }); }
-return out;
+var R = document.querySelector(SEL), nodes = [], saved = [];
+var clipOf = function (a) { var s = getComputedStyle(a); if (s.display === 'inline' || s.display === 'contents' || (s.overflowX === 'visible' && s.overflowY === 'visible')) { return null; } var b = a.getBoundingClientRect(), l = b.left + a.clientLeft, t = b.top + a.clientTop; return { a: a, k: [l, t, l + a.clientWidth, t + a.clientHeight], scroll: /auto|scroll/.test(s.overflowX + ' ' + s.overflowY) }; };
+var walk = function () { nodes = []; var tw = document.createTreeWalker(R, NodeFilter.SHOW_TEXT); while (tw.nextNode()) { var tn = tw.currentNode; if (!tn.textContent.trim()) { continue; } var pe = tn.parentElement; if (getComputedStyle(pe).visibility !== 'visible') { continue; }
+  var hid = false; for (var a = pe; a && a !== R.parentElement; a = a.parentElement) { if (a.hidden || getComputedStyle(a).display === 'none') { hid = true; break; } } if (!hid) { nodes.push(tn); } } };
+var clips = function (tn) { var out = []; for (var a = tn.parentElement; a; a = a.parentElement) { var k = clipOf(a); if (k) { out.push(k); } if (a === R) { break; } } return out; };
+var name = function (a) { return a.id ? '#' + a.id : (typeof a.className === 'string' && a.className ? '.' + a.className.split(' ')[0] : a.tagName); };
+var at = function (i) {
+  if (!nodes[i] || !nodes[i].isConnected) { walk(); } var tn = nodes[i]; if (!tn) { return { i: i, t: '(gone)', gone: true, size: false, whole: false, seen: false, by: '' }; }
+  var rg = document.createRange(); rg.selectNodeContents(tn); var r = rg.getBoundingClientRect(), C = R.getBoundingClientRect(), cs = clips(tn), by = [], e = 0.5;
+  var x0 = Math.max(r.left, C.left), y0 = Math.max(r.top, C.top), x1 = Math.min(r.right, C.right), y1 = Math.min(r.bottom, C.bottom);
+  cs.forEach(function (k) { x0 = Math.max(x0, k.k[0]); y0 = Math.max(y0, k.k[1]); x1 = Math.min(x1, k.k[2]); y1 = Math.min(y1, k.k[3]); by.push(name(k.a)); });
+  var size = r.width > 0 && r.height > 0;
+  return { i: i, t: tn.textContent.trim().slice(0, 40), c: getComputedStyle(tn.parentElement).color, size: size, seen: size && x1 > x0 && y1 > y0, whole: size && x0 <= r.left + e && y0 <= r.top + e && x1 >= r.right - e && y1 >= r.bottom - e, box: [Math.floor(x0), Math.floor(y0), Math.ceil(x1), Math.ceil(y1)], by: by.join(' > ') };
+};
+var scrollIn = function (i) {
+  if (!nodes[i] || !nodes[i].isConnected) { walk(); } var tn = nodes[i]; if (!tn) { return at(i); }
+  clips(tn).forEach(function (k0) { if (!k0.scroll) { return; } var a = k0.a; if (!saved.some(function (s) { return s.a === a; })) { saved.push({ a: a, top: a.scrollTop, left: a.scrollLeft }); }
+    var k = clipOf(a).k, rg = document.createRange(); rg.selectNodeContents(tn); var r = rg.getBoundingClientRect();
+    if (r.bottom > k[3]) { a.scrollTop += Math.ceil(r.bottom - k[3]); } r = rg.getBoundingClientRect(); if (r.top < k[1]) { a.scrollTop -= Math.ceil(k[1] - r.top); }
+    r = rg.getBoundingClientRect(); if (r.right > k[2]) { a.scrollLeft += Math.ceil(r.right - k[2]); } r = rg.getBoundingClientRect(); if (r.left < k[0]) { a.scrollLeft -= Math.ceil(k[0] - r.left); } });
+  return at(i);
+};
+walk();
+window.__stCw = { at: at, scrollIn: scrollIn, all: function () { var o = []; for (var i = 0; i < nodes.length; i++) { o.push(at(i)); } return o; }, restore: function () { saved.forEach(function (s) { s.a.scrollTop = s.top; s.a.scrollLeft = s.left; }); saved = []; } };
+return nodes.length;
 '@
                 function Get-StLum([double]$r, [double]$g, [double]$b) { $f = { param($v) $v = $v / 255; if ($v -le 0.03928) { $v / 12.92 } else { [Math]::Pow(($v + 0.055) / 1.055, 2.4) } }; return 0.2126 * (& $f $r) + 0.7152 * (& $f $g) + 0.0722 * (& $f $b) }
-                $rows = @()
+                # the words made clear by one style sheet of the test's own (a redraw of the desk keeps them clear), taken away after the picture
+                # (the page's CSP refuses a <style> element; a rule put into the shell's own sheet through the CSSOM is allowed, and taken out after)
+                function Save-StClearShot([string]$sel, [string]$png) {
+                    [void](Invoke-StJs "(function(){var sh=document.styleSheets[0];window.__stClear=sh.insertRule('$sel, $sel * { color: transparent !important; -webkit-text-fill-color: transparent !important; }', sh.cssRules.length);return 1;})()"); Wait-StMs 300
+                    Save-WebShot $ep $png
+                    if ($env:CLIPSTUDIO_WEB_STAGES_SHOTS) { Copy-Item -LiteralPath $png -Destination $env:CLIPSTUDIO_WEB_STAGES_SHOTS }
+                    [void](Invoke-StJs "(function(){document.styleSheets[0].deleteRule(window.__stClear);return 1;})()")
+                }
+                # a word's colour against the 2 % worst pixel of its box (end-exclusive: x0 <= x < x1, y0 <= y < y1)
+                function Measure-StWord($bmp, $wd) {
+                    $cm = [regex]::Match([string]$wd.c, 'rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)'); $lt = Get-StLum ([double]$cm.Groups[1].Value) ([double]$cm.Groups[2].Value) ([double]$cm.Groups[3].Value)
+                    $x0 = [Math]::Max(0, [int]$wd.box[0]); $y0 = [Math]::Max(0, [int]$wd.box[1]); $x1 = [Math]::Min($bmp.Width, [int]$wd.box[2]); $y1 = [Math]::Min($bmp.Height, [int]$wd.box[3])
+                    $ls = New-Object Collections.Generic.List[double]
+                    for ($y = $y0; $y -lt $y1; $y++) { for ($x = $x0; $x -lt $x1; $x++) { $p = $bmp.GetPixel($x, $y); $ls.Add((Get-StLum $p.R $p.G $p.B)) } }
+                    if (-not $ls.Count) { return $null }
+                    $arr = $ls.ToArray(); [Array]::Sort($arr); $mean = ($arr | Measure-Object -Average).Average
+                    $worst = $(if ($lt -gt $mean) { $arr[[int][Math]::Floor(($arr.Length - 1) * 0.98)] } else { $arr[[int][Math]::Floor(($arr.Length - 1) * 0.02)] })
+                    $hi = [Math]::Max($lt, $worst); $lo = [Math]::Min($lt, $worst)
+                    return [Math]::Round(($hi + 0.05) / ($lo + 0.05), 2)
+                }
+                $rows = @(); $faults = @()
                 try {
                     foreach ($sz in @(@(1448, 860), @(1500, 950))) {
                         [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
@@ -1065,28 +1109,34 @@ return out;
                             if ($state -eq 'card') { [void](Invoke-StJs 'var b = document.querySelector("#st-panlist .st-panrow.clip"); if (b) { b.click(); } true'); [void](Wait-WebJs $ep '(function(){var i=document.querySelector("#st-cardstill img");return window.ClipStudioStages.panel.state().mode==="card"&&(!i||(i.complete&&i.naturalWidth>0));})()' 8000) }
                             if ($state -eq 'desk') { [void](Invoke-StJs 'document.getElementById("st-about").click();true'); [void](Wait-WebJs $ep 'document.getElementById("st-panel").contains(document.getElementById("st-desk"))' 8000); Wait-StMs 1500 }
                             [void](Invoke-StJs 'if (document.activeElement) { document.activeElement.blur(); } true'); Wait-StMs 700
-                            $sel = $(if ($state -eq 'menu') { '#st-titlemenu' } else { '#st-panel' })
-                            $words = @(Invoke-WebJsBody $ep $cwJs.Replace('SEL', "'$sel'"))
-                            # the words made clear by one style sheet of the test's own (a redraw of the desk keeps them clear), taken away after the picture
-                            # (the page's CSP refuses a <style> element; a rule put into the shell's own sheet through the CSSOM is allowed, and taken out after)
-                            [void](Invoke-StJs "(function(){var sh=document.styleSheets[0];window.__stClear=sh.insertRule('$sel, $sel * { color: transparent !important; -webkit-text-fill-color: transparent !important; }', sh.cssRules.length);return 1;})()"); Wait-StMs 300
-                            $png = Join-Path $wsTmp "contrast-$state-$($sz[0])-$($PSVersionTable.PSVersion.Major).png"; Save-WebShot $ep $png
-                            if ($env:CLIPSTUDIO_WEB_STAGES_SHOTS) { Copy-Item -LiteralPath $png -Destination $env:CLIPSTUDIO_WEB_STAGES_SHOTS }
-                            [void](Invoke-StJs "(function(){document.styleSheets[0].deleteRule(window.__stClear);return 1;})()")
+                            $sel = $(if ($state -eq 'menu') { '#st-titlemenu' } else { '#st-panel' }); $at = "$state $($sz[0])"; $tag = "$state-$($sz[0])-$($PSVersionTable.PSVersion.Major)"
+                            [void](Invoke-WebJsBody $ep $cwJs.Replace('SEL', "'$sel'"))
+                            $words = @(Invoke-WebJsBody $ep 'return window.__stCw.all();')
+                            $png = Join-Path $wsTmp "contrast-$tag.png"; Save-StClearShot $sel $png
+                            $pending = New-Object Collections.ArrayList
                             $bmp = [Drawing.Bitmap]::FromFile($png)
                             try {
                                 foreach ($wd in $words) {
-                                    $cm = [regex]::Match([string]$wd.c, 'rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)'); $lt = Get-StLum ([double]$cm.Groups[1].Value) ([double]$cm.Groups[2].Value) ([double]$cm.Groups[3].Value)
-                                    $x0 = [Math]::Max(0, [int]$wd.box[0]); $y0 = [Math]::Max(0, [int]$wd.box[1]); $x1 = [Math]::Min($bmp.Width - 1, [int]$wd.box[0] + [int]$wd.box[2]); $y1 = [Math]::Min($bmp.Height - 1, [int]$wd.box[1] + [int]$wd.box[3])
-                                    $ls = New-Object Collections.Generic.List[double]
-                                    for ($y = $y0; $y -le $y1; $y++) { for ($x = $x0; $x -le $x1; $x++) { $p = $bmp.GetPixel($x, $y); $ls.Add((Get-StLum $p.R $p.G $p.B)) } }
-                                    if (-not $ls.Count) { continue }
-                                    $arr = $ls.ToArray(); [Array]::Sort($arr); $mean = ($arr | Measure-Object -Average).Average
-                                    $worst = $(if ($lt -gt $mean) { $arr[[int][Math]::Floor(($arr.Length - 1) * 0.98)] } else { $arr[[int][Math]::Floor(($arr.Length - 1) * 0.02)] })
-                                    $hi = [Math]::Max($lt, $worst); $lo = [Math]::Min($lt, $worst)
-                                    $rows += [pscustomobject]@{ At = "$state $($sz[0])"; Word = [string]$wd.t; Ratio = [Math]::Round(($hi + 0.05) / ($lo + 0.05), 2); Red = ([string]$wd.c -match '^rgba?\(255, 59, 48') }
+                                    if (-not $wd.size) { $faults += "'$($wd.t)' ($at): laid out with no box"; continue }
+                                    if ($wd.seen) { $rt = Measure-StWord $bmp $wd; if ($null -ne $rt) { $rows += [pscustomobject]@{ At = $at; Word = [string]$wd.t; Ratio = $rt; Red = ([string]$wd.c -match '^rgba?\(255, 59, 48'); How = $(if ($wd.whole) { 'where it stands' } else { 'its drawn part where it stands' }); By = [string]$wd.by } } }
+                                    if (-not $wd.whole) { [void]$pending.Add([int]$wd.i) }
                                 }
                             } finally { $bmp.Dispose() }
+                            $round = 0
+                            while ($pending.Count) {
+                                $p0 = [int]$pending[0]; $round++
+                                $o = Invoke-WebJsBody $ep "var a = window.__stCw.scrollIn($p0); return { first: a, now: [$(@($pending) -join ',')].map(function (i) { return window.__stCw.at(i); }) };"
+                                if (-not $o.first.whole) { $faults += "'$($o.first.t)' ($at): no scroll shows it whole (cut by $($o.first.by))" }
+                                $now = @($o.now | Where-Object { $_.whole })
+                                if ($now.Count) {
+                                    $png2 = Join-Path $wsTmp "contrast-$tag-scrolled-$round.png"; Save-StClearShot $sel $png2
+                                    $bmp = [Drawing.Bitmap]::FromFile($png2)
+                                    try { foreach ($wd in $now) { $rt = Measure-StWord $bmp $wd; if ($null -eq $rt) { $faults += "'$($wd.t)' ($at): no pixel after scrolling it in"; continue }; $rows += [pscustomobject]@{ At = $at; Word = [string]$wd.t; Ratio = $rt; Red = ([string]$wd.c -match '^rgba?\(255, 59, 48'); How = 'whole after scrolling it in'; By = [string]$wd.by } } } finally { $bmp.Dispose() }
+                                }
+                                $done = @($now | ForEach-Object { [int]$_.i }) + @($p0)
+                                foreach ($d in $done) { $pending.Remove($d) }
+                            }
+                            [void](Invoke-WebJsBody $ep 'window.__stCw.restore(); return 1;')
                         }
                         [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); if (!document.getElementById("st-titlemenu").hidden) { document.getElementById("st-mfolder").click(); document.getElementById("st-floortitle").click(); } true')
                     }
@@ -1094,9 +1144,16 @@ return out;
                 if (-not $rows.Count) { throw 'no words were measured' }
                 # AMBER 12-01 3:43 am: every word keeps 7:1 at its worst 2 percent; his red line alone (the panel head's red state) has 4.5:1, paid in size (15 px, medium)
                 $low = @($rows | Where-Object { -not $_.Red } | Sort-Object Ratio)[0]; $lowRed = @($rows | Where-Object { $_.Red } | Sort-Object Ratio)[0]
-                [void]$wsNotes.Add("contrast in the panel, its desk, the menu and a card: $($rows.Count) words measured, lowest $($low.Ratio):1 ('$($low.Word)', $($low.At)); the red line lowest $(if ($lowRed) { "$($lowRed.Ratio):1 ('$($lowRed.Word)', $($lowRed.At))" } else { 'not drawn' })")
-                $mid = @($rows | Where-Object { $_.Ratio -ge 4.5 -and $_.Ratio -lt 7 }); if ($mid.Count) { [void]$wsNotes.Add("words between 4.5 and 7: $(@($mid | ForEach-Object { "$($_.Word) $($_.Ratio) ($($_.At))$(if ($_.Red) { ' red' })" } | Select-Object -Unique) -join '; ')") }
-                $bad = @($rows | Where-Object { ($_.Red -and $_.Ratio -lt 4.5) -or (-not $_.Red -and $_.Ratio -lt 7) }); if ($bad.Count) { throw "under the floor (7:1, the red line 4.5:1): $(@($bad | Select-Object -First 8 | ForEach-Object { "$($_.Word) $($_.Ratio) ($($_.At))" }) -join '; ')" }
+                [void]$wsNotes.Add("contrast in the panel, its desk, the menu and a card: $($rows.Count) measures, lowest $($low.Ratio):1 ('$($low.Word)', $($low.At), $($low.How)); the red line lowest $(if ($lowRed) { "$($lowRed.Ratio):1 ('$($lowRed.Word)', $($lowRed.At))" } else { 'not drawn' })")
+                [void]$wsNotes.Add("contrast, lowest per state: $(@($rows | Group-Object At | ForEach-Object { $m = @($_.Group | Sort-Object Ratio)[0]; "$($_.Name) $($m.Ratio) ('$($m.Word)'$(if ($m.Red) { ', red' }), $($m.How))" }) -join '; ')")
+                $sc = @($rows | Where-Object { $_.How -eq 'whole after scrolling it in' })
+                $part = @($rows | Where-Object { $_.How -eq 'its drawn part where it stands' })
+                $only = @($sc | Where-Object { $w = $_; -not @($part | Where-Object { $_.At -eq $w.At -and $_.Word -eq $w.Word }).Count })
+                [void]$wsNotes.Add("contrast, measured only after scrolling them in: $($only.Count)$(if ($only.Count) { ", lowest $(@($only | Sort-Object Ratio)[0].Ratio): $(@($only | ForEach-Object { "$($_.Word) $($_.Ratio) ($($_.At), in $($_.By))" }) -join '; ')" })")
+                [void]$wsNotes.Add("contrast, partly drawn where they stand (drawn part there, whole after scrolling in): $($part.Count)$(if ($part.Count) { ': ' + (@($part | ForEach-Object { $p = $_; $wh = @($sc | Where-Object { $_.At -eq $p.At -and $_.Word -eq $p.Word })[0]; "$($p.Word) $($p.Ratio) there, $(if ($wh) { $wh.Ratio } else { 'NOT MEASURED' }) whole ($($p.At))" }) -join '; ') })")
+                $mid = @($rows | Where-Object { $_.Ratio -ge 4.5 -and $_.Ratio -lt 7 }); if ($mid.Count) { [void]$wsNotes.Add("words between 4.5 and 7: $(@($mid | ForEach-Object { "$($_.Word) $($_.Ratio) ($($_.At), $($_.How))$(if ($_.Red) { ' red' })" } | Select-Object -Unique) -join '; ')") }
+                $bad = @($rows | Where-Object { ($_.Red -and $_.Ratio -lt 4.5) -or (-not $_.Red -and $_.Ratio -lt 7) })
+                if ($bad.Count -or $faults.Count) { throw "$(if ($bad.Count) { "under the floor (7:1, the red line 4.5:1): $(@($bad | Select-Object -First 8 | ForEach-Object { "$($_.Word) $($_.Ratio) ($($_.At), $($_.How))" }) -join '; ')" }) $(if ($faults.Count) { "words the page cannot show: $($faults -join '; ')" })" }
             }
             # slice 3: the clips list left the page below the floor; a clip's name, its checks line and its still (no box without one) are the card's now, checked there
             Check 'no no-break space is written on the Stages page (each section''s panel and a clip''s card opened)' {
