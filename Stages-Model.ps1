@@ -213,20 +213,32 @@ function Get-StRows($d) {
     $rows = @()
     foreach ($w in @($d.Waiting)) {
         $rows += [ordered]@{ Kind = 'wait'; Key = "wait:$($w.Rank)"; Name = (Get-StWaitTitle $w); Where = $(if ($w.HeldByYou) { 'Held back by you' } else { 'Waiting for you, at the Story writer' })
-            Tip = "$(Format-StLen $w.Length), picked and not cut yet. $(if ($w.HeldByYou) { 'It will not be cut.' } else { 'It is cut when you say so.' })"; Stage = 'story'; NeedsYou = (-not $w.HeldByYou); Counted = (-not $w.HeldByYou) }
+            Tip = "$(Format-StLen $w.Length), picked and not cut yet. $(if ($w.HeldByYou) { 'It will not be cut.' } else { 'It is cut when you say so.' })"; Stage = 'story'; NeedsYou = (-not $w.HeldByYou); Counted = (-not $w.HeldByYou); Short = (Get-StRowShort $d "wait:$($w.Rank)" 'story' (-not $w.HeldByYou)) }
     }
     foreach ($cl in @($d.Clips)) {
         $w = Get-StWhere $cl; $ck = Get-StChecksLine $cl; $f = Get-StFile $cl
         $rows += [ordered]@{ Kind = 'clip'; Key = [string]$cl.Clip; Name = (Get-StClipName $cl); NoHeadline = (-not $cl.Title); Sub = (Get-StSubLine $cl); Where = $w.Head; WhereTip = $w.Sub; Checks = $ck.Text
             Still = $(if ($f) { Get-StRelPath $f.FullName } else { '' }); Detail = (Get-StRowDetail $cl $w); Stage = (Get-StClipStation $cl); NeedsYou = [bool]$w.Needs
-            Counted = ([bool]$w.Needs -or [string]$cl.Stages.post.state -ne 'done') }
+            Counted = ([bool]$w.Needs -or [string]$cl.Stages.post.state -ne 'done'); Short = (Get-StRowShort $d ([string]$cl.Clip) (Get-StClipStation $cl) ([bool]$w.Needs)) }
     }
     foreach ($h in @($d.Held)) {
         $keptYou = [bool]($h.PSObject.Properties['keep'] -and $h.keep)
         $rows += [ordered]@{ Kind = 'held'; Key = "held:$([string]$h.at)"; Name = (Get-StHeldTitle $h); Where = $(if ($keptYou) { 'Kept by you: to be cut' } else { "Held back by $(if ((Get-StageWho ([string]$h.decidedBy) -Choice) -eq 'you') { 'you' } else { 'the Story writer' })" })
-            Tip = (W "$([string]$h.why) Not made into a clip, nominated by $([string]$h.nominatedBy)."); Stage = 'story'; NeedsYou = $false; Counted = $false }
+            Tip = (W "$([string]$h.why) Not made into a clip, nominated by $([string]$h.nominatedBy)."); Stage = 'story'; NeedsYou = $false; Counted = $false; Short = '' }
     }
     return @($rows)
+}
+# The reason a row is in a section's panel (AMBER 12-01 3:16 am): the short line today's Needs-you list shows for it, Get-StNeedShort's own result for the same
+# Needs entry. Only a row that needs him has one. The entry is matched (1) by the row's clip and the stage it stands at (a 'stopped' entry: Clip and Stage, Stages.ps1:669),
+# so a clip stopped at two stages gives the reason of the stage it stands at (Get-StClipStation: the engine's first, e.g. look before check), never both; else (2) by an
+# entry with no clip at that stage (Story waiting, Stages.ps1:665; a desk waiting, :674): a waiting moment, or a clip waiting at a desk. 'ready' is never a reason
+# (a ready clip does not need him). No entry: '' (no line).
+function Get-StRowShort($d, [string]$Key, [string]$Stage, [bool]$NeedsYou) {
+    if (-not $NeedsYou) { return '' }
+    $n = @($d.Needs | Where-Object { [string]$_.Kind -ne 'ready' -and [string]$_.Clip -ceq $Key -and [string]$_.Stage -eq $Stage })[0]
+    if (-not $n) { $n = @($d.Needs | Where-Object { [string]$_.Kind -in 'story', 'seat' -and -not [string]$_.Clip -and [string]$_.Stage -eq $Stage })[0] }
+    if ($n) { return (Get-StNeedShort $n $d) }
+    return ''
 }
 # E2: the one stage a clip stands at. The engine's own (Stages.ps1 Get-ClipStageRecord: the first stage not done or not used, else post; the desk's stage while
 # it waits at a desk), except that a clip whose Post is done (saved to post) or needs you (ready to watch) stands at post: otherwise a ready-to-watch clip

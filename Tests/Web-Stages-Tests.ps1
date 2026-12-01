@@ -664,7 +664,8 @@ if (ae) { an = ae.id || ae.getAttribute('data-key') || (typeof ae.className === 
 var o = { open: !P.hidden, key: S.key, mode: S.mode, menu: !M.hidden, win: [W.left, W.top, W.right, W.bottom], active: an, activeIn: P.contains(ae), gold: getComputedStyle(document.getElementById('st-goldchip')).visibility };
 if (!P.hidden) {
   o.box = box(P); o.label = document.getElementById('st-panlabel').textContent; o.title = document.getElementById('st-pantitle').textContent; o.state = document.getElementById('st-panstate').textContent; o.stateRed = document.getElementById('st-panstate').classList.contains('red');
-  o.rows = Array.prototype.map.call(document.querySelectorAll('#st-panlist .st-panrow'), function (b) { return { key: b.getAttribute('data-key'), a: b.querySelector('.a').textContent, b: b.querySelector('.b').textContent }; });
+  o.rows = Array.prototype.map.call(document.querySelectorAll('#st-panlist .st-panrow'), function (b) { var x = b.querySelector('.b'); return { key: b.getAttribute('data-key'), a: b.querySelector('.a').textContent, b: x ? x.textContent : null }; });
+  o.right = P.classList.contains('right'); var bk = document.getElementById('st-panback'); o.backChev = bk.querySelectorAll('svg polyline').length; o.backH = bk.hidden ? 0 : bk.getBoundingClientRect().height;
   var L = document.getElementById('st-panlist'); o.listScrolls = L.scrollHeight > L.clientHeight + 1; o.listOverflow = getComputedStyle(L).overflowY;
   var D = document.getElementById('st-pandesk'); o.deskIn = P.contains(document.getElementById('st-desk')); o.deskScrolls = D.scrollHeight > D.clientHeight + 1; o.back = document.getElementById('st-panback').textContent; o.backShown = !document.getElementById('st-panback').hidden;
   var ab = document.getElementById('st-about'); o.about = ab.hidden ? null : { t: ab.textContent, h: ab.getBoundingClientRect().height };
@@ -681,12 +682,16 @@ return o;
             # the middle of a section's press on the page
             function Get-StPressPoint([string]$k) { return (Invoke-WebJsBody $ep "var F = window.ClipStudioStages.floor, pl = F.outlines['$k'].press, sc = document.getElementById('st-scene').getBoundingClientRect(), x = 0, y = 0; pl.forEach(function (q) { x += q[0]; y += q[1]; }); return { x: sc.left + x / pl.length * F.place().k, y: sc.top + y / pl.length * F.place().k };") }
             $jp = Get-WsJson $wp '/api/stages'
+            # AMBER 12-01 3:16 am: the label is the stage's name alone (no number); the reason a row is there (row.Short) is said only where it differs: one reason for
+            # every row is the head's red state line in place of the rail's word, and the rows are names alone; else each row with one carries it; none, no line
+            function Get-StWhy($data, [string]$k) { $rs = @($data.Rows | Where-Object { $_.Stage -eq $k -and $_.Counted }); $w = @($rs | ForEach-Object { $x = ''; if ($_.PSObject.Properties['Short'] -and $_.Short) { $x = ([string]$_.Short -replace 'Hook cut', 'Opening cut').Trim() }; $x }); $same = ($rs.Count -gt 0 -and -not @($w | Where-Object { -not $_ -or $_ -cne $w[0] }).Count); return [pscustomobject]@{ Same = $same; Why = $w } }
             function Test-StHead($o, [string]$k, $data, [string]$what) {
-                $r = @($data.Rail | Where-Object { $_.Id -eq $k })[0]
-                Test-WsSame $o.label "$($r.Number) $($r.Title)" "$what : the panel's label (the rail's number and title)"
+                $r = @($data.Rail | Where-Object { $_.Id -eq $k })[0]; $y = Get-StWhy $data $k
+                Test-WsSame $o.label $r.Title "$what : the panel's label (the stage's name, no number)"
                 Test-WsSame $o.title $r.SeatName "$what : the panel's title (the seat's name)"
-                Test-WsSame $o.state $r.Word "$what : the panel's state (the rail's word)"
-                Test-WsSame $o.stateRed ([string]$r.State -eq 'needs you') "$what : the state is red only when it needs him"
+                if ($y.Same) { Test-WsSame $o.state $y.Why[0] "$what : the panel's state (every row's one reason, said once)"; Test-WsSame $o.stateRed $true "$what : the one reason is red" }
+                else { Test-WsSame $o.state $r.Word "$what : the panel's state (the rail's word)"; Test-WsSame $o.stateRed ([string]$r.State -eq 'needs you') "$what : the state is red only when it needs him" }
+                Test-WsSame $o.right ($k -in 'understand', 'story', 'sound') "$what : the panel's place (right for understand, story, sound)"
             }
             Check 'a press on a section opens its panel (click, Enter, Space): the head in the rail''s words, exactly the rows the engine counts there (row.Stage and row.Counted, as many as Station.Count) with their names and where they are now, About this stage, no gold action; a second press closes it; focus goes in and comes back' {
                 [void](Invoke-StJs 'document.getElementById("page-stages").scrollTop=0;true'); Wait-StMs 200
@@ -698,7 +703,8 @@ return o;
                     $want = @($jp.Rows | Where-Object { $_.Stage -eq $s.Key -and $_.Counted })
                     Test-WsSame @($o.rows).Count ([int]$s.Count) "the panel's rows of $($s.Key) = its Station.Count"
                     Test-WsSame (@($o.rows | ForEach-Object { $_.key }) -join '|') (@($want | ForEach-Object { $_.Key }) -join '|') "the rows of $($s.Key)"
-                    for ($i = 0; $i -lt $want.Count; $i++) { Test-WsSame @($o.rows)[$i].a (([string]$want[$i].Name) -replace 'Hook cut', 'Opening cut') "row $i name"; Test-WsSame @($o.rows)[$i].b ((([string]$want[$i].Where) -replace 'Hook cut', 'Opening cut').Trim()) "row $i where" }
+                    $y = Get-StWhy $jp $s.Key
+                    for ($i = 0; $i -lt $want.Count; $i++) { Test-WsSame @($o.rows)[$i].a (([string]$want[$i].Name) -replace 'Hook cut', 'Opening cut') "row $i name"; Test-WsSame ([string]@($o.rows)[$i].b) $(if ($y.Same -or -not $y.Why[$i]) { '' } else { $y.Why[$i] }) "row $i second line (its reason where reasons differ; none when said once or when it has none; never the where-line)" }
                     if (-not $o.about -or $o.about.t -ne 'About this stage' -or [double]$o.about.h -lt 43.5) { throw "About this stage on $($s.Key): $($o.about | ConvertTo-Json -Compress)" }
                     if (-not $o.activeIn) { throw "focus did not go into the panel of $($s.Key) (it is on $($o.active))" }
                     if ($o.gold -ne 'hidden') { throw 'the gold action shows while a panel is open (s2 shows none)' }
@@ -743,7 +749,8 @@ return null;
                 if (-not (Wait-WebJs $ep 'document.getElementById("st-panel").contains(document.getElementById("st-desk")) && !!document.getElementById("st-desktitle") && document.getElementById("st-desktitle").textContent === "Designer"' 15000)) { throw 'the desk did not come into the panel' }
                 $o = Get-StPan
                 if ($o.mode -ne 'desk' -or -not $o.deskIn -or -not $o.backShown) { throw "desk mode $($o.mode), desk in $($o.deskIn), back $($o.backShown)" }
-                $r = @($jp.Rail | Where-Object { $_.Id -eq 'look' })[0]; Test-WsSame $o.back "$($r.Number) $($r.Title)" 'the way back''s words'
+                $r = @($jp.Rail | Where-Object { $_.Id -eq 'look' })[0]; Test-WsSame $o.back $r.Title 'the way back''s words (the stage''s name, no number)'
+                Test-WsSame $o.backChev 1 'the way back has one back chevron'; if ([double]$o.backH -lt 43.5) { throw "the way back is $($o.backH) px tall" }
                 Test-WsSame $o.active 'st-panback' 'focus on the way back'
                 foreach ($id in 'st-who', 'st-how', 'st-deskbody', 'st-desksaid') { if (-not (Invoke-StJs "!!document.querySelector('#st-panel #$id')")) { throw "#$id is not in the panel's desk" } }
                 if ([double]$o.box[3] -gt [double]$o.win[3] - 1 -or [double]$o.box[1] -lt [double]$o.win[1]) { throw "the desk's panel leaves the window: $($o.box -join ',')" }
@@ -830,6 +837,75 @@ return null;
                     [void](Invoke-StJs 'window.ClipStudioStages.panel.close();window.ClipStudioStages.load(true).then(function(){return true;})'); Wait-StMs 800
                 }
                 if (@($small).Count) { throw "under 44 px: $(@($small | Select-Object -Unique) -join '; ')" }
+            }
+            # AMBER 12-01 3:16 am (D): the panel has two fixed places, left for cut, look, check, post, mirrored right for understand, story, sound; it never covers the
+            # section it speaks for. Every section's panel, as a list and as its desk, at 1448 x 860 and 1500 x 950, menu folded and open: its box against that
+            # section's press outline (any point of the box inside the outline, sampled every 2 px, or any corner of the outline inside the box is an overlap)
+            Check 'the panel''s two places: left (26 px in) for cut, look, check, post, right (26 px from the window''s right edge, same top and width) for understand, story, sound; no section''s panel or desk covers that section, at 1448 x 860 and 1500 x 950, menu folded and open' {
+                $ovJs = @'
+var P = document.getElementById('st-panel'), b = P.getBoundingClientRect(), F = window.ClipStudioStages.floor, fl = document.getElementById('st-floor').getBoundingClientRect(), sc = document.getElementById('st-scene').getBoundingClientRect(), k = F.place().k, key = window.ClipStudioStages.panel.state().key;
+var pl = F.outlines[key].press.map(function (q) { return [sc.left + q[0] * k, sc.top + q[1] * k]; });
+function inside(x, y, poly) { var c = false; for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) { var xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) { c = !c; } } return c; }
+var hit = null;
+pl.forEach(function (q) { if (!hit && q[0] >= b.left && q[0] <= b.right && q[1] >= b.top && q[1] <= b.bottom) { hit = q; } });
+for (var y = b.top; !hit && y <= b.bottom; y += 2) { for (var x = b.left; x <= b.right; x += 2) { if (inside(x, y, pl)) { hit = [x, y]; break; } } }
+var gap = Infinity; pl.forEach(function (q) { var dx = Math.max(b.left - q[0], 0, q[0] - b.right), dy = Math.max(b.top - q[1], 0, q[1] - b.bottom); gap = Math.min(gap, Math.hypot(dx, dy)); });
+return { key: key, mode: window.ClipStudioStages.panel.state().mode, right: P.classList.contains('right'), box: [b.left, b.top, b.right, b.bottom], fl: [fl.left, fl.right], hit: hit, gap: gap };
+'@
+                $seen = @()
+                try {
+                    foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                        [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false })
+                        [void](Wait-WebJs $ep "innerWidth === $($sz[0]) && innerHeight === $($sz[1])" 5000); Wait-StMs 300
+                        foreach ($mn in 'folded', 'open') {
+                            $want = $(if ($mn -eq 'open') { 'true' } else { 'false' })
+                            if ([string](Invoke-StJs 'String(ClipStudio.menu.open)') -ne $want) { [void](Invoke-StJs 'document.getElementById("menu-toggle").click();true'); [void](Wait-WebJs $ep "ClipStudio.menu.open === $want" 5000); Wait-StMs 600 }
+                            foreach ($k in 'understand', 'story', 'cut', 'look', 'sound', 'check', 'post') {
+                                foreach ($md in 'list', 'desk') {
+                                    [void](Invoke-StJs "window.ClipStudioStages.panel.close();window.ClipStudioStages.panel.open('$k');true"); Wait-StMs 150
+                                    if ($md -eq 'desk') { [void](Invoke-StJs 'document.getElementById("st-about").click();true'); [void](Wait-WebJs $ep 'document.getElementById("st-panel").contains(document.getElementById("st-desk")) && !!document.getElementById("st-desktitle")' 8000); Wait-StMs 600 }
+                                    $o = Invoke-WebJsBody $ep $ovJs; $at = "$($sz -join ' x '), menu $mn, $k $md"
+                                    if ($o.key -ne $k -or $o.mode -ne $md) { throw "$at : the panel shows $($o.key) $($o.mode)" }
+                                    Test-WsSame $o.right ($k -in 'understand', 'story', 'sound') "$at : right place"
+                                    if ($o.right) { if ([Math]::Abs(([double]$o.fl[1] - [double]$o.box[2]) - 26) -gt 1.5) { throw "$at : the right place is $([double]$o.fl[1] - [double]$o.box[2]) px from the floor's right edge" } }
+                                    elseif ([Math]::Abs(([double]$o.box[0] - [double]$o.fl[0]) - 26) -gt 1.5) { throw "$at : the left place is $([double]$o.box[0] - [double]$o.fl[0]) px from the floor's left edge" }
+                                    if ($o.hit) { throw "$at : the panel ($(($o.box | ForEach-Object { [int]$_ }) -join ',')) covers its own section at $(($o.hit | ForEach-Object { [int]$_ }) -join ',')" }
+                                    $seen += "$at $([Math]::Round([double]$o.gap, 0))"
+                                }
+                            }
+                        }
+                        if ([string](Invoke-StJs 'String(ClipStudio.menu.open)') -eq 'true') { [void](Invoke-StJs 'document.getElementById("menu-toggle").click();true'); [void](Wait-WebJs $ep 'ClipStudio.menu.open === false' 5000); Wait-StMs 500 }
+                    }
+                } finally {
+                    [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{})
+                    if ([string](Invoke-StJs 'String(ClipStudio.menu.open)') -eq 'true') { [void](Invoke-StJs 'document.getElementById("menu-toggle").click();true'); [void](Wait-WebJs $ep 'ClipStudio.menu.open === false' 5000); Wait-StMs 500 }
+                    [void](Invoke-StJs 'window.ClipStudioStages.panel.close();window.ClipStudioStages.load(true).then(function(){return true;})'); Wait-StMs 800
+                }
+                [void]$wsNotes.Add("panel places, nearest corner of its own section's outline to the panel box (px): $($seen -join '; ')")
+            }
+            # AMBER 12-01 3:16 am (B): a made-up day: Look's three rows with two different reasons (each row carries its own), Check's two rows with one reason (said once
+            # in the head, red, rows names alone), Cut's two plain rows (no reason: names alone, the rail's word in the head)
+            Check 'the panel''s second line says only what differs: reasons that differ ride on each row; one reason for every row is said once as the red head line and the rows are names alone; rows with none have no line; never the where-line' {
+                $mkWhy = @'
+(function () { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;
+  [['look', ['Needs a headline', 'Not at the level', 'Needs a headline'], true], ['check', ['The check stopped it', 'The check stopped it'], true], ['cut', ['', ''], false]].forEach(function (g) {
+    g[1].forEach(function (w, i) { var r = JSON.parse(JSON.stringify(base[n++ % base.length])); r.Key = g[0] + '-' + i; r.Stage = g[0]; r.Counted = true; r.NeedsYou = g[2]; r.Short = w; r.Where = 'WHERE LINE'; rows.push(r); }); });
+  d.Rows = rows; S.state.data = d; return rows.length; })()
+'@
+                try {
+                    [void](Invoke-StJs $mkWhy)
+                    $rail = @{}; foreach ($r in @($jp.Rail)) { $rail[[string]$r.Id] = $r }
+                    [void](Invoke-StJs "window.ClipStudioStages.panel.open('look');true"); Wait-StMs 150; $o = Get-StPan
+                    Test-WsSame (@($o.rows | ForEach-Object { [string]$_.b }) -join '|') 'Needs a headline|Not at the level|Needs a headline' 'Look: each row its own reason'
+                    Test-WsSame $o.state $rail['look'].Word 'Look: the head keeps the rail''s word'
+                    [void](Invoke-StJs "window.ClipStudioStages.panel.open('check');true"); Wait-StMs 150; $o = Get-StPan
+                    Test-WsSame (@($o.rows | ForEach-Object { [string]$_.b }) -join '|') '|' 'Check: the rows are names alone'
+                    Test-WsSame "$($o.state)|$($o.stateRed)" 'The check stopped it|True' 'Check: the one reason, said once, red, in the head'
+                    [void](Invoke-StJs "window.ClipStudioStages.panel.open('cut');true"); Wait-StMs 150; $o = Get-StPan
+                    Test-WsSame (@($o.rows | ForEach-Object { [string]$_.b }) -join '|') '|' 'Cut: rows with no reason have no line'
+                    Test-WsSame $o.state $rail['cut'].Word 'Cut: the rail''s word'
+                    if (@($o.words | Where-Object { $_ -match 'WHERE LINE' }).Count) { throw 'the where-line is in the panel' }
+                } finally { [void](Invoke-StJs 'window.ClipStudioStages.panel.close();window.ClipStudioStages.load(true).then(function(){return true;})'); Wait-StMs 800 }
             }
             Check 'contrast: every word in the panel (its rows and its desk''s first screen) and in the title''s menu against what is behind it (the mock''s method: the words made clear, the 2 % worst pixel under each), 4.5:1 or better at 1448 x 860 and 1500 x 950, the lowest said' {
                 Add-Type -AssemblyName System.Drawing
@@ -976,12 +1052,14 @@ return out;
                 foreach ($w in 'tab: 4, Look', 'radio: Automatic', 'button: Save the headline', 'button: Up', 'button: Down', 'button: Hold it back', 'button: Open it', 'button: Move the times', 'button: Put it back', 'button: Start 1 s earlier', 'button: Take it out', 'Take out from', 'radio: The person on the left of the camera', 'how it works', 'button: Change the plan', 'A new rule for this job', 'button: Add it as a rule for this job', 'What the next job must keep', 'button: Save your note', 'clip | button: Send back to', 'clip | textarea: Your note', 'clip | switch: Make this a rule', 'clip | button: Pass it anyway', 'clip | button: All clips', 'button: Open its folder', 'button: Open clip', 'button: See every check',
                     'button: Understand: ', 'button: Story: ', 'button: Cut: ', 'button: Look: ', 'button: Sound: ', 'button: Check: ', 'button: Post: ',
                     # slice 2, one line each: the title is a button now (it opens the menu); a section's panel lists its clips, each a button (it opens today's clip view: checked by name in the panel's own check);
-                    # 'About this stage' (AMBER's ruled words) puts the desk in the panel; the crumb button with the stage's number and title is the way back;
+                    # 'About this stage' (AMBER's ruled words) puts the desk in the panel; the crumb button with the stage's name (no number since 12-01 3:16 am: 'Look', was
+                    # '4 Look') and a back chevron is the way back;
                     # the title's menu holds Newer, Older and Open its folder (today's words and actions)
-                    "floor | button: $($jp.Rec.Title)", 'floor | button: About this stage', 'floor | button: 4 Look', 'floor | radio: You',
+                    "floor | button: $($jp.Rec.Title)", 'floor | button: About this stage', 'floor | radio: You',
                     'floor | button: Newer', 'floor | button: Older', 'floor | button: Open its folder') {
                     if (-not @($all | Where-Object { $_ -like "*$w*" }).Count) { throw "not on the page: $w" }
                 }
+                if ($all -notcontains 'floor | button: Look') { throw 'not on the page, exactly: floor | button: Look (the desk''s way back)' }
             }
         } finally {
             Stop-WebEdge $ep

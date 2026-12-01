@@ -100,6 +100,16 @@ try {
         Test-SmtSame ((@($p.Stations) | ForEach-Object { $_.Needs } | Measure-Object -Sum).Sum) 2 'the stations'' Needs: each clip once'
         $c1 = Get-StClip $smtRa '2031-01-02 03-04-05 highlight 01 at 0-01-40'; Test-SmtSame "$($c1.Stage)|$($c1.Stages.post.state)" 'sound|needs you' 'clip 01: the engine''s stage, and its Post'
     }
+    # AMBER 12-01 3:16 am: each row carries its reason (Short) in the Needs-you list's own words (Get-StNeedShort's result for the matched entry); only a row that needs him
+    Check 'the rows'' reason (Short): 02 and 03 at look ''Needs a headline'' (03, stopped at Look AND Check, gives the reason of the stage it stands at, once), 01 (ready to watch) none; each equals the Needs-you item''s Short for the same clip and stage' {
+        $p = Get-StPage '' '' ''
+        $want = [ordered]@{ '2031-01-02 03-04-05 highlight 01 at 0-01-40' = ''; '2031-01-02 03-04-05 highlight 02 at 0-02-10' = 'Needs a headline'; '2031-01-02 03-04-05 highlight 03 at 0-03-20' = 'Needs a headline' }
+        foreach ($k in $want.Keys) {
+            $row = @($p.Rows | Where-Object { $_.Key -ceq $k })[0]; Test-SmtSame ([string]$row.Short) $want[$k] "Short of $k"
+            if ($row.Short) { $it = @($p.Needs.Items | Where-Object { $_.Key -ceq "stopped|$k|$($row.Stage)" })[0]; Test-SmtSame $it.Short $row.Short "the Needs-you item's Short for $k" }
+        }
+        Test-SmtSame (@($p.Rows[0].Keys) -join ',') 'Kind,Key,Name,NoHeadline,Sub,Where,WhereTip,Checks,Still,Detail,Stage,NeedsYou,Counted,Short' 'a clip row''s fields: the old ones unchanged, Short after them'
+    }
     Check 'E2: seven stations in Get-StageList''s order, each Key, Name, Count, Needs, State, Look and Number (look red 2; post lit 1; the rest dark with no number; Understand done, dark, never a number)' {
         $p = Get-StPage '' '' ''; $sl = @(Get-StageList)
         Test-SmtSame @($p.Stations).Count 7 'seven'
@@ -132,6 +142,8 @@ try {
         foreach ($k in $want.Keys) { $row = @($rows | Where-Object { $_.Key -ceq $k })[0]; Test-SmtSame "$($row.Stage)|$($row.NeedsYou)" $want[$k] "Stage|NeedsYou of $k" }
         $by = @{}; foreach ($s in $st) { $by[$s.Key] = "$($s.Count)|$($s.Needs)|$($s.Look)|$($s.Number)" }
         Test-SmtSame $by.story '1|1|red|1' 'story: the one waiting moment he has not held back'
+        $short = [ordered]@{ 'wait:1' = 'Story is waiting for you'; 'wait:2' = ''; '2031-01-02 03-04-05 highlight 01 at 0-01-40' = ''; '2031-01-02 03-04-05 highlight 02 at 0-02-10' = 'Designer''s desk is waiting for you'; '2031-01-02 03-04-05 highlight 03 at 0-03-20' = ''; 'held:0:04:00' = '' }
+        foreach ($k in $short.Keys) { $row = @($rows | Where-Object { $_.Key -ceq $k })[0]; Test-SmtSame ([string]$row.Short) $short[$k] "the reason (Short) of $($k): a waiting moment and a desk wait take the entry with no clip at their stage; nothing that does not need him has one" }
         Test-SmtSame $by.look '2|1|red|1' 'look: the desk wait is red, the changed clip a plain count'
         Test-SmtSame $by.post '0|0|dark|' 'post: the saved clip is in no count'
         Test-SmtSame (@($st | ForEach-Object { $_.Key }) -join ',') 'understand,story,cut,look,sound,check,post' 'the order'

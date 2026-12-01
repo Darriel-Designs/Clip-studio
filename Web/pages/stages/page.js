@@ -239,6 +239,9 @@
       // them 'About this stage' puts today's desk (#st-desk, whole, moved here and back, never rebuilt) in the panel's place, with the stage's number and title on the
       // kit's crumb button (the clip view's way back) as the way back to the rows. The list and the desk scroll inside the panel; the panel never leaves the window.
       var pan = { key: '', mode: 'list' };
+      // its place (AMBER 12-01 3:16 am): two fixed places, never beside the section. At the floor's left for cut, look, check, post; mirrored at the right (the same top,
+      // width and 26 px from the window's right edge) for the sections the left place would cover: understand, story, sound. It never covers the section it speaks for.
+      var RIGHT = { understand: true, story: true, sound: true };
       var panel = el('section', { id: 'st-panel', cls: 'st-panel st-glass' }); panel.hidden = true;
       var panHead = el('div', 'st-panhead'), panLabel = el('p', { id: 'st-panlabel', cls: 'st-panlabel' }), panTitle = el('h2', { id: 'st-pantitle', cls: 'st-pantitle' }), panState = el('p', { id: 'st-panstate', cls: 'st-panstate' });
       panHead.appendChild(panLabel); panHead.appendChild(panTitle); panHead.appendChild(panState);
@@ -246,6 +249,8 @@
       var aboutB = el('button', { id: 'st-about', cls: 'st-about', text: 'About this stage' }); aboutB.type = 'button';
       aboutB.addEventListener('click', function () { panToDesk(); });
       var panBack = ui.button('', { size: 'small', onClick: function () { panToList(true); } }); panBack.id = 'st-panback'; panBack.classList.add('st-crumbbtn');
+      // its back chevron, drawn as the title's chevron is (two lines in the theme's grey), pointing back (AMBER 12-01 3:15 am): the button is the kit's, 44 px tall
+      var backChev = sv('svg', { 'class': 'st-chev st-backchev', viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false' }); sv('polyline', { points: '15,6 9,12 15,18' }, backChev); panBack.insertBefore(backChev, panBack.firstChild);
       var panDesk = el('div', { id: 'st-pandesk', cls: 'st-pandesk' });
       panel.appendChild(panHead); panel.appendChild(panList); panel.appendChild(aboutB); panel.appendChild(panBack); panel.appendChild(panDesk);
       floor.appendChild(panel);
@@ -254,14 +259,20 @@
       function drawPanel() {
         if (panel.hidden || !pan.key || !st.data || st.data.Empty) { return; }
         var r = railOf(pan.key), s = stations.filter(function (x) { return x.Key === pan.key; })[0];
-        var name = r ? r.Number + ' ' + r.Title : (s ? s.Name : '');
+        var name = r ? r.Title : (s ? s.Name : '');      // the stage's name alone (AMBER 12-01 3:16 am): the only number near a section is its count
         panel.setAttribute('aria-label', s ? s.Name : name);
-        panLabel.textContent = name; panTitle.textContent = r ? r.SeatName : ''; panState.textContent = r ? r.Word : ''; panState.classList.toggle('red', !!r && r.State === 'needs you');
+        panel.classList.toggle('right', !!RIGHT[pan.key]);
+        // the reason a row is here (row.Short, the engine's: the Needs-you list's short line), said only where it differs (AMBER 12-01 3:16 am): when every row has the
+        // same one it is said ONCE, as the head's red state line in place of the rail's word, and the rows are names alone; else each row with one carries it under its
+        // name. A row with none has no second line. Never the row's where-line.
+        var list = stationRows(pan.key), why = list.map(function (x) { return plain(x.Short || '').trim(); });
+        var same = list.length > 0 && why.every(function (w) { return w && w === why[0]; });
+        panLabel.textContent = name; panTitle.textContent = r ? r.SeatName : ''; panState.textContent = same ? why[0] : (r ? r.Word : ''); panState.classList.toggle('red', same || (!!r && r.State === 'needs you'));
         var had = panList.contains(document.activeElement) ? Array.prototype.indexOf.call(panList.querySelectorAll('button'), document.activeElement) : -1;
         ui.clear(panList);
-        stationRows(pan.key).forEach(function (row) {
+        list.forEach(function (row, i) {
           var b = el('button', { cls: 'st-panrow ' + row.Kind, attrs: { 'data-key': row.Key } }); b.type = 'button';
-          b.appendChild(keepEnd(el('span', 'a'), plain(row.Name))); b.appendChild(keepEnd(el('span', 'b'), plain(row.Where).trim()));
+          b.appendChild(keepEnd(el('span', 'a'), plain(row.Name))); if (!same && why[i]) { b.appendChild(keepEnd(el('span', 'b'), why[i])); }
           // a clip opens today's clip view (slice 3 brings the clip's own panel); a waiting moment does what its row does today: the Story writer's desk, below
           b.addEventListener('click', function () { if (row.Kind === 'clip') { loadClip(row.Key); } else { closePanel(false); openDesk('story'); } });
           panList.appendChild(b);
