@@ -206,10 +206,13 @@
       picker.appendChild(recCount);
       var mainB = ui.mainButton('', { onClick: function () { doMain(); } }); mainB.id = 'st-main'; mainB.classList.add('st-main');
       // the one gold button stands at the floor's foot right on a glass chip (page.css), in the floor itself: after the title, the panel and the title's menu in the reading order
-      var goldChip = el('div', { id: 'st-goldchip', cls: 'st-goldchip st-glass' }); goldChip.appendChild(mainB); floor.appendChild(goldChip);
+      // beside it, on its left, the job's progress words (#st-status, the kit's status line: its live region kept) while a Hand on runs, one line on glass, and only then
+      // (AMBER 12-01 5:56 am, ruling 2): gone when the job ends
+      var goldRow = el('div', { id: 'st-goldrow', cls: 'st-goldrow' });
+      var status = ui.statusLine(); status.root.id = 'st-status'; status.root.classList.add('st-jobline', 'st-glass'); status.root.hidden = true; goldRow.appendChild(status.root);
+      var goldChip = el('div', { id: 'st-goldchip', cls: 'st-goldchip st-glass' }); goldChip.appendChild(mainB); goldRow.appendChild(goldChip); floor.appendChild(goldRow);
       headR.appendChild(picker);
       head.appendChild(headL); head.appendChild(headR); recView.appendChild(head);
-      var status = ui.statusLine(); status.root.id = 'st-status'; recView.appendChild(status.root);
 
       // the rail: the seven jobs
       var railWrap = el('div', 'st-railwrap');
@@ -467,15 +470,15 @@
       function startJob(slot, url, body, line_) {
         if (jobRunning(slot)) { return; }
         st.jobs[slot] = { running: true }; line_.set('Started. This takes a few minutes; you can leave this page.');
-        if (slot === 'main') { mainB.setText('Handing on...'); mainB.disabled = true; }
+        if (slot === 'main') { mainB.setText('Handing on...'); mainB.disabled = true; status.root.hidden = false; }
         api.startJob(url, body, function (j) {
           if (j.State === 'running') { line_.set('Working: ' + Math.round(j.Seconds || 0) + ' s' + (j.Progress ? ', ' + j.Progress : '') + '.'); return; }
-          st.jobs[slot] = { running: false };
+          st.jobs[slot] = { running: false }; if (slot === 'main') { status.root.hidden = true; }      // the progress words go when the job ends (ruling 2)
           var said = j.Result && (j.Result.Said || j.Result.summary) ? String(j.Result.Said || j.Result.summary) : '';
           if (j.State === 'done') { line_.set(said || 'Done.', 'good'); } else if (j.State === 'cancelled') { line_.set('Stopped.'); }
           else { line_.set(said || 'It stopped with an error. Nothing that was there has been lost.', 'bad'); }
           load(true);
-        }, 2000).then(function (w) { st.jobs[slot].watch = w; }, function (e) { st.jobs[slot] = { running: false }; line_.set(String(e.message || e), 'bad'); if (slot === 'main') { load(true); } });
+        }, 2000).then(function (w) { st.jobs[slot].watch = w; }, function (e) { st.jobs[slot] = { running: false }; line_.set(String(e.message || e), 'bad'); if (slot === 'main') { status.root.hidden = true; load(true); } });
       }
 
       // ---------- the desk ----------

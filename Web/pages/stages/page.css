@@ -26,7 +26,10 @@
 #page-stages .st-num { position: absolute; width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-family: var(--font); font-weight: 700; font-size: 26px; line-height: 1; color: var(--text); }
 #page-stages .st-num.st-glass, #page-stages.st-frost .st-num.st-glass { background: var(--glass-num); }
 #page-stages .st-num.red { color: var(--tally); }
-#page-stages .st-goldchip { position: absolute; right: 26px; bottom: 22px; padding: 8px; border-radius: 14px; }
+#page-stages .st-goldrow { position: absolute; right: 26px; bottom: 22px; display: flex; align-items: center; gap: 10px; }      /* the gold chip, and on its left the job's progress words while a Hand on runs */
+#page-stages .st-goldchip { padding: 8px; border-radius: 14px; }
+#page-stages .st-goldrow .st-jobline { padding: 12px 16px; border-radius: 14px; white-space: nowrap; color: var(--text); }
+#page-stages.st-frost .st-goldrow .st-jobline.st-glass { background: var(--glass-tint-deep); }
 #page-stages.st-frost .st-goldchip.st-glass { background: var(--glass-tint-strong); }
 #page-stages .st-goldchip button.ui-main.st-main { padding: 0 22px; border-radius: 8px; }
 /* the title (slice 2): a button, the recording's title and one chevron, its place unchanged; its menu (s5) a small glass column under it */
@@ -73,7 +76,7 @@
 #page-stages .st-cardv.red { color: var(--bad); }
 #page-stages .st-pancard button.ui-main { margin-top: 16px; padding: 0 20px; justify-content: flex-start; border-radius: 8px; }
 #page-stages .st-pandesk { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
-#page-stages.st-panelopen .st-goldchip { visibility: hidden; }      /* s2 and s2d show no gold action while a panel is open */
+#page-stages.st-panelopen .st-goldrow { visibility: hidden; }      /* s2 and s2d show no gold action while a panel is open (nor the words beside it) */
 #page-stages .st-redline.on { stroke-width: 3px; }      /* the section whose panel is open (s2) */
 /* today's desk inside the panel: the same desk, its parts stacked to the panel's width */
 #page-stages .st-pandesk .st-desk { padding: 8px 0 4px 0; }
@@ -112,7 +115,6 @@
 #page-stages .st-count { font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); white-space: nowrap; }
 #page-stages button.ui-main.st-main { width: auto; padding: 0 34px; }      /* the gold button is the same on every page: 56 px, 22 px words (integration 11-28) */
 #page-stages .st-crumbbtn { border: 0; padding: 0 2px; text-transform: none; font-family: var(--font); font-weight: 400; font-size: 15px; color: var(--sub); }
-#page-stages #st-status { margin: -6px 0 8px 0; }
 
 /* ---------- the rail: the framework's stage rail (ui.stageRail), under a hairline above and below ---------- */
 #page-stages .st-railwrap { border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); padding: 10px 0 8px 0; }

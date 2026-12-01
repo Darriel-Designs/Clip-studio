@@ -1023,9 +1023,14 @@ return { open: !P.hidden, key: S.key, mode: S.mode, clip: S.clip, shown: !C.hidd
                         # the job is started through the stand-in (the page's own POST: /api/stages/rest or /hand-on); the gold button says Handing on... until it ends
                         if (-not (Wait-WebJs $ep 'document.getElementById("st-status").textContent.length > 0' 10000)) { throw "$k : nothing was said on the status line" }
                         $t = Invoke-StJs 'document.getElementById("st-status").textContent'; $g = Invoke-StJs 'document.getElementById("st-main").textContent.trim()'
+                        # slice 3b, ruling 2 (AMBER 12-01 5:56 am): while the job runs its words show beside the gold chip, on its left, one line, the live region kept
+                        $b = Invoke-WebJsBody $ep 'var s = document.getElementById("st-status"), c = document.getElementById("st-goldchip"), r = s.getBoundingClientRect(), q = c.getBoundingClientRect(), cs = getComputedStyle(s); return { shown: !s.hidden && r.width > 0, row: document.getElementById("st-goldrow").contains(s) && document.getElementById("st-floor").contains(s), left: r.right <= q.left, mid: Math.abs((r.top + r.bottom) / 2 - (q.top + q.bottom) / 2), lines: Math.round((r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight)), role: s.getAttribute("role"), live: s.getAttribute("aria-live"), running: document.getElementById("st-main").disabled };'
+                        if ($b.running -and (-not $b.shown -or -not $b.row -or -not $b.left -or [double]$b.mid -gt 1 -or [int]$b.lines -ne 1)) { throw "$k : the progress words while the job runs: shown $($b.shown), beside the chip $($b.row) $($b.left), centre off by $($b.mid) px, $($b.lines) line(s)" }
+                        Test-WsSame "$($b.role)|$($b.live)" 'status|polite' "$k : the progress words keep their live region"
                         $ended = Wait-WebJs $ep '!document.getElementById("st-main").disabled' 30000; $t2 = Invoke-StJs 'document.getElementById("st-status").textContent'
                         if (-not $ended) { throw "$k : the job did not end: $t2" }
-                        $said += "$k -> '$t' (the gold button: '$g'), then '$t2'"
+                        Wait-StMs 200; if (-not [bool](Invoke-StJs 'document.getElementById("st-status").hidden')) { throw "$k : the progress words stay after the job ended: '$t2'" }
+                        $said += "$k -> '$t' beside the chip$(if (-not $b.running) { ' (the job had ended before it was measured)' }) (the gold button: '$g'), then gone (its last words, not shown: '$t2')"
                     } elseif ($k -eq 'clip') {
                         Wait-StMs 300; $o = Get-StCard
                         Test-WsSame "$($o.open)|$($o.key)|$($o.mode)|$($o.clip)" "True|$($cl.Stage)|card|$($cl.Key)" 'clip : the first clip''s card in its section''s panel'
@@ -1056,7 +1061,7 @@ return { open: !P.hidden, key: S.key, mode: S.mode, clip: S.clip, shown: !C.hidd
                     [void]$wsNotes.Add("the red line: '$($o.t)' on $($o.lines) line(s), $($o.size) $($o.weight) in $($o.face)")
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close();window.ClipStudioStages.load(true).then(function(){return true;})'); Wait-StMs 800 }
             }
-            Check 'contrast: every word in the panel (its rows, its desk''s first screen, a clip''s card) and in the title''s menu against what is behind it (the mock''s method: the words made clear, the 2 % worst pixel under each), 7:1 or better and the red line 4.5:1 or better at 1448 x 860 and 1500 x 950, the lowest said' {
+            Check 'contrast: every word in the panel (its rows, its desk''s first screen, a clip''s card), in the title''s menu and in the job''s progress words beside the gold chip (one line, left of the chip) against what is behind it (the mock''s method: the words made clear, the 2 % worst pixel under each), 7:1 or better and the red line 4.5:1 or better at 1448 x 860 and 1500 x 950, the lowest said' {
                 Add-Type -AssemblyName System.Drawing
                 # each word's box is cut to every clipping or scrolling box between it and the panel (their inside, borders and scroll bars left out), then
                 # to the panel; the pixel box is end-exclusive (a box never takes the row or column past its own edge). A word wholly drawn is measured where it
@@ -1115,13 +1120,19 @@ return nodes.length;
                 try {
                     foreach ($sz in @(@(1448, 860), @(1500, 950))) {
                         [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
-                        foreach ($state in 'panel', 'desk', 'menu', 'card') {
+                        foreach ($state in 'panel', 'desk', 'menu', 'card', 'job') {
                             [void](Invoke-StJs 'window.ClipStudioStages.panel.close();true')
-                            if ($state -eq 'menu') { [void](Invoke-StJs 'document.getElementById("st-floortitle").click();document.getElementById("st-mfolder").click();true') } else { [void](Invoke-StJs "window.ClipStudioStages.panel.open('look');true") }
+                            # ruling 2: the job's progress words beside the gold chip, as a Hand on shows them (the kit's line, its first words), measured on the floor at rest
+                            if ($state -eq 'job') {
+                                [void](Invoke-StJs 'var s = document.getElementById("st-status"); s.textContent = "Started. This takes a few minutes; you can leave this page."; s.hidden = false; true'); Wait-StMs 300
+                                $jb = Invoke-WebJsBody $ep 'var s = document.getElementById("st-status"), r = s.getBoundingClientRect(), q = document.getElementById("st-goldchip").getBoundingClientRect(), cs = getComputedStyle(s); return { left: r.right <= q.left, gap: q.left - r.right, mid: Math.abs((r.top + r.bottom) / 2 - (q.top + q.bottom) / 2), lines: Math.round((r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight)), inWin: r.left >= 0 };'
+                                if (-not $jb.left -or [double]$jb.mid -gt 1 -or [int]$jb.lines -ne 1 -or -not $jb.inWin) { $faults += "the progress words at $($sz[0]): left of the chip $($jb.left), centre off $($jb.mid) px, $($jb.lines) line(s), in the window $($jb.inWin)" }
+                            }
+                            elseif ($state -eq 'menu') { [void](Invoke-StJs 'document.getElementById("st-floortitle").click();document.getElementById("st-mfolder").click();true') } else { [void](Invoke-StJs "window.ClipStudioStages.panel.open('look');true") }
                             if ($state -eq 'card') { [void](Invoke-StJs 'var b = document.querySelector("#st-panlist .st-panrow.clip"); if (b) { b.click(); } true'); [void](Wait-WebJs $ep '(function(){var i=document.querySelector("#st-cardstill img");return window.ClipStudioStages.panel.state().mode==="card"&&(!i||(i.complete&&i.naturalWidth>0));})()' 8000) }
                             if ($state -eq 'desk') { [void](Invoke-StJs 'document.getElementById("st-about").click();true'); [void](Wait-WebJs $ep 'document.getElementById("st-panel").contains(document.getElementById("st-desk"))' 8000); Wait-StMs 1500 }
                             [void](Invoke-StJs 'if (document.activeElement) { document.activeElement.blur(); } true'); Wait-StMs 700
-                            $sel = $(if ($state -eq 'menu') { '#st-titlemenu' } else { '#st-panel' }); $at = "$state $($sz[0])"; $tag = "$state-$($sz[0])-$($PSVersionTable.PSVersion.Major)"
+                            $sel = $(if ($state -eq 'menu') { '#st-titlemenu' } elseif ($state -eq 'job') { '#st-status' } else { '#st-panel' }); $at = "$state $($sz[0])"; $tag = "$state-$($sz[0])-$($PSVersionTable.PSVersion.Major)"
                             [void](Invoke-WebJsBody $ep $cwJs.Replace('SEL', "'$sel'"))
                             $words = @(Invoke-WebJsBody $ep 'return window.__stCw.all();')
                             $png = Join-Path $wsTmp "contrast-$tag.png"; Save-StClearShot $sel $png
@@ -1149,6 +1160,7 @@ return nodes.length;
                                 foreach ($d in $done) { $pending.Remove($d) }
                             }
                             [void](Invoke-WebJsBody $ep 'window.__stCw.restore(); return 1;')
+                            if ($state -eq 'job') { [void](Invoke-StJs 'var s = document.getElementById("st-status"); s.hidden = true; s.textContent = ""; true') }
                         }
                         [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); if (!document.getElementById("st-titlemenu").hidden) { document.getElementById("st-mfolder").click(); document.getElementById("st-floortitle").click(); } true')
                     }
