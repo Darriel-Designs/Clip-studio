@@ -805,6 +805,18 @@ return null;
                 [void]$wsNotes.Add("ruling 1, the menu's words: '$(if (-not $o.cHidden) { $o.c })' '$($o.s)'")
                 Send-StKey 'Escape'; Wait-StMs 200
             }
+            # slice 3b, ruling 3: the rail's two chips ('Yours next run', 'Waits for you': the route's Rail[].Extra) are in that stage's desk, reached from the floor
+            Check 'slice 3b, ruling 3: each stage''s rail chip (Yours next run, Waits for you) is in that stage''s desk, opened from the floor (its section pressed, About this stage); a stage with none shows none' {
+                $jr = Get-WsJson $wp '/api/stages'; $seen = @()
+                foreach ($r in @($jr.Rail)) {
+                    $o = Invoke-WebJsBody $ep ('var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var S = window.ClipStudioStages; S.panel.close(); await w(100); document.querySelector("#st-scene .st-press[data-key=' + $r.Id + ']").dispatchEvent(new MouseEvent("click", { bubbles: true })); await w(200); document.getElementById("st-about").click();' +
+                        ' for (var i = 0; i < 80 && !(document.getElementById("st-panel").contains(document.getElementById("st-desk")) && document.getElementById("st-desktitle") && S.state.data.Desk && S.state.data.Desk.Stage === "' + $r.Id + '"); i++) { await w(100); } await w(300);' +
+                        ' var x = document.getElementById("st-deskextra"); var o = { x: x ? x.textContent : "", inDesk: x ? document.getElementById("st-desk").contains(x) : false, desk: document.getElementById("st-desktitle").textContent }; S.panel.close(); return o;')
+                    Test-WsSame $o.x ([string]$r.Extra) "the chip in the $($r.Id) desk ($($o.desk))"
+                    if ($r.Extra) { if (-not $o.inDesk) { throw "the $($r.Id) chip is not in its desk" }; $seen += "$($r.Id): $($r.Extra)" }
+                }
+                [void]$wsNotes.Add("ruling 3, the rail's chips in their desks: $(if ($seen.Count) { $seen -join '; ' } else { 'NONE on this recording (each desk shows none, checked)' })")
+            }
             Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
                 $mk = @'
 (function (list) { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;

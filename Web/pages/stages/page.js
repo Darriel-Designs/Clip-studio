@@ -591,7 +591,10 @@
       function drawDesk(k) {
         ui.clear(desk); if (!k) { return; }
         var hd = el('div', 'st-deskhead');
-        var hl = el('div', 'l'); hl.appendChild(el('h2', { id: 'st-desktitle', cls: 'st-desktitle', text: k.Title })); hl.appendChild(whole(el('p', 'st-sub'), k.Scope)); hd.appendChild(hl);
+        var hl = el('div', 'l'); hl.appendChild(el('h2', { id: 'st-desktitle', cls: 'st-desktitle', text: k.Title })); hl.appendChild(whole(el('p', 'st-sub'), k.Scope));
+        // the rail's own chip for this stage ('Yours next run', 'Waits for you': Stages-Model.ps1 Get-StRail Extra) is said here, in its desk (AMBER 12-01 5:56 am, ruling 3)
+        var rx = railOf(k.Stage); if (rx && rx.Extra) { var xc = pchip(rx.Extra); xc.id = 'st-deskextra'; hl.appendChild(el('div', 'st-deskextra', [xc])); }
+        hd.appendChild(hl);
         var hr = el('div', 'r');
         if (k.Who.May.length) {
           hr.appendChild(el('span', 'st-whol', 'Who works on it'));

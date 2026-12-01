@@ -172,6 +172,7 @@
 #page-stages .st-desktitle { margin: 0; font-size: 28px; font-weight: 700; line-height: 34px; }
 #page-stages .st-deskhead .r { display: flex; align-items: center; gap: 12px; flex: none; }
 #page-stages .st-whol { font-size: 15px; color: var(--sub); }
+#page-stages .st-deskextra { display: flex; margin-top: 6px; }      /* the rail's chip for this stage, under the desk's scope line */
 #page-stages .st-deskhead .ui-seg { border-bottom: 0; padding-bottom: 0; }
 #page-stages .st-says { margin-top: 10px; font-size: 15px; line-height: 20px; color: var(--text); }
 #page-stages .st-says.dim { color: var(--sub); }
