@@ -1,7 +1,7 @@
 # Clip Studio's screens as a local web page, served by the PowerShell engine (the Mac build; route 3, proof 11-28, framework 11-28). Nothing is installed: the page is plain
 # HTML, CSS and JavaScript in Web\, its two typefaces come from Fonts\, and every number it shows is read from the engine through a page's route file in Routes\.
 #   /                    the shell page (the folding glass menu; each page's own files are loaded on its first visit from /static/pages/<name>/)
-#   /static/...          Web\ (css, js) and /static/fonts/... (Fonts\)
+#   /static/...          Web\ (css, js), Web\img (.jpg) and /static/fonts/... (Fonts\)
 #   /api/<page>[/...]    what Routes\<page>.ps1 registers (GET reads; POST is an action, guarded: see Serve-Core.ps1 Test-ClipWriteGuard)
 #   /media/clip, /media/still   ?path=<a finished clip under the recordings folder>: the file with HTTP Range (206), and one decoded frame
 # This file is only the server's body: the listener, a small pool of worker runspaces (so a video being read never holds up a status poll), one running copy per instance

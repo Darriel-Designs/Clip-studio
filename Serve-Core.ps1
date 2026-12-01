@@ -587,6 +587,7 @@ function Invoke-ClipRequest($ctx) {
     if ($path.StartsWith('/static/')) {
         $rel = $path.Substring(8); $full = $null
         if ($rel.StartsWith('fonts/')) { $full = Resolve-InsideRoot $script:FontRoot $rel.Substring(6); if ($full -and [IO.Path]::GetExtension($full).ToLower() -ne '.ttf') { $full = $null } }
+        elseif ($rel.StartsWith('img/')) { $full = Resolve-InsideRoot (Join-Path $script:WebRoot 'img') $rel.Substring(4); if ($full -and [IO.Path]::GetExtension($full).ToLower() -ne '.jpg') { $full = $null } }      # the studio's pictures: a .jpg in Web\img, nothing else
         elseif (($rel.StartsWith('test/') -or $rel.StartsWith('pages/demo/')) -and -not $ClipShared.TestHooks) { $full = $null }
         else { $full = Resolve-InsideRoot $script:WebRoot $rel; if ($full -and [IO.Path]::GetExtension($full).ToLower() -notin '.css', '.js') { $full = $null } }
         if (-not $full) { Send-Text $res 404 'Not here.'; return }
