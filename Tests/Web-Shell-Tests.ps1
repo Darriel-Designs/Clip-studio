@@ -238,6 +238,16 @@ else {
                 Test-WsSame $r.Body.Length $jpg.Length 'length'; for ($i = 0; $i -lt $jpg.Length; $i++) { if ($r.Body[$i] -ne $jpg[$i]) { throw "byte $i differs" } }
                 if (($r.Headers['x-content-type-options'] -join '') -ne 'nosniff') { throw 'the picture has no nosniff' }
                 $r = Invoke-WsRaw $ws.Port "/static/img/$nm.jpg"; if ($r.Status -ne 403) { throw "the picture with no token answered $($r.Status)" }
+                if (($r.Headers['cache-control'] -join '') -ne 'no-store') { throw "the picture's 403 carries Cache-Control '$($r.Headers['cache-control'] -join '')'" }
+                # E1b (11-30 9:56 pm): only a picture found in Web\img may be kept by the window; its address carries its own ?v= (page.js), which is not part of the file's name
+                foreach ($p in "/static/img/$nm.jpg", "/static/img/$nm.jpg?v=1") {
+                    $r = Invoke-WsRaw $ws.Port $p $tokH; if ($r.Status -ne 200 -or $r.Body.Length -ne $jpg.Length) { throw "$p answered $($r.Status), $($r.Body.Length) bytes" }
+                    Test-WsSame ($r.Headers['cache-control'] -join '|') 'private, max-age=31536000, immutable' "Cache-Control of $p"
+                    if (($r.Headers['x-content-type-options'] -join '') -ne 'nosniff' -or ($r.Headers['content-security-policy'] -join '') -notmatch "default-src 'self'") { throw "$p lost nosniff or the policy" }
+                }
+                foreach ($p in '/static/app.js', '/static/ui/ui.css', '/api/shell', "/static/img/$nm.png", '/static/img/nothing-here.jpg', '/static/img/nothing-here.jpg?v=1') {
+                    $r = Invoke-WsRaw $ws.Port $p $tokH; Test-WsSame ($r.Headers['cache-control'] -join '|') 'no-store' "Cache-Control of $p ($($r.Status))"
+                }
                 foreach ($p in "/static/img/$nm.png", "/static/IMG/$nm.jpg", "/static/pages/$nm.jpg", "/static/$nm.jpg", '/static/img/..%2f..%2fServe-Core.ps1', '/static/img/../../Serve-Core.ps1') { $r = Invoke-WsRaw $ws.Port $p $tokH; if ($r.Status -eq 200 -or $r.Status -eq 206) { throw "$p was served ($($r.Status))" } }
                 # The listener tidies a "..", raw or encoded as %2f, before the server sees the path (measured 11-30: /static/img/..%2fapp.js answered 200 as
                 # /static/app.js). So a ".." inside /static/ only ever lands on another /static/ path, and is held to that path's own rule: never a picture from elsewhere.

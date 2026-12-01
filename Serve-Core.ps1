@@ -591,6 +591,8 @@ function Invoke-ClipRequest($ctx) {
         elseif (($rel.StartsWith('test/') -or $rel.StartsWith('pages/demo/')) -and -not $ClipShared.TestHooks) { $full = $null }
         else { $full = Resolve-InsideRoot $script:WebRoot $rel; if ($full -and [IO.Path]::GetExtension($full).ToLower() -notin '.css', '.js') { $full = $null } }
         if (-not $full) { Send-Text $res 404 'Not here.'; return }
+        # E1b: a picture found in Web\img may be kept by the window (its address carries its own ?v=, page.js); every other answer, a refusal under img/ too, stays no-store
+        if ($rel.StartsWith('img/')) { $res.Headers['Cache-Control'] = 'private, max-age=31536000, immutable' }
         Send-File $req $res $full; return
     }
     if ($path -eq '/media/clip' -or $path -eq '/media/still') {
