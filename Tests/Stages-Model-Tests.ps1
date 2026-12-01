@@ -142,6 +142,27 @@ try {
         Test-SmtSame $sum ($clipsIn + $waitIn) 'the Counts add up to the clips not saved and the waiting moments not held back'
         Test-SmtSame $sum 3 'three in all'
     }
+    # 0c (FORGE 12-01, SABLE-OPS-3's finding): a clip saved to post whose Look still needs a headline from him stands and counts at look, red: needs him wins. Saved and
+    # not needing him stays in no section. The invariant: the stations' Needs over the clip rows = the clip rows with NeedsYou; every row counted is in exactly one
+    # station's Count (row.Counted, the one filter the page's panel uses too).
+    Check '0c: a clip saved to post whose Look needs a headline stands at look, counted there, red; a saved clip with a headline stays in no count; the stations'' Needs equal the clip rows that need him' {
+        $c1 = New-SmtClip '2031-01-02 03-04-05 highlight 01 at 0-01-40' '' 'passed'; $c1 | Add-Member -NotePropertyName status -NotePropertyValue 'saved'
+        $c2 = New-SmtClip '2031-01-02 03-04-05 highlight 02 at 0-02-10' 'Saved with a headline' 'passed'; $c2 | Add-Member -NotePropertyName status -NotePropertyValue 'saved'
+        $c3 = New-SmtClip '2031-01-02 03-04-05 highlight 03 at 0-03-20' '' 'passed'
+        $smtC = New-SmtDir 'c' @($c1, $c2, $c3)
+        $dc = Get-RecordingStages $smtC.Dir
+        $k1 = Get-StClip $dc '2031-01-02 03-04-05 highlight 01 at 0-01-40'
+        Test-SmtSame "$($k1.Stages.post.state)|$($k1.Stages.look.state)|$($k1.Stage)" 'done|needs you|look' 'clip 01 as made: saved to post, Look needs you, the engine''s stage look'
+        $rows = @(Get-StRows $dc); $st = @(Get-StStations $dc $rows)
+        $want = [ordered]@{ '2031-01-02 03-04-05 highlight 01 at 0-01-40' = 'look|True|True'; '2031-01-02 03-04-05 highlight 02 at 0-02-10' = 'post|False|False'; '2031-01-02 03-04-05 highlight 03 at 0-03-20' = 'look|True|True' }
+        foreach ($k in $want.Keys) { $row = @($rows | Where-Object { $_.Key -ceq $k })[0]; Test-SmtSame "$($row.Stage)|$($row.NeedsYou)|$($row.Counted)" $want[$k] "Stage|NeedsYou|Counted of $k" }
+        $row1 = @($rows | Where-Object { $_.Key -ceq '2031-01-02 03-04-05 highlight 01 at 0-01-40' })[0]; Test-SmtSame $row1.Where 'Needs you, at the Designer' 'clip 01''s Where'
+        $by = @{}; foreach ($s in $st) { $by[$s.Key] = "$($s.Count)|$($s.Needs)|$($s.Look)|$($s.Number)" }
+        Test-SmtSame $by.look '2|2|red|2' 'look: both clips that need a headline, the saved one too'
+        Test-SmtSame $by.post '0|0|dark|' 'post: the saved clip with a headline is in no count'
+        Test-SmtSame ((@($st) | ForEach-Object { $_.Needs } | Measure-Object -Sum).Sum) @($rows | Where-Object { $_.Kind -eq 'clip' -and $_.NeedsYou }).Count 'the stations'' Needs = the clip rows that need him'
+        foreach ($s in $st) { Test-SmtSame $s.Count @($rows | Where-Object { $_.Counted -and $_.Stage -eq $s.Key }).Count "Count of $($s.Key) = its rows counted" }
+    }
     # E2b (AMBER 11-30 9:55 pm): the floor points where the gold button points. Made-up folders, one per gold action.
     function Get-SmtGold([string]$Name, $Clips, $Story) {
         $x = New-SmtDir $Name $Clips; if ($Story) { [IO.File]::WriteAllText((Join-Path $x.Dir 'story.json'), ($Story | ConvertTo-Json -Depth 9), $smtUtf8) }

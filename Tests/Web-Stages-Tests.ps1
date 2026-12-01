@@ -215,8 +215,11 @@ else {
             $golds = @($j.Stations | Where-Object { $_.Gold }).Count
             if ($golds -gt 1) { throw "$golds stations are Gold" }
             if ([string]$j.Main.Do -in 'rest', 'handon') { Test-WsSame $golds 1 "Gold stations for Do $($j.Main.Do)" } else { Test-WsSame $golds 0 "Gold stations for Do $($j.Main.Do)" }
-            $clipsIn = @($ref.Clips | Where-Object { [string]$_.Stages.post.state -ne 'done' }).Count; $waitIn = @($ref.Waiting | Where-Object { -not $_.HeldByYou }).Count
+            # 0c (12-01): a clip that needs him counts at its desk even when saved to post; a saved clip that does not need him counts nowhere
+            $clipsIn = @($ref.Clips | Where-Object { $c = $_; $rw = @($j.Rows | Where-Object { $_.Key -ceq [string]$c.Clip })[0]; [string]$c.Stages.post.state -ne 'done' -or $rw.NeedsYou }).Count; $waitIn = @($ref.Waiting | Where-Object { -not $_.HeldByYou }).Count
             Test-WsSame $sum ($clipsIn + $waitIn) 'the Counts add up'
+            Test-WsSame ((@($j.Stations) | ForEach-Object { [int]$_.Needs } | Measure-Object -Sum).Sum) @($j.Rows | Where-Object { $_.Kind -in 'clip', 'wait' -and $_.NeedsYou }).Count '0c: the stations'' Needs = the clip rows and waiting moments that need him'
+            foreach ($s in @($j.Stations)) { Test-WsSame $s.Count @($j.Rows | Where-Object { $_.Counted -and $_.Stage -eq $s.Key }).Count "Count of $($s.Key) = its rows counted (row.Counted)" }
             [void]$wsNotes.Add("E2 stations on $refName : $((@($j.Stations | ForEach-Object { "$($_.Key) $($_.Count)/$($_.Needs) $($_.Look)" })) -join ', ')")
         }
         Check 'the rail: seven jobs in Get-StageList''s order, each state, head and sub the engine''s (Check''s "nobody has listened" is "measured only": ruling 14), each seat''s name from Seats.ps1' {
@@ -349,6 +352,9 @@ else {
             $r = Post '/api/stages/cut' @{ rec = $refName; clip = $c1n; act = 'putBack'; index = 0 }; if ($r.Status -ne 400) { throw "index 0 answered $($r.Status)" }
             $j3 = Get-WsJson $wv '/api/stages'; Test-WsSame $j3.Main.Do 'handon' 'the main button is Hand on once a clip is changed (as today)'
             Test-WsSame (@($j3.Stations | Where-Object { $_.Gold } | ForEach-Object { "$($_.Key) $($_.Look)" }) -join ',') 'cut red' 'E2b: the changed clip''s desk (cut) is the one Gold station, red'
+            # 0c on the scratch recording: the stations' Needs = the rows that need him, and each Count = its rows counted
+            Test-WsSame ((@($j3.Stations) | ForEach-Object { [int]$_.Needs } | Measure-Object -Sum).Sum) @($j3.Rows | Where-Object { $_.Kind -in 'clip', 'wait' -and $_.NeedsYou }).Count '0c on the scratch recording: the stations'' Needs'
+            foreach ($s in @($j3.Stations)) { Test-WsSame $s.Count @($j3.Rows | Where-Object { $_.Counted -and $_.Stage -eq $s.Key }).Count "0c on the scratch recording: Count of $($s.Key)" }
         }
         Check 'who is on top (top): Set-CrewTop writes reactionTop into the server''s settings.json; anything but left or right is 400' {
             $r = Post '/api/stages/top' @{ rec = $refName; top = 'right' }; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }

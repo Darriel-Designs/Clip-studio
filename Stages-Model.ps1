@@ -213,24 +213,27 @@ function Get-StRows($d) {
     $rows = @()
     foreach ($w in @($d.Waiting)) {
         $rows += [ordered]@{ Kind = 'wait'; Key = "wait:$($w.Rank)"; Name = (Get-StWaitTitle $w); Where = $(if ($w.HeldByYou) { 'Held back by you' } else { 'Waiting for you, at the Story writer' })
-            Tip = "$(Format-StLen $w.Length), picked and not cut yet. $(if ($w.HeldByYou) { 'It will not be cut.' } else { 'It is cut when you say so.' })"; Stage = 'story'; NeedsYou = (-not $w.HeldByYou) }
+            Tip = "$(Format-StLen $w.Length), picked and not cut yet. $(if ($w.HeldByYou) { 'It will not be cut.' } else { 'It is cut when you say so.' })"; Stage = 'story'; NeedsYou = (-not $w.HeldByYou); Counted = (-not $w.HeldByYou) }
     }
     foreach ($cl in @($d.Clips)) {
         $w = Get-StWhere $cl; $ck = Get-StChecksLine $cl; $f = Get-StFile $cl
         $rows += [ordered]@{ Kind = 'clip'; Key = [string]$cl.Clip; Name = (Get-StClipName $cl); NoHeadline = (-not $cl.Title); Sub = (Get-StSubLine $cl); Where = $w.Head; WhereTip = $w.Sub; Checks = $ck.Text
-            Still = $(if ($f) { Get-StRelPath $f.FullName } else { '' }); Detail = (Get-StRowDetail $cl $w); Stage = (Get-StClipStation $cl); NeedsYou = [bool]$w.Needs }
+            Still = $(if ($f) { Get-StRelPath $f.FullName } else { '' }); Detail = (Get-StRowDetail $cl $w); Stage = (Get-StClipStation $cl); NeedsYou = [bool]$w.Needs
+            Counted = ([bool]$w.Needs -or [string]$cl.Stages.post.state -ne 'done') }
     }
     foreach ($h in @($d.Held)) {
         $keptYou = [bool]($h.PSObject.Properties['keep'] -and $h.keep)
         $rows += [ordered]@{ Kind = 'held'; Key = "held:$([string]$h.at)"; Name = (Get-StHeldTitle $h); Where = $(if ($keptYou) { 'Kept by you: to be cut' } else { "Held back by $(if ((Get-StageWho ([string]$h.decidedBy) -Choice) -eq 'you') { 'you' } else { 'the Story writer' })" })
-            Tip = (W "$([string]$h.why) Not made into a clip, nominated by $([string]$h.nominatedBy)."); Stage = 'story'; NeedsYou = $false }
+            Tip = (W "$([string]$h.why) Not made into a clip, nominated by $([string]$h.nominatedBy)."); Stage = 'story'; NeedsYou = $false; Counted = $false }
     }
     return @($rows)
 }
 # E2: the one stage a clip stands at. The engine's own (Stages.ps1 Get-ClipStageRecord: the first stage not done or not used, else post; the desk's stage while
 # it waits at a desk), except that a clip whose Post is done (saved to post) or needs you (ready to watch) stands at post: otherwise a ready-to-watch clip
 # whose Sound has no level on record would stand at sound. A clip waiting at a desk has Post held, so the desk's stage stands.
+# 0c (12-01): a clip that needs him at a desk (the row's own test, Get-StWhere's Needs) stands at that desk's stage (the engine's), saved to post or not: needs him wins.
 function Get-StClipStation($cl) {
+    if ((Get-StWhere $cl).Needs) { return [string]$cl.Stage }
     if ([string]$cl.Stages.post.state -in 'done', 'needs you') { return 'post' }
     return [string]$cl.Stage
 }
@@ -251,8 +254,9 @@ function Get-StGoldStation($d) {
 }
 function Get-StStations($d, $rows) {
     $gold = Get-StGoldStation $d
-    $saved = @{}; foreach ($cl in @($d.Clips)) { if ([string]$cl.Stages.post.state -eq 'done') { $saved[[string]$cl.Clip] = $true } }
-    $in = @($rows | Where-Object { ($_.Kind -eq 'clip' -and -not $saved.ContainsKey([string]$_.Key)) -or ($_.Kind -eq 'wait' -and $_.NeedsYou) })
+    # the rows counted (Get-StRows' Counted, the one filter: the panel lists the same rows): a clip not saved to post, or one that needs him (0c, 12-01: needs him wins);
+    # a waiting moment he has not held back; never a held-back moment
+    $in = @($rows | Where-Object { $_.Counted })
     $out = @()
     foreach ($s in @(Get-StageList)) {
         $id = [string]$s.id; $rail = [string]$d.Rail.$id.state
