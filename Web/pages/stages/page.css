@@ -242,6 +242,10 @@
    the 10 px gap and 12 px of the caret, hidden at rest but kept in the line, and the row's 4 px right padding. The caret is drawn under the chip's right end, out of the line */
 #page-stages .st-ckbtn .chips .ui-chip:last-child { margin-right: 0; }
 #page-stages .st-ckbtn .st-caret { position: absolute; right: 0; bottom: 4px; }
+/* the fold arrow on a Check row (AMBER 12-01 3:45 pm, B3): never drawn on hover (it lay 5 px under the chip's letters); on the open row only, under the chip's line with 8 px
+   and more clear of the chip's letters and the name's, inside the row: the open row is 8 px taller for it. At rest the fold state is the row's aria-expanded, as on every row */
+#page-stages .st-pandesk .st-ckbtn:hover .st-caret:not(.open) { visibility: hidden; }
+#page-stages .st-pandesk .st-itembtn.st-ckbtn[aria-expanded="true"] { min-height: 52px; }
 /* a clip's row in a desk's block list (page.js drawBlock: Sound's and Post's desks, and the foot of the Designer's): the name on the first line, its reason UNDER it at
    the row's full width (AMBER 12-01 12:33 pm, F), never a narrow column beside the name */
 #page-stages .st-pandesk .st-blkbtn { row-gap: 2px; }

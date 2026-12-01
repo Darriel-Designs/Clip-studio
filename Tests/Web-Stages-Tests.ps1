@@ -1215,6 +1215,67 @@ return { rows: rows, edge: edge };
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
                 [void]$wsNotes.Add("item 4, the Check desk's rows: $($seen -join '; ')")
             }
+            # (B3) AMBER 12-01 3:45 pm: the fold arrow on a Check row. Measured before: under the chip's right end it lay 5 px below the chip's letters (8 px wanted).
+            # On hover it is not drawn; on the open row it is under the chip's line, 8 px or more clear of the chip's letters and the name's, inside the row, above what the row
+            # opens. With a row open the list scrolls, so its scroll bar takes width: the chip still ends at the list's own text edge (the head's count ends there too).
+            Check '(B3): a Check row''s fold arrow: not drawn on hover (a real pointer move); on the open row 8 px or more clear of the chip''s and the name''s letters, inside the row, not over what it opens; with a row open the chip still ends at the list''s text edge on the name''s line (1448 x 860 and 1500 x 950)' {
+                $seen = @()
+                $boxJs = @'
+function tr(el) { var out = [], wk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); while (wk.nextNode()) { var n = wk.currentNode; if (!n.textContent.trim()) { continue; } var rg = document.createRange(); rg.selectNodeContents(n); Array.prototype.forEach.call(rg.getClientRects(), function (q) { if (q.width && q.height) { out.push(q); } }); } return out; }
+function dist(a, q) { var dx = Math.max(0, q.left - a.right, a.left - q.right), dy = Math.max(0, q.top - a.bottom, a.top - q.bottom); return Math.sqrt(dx * dx + dy * dy); }
+function on(a, q) { return a.left < q.right && q.left < a.right && a.top < q.bottom && q.top < a.bottom; }
+function rowOf(i) {
+  var b = document.querySelectorAll('#st-pandesk .st-ckbtn')[i], cr = b.querySelector('.st-caret'), k = cr.getBoundingClientRect(), chip = Array.prototype.slice.call(b.querySelectorAll('.chips .ui-chip')).pop(), cb = chip.getBoundingClientRect(), br = b.getBoundingClientRect();
+  var ct = tr(chip), nt = tr(b.querySelector('.name')), next = b.nextElementSibling, nx = next ? next.getBoundingClientRect() : null, D = document.getElementById('st-pandesk'), dr = D.getBoundingClientRect(), note = document.querySelector('#st-pandesk .st-wrote .note');
+  var rg = document.createRange(), n = b.querySelector('.name'); rg.setStart(n.firstChild, 0); rg.setEnd(n.firstChild, 1); var fl = rg.getBoundingClientRect();
+  return { name: n.textContent, open: b.getAttribute('aria-expanded'), hover: b.matches(':hover'), vis: getComputedStyle(cr).visibility, caret: [k.left, k.top, k.right, k.bottom], chipRight: cb.right, chipTop: cb.top, chipBottom: cb.bottom,
+    toChipText: Math.min.apply(null, ct.map(function (q) { return dist(k, q); })), toNameText: Math.min.apply(null, nt.map(function (q) { return dist(k, q); })), onChip: on(k, cb), bTop: br.top, bBottom: br.bottom, bLeft: br.left, bRight: br.right, nextTop: nx ? nx.top : null,
+    nTop: fl.top, lh: fl.bottom - fl.top, textEdge: dr.left + D.clientLeft + D.clientWidth, bar: D.offsetWidth - D.clientWidth - D.clientLeft * 2, scrolls: D.scrollHeight > D.clientHeight, noteRight: note ? note.getBoundingClientRect().right : null };
+}
+'@
+                try {
+                    foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                        [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
+                        $p = Invoke-WebJsBody $ep (@'
+var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages;
+S.panel.close(); await w(100); document.querySelector('#st-scene .st-press[data-key=check]').dispatchEvent(new MouseEvent('click', { bubbles: true })); await w(200); document.getElementById('st-about').click();
+for (var i = 0; i < 80 && !(S.state.data.Desk && S.state.data.Desk.Stage === 'check' && document.querySelectorAll('#st-pandesk .st-ckbtn').length > 1); i++) { await w(100); } await w(300);
+await S.load(true); await w(300);      // the page's own newest read, as item 4: an older one still on its way is dropped, so the rows measured stay drawn
+var D = document.getElementById('st-pandesk'), bs = D.querySelectorAll('.st-ckbtn'), r = bs[0].getBoundingClientRect(), c = D.getBoundingClientRect(); D.scrollTop += Math.round(r.top - c.top - 8); await w(300);
+if (document.activeElement) { document.activeElement.blur(); }
+bs = D.querySelectorAll('.st-ckbtn'); var n = bs[1].querySelector('.name').getBoundingClientRect(), x = Math.round(n.left + 10), y = Math.round((n.top + Math.min(n.bottom, n.top + 18)) / 2), at = document.elementFromPoint(x, y);
+return { x: x, y: y, at: at ? at.tagName + '.' + at.className : 'nothing' };
+'@)
+                        [void](Invoke-WebCdp $ep 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = [int]$p.x + 40; y = [int]$p.y }); Wait-StMs 100
+                        [void](Invoke-WebCdp $ep 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = [int]$p.x; y = [int]$p.y }); Wait-StMs 300
+                        $h = Invoke-WebJsBody $ep ($boxJs + 'var o = rowOf(1); o.hovered = Array.prototype.map.call(document.querySelectorAll(":hover"), function (x) { return x.tagName + "." + x.className; }).join(" > "); return o;')
+                        if (-not $h.hover) { throw "$($sz[0]): the pointer moved onto '$($h.name)' at $($p.x), $($p.y) (the page there: $($p.at)) but the row is not hovered; hovered: $($h.hovered)" }
+                        if ($h.open -ne 'false') { throw "$($sz[0]): the hovered row '$($h.name)' is open" }
+                        if ($h.vis -ne 'hidden') { throw "$($sz[0]): the hovered row '$($h.name)' draws its fold arrow (visibility $($h.vis))" }
+                        # the pointer off the panel, then the first row opened by a real press on its name
+                        $W = Invoke-WebJsBody $ep 'var W = document.getElementById("win").getBoundingClientRect(); return { x: Math.round(W.right - 40), y: Math.round(W.bottom - 40) };'
+                        $q = Invoke-WebJsBody $ep 'var n = document.querySelectorAll("#st-pandesk .st-ckbtn")[0].querySelector(".name").getBoundingClientRect(); return { x: Math.round(n.left + 10), y: Math.round(n.top + 8) };'
+                        Send-StPress $q.x $q.y; Wait-StMs 300
+                        [void](Invoke-WebCdp $ep 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = [int]$W.x; y = [int]$W.y }); Wait-StMs 300
+                        $o = Invoke-WebJsBody $ep ($boxJs + 'if (document.activeElement) { document.activeElement.blur(); } return rowOf(0);')
+                        if ($o.open -ne 'true') { throw "$($sz[0]): the press did not open '$($o.name)' (aria-expanded $($o.open))" }
+                        if ($o.vis -ne 'visible') { throw "$($sz[0]): the open row '$($o.name)' does not draw its fold arrow" }
+                        $k = @($o.caret | ForEach-Object { [double]$_ })
+                        if ([double]$o.toChipText -lt 8) { throw "$($sz[0]): the open row's fold arrow is $([Math]::Round([double]$o.toChipText, 1)) px from the chip's letters" }
+                        if ([double]$o.toNameText -lt 8) { throw "$($sz[0]): the open row's fold arrow is $([Math]::Round([double]$o.toNameText, 1)) px from the name's letters" }
+                        if ($o.onChip -or $k[1] -lt [double]$o.chipBottom) { throw "$($sz[0]): the open row's fold arrow (top $($k[1])) is not under the chip's line (its bottom $($o.chipBottom))" }
+                        if ($k[0] -lt [double]$o.bLeft - 0.5 -or $k[2] -gt [double]$o.bRight + 0.5 -or $k[1] -lt [double]$o.bTop - 0.5 -or $k[3] -gt [double]$o.bBottom + 0.5) { throw "$($sz[0]): the open row's fold arrow ($($k -join ', ')) is not inside the row ($($o.bLeft), $($o.bTop), $($o.bRight), $($o.bBottom))" }
+                        if ($null -eq $o.nextTop -or [double]$o.nextTop -lt $k[3] - 0.5) { throw "$($sz[0]): the open row's fold arrow (bottom $($k[3])) lies over what the row opens (its top $($o.nextTop))" }
+                        if ([Math]::Abs([double]$o.chipRight - [double]$o.textEdge) -gt 1) { throw "$($sz[0]): with the row open its chip ends at $($o.chipRight), the list's text edge is $($o.textEdge)" }
+                        if ($null -ne $o.noteRight -and [Math]::Abs([double]$o.noteRight - [double]$o.textEdge) -gt 1) { throw "$($sz[0]): with the row open the head's count ends at $($o.noteRight), the list's text edge is $($o.textEdge)" }
+                        if ([double]$o.chipTop -lt [double]$o.nTop - 0.5 -or [double]$o.chipTop -ge [double]$o.nTop + [double]$o.lh) { throw "$($sz[0]): with the row open its chip (top $($o.chipTop)) is not on the name's first line ($($o.nTop))" }
+                        if ($sz[0] -eq 1448) { Save-StShot 'B3-check-row-open-after-1448x860-testpage.png' }
+                        $seen += "$($sz[0]): hovered '$($h.name)' arrow $($h.vis); open '$($o.name)': arrow $([Math]::Round([double]$o.toChipText, 1)) px from the chip's letters, $([Math]::Round([double]$o.toNameText, 1)) from the name's, row $([Math]::Round([double]$o.bTop, 1))-$([Math]::Round([double]$o.bBottom, 1)), arrow $([Math]::Round($k[1], 1))-$([Math]::Round($k[3], 1)); list scrolls $($o.scrolls), its scroll bar $($o.bar) px; chip right $([Math]::Round([double]$o.chipRight, 1)), the list's text edge $([Math]::Round([double]$o.textEdge, 1)), the head's count $(if ($null -ne $o.noteRight) { [Math]::Round([double]$o.noteRight, 1) } else { 'none' })"
+                        [void](Invoke-StJs 'var b = document.querySelectorAll("#st-pandesk .st-ckbtn")[0]; if (b.getAttribute("aria-expanded") === "true") { b.click(); } true'); Wait-StMs 200
+                    }
+                } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
+                [void]$wsNotes.Add("(B3) the Check row's fold arrow: $($seen -join '; ')")
+            }
             # ---------- 'Recording N of M' in the title's menu with two recordings (AMBER 12-01 8:46 am, item 5 (C)) ----------
             # page.js drawRec: menuCount says 'Recording ' + (Index + 1) + ' of ' + Count and is hidden unless Count > 1 (the header's own rule). The test recording is one, so
             # the slice 3b ruling 1 check proves the one-recording case; here the page is given a made-up answer of two recordings (the page's own /api/stages answer, with
