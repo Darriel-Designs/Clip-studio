@@ -1028,7 +1028,23 @@ return { open: !P.hidden, key: S.key, mode: S.mode, clip: S.clip, shown: !C.hidd
                 [void](Wait-WebJs $ep '!document.getElementById("st-main").disabled' 20000); [void](Invoke-StJs 'window.ClipStudioStages.load(true).then(function(){return true;})'); Wait-StMs 800
                 [void]$wsNotes.Add("gold actions pressed: $($said -join '; ')")
             }
-            Check 'contrast: every word in the panel (its rows, its desk''s first screen, a clip''s card) and in the title''s menu against what is behind it (the mock''s method: the words made clear, the 2 % worst pixel under each), 4.5:1 or better at 1448 x 860 and 1500 x 950, the lowest said' {
+            # AMBER 12-01 3:43 am: the panel's glass is C (tint 0.26 where the window frosts); the red line stays his red at 15 px, medium. Its longest words: Get-StNeedShort
+            # (Stages-Model.ps1:158-165) gives Get-ClipStoppedShort (Stages.ps1:562-567: a check's short name, the longest 'Too much song, too few of your words', and
+            # 'and N more'), 'Needs a headline', 'Not at the level', 'The check stopped it', or a Needs head (Stages.ps1:665, :674, :675: 'Story is waiting for you',
+            # 'Story writer's desk is waiting for you', 'N clips were changed by you'). The longest, with two figures of more, must sit on one line or two, never cut.
+            Check 'the red line in the panel''s head: his red, 15 px, medium; the longest reason the engine can give stays whole on one or two lines at 1448 x 860' {
+                try {
+                    [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 860; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep 'innerWidth === 1448' 5000); Wait-StMs 300
+                    $long = 'Too much song, too few of your words and 12 more'
+                    $o = Invoke-WebJsBody $ep ('var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === "clip"; })[0]; d.Rows = [0, 1].map(function (i) { var r = JSON.parse(JSON.stringify(base)); r.Key = "red-" + i; r.Stage = "look"; r.Counted = true; r.NeedsYou = true; r.Short = ' + (ConvertTo-Json $long) + '; return r; }); S.state.data = d; S.panel.open("look");' +
+                        ' var e = document.getElementById("st-panstate"), s = getComputedStyle(e), r = e.getBoundingClientRect(); return { t: e.textContent, red: e.classList.contains("red"), c: s.color, size: s.fontSize, weight: s.fontWeight, face: s.fontFamily, lines: Math.round(r.height / parseFloat(s.lineHeight)), over: e.scrollWidth > e.clientWidth + 1, ellipsis: s.textOverflow, bad: getComputedStyle(document.documentElement).getPropertyValue("--bad").trim() };')
+                    Test-WsSame $o.t $long 'the longest reason, whole'; Test-WsSame "$($o.red)|$($o.c)" 'True|rgb(255, 59, 48)' 'his red'
+                    Test-WsSame "$($o.size)|$($o.weight)" '15px|500' 'the red line''s size and weight'
+                    if ([int]$o.lines -gt 2 -or $o.over -or $o.ellipsis -eq 'ellipsis') { throw "the longest reason: $($o.lines) lines, over $($o.over), $($o.ellipsis)" }
+                    [void]$wsNotes.Add("the red line: '$($o.t)' on $($o.lines) line(s), $($o.size) $($o.weight) in $($o.face)")
+                } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close();window.ClipStudioStages.load(true).then(function(){return true;})'); Wait-StMs 800 }
+            }
+            Check 'contrast: every word in the panel (its rows, its desk''s first screen, a clip''s card) and in the title''s menu against what is behind it (the mock''s method: the words made clear, the 2 % worst pixel under each), 7:1 or better and the red line 4.5:1 or better at 1448 x 860 and 1500 x 950, the lowest said' {
                 Add-Type -AssemblyName System.Drawing
                 $cwJs = @'
 var out = [], R = document.querySelector(SEL), C = R.getBoundingClientRect(), tw = document.createTreeWalker(R, NodeFilter.SHOW_TEXT);
@@ -1068,7 +1084,7 @@ return out;
                                     $arr = $ls.ToArray(); [Array]::Sort($arr); $mean = ($arr | Measure-Object -Average).Average
                                     $worst = $(if ($lt -gt $mean) { $arr[[int][Math]::Floor(($arr.Length - 1) * 0.98)] } else { $arr[[int][Math]::Floor(($arr.Length - 1) * 0.02)] })
                                     $hi = [Math]::Max($lt, $worst); $lo = [Math]::Min($lt, $worst)
-                                    $rows += [pscustomobject]@{ At = "$state $($sz[0])"; Word = [string]$wd.t; Ratio = [Math]::Round(($hi + 0.05) / ($lo + 0.05), 2) }
+                                    $rows += [pscustomobject]@{ At = "$state $($sz[0])"; Word = [string]$wd.t; Ratio = [Math]::Round(($hi + 0.05) / ($lo + 0.05), 2); Red = ([string]$wd.c -match '^rgba?\(255, 59, 48') }
                                 }
                             } finally { $bmp.Dispose() }
                         }
@@ -1076,9 +1092,11 @@ return out;
                     }
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); Wait-StMs 300 }
                 if (-not $rows.Count) { throw 'no words were measured' }
-                $low = @($rows | Sort-Object Ratio)[0]
-                [void]$wsNotes.Add("contrast in the panel, its desk, the menu and a card: $($rows.Count) words measured, lowest $($low.Ratio):1 ('$($low.Word)', $($low.At))")
-                $bad = @($rows | Where-Object { $_.Ratio -lt 4.5 }); if ($bad.Count) { throw "under 4.5:1: $(@($bad | Select-Object -First 6 | ForEach-Object { "$($_.Word) $($_.Ratio) ($($_.At))" }) -join '; ')" }
+                # AMBER 12-01 3:43 am: every word keeps 7:1 at its worst 2 percent; his red line alone (the panel head's red state) has 4.5:1, paid in size (15 px, medium)
+                $low = @($rows | Where-Object { -not $_.Red } | Sort-Object Ratio)[0]; $lowRed = @($rows | Where-Object { $_.Red } | Sort-Object Ratio)[0]
+                [void]$wsNotes.Add("contrast in the panel, its desk, the menu and a card: $($rows.Count) words measured, lowest $($low.Ratio):1 ('$($low.Word)', $($low.At)); the red line lowest $(if ($lowRed) { "$($lowRed.Ratio):1 ('$($lowRed.Word)', $($lowRed.At))" } else { 'not drawn' })")
+                $mid = @($rows | Where-Object { $_.Ratio -ge 4.5 -and $_.Ratio -lt 7 }); if ($mid.Count) { [void]$wsNotes.Add("words between 4.5 and 7: $(@($mid | ForEach-Object { "$($_.Word) $($_.Ratio) ($($_.At))$(if ($_.Red) { ' red' })" } | Select-Object -Unique) -join '; ')") }
+                $bad = @($rows | Where-Object { ($_.Red -and $_.Ratio -lt 4.5) -or (-not $_.Red -and $_.Ratio -lt 7) }); if ($bad.Count) { throw "under the floor (7:1, the red line 4.5:1): $(@($bad | Select-Object -First 8 | ForEach-Object { "$($_.Word) $($_.Ratio) ($($_.At))" }) -join '; ')" }
             }
             # slice 3: the clips list left the page below the floor; a clip's name, its checks line and its still (no box without one) are the card's now, checked there
             Check 'no no-break space is written on the Stages page (each section''s panel and a clip''s card opened)' {

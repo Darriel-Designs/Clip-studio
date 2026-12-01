@@ -46,7 +46,7 @@
 #page-stages .st-panlabel { font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); }
 #page-stages .st-pantitle { margin: 6px 0 0 0; font-size: 24px; font-weight: 700; line-height: 28px; color: var(--text); }
 #page-stages .st-panstate { margin-top: 2px; font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); }
-#page-stages .st-panstate.red { color: var(--bad); }
+#page-stages .st-panstate.red { color: var(--bad); font-size: 15px; line-height: 19px; font-weight: 500; }      /* his red stays; it pays in size (AMBER 12-01 3:43 am): 15 px, medium, the same face */
 #page-stages .st-panlist { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
 #page-stages .st-panrow { display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 56px; padding: 9px 0; border: 0; border-bottom: 1px solid var(--hair); background: transparent; color: var(--text); text-align: left; cursor: pointer; font-family: var(--font); }
 #page-stages .st-panrow:hover, #page-stages .st-about:hover { background: var(--sec); }
