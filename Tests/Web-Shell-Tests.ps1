@@ -218,7 +218,7 @@ else {
                 '/media/clip?path=..%2f..%2fWindows%2fwin.ini', '/media/clip?path=..%2fclip-studio-mac-ui%2fCommon.ps1', ('/media/clip?path=' + [Uri]::EscapeDataString((Join-Path $wsRecs '2026-10-17 22-19-16.mkv'))),
                 ('/media/clip?path=' + [Uri]::EscapeDataString('Highlights/2026-10-17 22-19-16/clips.json')), ('/media/clip?path=' + [Uri]::EscapeDataString('Highlights/2026-10-17 22-19-16/2026-10-17 22-19-16 highlight 05 at 0-09-32.mp4')),
                 ('/media/clip?path=' + [Uri]::EscapeDataString('Highlights/2026-10-17 22-19-16/Formatted/../clips.json')), '/media/still?path=..%2f..%2fCommon.ps1', '/Common.ps1', '/settings.json', '/Routes/preview.ps1', '/static/../Routes/test.ps1',
-                '/static/img/..%2fapp.js', '/static/img/..%2f..%2fCommon.ps1', '/static/img/../../Common.ps1', '/static/img/x.png', '/static/img/x.css', '/static/pages/x.jpg', '/static/img/', '/static/img')
+                '/static/img/..%2f..%2fCommon.ps1', '/static/img/../../Common.ps1', '/static/img/x.png', '/static/img/x.css', '/static/pages/x.jpg', '/static/img/', '/static/img')
             foreach ($p in $paths) { $r = Invoke-WsRaw $ws.Port $p $tokH; if ($r.Status -eq 200 -or $r.Status -eq 206) { throw "$p was served ($($r.Status))" } }
             foreach ($p in '/static/app.js', '/static/ui/ui.js', '/static/ui/ui.css', '/static/pages/preview/page.js', '/static/pages/preview/page.css') { $r = Invoke-WsRaw $ws.Port $p $tokH; if ($r.Status -ne 200) { throw "$p answered $($r.Status)" } }
             $r = Invoke-WsRaw $ws.Port '/static/fonts/BarlowCondensed-Bold.ttf' $tokH; if ($r.Status -ne 200 -or ($r.Headers['content-type'] -join '') -ne 'font/ttf') { throw "a font answered $($r.Status)" }
@@ -238,10 +238,17 @@ else {
                 Test-WsSame $r.Body.Length $jpg.Length 'length'; for ($i = 0; $i -lt $jpg.Length; $i++) { if ($r.Body[$i] -ne $jpg[$i]) { throw "byte $i differs" } }
                 if (($r.Headers['x-content-type-options'] -join '') -ne 'nosniff') { throw 'the picture has no nosniff' }
                 $r = Invoke-WsRaw $ws.Port "/static/img/$nm.jpg"; if ($r.Status -ne 403) { throw "the picture with no token answered $($r.Status)" }
-                foreach ($p in "/static/img/$nm.png", "/static/IMG/$nm.jpg", "/static/pages/$nm.jpg", "/static/$nm.jpg", "/static/img/x/..%2f$nm.jpg", "/static/img/..%2fimg%2f$nm.jpg") { $r = Invoke-WsRaw $ws.Port $p $tokH; if ($r.Status -eq 200 -or $r.Status -eq 206) { throw "$p was served ($($r.Status))" } }
-                $r = Invoke-WsRaw $ws.Port '/static/img/../app.js' $tokH      # a raw "..": whatever the listener makes of it, it never reaches past Web\ and is never a picture
-                [void]$wsNotes.Add("a raw /static/img/../app.js answered $($r.Status) ($($r.Headers['content-type'] -join ''))")
-                if ($r.Status -eq 200) { $want = [IO.File]::ReadAllBytes((Join-Path (Join-Path $root 'Web') 'app.js')); if ($r.Body.Length -ne $want.Length -or ($r.Headers['content-type'] -join '') -notmatch '^text/javascript') { throw "a raw /static/img/../app.js was served as something other than Web\app.js ($($r.Body.Length) bytes)" } }
+                foreach ($p in "/static/img/$nm.png", "/static/IMG/$nm.jpg", "/static/pages/$nm.jpg", "/static/$nm.jpg", '/static/img/..%2f..%2fServe-Core.ps1', '/static/img/../../Serve-Core.ps1') { $r = Invoke-WsRaw $ws.Port $p $tokH; if ($r.Status -eq 200 -or $r.Status -eq 206) { throw "$p was served ($($r.Status))" } }
+                # The listener tidies a "..", raw or encoded as %2f, before the server sees the path (measured 11-30: /static/img/..%2fapp.js answered 200 as
+                # /static/app.js). So a ".." inside /static/ only ever lands on another /static/ path, and is held to that path's own rule: never a picture from elsewhere.
+                foreach ($p in '/static/img/../app.js', '/static/img/..%2fapp.js') {
+                    $r = Invoke-WsRaw $ws.Port $p $tokH; [void]$wsNotes.Add("$p answered $($r.Status) ($($r.Headers['content-type'] -join ''))")
+                    if ($r.Status -eq 200) { $want = [IO.File]::ReadAllBytes((Join-Path (Join-Path $root 'Web') 'app.js')); if ($r.Body.Length -ne $want.Length -or ($r.Headers['content-type'] -join '') -notmatch '^text/javascript') { throw "$p was served as something other than Web\app.js ($($r.Body.Length) bytes)" } }
+                }
+                foreach ($p in "/static/img/x/..%2f$nm.jpg", "/static/img/x/../$nm.jpg") {      # tidied to /static/img/<name>.jpg: the same picture, nothing else
+                    $r = Invoke-WsRaw $ws.Port $p $tokH; [void]$wsNotes.Add("$($p -replace $nm, '<name>') answered $($r.Status)")
+                    if ($r.Status -eq 200 -and $r.Body.Length -ne $jpg.Length) { throw "$p was served as $($r.Body.Length) bytes" }
+                }
             } finally {
                 foreach ($f in $made) { try { [IO.File]::Delete($f) } catch { } }
                 if ($madeDir -and (Test-Path -LiteralPath $imgDir) -and -not @(Get-ChildItem -LiteralPath $imgDir -Force).Count) { try { Remove-Item -LiteralPath $imgDir -Force } catch { } }
