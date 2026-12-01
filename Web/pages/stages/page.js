@@ -13,7 +13,6 @@
       var ui = api.ui, el = api.el;
       root.setAttribute('data-fluid', 'beside');      // fills the column and starts beside the open menu: the shell pads it by --menu-beside and moves it with the fold (app.css)
       var st = { rec: '', stage: '', desk: '', data: null, clip: null, view: 'rec', open: {}, how: false, sig: '', poll: 0, seq: 0, jobs: {}, said: null, folder: false, back: '' };
-      function $(id) { return document.getElementById(id); }
 
       // ---------- words ----------
       // A help sentence or label is shown as its first sentence, or its first 12 words, with the whole line as the tooltip (ruling 17). A RECORD (a history line, a note,
@@ -54,7 +53,7 @@
       // ---------- the studio floor (slice 1, 11-30): the first screen, one window high ----------
       // The rendered studio fills the page beside the strip; the sections that hold clips are left bright, an empty one dimmed, and where clips need him a red edge, a red
       // pool and one red number. Everything drawn comes from the answer's Stations (Stages-Model.ps1 Get-StStations: Key, Name, Count, Needs, State, Look, Number, Gold).
-      // Below it stays only what is said nowhere else (slice 3, 12-01: the crumb, the short line, the count, the job's status line, the rail, the Needs-you list).
+      // Nothing is below it (slice 3b, 12-01): the floor is the whole page.
       // ONE picture: its address, its version and its size are named here and nowhere else. Change the picture -> change FLOOR.v (the window keeps a picture by its address).
       var FLOOR = { file: 'studio-floor-gold.jpg', v: '1', w: 2688, h: 1520 };
       FLOOR.src = '/static/img/' + FLOOR.file + '?v=' + FLOOR.v;
@@ -181,29 +180,22 @@
       if (window.ResizeObserver) { new ResizeObserver(function () { placeFloor(); requestAnimationFrame(markFloor); }).observe(floor); } else { window.addEventListener('resize', function () { placeFloor(); markFloor(); }); }      // markFloor a frame later, never inside the observer's own callback (it resizes the shell's tool line, which app.js observes)
 
       // ---------- the structure ----------
-      var recView = el('div', { id: 'st-rec' }), clipView = el('div', { id: 'st-clip' }); clipView.hidden = true;
+      // Slice 3b (AMBER 12-01 5:56 am, rulings 5, 6 and 8): the floor is the whole page. Nothing is below it any more: the crumb and 'Nothing is waiting...' are dropped;
+      // the title and its short line and count are the title's menu's (ruling 1); the job's words are beside the gold chip (ruling 2); the rail's chips and fact lines are
+      // each stage's desk's (rulings 3, 7); a clip's whole reason is its card's (ruling 4); each Needs-you button is reached through a section's panel (ruling 8).
+      // What stays under the floor's place is a screen of its own, shown with the floor hidden: the empty line (no recording yet, ruling 6) or today's clip view.
+      var clipView = el('div', { id: 'st-clip' }); clipView.hidden = true;
       var empty = ui.emptyLine(''); empty.id = 'st-empty'; empty.hidden = true;
-      // today's page, under the floor: a band the header's height stays at the top while it scrolls (the header's mark and words lie over it, as they lay over the window before)
+      // that screen: a band the header's height stays at its top while it scrolls (the header's mark and words lie over it, as they lay over the window before)
       var below = el('div', { id: 'st-below', cls: 'st-below' }), band = el('div', { cls: 'st-band', attrs: { 'aria-hidden': 'true' } }); below.appendChild(band);
-      below.appendChild(empty); below.appendChild(recView); below.appendChild(clipView);
+      below.appendChild(empty); below.appendChild(clipView); below.hidden = true;
       root.appendChild(floor); root.appendChild(below);
-      function contentTop() { return floor.hidden ? 0 : floor.offsetHeight; }      // where today's page begins: under the floor's one window height
       // While the floor is the screen the header shows the mark alone (AMBER 11-30): the page's ONE class, st-atfloor, says so, and app.css hides the wordmark and the
-      // status line by it (hidden, not removed, as for the open menu). Scrolled to today's page (the floor no longer under the header), they show as before.
-      function markFloor() { root.classList.toggle('st-atfloor', !floor.hidden && root.scrollTop < floor.offsetHeight - band.offsetHeight); }
+      // status line by it (hidden, not removed, as for the open menu). On the clip view or the empty line (the floor hidden) they show as on every other page.
+      // The screen under the floor's place is drawn only while it has something to show, so the floor alone never scrolls.
+      function markFloor() { below.hidden = clipView.hidden && empty.hidden; root.classList.toggle('st-atfloor', !floor.hidden && root.scrollTop < floor.offsetHeight - band.offsetHeight); }
       root.addEventListener('scroll', markFloor);
 
-      // the header: crumb, title, short line; on the right the recording's count. Slice 3 (12-01): what is reachable on the floor left this part of the page: Newer and
-      // Older (the title's menu), Open its folder and its line (the title's menu), the gold button (on the floor), the clips list (each section's panel, a clip's card,
-      // the Story desk, the Library), the desk (About this stage, in the panel). What stays here is what is said nowhere else: the crumb, the short line, the count, the
-      // job's status line, the rail and the Needs-you list (FORGE's spec part 3: kept until AMBER rules).
-      var head = el('div', 'st-head');
-      var headL = el('div', 'st-head-l'); var crumb = el('p', { id: 'st-crumb', cls: 'st-crumb' }); var title = el('h1', { id: 'st-title', cls: 'st-title' }); var sub = el('p', { id: 'st-sub', cls: 'st-sub' });
-      headL.appendChild(crumb); headL.appendChild(title); headL.appendChild(sub);
-      var headR = el('div', 'st-head-r');
-      var picker = el('div', 'st-picker');
-      var recCount = el('span', { id: 'st-reccount', cls: 'st-count' });
-      picker.appendChild(recCount);
       var mainB = ui.mainButton('', { onClick: function () { doMain(); } }); mainB.id = 'st-main'; mainB.classList.add('st-main');
       // the one gold button stands at the floor's foot right on a glass chip (page.css), in the floor itself: after the title, the panel and the title's menu in the reading order
       // beside it, on its left, the job's progress words (#st-status, the kit's status line: its live region kept) while a Hand on runs, one line on glass, and only then
@@ -211,21 +203,6 @@
       var goldRow = el('div', { id: 'st-goldrow', cls: 'st-goldrow' });
       var status = ui.statusLine(); status.root.id = 'st-status'; status.root.classList.add('st-jobline', 'st-glass'); status.root.hidden = true; goldRow.appendChild(status.root);
       var goldChip = el('div', { id: 'st-goldchip', cls: 'st-goldchip st-glass' }); goldChip.appendChild(mainB); goldRow.appendChild(goldChip); floor.appendChild(goldRow);
-      headR.appendChild(picker);
-      head.appendChild(headL); head.appendChild(headR); recView.appendChild(head);
-
-      // the rail: the seven jobs
-      var railWrap = el('div', 'st-railwrap');
-      var groups = el('div', 'st-groups'); groups.appendChild(el('span', 'g1', 'The whole recording')); groups.appendChild(el('span', 'g2', 'Each clip, on its own')); railWrap.appendChild(groups);
-      var rail = ui.stageRail({ label: 'The seven jobs', onPick: function (v) { closePanel(false); openDesk(v, ''); } }); rail.root.id = 'st-rail'; railWrap.appendChild(rail.root);      // a job: its desk, in its section's panel on the floor
-      recView.appendChild(railWrap);
-
-      // what needs you (the clips list left in slice 3: each clip is in its section's panel)
-      var mid = el('div', 'st-mid');
-      var needsCol = el('section', { cls: 'st-needs', attrs: { 'aria-label': 'Needs you' } });
-      var nh = el('h2', 'st-needshead'); nh.appendChild(document.createTextNode('Needs you')); nh.appendChild(el('span', { id: 'st-needsn', cls: 'st-needsn' })); needsCol.appendChild(nh);
-      var needs = el('div', { id: 'st-needslist' }); needsCol.appendChild(needs);
-      mid.appendChild(needsCol); recView.appendChild(mid);
 
       // the chosen job's desk: shown only in a section's panel (About this stage); out of it, it is in no place on the page
       var desk = el('section', { id: 'st-desk', cls: 'st-desk', attrs: { 'aria-label': 'The chosen job' } });
@@ -391,7 +368,7 @@
       }
       function stationOf(key) { var r = ((st.data && st.data.Rows) || []).filter(function (x) { return x.Kind === 'clip' && x.Key === key && x.Counted && OUT[x.Stage]; })[0]; return r ? r.Stage : ''; }
       function pickRec(step) { var d = st.data; if (!d || !d.Recs) { return; } var i = d.Index + step; if (i < 0 || i >= d.Recs.length) { return; } st.rec = d.Recs[i]; st.stage = ''; st.desk = ''; st.open = {}; st.said = null; load(false); }
-      function showRec() { st.view = 'rec'; st.clip = null; clipView.hidden = true; recView.hidden = !(st.data && !st.data.Empty); floor.hidden = !(st.data && !st.data.Empty); markFloor(); root.scrollTop = contentTop(); }
+      function showRec() { st.view = 'rec'; st.clip = null; clipView.hidden = true; floor.hidden = !(st.data && !st.data.Empty); root.scrollTop = 0; markFloor(); }
       // back from the clip view to the floor, with the panel of the clip's section open and the clip's row in focus
       function backToFloor() {
         var k = st.back, key = st.clip ? st.clip.Clip : ''; st.back = '';
@@ -411,50 +388,21 @@
       // ---------- the recording ----------
       function drawFolder() { var d = st.data; folderPath.textContent = d && d.Rec ? d.Rec.Folder : ''; folderPath.hidden = !st.folder; folderM.setAttribute('aria-expanded', st.folder ? 'true' : 'false'); }
       function drawRec(d) {
-        if (d.Empty) { empty.textContent = d.EmptyLine; ui.tip(empty, d.EmptyTip); empty.hidden = false; recView.hidden = true; clipView.hidden = true; floor.hidden = true; closePanel(false); closeMenu(false); markFloor(); return; }
-        empty.hidden = true; if (st.view === 'rec') { recView.hidden = false; clipView.hidden = true; }
+        if (d.Empty) { empty.textContent = d.EmptyLine; ui.tip(empty, d.EmptyTip); empty.hidden = false; clipView.hidden = true; floor.hidden = true; closePanel(false); closeMenu(false); markFloor(); return; }
+        empty.hidden = true; if (st.view === 'rec') { clipView.hidden = true; }
         st.rec = d.Rec.Name; st.stage = d.Stage;
         floor.hidden = st.view === 'clip'; titleWords.textContent = d.Rec.Title; drawScene(d.Stations);      // the clip view is a screen of its own: no floor behind it
-        crumb.textContent = d.Rec.Crumb; title.textContent = d.Rec.Title; say(sub, d.Rec.Sub, d.Rec.SubTip);
-        picker.hidden = !(d.Count > 1); recCount.textContent = 'Recording ' + (d.Index + 1) + ' of ' + d.Count;
         menuCount.textContent = 'Recording ' + (d.Index + 1) + ' of ' + d.Count; menuCount.hidden = !(d.Count > 1); say(menuSub, d.Rec.Sub, d.Rec.SubTip);
         newerM.disabled = d.Index <= 0; olderM.disabled = d.Index >= d.Count - 1;      // the title's menu: disabled exactly when the old Newer and Older were
         drawFolder();
         var busy = jobRunning('main');
         mainB.setText(busy ? 'Handing on...' : d.Main.Text); mainB.disabled = busy; ui.tip(mainB, d.Main.Tip);
-        drawRail(d); drawNeeds(d); drawDesk(d.Desk); drawPanel();
+        drawDesk(d.Desk); drawPanel(); markFloor();
       }
       function stateCls(s) { return 'is-' + String(s || 'not').replace(/\s+/g, '-'); }
-      function drawRail(d) {
-        rail.setItems(d.Rail.map(function (r) {
-          var chips = r.Whos.map(plainWho); if (r.Extra) { chips.push(plain(r.Extra)); }
-          return { value: r.Id, num: r.Number, state: r.State, word: r.Word, title: r.Title, name: r.SeatName, chips: chips, head: plain(r.Head), sub: plain(r.Sub),
-            tip: r.SeatName + ': ' + plain(r.Does) + ' ' + (r.Id === d.Stage ? 'Its desk is shown below.' : 'Press to see its desk below.'),
-            ariaLabel: r.Number + ', ' + r.Title + ', ' + r.SeatName + ': ' + r.Word + '. ' + plain(r.Head) };      // the tooltip and the spoken label in the page's words too
-        }), d.Stage);
-        Array.prototype.forEach.call(rail.root.querySelectorAll('.rhead, .rsub'), function (n) { keepEnd(n, n.textContent); });      // '0 ready / to post': no word alone under a stage
-      }
       function caret(open) { var c = el('span', { cls: 'st-caret' + (open ? ' open' : ''), attrs: { 'aria-hidden': 'true' } }); c.appendChild(api.icon('chevron', 2)); return c; }
       function toggleKey(k) { st.open[k] = !st.open[k]; }
       function cssKey(k) { return String(k).replace(/["\\]/g, '\\$&'); }
-      function drawNeeds(d) {
-        ui.clear(needs);
-        var n = $('st-needsn'); n.textContent = d.Needs.Count ? '[' + d.Needs.Count + ']' : ''; n.classList.toggle('act', d.Needs.Act > 0);
-        if (!d.Needs.Items.length) { needs.appendChild(ui.emptyLine(d.Needs.None)); return; }
-        d.Needs.Items.forEach(function (it) {
-          var key = 'need|' + it.Key, open = !!st.open[key];
-          var item = el('div', 'st-need' + (open ? ' open' : ''));
-          var b = el('button', { cls: 'st-needbtn', attrs: { 'aria-expanded': open ? 'true' : 'false' } }); b.type = 'button';
-          var w = el('span', 'w'); w.appendChild(el('span', 'short', plain(it.Short))); if (it.Clip) { w.appendChild(el('span', 'who', plain(it.Clip))); } b.appendChild(w);
-          b.appendChild(caret(open)); ui.tip(b, 'Press the line to see the whole reason.');
-          b.addEventListener('click', function () { toggleKey(key); drawNeeds(st.data); var again = needs.querySelectorAll('.st-needbtn')[d.Needs.Items.indexOf(it)]; if (again) { again.focus(); } });
-          item.appendChild(b);
-          if (open) { var rs = el('div', 'reason'); plain(it.Reason).split('\n').forEach(function (t) { if (t) { rs.appendChild(el('p', null, t)); } }); item.appendChild(rs); }
-          var bt = it.Button;
-          if (bt) { var x = ui.button(bt.Text, { size: 'small', tip: bt.Tip, onClick: function () { doButton(bt); } }); item.appendChild(el('div', 'st-acts', [x])); }
-          needs.appendChild(item);
-        });
-      }
       function doButton(bt) {
         if (bt.Do === 'clip') { loadClip(bt.Clip); }
         else if (bt.Do === 'desk') { closePanel(false); openDesk(bt.Stage, bt.Clip || ''); }
@@ -674,7 +622,7 @@
       var clipStatus = ui.statusLine(); clipStatus.root.id = 'st-sendstatus';
       var send = { seat: 'editor', note: null, rule: null, forClip: '' };
       function drawClip(c) {
-        recView.hidden = true; clipView.hidden = false; ui.clear(clipView);
+        clipView.hidden = false; ui.clear(clipView); markFloor();
         var hd = el('div', 'st-head'), l = el('div', 'st-head-l');
         var back = ui.button('Stages: ' + c.RecTitle, { size: 'small', tip: 'Back to the recording\'s stages', onClick: function () { backToFloor(); } }); back.id = 'st-back'; back.classList.add('st-crumbbtn');
         l.appendChild(back); l.appendChild(el('h1', { cls: 'st-title', id: 'st-cliptitle', text: c.Name })); var csub = whole(el('p', 'st-sub'), c.Sub); l.appendChild(csub); hd.appendChild(l);

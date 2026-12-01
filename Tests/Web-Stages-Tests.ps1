@@ -457,19 +457,20 @@ else {
             $ep = Start-WebEdge "$($wp.Url)&page=stages&menu=folded" -TmpDir $wsTmp
             function Invoke-StJs([string]$Expr) { return (Invoke-WebJs $ep $Expr) }
             function Send-StKey([string]$Key) { Send-WebKey $ep $Key }
-            $wait = 'new Promise(function(res){var n=0;(function t(){var ok=document.documentElement.getAttribute("data-ready")==="1"&&document.querySelectorAll("#st-rail .ui-step").length===7&&document.querySelectorAll("#st-dimmask path").length>0;if(ok||n++>300){res(!!ok);}else{setTimeout(t,100);}})();})'
-            # slice 3 (12-01): the clips list and the desk left the page below the floor (each clip is in its section's panel, the desk behind About this stage), so the
-            # page is up when the rail, the seven sections and the Needs you items are drawn
-            Check 'the page loads in a headless browser: the seven jobs, the seven sections, the Needs you items; one gold button; red only on the stopped stage and the Needs you count' {
+            $wait = 'new Promise(function(res){var n=0;(function t(){var ok=document.documentElement.getAttribute("data-ready")==="1"&&document.querySelectorAll("#st-scene .st-press").length===7&&document.querySelectorAll("#st-dimmask path").length>0;if(ok||n++>300){res(!!ok);}else{setTimeout(t,100);}})();})'
+            # slice 3 (12-01): the clips list and the desk left the page below the floor (each clip is in its section's panel, the desk behind About this stage); slice 3b
+            # (AMBER 12-01 5:56 am, ruling 8): the rail and the Needs-you list left too, so the page is up when the seven sections are drawn, and no Needs-you item is drawn
+            Check 'the page loads in a headless browser: the seven sections, no rail and no Needs-you list (ruling 8); one gold button; red at rest only on a section''s number' {
                 if (-not (Invoke-StJs $wait)) { throw "the page did not come up: $(Invoke-StJs 'location.href+'' ready=''+document.documentElement.getAttribute(''data-ready'')+'' note=''+(document.getElementById(''page-note'')||{}).textContent+'' empty=''+((document.getElementById(''st-empty'')||{}).textContent)+'' body=''+document.body.innerText.slice(0,300)')" }
                 $o = Invoke-StJs 'JSON.stringify({rows:document.querySelectorAll("#st-scene .st-press").length,needs:document.querySelectorAll("#st-needslist .st-need").length,desk:document.getElementById("st-desktitle")?"in the page":"in no place",gold:Array.prototype.filter.call(document.querySelectorAll("#page-stages *"),function(e){var s=getComputedStyle(e);return e.offsetParent&&(s.backgroundColor==="rgb(255, 176, 0)"||s.color==="rgb(255, 176, 0)");}).map(function(e){return e.id||e.className;}),red:Array.prototype.filter.call(document.querySelectorAll("#page-stages *"),function(e){var s=getComputedStyle(e);return e.offsetParent&&e.childElementCount===0&&(s.color==="rgb(255, 59, 48)"||s.borderTopColor==="rgb(255, 59, 48)"||s.backgroundColor==="rgb(255, 59, 48)");}).map(function(e){return (e.parentNode.className||"")+">"+e.className;})})' | ConvertFrom-Json
                 [void]$wsNotes.Add("page: $($o.rows) sections, $($o.needs) needs items, the desk $($o.desk); gold: $(@($o.gold) -join ', '); red marks: $(@($o.red) -join ', ')")
-                if ($o.rows -ne 7 -or $o.needs -lt 1) { throw "sections $($o.rows), needs $($o.needs)" }
+                if ($o.rows -ne 7 -or $o.needs -ne 0) { throw "sections $($o.rows), Needs-you items drawn $($o.needs)" }
+                Test-WsSame ([int](Invoke-StJs 'document.querySelectorAll("#st-rail, #st-needslist, .ui-step, .st-need").length')) 0 'the rail and the Needs-you list are gone (ruling 8)'
                 Test-WsSame $o.desk 'in no place' 'the desk out of the panel'
                 if (@($o.gold).Count -lt 1 -or @($o.gold | Where-Object { $_ -notmatch 'st-main|words' }).Count) { throw "gold on: $(@($o.gold) -join ', ')" }
                 # slice 1 (AMBER 11-30): a section that needs him shows ONE red number on the floor (.st-num.red); its red edge and pool are SVG, not counted here
                 $kinds = @($o.red | ForEach-Object { if ($_ -match 'node|mark') { 'node' } elseif ($_ -match 'st-needsn') { 'count' } elseif ($_ -match '^st-num st-glass red>') { 'number' } else { $_ } } | Select-Object -Unique)
-                if (@($kinds | Where-Object { $_ -notin 'node', 'count', 'number' }).Count) { throw "red on: $($kinds -join ', ')" }
+                if (@($kinds | Where-Object { $_ -ne 'number' }).Count) { throw "red on: $($kinds -join ', ')" }      # the rail's red node and the Needs-you count left with them (ruling 8)
             }
             # ---------- the studio floor (slice 1, 11-30): the first screen ----------
             $flJs = @'
@@ -544,7 +545,7 @@ return { view: sc.getAttribute('viewBox'), images: img.length, href: img.length 
                     }
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); Start-Sleep -Milliseconds 300 }
             }
-            Check 'the first screen at rest holds only the floor, the title, the numbers and the gold button''s words (and the shell''s own header words); the gold button sits at its foot right on a glass chip; nothing of today''s page is above the fold' {
+            Check 'the first screen at rest holds only the floor, the title, the numbers and the gold button''s words (and the shell''s own header words); the gold button sits at its foot right on a glass chip; nothing is under the floor (slice 3b: the floor is the whole page) and the header''s words show again on the clip view' {
                 [void](Invoke-StJs 'document.getElementById("page-stages").scrollTop=0;true'); Start-Sleep -Milliseconds 200
                 $o = Invoke-WebJsBody $ep @'
 var vw = innerWidth, vh = innerHeight, wr = document.getElementById('win').getBoundingClientRect(), out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -553,7 +554,7 @@ while (w.nextNode()) { var t = w.currentNode.textContent.trim(); if (!t) { conti
   var hid = false; for (var a = pe; a; a = a.parentElement) { if (a.hidden || getComputedStyle(a).display === 'none') { hid = true; break; } } if (!hid) { out.push(t); } }
 var g = document.getElementById('st-goldchip').getBoundingClientRect(), m = document.getElementById('st-main').getBoundingClientRect();
 var vis = function (sel) { var e = document.querySelector(sel); return e ? getComputedStyle(e).visibility : 'none'; };
-return { words: out, chip: [g.left, g.top, g.width, g.height], main: [m.left, m.top, m.width, m.height], vw: wr.right, vh: wr.bottom, iw: vw, ih: vh, status: document.getElementById('status-line').textContent, below: document.getElementById('st-below').getBoundingClientRect().top,
+return { words: out, chip: [g.left, g.top, g.width, g.height], main: [m.left, m.top, m.width, m.height], vw: wr.right, vh: wr.bottom, iw: vw, ih: vh, status: document.getElementById('status-line').textContent, below: document.getElementById('st-below').hidden, sh: document.getElementById('page-stages').scrollHeight, ch: document.getElementById('page-stages').clientHeight,
   brand: vis('#header .brand'), wordmark: vis('#header .wordmark'), statusVis: vis('#status-line'), logo: vis('#header .logo'), atFloor: document.getElementById('page-stages').classList.contains('st-atfloor'), scene: document.getElementById('st-scene').getAttribute('aria-label') };
 '@
                 $jf = Get-WsJson $wp '/api/stages'
@@ -565,10 +566,12 @@ return { words: out, chip: [g.left, g.top, g.width, g.height], main: [m.left, m.
                 [void]$wsNotes.Add("words at rest: $(@($o.words) -join ' | ')")
                 if ([Math]::Abs($o.chip[0] + $o.chip[2] - ($o.vw - 1 - 26)) -gt 2 -or [Math]::Abs($o.chip[1] + $o.chip[3] - ($o.vh - 1 - 22)) -gt 2) { throw "the gold chip is at $($o.chip -join ', ')" }
                 if ($o.main[3] -lt 44) { throw "the gold button is $($o.main[3]) px tall" }
-                if ($o.below -lt [Math]::Min($o.vh, $o.ih) - 2) { throw "today's page begins at $($o.below), above the fold" }
-                # scrolled to today's page the wordmark and the status line show as before, and back over the floor they hide again; this server finds its tools: no tool line
-                $b = Invoke-WebJsBody $ep 'var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var p = document.getElementById("page-stages"), v = function () { return getComputedStyle(document.querySelector("#header .brand")).visibility; }; p.scrollTop = document.getElementById("st-floor").offsetHeight; await w(200); var below = v(), cls = p.classList.contains("st-atfloor"); p.scrollTop = 0; await w(200); return { below: below, cls: cls, back: v(), tool: !!document.getElementById("tool-note") };'
-                if ($b.below -ne 'visible' -or $b.cls) { throw "scrolled to today's page the header's words are $($b.below) (at-floor $($b.cls))" }
+                # slice 3b (AMBER 12-01 5:56 am, ruling 8): nothing is under the floor: the screen in its place is not drawn at rest, and the page does not scroll
+                if (-not $o.below -or [int]$o.sh -gt [int]$o.ch) { throw "at rest something is under the floor: the screen under it drawn $(-not $o.below), the page $($o.sh) px in a box of $($o.ch) px" }
+                # on the clip view (a screen of its own, the floor hidden) the wordmark and the status line show as on every other page, and back on the floor they hide again;
+                # this server finds its tools: no tool line
+                $b = Invoke-WebJsBody $ep ('var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var p = document.getElementById("page-stages"), v = function () { return getComputedStyle(document.querySelector("#header .brand")).visibility; }; await window.ClipStudioStages.loadClip(' + (ConvertTo-Json $failClip) + '); await w(300); var on = v(), cls = p.classList.contains("st-atfloor"); document.getElementById("st-back").click(); for (var i = 0; i < 60 && document.getElementById("st-floor").hidden; i++) { await w(100); } await w(300); window.ClipStudioStages.panel.close(); await w(100); return { below: on, cls: cls, back: v(), tool: !!document.getElementById("tool-note") };')
+                if ($b.below -ne 'visible' -or $b.cls) { throw "on the clip view the header's words are $($b.below) (at-floor $($b.cls))" }
                 Test-WsSame $b.back 'hidden' 'the header''s words back over the floor'; Test-WsSame $b.tool $false 'a tool line on a server that found its tools'
             }
             Check 'glass: the number chips and the gold button''s chip are frosted (blur and saturate), tinted, with a hairline and a top highlight, rounded; no ancestor carries opacity, a filter, a mask, a clip-path, a blend or a transform' {
@@ -815,6 +818,24 @@ return null;
                     Test-WsSame $o.x ([string]$r.Extra) "the chip in the $($r.Id) desk ($($o.desk))"
                     if ($r.Extra) { if (-not $o.inDesk) { throw "the $($r.Id) chip is not in its desk" }; $seen += "$($r.Id): $($r.Extra)" }
                 }
+                # the recording has no chip of its own: one is made through the desk's own control (Who works on it -> You, the page's POST to the test's seats file), its
+                # chip read in the desk against the route, and the seat put back as it was
+                if (-not $seen.Count) {
+                    foreach ($r in @($jr.Rail)) {
+                        $o = Invoke-WebJsBody $ep ('var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var S = window.ClipStudioStages; S.panel.close(); await w(100); document.querySelector("#st-scene .st-press[data-key=' + $r.Id + ']").dispatchEvent(new MouseEvent("click", { bubbles: true })); await w(200); document.getElementById("st-about").click();' +
+                            ' for (var i = 0; i < 80 && !(document.getElementById("st-desktitle") && S.state.data.Desk && S.state.data.Desk.Stage === "' + $r.Id + '"); i++) { await w(100); } await w(300);' +
+                            ' var seg = document.getElementById("st-who"); if (!seg) { S.panel.close(); return { none: true }; } var radios = Array.prototype.slice.call(seg.querySelectorAll("[role=radio]")), on = radios.filter(function (b) { return b.getAttribute("aria-checked") === "true"; })[0], you = radios.filter(function (b) { return b.textContent === "You"; })[0];' +
+                            ' if (!you || you === on) { S.panel.close(); return { none: true }; } var was = on ? on.textContent : ""; you.click(); for (i = 0; i < 80 && !document.getElementById("st-deskextra"); i++) { await w(100); } await w(300);' +
+                            ' var x = document.getElementById("st-deskextra"); var got = x ? x.textContent : "", inDesk = x ? document.getElementById("st-desk").contains(x) : false, route = (S.state.data.Rail.filter(function (q) { return q.Id === "' + $r.Id + '"; })[0] || {}).Extra || "";' +
+                            ' var back = Array.prototype.filter.call(document.querySelectorAll("#st-who [role=radio]"), function (b) { return b.textContent === was; })[0]; if (back) { back.click(); } for (i = 0; i < 80 && document.getElementById("st-deskextra"); i++) { await w(100); } await w(300); var after = (S.state.data.Rail.filter(function (q) { return q.Id === "' + $r.Id + '"; })[0] || {}).Extra || ""; S.panel.close(); return { got: got, inDesk: inDesk, route: route, was: was, after: after };')
+                        if ($o.none) { continue }
+                        $jr2 = Get-WsJson $wp '/api/stages'; Test-WsSame ([string]@($jr2.Rail | Where-Object { $_.Id -eq $r.Id })[0].Extra) ([string]$r.Extra) "the $($r.Id) seat put back ($($o.was))"
+                        if (-not $o.route) { continue }
+                        Test-WsSame $o.got $o.route "the chip in the $($r.Id) desk once the seat is yours"; if (-not $o.inDesk) { throw "the $($r.Id) chip is not in its desk" }
+                        $seen += "$($r.Id): '$($o.got)' once Who works on it was set to You (then put back to $($o.was))"; break
+                    }
+                }
+                if (-not $seen.Count) { throw 'no stage''s chip could be shown on this recording, not even by making a seat yours' }
                 [void]$wsNotes.Add("ruling 3, the rail's chips in their desks: $(if ($seen.Count) { $seen -join '; ' } else { 'NONE on this recording (each desk shows none, checked)' })")
             }
             # slice 3b, ruling 7: where the held-back moments and each stage's fact lines are reached from the floor (which presses): the stage's section, About this stage, its desk
@@ -850,15 +871,15 @@ return null;
                     ' var o = { stage: S.state.data.Desk.Stage, title: document.getElementById("st-desktitle").textContent, inPanel: document.getElementById("st-panel").contains(document.getElementById("st-desk")), pick: Array.prototype.map.call(document.querySelectorAll("#st-desk .st-pick [role=radio]"), function (b) { return b.textContent; }) }; S.panel.close(); return o;') }
                 $goClip = { param($key) $kq = ConvertTo-Json -Compress -InputObject ([string]$key); Invoke-WebJsBody $ep ('var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var S = window.ClipStudioStages, row = S.state.data.Rows.filter(function (x) { return x.Key === ' + $kq + '; })[0]; if (!row) { return { err: "no row" }; } S.panel.close(); await w(100);' +
                     ' document.querySelector("#st-scene .st-press[data-key=" + row.Stage + "]").dispatchEvent(new MouseEvent("click", { bubbles: true })); await w(200); var b = Array.prototype.filter.call(document.querySelectorAll("#st-panlist .st-panrow"), function (x) { return x.getAttribute("data-key") === ' + $kq + '; })[0]; if (!b) { return { err: "not in the " + row.Stage + " panel" }; } b.click(); await w(200);' +
-                    ' document.getElementById("st-cardopen").click(); for (var i = 0; i < 80 && (document.getElementById("st-clip").hidden || !document.getElementById("st-cliptitle")); i++) { await w(100); } await w(300); var n = document.getElementById("st-clipmain");' +
-                    ' return { stage: row.Stage, title: (document.getElementById("st-cliptitle") || {}).textContent || "", shown: !document.getElementById("st-clip").hidden, next: n ? n.textContent.trim() : "" };') }
-                $back = { [void](Invoke-WebJsBody $ep 'var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; if (!document.getElementById("st-clip").hidden) { document.getElementById("st-back").click(); for (var i = 0; i < 60 && document.getElementById("st-floor").hidden; i++) { await w(100); } } window.ClipStudioStages.panel.close(); return 1;') }
+                    ' document.getElementById("st-cardopen").click(); for (var i = 0; i < 150 && (document.getElementById("st-clip").hidden || !document.getElementById("st-cliptitle")); i++) { await w(100); } await w(300); var n = document.getElementById("st-clipmain");' +
+                    ' return { stage: row.Stage, title: (document.getElementById("st-cliptitle") || {}).textContent || "", shown: !document.getElementById("st-clip").hidden, next: n ? n.textContent.trim() : "", view: S.state.view, pan: JSON.stringify(S.panel.state()) };') }
+                $back = { [void](Invoke-WebJsBody $ep 'var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; if (!document.getElementById("st-clip").hidden) { document.getElementById("st-back").click(); for (var i = 0; i < 60 && document.getElementById("st-floor").hidden; i++) { await w(100); } for (i = 0; i < 60 && document.getElementById("st-panel").hidden; i++) { await w(100); } await w(200); } window.ClipStudioStages.panel.close(); return 1;') }
                 foreach ($kind in 'stopped', 'story', 'seat', 'ready') {
                     $items = @($jn.Needs.Items | Where-Object { $_.Kind -eq $kind })
                     if ($kind -eq 'stopped') {
                         $keys = @($items | ForEach-Object { [string]$_.Button.Clip }); $how = 'its items'
                         if (-not $keys.Count) { $keys = @(@($jn.Rows | Where-Object { $_.Kind -eq 'clip' -and $_.Counted })[0].Key); $how = 'NO ITEM on this recording: the route on the first clip row' }
-                        foreach ($k in $keys) { $cj = Get-WsJson $wp ("/api/stages/clip?rec=$refQ&clip=" + [Uri]::EscapeDataString($k)); $o = & $goClip $k; if ($o.err -or -not $o.shown) { throw "stopped $k : $($o.err) shown $($o.shown)" }; Test-WsSame $o.title ([string]$cj.Name) "stopped $k : its clip view"; & $back }
+                        foreach ($k in $keys) { $cj = Get-WsJson $wp ("/api/stages/clip?rec=$refQ&clip=" + [Uri]::EscapeDataString($k)); $o = & $goClip $k; if ($o.err -or -not $o.shown) { throw "stopped $k : $($o.err) shown $($o.shown) (view $($o.view), panel $($o.pan))" }; Test-WsSame $o.title ([string]$cj.Name) "stopped $k : its clip view"; & $back }
                         $said += "stopped ($how, $($keys.Count)): row in its section's panel, card, Open clip, the clip view"
                     } elseif ($kind -in 'story', 'seat') {
                         $stages = @($items | ForEach-Object { [string]$_.Button.Stage } | Select-Object -Unique); $how = 'its items'
@@ -1079,7 +1100,7 @@ return { open: !P.hidden, key: S.key, mode: S.mode, clip: S.clip, shown: !C.hidd
                     [void](Invoke-StJs 'document.getElementById("st-cardopen").click();true')
                     if (-not (Wait-WebJs $ep ('!document.getElementById("st-clip").hidden && !!document.getElementById("st-cliptitle") && document.getElementById("st-cliptitle").textContent === ' + (ConvertTo-Json -InputObject ([string]$cj.Name))) 15000)) { throw "$way : the clip view did not open" }
                     Wait-StMs 300
-                    $v = Invoke-WebJsBody $ep 'var p = document.getElementById("page-stages"), c = document.getElementById("st-clip").getBoundingClientRect(); return { floor: document.getElementById("st-floor").hidden, rec: document.getElementById("st-rec").hidden, atFloor: p.classList.contains("st-atfloor"), brand: getComputedStyle(document.querySelector("#header .brand")).visibility, status: getComputedStyle(document.getElementById("status-line")).visibility, top: c.top, scroll: p.scrollTop, panel: !document.getElementById("st-panel").hidden, sendSeats: document.querySelectorAll("#st-sendseat [role=radio]").length };'
+                    $v = Invoke-WebJsBody $ep 'var p = document.getElementById("page-stages"), c = document.getElementById("st-clip").getBoundingClientRect(); return { floor: document.getElementById("st-floor").hidden, rec: !document.getElementById("st-rec"), atFloor: p.classList.contains("st-atfloor"), brand: getComputedStyle(document.querySelector("#header .brand")).visibility, status: getComputedStyle(document.getElementById("status-line")).visibility, top: c.top, scroll: p.scrollTop, panel: !document.getElementById("st-panel").hidden, sendSeats: document.querySelectorAll("#st-sendseat [role=radio]").length };'
                     if (-not $v.floor -or -not $v.rec -or $v.panel) { throw "$way : the floor ($($v.floor)), today's page ($($v.rec)) or the panel ($($v.panel)) is drawn behind the clip view" }
                     if ($v.atFloor -or $v.brand -ne 'visible' -or $v.status -ne 'visible') { throw "$way : the header over the clip view: at-floor $($v.atFloor), words $($v.brand), status $($v.status)" }
                     if ([double]$v.top -gt 200 -or [double]$v.scroll -ne 0) { throw "$way : the clip view starts at $($v.top) (scrolled $($v.scroll))" }
@@ -1272,24 +1293,14 @@ return nodes.length;
                 $o = Invoke-WebJsBody $ep 'var S = window.ClipStudioStages, out = false, nb = String.fromCharCode(160); ["understand", "story", "cut", "look", "sound", "check", "post"].forEach(function (k) { S.panel.open(k); if (document.getElementById("page-stages").textContent.indexOf(nb) >= 0) { out = true; } var b = document.querySelector("#st-panlist .st-panrow.clip"); if (b) { b.click(); if (document.getElementById("page-stages").textContent.indexOf(nb) >= 0) { out = true; } } }); S.panel.close(); return out || document.getElementById("page-stages").textContent.indexOf(nb) >= 0;'
                 if ($o) { throw 'a no-break space is written on the Stages page' }
             }
-            # slice 3: the same controls, reached through the floor: a rail job opens its desk in its section's panel; a clip's card gives Open clip; All clips comes back to the floor
-            Check 'the controls respond: a rail job shows its desk (in its section''s panel on the floor); a clip''s card shows Open clip; Open clip shows the clip, and its All clips comes back to the floor; Show how it works opens' {
-                $o = Invoke-StJs '(async function(){var w=function(ms){return new Promise(function(r){setTimeout(r,ms);});};var r={};var S=window.ClipStudioStages;document.querySelector(".ui-step[data-stage=cut]").click();for(var i=0;i<60&&!(document.getElementById("st-desktitle")&&document.getElementById("st-desktitle").textContent==="Editor");i++){await w(100);}r.desk=document.getElementById("st-desktitle").textContent;r.inPanel=document.getElementById("st-panel").contains(document.getElementById("st-desk"));r.top=document.getElementById("page-stages").scrollTop;r.cutrows=document.querySelectorAll("#st-deskbody .st-cut").length;document.querySelector("#st-how > button").click();await w(100);r.how=document.querySelectorAll("#st-how .st-howcols .col").length;var row=S.state.data.Rows.filter(function(x){return x.Kind==="clip"&&x.Counted;})[0];S.panel.open(row.Stage);S.panel.card(row.Key);r.opened=document.getElementById("st-cardopen").textContent.trim();document.getElementById("st-cardopen").click();for(i=0;i<60&&(!document.getElementById("st-cliptitle")||document.getElementById("st-clip").hidden);i++){await w(100);}r.clip=document.getElementById("st-cliptitle").textContent;r.seats=document.querySelectorAll("#st-sendseat [role=radio]").length;Array.prototype.filter.call(document.querySelectorAll("#st-clip button"),function(x){return x.textContent==="All clips";})[0].click();for(i=0;i<60&&document.getElementById("st-floor").hidden;i++){await w(100);}r.back=!document.getElementById("st-floor").hidden;S.panel.close();return JSON.stringify(r);})()' | ConvertFrom-Json
+            # slice 3b: the same controls, reached through the floor: a section pressed and About this stage open its desk in its panel; a clip's card gives Open clip; All clips comes back to the floor
+            Check 'the controls respond: a section pressed and About this stage show its desk (in its section''s panel on the floor); a clip''s card shows Open clip; Open clip shows the clip, and its All clips comes back to the floor; Show how it works opens' {
+                $o = Invoke-StJs '(async function(){var w=function(ms){return new Promise(function(r){setTimeout(r,ms);});};var r={};var S=window.ClipStudioStages;document.querySelector("#st-scene .st-press[data-key=cut]").dispatchEvent(new MouseEvent("click",{bubbles:true}));await w(200);document.getElementById("st-about").click();for(var i=0;i<60&&!(document.getElementById("st-desktitle")&&document.getElementById("st-desktitle").textContent==="Editor");i++){await w(100);}r.desk=document.getElementById("st-desktitle").textContent;r.inPanel=document.getElementById("st-panel").contains(document.getElementById("st-desk"));r.top=document.getElementById("page-stages").scrollTop;r.cutrows=document.querySelectorAll("#st-deskbody .st-cut").length;document.querySelector("#st-how > button").click();await w(100);r.how=document.querySelectorAll("#st-how .st-howcols .col").length;var row=S.state.data.Rows.filter(function(x){return x.Kind==="clip"&&x.Counted;})[0];S.panel.open(row.Stage);S.panel.card(row.Key);r.opened=document.getElementById("st-cardopen").textContent.trim();document.getElementById("st-cardopen").click();for(i=0;i<60&&(!document.getElementById("st-cliptitle")||document.getElementById("st-clip").hidden);i++){await w(100);}r.clip=document.getElementById("st-cliptitle").textContent;r.seats=document.querySelectorAll("#st-sendseat [role=radio]").length;Array.prototype.filter.call(document.querySelectorAll("#st-clip button"),function(x){return x.textContent==="All clips";})[0].click();for(i=0;i<60&&document.getElementById("st-floor").hidden;i++){await w(100);}r.back=!document.getElementById("st-floor").hidden;S.panel.close();return JSON.stringify(r);})()' | ConvertFrom-Json
                 if ($o.opened -notmatch '(?i)open clip') { throw "opened: $($o.opened)" }
                 Test-WsSame $o.desk 'Editor' 'the desk after pressing Cut'; if (-not $o.inPanel -or [double]$o.top -ne 0) { throw "the rail's desk: in the panel $($o.inPanel), page scrolled $($o.top)" }; if ($o.cutrows -lt 1) { throw 'no cut list' }
                 if (-not $o.clip) { throw 'the clip did not open' }; Test-WsSame $o.seats 5 'send-back seats'; if (-not $o.back) { throw 'All clips did not come back to the floor' }; Test-WsSame $o.how 3 'how it works columns'
             }
-            Check 'the rail is the framework''s: each stage shows its number AND the word of its state (a tick on done), one tab stop, the state''s word is the route''s (Get-StStateWord)' {
-                $j3 = Get-WsJson $wp '/api/stages'
-                $o = Invoke-WebJsBody $ep 'return { steps: Array.prototype.map.call(document.querySelectorAll("#st-rail .ui-step"), function (b) { var m = b.querySelector(".mark"); return { w: m.textContent, n: b.querySelector(".num").textContent, tick: !!m.querySelector("svg"), cls: b.className, stop: b.tabIndex === 0 }; }), old: document.querySelectorAll(".st-rail, .st-step").length };'
-                Test-WsSame @($o.steps).Count 7 'rail items'; Test-WsSame $o.old 0 'the page''s own rail is gone'
-                for ($i = 0; $i -lt 7; $i++) {
-                    $r = @($j3.Rail)[$i]; $x = @($o.steps)[$i]
-                    $ww = @{ 'done' = 'Done'; 'needs you' = 'Needs you'; 'ready' = 'Ready'; 'held' = 'Held'; 'to do again' = 'To do again'; 'not used' = 'Not used' }[[string]$r.State]; if (-not $ww) { $ww = 'Not done yet' }; Test-WsSame $r.Word $ww "route word of stage $($r.Id)"; Test-WsSame $x.w $r.Word "word of stage $($r.Id)"; Test-WsSame $x.n ([string]$r.Number) "number of stage $($r.Id)"
-                    if (($r.State -eq 'done') -ne $x.tick) { throw "the tick of stage $($r.Id): $($x.tick), state $($r.State)" }
-                }
-                Test-WsSame @($o.steps | Where-Object { $_.stop }).Count 1 'tab stops in the rail'
-            }
+            # slice 3b (ruling 8): the rail left the page; its state words are each section's press's name and the panel head's (checked with the slice 3b list below)
             Check 'records are shown whole: the desk''s "Job N of 7" line, the clip picker''s full names, and a clip''s history lines, wrapped and never cut with "..."' {
                 $j4 = Get-WsJson $wp '/api/stages?stage=sound'; $dk = $j4.Desk
                 if (@($dk.Pick).Count -lt 2) { throw 'no clip picker to look at' }
@@ -1317,31 +1328,33 @@ return nodes.length;
                     if (-not (Wait-WebJs $ep ('!document.getElementById("st-clip").hidden && !!document.getElementById("st-cliptitle") && document.getElementById("st-cliptitle").textContent === ' + (ConvertTo-Json -InputObject ([string]$cj.Name))) 15000)) { throw "the clip did not open for $(ConvertTo-Json -Compress -InputObject $arg)" }
                 }
                 [void](Invoke-WebJsBody $ep ('ClipStudio.showPage("stages", { rec: "' + $refName + '" }); return 1;'))
-                if (-not (Wait-WebJs $ep '!document.getElementById("st-rec").hidden && document.getElementById("st-clip").hidden' 15000)) { throw 'stages { rec } did not open the recording' }
+                if (-not (Wait-WebJs $ep '!document.getElementById("st-floor").hidden && document.getElementById("st-clip").hidden' 15000)) { throw 'stages { rec } did not open the recording' }
             }
-            # slice 3: the reading order starts on the floor (its sections, the title, the gold button), then what stays below it (the rail, the Needs-you list); the clips
-            # list and Open its folder left the page, so a row's Space is a section's (checked with the panel) and the walk starts at the first section
-            Check 'the keyboard: Tab goes sections, title, gold button, then the rail and the Needs-you list in reading order; Enter on a rail job opens its desk; the focused control shows a ring' {
-                [void](Invoke-StJs 'document.activeElement&&document.activeElement.blur();window.scrollTo(0,0);document.getElementById("page-stages").scrollTop=0;true')
+            # slice 3b: the reading order is the floor's alone (its sections, the title, the gold button): the rail and the Needs-you list left the page (ruling 8)
+            Check 'the keyboard: Tab goes sections, title, gold button, and nothing of the page after them (no rail, no Needs-you list); Enter on a section opens its panel; the focused control shows a ring' {
+                [void](Invoke-StJs 'window.ClipStudioStages.panel.close();document.activeElement&&document.activeElement.blur();window.scrollTo(0,0);document.getElementById("page-stages").scrollTop=0;true')
                 [void](Invoke-StJs 'document.querySelector("#st-scene .st-press").focus();true')
-                $seq = @(); for ($i = 0; $i -lt 12; $i++) { Send-StKey 'Tab'; $seq += (Invoke-StJs 'var a=document.activeElement;(a.id||(typeof a.className==="string"?a.className:"")||a.getAttribute("class")||a.tagName)+":"+(a.getAttribute("data-stage")||a.getAttribute("data-key")||a.textContent.trim().slice(0,24))') }
+                $seq = @(); for ($i = 0; $i -lt 9; $i++) { Send-StKey 'Tab'; $seq += (Invoke-StJs 'var a=document.activeElement;(document.getElementById("page-stages").contains(a)?"":"OUT ")+(a.id||(typeof a.className==="string"?a.className:"")||a.getAttribute("class")||a.tagName)+":"+(a.getAttribute("data-stage")||a.getAttribute("data-key")||a.textContent.trim().slice(0,24))') }
                 [void]$wsNotes.Add("Tab order from the first section: $($seq -join ' | ')")
-                $iMain = [array]::IndexOf(@($seq | ForEach-Object { $_ -match '^st-main' }), $true); $iRail = [array]::IndexOf(@($seq | ForEach-Object { $_ -match 'ui-step' }), $true); $iRow = [array]::IndexOf(@($seq | ForEach-Object { $_ -match 'st-needbtn' }), $true)
-                if (-not ($iMain -ge 0 -and $iRail -gt $iMain -and $iRow -gt $iRail)) { throw "order: $($seq -join ' | ')" }
-                if (@($seq | Where-Object { $_ -match 'ui-step' }).Count -ne 1) { throw 'the rail takes more than one Tab stop (Left and Right move inside it)' }
-                $ring = Invoke-StJs 'var a=document.activeElement;var s=getComputedStyle(a);s.outlineStyle+" "+s.outlineWidth'; if ($ring -notmatch '^solid [1-9]') { throw "no focus ring: $ring" }
-                [void](Invoke-StJs 'document.querySelector(".ui-step[data-stage=check]").focus();true'); Send-StKey 'Enter'
-                $t = Invoke-StJs 'new Promise(function(res){var n=0;(function t(){var e=document.getElementById("st-desktitle"),d=e?e.textContent:"";if(d==="Check"||n++>80){res(d);}else{setTimeout(t,100);}})();})'; Test-WsSame $t 'Check' 'Enter on the Check job'
+                $iTitle = [array]::IndexOf(@($seq | ForEach-Object { $_ -match '^st-floortitle' }), $true); $iMain = [array]::IndexOf(@($seq | ForEach-Object { $_ -match '^st-main' }), $true)
+                if (-not ($iTitle -ge 0 -and $iMain -gt $iTitle)) { throw "order: $($seq -join ' | ')" }
+                $after = @($seq | Select-Object -Skip ($iMain + 1) | Where-Object { $_ -notmatch '^OUT ' }); if ($after.Count) { throw "after the gold button the page still takes Tab stops: $($after -join ' | ')" }
+                if (@($seq | Where-Object { $_ -match 'ui-step|st-needbtn' }).Count) { throw "a rail or Needs-you stop: $($seq -join ' | ')" }
+                [void](Invoke-StJs 'document.getElementById("st-main").focus();true'); Send-StKey 'Tab'; Send-WebKey $ep 'Tab' -Shift
+                $ring = Invoke-StJs 'var a=document.activeElement;var s=getComputedStyle(a);a.id+" "+s.outlineStyle+" "+s.outlineWidth'; if ($ring -notmatch '^st-main solid [1-9]') { throw "no focus ring: $ring" }
+                [void](Invoke-StJs 'document.querySelector("#st-scene .st-press[data-key=check]").focus();true'); Send-StKey 'Enter'; Wait-StMs 300
+                Test-WsSame (Invoke-StJs 'window.ClipStudioStages.panel.state().key') 'check' 'Enter on the Check section opens its panel'
                 [void](Invoke-StJs 'window.ClipStudioStages.panel.close();true')
             }
-            # slice 3, part 3 (FORGE's spec): what was below the floor, item by item. Each one that left is reachable on the floor (the proof here, one line each); each one
-            # that stays says something said nowhere else (kept for AMBER's ruling). While anything stays below the floor the page scrolls: measured and said, not hidden.
-            Check 'slice 3, part 3: below the floor are only the kept parts (crumb, title, short line, the recording''s count, the job''s status line, the rail, the Needs-you list); each part that left is reachable on the floor' {
+            # slice 3b (AMBER 12-01 5:56 am, rulings 5, 6 and 8): nothing is below the floor. What was there, item by item, and where it is now: the crumb and 'Nothing is
+            # waiting...' dropped (ruling 5); the title's count and short line in its menu (1); the job's words beside the gold chip (2); the rail's chips and fact lines in
+            # each stage's desk (3, 7), its state words on each section's press; a clip's whole reason in its card (4); each Needs-you button through a section's panel (8,
+            # its own check). The page does not scroll at rest at 1448 x 860 and 1500 x 950, menu folded and open: the floor is the page.
+            Check 'slice 3b, rulings 5 and 8: nothing is below the floor (no crumb, title, short line, count, rail, Needs-you list, desk, old list or picker there); each old clip and moment is reachable on the floor; the page does not scroll at rest at 1448 x 860 and 1500 x 950, menu folded and open' {
                 $o = Invoke-WebJsBody $ep @'
-var S = window.ClipStudioStages, d = S.state.data, B = document.getElementById('st-below'), R = document.getElementById('st-rec');
-var gone = ['st-newer', 'st-older', 'st-folder', 'st-folderline', 'st-rows', 'st-clipscount'].filter(function (id) { return !!document.getElementById(id); });
-var kept = ['st-crumb', 'st-title', 'st-sub', 'st-reccount', 'st-status', 'st-rail', 'st-needslist'].filter(function (id) { var e = document.getElementById(id); return !e || !R.contains(e); });
-var out = { gone: gone, keptMissing: kept, deskBelow: !!(document.getElementById('st-desk') && R.contains(document.getElementById('st-desk'))), goldOnFloor: document.getElementById('st-floor').contains(document.getElementById('st-main')) };
+var S = window.ClipStudioStages, d = S.state.data, B = document.getElementById('st-below');
+var gone = ['st-rec', 'st-crumb', 'st-title', 'st-sub', 'st-reccount', 'st-rail', 'st-needslist', 'st-needsn', 'st-newer', 'st-older', 'st-folder', 'st-folderline', 'st-rows', 'st-clipscount'].filter(function (id) { return !!document.getElementById(id); });
+var out = { gone: gone, belowDrawn: !B.hidden, belowHolds: Array.prototype.map.call(B.children, function (c) { return c.id || c.className; }).join(','), status: document.getElementById('st-floor').contains(document.getElementById('st-status')), goldOnFloor: document.getElementById('st-floor').contains(document.getElementById('st-main')), deskBelow: !!(document.getElementById('st-desk') && B.contains(document.getElementById('st-desk'))), text: document.getElementById('page-stages').textContent };
 // each clip and moment of the old list: where it is now
 out.rows = d.Rows.map(function (r) {
   if (r.Counted && r.Kind === 'clip') { S.panel.open(r.Stage); var inP = Array.prototype.some.call(document.querySelectorAll('#st-panlist .st-panrow'), function (b) { return b.getAttribute('data-key') === r.Key; }); S.panel.close(); return r.Key + ': ' + (inP ? 'panel ' + r.Stage + ', its card' : 'NOT IN ITS PANEL'); }
@@ -1349,34 +1362,42 @@ out.rows = d.Rows.map(function (r) {
   if (r.Kind === 'clip') { return r.Key + ': ' + (r.Still ? 'the Library (a finished file), and the Story desk' : 'NOT REACHABLE'); }
   return r.Key + ': the Story desk';
 });
-out.menu = ['st-mnewer', 'st-molder', 'st-mfolder'].filter(function (id) { return !!document.getElementById(id); }).length;
+out.menu = ['st-mnewer', 'st-molder', 'st-mfolder', 'st-mcount', 'st-msub'].filter(function (id) { return !!document.getElementById(id); }).length;
+out.press = Array.prototype.map.call(document.querySelectorAll('#st-scene .st-press'), function (p) { return p.getAttribute('data-key') + '=' + p.getAttribute('aria-label'); });
 return out;
 '@
-                if (@($o.gone).Count) { throw "still below the floor: $(@($o.gone) -join ', ')" }
-                if (@($o.keptMissing).Count) { throw "a kept part is not below the floor: $(@($o.keptMissing) -join ', ')" }
-                if ($o.deskBelow) { throw 'the desk is below the floor' }; if (-not $o.goldOnFloor) { throw 'the gold button is not on the floor' }
-                Test-WsSame $o.menu 3 'Newer, Older and Open its folder in the title''s menu'
+                $jq = Get-WsJson $wp '/api/stages'
+                if (@($o.gone).Count) { throw "still on the page: $(@($o.gone) -join ', ')" }
+                if ($o.belowDrawn) { throw "the screen under the floor is drawn at rest (it holds $($o.belowHolds))" }
+                Test-WsSame $o.belowHolds 'st-band,st-empty,st-clip' 'under the floor''s place only the band, the empty line and the clip view (shown with the floor hidden)'
+                if ($o.deskBelow -or -not $o.goldOnFloor -or -not $o.status) { throw "the desk below $($o.deskBelow), the gold button on the floor $($o.goldOnFloor), the job's words on the floor $($o.status)" }
+                foreach ($gw in @([string]$jq.Rec.Crumb, [string]$jq.Needs.None)) { if ($gw -and ([string]$o.text).Contains($gw)) { throw "ruling 5: '$gw' is still said on the page" } }
+                Test-WsSame $o.menu 5 'Newer, Older, Open its folder, the count and the short line in the title''s menu'
+                # the rail's state word of each stage is said by its section's press (the press's name: the stage's name and the word)
+                foreach ($r in @($jq.Rail)) {
+                    $ww = @{ 'done' = 'Done'; 'needs you' = 'Needs you'; 'ready' = 'Ready'; 'held' = 'Held'; 'to do again' = 'To do again'; 'not used' = 'Not used' }[[string]$r.State]; if (-not $ww) { $ww = 'Not done yet' }; Test-WsSame $r.Word $ww "route word of stage $($r.Id)"
+                    $st0 = @($jq.Stations | Where-Object { $_.Key -eq $r.Id })[0]; Test-WsSame (@($o.press | Where-Object { $_ -like "$($r.Id)=*" })[0]) "$($r.Id)=$($st0.Name): $($r.Word)" "the $($r.Id) press says the rail's word"
+                }
                 $bad = @($o.rows | Where-Object { $_ -match 'NOT' }); if ($bad.Count) { throw "not reachable: $($bad -join '; ')" }
-                # the Story desk holds every held-back moment (by its title) and every waiting moment: the old list's held rows
-                $sd = Get-WsJson $wp '/api/stages?stage=story'; $txt = ($sd.Desk.Body | ConvertTo-Json -Depth 12 -Compress)
-                foreach ($r in @($sd.Rows | Where-Object { $_.Kind -eq 'held' })) { if ($txt.IndexOf(([string]$r.Name), [StringComparison]::Ordinal) -lt 0) { throw "the held-back moment '$($r.Name)' is not on the Story desk" } }
-                [void]$wsNotes.Add("part 3, each old row: $(@($o.rows) -join '; ')")
-                # the page at rest: does it scroll (it does while anything stays below the floor), at 1448 x 860 and 1500 x 950, menu folded and open
-                $sc = @()
+                [void]$wsNotes.Add("slice 3b, each old row: $(@($o.rows) -join '; ')")
+                # the page at rest does not scroll (the test that says so goes green by the removal, AMBER: never by loosening), at both sizes, menu folded and open
+                $sc = @(); $scrolls = @()
                 try {
                     foreach ($sz in @(@(1448, 860), @(1500, 950))) {
                         [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
                         foreach ($mn in 'folded', 'open') {
                             $want = $(if ($mn -eq 'open') { 'true' } else { 'false' })
                             if ([string](Invoke-StJs 'String(ClipStudio.menu.open)') -ne $want) { [void](Invoke-StJs 'document.getElementById("menu-toggle").click();true'); [void](Wait-WebJs $ep "ClipStudio.menu.open === $want" 5000); Wait-StMs 500 }
-                            $m = Invoke-WebJsBody $ep 'var p = document.getElementById("page-stages"); return { sh: p.scrollHeight, ch: p.clientHeight, fl: document.getElementById("st-floor").offsetHeight };'
-                            $sc += "$($sz -join ' x ') menu $mn : the floor $($m.fl) px, the page $($m.sh) px in a box of $($m.ch) px ($(if ([int]$m.sh -gt [int]$m.ch) { 'scrolls' } else { 'does not scroll' }))"
+                            $m = Invoke-WebJsBody $ep 'var p = document.getElementById("page-stages"); p.scrollTop = 100000; var top = p.scrollTop; p.scrollTop = 0; return { sh: p.scrollHeight, ch: p.clientHeight, fl: document.getElementById("st-floor").offsetHeight, top: top };'
+                            $sc += "$($sz -join ' x ') menu $mn : the floor $($m.fl) px, the page $($m.sh) px in a box of $($m.ch) px, scrolled as far as it goes: $($m.top) px"
                             if ([int]$m.fl -ne [int]$m.ch) { throw "$($sz -join ' x ') menu $mn : the floor is $($m.fl) px in a box of $($m.ch) px" }
+                            if ([int]$m.sh -gt [int]$m.ch -or [int]$m.top -ne 0) { $scrolls += "$($sz -join ' x ') menu $mn" }
                         }
                         if ([string](Invoke-StJs 'String(ClipStudio.menu.open)') -eq 'true') { [void](Invoke-StJs 'document.getElementById("menu-toggle").click();true'); [void](Wait-WebJs $ep 'ClipStudio.menu.open === false' 5000); Wait-StMs 500 }
                     }
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); Wait-StMs 300 }
-                [void]$wsNotes.Add("part 3, the page at rest: $($sc -join '; ')")
+                [void]$wsNotes.Add("slice 3b, the page at rest: $($sc -join '; ')")
+                if ($scrolls.Count) { throw "the page scrolls at rest: $($scrolls -join '; ')" }
             }
             Check 'every control on the page is at least 44 px tall (ruling 10), measured' {
                 $small = Invoke-StJs 'JSON.stringify(Array.prototype.filter.call(document.querySelectorAll("#page-stages button, #page-stages input, #page-stages textarea, #page-stages [role=radio], #page-stages [role=tab], #page-stages [role=switch]"),function(e){return e.offsetParent&&e.getBoundingClientRect().height<43.5;}).map(function(e){return (e.id||e.className)+" "+Math.round(e.getBoundingClientRect().height)+": "+e.textContent.trim().slice(0,20);}))' | ConvertFrom-Json
@@ -1395,7 +1416,7 @@ return out;
                 $out = Join-Path $wsTmp "inventory-$($PSVersionTable.PSVersion.Major).txt"; [IO.File]::WriteAllLines($out, [string[]]@($all | Select-Object -Unique))
                 if ($env:CLIPSTUDIO_WEB_STAGES_INVENTORY) { Copy-Item -LiteralPath $out -Destination $env:CLIPSTUDIO_WEB_STAGES_INVENTORY -Force }
                 [void]$wsNotes.Add("inventory: $(@($all | Select-Object -Unique).Count) controls listed")
-                foreach ($w in 'tab: 4, Look', 'radio: Automatic', 'button: Save the headline', 'button: Up', 'button: Down', 'button: Hold it back', 'button: Open it', 'button: Move the times', 'button: Put it back', 'button: Start 1 s earlier', 'button: Take it out', 'Take out from', 'radio: The person on the left of the camera', 'how it works', 'button: Change the plan', 'A new rule for this job', 'button: Add it as a rule for this job', 'What the next job must keep', 'button: Save your note', 'clip | button: Send back to', 'clip | textarea: Your note', 'clip | switch: Make this a rule', 'clip | button: Pass it anyway', 'clip | button: All clips', 'button: Open its folder', 'floor | button: Open clip',
+                foreach ($w in 'radio: Automatic', 'button: Save the headline', 'button: Up', 'button: Down', 'button: Hold it back', 'button: Open it', 'button: Move the times', 'button: Put it back', 'button: Start 1 s earlier', 'button: Take it out', 'Take out from', 'radio: The person on the left of the camera', 'how it works', 'button: Change the plan', 'A new rule for this job', 'button: Add it as a rule for this job', 'What the next job must keep', 'button: Save your note', 'clip | button: Send back to', 'clip | textarea: Your note', 'clip | switch: Make this a rule', 'clip | button: Pass it anyway', 'clip | button: All clips', 'button: Open its folder', 'floor | button: Open clip',
                     'button: Understand: ', 'button: Story: ', 'button: Cut: ', 'button: Look: ', 'button: Sound: ', 'button: Check: ', 'button: Post: ',
                     # slice 2, one line each: the title is a button now (it opens the menu); a section's panel lists its clips, each a button (it opens today's clip view: checked by name in the panel's own check);
                     # 'About this stage' (AMBER's ruled words) puts the desk in the panel; the crumb button with the stage's name (no number since 12-01 3:16 am: 'Look', was
@@ -1465,6 +1486,24 @@ return { rowCount: n, rows: rows.join(' ## '), clip: clip, title: title, clipSho
             }
         } catch { $script:fail++; Write-Output "  FAIL  no Hook cut left in what Stages draws: the check could not be set up  ->  $($_.Exception.Message)" }
         finally { if ($eh) { Stop-WebEdge $eh }; if ($wh) { Stop-WsServer $wh } }
+        # ---------- slice 3b, ruling 6 (AMBER 12-01 5:56 am): with no recording the empty line stays the page (the floor hidden, as today) ----------
+        # A server on an empty recordings folder of the test's own, in a browser of its own: Stages shows the engine's EmptyLine (Stages-Model.ps1 Get-StPage) and nothing else of
+        # the page; no floor, no gold button, no title menu.
+        $we = $null; $ee = $null
+        try {
+            $noRecs = Join-Path $wsTmp 'recs-none'; [void](New-Item -ItemType Directory -Force $noRecs)
+            $we = Start-WsServer -Recs $noRecs; $ee = Start-WebEdge "$($we.Url)&page=stages&menu=folded" -TmpDir $wsTmp
+            $je = Get-WsJson $we '/api/stages'
+            [void](Wait-WebJs $ee "document.documentElement.getAttribute('data-ready') === '1' && !!document.getElementById('st-empty') && !document.getElementById('st-empty').hidden" 30000)
+            $o = Invoke-WebJsBody $ee 'var e = document.getElementById("st-empty"), r = e.getBoundingClientRect(), vis = function (id) { var x = document.getElementById(id); return !!x && !x.hidden && x.getBoundingClientRect().width > 0 && getComputedStyle(x).visibility === "visible"; }; return { text: e.textContent, shown: vis("st-empty"), inWin: r.top >= 0 && r.bottom <= innerHeight, floor: document.getElementById("st-floor").hidden, below: !document.getElementById("st-below").hidden, main: vis("st-main"), menu: vis("st-titlemenu"), clip: vis("st-clip") };'
+            Check 'slice 3b, ruling 6: with no recording the page is the empty line (the engine''s words, in the window), the floor hidden, no gold button, no title menu, no clip view' {
+                if (-not $je.Empty) { throw 'the server on an empty folder did not say Empty' }
+                Test-WsSame $o.text ([string]$je.EmptyLine) 'the empty line (the engine''s)'
+                if (-not $o.shown -or -not $o.inWin -or -not $o.floor -or -not $o.below -or $o.main -or $o.menu -or $o.clip) { throw "the empty page: line shown $($o.shown) in the window $($o.inWin), floor hidden $($o.floor), the screen under it drawn $($o.below), gold $($o.main), menu $($o.menu), clip view $($o.clip)" }
+                [void]$wsNotes.Add("ruling 6, the empty page: '$($o.text)'")
+            }
+        } catch { $script:fail++; Write-Output "  FAIL  slice 3b, ruling 6: the empty page could not be set up  ->  $($_.Exception.Message)" }
+        finally { if ($ee) { Stop-WebEdge $ee }; if ($we) { Stop-WsServer $we } }
         # ---------- the title's one place and the missing-tool line beside the mark (AMBER 12:03 to 12:08 am, 12-01) ----------
         # Two servers on the scratch recording, each in a browser of its own: one finds its tools (no line), one sends Missing (-NoTools: the line is drawn). At 1448 x 860 and
         # 1500 x 950, menu folded and open: the title's text box is the same with and without the line (the title never moves); it is at least $stTitleClear px from every prop and

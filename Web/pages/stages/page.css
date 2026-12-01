@@ -2,14 +2,14 @@
    under each; a box stays only round a thumbnail and a text field. Red only on the rail's stopped stage and the Needs you count (ruling 3). Every colour is a
    ui.css variable; every rule is scoped under #page-stages. */
 /* The studio floor (slice 1, 11-30). The page's box runs from the strip to the window's right edge, top to bottom (the host is 26 px in from the strip, 76 px down and
-   22 px up from its foot, and while Stages is shown it reaches the window's right edge: app.css #content.fill), and scrolls: the floor is its first window height, today's page follows under it with its old
-   26 px margins (and its old 8 px at the right). Beside the open menu the whole box starts --menu-beside in (app.css, data-fluid="beside"), floor and all. The scroll
-   bar is not drawn, so the first screen holds only the floor; the wheel, the keys and a press on a section still reach today's page. */
+   22 px up from its foot, and while Stages is shown it reaches the window's right edge: app.css #content.fill). The floor is one window high and is the whole page (slice 3b): nothing is under it. The clip view and the empty line are screens of their own in its
+   place (the floor hidden), with the old 26 px margins (and 8 px at the right), and they scroll. Beside the open menu the whole box starts --menu-beside in (app.css,
+   data-fluid="beside"), floor and all. The scroll bar is not drawn. */
 #page-stages { position: absolute; left: -26px; right: 0; top: -76px; bottom: -22px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
 #page-stages::-webkit-scrollbar { width: 0; height: 0; }
 #page-stages .st-below { padding-bottom: 22px; }
 #page-stages .st-band { position: sticky; top: 0; height: calc(76px + var(--tool-h, 0px)); background: var(--top); }      /* the window above the host, as it was: the header lies on it */
-#page-stages .st-below > #st-empty, #page-stages .st-below > #st-rec, #page-stages .st-below > #st-clip { margin-left: 26px; margin-right: 34px; }
+#page-stages .st-below > #st-empty, #page-stages .st-below > #st-clip { margin-left: 26px; margin-right: 34px; }
 #page-stages .st-floor { position: relative; height: 100%; overflow: hidden; background: var(--studio-ground); }
 #page-stages #st-scene { position: absolute; display: block; }
 #page-stages .st-dim { fill: var(--studio-dim); fill-opacity: var(--studio-dim-level); pointer-events: none; }
@@ -102,47 +102,19 @@
    it and never inside it (only a pair wider than its whole column wraps inside itself). On top of that the short lines that wrap are broken evenly, and the sentences keep their last line from
    being one word, where the browser can do it. */
 #page-stages .keep { display: inline-block; max-width: 100%; }
-#page-stages .st-title, #page-stages .st-row .n1, #page-stages .st-row .where, #page-stages .st-row .checks, #page-stages .ui-step .rhead, #page-stages .ui-step .rsub, #page-stages .st-needbtn .short, #page-stages .st-needbtn .who { text-wrap: balance; }
-#page-stages .st-line, #page-stages .st-sub, #page-stages .st-says, #page-stages .st-pair .v, #page-stages .st-need .reason p, #page-stages .st-hline .what, #page-stages .st-hist .what { text-wrap: pretty; }
+#page-stages .st-title { text-wrap: balance; }
+#page-stages .st-line, #page-stages .st-sub, #page-stages .st-says, #page-stages .st-pair .v, #page-stages .st-hline .what, #page-stages .st-hist .what { text-wrap: pretty; }
 
-/* ---------- the header ---------- */
+/* ---------- the clip view's header ---------- */
 #page-stages .st-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 0 0 14px 0; }
 #page-stages .st-head-l { min-width: 0; flex: 1; }
-#page-stages .st-crumb { font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); line-height: 19px; }
 #page-stages .st-title { margin: 2px 0 0 0; font-weight: 700; font-size: 34px; line-height: 40px; color: var(--text); overflow-wrap: anywhere; }
 #page-stages .st-sub { font-size: 15px; line-height: 19px; color: var(--sub); margin-top: 2px; }
 #page-stages .st-head-r { display: flex; align-items: center; gap: 8px; flex: none; }
-#page-stages .st-picker { display: flex; align-items: center; gap: 8px; margin-right: 8px; }
-#page-stages .st-count { font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); white-space: nowrap; }
 #page-stages button.ui-main.st-main { width: auto; padding: 0 34px; }      /* the gold button is the same on every page: 56 px, 22 px words (integration 11-28) */
 #page-stages .st-crumbbtn { border: 0; padding: 0 2px; text-transform: none; font-family: var(--font); font-weight: 400; font-size: 15px; color: var(--sub); }
 
-/* ---------- the rail: the framework's stage rail (ui.stageRail), under a hairline above and below ---------- */
-#page-stages .st-railwrap { border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); padding: 10px 0 8px 0; }
-#page-stages .st-groups { display: grid; grid-template-columns: 2fr 5fr; font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); padding: 0 10px 6px 10px; }
-#page-stages .st-groups .g2 { padding-left: 4px; }
-
-/* ---------- the clips and what needs you: two columns, one hairline between ---------- */
-#page-stages .st-mid { display: grid; grid-template-columns: minmax(0, 1fr); border-bottom: 1px solid var(--hair); }      /* the Needs-you list alone since slice 3 */
-#page-stages .st-clips { padding: 12px 16px 8px 0; border-right: 1px solid var(--hair); min-width: 0; }
-#page-stages .st-clipshead, #page-stages .st-rowbtn { display: grid; grid-template-columns: 30px minmax(0, 1fr) 230px 160px 18px; align-items: center; column-gap: 10px; }
-#page-stages .st-clipshead { font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); padding: 0 8px 8px 8px; border-bottom: 1px solid var(--hair); }
-#page-stages .st-clipshead .c1 { grid-column: 1 / span 2; }
-#page-stages .st-row { border-bottom: 1px solid var(--hair); }
-#page-stages .st-rowbtn { width: 100%; min-height: 48px; padding: 6px 8px; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; font-family: var(--font); }
-#page-stages .st-rowbtn:hover { background: var(--sec); }
-#page-stages .st-rowbtn:focus-visible { outline-offset: -2px; }
-#page-stages .st-row .thumb { width: 20px; height: 34px; border: 1px solid var(--hair); background: var(--stage); overflow: hidden; display: block; }
-#page-stages .st-row .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-#page-stages .st-row.held .thumb, #page-stages .st-row.wait .thumb { border-style: dashed; }
-#page-stages .st-row .thumb.empty { border: 0; background: transparent; }      /* a mark stays only where it tells him something: a clip with no still has no empty square (the column keeps its width, so the names line up) */
-#page-stages .st-row .name { min-width: 0; display: flex; flex-direction: column; }
-#page-stages .st-row .n1 { font-size: 15px; font-weight: 500; }
-#page-stages .st-row.held .n1, #page-stages .st-row.wait .n1 { font-weight: 400; color: var(--sub); }
-#page-stages .st-row .n2 { font-size: 13px; color: var(--sub); line-height: 16px; }
-#page-stages .st-row .where { font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); }
-#page-stages .st-row .checks { font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); }
-#page-stages .st-rowbody { padding: 2px 8px 12px 48px; }
+/* ---------- the desk's and the clip view's rows: carets, pairs, actions ---------- */
 /* the caret: only on the open row, and on hover (ruling 13) */
 #page-stages .st-caret { width: 12px; height: 12px; color: var(--sub); visibility: hidden; display: inline-flex; }
 #page-stages .st-caret svg { width: 12px; height: 12px; }
@@ -155,17 +127,6 @@
 #page-stages .st-pair .word { color: var(--sub); }
 #page-stages .st-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
-#page-stages .st-needs { padding: 12px 0 8px 0; min-width: 0; }
-#page-stages .st-needshead { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 6px 0; font-size: 19px; font-weight: 500; color: var(--text); }
-#page-stages .st-needsn { font-family: var(--font-mono); font-size: 14px; color: var(--sub); }
-#page-stages .st-needsn.act { color: var(--bad); }      /* the second red mark: the real "needs you" count */
-#page-stages .st-need { border-top: 1px solid var(--hair); padding: 4px 0 10px 0; }
-#page-stages .st-needbtn { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 4px 0; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; font-family: var(--font); }
-#page-stages .st-needbtn .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-#page-stages .st-needbtn .short { font-size: 15px; font-weight: 500; }
-#page-stages .st-needbtn .who { font-size: 14px; color: var(--sub); }
-#page-stages .st-need .reason p { font-size: 14px; line-height: 19px; color: var(--sub); margin: 2px 0; }
-#page-stages .st-need .st-acts { margin-top: 4px; }
 
 /* ---------- the desk ---------- */
 #page-stages .st-desk { padding: 16px 0 24px 0; }
@@ -266,6 +227,5 @@
 #page-stages #st-pass { margin-top: 8px; }
 #page-stages #st-sendstatus { margin-top: 8px; }
 #page-stages .st-pick button { flex: 0 1 auto; max-width: 100%; text-align: left; }
-#page-stages .st-row .where, #page-stages .st-row .checks, #page-stages .st-itembtn .v { overflow-wrap: anywhere; }
+#page-stages .st-itembtn .v { overflow-wrap: anywhere; }
 #page-stages .st-itembtn { align-items: flex-start; }
-#page-stages .st-row .n1 { overflow-wrap: anywhere; }
