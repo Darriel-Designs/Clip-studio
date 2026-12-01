@@ -34,6 +34,8 @@
 #page-stages .st-chev { width: 20px; height: 20px; flex: none; margin-top: 4px; fill: none; stroke: var(--sub); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #page-stages .st-titlemenu { position: absolute; left: 26px; top: 122px; width: 220px; padding: 6px; border-radius: 12px; display: flex; flex-direction: column; }
 #page-stages.st-frost .st-titlemenu.st-glass { background: var(--glass-tint-menu); }
+#page-stages .st-mline { padding: 4px 12px 0 12px; font-family: var(--font); font-size: 15px; line-height: 19px; color: var(--sub); overflow-wrap: anywhere; }      /* the count and the short line: words, not rows */
+#page-stages .st-mline + .st-mi { margin-top: 6px; }
 #page-stages .st-mi { height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-family: var(--font); font-size: 17px; text-align: left; cursor: pointer; }
 #page-stages .st-mi:hover { background: var(--sec); }
 #page-stages .st-mi:disabled { color: var(--sub); cursor: default; background: transparent; }

@@ -793,6 +793,18 @@ return null;
                 $pl = Get-StPressPoint 'look'; Send-StPress $pl.x $pl.y; $o = Get-StPan; if ($o.menu -or -not $o.open) { throw "a section with the menu open: menu $($o.menu), panel $($o.open)" }
                 Send-StKey 'Escape'; Wait-StMs 200
             }
+            # slice 3b, ruling 1 (AMBER 12-01 5:56 am): 'Recording N of M' and the short line went from the header under the floor into the title's menu, above Newer, as words
+            Check 'slice 3b, ruling 1: the title''s menu says the recording''s count (only when there is more than one, as the header did) and its short line above Newer, as plain words: not focusable, not pressable; the first Tab stop in the menu is still its first item' {
+                [void](Invoke-StJs 'window.ClipStudioStages.panel.close();document.getElementById("st-floortitle").click();true'); Wait-StMs 200
+                $o = Invoke-WebJsBody $ep 'var M = document.getElementById("st-titlemenu"), c = document.getElementById("st-mcount"), s = document.getElementById("st-msub"), kids = Array.prototype.slice.call(M.children), nw = document.getElementById("st-mnewer"); return { inMenu: M.contains(c) && M.contains(s), before: kids.indexOf(c) < kids.indexOf(nw) && kids.indexOf(s) < kids.indexOf(nw), c: c.textContent, cHidden: c.hidden, s: s.textContent, tags: c.tagName + s.tagName, tab: c.tabIndex + "|" + s.tabIndex, role: (c.getAttribute("role") || "") + (s.getAttribute("role") || ""), active: document.activeElement.id, short: window.ClipStudioStages.shortWords(String(window.ClipStudioStages.state.data.Rec.Sub).replace(/Hook cut/g, "Opening cut")) };'
+                if (-not $o.inMenu -or -not $o.before) { throw "the count and the short line: in the menu $($o.inMenu), above Newer $($o.before)" }
+                Test-WsSame $o.s $o.short 'the short line, as the header said it'; if (-not $o.s) { throw 'no short line is said' }
+                if ([int]$jp.Count -gt 1) { Test-WsSame "$($o.cHidden)|$($o.c)" "False|Recording $([int]$jp.Index + 1) of $([int]$jp.Count)" 'the count' } else { Test-WsSame $o.cHidden $true 'no count with one recording (the header said none)' }
+                Test-WsSame "$($o.tags)|$($o.tab)|$($o.role)" 'PP|-1|-1|' 'plain words: paragraphs, out of the Tab order, no role'
+                Test-WsSame $o.active $(if ([int]$jp.Index -gt 0) { 'st-mnewer' } elseif ([int]$jp.Index -lt [int]$jp.Count - 1) { 'st-molder' } else { 'st-mfolder' }) 'focus on the menu''s first item that can be pressed'
+                [void]$wsNotes.Add("ruling 1, the menu's words: '$(if (-not $o.cHidden) { $o.c })' '$($o.s)'")
+                Send-StKey 'Escape'; Wait-StMs 200
+            }
             Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
                 $mk = @'
 (function (list) { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;

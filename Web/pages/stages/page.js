@@ -342,6 +342,9 @@
       // THE TITLE'S MENU (s5): a small glass menu under the title: Newer, Older, Open its folder. Newer and Older are today's (pickRec, disabled exactly when the old
       // buttons were: the newest and the oldest recording); Open its folder does what today's does (the path, in today's words: the folder itself) and shows the path in the menu under it.
       var titleMenu = el('div', { id: 'st-titlemenu', cls: 'st-titlemenu st-glass', attrs: { role: 'group', 'aria-label': 'The recording' } }); titleMenu.hidden = true;
+      // above Newer (AMBER 12-01 5:56 am, ruling 1): the recording's count and its short line, plain words, not rows (nothing to focus or press): the page's own words,
+      // as the header under the floor said them ('Recording N of M' only when there is more than one; the short line with its whole sentence as the tooltip)
+      var menuCount = el('p', { id: 'st-mcount', cls: 'st-mline' }), menuSub = el('p', { id: 'st-msub', cls: 'st-mline' }); titleMenu.appendChild(menuCount); titleMenu.appendChild(menuSub);
       function menuItem(t, tip, fn) { var b = el('button', { cls: 'st-mi', text: t }); b.type = 'button'; ui.tip(b, tip); b.addEventListener('click', fn); titleMenu.appendChild(b); return b; }
       var newerM = menuItem('Newer', 'A newer recording', function () { closeMenu(true); pickRec(-1); }); newerM.id = 'st-mnewer';
       var olderM = menuItem('Older', 'An older recording', function () { closeMenu(true); pickRec(1); }); olderM.id = 'st-molder';
@@ -406,6 +409,7 @@
         floor.hidden = st.view === 'clip'; titleWords.textContent = d.Rec.Title; drawScene(d.Stations);      // the clip view is a screen of its own: no floor behind it
         crumb.textContent = d.Rec.Crumb; title.textContent = d.Rec.Title; say(sub, d.Rec.Sub, d.Rec.SubTip);
         picker.hidden = !(d.Count > 1); recCount.textContent = 'Recording ' + (d.Index + 1) + ' of ' + d.Count;
+        menuCount.textContent = 'Recording ' + (d.Index + 1) + ' of ' + d.Count; menuCount.hidden = !(d.Count > 1); say(menuSub, d.Rec.Sub, d.Rec.SubTip);
         newerM.disabled = d.Index <= 0; olderM.disabled = d.Index >= d.Count - 1;      // the title's menu: disabled exactly when the old Newer and Older were
         drawFolder();
         var busy = jobRunning('main');
