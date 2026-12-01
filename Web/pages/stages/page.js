@@ -12,7 +12,7 @@
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
       root.setAttribute('data-fluid', 'beside');      // fills the column and starts beside the open menu: the shell pads it by --menu-beside and moves it with the fold (app.css)
-      var st = { rec: '', stage: '', desk: '', data: null, clip: null, view: 'rec', open: {}, how: false, sig: '', poll: 0, seq: 0, jobs: {}, said: null, folder: false };
+      var st = { rec: '', stage: '', desk: '', data: null, clip: null, view: 'rec', open: {}, how: false, sig: '', poll: 0, seq: 0, jobs: {}, said: null, folder: false, back: '' };
       function $(id) { return document.getElementById(id); }
 
       // ---------- words ----------
@@ -238,7 +238,7 @@
       // station (row.Stage is the key and row.Counted, the one filter Get-StStations counts by), each with its name and where it is now, in the row's own words. Under
       // them 'About this stage' puts today's desk (#st-desk, whole, moved here and back, never rebuilt) in the panel's place, with the stage's number and title on the
       // kit's crumb button (the clip view's way back) as the way back to the rows. The list and the desk scroll inside the panel; the panel never leaves the window.
-      var pan = { key: '', mode: 'list' };
+      var pan = { key: '', mode: 'list', clip: '' };
       // its place (AMBER 12-01 3:16 am): two fixed places, never beside the section. At the floor's left for cut, look, check, post; mirrored at the right (the same top,
       // width and 26 px from the window's right edge) for the sections the left place would cover: understand, story, sound. It never covers the section it speaks for.
       var RIGHT = { understand: true, story: true, sound: true };
@@ -252,7 +252,17 @@
       // its back chevron, drawn as the title's chevron is (two lines in the theme's grey), pointing back (AMBER 12-01 3:15 am): the button is the kit's, 44 px tall
       var backChev = sv('svg', { 'class': 'st-chev st-backchev', viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false' }); sv('polyline', { points: '15,6 9,12 15,18' }, backChev); panBack.insertBefore(backChev, panBack.firstChild);
       var panDesk = el('div', { id: 'st-pandesk', cls: 'st-pandesk' });
-      panel.appendChild(panHead); panel.appendChild(panList); panel.appendChild(aboutB); panel.appendChild(panBack); panel.appendChild(panDesk);
+      // THE CLIP'S CARD (slice 3, s3): a clip row pressed puts its card in the panel's place: its name, its still, 'Where it is now' with the row's Where (red when it needs
+      // him), 'Checks' with the row's checks line, and ONE gold 'Open clip'. Every word is today's: the list's column heads (Where it is now, Checks), the clips list's own
+      // short checks line, the clip button's words (Open clip). The way back is the desk's: the crumb button with the stage's name.
+      var panCard = el('div', { id: 'st-pancard', cls: 'st-pancard' });
+      var cardTitle = el('h2', { id: 'st-cardtitle', cls: 'st-cardtitle' }), cardRow = el('div', 'st-cardrow'), cardStill = el('div', { id: 'st-cardstill', cls: 'st-cardstill' }), cardFacts = el('div', 'st-cardfacts');
+      function cardFact(k, id) { var f = el('div', 'st-cardfact'); f.appendChild(el('p', { cls: 'st-cardk', text: k })); var v = el('p', { id: id, cls: 'st-cardv' }); f.appendChild(v); cardFacts.appendChild(f); return v; }
+      var cardWhere = cardFact('Where it is now', 'st-cardwhere'), cardChecks = cardFact('Checks', 'st-cardchecks');
+      cardRow.appendChild(cardStill); cardRow.appendChild(cardFacts);
+      var cardOpen = ui.mainButton('Open clip', { tip: 'See how it was made, and send it back with a note or pass it anyway.', onClick: function () { if (pan.clip) { loadClip(pan.clip); } } }); cardOpen.id = 'st-cardopen';
+      panCard.appendChild(cardTitle); panCard.appendChild(cardRow); panCard.appendChild(cardOpen);
+      panel.appendChild(panHead); panel.appendChild(panList); panel.appendChild(aboutB); panel.appendChild(panBack); panel.appendChild(panDesk); panel.appendChild(panCard);
       floor.appendChild(panel);
       function railOf(k) { return ((st.data && st.data.Rail) || []).filter(function (x) { return x.Id === k; })[0] || null; }
       function stationRows(k) { return ((st.data && st.data.Rows) || []).filter(function (r) { return r.Stage === k && r.Counted; }); }
@@ -273,20 +283,33 @@
         list.forEach(function (row, i) {
           var b = el('button', { cls: 'st-panrow ' + row.Kind, attrs: { 'data-key': row.Key } }); b.type = 'button';
           b.appendChild(keepEnd(el('span', 'a'), plain(row.Name))); if (!same && why[i]) { b.appendChild(keepEnd(el('span', 'b'), why[i])); }
-          // a clip opens today's clip view (slice 3 brings the clip's own panel); a waiting moment does what its row does today: the Story writer's desk, below
-          b.addEventListener('click', function () { if (row.Kind === 'clip') { loadClip(row.Key); } else { closePanel(false); openDesk('story'); } });
+          // a clip opens its card (slice 3); a waiting moment does what today's Needs-you button for it does (Do 'desk', stage story): that desk, in this panel's place
+          b.addEventListener('click', function () { if (row.Kind === 'clip') { panToCard(row.Key); } else { panToDesk(); } });
           panList.appendChild(b);
         });
         if (had >= 0) { var again = panList.querySelectorAll('button')[had]; if (again) { again.focus(); } }
         panBack.setText(name);
-        var desking = pan.mode === 'desk';
-        panHead.hidden = desking; panList.hidden = desking; aboutB.hidden = desking; panBack.hidden = !desking; panDesk.hidden = !desking;
-        panel.classList.toggle('desk', desking);
+        var cr = pan.mode === 'card' ? list.filter(function (x) { return x.Key === pan.clip; })[0] : null;
+        if (pan.mode === 'card' && !cr) { pan.mode = 'list'; pan.clip = ''; }      // the clip is no longer at this station (a change seen by the watch): back to the rows
+        if (cr) { drawClipCard(cr); }
+        var desking = pan.mode === 'desk', carding = pan.mode === 'card', away = desking || carding;
+        panHead.hidden = away; panList.hidden = away; aboutB.hidden = away; panBack.hidden = !away; panDesk.hidden = !desking; panCard.hidden = !carding;
+        panel.classList.toggle('desk', desking); panel.classList.toggle('card', carding);
+      }
+      // the card from the row (what the page already has for it: Name, Still, Where, NeedsYou, Checks); the still is today's /media/still address, drawn at its own
+      // proportions; a clip with no still has no picture box
+      function drawClipCard(row) {
+        cardTitle.textContent = plain(row.Name);
+        cardWhere.textContent = plain(row.Where).trim(); cardWhere.classList.toggle('red', !!row.NeedsYou);
+        cardChecks.textContent = shortChecks(row.Checks);
+        var src = row.Still ? '/media/still?path=' + encodeURIComponent(row.Still) + '&at=1' : '', im = cardStill.querySelector('img');
+        if (!src) { ui.clear(cardStill); } else if (!im || im.getAttribute('src') !== src) { ui.clear(cardStill); im = el('img', { attrs: { alt: '' } }); im.src = src; cardStill.appendChild(im); }
+        cardStill.hidden = !src;
       }
       function openPanel(k) {
         closeMenu(false);
         if (!panel.hidden && pan.mode === 'desk') { recView.appendChild(desk); }
-        pan.key = k; pan.mode = 'list'; panel.hidden = false; root.classList.add('st-panelopen');
+        pan.key = k; pan.mode = 'list'; pan.clip = ''; panel.hidden = false; root.classList.add('st-panelopen');
         drawPanel(); drawReds(stations);
         var first = panel.querySelector('#st-panlist button, #st-about'); if (first) { first.focus(); }
       }
@@ -294,7 +317,7 @@
         if (panel.hidden) { return; }
         var k = pan.key;
         if (pan.mode === 'desk') { recView.appendChild(desk); }      // today's desk goes back to its own place below the floor, whole
-        panel.hidden = true; pan.mode = 'list'; pan.key = ''; root.classList.remove('st-panelopen'); drawReds(stations);
+        panel.hidden = true; pan.mode = 'list'; pan.key = ''; pan.clip = ''; root.classList.remove('st-panelopen'); drawReds(stations);
         if (focusBack && pressOf[k]) { pressOf[k].focus(); }
       }
       // 'About this stage': today's desk for this stage, in the panel's place; it is the page's own desk, loaded as a press on the rail loads it, without scrolling
@@ -302,7 +325,23 @@
         pan.mode = 'desk'; panDesk.appendChild(desk); st.stage = pan.key; st.desk = ''; st.said = null; drawPanel(); panDesk.scrollTop = 0; panBack.focus();
         return load(true).then(function () { drawPanel(); });
       }
-      function panToList(focus) { pan.mode = 'list'; recView.appendChild(desk); drawPanel(); if (focus) { aboutB.focus(); } }
+      function panToList(focus) {
+        var was = pan.mode, clip = pan.clip;
+        if (was === 'desk') { recView.appendChild(desk); }
+        pan.mode = 'list'; pan.clip = ''; drawPanel();
+        if (focus) { var r = was === 'card' ? panList.querySelector('.st-panrow[data-key="' + cssKey(clip) + '"]') : null; (r || aboutB).focus(); }      // back to the row the card came from
+      }
+      function panToCard(key) {
+        if (pan.mode === 'desk') { recView.appendChild(desk); }
+        pan.mode = 'card'; pan.clip = key; drawPanel(); panCard.scrollTop = 0; panBack.focus();
+      }
+      // the floor's way to one clip's card: the section its row stands at, its panel, the card (the gold 'See what needs you', Do 'clip'); a clip in no section's panel
+      // (saved to post and nothing needing him) has no card: today's clip view opens
+      function openCard(key) {
+        var row = ((st.data && st.data.Rows) || []).filter(function (r) { return r.Kind === 'clip' && r.Key === key && r.Counted && OUT[r.Stage]; })[0];
+        if (!row) { return loadClip(key); }
+        openPanel(row.Stage); panToCard(key);
+      }
 
       // THE TITLE'S MENU (s5): a small glass menu under the title: Newer, Older, Open its folder. Newer and Older are today's (pickRec, disabled exactly when today's
       // buttons are); Open its folder does what today's does (the path, in today's words: the folder itself) and shows the path in the menu under it.
@@ -319,6 +358,7 @@
       // a press on the bare floor (outside any section, the panel, the title and its menu) closes what is open
       floor.addEventListener('click', function (e) {
         var t = e.target;
+        if (!t.isConnected) { return; }      // a press whose own control was redrawn under it (a row opening its card) is inside the panel, never on the bare floor
         if (panel.contains(t) || titleMenu.contains(t) || floorTitle.contains(t) || (t.classList && t.classList.contains('st-press'))) { return; }
         closeMenu(false); closePanel(false);
       });
@@ -334,14 +374,23 @@
           return d;
         }, function (e) { empty.textContent = 'The page could not read the stages: ' + String(e.message || e); empty.hidden = false; floor.hidden = true; markFloor(); });
       }
+      // TODAY'S CLIP VIEW, as its own screen of this page (slice 3): the floor is not drawn behind it (the view has its own ground, as today) and the header shows its words
+      // as on every other page; its way back (its crumb button, All clips, Escape) returns to the floor with the panel of the section the clip stands at open on its row.
       function loadClip(base, keepScroll) {
-        if (!keepScroll) { closePanel(false); closeMenu(false); }      // the clip view is below the floor (a refresh of it leaves the floor as it is)
+        if (!keepScroll) { st.back = pan.key || stationOf(base); closePanel(false); closeMenu(false); }
         var top = root.scrollTop;
-        return api.fetchJson('/api/stages/clip?' + q({ rec: st.rec, clip: base })).then(function (c) { st.clip = c; st.view = 'clip'; drawClip(c); if (keepScroll) { root.scrollTop = top; } else { root.scrollTop = contentTop(); } return c; },
+        return api.fetchJson('/api/stages/clip?' + q({ rec: st.rec, clip: base })).then(function (c) { st.clip = c; st.view = 'clip'; drawClip(c); floor.hidden = true; markFloor(); if (keepScroll) { root.scrollTop = top; } else { root.scrollTop = 0; } return c; },
           function (e) { api.toast('Not opened: ' + String(e.message || e), { kind: 'bad' }); });
       }
+      function stationOf(key) { var r = ((st.data && st.data.Rows) || []).filter(function (x) { return x.Kind === 'clip' && x.Key === key && x.Counted && OUT[x.Stage]; })[0]; return r ? r.Stage : ''; }
       function pickRec(step) { var d = st.data; if (!d || !d.Recs) { return; } var i = d.Index + step; if (i < 0 || i >= d.Recs.length) { return; } st.rec = d.Recs[i]; st.stage = ''; st.desk = ''; st.open = {}; st.said = null; load(false); }
-      function showRec() { st.view = 'rec'; st.clip = null; clipView.hidden = true; recView.hidden = !(st.data && !st.data.Empty); root.scrollTop = contentTop(); }
+      function showRec() { st.view = 'rec'; st.clip = null; clipView.hidden = true; recView.hidden = !(st.data && !st.data.Empty); floor.hidden = !(st.data && !st.data.Empty); markFloor(); root.scrollTop = contentTop(); }
+      // back from the clip view to the floor, with the panel of the clip's section open and the clip's row in focus
+      function backToFloor() {
+        var k = st.back, key = st.clip ? st.clip.Clip : ''; st.back = '';
+        showRec(); root.scrollTop = 0;
+        return load(true).then(function () { if (k && OUT[k] && st.view === 'rec') { openPanel(k); var r = panList.querySelector('.st-panrow[data-key="' + cssKey(key) + '"]'); if (r) { r.focus(); } } });
+      }
       function openDesk(stage, clip) {
         // while today's desk is in the panel, a desk's own act (a Desk on an action) changes the desk there, without scrolling
         if (!panel.hidden && pan.mode === 'desk') { st.stage = stage; if (clip !== undefined) { st.desk = clip || ''; } st.said = null; if (OUT[stage]) { pan.key = stage; } return load(true).then(function () { drawPanel(); drawReds(stations); }); }
@@ -354,7 +403,7 @@
         if (d.Empty) { empty.textContent = d.EmptyLine; ui.tip(empty, d.EmptyTip); empty.hidden = false; recView.hidden = true; clipView.hidden = true; floor.hidden = true; closePanel(false); closeMenu(false); markFloor(); return; }
         empty.hidden = true; if (st.view === 'rec') { recView.hidden = false; clipView.hidden = true; }
         st.rec = d.Rec.Name; st.stage = d.Stage;
-        floor.hidden = false; titleWords.textContent = d.Rec.Title; drawScene(d.Stations);
+        floor.hidden = st.view === 'clip'; titleWords.textContent = d.Rec.Title; drawScene(d.Stations);      // the clip view is a screen of its own: no floor behind it
         crumb.textContent = d.Rec.Crumb; title.textContent = d.Rec.Title; say(sub, d.Rec.Sub, d.Rec.SubTip);
         picker.hidden = !(d.Count > 1); recCount.textContent = 'Recording ' + (d.Index + 1) + ' of ' + d.Count; newer.disabled = d.Index <= 0; older.disabled = d.Index >= d.Count - 1;
         newerM.disabled = newer.disabled; olderM.disabled = older.disabled;      // the title's menu: disabled exactly when today's buttons are
@@ -442,6 +491,7 @@
         var d = st.data; if (!d || d.Empty) { return; } var m = d.Main;
         if (m.Do === 'rest') { startJob('main', '/api/stages/rest', { rec: d.Rec.Name }, status); }
         else if (m.Do === 'handon') { startJob('main', '/api/stages/hand-on', { rec: d.Rec.Name }, status); }
+        else if (m.Do === 'clip') { openCard(m.Clip); }      // slice 3: that clip's card in its section's panel
         else { doButton(m); }
       }
 
@@ -644,10 +694,10 @@
       function drawClip(c) {
         recView.hidden = true; clipView.hidden = false; ui.clear(clipView);
         var hd = el('div', 'st-head'), l = el('div', 'st-head-l');
-        var back = ui.button('Stages: ' + c.RecTitle, { size: 'small', tip: 'Back to the recording\'s stages', onClick: function () { showRec(); load(true); } }); back.id = 'st-back'; back.classList.add('st-crumbbtn');
+        var back = ui.button('Stages: ' + c.RecTitle, { size: 'small', tip: 'Back to the recording\'s stages', onClick: function () { backToFloor(); } }); back.id = 'st-back'; back.classList.add('st-crumbbtn');
         l.appendChild(back); l.appendChild(el('h1', { cls: 'st-title', id: 'st-cliptitle', text: c.Name })); var csub = whole(el('p', 'st-sub'), c.Sub); l.appendChild(csub); hd.appendChild(l);
         var r = el('div', 'st-head-r');
-        r.appendChild(ui.button('All clips', { tip: 'Back to the recording\'s clips', onClick: function () { showRec(); load(true); } }));
+        r.appendChild(ui.button('All clips', { tip: 'Back to the recording\'s clips', onClick: function () { backToFloor(); } }));
         var fb = ui.button('Open its folder', { tip: 'Shows where this clip is kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { fl.hidden = !fl.hidden; } }); r.appendChild(fb);
         var nx = ui.mainButton(c.Next.Text, { onClick: function () { doButton(c.Next); } }); nx.id = 'st-clipmain'; nx.classList.add('st-main'); r.appendChild(nx);
         hd.appendChild(r); clipView.appendChild(hd);
@@ -721,7 +771,7 @@
         if (!api.isCurrent() || e.altKey || e.ctrlKey || e.metaKey) { return; }
         if (e.key === 'Escape' && !titleMenu.hidden) { e.preventDefault(); closeMenu(true); return; }
         if (e.key === 'Escape' && !panel.hidden) { e.preventDefault(); closePanel(true); return; }
-        if (e.key === 'Escape' && st.view === 'clip') { e.preventDefault(); showRec(); load(true); }
+        if (e.key === 'Escape' && st.view === 'clip') { e.preventDefault(); backToFloor(); }
       });
       // Today's 3 s timer (Clip-Stages.ps1:1139-1147): when a clip is made, checked or saved, or a job's settings change, the page is read again.
       function watch() {
@@ -755,7 +805,7 @@
       };
       this._leave = function () { clearTimeout(st.poll); };
       window.ClipStudioStages = { state: st, load: load, openDesk: openDesk, loadClip: loadClip, shortWords: shortWords, drawScene: drawScene, floor: { file: FLOOR, fit: FIT, outlines: OUT, edge: EDGE, place: function () { return place; }, emptyLevel: emptyLevel },
-        panel: { open: function (k) { openPanel(k); }, close: function () { closePanel(false); }, state: function () { return { open: !panel.hidden, key: pan.key, mode: pan.mode }; }, rows: stationRows } };
+        panel: { open: function (k) { openPanel(k); }, close: function () { closePanel(false); }, card: function (key) { panToCard(key); }, state: function () { return { open: !panel.hidden, key: pan.key, mode: pan.mode, clip: pan.clip }; }, rows: stationRows } };
     },
     enter: function (params) { return this._enter(params); },
     leave: function () { if (this._leave) { this._leave(); } },

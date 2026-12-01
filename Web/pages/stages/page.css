@@ -41,7 +41,7 @@
 #page-stages .st-mpath { padding: 2px 12px 8px 12px; font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); word-break: break-all; }
 /* the panel (s2): glass at the floor's left under the title; its list (or the desk) scrolls inside it, and it never leaves the window */
 #page-stages .st-panel { position: absolute; left: 26px; top: 140px; width: 340px; max-height: calc(100% - 162px); padding: 20px; border-radius: 12px; display: flex; flex-direction: column; }
-#page-stages.st-frost .st-panel.st-glass { background: var(--glass-tint-strong); }
+#page-stages.st-frost .st-panel.st-glass { background: var(--glass-tint-panel); }
 #page-stages .st-panhead { flex: none; padding-bottom: 14px; border-bottom: 1px solid var(--hair); }
 #page-stages .st-panlabel { font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); }
 #page-stages .st-pantitle { margin: 6px 0 0 0; font-size: 24px; font-weight: 700; line-height: 28px; color: var(--text); }
@@ -57,6 +57,18 @@
 #page-stages .st-panel #st-panback { flex: none; align-self: flex-start; }
 #page-stages .st-panel.right { left: auto; right: 26px; }      /* the mirrored place, for understand, story and sound (page.js RIGHT) */
 #page-stages .st-backchev { width: 18px; height: 18px; margin: 0 6px 0 0; }
+/* the clip's card (slice 3, s3): its name, its still beside the two facts, one gold Open clip; it scrolls inside the panel if the window is short */
+#page-stages .st-pancard { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
+#page-stages .st-cardtitle { margin: 6px 0 0 0; font-size: 24px; font-weight: 700; line-height: 28px; color: var(--text); overflow-wrap: anywhere; text-wrap: balance; }
+#page-stages .st-cardrow { margin-top: 14px; display: flex; gap: 16px; }
+#page-stages .st-cardstill { flex: none; }
+#page-stages .st-cardstill img { display: block; width: auto; height: auto; max-width: 90px; max-height: 160px; border-radius: 6px; }
+#page-stages .st-cardfacts { flex: 1; min-width: 0; }
+#page-stages .st-cardfact { padding: 0 0 10px 0; margin-bottom: 10px; border-bottom: 1px solid var(--hair); }
+#page-stages .st-cardk { font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); }
+#page-stages .st-cardv { margin-top: 2px; font-size: 17px; line-height: 20px; color: var(--text); overflow-wrap: anywhere; text-wrap: balance; }
+#page-stages .st-cardv.red { color: var(--bad); }
+#page-stages .st-pancard button.ui-main { margin-top: 16px; padding: 0 20px; justify-content: flex-start; border-radius: 8px; }
 #page-stages .st-pandesk { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
 #page-stages.st-panelopen .st-goldchip { visibility: hidden; }      /* s2 and s2d show no gold action while a panel is open */
 #page-stages .st-redline.on { stroke-width: 3px; }      /* the section whose panel is open (s2) */

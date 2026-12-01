@@ -907,7 +907,124 @@ return { key: key, mode: window.ClipStudioStages.panel.state().mode, right: P.cl
                     if (@($o.words | Where-Object { $_ -match 'WHERE LINE' }).Count) { throw 'the where-line is in the panel' }
                 } finally { [void](Invoke-StJs 'window.ClipStudioStages.panel.close();window.ClipStudioStages.load(true).then(function(){return true;})'); Wait-StMs 800 }
             }
-            Check 'contrast: every word in the panel (its rows and its desk''s first screen) and in the title''s menu against what is behind it (the mock''s method: the words made clear, the 2 % worst pixel under each), 4.5:1 or better at 1448 x 860 and 1500 x 950, the lowest said' {
+            # ---------- slice 3 (12-01): a clip pressed in a panel opens its card; Open clip opens today's clip view as a screen of its own ----------
+            $cdJs = @'
+var P = document.getElementById('st-panel'), S = window.ClipStudioStages.panel.state(), C = document.getElementById('st-pancard'), im = document.querySelector('#st-cardstill img'), sb = document.getElementById('st-cardstill');
+var ae = document.activeElement, an = ae ? (ae.id || ae.getAttribute('data-key') || '') : '';
+var golds = Array.prototype.filter.call(document.querySelectorAll('button.ui-main'), function (b) { var r = b.getBoundingClientRect(); return b.offsetParent && getComputedStyle(b).visibility === 'visible' && r.width > 0 && r.bottom > 0 && r.top < innerHeight; }).map(function (b) { return b.id || b.textContent.trim(); });
+var bk = document.getElementById('st-panback'), op = document.getElementById('st-cardopen'), wv = document.getElementById('st-cardwhere');
+var ks = Array.prototype.map.call(C.querySelectorAll('.st-cardk'), function (x) { return x.textContent; });
+return { open: !P.hidden, key: S.key, mode: S.mode, clip: S.clip, shown: !C.hidden, title: document.getElementById('st-cardtitle').textContent, where: wv.textContent, whereRed: wv.classList.contains('red'), whereColor: getComputedStyle(wv).color,
+  ks: ks, checks: document.getElementById('st-cardchecks').textContent, open1: op.textContent.trim(), openH: op.getBoundingClientRect().height, back: bk.textContent, backH: bk.getBoundingClientRect().height, backShown: !bk.hidden, backChev: bk.querySelectorAll('svg polyline').length,
+  still: sb.hidden ? null : (im ? { src: im.getAttribute('src'), done: im.complete && im.naturalWidth > 0, nw: im.naturalWidth, nh: im.naturalHeight, w: im.getBoundingClientRect().width, h: im.getBoundingClientRect().height } : 'box'), stillBoxShown: !sb.hidden && sb.getBoundingClientRect().width > 0,
+  golds: golds, active: an, activeIn: P.contains(ae), bad: getComputedStyle(document.documentElement).getPropertyValue('--bad').trim() };
+'@
+            function Get-StCard { return (Invoke-WebJsBody $ep $cdJs) }
+            Check 'slice 3: a clip row in a section''s panel opens its card in the panel''s place (click, Enter, Space): its name, its still at its own proportions (no picture box without one), Where it is now with the row''s Where (red when it needs him), Checks with the row''s checks line, ONE gold Open clip and no other gold on screen; controls 44 px; focus goes in; the way back (the stage''s name, a back chevron) returns to the rows with focus on that row; Escape closes the panel' {
+                [void](Invoke-StJs 'window.ClipStudioStages.panel.close();document.getElementById("page-stages").scrollTop=0;true'); Wait-StMs 200
+                $jc = Get-WsJson $wp '/api/stages'; $n = 0; $seen = @()
+                foreach ($s in @($jc.Stations)) {
+                    $rows = @($jc.Rows | Where-Object { $_.Stage -eq $s.Key -and $_.Counted -and $_.Kind -eq 'clip' })
+                    foreach ($row in $rows) {
+                        [void](Invoke-StJs "window.ClipStudioStages.panel.open('$($s.Key)');true"); Wait-StMs 150
+                        $kq = ConvertTo-Json -Compress -InputObject ([string]$row.Key)
+                        $how = @('click', 'Enter', 'Space')[$n % 3]; $n++
+                        if ($how -eq 'click') { [void](Invoke-StJs "Array.prototype.filter.call(document.querySelectorAll('#st-panlist .st-panrow'), function (b) { return b.getAttribute('data-key') === $kq; })[0].click();true") }
+                        else { [void](Invoke-StJs "Array.prototype.filter.call(document.querySelectorAll('#st-panlist .st-panrow'), function (b) { return b.getAttribute('data-key') === $kq; })[0].focus();true"); Send-StKey $how }
+                        [void](Wait-WebJs $ep '(function(){var i=document.querySelector("#st-cardstill img");return !i||(i.complete&&i.naturalWidth>0);})()' 8000); Wait-StMs 150
+                        $o = Get-StCard; $at = "$($s.Key) / $($row.Key) ($how)"
+                        if (-not $o.open -or $o.mode -ne 'card' -or $o.clip -cne [string]$row.Key -or -not $o.shown) { throw "$at : no card ($($o.open) $($o.mode) $($o.clip))" }
+                        Test-WsSame $o.title (([string]$row.Name) -replace 'Hook cut', 'Opening cut') "$at : the card's name (the row's)"
+                        Test-WsSame (@($o.ks) -join '|') 'Where it is now|Checks' "$at : the card's two heads (today's column heads)"
+                        Test-WsSame $o.where ((([string]$row.Where) -replace 'Hook cut', 'Opening cut').Trim()) "$at : Where it is now (the row's Where)"
+                        Test-WsSame $o.whereRed ([bool]$row.NeedsYou) "$at : the Where is red exactly when it needs him"
+                        Test-WsSame $o.checks (([string]$row.Checks -replace 'Hook cut', 'Opening cut') -replace ' checks passed$', ' passed') "$at : Checks (the list's own short line)"
+                        Test-WsSame $o.open1 'Open clip' "$at : the gold button's words"
+                        Test-WsSame (@($o.golds) -join ',') 'st-cardopen' "$at : one gold on screen, Open clip"
+                        if ([string]$row.Still) {
+                            if (-not $o.still -or $o.still -eq 'box' -or -not $o.still.done) { throw "$at : the still did not load ($($o.still | ConvertTo-Json -Compress))" }
+                            Test-WsSame $o.still.src ('/media/still?path=' + [Uri]::EscapeDataString([string]$row.Still) + '&at=1') "$at : the still's address (today's)"
+                            $rn = [double]$o.still.nw / [double]$o.still.nh; $rd = [double]$o.still.w / [double]$o.still.h
+                            if ([Math]::Abs($rd - $rn) / $rn -gt 0.02 -or [double]$o.still.w -gt 90.5 -or [double]$o.still.h -gt 160.5) { throw "$at : the still is drawn $($o.still.w) x $($o.still.h) from $($o.still.nw) x $($o.still.nh)" }
+                            $seen += "$($row.Key): still $([Math]::Round([double]$o.still.w,1)) x $([Math]::Round([double]$o.still.h,1)) of $($o.still.nw) x $($o.still.nh)"
+                        } elseif ($o.stillBoxShown -or $o.still) { throw "$at : a picture box with no still" }
+                        if ([double]$o.openH -lt 43.5 -or [double]$o.backH -lt 43.5) { throw "$at : Open clip $($o.openH) px, the way back $($o.backH) px" }
+                        $r = @($jc.Rail | Where-Object { $_.Id -eq $s.Key })[0]; Test-WsSame "$($o.back)|$($o.backChev)" "$($r.Title)|1" "$at : the way back (the stage's name and a back chevron)"
+                        if (-not $o.activeIn) { throw "$at : focus did not go into the card (it is on $($o.active))" }
+                        [void](Invoke-StJs 'document.getElementById("st-panback").click();true'); Wait-StMs 150
+                        $o = Get-StCard; if ($o.mode -ne 'list') { throw "$at : back left the card in $($o.mode)" }; Test-WsSame $o.active ([string]$row.Key) "$at : focus back on the row"
+                        Invoke-StJs "Array.prototype.filter.call(document.querySelectorAll('#st-panlist .st-panrow'), function (b) { return b.getAttribute('data-key') === $kq; })[0].click();true" | Out-Null; Wait-StMs 150
+                        Send-StKey 'Escape'; Wait-StMs 200; $o = Get-StCard; if ($o.open) { throw "$at : Escape did not close the card's panel" }; Test-WsSame $o.active $s.Key "$at : focus back on the section after Escape"
+                    }
+                }
+                if (-not $n) { throw 'no clip row in any panel to open a card from' }
+                [void]$wsNotes.Add("cards opened: $n; $($seen -join '; ')")
+            }
+            Check 'slice 3: a waiting moment in Story''s panel does what today''s Needs-you button for it does (Do desk, Story): the Story writer''s desk, in the panel''s place' {
+                try {
+                    [void](Invoke-StJs '(function () { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)); d.Rows = [{ Kind: "wait", Key: "wait:1", Name: "A clip at 1:00", Where: "Waiting for you, at the Story writer", Stage: "story", NeedsYou: true, Counted: true, Short: "Story is waiting for you" }]; S.state.data = d; S.panel.open("story"); document.querySelector("#st-panlist .st-panrow").click(); return true; })()')
+                    if (-not (Wait-WebJs $ep 'window.ClipStudioStages.panel.state().mode === "desk" && document.getElementById("st-panel").contains(document.getElementById("st-desk")) && !!document.getElementById("st-desktitle")' 10000)) { throw "the waiting moment did not open the desk: $((Get-StCard) | ConvertTo-Json -Compress)" }
+                    $o = Get-StPan; Test-WsSame "$($o.key)|$($o.mode)" 'story|desk' 'the Story writer''s desk in the panel'
+                } finally { [void](Invoke-StJs 'window.ClipStudioStages.panel.close();window.ClipStudioStages.load(true).then(function(){return true;})'); Wait-StMs 800 }
+            }
+            Check 'slice 3: Open clip shows today''s clip view as a screen of its own (the floor not drawn, the header''s words and status line shown, its title the clip''s); its crumb button, All clips and Escape each return to the floor with the same section''s panel open and focus on that clip''s row' {
+                $jc = Get-WsJson $wp '/api/stages'; $row = @($jc.Rows | Where-Object { $_.Kind -eq 'clip' -and $_.Counted })[0]; if (-not $row) { throw 'no clip in a panel' }
+                $kq = ConvertTo-Json -Compress -InputObject ([string]$row.Key); $cj = Get-WsJson $wp ("/api/stages/clip?rec=$refQ&clip=" + [Uri]::EscapeDataString([string]$row.Key))
+                foreach ($way in 'crumb', 'All clips', 'Escape') {
+                    [void](Invoke-StJs "window.ClipStudioStages.panel.open('$($row.Stage)');window.ClipStudioStages.panel.card($kq);true"); Wait-StMs 150
+                    [void](Invoke-StJs 'document.getElementById("st-cardopen").click();true')
+                    if (-not (Wait-WebJs $ep ('!document.getElementById("st-clip").hidden && !!document.getElementById("st-cliptitle") && document.getElementById("st-cliptitle").textContent === ' + (ConvertTo-Json -InputObject ([string]$cj.Name))) 15000)) { throw "$way : the clip view did not open" }
+                    Wait-StMs 300
+                    $v = Invoke-WebJsBody $ep 'var p = document.getElementById("page-stages"), c = document.getElementById("st-clip").getBoundingClientRect(); return { floor: document.getElementById("st-floor").hidden, rec: document.getElementById("st-rec").hidden, atFloor: p.classList.contains("st-atfloor"), brand: getComputedStyle(document.querySelector("#header .brand")).visibility, status: getComputedStyle(document.getElementById("status-line")).visibility, top: c.top, scroll: p.scrollTop, panel: !document.getElementById("st-panel").hidden, sendSeats: document.querySelectorAll("#st-sendseat [role=radio]").length };'
+                    if (-not $v.floor -or -not $v.rec -or $v.panel) { throw "$way : the floor ($($v.floor)), today's page ($($v.rec)) or the panel ($($v.panel)) is drawn behind the clip view" }
+                    if ($v.atFloor -or $v.brand -ne 'visible' -or $v.status -ne 'visible') { throw "$way : the header over the clip view: at-floor $($v.atFloor), words $($v.brand), status $($v.status)" }
+                    if ([double]$v.top -gt 200 -or [double]$v.scroll -ne 0) { throw "$way : the clip view starts at $($v.top) (scrolled $($v.scroll))" }
+                    Test-WsSame $v.sendSeats 5 "$way : the clip view whole (its five send-back seats)"
+                    if ($way -eq 'crumb') { [void](Invoke-StJs 'document.getElementById("st-back").click();true') }
+                    elseif ($way -eq 'All clips') { [void](Invoke-StJs 'Array.prototype.filter.call(document.querySelectorAll("#st-clip button"), function (x) { return x.textContent === "All clips"; })[0].click();true') }
+                    else { [void](Invoke-StJs 'if (document.activeElement) { document.activeElement.blur(); } true'); Send-StKey 'Escape' }
+                    if (-not (Wait-WebJs $ep "!document.getElementById('st-floor').hidden && !document.getElementById('st-panel').hidden && window.ClipStudioStages.panel.state().key === '$($row.Stage)'" 10000)) { throw "$way : not back on the floor with the $($row.Stage) panel open" }
+                    Wait-StMs 300
+                    $b = Invoke-WebJsBody $ep 'var a = document.activeElement; return { active: a ? (a.getAttribute("data-key") || a.id) : "", clipHidden: document.getElementById("st-clip").hidden, atFloor: document.getElementById("page-stages").classList.contains("st-atfloor"), scroll: document.getElementById("page-stages").scrollTop, mode: window.ClipStudioStages.panel.state().mode };'
+                    if (-not $b.clipHidden -or -not $b.atFloor -or [double]$b.scroll -ne 0 -or $b.mode -ne 'list') { throw "$way : back: clip hidden $($b.clipHidden), at floor $($b.atFloor), scroll $($b.scroll), mode $($b.mode)" }
+                    Test-WsSame $b.active ([string]$row.Key) "$way : focus on the clip's row"
+                    [void](Invoke-StJs 'window.ClipStudioStages.panel.close();true')
+                }
+            }
+            # the engine's gold actions (Stages-Model.ps1 Get-StMain: rest, handon, clip, made, review, home), each pressed on the floor's gold button, end to end
+            Check 'slice 3: each of the engine''s gold actions pressed on the floor: rest (Hand on to the Editor) and handon start their jobs (the status line says so; rest is refused with no run waiting), clip opens the first clip''s card in its section''s panel, made opens the Library, review Found clips, home Recordings' {
+                $jc = Get-WsJson $wp '/api/stages'; $cl = @($jc.Rows | Where-Object { $_.Kind -eq 'clip' -and $_.Counted -and $_.NeedsYou })[0]; if (-not $cl) { $cl = @($jc.Rows | Where-Object { $_.Kind -eq 'clip' -and $_.Counted })[0] }
+                $mains = [ordered]@{
+                    rest = @{ Text = 'Hand on to the Editor'; Do = 'rest'; Tip = 'x' }; handon = @{ Text = 'Hand on to the Designer'; Do = 'handon'; Tip = 'x' }; clip = @{ Text = 'See what needs you'; Do = 'clip'; Clip = [string]$cl.Key; Tip = 'x' }
+                    made = @{ Text = 'Watch in the Library'; Do = 'made'; Clip = [string]$cl.Key; Rel = [string]$cl.Still; Tip = 'x' }; review = @{ Text = 'Open Found clips'; Do = 'review'; Tip = 'x' }; home = @{ Text = 'Go to Recordings'; Do = 'home'; Tip = 'x' }
+                }
+                $said = @()
+                foreach ($k in $mains.Keys) {
+                    [void](Invoke-StJs 'ClipStudio.showPage("stages", {}); true'); [void](Wait-WebJs $ep '!document.getElementById("page-stages").hidden && !document.getElementById("st-floor").hidden' 10000); Wait-StMs 500
+                    $mj = ConvertTo-Json -Compress -InputObject $mains[$k]
+                    [void](Invoke-StJs "(function(){var S=window.ClipStudioStages;S.state.data.Main=$mj;document.getElementById('st-main').click();return true;})()")
+                    if ($k -in 'rest', 'handon') {
+                        # the job is started through the stand-in (the page's own POST: /api/stages/rest or /hand-on); the gold button says Handing on... until it ends
+                        if (-not (Wait-WebJs $ep 'document.getElementById("st-status").textContent.length > 0' 10000)) { throw "$k : nothing was said on the status line" }
+                        $t = Invoke-StJs 'document.getElementById("st-status").textContent'; $g = Invoke-StJs 'document.getElementById("st-main").textContent.trim()'
+                        $ended = Wait-WebJs $ep '!document.getElementById("st-main").disabled' 30000; $t2 = Invoke-StJs 'document.getElementById("st-status").textContent'
+                        if (-not $ended) { throw "$k : the job did not end: $t2" }
+                        $said += "$k -> '$t' (the gold button: '$g'), then '$t2'"
+                    } elseif ($k -eq 'clip') {
+                        Wait-StMs 300; $o = Get-StCard
+                        Test-WsSame "$($o.open)|$($o.key)|$($o.mode)|$($o.clip)" "True|$($cl.Stage)|card|$($cl.Key)" 'clip : the first clip''s card in its section''s panel'
+                        [void](Invoke-StJs 'window.ClipStudioStages.panel.close();true')
+                    } else {
+                        $pg = @{ made = 'library'; review = 'review'; home = 'home' }[$k]
+                        if (-not (Wait-WebJs $ep "!!document.getElementById('page-$pg') && !document.getElementById('page-$pg').hidden && document.getElementById('page-stages').hidden" 15000)) { throw "$k : the $pg page did not open" }
+                        $said += "$k -> page $pg"
+                    }
+                }
+                [void](Invoke-StJs 'ClipStudio.showPage("stages", {}); true'); [void](Wait-WebJs $ep '!document.getElementById("page-stages").hidden' 10000)
+                [void](Wait-WebJs $ep '!document.getElementById("st-main").disabled' 20000); [void](Invoke-StJs 'window.ClipStudioStages.load(true).then(function(){return true;})'); Wait-StMs 800
+                [void]$wsNotes.Add("gold actions pressed: $($said -join '; ')")
+            }
+            Check 'contrast: every word in the panel (its rows, its desk''s first screen, a clip''s card) and in the title''s menu against what is behind it (the mock''s method: the words made clear, the 2 % worst pixel under each), 4.5:1 or better at 1448 x 860 and 1500 x 950, the lowest said' {
                 Add-Type -AssemblyName System.Drawing
                 $cwJs = @'
 var out = [], R = document.querySelector(SEL), C = R.getBoundingClientRect(), tw = document.createTreeWalker(R, NodeFilter.SHOW_TEXT);
@@ -922,9 +1039,10 @@ return out;
                 try {
                     foreach ($sz in @(@(1448, 860), @(1500, 950))) {
                         [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
-                        foreach ($state in 'panel', 'desk', 'menu') {
+                        foreach ($state in 'panel', 'desk', 'menu', 'card') {
                             [void](Invoke-StJs 'window.ClipStudioStages.panel.close();true')
                             if ($state -eq 'menu') { [void](Invoke-StJs 'document.getElementById("st-floortitle").click();document.getElementById("st-mfolder").click();true') } else { [void](Invoke-StJs "window.ClipStudioStages.panel.open('look');true") }
+                            if ($state -eq 'card') { [void](Invoke-StJs 'var b = document.querySelector("#st-panlist .st-panrow.clip"); if (b) { b.click(); } true'); [void](Wait-WebJs $ep '(function(){var i=document.querySelector("#st-cardstill img");return window.ClipStudioStages.panel.state().mode==="card"&&(!i||(i.complete&&i.naturalWidth>0));})()' 8000) }
                             if ($state -eq 'desk') { [void](Invoke-StJs 'document.getElementById("st-about").click();true'); [void](Wait-WebJs $ep 'document.getElementById("st-panel").contains(document.getElementById("st-desk"))' 8000); Wait-StMs 1500 }
                             [void](Invoke-StJs 'if (document.activeElement) { document.activeElement.blur(); } true'); Wait-StMs 700
                             $sel = $(if ($state -eq 'menu') { '#st-titlemenu' } else { '#st-panel' })
@@ -955,7 +1073,7 @@ return out;
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); Wait-StMs 300 }
                 if (-not $rows.Count) { throw 'no words were measured' }
                 $low = @($rows | Sort-Object Ratio)[0]
-                [void]$wsNotes.Add("contrast in the panel, its desk and the menu: $($rows.Count) words measured, lowest $($low.Ratio):1 ('$($low.Word)', $($low.At))")
+                [void]$wsNotes.Add("contrast in the panel, its desk, the menu and a card: $($rows.Count) words measured, lowest $($low.Ratio):1 ('$($low.Word)', $($low.At))")
                 $bad = @($rows | Where-Object { $_.Ratio -lt 4.5 }); if ($bad.Count) { throw "under 4.5:1: $(@($bad | Select-Object -First 6 | ForEach-Object { "$($_.Word) $($_.Ratio) ($($_.At))" }) -join '; ')" }
             }
             Check 'the clip rows: the name is the route''s, the Checks cell reads "N of M passed" (the engine''s line without the word checks), a row with no picture shows no box, and no no-break space is on the page' {
@@ -1045,7 +1163,7 @@ return out;
                 }
                 $all += ((Invoke-StJs "(async function(){$js;await window.ClipStudioStages.loadClip('$failClip');return JSON.stringify(inv());})()") | ConvertFrom-Json) | ForEach-Object { "clip | $_" }
                 # slice 2: the floor's own controls behind a press: a section's panel (its rows, About this stage), its desk in the panel (the way back), the title's menu
-                $all += ((Invoke-StJs "(async function(){$js;await window.ClipStudioStages.load(true);var w=function(ms){return new Promise(function(r){setTimeout(r,ms);});};var o=[];window.ClipStudioStages.panel.open('look');await w(200);o=o.concat(inv());document.getElementById('st-about').click();await w(1500);o=o.concat(inv());window.ClipStudioStages.panel.close();document.getElementById('st-floortitle').click();await w(200);o=o.concat(inv());document.getElementById('st-floortitle').click();return JSON.stringify(o);})()") | ConvertFrom-Json) | ForEach-Object { "floor | $_" }
+                $all += ((Invoke-StJs "(async function(){$js;var w=function(ms){return new Promise(function(r){setTimeout(r,ms);});};if(document.getElementById('st-back')&&!document.getElementById('st-clip').hidden){document.getElementById('st-back').click();await w(1500);}await window.ClipStudioStages.load(true);var o=[];window.ClipStudioStages.panel.open('look');await w(200);o=o.concat(inv());document.getElementById('st-about').click();await w(1500);o=o.concat(inv());window.ClipStudioStages.panel.close();document.getElementById('st-floortitle').click();await w(200);o=o.concat(inv());document.getElementById('st-floortitle').click();return JSON.stringify(o);})()") | ConvertFrom-Json) | ForEach-Object { "floor | $_" }
                 $out = Join-Path $wsTmp "inventory-$($PSVersionTable.PSVersion.Major).txt"; [IO.File]::WriteAllLines($out, [string[]]@($all | Select-Object -Unique))
                 if ($env:CLIPSTUDIO_WEB_STAGES_INVENTORY) { Copy-Item -LiteralPath $out -Destination $env:CLIPSTUDIO_WEB_STAGES_INVENTORY -Force }
                 [void]$wsNotes.Add("inventory: $(@($all | Select-Object -Unique).Count) controls listed")
