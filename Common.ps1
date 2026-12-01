@@ -465,7 +465,7 @@ function Test-CaptionSupport {
 }
 # Check setup's line on drawing text (Check-Setup.ps1): Ok when the ffmpeg found can draw the headline and captions on a clip.
 function Get-ClipDrawTextSetup {
-    $fix = $(if (Test-ClipIsWindows) { 'Run Install.ps1 again and let it download the video tool.' } else { 'The fix is in SETUP-MAC.md, under What the Mac needs.' })
+    $fix = $(if (Test-ClipIsWindows) { 'Run Install.ps1 again and let it download the video tool.' } else { 'The fix is one install. In Terminal: brew install ffmpeg-full' })
     return [pscustomobject]@{ Ok = [bool](Get-FullFfmpeg); Good = 'Yes: the video tool can draw text on a clip.'
         Bad = "No: the video tool (ffmpeg) here cannot draw text. Clips are made with no headline, no captions and no Opening cut. $fix" }
 }

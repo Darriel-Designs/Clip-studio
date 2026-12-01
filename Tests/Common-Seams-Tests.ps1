@@ -154,7 +154,7 @@ Check 'M32: only an ffmpeg that cannot draw text: none draws text, captions are 
         $sl = Get-BundledFfmpeg; Equal (Get-ClipFfmpeg) $(if ($sl) { $sl } else { Join-Path $p 'ffmpeg.cmd' })      # the order as before: Streamlabs' copy, then the PATH
         $d = Get-ClipDrawTextSetup; Equal $d.Ok $false; Equal $d.Bad ($csNoTextBad + 'Run Install.ps1 again and let it download the video tool.')
         $dm = & { function Test-ClipIsWindows { $false }; function Test-ClipIsMac { $true }; Get-ClipDrawTextSetup }
-        Equal $dm.Ok $false; Equal $dm.Bad ($csNoTextBad + 'The fix is in SETUP-MAC.md, under What the Mac needs.')
+        Equal $dm.Ok $false; Equal $dm.Bad ($csNoTextBad + 'The fix is one install. In Terminal: brew install ffmpeg-full')
         Equal (Get-CsFakeCalls $p) 1
     } }
 Check 'M32b: a pretend Mac whose PATH ffmpeg and /opt/homebrew/bin/ffmpeg cannot draw text, and whose Homebrew ffmpeg-full (opt folder, not linked) can: ffmpeg-full is returned, and a missing folder is skipped' {
