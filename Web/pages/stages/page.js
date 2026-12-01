@@ -313,7 +313,10 @@
       function drawClipCard(row) {
         cardTitle.textContent = plain(row.Name);
         cardWhere.textContent = plain(row.Where).trim(); cardWhere.classList.toggle('red', !!row.NeedsYou);
-        ui.clear(cardReason); plain(row.Reason).split('\n').forEach(function (t) { if (t.trim()) { cardReason.appendChild(whole(el('p'), t)); } }); cardReason.hidden = !cardReason.firstChild;
+        // the engine opens a stopped clip's reason with the clip's name: 'In "<name>": ' (Stages.ps1:669, the name Get-ClipShownName -WithTime gives, the row's Name).
+        // The card is that clip's own, so a line that opens with exactly that is shown from the words after it (AMBER 12-01 8:46 am, item 3); any other line whole.
+        var own = 'In "' + plain(row.Name) + '": ';
+        ui.clear(cardReason); plain(row.Reason).split('\n').forEach(function (t) { if (t.indexOf(own) === 0 && t.length > own.length) { t = t.slice(own.length); } if (t.trim()) { cardReason.appendChild(whole(el('p'), t)); } }); cardReason.hidden = !cardReason.firstChild;
         cardChecks.textContent = shortChecks(row.Checks);
         var src = row.Still ? '/media/still?path=' + encodeURIComponent(row.Still) + '&at=1' : '', im = cardStill.querySelector('img');
         if (!src) { ui.clear(cardStill); } else if (!im || im.getAttribute('src') !== src) { ui.clear(cardStill); im = el('img', { attrs: { alt: '' } }); im.src = src; cardStill.appendChild(im); }

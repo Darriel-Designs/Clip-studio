@@ -1101,6 +1101,30 @@ return 1;
                     [void]$wsNotes.Add("item 2, ended while a panel was open: shown when it closed; the live region while the row is hidden: $($ax -join '; ')")
                 }
             } finally { [void](Invoke-StJs 'if (window.__stJob) { window.fetch = window.__stJob.real; delete window.__stJob; } window.ClipStudioStages.job.gone(); window.ClipStudioStages.panel.close(); true'); [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); Wait-StMs 300 }
+            # ---------- the card's reason without the clip's own name (AMBER 12-01 8:46 am, item 3 (A)) ----------
+            # The engine opens a stopped clip's reason with the clip's name: Text = "In `"$t`": ..." (Stages.ps1:669), $t = Get-ClipShownName -WithTime, the same name the row
+            # carries (Stages-Model.ps1 Get-StClipName). The card is that clip's own, so it shows the line from the words after it; a line that opens otherwise is whole.
+            Check 'item 3: the card''s reason drops "In "<this clip''s name>": " where the line opens with exactly that; a line naming another clip, or with no name, is whole; the row''s Reason is unchanged' {
+                $o = Invoke-WebJsBody $ep (@'
+var S = window.ClipStudioStages, keep = S.state.data, d = JSON.parse(JSON.stringify(keep)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; })[0];
+function mk(key, name, reason) { var r = JSON.parse(JSON.stringify(base)); r.Key = key; r.Name = name; r.Stage = 'look'; r.Counted = true; r.NeedsYou = true; r.Reason = reason; return r; }
+var A = 'Let Me Love U Better, at 11:10', B = 'Asleep Talking, at 5:27', tail = 'No headline. Type one in Found clips, then make the clip again.';
+d.Rows = [mk('pre-1', A, 'In "' + A + '": ' + tail + '\nHeadline: could not be checked'), mk('pre-2', B, 'In "' + A + '": ' + tail), mk('pre-3', B, tail)];
+var out = {};
+try {
+  S.state.data = d; S.panel.open('look');
+  ['pre-1', 'pre-2', 'pre-3'].forEach(function (k) { S.panel.card(k); out[k] = Array.prototype.map.call(document.querySelectorAll('#st-cardreason p'), function (p) { return p.textContent; }); });
+  out.rows = d.Rows.map(function (r) { return r.Reason; });
+} finally { S.panel.close(); S.state.data = keep; }
+await S.load(true);
+return out;
+'@)
+                $A = 'Let Me Love U Better, at 11:10'; $tail = 'No headline. Type one in Found clips, then make the clip again.'
+                Test-WsSame (@($o.'pre-1') -join ' | ') "$tail | Headline: could not be checked" 'the line with this clip''s own name, from the words after it'
+                Test-WsSame (@($o.'pre-2') -join ' | ') "In `"$A`": $tail" 'a line that names another clip, whole'
+                Test-WsSame (@($o.'pre-3') -join ' | ') $tail 'a line with no name, whole'
+                Test-WsSame @($o.rows)[0] "In `"$A`": $tail`nHeadline: could not be checked" 'the row''s Reason, unchanged'
+            }
             Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
                 $mk = @'
 (function (list) { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;
@@ -1253,8 +1277,10 @@ return { open: !P.hidden, key: S.key, mode: S.mode, clip: S.clip, shown: !C.hidd
                         Test-WsSame $o.where ((([string]$row.Where) -replace 'Hook cut', 'Opening cut').Trim()) "$at : Where it is now (the row's Where)"
                         Test-WsSame $o.whereRed ([bool]$row.NeedsYou) "$at : the Where is red exactly when it needs him"
                         # slice 3b, ruling 4: the whole reason under Where it is now: the row's Reason (the Needs-you list's own), each of its lines, wrapped, never cut
-                        $rw = @(([string]$row.Reason -replace 'Hook cut', 'Opening cut').Split("`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-                        Test-WsSame (@($o.reason) -join '|') ($rw -join '|') "$at : the whole reason (the row's Reason, line by line)"
+                        # item 3 (AMBER 12-01 8:46 am): a line that opens with this clip's own name as the engine writes it (In "<name>": , Stages.ps1:669) from the words after it
+                        $own = 'In "' + ([string]$row.Name -replace 'Hook cut', 'Opening cut') + '": '
+                        $rw = @(([string]$row.Reason -replace 'Hook cut', 'Opening cut').Split("`n") | ForEach-Object { $x = $_; if ($x.StartsWith($own, [StringComparison]::Ordinal) -and $x.Length -gt $own.Length) { $x = $x.Substring($own.Length) }; $x.Trim() } | Where-Object { $_ })
+                        Test-WsSame (@($o.reason) -join '|') ($rw -join '|') "$at : the whole reason (the row's Reason, line by line, this clip's own name not said again)"
                         Test-WsSame $o.reasonShown ([bool]$rw.Count) "$at : the reason shown exactly when the row has one"
                         if ($rw.Count -and (-not $o.reasonUnder -or $o.reasonCut)) { throw "$at : the reason under Where it is now $($o.reasonUnder), cut $($o.reasonCut)" }
                         if ($rw.Count) { $jn = @($jc.Needs.Items | Where-Object { $_.Reason -ceq [string]$row.Reason }); if (-not $jn.Count) { throw "$at : no Needs-you item has this reason" } }
