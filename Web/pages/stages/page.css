@@ -28,9 +28,12 @@
 #page-stages .st-num { position: absolute; width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-family: var(--font); font-weight: 700; font-size: 26px; line-height: 1; color: var(--text); }
 #page-stages .st-num.st-glass, #page-stages.st-frost .st-num.st-glass { background: var(--glass-num); }
 #page-stages .st-num.red { color: var(--tally); }
-#page-stages .st-goldrow { position: absolute; right: 26px; bottom: 22px; display: flex; align-items: center; gap: 10px; }      /* the gold chip, and on its left the job's progress words while a Hand on runs */
+#page-stages .st-goldrow { position: absolute; right: 26px; bottom: 22px; display: flex; align-items: center; gap: 10px; }      /* the gold chip, and on its left the job's progress words while a Hand on runs, then its last line */
 #page-stages .st-goldchip { padding: 8px; border-radius: 14px; }
-#page-stages .st-goldrow .st-jobline { padding: 12px 16px; border-radius: 14px; white-space: nowrap; color: var(--text); }
+#page-stages .st-goldrow .st-jobline { max-width: 600px; padding: 12px 16px; border-radius: 14px; color: var(--text); overflow-wrap: anywhere; }      /* one line unless it is longer: then it wraps, never cut (item 2) */
+#page-stages .st-goldrow .st-jobline.bad { padding: 0; color: var(--bad); }      /* an error line, or could not start: his red, the line itself the button (item 2) */
+#page-stages .st-jobpress { display: block; min-height: 44px; padding: 12px 16px; border: 0; border-radius: 14px; background: transparent; color: var(--bad); font: inherit; text-align: left; cursor: pointer; }
+#page-stages .st-jobpress:focus-visible { outline-offset: -2px; }
 #page-stages.st-frost .st-goldrow .st-jobline.st-glass { background: var(--glass-tint-deep); }
 #page-stages.st-frost .st-goldchip.st-glass { background: var(--glass-tint-strong); }
 #page-stages .st-goldchip button.ui-main.st-main { padding: 0 22px; border-radius: 8px; }

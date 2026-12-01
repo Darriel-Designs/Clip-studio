@@ -12,7 +12,7 @@
     mount: function (root, api) {
       var ui = api.ui, el = api.el;
       root.setAttribute('data-fluid', 'beside');      // fills the column and starts beside the open menu: the shell pads it by --menu-beside and moves it with the fold (app.css)
-      var st = { rec: '', stage: '', desk: '', data: null, clip: null, view: 'rec', open: {}, how: false, sig: '', poll: 0, seq: 0, cseq: 0, jobs: {}, said: null, folder: false, back: '' };
+      var st = { rec: '', stage: '', desk: '', data: null, clip: null, view: 'rec', open: {}, how: false, sig: '', poll: 0, seq: 0, cseq: 0, jobs: {}, jobEnd: null, said: null, folder: false, back: '' };
 
       // ---------- words ----------
       // A help sentence or label is shown as its first sentence, or its first 12 words, with the whole line as the tooltip (ruling 17). A RECORD (a history line, a note,
@@ -196,7 +196,7 @@
         drawDim(stations); drawReds(stations); drawChips(stations); nameStations(stations); placeFloor(); markFloor();
       }
       // slice 2: a press on a section opens its panel (a press on the open one closes it, on another switches)
-      function pressStation(k) { if (!panel.hidden && pan.key === k) { closePanel(true); } else { openPanel(k); } }
+      function pressStation(k) { floorPressed(); if (!panel.hidden && pan.key === k) { closePanel(true); } else { openPanel(k); } }
       if (window.ResizeObserver) { new ResizeObserver(function () { placeFloor(); requestAnimationFrame(markFloor); }).observe(floor); } else { window.addEventListener('resize', function () { placeFloor(); markFloor(); }); }      // markFloor a frame later, never inside the observer's own callback (it resizes the shell's tool line, which app.js observes)
 
       // ---------- the structure ----------
@@ -218,11 +218,23 @@
 
       var mainB = ui.mainButton('', { onClick: function () { doMain(); } }); mainB.id = 'st-main'; mainB.classList.add('st-main');
       // the one gold button stands at the floor's foot right on a glass chip (page.css), in the floor itself: after the title, the panel and the title's menu in the reading order
-      // beside it, on its left, the job's progress words (#st-status, the kit's status line: its live region kept) while a Hand on runs, one line on glass, and only then
-      // (AMBER 12-01 5:56 am, ruling 2): gone when the job ends
+      // beside it, on its left, the job's progress words (#st-status, the kit's status line: its live region kept) while a Hand on runs, one line on glass (AMBER 12-01
+      // 5:56 am, ruling 2), and once it ended its last line (item 2, below)
       var goldRow = el('div', { id: 'st-goldrow', cls: 'st-goldrow' });
       var status = ui.statusLine(); status.root.id = 'st-status'; status.root.classList.add('st-jobline', 'st-glass'); status.root.hidden = true; goldRow.appendChild(status.root);
       var goldChip = el('div', { id: 'st-goldchip', cls: 'st-goldchip st-glass' }); goldChip.appendChild(mainB); goldRow.appendChild(goldChip); floor.appendChild(goldRow);
+      // HOW A JOB ENDED (AMBER 12-01 8:46 am, item 2): the job's last line stays here once it ends. A plain line (Done., the engine's result line) goes at his next press
+      // on the floor made while he sees it (a section, or the bare floor, while no panel hides it); an error line or 'could not start' is his red and is itself a button
+      // (its own words its name), and goes only when it is pressed or the job is started again. The words are set here, so the line keeps its glass and its classes
+      // (the kit's set renames them); the line is still the kit's live region. st.jobEnd: { bad } while an ended job's line is shown, else null.
+      status.set = function (t, kind) {
+        ui.clear(status.root); status.root.className = 'ui-status st-jobline st-glass' + (kind ? ' ' + kind : '');
+        if (kind === 'bad' && t) { var b = el('button', { cls: 'st-jobpress', text: t }); b.type = 'button'; b.addEventListener('click', function () { jobGone(true); }); status.root.appendChild(b); }
+        else { status.root.textContent = t || ''; }
+      };
+      function jobEnded(t, kind) { status.set(t, kind); status.root.hidden = false; st.jobEnd = { bad: kind === 'bad' }; }
+      function jobGone(focusGold) { st.jobEnd = null; status.set(''); status.root.hidden = true; if (focusGold) { mainB.focus(); } }
+      function floorPressed() { if (panel.hidden && st.jobEnd && !st.jobEnd.bad && !jobRunning('main')) { jobGone(false); } }
 
       // the chosen job's desk: shown only in a section's panel (About this stage); out of it, it is in no place on the page
       var desk = el('section', { id: 'st-desk', cls: 'st-desk', attrs: { 'aria-label': 'The chosen job' } });
@@ -364,7 +376,7 @@
         var t = e.target;
         if (!t.isConnected) { return; }      // a press whose own control was redrawn under it (a row opening its card) is inside the panel, never on the bare floor
         if (panel.contains(t) || titleMenu.contains(t) || floorTitle.contains(t) || goldChip.contains(t) || (t.classList && t.classList.contains('st-press'))) { return; }
-        closeMenu(false); closePanel(false);
+        floorPressed(); closeMenu(false); closePanel(false);
       });
 
       // ---------- loading ----------
@@ -446,16 +458,18 @@
       function jobRunning(slot) { var j = st.jobs[slot]; return !!(j && j.running); }
       function startJob(slot, url, body, line_) {
         if (jobRunning(slot)) { return; }
-        st.jobs[slot] = { running: true }; line_.set('Started. This takes a few minutes; you can leave this page.');
+        st.jobs[slot] = { running: true }; if (slot === 'main') { st.jobEnd = null; } line_.set('Started. This takes a few minutes; you can leave this page.');      // started again: the last line goes
         if (slot === 'main') { mainB.setText('Handing on...'); mainB.disabled = true; status.root.hidden = false; }
+        // how it ended: on the gold row the line stays (item 2); elsewhere (the desk's line) as before
+        function ended(t, kind) { if (slot === 'main') { jobEnded(t, kind); } else { line_.set(t, kind); } }
         api.startJob(url, body, function (j) {
           if (j.State === 'running') { line_.set('Working: ' + Math.round(j.Seconds || 0) + ' s' + (j.Progress ? ', ' + j.Progress : '') + '.'); return; }
-          st.jobs[slot] = { running: false }; if (slot === 'main') { status.root.hidden = true; }      // the progress words go when the job ends (ruling 2)
+          st.jobs[slot] = { running: false };
           var said = j.Result && (j.Result.Said || j.Result.summary) ? String(j.Result.Said || j.Result.summary) : '';
-          if (j.State === 'done') { line_.set(said || 'Done.', 'good'); } else if (j.State === 'cancelled') { line_.set('Stopped.'); }
-          else { line_.set(said || 'It stopped with an error. Nothing that was there has been lost.', 'bad'); }
+          if (j.State === 'done') { ended(said || 'Done.', 'good'); } else if (j.State === 'cancelled') { ended('Stopped.', ''); }
+          else { ended(said || 'It stopped with an error. Nothing that was there has been lost.', 'bad'); }
           load(true);
-        }, 2000).then(function (w) { st.jobs[slot].watch = w; }, function (e) { st.jobs[slot] = { running: false }; line_.set(String(e.message || e), 'bad'); if (slot === 'main') { status.root.hidden = true; load(true); } });
+        }, 2000).then(function (w) { st.jobs[slot].watch = w; }, function (e) { st.jobs[slot] = { running: false }; ended(String(e.message || e), 'bad'); if (slot === 'main') { load(true); } });      // could not start
       }
 
       // ---------- the desk ----------
@@ -759,7 +773,8 @@
       };
       this._leave = function () { clearTimeout(st.poll); };
       window.ClipStudioStages = { state: st, load: load, openDesk: openDesk, loadClip: loadClip, shortWords: shortWords, drawScene: drawScene, floor: { file: FLOOR, fit: FIT, outlines: OUT, edge: EDGE, ground: GROUND, place: function () { return place; }, emptyLevel: emptyLevel },
-        panel: { open: function (k) { openPanel(k); }, close: function () { closePanel(false); }, card: function (key) { panToCard(key); }, state: function () { return { open: !panel.hidden, key: pan.key, mode: pan.mode, clip: pan.clip }; }, rows: stationRows } };
+        panel: { open: function (k) { openPanel(k); }, close: function () { closePanel(false); }, card: function (key) { panToCard(key); }, state: function () { return { open: !panel.hidden, key: pan.key, mode: pan.mode, clip: pan.clip }; }, rows: stationRows },
+        job: { say: function (t, kind) { jobEnded(t, kind); }, gone: function () { jobGone(false); } } };
     },
     enter: function (params) { return this._enter(params); },
     leave: function () { if (this._leave) { this._leave(); } },

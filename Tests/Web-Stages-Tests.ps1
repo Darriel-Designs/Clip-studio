@@ -992,6 +992,115 @@ return out;
                 if (-not $one) { throw "back on Stages: view $($a.view), floor $($a.floor), clip view $($a.clip)" }
                 [void]$wsNotes.Add("a clip still opening when the page was left: back on Stages the $(if ($a.view -eq 'clip') { 'clip view he asked for' } else { 'floor' })")
             }
+            # ---------- how a job ended (AMBER 12-01 8:46 am, item 2) ----------
+            # The last line stays beside the gold chip once the job ends. A plain line (Done., the engine's result line) goes at his next press on the floor (a section or the bare
+            # floor) made while he sees it; an error line or 'could not start' is his red (--bad), a button, and goes only when it is pressed or the job is started again. The
+            # test page's jobs (Tests\Web-Stages-Standin.ps1, as the gold actions' check uses them): handon ends done with the stand-in's result line; rest is refused by the
+            # route (409 'No run is waiting after Story.': could not start). A job that fails is the job view the server sends for one (State failed, no result), put in place of
+            # the job's last answer by the test (window.fetch wrapped). No job runs on real data.
+            $jobSetup = @'
+if (!window.__stJob) {
+  var J = { real: window.fetch, fail: false }, byId = function (id) { return document.getElementById(id); };
+  window.fetch = function (u, o) { var p = J.real.call(window, u, o); if (J.fail && String(u).indexOf('/api/jobs/status?') === 0) { return p.then(function (r) { return r.clone().json().then(function (j) { if (j.State === 'running') { return r; } return new Response(JSON.stringify({ Id: j.Id, State: 'failed', Seconds: j.Seconds }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }, function () { return r; }); }); } return p; };
+  J.line = function () {
+    var s = byId('st-status'), b = s.querySelector('button'), e = b || s, r = e.getBoundingClientRect(), cs = getComputedStyle(e), q = byId('st-goldchip').getBoundingClientRect(), a = document.activeElement, jm = window.ClipStudioStages.state.jobs.main;
+    return { there: !s.hidden, shown: !s.hidden && getComputedStyle(byId('st-goldrow')).visibility === 'visible' && r.width > 0, t: s.textContent, bad: s.classList.contains('bad'), color: cs.color, bgRed: getComputedStyle(document.documentElement).getPropertyValue('--bad').trim(),
+      press: !!b, h: r.height, w: r.width, name: b ? (b.getAttribute('aria-label') || b.textContent) : '', tab: b ? b.tabIndex : -1, role: s.getAttribute('role'), live: s.getAttribute('aria-live'), left: r.right <= q.left + 0.5, mid: Math.abs((r.top + r.bottom) / 2 - (q.top + q.bottom) / 2),
+      lines: Math.round((r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth)) / parseFloat(cs.lineHeight)), cut: e.scrollWidth > e.clientWidth + 1 || cs.textOverflow === 'ellipsis',
+      running: !!(jm && jm.running), active: a ? (a.id || a.className || a.tagName) : '', cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2 };
+  };
+  window.__stJob = J;
+}
+return 1;
+'@
+            $stMains = @{ rest = '{"Text":"Hand on to the Editor","Do":"rest","Tip":"x"}'; handon = '{"Text":"Hand on to the Designer","Do":"handon","Tip":"x"}' }
+            function Get-StJob { return (Invoke-WebJsBody $ep 'return window.__stJob.line();') }
+            function Start-StJob([string]$Do) { [void](Invoke-StJs "(function(){var S=window.ClipStudioStages;S.state.data.Main=$($stMains[$Do]);document.getElementById('st-main').click();return true;})()") }
+            function Wait-StJobEnd { if (-not (Wait-WebJs $ep '!(window.ClipStudioStages.state.jobs.main && window.ClipStudioStages.state.jobs.main.running) && !document.getElementById("st-main").disabled && !document.getElementById("st-status").hidden && document.getElementById("st-status").textContent.indexOf("Started.") !== 0' 30000)) { throw "the job did not end: '$((Get-StJob).t)'" }; Wait-StMs 300 }
+            function Reset-StFloor { [void](Invoke-StJs 'ClipStudio.showPage("stages", {}); true'); [void](Wait-WebJs $ep '!document.getElementById("page-stages").hidden && !document.getElementById("st-floor").hidden && !document.getElementById("st-main").disabled' 20000); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300; [void](Invoke-WebJsBody $ep $jobSetup) }
+            function Get-StBare { return (Invoke-WebJsBody $ep 'var W = document.getElementById("win").getBoundingClientRect(), x = W.right - 60, y = W.bottom - 140, e = document.elementFromPoint(x, y); return { x: x, y: y, ok: !!e && document.getElementById("st-floor").contains(e) && !(e.classList && e.classList.contains("st-press")) && !e.closest("#st-goldrow, #st-panel, #st-titlemenu, #st-floortitle") };') }
+            function Save-StShot([string]$Name) { if ($env:CLIPSTUDIO_WEB_STAGES_SHOTS) { Save-WebShot $ep (Join-Path $env:CLIPSTUDIO_WEB_STAGES_SHOTS $Name) } }
+            $plainText = 'rgb(242, 241, 236)'
+            try {
+                [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 860; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep 'innerWidth === 1448' 5000); Wait-StMs 300
+                Check 'item 2: a job that ends well keeps its last line beside the gold chip (the engine''s words, the text colour, whole, the live region kept) until his next press on the bare floor; another run''s line goes at a press on a section' {
+                    Reset-StFloor; $bare = Get-StBare; if (-not $bare.ok) { throw "the bare-floor point is not bare: $($bare | ConvertTo-Json -Compress)" }
+                    Start-StJob 'handon'; Wait-StJobEnd; $a = Get-StJob
+                    if (-not $a.shown -or $a.bad -or $a.press) { throw "the end line: shown $($a.shown), red $($a.bad), a button $($a.press): '$($a.t)'" }
+                    Test-WsSame $a.t 'stand-in: nothing was made' 'the end line (the result line the stand-in job wrote)'
+                    Test-WsSame $a.color $plainText 'the plain line in the text colour'
+                    Test-WsSame "$($a.role)|$($a.live)" 'status|polite' 'the live region kept'
+                    if (-not $a.left -or [double]$a.mid -gt 1 -or $a.cut) { throw "the end line: left of the chip $($a.left), centre off $($a.mid) px, cut $($a.cut)" }
+                    Save-StShot 'item2-job-done-1448x860-testpage-standin.png'
+                    Send-StPress $bare.x $bare.y; Wait-StMs 300; $b = Get-StJob; if ($b.there) { throw "the plain end line stayed after a press on the bare floor: '$($b.t)'" }
+                    Start-StJob 'handon'; Wait-StJobEnd; $pc = Get-StPressPoint 'cut'; Send-StPress $pc.x $pc.y; Wait-StMs 300; $c = Get-StJob
+                    if ($c.there) { throw "the plain end line stayed after a press on a section: '$($c.t)'" }
+                    [void]$wsNotes.Add("item 2, a job that ended well: '$($a.t)' beside the chip on $($a.lines) line(s), $($a.color), gone at a press on the bare floor and at a press on a section")
+                }
+                Check 'item 2: a job that fails: its line is his red (--bad), stays through a press on the bare floor, is a button (44 px tall, in the Tab order, its own words its name), and goes when it is pressed (Enter); focus then on the gold button' {
+                    Reset-StFloor; $bare = Get-StBare
+                    [void](Invoke-StJs 'window.__stJob.fail = true; true')
+                    try { Start-StJob 'handon'; Wait-StJobEnd } finally { [void](Invoke-StJs 'window.__stJob.fail = false; true') }
+                    $a = Get-StJob
+                    if (-not $a.shown -or -not $a.bad -or -not $a.press) { throw "the error line: shown $($a.shown), red $($a.bad), a button $($a.press): '$($a.t)'" }
+                    Test-WsSame $a.t 'It stopped with an error. Nothing that was there has been lost.' 'the error line (the page''s own words for a failed job with no result)'
+                    Test-WsSame $a.color 'rgb(255, 59, 48)' 'his red'; Test-WsSame ([string]$a.bgRed).ToLowerInvariant() '#ff3b30' 'the theme''s --bad (the red the where-line uses)'
+                    if ([double]$a.h -lt 43.5) { throw "the error line is $($a.h) px tall" }
+                    Test-WsSame "$($a.name)|$($a.tab)" "$($a.t)|0" 'its name (its own words) and its place in the Tab order'
+                    Test-WsSame "$($a.role)|$($a.live)" 'status|polite' 'the live region kept'
+                    if (-not $a.left -or $a.cut) { throw "the error line: left of the chip $($a.left), cut $($a.cut)" }
+                    Save-StShot 'item2-job-error-1448x860-testpage-failed.png'
+                    Send-StPress $bare.x $bare.y; Wait-StMs 300; $b = Get-StJob; if (-not $b.shown) { throw 'the error line went at a press on the bare floor' }
+                    [void](Invoke-StJs 'document.querySelector("#st-status button").focus(); true'); Send-StKey 'Enter'; Wait-StMs 300; $c = Get-StJob
+                    if ($c.there) { throw "the error line stayed after Enter on it: '$($c.t)'" }
+                    Test-WsSame $c.active 'st-main' 'focus on the gold button after the line went'
+                    [void]$wsNotes.Add("item 2, a failed job: '$($a.t)' in $($a.color), $([Math]::Round([double]$a.h, 1)) px tall, $($a.lines) line(s); stayed through a floor press, went at Enter on it")
+                }
+                Check 'item 2: could not start (rest, refused by the route): the engine''s words in his red, stay through a press on the bare floor and on a section; go at a real press on the line, at Space on it, and when the job is started again' {
+                    Reset-StFloor; $bare = Get-StBare
+                    Start-StJob 'rest'; Wait-StJobEnd; $a = Get-StJob
+                    if (-not $a.shown -or -not $a.bad -or -not $a.press) { throw "could not start: shown $($a.shown), red $($a.bad), a button $($a.press): '$($a.t)'" }
+                    Test-WsSame $a.t 'No run is waiting after Story.' 'could not start (the route''s words)'
+                    Test-WsSame $a.color 'rgb(255, 59, 48)' 'his red'
+                    Send-StPress $bare.x $bare.y; Wait-StMs 300; if (-not (Get-StJob).shown) { throw 'could not start went at a press on the bare floor' }
+                    $pc = Get-StPressPoint 'cut'; Send-StPress $pc.x $pc.y; Wait-StMs 300; Send-StKey 'Escape'; Wait-StMs 300
+                    $b = Get-StJob; if (-not $b.shown) { throw "could not start went at a press on a section (there $($b.there))" }
+                    Send-StPress $b.cx $b.cy; Wait-StMs 300; if ((Get-StJob).there) { throw 'could not start stayed after a press on it' }
+                    Start-StJob 'rest'; Wait-StJobEnd; [void](Invoke-StJs 'document.querySelector("#st-status button").focus(); true'); Send-StKey 'Space'; Wait-StMs 300
+                    if ((Get-StJob).there) { throw 'could not start stayed after Space on it' }
+                    Start-StJob 'rest'; Wait-StJobEnd; if (-not (Get-StJob).bad) { throw 'could not start was not said the third time' }
+                    Start-StJob 'handon'; Wait-StMs 150; $c = Get-StJob
+                    if ($c.bad -or $c.t -eq 'No run is waiting after Story.') { throw "could not start stayed when the job was started again: '$($c.t)'" }
+                    Wait-StJobEnd; Send-StPress $bare.x $bare.y; Wait-StMs 300
+                    [void]$wsNotes.Add("item 2, could not start: '$($a.t)' in $($a.color); stayed through a floor press and a section's press; went at a press on it, at Space, and when started again ('$($c.t)')")
+                }
+                Check 'item 2: a job that ends, or fails, while a panel is open (the gold row hidden): its end line shows when the panel closes (the closing press does not take it); a plain one then goes at the next press on the floor, an error stays' {
+                    Reset-StFloor; $bare = Get-StBare; $ax = @()
+                    foreach ($fail in $false, $true) {
+                        if ($fail) { [void](Invoke-StJs 'window.__stJob.fail = true; true') }
+                        try {
+                            Start-StJob 'handon'; $pl = Get-StPressPoint 'look'; Send-StPress $pl.x $pl.y; Wait-StMs 200
+                            if (-not [bool](Invoke-StJs 'window.ClipStudioStages.panel.state().open')) { throw 'the panel did not open' }
+                            Wait-StJobEnd
+                        } finally { [void](Invoke-StJs 'window.__stJob.fail = false; true') }
+                        $a = Get-StJob; if (-not $a.there -or $a.shown) { throw "fail $fail : while the panel is open, the line there $($a.there), seen $($a.shown)" }
+                        # whether the live region is in the accessibility tree while the row is hidden (Chrome's own tree, read over the DevTools protocol)
+                        try {
+                            $doc = Invoke-WebCdp $ep 'DOM.getDocument' @{ depth = 0 }; $nid = (Invoke-WebCdp $ep 'DOM.querySelector' @{ nodeId = $doc.root.nodeId; selector = '#st-status' }).nodeId
+                            $t = Invoke-WebCdp $ep 'Accessibility.getPartialAXTree' @{ nodeId = $nid; fetchRelatives = $false }; $n0 = @($t.nodes)[0]
+                            $ax += "fail $fail : panel open, #st-status ignored $($n0.ignored)$(if ($n0.ignored) { ' (' + (@($n0.ignoredReasons | ForEach-Object { $_.name }) -join ', ') + ')' })"
+                        } catch { $ax += "fail $fail : the tree could not be read ($($_.Exception.Message))" }
+                        Send-StPress $bare.x $bare.y; Wait-StMs 300; $b = Get-StJob
+                        if ([bool](Invoke-StJs 'window.ClipStudioStages.panel.state().open')) { throw "fail $fail : the press on the bare floor did not close the panel" }
+                        if (-not $b.shown) { throw "fail $fail : the end line did not show when the panel closed (there $($b.there))" }
+                        Test-WsSame $b.bad $fail "fail $fail : red"
+                        Send-StPress $bare.x $bare.y; Wait-StMs 300; $c = Get-StJob
+                        if ($fail) { if (-not $c.shown) { throw 'the error line went at a press on the floor' }; [void](Invoke-StJs 'document.querySelector("#st-status button").click(); true'); Wait-StMs 200 }
+                        elseif ($c.there) { throw "the plain end line stayed after the next press on the floor: '$($c.t)'" }
+                    }
+                    [void]$wsNotes.Add("item 2, ended while a panel was open: shown when it closed; the live region while the row is hidden: $($ax -join '; ')")
+                }
+            } finally { [void](Invoke-StJs 'if (window.__stJob) { window.fetch = window.__stJob.real; delete window.__stJob; } window.ClipStudioStages.job.gone(); window.ClipStudioStages.panel.close(); true'); [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); Wait-StMs 300 }
             Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
                 $mk = @'
 (function (list) { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;
@@ -1224,8 +1333,11 @@ return { open: !P.hidden, key: S.key, mode: S.mode, clip: S.clip, shown: !C.hidd
                         Test-WsSame "$($b.role)|$($b.live)" 'status|polite' "$k : the progress words keep their live region"
                         $ended = Wait-WebJs $ep '!document.getElementById("st-main").disabled' 30000; $t2 = Invoke-StJs 'document.getElementById("st-status").textContent'
                         if (-not $ended) { throw "$k : the job did not end: $t2" }
-                        Wait-StMs 200; if (-not [bool](Invoke-StJs 'document.getElementById("st-status").hidden')) { throw "$k : the progress words stay after the job ended: '$t2'" }
-                        $said += "$k -> '$t' beside the chip$(if (-not $b.running) { ' (the job had ended before it was measured)' }) (the gold button: '$g'), then gone (its last words, not shown: '$t2')"
+                        # item 2 (AMBER 12-01 8:46 am): the job's last line stays beside the chip once it ended (how it goes is proven by the item 2 checks)
+                        Wait-StMs 200; $t2 = Invoke-StJs 'document.getElementById("st-status").textContent'
+                        if ([bool](Invoke-StJs 'document.getElementById("st-status").hidden') -or -not $t2 -or $t2 -like 'Started.*') { throw "$k : the job's last line is not kept after it ended: '$t2'" }
+                        $said += "$k -> '$t' beside the chip$(if (-not $b.running) { ' (the job had ended before it was measured)' }) (the gold button: '$g'), then its last line kept: '$t2'"
+                        [void](Invoke-StJs 'window.ClipStudioStages.job.gone(); true')
                     } elseif ($k -eq 'clip') {
                         Wait-StMs 300; $o = Get-StCard
                         Test-WsSame "$($o.open)|$($o.key)|$($o.mode)|$($o.clip)" "True|$($cl.Stage)|card|$($cl.Key)" 'clip : the first clip''s card in its section''s panel'
@@ -1315,7 +1427,7 @@ return nodes.length;
                 try {
                     foreach ($sz in @(@(1448, 860), @(1500, 950))) {
                         [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
-                        foreach ($state in 'panel', 'desk', 'menu', 'card', 'job') {
+                        foreach ($state in 'panel', 'desk', 'menu', 'card', 'job', 'joberr') {
                             [void](Invoke-StJs 'window.ClipStudioStages.panel.close();true')
                             # ruling 2: the job's progress words beside the gold chip, as a Hand on shows them (the kit's line, its first words), measured on the floor at rest
                             if ($state -eq 'job') {
@@ -1323,11 +1435,13 @@ return nodes.length;
                                 $jb = Invoke-WebJsBody $ep 'var s = document.getElementById("st-status"), r = s.getBoundingClientRect(), q = document.getElementById("st-goldchip").getBoundingClientRect(), cs = getComputedStyle(s); return { left: r.right <= q.left, gap: q.left - r.right, mid: Math.abs((r.top + r.bottom) / 2 - (q.top + q.bottom) / 2), lines: Math.round((r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight)), inWin: r.left >= 0 };'
                                 if (-not $jb.left -or [double]$jb.mid -gt 1 -or [int]$jb.lines -ne 1 -or -not $jb.inWin) { $faults += "the progress words at $($sz[0]): left of the chip $($jb.left), centre off $($jb.mid) px, $($jb.lines) line(s), in the window $($jb.inWin)" }
                             }
+                            # item 2: a job's error line, as the page draws it when a job fails (his red, a button), measured on the floor at rest (red: 4.5:1)
+                            elseif ($state -eq 'joberr') { [void](Invoke-StJs 'window.ClipStudioStages.job.say("It stopped with an error. Nothing that was there has been lost.", "bad"); true'); Wait-StMs 300 }
                             elseif ($state -eq 'menu') { [void](Invoke-StJs 'document.getElementById("st-floortitle").click();document.getElementById("st-mfolder").click();true') } else { [void](Invoke-StJs "window.ClipStudioStages.panel.open('look');true") }
                             if ($state -eq 'card') { [void](Invoke-StJs 'var b = document.querySelector("#st-panlist .st-panrow.clip"); if (b) { b.click(); } true'); [void](Wait-WebJs $ep '(function(){var i=document.querySelector("#st-cardstill img");return window.ClipStudioStages.panel.state().mode==="card"&&(!i||(i.complete&&i.naturalWidth>0));})()' 8000) }
                             if ($state -eq 'desk') { [void](Invoke-StJs 'document.getElementById("st-about").click();true'); [void](Wait-WebJs $ep 'document.getElementById("st-panel").contains(document.getElementById("st-desk"))' 8000); Wait-StMs 1500 }
                             [void](Invoke-StJs 'if (document.activeElement) { document.activeElement.blur(); } true'); Wait-StMs 700
-                            $sel = $(if ($state -eq 'menu') { '#st-titlemenu' } elseif ($state -eq 'job') { '#st-status' } else { '#st-panel' }); $at = "$state $($sz[0])"; $tag = "$state-$($sz[0])-$($PSVersionTable.PSVersion.Major)"
+                            $sel = $(if ($state -eq 'menu') { '#st-titlemenu' } elseif ($state -in 'job', 'joberr') { '#st-status' } else { '#st-panel' }); $at = "$state $($sz[0])"; $tag = "$state-$($sz[0])-$($PSVersionTable.PSVersion.Major)"
                             [void](Invoke-WebJsBody $ep $cwJs.Replace('SEL', "'$sel'"))
                             $words = @(Invoke-WebJsBody $ep 'return window.__stCw.all();')
                             $png = Join-Path $wsTmp "contrast-$tag.png"; Save-StClearShot $sel $png
@@ -1356,6 +1470,7 @@ return nodes.length;
                             }
                             [void](Invoke-WebJsBody $ep 'window.__stCw.restore(); return 1;')
                             if ($state -eq 'job') { [void](Invoke-StJs 'var s = document.getElementById("st-status"); s.hidden = true; s.textContent = ""; true') }
+                            if ($state -eq 'joberr') { [void](Invoke-StJs 'window.ClipStudioStages.job.gone(); true') }
                         }
                         [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); if (!document.getElementById("st-titlemenu").hidden) { document.getElementById("st-mfolder").click(); document.getElementById("st-floortitle").click(); } true')
                     }
