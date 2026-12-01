@@ -584,16 +584,233 @@ return { glass: out, frost: document.getElementById('page-stages').classList.con
                     Test-WsSame @((Get-StFloor).chips).Count 0 'no chip for a red with no number'
                 } finally { [void](Invoke-StJs 'window.ClipStudioStages.load(true).then(function(){return true;})') }
             }
-            Check 'a press on a section opens that stage''s desk in today''s page below the floor (a click, Enter and Space), and a focused section shows a ring in the focus colour' {
-                $o = Invoke-WebJsBody $ep 'var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var p = document.getElementById("page-stages"); p.scrollTop = 0; var b = document.querySelector("#st-scene .st-press[data-key=cut]"); b.dispatchEvent(new MouseEvent("click", { bubbles: true })); for (var i = 0; i < 60 && document.getElementById("st-desktitle").textContent !== "Editor"; i++) { await w(100); } await w(300); return { desk: document.getElementById("st-desktitle").textContent, top: p.scrollTop, floor: document.getElementById("st-floor").offsetHeight };'
-                Test-WsSame $o.desk 'Editor' 'the desk after pressing Cut'; if ($o.top -lt $o.floor) { throw "the page did not scroll to the desk ($($o.top) of $($o.floor))" }
-                [void](Invoke-StJs 'document.getElementById("page-stages").scrollTop=0;document.querySelector("#st-scene .st-press[data-key=check]").focus();true'); Send-StKey 'Enter'
-                if (-not (Wait-WebJs $ep 'document.getElementById("st-desktitle").textContent === "Check"' 8000)) { throw 'Enter on the Check section did not open its desk' }
-                [void](Invoke-StJs 'document.getElementById("page-stages").scrollTop=0;document.querySelector("#st-scene .st-press[data-key=sound]").focus();true'); Send-StKey 'Space'
-                if (-not (Wait-WebJs $ep 'document.getElementById("st-desktitle").textContent === "Sound"' 8000)) { throw 'Space on the Sound section did not open its desk' }
-                [void](Invoke-StJs 'document.getElementById("page-stages").scrollTop=0;document.activeElement.blur();true'); Send-StKey 'Tab' -Shift
-                $f = Invoke-WebJsBody $ep 'var x = document.querySelector("#st-scene .st-press[data-key=look]"); x.focus(); var s = getComputedStyle(x), f = getComputedStyle(document.documentElement).getPropertyValue("--focus"); return { stroke: s.stroke, width: s.strokeWidth, focus: f.trim(), active: document.activeElement === x };'
+            # ---------- slice 2 (12-01): a section pressed opens its panel; 'About this stage' its desk; the title its menu ----------
+            # what the panel and the title's menu show now, every box in page px
+            $pnJs = @'
+var P = document.getElementById('st-panel'), M = document.getElementById('st-titlemenu'), W = document.getElementById('win').getBoundingClientRect(), S = window.ClipStudioStages.panel.state();
+function box(e) { var r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }
+var ae = document.activeElement, an = '';
+if (ae) { an = ae.id || ae.getAttribute('data-key') || (typeof ae.className === 'string' ? ae.className : ''); }
+var o = { open: !P.hidden, key: S.key, mode: S.mode, menu: !M.hidden, win: [W.left, W.top, W.right, W.bottom], active: an, activeIn: P.contains(ae), gold: getComputedStyle(document.getElementById('st-goldchip')).visibility };
+if (!P.hidden) {
+  o.box = box(P); o.label = document.getElementById('st-panlabel').textContent; o.title = document.getElementById('st-pantitle').textContent; o.state = document.getElementById('st-panstate').textContent; o.stateRed = document.getElementById('st-panstate').classList.contains('red');
+  o.rows = Array.prototype.map.call(document.querySelectorAll('#st-panlist .st-panrow'), function (b) { return { key: b.getAttribute('data-key'), a: b.querySelector('.a').textContent, b: b.querySelector('.b').textContent }; });
+  var L = document.getElementById('st-panlist'); o.listScrolls = L.scrollHeight > L.clientHeight + 1; o.listOverflow = getComputedStyle(L).overflowY;
+  var D = document.getElementById('st-pandesk'); o.deskIn = P.contains(document.getElementById('st-desk')); o.deskScrolls = D.scrollHeight > D.clientHeight + 1; o.back = document.getElementById('st-panback').textContent; o.backShown = !document.getElementById('st-panback').hidden;
+  var ab = document.getElementById('st-about'); o.about = ab.hidden ? null : { t: ab.textContent, h: ab.getBoundingClientRect().height };
+  var words = [], tw = document.createTreeWalker(P, NodeFilter.SHOW_TEXT); while (tw.nextNode()) { var t = tw.currentNode.textContent.trim(); if (!t) { continue; } var hid = false; for (var a = tw.currentNode.parentElement; a && a !== P.parentElement; a = a.parentElement) { if (a.hidden) { hid = true; break; } } if (!hid) { words.push(t); } } o.words = words;
+}
+if (!M.hidden) { o.mbox = box(M); o.items = Array.prototype.map.call(M.querySelectorAll('button'), function (b) { return { t: b.textContent, dis: b.disabled, h: b.getBoundingClientRect().height }; }); o.path = document.getElementById('st-mpath').hidden ? null : document.getElementById('st-mpath').textContent; }
+o.redline = Array.prototype.map.call(document.querySelectorAll('#st-scene .st-redline'), function (l) { return l.getAttribute('data-key') + ':' + getComputedStyle(l).strokeWidth; }).join(',');
+return o;
+'@
+            function Get-StPan { return (Invoke-WebJsBody $ep $pnJs) }
+            function Wait-StMs([int]$ms) { Start-Sleep -Milliseconds $ms }
+            # a real press at a page point (CDP mouse events, hit-tested by the browser as a hand's press is)
+            function Send-StPress([double]$x, [double]$y) { foreach ($t in 'mousePressed', 'mouseReleased') { [void](Invoke-WebCdp $ep 'Input.dispatchMouseEvent' @{ type = $t; x = $x; y = $y; button = 'left'; clickCount = 1 }) }; Wait-StMs 250 }
+            # the middle of a section's press on the page
+            function Get-StPressPoint([string]$k) { return (Invoke-WebJsBody $ep "var F = window.ClipStudioStages.floor, pl = F.outlines['$k'].press, sc = document.getElementById('st-scene').getBoundingClientRect(), x = 0, y = 0; pl.forEach(function (q) { x += q[0]; y += q[1]; }); return { x: sc.left + x / pl.length * F.place().k, y: sc.top + y / pl.length * F.place().k };") }
+            $jp = Get-WsJson $wp '/api/stages'
+            function Test-StHead($o, [string]$k, $data, [string]$what) {
+                $r = @($data.Rail | Where-Object { $_.Id -eq $k })[0]
+                Test-WsSame $o.label "$($r.Number) $($r.Title)" "$what : the panel's label (the rail's number and title)"
+                Test-WsSame $o.title $r.SeatName "$what : the panel's title (the seat's name)"
+                Test-WsSame $o.state $r.Word "$what : the panel's state (the rail's word)"
+                Test-WsSame $o.stateRed ([string]$r.State -eq 'needs you') "$what : the state is red only when it needs him"
+            }
+            Check 'a press on a section opens its panel (click, Enter, Space): the head in the rail''s words, exactly the rows the engine counts there (row.Stage and row.Counted, as many as Station.Count) with their names and where they are now, About this stage, no gold action; a second press closes it; focus goes in and comes back' {
+                [void](Invoke-StJs 'document.getElementById("page-stages").scrollTop=0;true'); Wait-StMs 200
+                foreach ($s in @($jp.Stations)) {
+                    [void](Invoke-StJs "document.querySelector('#st-scene .st-press[data-key=$($s.Key)]').dispatchEvent(new MouseEvent('click', { bubbles: true }));true"); Wait-StMs 200
+                    $o = Get-StPan
+                    if (-not $o.open -or $o.key -ne $s.Key) { throw "a click on $($s.Key) did not open its panel ($($o.open) $($o.key))" }
+                    Test-StHead $o $s.Key $jp "click on $($s.Key)"
+                    $want = @($jp.Rows | Where-Object { $_.Stage -eq $s.Key -and $_.Counted })
+                    Test-WsSame @($o.rows).Count ([int]$s.Count) "the panel's rows of $($s.Key) = its Station.Count"
+                    Test-WsSame (@($o.rows | ForEach-Object { $_.key }) -join '|') (@($want | ForEach-Object { $_.Key }) -join '|') "the rows of $($s.Key)"
+                    for ($i = 0; $i -lt $want.Count; $i++) { Test-WsSame @($o.rows)[$i].a (([string]$want[$i].Name) -replace 'Hook cut', 'Opening cut') "row $i name"; Test-WsSame @($o.rows)[$i].b ((([string]$want[$i].Where) -replace 'Hook cut', 'Opening cut').Trim()) "row $i where" }
+                    if (-not $o.about -or $o.about.t -ne 'About this stage' -or [double]$o.about.h -lt 43.5) { throw "About this stage on $($s.Key): $($o.about | ConvertTo-Json -Compress)" }
+                    if (-not $o.activeIn) { throw "focus did not go into the panel of $($s.Key) (it is on $($o.active))" }
+                    if ($o.gold -ne 'hidden') { throw 'the gold action shows while a panel is open (s2 shows none)' }
+                    if ([int]$s.Count -eq 0) { Test-WsSame (@($o.words) -join '|') (@($o.label, $o.title, $o.state, 'About this stage') -join '|') "an empty station ($($s.Key)): the head and About this stage only" }
+                    [void](Invoke-StJs "document.querySelector('#st-scene .st-press[data-key=$($s.Key)]').dispatchEvent(new MouseEvent('click', { bubbles: true }));true"); Wait-StMs 200
+                    $o = Get-StPan; if ($o.open) { throw "a second press on $($s.Key) did not close its panel" }
+                    Test-WsSame $o.active $s.Key "focus back on the $($s.Key) section after it closed"
+                }
+                [void]$wsNotes.Add("panel rows per station: $((@($jp.Stations | ForEach-Object { "$($_.Key) $($_.Count)" })) -join ', ')")
+                [void](Invoke-StJs 'document.querySelector("#st-scene .st-press[data-key=check]").focus();true'); Send-StKey 'Enter'; Wait-StMs 200
+                $o = Get-StPan; if (-not $o.open -or $o.key -ne 'check' -or -not $o.activeIn) { throw "Enter on Check: open $($o.open), $($o.key), focus in $($o.activeIn)" }
+                Send-StKey 'Escape'; Wait-StMs 200; $o = Get-StPan; if ($o.open) { throw 'Escape did not close the panel' }; Test-WsSame $o.active 'check' 'focus back on Check after Escape'
+                [void](Invoke-StJs 'document.querySelector("#st-scene .st-press[data-key=sound]").focus();true'); Send-StKey 'Space'; Wait-StMs 200
+                $o = Get-StPan; if (-not $o.open -or $o.key -ne 'sound') { throw "Space on Sound: open $($o.open), $($o.key)" }
+                Send-StKey 'Escape'; Wait-StMs 200
+                $f = Invoke-WebJsBody $ep 'var x = document.querySelector("#st-scene .st-press[data-key=look]"); x.focus(); var s = getComputedStyle(x); return { stroke: s.stroke, width: s.strokeWidth, active: document.activeElement === x };'
                 if (-not $f.active -or $f.stroke -eq 'none' -or $f.width -eq '0px') { throw "no ring on a focused section: stroke $($f.stroke) $($f.width)" }
+            }
+            Check 'the panel: a real press on another section switches, on the bare floor closes it; the section under the panel takes no press through it; the open red section''s line is 3 px (s2''s mark), 2 px when not open' {
+                $pl = Get-StPressPoint 'look'; $pc = Get-StPressPoint 'cut'
+                Send-StPress $pc.x $pc.y; $o = Get-StPan; Test-WsSame "$($o.open)|$($o.key)" 'True|cut' 'a real press on Cut'
+                if ($o.redline -notmatch 'look:2px') { throw "the red line when Look is not the one open: $($o.redline)" }
+                Send-StPress $pl.x $pl.y; $o = Get-StPan; Test-WsSame "$($o.open)|$($o.key)" 'True|look' 'a press on Look switches'
+                if ($o.redline -notmatch 'look:3px') { throw "the open red section's line: $($o.redline)" }
+                $cov = Invoke-WebJsBody $ep @'
+var P = document.getElementById('st-panel').getBoundingClientRect(), F = window.ClipStudioStages.floor, sc = document.getElementById('st-scene').getBoundingClientRect(), k = F.place().k, pl = F.outlines.sound.press.map(function (q) { return [sc.left + q[0] * k, sc.top + q[1] * k]; });
+function inside(x, y, poly) { var c = false; for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) { var xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) { c = !c; } } return c; }
+for (var y = P.bottom - 6; y > P.top; y -= 4) { for (var x = P.right - 6; x > P.left; x -= 4) { if (inside(x, y, pl)) { var e = document.elementFromPoint(x, y); return { x: x, y: y, top: e && e.closest('#st-panel') ? 'panel' : 'other' }; } } }
+return null;
+'@
+                if (-not $cov) { throw 'the panel covers no part of the Sound section to test with' }
+                Test-WsSame $cov.top 'panel' 'what is on top where the panel covers Sound'
+                Send-StPress $cov.x $cov.y; $o = Get-StPan; Test-WsSame "$($o.open)|$($o.key)" 'True|look' 'a press on the panel over Sound'
+                $bare = Invoke-WebJsBody $ep 'var W = document.getElementById("win").getBoundingClientRect(), x = W.right - 60, y = W.bottom - 120, e = document.elementFromPoint(x, y); return { x: x, y: y, press: !!(e && e.classList && e.classList.contains("st-press")), gold: !!(e && e.closest && e.closest("#st-goldchip")) };'
+                if ($bare.press -or $bare.gold) { throw "the bare-floor point is a section or the gold chip: $($bare | ConvertTo-Json -Compress)" }
+                Send-StPress $bare.x $bare.y; $o = Get-StPan; if ($o.open) { throw 'a press on the bare floor did not close the panel' }
+                if ($o.gold -ne 'visible') { throw 'the gold action did not come back when the panel closed' }
+            }
+            Check 'About this stage puts today''s desk in the panel (its own ids, whole): the seat''s title, Who works on it works (a real press writes the seats file), it stays in the window; the crumb button (the stage''s number and title) goes back to the rows; Escape closes and the desk goes home' {
+                [void](Invoke-StJs "window.ClipStudioStages.panel.open('look');true"); Wait-StMs 200
+                [void](Invoke-StJs 'document.getElementById("st-about").click();true')
+                if (-not (Wait-WebJs $ep 'document.getElementById("st-panel").contains(document.getElementById("st-desk")) && !!document.getElementById("st-desktitle") && document.getElementById("st-desktitle").textContent === "Designer"' 15000)) { throw 'the desk did not come into the panel' }
+                $o = Get-StPan
+                if ($o.mode -ne 'desk' -or -not $o.deskIn -or -not $o.backShown) { throw "desk mode $($o.mode), desk in $($o.deskIn), back $($o.backShown)" }
+                $r = @($jp.Rail | Where-Object { $_.Id -eq 'look' })[0]; Test-WsSame $o.back "$($r.Number) $($r.Title)" 'the way back''s words'
+                Test-WsSame $o.active 'st-panback' 'focus on the way back'
+                foreach ($id in 'st-who', 'st-how', 'st-deskbody', 'st-desksaid') { if (-not (Invoke-StJs "!!document.querySelector('#st-panel #$id')")) { throw "#$id is not in the panel's desk" } }
+                if ([double]$o.box[3] -gt [double]$o.win[3] - 1 -or [double]$o.box[1] -lt [double]$o.win[1]) { throw "the desk's panel leaves the window: $($o.box -join ',')" }
+                [void]$wsNotes.Add("the Look desk in the panel: it $(if ($o.deskScrolls) { 'scrolls inside the panel' } else { 'fits without scrolling' })")
+                $you = Invoke-WebJsBody $ep 'var b = Array.prototype.filter.call(document.querySelectorAll("#st-panel #st-who [role=radio]"), function (x) { return x.textContent === "You"; })[0]; if (!b) { return "none"; } b.click(); return "pressed";'
+                Test-WsSame $you 'pressed' 'You in Who works on it'
+                $until = (Get-Date).AddSeconds(10); $who = ''; do { Wait-StMs 300; try { $who = [string](Get-Content -LiteralPath $wp.Seats -Raw | ConvertFrom-Json).seats.designer.who } catch { } } while ($who -ne 'you' -and (Get-Date) -lt $until)
+                Test-WsSame $who 'you' 'the seats file after You was pressed in the panel''s desk'
+                if (-not (Wait-WebJs $ep 'document.getElementById("st-panel").contains(document.getElementById("st-desk")) && !document.getElementById("st-panel").hidden' 8000)) { throw 'the desk left the panel after its own act' }
+                [void](Invoke-StJs 'var b = Array.prototype.filter.call(document.querySelectorAll("#st-panel #st-who [role=radio]"), function (x) { return x.textContent === "Automatic"; })[0]; if (b) { b.click(); } true'); Wait-StMs 1000
+                [void](Invoke-StJs 'document.getElementById("st-panback").click();true'); Wait-StMs 200
+                $o = Get-StPan; if ($o.mode -ne 'list' -or $o.deskIn -or -not $o.about) { throw "back: mode $($o.mode), desk in $($o.deskIn)" }; Test-WsSame $o.active 'st-about' 'focus on About this stage after going back'
+                if (-not (Invoke-StJs 'document.getElementById("st-rec").contains(document.getElementById("st-desk"))')) { throw 'the desk is not back in today''s page' }
+                [void](Invoke-StJs 'document.getElementById("st-about").click();true'); Wait-StMs 800; Send-StKey 'Escape'; Wait-StMs 200
+                $o = Get-StPan; if ($o.open) { throw 'Escape did not close the desk''s panel' }; Test-WsSame $o.active 'look' 'focus back on Look'
+                if (-not (Invoke-StJs 'document.getElementById("st-rec").contains(document.getElementById("st-desk"))')) { throw 'the desk is not back in today''s page after Escape' }
+            }
+            Check 'the title is a button with one chevron; its menu: Newer, Older, Open its folder (disabled exactly when today''s are), the folder''s path under it as today''s line says it; Escape and a press outside close it; menu and panel are never open together' {
+                [void](Invoke-StJs 'document.getElementById("st-floortitle").click();true'); Wait-StMs 200
+                $o = Get-StPan; if (-not $o.menu) { throw 'the title did not open its menu' }
+                Test-WsSame (@($o.items | ForEach-Object { $_.t }) -join '|') 'Newer|Older|Open its folder' 'the menu''s items'
+                $today = Invoke-WebJsBody $ep 'return { n: document.getElementById("st-newer").disabled, o: document.getElementById("st-older").disabled, chev: document.querySelectorAll("#st-floortitle svg polyline").length, exp: document.getElementById("st-floortitle").getAttribute("aria-expanded") };'
+                Test-WsSame "$(@($o.items)[0].dis)|$(@($o.items)[1].dis)" "$($today.n)|$($today.o)" 'Newer and Older disabled as today''s are'
+                Test-WsSame "$($today.chev)|$($today.exp)" '1|true' 'one chevron, and the title says its menu is open'
+                foreach ($it in @($o.items)) { if ([double]$it.h -lt 43.5) { throw "$($it.t) is $($it.h) px tall" } }
+                [void](Invoke-StJs 'document.getElementById("st-mfolder").click();true'); Wait-StMs 200
+                $o = Get-StPan; Test-WsSame $o.path $jp.Rec.Folder 'the folder''s path in the menu'
+                Test-WsSame (Invoke-StJs 'document.getElementById("st-folderline").textContent') $jp.Rec.Folder 'today''s folder line says the same'
+                [void](Invoke-StJs 'document.getElementById("st-mfolder").click();true')
+                Send-StKey 'Escape'; Wait-StMs 200; $o = Get-StPan; if ($o.menu) { throw 'Escape did not close the menu' }; Test-WsSame $o.active 'st-floortitle' 'focus back on the title'
+                [void](Invoke-StJs 'document.getElementById("st-floortitle").click();true'); Wait-StMs 150
+                $bare = Invoke-WebJsBody $ep 'var W = document.getElementById("win").getBoundingClientRect(); return { x: W.right - 60, y: W.bottom - 120 };'
+                Send-StPress $bare.x $bare.y; if ((Get-StPan).menu) { throw 'a press outside did not close the menu' }
+                [void](Invoke-StJs "window.ClipStudioStages.panel.open('look');true"); [void](Invoke-StJs 'document.getElementById("st-floortitle").click();true'); Wait-StMs 200
+                $o = Get-StPan; if (-not $o.menu -or $o.open) { throw "the title's menu with the panel: menu $($o.menu), panel $($o.open)" }
+                $pl = Get-StPressPoint 'look'; Send-StPress $pl.x $pl.y; $o = Get-StPan; if ($o.menu -or -not $o.open) { throw "a section with the menu open: menu $($o.menu), panel $($o.open)" }
+                Send-StKey 'Escape'; Wait-StMs 200
+            }
+            Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
+                $mk = @'
+(function (list) { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;
+  list.forEach(function (s) { for (var i = 0; i < s.Count + 1; i++) { var r = JSON.parse(JSON.stringify(base[n++ % base.length])); r.Key = s.Key + '-' + i; r.Stage = s.Key; r.Counted = i < s.Count; r.NeedsYou = i < (s.Needs || 0); rows.push(r); } });
+  d.Rows = rows; d.Stations = list; S.state.data = d; S.drawScene(list); return rows.length; })(LIST)
+'@
+                $days = [ordered]@{
+                    s1x = '[{"Key":"understand","Name":"Understand","Count":0,"Look":"dark","Number":null},{"Key":"story","Name":"Story","Count":0,"Look":"dark","Number":null},{"Key":"cut","Name":"Cut","Count":2,"Look":"lit","Number":2},{"Key":"look","Name":"Look","Count":3,"Needs":3,"Look":"red","Number":3},{"Key":"sound","Name":"Sound","Count":0,"Look":"dark","Number":null},{"Key":"check","Name":"Check","Count":0,"Look":"dark","Number":null},{"Key":"post","Name":"Post","Count":1,"Look":"lit","Number":1}]'
+                    s1y = '[{"Key":"understand","Name":"Understand","Count":0,"Look":"dark","Number":null},{"Key":"story","Name":"Story","Count":1,"Look":"lit","Number":1},{"Key":"cut","Name":"Cut","Count":2,"Look":"lit","Number":2},{"Key":"look","Name":"Look","Count":1,"Look":"lit","Number":1},{"Key":"sound","Name":"Sound","Count":1,"Look":"lit","Number":1},{"Key":"check","Name":"Check","Count":3,"Look":"lit","Number":3},{"Key":"post","Name":"Post","Count":2,"Look":"lit","Number":2}]'
+                    long = '[{"Key":"understand","Name":"Understand","Count":0,"Look":"dark","Number":null},{"Key":"story","Name":"Story","Count":0,"Look":"dark","Number":null},{"Key":"cut","Name":"Cut","Count":0,"Look":"dark","Number":null},{"Key":"look","Name":"Look","Count":24,"Needs":24,"Look":"red","Number":24},{"Key":"sound","Name":"Sound","Count":0,"Look":"dark","Number":null},{"Key":"check","Name":"Check","Count":0,"Look":"dark","Number":null},{"Key":"post","Name":"Post","Count":0,"Look":"dark","Number":null}]'
+                }
+                $small = @()
+                try {
+                    foreach ($k in 's1x', 's1y') {
+                        [void](Invoke-StJs $mk.Replace('LIST', $days[$k])); $arr = @($days[$k] | ConvertFrom-Json | ForEach-Object { $_ })
+                        foreach ($s in $arr) { [void](Invoke-StJs "window.ClipStudioStages.panel.open('$($s.Key)');true"); Wait-StMs 120; $o = Get-StPan; Test-WsSame @($o.rows).Count ([int]$s.Count) "$k : the panel's rows of $($s.Key)" }
+                        [void](Invoke-StJs 'window.ClipStudioStages.panel.close();true')
+                    }
+                    [void](Invoke-StJs $mk.Replace('LIST', $days['long']))
+                    foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                        [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false })
+                        [void](Wait-WebJs $ep "innerWidth === $($sz[0]) && innerHeight === $($sz[1])" 5000); Wait-StMs 300
+                        foreach ($mn in 'folded', 'open') {
+                            $want = $(if ($mn -eq 'open') { 'true' } else { 'false' })
+                            if ([string](Invoke-StJs 'String(ClipStudio.menu.open)') -ne $want) { [void](Invoke-StJs 'document.getElementById("menu-toggle").click();true'); [void](Wait-WebJs $ep "ClipStudio.menu.open === $want" 5000); Wait-StMs 500 }
+                            # the long day is drawn again after the menu moves (a fold can bring the page's own answer back in), and once more if a late answer replaced it
+                            for ($try = 0; $try -lt 3; $try++) { [void](Invoke-StJs $mk.Replace('LIST', $days['long'])); [void](Invoke-StJs "window.ClipStudioStages.panel.open('look');true"); Wait-StMs 400; if ([int](Invoke-StJs 'document.querySelectorAll("#st-panlist .st-panrow").length') -eq 24) { break }; Wait-StMs 1000 }
+                            $o = Get-StPan; $at = "$($sz -join ' x '), menu $mn, a long day"
+                            if ([double]$o.box[3] -gt [double]$o.win[3] - 1 -or [double]$o.box[1] -lt [double]$o.win[1] -or [double]$o.box[2] -gt [double]$o.win[2] - 1) { throw "$at : the panel is at $(($o.box | ForEach-Object { [int]$_ }) -join ',') in a window to $($o.win[2]) x $($o.win[3])" }
+                            if (-not $o.listScrolls -or $o.listOverflow -ne 'auto') { throw "$at : the long list does not scroll inside the panel" }
+                            [void]$wsNotes.Add("panel at $at : $(($o.box | ForEach-Object { [int]$_ }) -join ',')")
+                            $small += @(Invoke-WebJsBody $ep 'return Array.prototype.filter.call(document.querySelectorAll("#st-panel button, #st-floortitle"), function (e) { return e.offsetParent && e.getBoundingClientRect().height < 43.5; }).map(function (e) { return (e.id || e.className) + " " + Math.round(e.getBoundingClientRect().height); });')
+                            [void](Invoke-StJs 'document.getElementById("st-about").click();true'); Wait-StMs 500
+                            $o = Get-StPan; if ([double]$o.box[3] -gt [double]$o.win[3] - 1 -or [double]$o.box[1] -lt [double]$o.win[1]) { throw "$at : the desk's panel is at $(($o.box | ForEach-Object { [int]$_ }) -join ',')" }
+                            $small += @(Invoke-WebJsBody $ep 'return Array.prototype.filter.call(document.querySelectorAll("#st-panel button, #st-panel input, #st-panel textarea, #st-panel [role=radio], #st-panel [role=switch]"), function (e) { return e.offsetParent && e.getBoundingClientRect().height < 43.5; }).map(function (e) { return (e.id || e.className) + " " + Math.round(e.getBoundingClientRect().height) + ": " + e.textContent.trim().slice(0, 20); });')
+                            [void](Invoke-StJs 'window.ClipStudioStages.panel.close();document.getElementById("st-floortitle").click();true'); Wait-StMs 200
+                            $o = Get-StPan; if ([double]$o.mbox[3] -gt [double]$o.win[3] - 1 -or [double]$o.mbox[2] -gt [double]$o.win[2] - 1) { throw "$at : the title's menu leaves the window" }
+                            $small += @($o.items | Where-Object { [double]$_.h -lt 43.5 } | ForEach-Object { "menu $($_.t) $($_.h)" })
+                            [void](Invoke-StJs 'document.getElementById("st-floortitle").click();true')
+                        }
+                        if ([string](Invoke-StJs 'String(ClipStudio.menu.open)') -eq 'true') { [void](Invoke-StJs 'document.getElementById("menu-toggle").click();true'); [void](Wait-WebJs $ep 'ClipStudio.menu.open === false' 5000); Wait-StMs 500 }
+                    }
+                } finally {
+                    [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{})
+                    if ([string](Invoke-StJs 'String(ClipStudio.menu.open)') -eq 'true') { [void](Invoke-StJs 'document.getElementById("menu-toggle").click();true'); [void](Wait-WebJs $ep 'ClipStudio.menu.open === false' 5000); Wait-StMs 500 }
+                    [void](Invoke-StJs 'window.ClipStudioStages.panel.close();window.ClipStudioStages.load(true).then(function(){return true;})'); Wait-StMs 800
+                }
+                if (@($small).Count) { throw "under 44 px: $(@($small | Select-Object -Unique) -join '; ')" }
+            }
+            Check 'contrast: every word in the panel (its rows and its desk''s first screen) and in the title''s menu against what is behind it (the mock''s method: the words made clear, the 2 % worst pixel under each), 4.5:1 or better at 1448 x 860 and 1500 x 950, the lowest said' {
+                Add-Type -AssemblyName System.Drawing
+                $cwJs = @'
+var out = [], R = document.querySelector(SEL), C = R.getBoundingClientRect(), tw = document.createTreeWalker(R, NodeFilter.SHOW_TEXT);
+while (tw.nextNode()) { var tn = tw.currentNode, t = tn.textContent.trim(); if (!t) { continue; } var pe = tn.parentElement, cs = getComputedStyle(pe); if (cs.visibility !== 'visible') { continue; }
+  var hid = false; for (var a = pe; a && a !== R.parentElement; a = a.parentElement) { if (a.hidden || getComputedStyle(a).display === 'none') { hid = true; break; } } if (hid) { continue; }
+  var rg = document.createRange(); rg.selectNodeContents(tn); var r = rg.getBoundingClientRect(); var top = Math.max(r.top, C.top), bot = Math.min(r.bottom, C.bottom); if (!r.width || bot - top < 4) { continue; }
+  out.push({ t: t.slice(0, 40), c: cs.color, box: [Math.floor(r.left), Math.floor(top), Math.ceil(r.width), Math.ceil(bot - top)] }); }
+return out;
+'@
+                function Get-StLum([double]$r, [double]$g, [double]$b) { $f = { param($v) $v = $v / 255; if ($v -le 0.03928) { $v / 12.92 } else { [Math]::Pow(($v + 0.055) / 1.055, 2.4) } }; return 0.2126 * (& $f $r) + 0.7152 * (& $f $g) + 0.0722 * (& $f $b) }
+                $rows = @()
+                try {
+                    foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                        [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
+                        foreach ($state in 'panel', 'desk', 'menu') {
+                            [void](Invoke-StJs 'window.ClipStudioStages.panel.close();true')
+                            if ($state -eq 'menu') { [void](Invoke-StJs 'document.getElementById("st-floortitle").click();document.getElementById("st-mfolder").click();true') } else { [void](Invoke-StJs "window.ClipStudioStages.panel.open('look');true") }
+                            if ($state -eq 'desk') { [void](Invoke-StJs 'document.getElementById("st-about").click();true'); [void](Wait-WebJs $ep 'document.getElementById("st-panel").contains(document.getElementById("st-desk"))' 8000); Wait-StMs 1500 }
+                            [void](Invoke-StJs 'if (document.activeElement) { document.activeElement.blur(); } true'); Wait-StMs 700
+                            $sel = $(if ($state -eq 'menu') { '#st-titlemenu' } else { '#st-panel' })
+                            $words = @(Invoke-WebJsBody $ep $cwJs.Replace('SEL', "'$sel'"))
+                            # the words made clear by one style sheet of the test's own (a redraw of the desk keeps them clear), taken away after the picture
+                            # (the page's CSP refuses a <style> element; a rule put into the shell's own sheet through the CSSOM is allowed, and taken out after)
+                            [void](Invoke-StJs "(function(){var sh=document.styleSheets[0];window.__stClear=sh.insertRule('$sel, $sel * { color: transparent !important; -webkit-text-fill-color: transparent !important; }', sh.cssRules.length);return 1;})()"); Wait-StMs 300
+                            $png = Join-Path $wsTmp "contrast-$state-$($sz[0])-$($PSVersionTable.PSVersion.Major).png"; Save-WebShot $ep $png
+                            if ($env:CLIPSTUDIO_WEB_STAGES_SHOTS) { Copy-Item -LiteralPath $png -Destination $env:CLIPSTUDIO_WEB_STAGES_SHOTS }
+                            [void](Invoke-StJs "(function(){document.styleSheets[0].deleteRule(window.__stClear);return 1;})()")
+                            $bmp = [Drawing.Bitmap]::FromFile($png)
+                            try {
+                                foreach ($wd in $words) {
+                                    $cm = [regex]::Match([string]$wd.c, 'rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)'); $lt = Get-StLum ([double]$cm.Groups[1].Value) ([double]$cm.Groups[2].Value) ([double]$cm.Groups[3].Value)
+                                    $x0 = [Math]::Max(0, [int]$wd.box[0]); $y0 = [Math]::Max(0, [int]$wd.box[1]); $x1 = [Math]::Min($bmp.Width - 1, [int]$wd.box[0] + [int]$wd.box[2]); $y1 = [Math]::Min($bmp.Height - 1, [int]$wd.box[1] + [int]$wd.box[3])
+                                    $ls = New-Object Collections.Generic.List[double]
+                                    for ($y = $y0; $y -le $y1; $y++) { for ($x = $x0; $x -le $x1; $x++) { $p = $bmp.GetPixel($x, $y); $ls.Add((Get-StLum $p.R $p.G $p.B)) } }
+                                    if (-not $ls.Count) { continue }
+                                    $arr = $ls.ToArray(); [Array]::Sort($arr); $mean = ($arr | Measure-Object -Average).Average
+                                    $worst = $(if ($lt -gt $mean) { $arr[[int][Math]::Floor(($arr.Length - 1) * 0.98)] } else { $arr[[int][Math]::Floor(($arr.Length - 1) * 0.02)] })
+                                    $hi = [Math]::Max($lt, $worst); $lo = [Math]::Min($lt, $worst)
+                                    $rows += [pscustomobject]@{ At = "$state $($sz[0])"; Word = [string]$wd.t; Ratio = [Math]::Round(($hi + 0.05) / ($lo + 0.05), 2) }
+                                }
+                            } finally { $bmp.Dispose() }
+                        }
+                        [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); if (!document.getElementById("st-titlemenu").hidden) { document.getElementById("st-mfolder").click(); document.getElementById("st-floortitle").click(); } true')
+                    }
+                } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); Wait-StMs 300 }
+                if (-not $rows.Count) { throw 'no words were measured' }
+                $low = @($rows | Sort-Object Ratio)[0]
+                [void]$wsNotes.Add("contrast in the panel, its desk and the menu: $($rows.Count) words measured, lowest $($low.Ratio):1 ('$($low.Word)', $($low.At))")
+                $bad = @($rows | Where-Object { $_.Ratio -lt 4.5 }); if ($bad.Count) { throw "under 4.5:1: $(@($bad | Select-Object -First 6 | ForEach-Object { "$($_.Word) $($_.Ratio) ($($_.At))" }) -join '; ')" }
             }
             Check 'the clip rows: the name is the route''s, the Checks cell reads "N of M passed" (the engine''s line without the word checks), a row with no picture shows no box, and no no-break space is on the page' {
                 $j6 = Get-WsJson $wp '/api/stages'
@@ -681,11 +898,18 @@ return { glass: out, frost: document.getElementById('page-stages').classList.con
                     $all += ((Invoke-StJs "(async function(){$js;await window.ClipStudioStages.openDesk('$s','');var h=document.querySelector('#st-how > button');if(h.getAttribute('aria-expanded')!=='true'){h.click();}Array.prototype.forEach.call(document.querySelectorAll('#st-deskbody .st-itembtn[aria-expanded=false]'),function(b,i){if(i===0){b.click();}});Array.prototype.forEach.call(document.querySelectorAll('#st-rows .st-rowbtn[aria-expanded=false]'),function(b,i){if(i===0){b.click();}});return JSON.stringify(inv());})()") | ConvertFrom-Json) | ForEach-Object { "$s | $_" }
                 }
                 $all += ((Invoke-StJs "(async function(){$js;await window.ClipStudioStages.loadClip('$failClip');return JSON.stringify(inv());})()") | ConvertFrom-Json) | ForEach-Object { "clip | $_" }
+                # slice 2: the floor's own controls behind a press: a section's panel (its rows, About this stage), its desk in the panel (the way back), the title's menu
+                $all += ((Invoke-StJs "(async function(){$js;await window.ClipStudioStages.load(true);var w=function(ms){return new Promise(function(r){setTimeout(r,ms);});};var o=[];window.ClipStudioStages.panel.open('look');await w(200);o=o.concat(inv());document.getElementById('st-about').click();await w(1500);o=o.concat(inv());window.ClipStudioStages.panel.close();document.getElementById('st-floortitle').click();await w(200);o=o.concat(inv());document.getElementById('st-floortitle').click();return JSON.stringify(o);})()") | ConvertFrom-Json) | ForEach-Object { "floor | $_" }
                 $out = Join-Path $wsTmp "inventory-$($PSVersionTable.PSVersion.Major).txt"; [IO.File]::WriteAllLines($out, [string[]]@($all | Select-Object -Unique))
                 if ($env:CLIPSTUDIO_WEB_STAGES_INVENTORY) { Copy-Item -LiteralPath $out -Destination $env:CLIPSTUDIO_WEB_STAGES_INVENTORY -Force }
                 [void]$wsNotes.Add("inventory: $(@($all | Select-Object -Unique).Count) controls listed")
                 foreach ($w in 'tab: 4, Look', 'radio: Automatic', 'button: Save the headline', 'button: Up', 'button: Down', 'button: Hold it back', 'button: Open it', 'button: Move the times', 'button: Put it back', 'button: Start 1 s earlier', 'button: Take it out', 'Take out from', 'radio: The person on the left of the camera', 'how it works', 'button: Change the plan', 'A new rule for this job', 'button: Add it as a rule for this job', 'What the next job must keep', 'button: Save your note', 'clip | button: Send back to', 'clip | textarea: Your note', 'clip | switch: Make this a rule', 'clip | button: Pass it anyway', 'clip | button: All clips', 'button: Open its folder', 'button: Open clip', 'button: See every check',
-                    'button: Understand: ', 'button: Story: ', 'button: Cut: ', 'button: Look: ', 'button: Sound: ', 'button: Check: ', 'button: Post: ') {
+                    'button: Understand: ', 'button: Story: ', 'button: Cut: ', 'button: Look: ', 'button: Sound: ', 'button: Check: ', 'button: Post: ',
+                    # slice 2, one line each: the title is a button now (it opens the menu); a section's panel lists its clips, each a button (it opens today's clip view: checked by name in the panel's own check);
+                    # 'About this stage' (AMBER's ruled words) puts the desk in the panel; the crumb button with the stage's number and title is the way back;
+                    # the title's menu holds Newer, Older and Open its folder (today's words and actions)
+                    "floor | button: $($jp.Rec.Title)", 'floor | button: About this stage', 'floor | button: 4 Look', 'floor | radio: You',
+                    'floor | button: Newer', 'floor | button: Older', 'floor | button: Open its folder') {
                     if (-not @($all | Where-Object { $_ -like "*$w*" }).Count) { throw "not on the page: $w" }
                 }
             }

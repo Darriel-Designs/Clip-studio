@@ -29,6 +29,48 @@
 #page-stages .st-goldchip { position: absolute; right: 26px; bottom: 22px; padding: 8px; border-radius: 14px; }
 #page-stages.st-frost .st-goldchip.st-glass { background: var(--glass-tint-strong); }
 #page-stages .st-goldchip button.ui-main.st-main { padding: 0 22px; border-radius: 8px; }
+/* the title (slice 2): a button, the recording's title and one chevron, its place unchanged; its menu (s5) a small glass column under it */
+#page-stages button.st-floortitle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left; }
+#page-stages .st-chev { width: 20px; height: 20px; flex: none; margin-top: 4px; fill: none; stroke: var(--sub); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#page-stages .st-titlemenu { position: absolute; left: 26px; top: 122px; width: 220px; padding: 6px; border-radius: 12px; display: flex; flex-direction: column; }
+#page-stages.st-frost .st-titlemenu.st-glass { background: var(--glass-tint-menu); }
+#page-stages .st-mi { height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-family: var(--font); font-size: 17px; text-align: left; cursor: pointer; }
+#page-stages .st-mi:hover { background: var(--sec); }
+#page-stages .st-mi:disabled { color: var(--sub); cursor: default; background: transparent; }
+#page-stages .st-mi:focus-visible { outline-offset: -2px; }
+#page-stages .st-mpath { padding: 2px 12px 8px 12px; font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); word-break: break-all; }
+/* the panel (s2): glass at the floor's left under the title; its list (or the desk) scrolls inside it, and it never leaves the window */
+#page-stages .st-panel { position: absolute; left: 26px; top: 140px; width: 340px; max-height: calc(100% - 162px); padding: 20px; border-radius: 12px; display: flex; flex-direction: column; }
+#page-stages.st-frost .st-panel.st-glass { background: var(--glass-tint-strong); }
+#page-stages .st-panhead { flex: none; padding-bottom: 14px; border-bottom: 1px solid var(--hair); }
+#page-stages .st-panlabel { font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); }
+#page-stages .st-pantitle { margin: 6px 0 0 0; font-size: 24px; font-weight: 700; line-height: 28px; color: var(--text); }
+#page-stages .st-panstate { margin-top: 2px; font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); }
+#page-stages .st-panstate.red { color: var(--bad); }
+#page-stages .st-panlist { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
+#page-stages .st-panrow { display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 56px; padding: 9px 0; border: 0; border-bottom: 1px solid var(--hair); background: transparent; color: var(--text); text-align: left; cursor: pointer; font-family: var(--font); }
+#page-stages .st-panrow:hover, #page-stages .st-about:hover { background: var(--sec); }
+#page-stages .st-panrow:focus-visible, #page-stages .st-about:focus-visible { outline-offset: -2px; }
+#page-stages .st-panrow .a { font-size: 17px; line-height: 20px; color: var(--text); overflow-wrap: anywhere; }
+#page-stages .st-panrow .b { font-size: 15px; line-height: 19px; color: var(--sub); overflow-wrap: anywhere; }
+#page-stages .st-about { flex: none; min-height: 44px; padding: 0; border: 0; border-bottom: 1px solid var(--hair); background: transparent; color: var(--sub); font-family: var(--font); font-size: 16px; text-align: left; cursor: pointer; }
+#page-stages .st-panel #st-panback { flex: none; align-self: flex-start; }
+#page-stages .st-pandesk { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--seg-on) transparent; }
+#page-stages.st-panelopen .st-goldchip { visibility: hidden; }      /* s2 and s2d show no gold action while a panel is open */
+#page-stages .st-redline.on { stroke-width: 3px; }      /* the section whose panel is open (s2) */
+/* today's desk inside the panel: the same desk, its parts stacked to the panel's width */
+#page-stages .st-pandesk .st-desk { padding: 8px 0 4px 0; }
+#page-stages .st-pandesk .st-deskhead, #page-stages .st-pandesk .st-deskhead .r { flex-direction: column; align-items: stretch; gap: 8px; }
+#page-stages .st-pandesk .st-desktitle { font-size: 24px; line-height: 28px; }
+#page-stages .st-pandesk .st-wrote, #page-stages .st-pandesk .st-itembtn, #page-stages .st-pandesk .st-takeout { flex-wrap: wrap; }
+#page-stages .st-pandesk .st-pair, #page-stages .st-pandesk .st-bar { grid-template-columns: 96px minmax(0, 1fr) auto; }
+#page-stages .st-pandesk .st-cut { grid-template-columns: minmax(0, 1fr) auto; }
+#page-stages .st-pandesk .st-card > .st-line, #page-stages .st-pandesk .st-card > .st-pairs, #page-stages .st-pandesk .st-card > .st-acts { margin-left: 0; }
+#page-stages .st-pandesk .st-card .top { flex-wrap: wrap; }
+#page-stages .st-pandesk .st-howcols { grid-template-columns: minmax(0, 1fr); }
+#page-stages .st-pandesk .st-howcols .col { padding: 0; }
+#page-stages .st-pandesk .st-howcols .col + .col { border-left: 0; border-top: 1px solid var(--hair); }
+#page-stages .st-pandesk .st-takeout .ui-field { width: 140px; }
 #page-stages p { margin: 0; }
 #page-stages .ui-chip { font-size: 12px; line-height: 16px; }      /* mono is never under 12 px */
 #page-stages .st-line { font-size: 14px; line-height: 19px; color: var(--sub); margin: 4px 0 0 0; }

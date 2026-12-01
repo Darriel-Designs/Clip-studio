@@ -37,6 +37,7 @@
   --studio-ground: #060505; --studio-dim: #000000; --studio-dim-level: 0.6;
   --glass-tint: rgba(12, 12, 14, 0.30); --glass-tint-strong: rgba(12, 12, 14, 0.50); --glass-num: rgba(8, 8, 10, 0.82); --glass-plain: rgba(12, 12, 14, 0.90);
   --glass-edge: rgba(255, 255, 255, 0.16); --glass-hi: rgba(255, 255, 255, 0.12);
+  --glass-tint-menu: rgba(12, 12, 14, 0.62);      /* the title's menu on the floor (slice 2, s5): its tint */
   --font: "Barlow Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif;
   --font-button: "Barlow Condensed SemiBold", "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-mono: "JetBrains Mono", "Menlo", "Consolas", monospace;
