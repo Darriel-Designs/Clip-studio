@@ -1309,6 +1309,45 @@ return { lines: lines, rows: rows };
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
                 [void]$wsNotes.Add("(F) block rows, the reason under the name: $($seen -join '; ')")
             }
+            # (F2) SABLE-OPS-3 12-01 1:53 pm: the reason under a block row's name is a sentence, so it takes the page's own rule for sentences (page.css, text-wrap: pretty).
+            # Measured before on the fresh recordings: the Designer's rows ('No headline. Type one in Found clips, then make the clip again.') left 'again.' alone on the
+            # second line at both sizes. Each word's line is read from its own box (a range over the word); the engine's words are not changed.
+            Check '(F2): in the Post, Sound and Designer desks a clip row''s reason is set as a sentence (text-wrap: pretty) and one that wraps never leaves one word alone on its last line (1448 x 860 and 1500 x 950)' {
+                $seen = @()
+                try {
+                    foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                        [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
+                        $wrapped = 0
+                        foreach ($k in 'post', 'sound', 'look') {
+                            $o = Invoke-WebJsBody $ep (@'
+var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages, k = '__K__';
+S.panel.close(); await w(100); document.querySelector('#st-scene .st-press[data-key=' + k + ']').dispatchEvent(new MouseEvent('click', { bubbles: true })); await w(200); document.getElementById('st-about').click();
+for (var i = 0; i < 80 && !(S.state.data.Desk && S.state.data.Desk.Stage === k && document.getElementById('st-panel').contains(document.getElementById('st-desk'))); i++) { await w(100); } await w(500);
+var first = null;
+var rows = Array.prototype.map.call(document.querySelectorAll('#st-pandesk .st-blkbtn'), function (b) {
+  var v = b.querySelector('.v'), cs = getComputedStyle(v), t = v.textContent; if (!v.firstChild || !t.trim()) { return null; }
+  var tn = v.firstChild, rg = document.createRange(), words = t.trim().split(/\s+/), pos = 0, tops = [], last = null, lastN = 0;
+  for (var j = 0; j < words.length; j++) { var at = t.indexOf(words[j], pos); pos = at + words[j].length; rg.setStart(tn, at); rg.setEnd(tn, pos); var rr = rg.getClientRects()[0]; if (!rr) { continue; } var y = Math.round(rr.top); if (tops.indexOf(y) < 0) { tops.push(y); } if (y !== last) { last = y; lastN = 0; } lastN++; }
+  if (tops.length > 1 && lastN < 2 && !first) { first = b; }
+  return { name: b.querySelector('.name').textContent, v: t, wrap: cs.textWrap || cs.textWrapStyle, lines: tops.length, lastN: lastN };
+}).filter(function (x) { return x; });
+if (first) { var D = document.getElementById('st-pandesk'), r = first.getBoundingClientRect(), c = D.getBoundingClientRect(); D.scrollTop += Math.round(r.top - c.top - 8); await w(300); }
+return { rows: rows, lone: !!first };
+'@.Replace('__K__', $k))
+                            if ($o.lone) { Save-StShot "F2-desk-reason-$k-$($sz[0])x$($sz[1])-lone-word.png" }
+                            foreach ($r in @($o.rows)) {
+                                if ([string]$r.wrap -notmatch 'pretty') { throw "$($sz[0]) $k : '$($r.name)': its reason's text-wrap is '$($r.wrap)', not pretty" }
+                                if ([int]$r.lines -gt 1) { $wrapped++; if ([int]$r.lastN -lt 2) { throw "$($sz[0]) $k : '$($r.name)': '$($r.v)' wraps to $($r.lines) lines with $($r.lastN) word alone on its last" } }
+                            }
+                            if ($k -eq 'look' -and @($o.rows).Count) { Save-StShot "F2-desk-reason-look-$($sz[0])x$($sz[1]).png" }
+                            $seen += "$($sz[0]) $k : $(@($o.rows).Count) row(s)$(if (@($o.rows).Count) { ': ' + (@($o.rows | ForEach-Object { "$($_.lines) line(s), $($_.lastN) word(s) on the last" } | Select-Object -Unique) -join ', ') })"
+                            [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 200
+                        }
+                        if (-not $wrapped) { throw "$($sz[0]): no reason wrapped in any desk: nothing measured the last line" }
+                    }
+                } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
+                [void]$wsNotes.Add("(F2) block rows, the reason as a sentence: $($seen -join '; ')")
+            }
             Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
                 $mk = @'
 (function (list) { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;

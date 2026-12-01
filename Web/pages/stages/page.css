@@ -108,7 +108,7 @@
    being one word, where the browser can do it. */
 #page-stages .keep { display: inline-block; max-width: 100%; }
 #page-stages .st-title { text-wrap: balance; }
-#page-stages .st-line, #page-stages .st-sub, #page-stages .st-says, #page-stages .st-pair .v, #page-stages .st-hline .what, #page-stages .st-hist .what { text-wrap: pretty; }
+#page-stages .st-line, #page-stages .st-sub, #page-stages .st-says, #page-stages .st-pair .v, #page-stages .st-hline .what, #page-stages .st-hist .what, #page-stages .st-pandesk .st-blkbtn .v { text-wrap: pretty; }
 
 /* ---------- the clip view's header ---------- */
 #page-stages .st-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 0 0 14px 0; }
