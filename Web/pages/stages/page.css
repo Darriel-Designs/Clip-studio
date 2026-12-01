@@ -234,3 +234,7 @@
 #page-stages .st-pick button { flex: 0 1 auto; max-width: 100%; text-align: left; }
 #page-stages .st-itembtn .v { overflow-wrap: anywhere; }
 #page-stages .st-itembtn { align-items: flex-start; }
+/* a clip's row in the Check desk (item 4): its chip on the name's first line at the right edge in every row; a long name wraps in its own column, never pushing it down */
+#page-stages .st-pandesk .st-itembtn.st-ckbtn { flex-wrap: nowrap; }
+#page-stages .st-ckbtn .name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#page-stages .st-ckbtn .chips { flex: none; }

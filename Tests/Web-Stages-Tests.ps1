@@ -1125,6 +1125,37 @@ return out;
                 Test-WsSame (@($o.'pre-3') -join ' | ') $tail 'a line with no name, whole'
                 Test-WsSame @($o.rows)[0] "In `"$A`": $tail`nHeadline: could not be checked" 'the row''s Reason, unchanged'
             }
+            # ---------- the desk's check rows: the chip on the name's line (AMBER 12-01 8:46 am, item 4 (B)) ----------
+            Check 'item 4: in the Check desk''s clip list every row''s chip sits on the name''s first line at the right edge (the same right edge in every row); a long name wraps in its own column (1448 x 860 and 1500 x 950, a long and a short name)' {
+                $seen = @()
+                try {
+                    foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                        [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
+                        $o = Invoke-WebJsBody $ep (@'
+var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages;
+S.panel.close(); await w(100); document.querySelector('#st-scene .st-press[data-key=check]').dispatchEvent(new MouseEvent('click', { bubbles: true })); await w(200); document.getElementById('st-about').click();
+for (var i = 0; i < 80 && !(S.state.data.Desk && S.state.data.Desk.Stage === 'check' && document.querySelector('#st-pandesk .st-itembtn')); i++) { await w(100); } await w(300);
+var items = S.state.data.Desk.Body.filter(function (b) { return b.T === 'check'; }); if (items.length < 2) { return { err: 'the Check desk has ' + items.length + ' clip rows' }; }
+items[0].Title = 'Let Me Love U Better, at 11:10, a long name that has to wrap in its own column'; items[1].Title = 'Short';
+var b0 = document.querySelector('#st-pandesk .st-itembtn'); b0.click(); await w(100); document.querySelector('#st-pandesk .st-itembtn').click(); await w(300);
+var rows = Array.prototype.map.call(document.querySelectorAll('#st-pandesk .st-itembtn'), function (b) { var n = b.querySelector('.name'), c = b.querySelector('.chips .ui-chip'); if (!n || !c) { return null; } var nr = n.getBoundingClientRect(), cr = c.getBoundingClientRect(), rg = document.createRange(); rg.setStart(n.firstChild, 0); rg.setEnd(n.firstChild, 1); var fl = rg.getBoundingClientRect(), lh = fl.bottom - fl.top; return { name: n.textContent, nTop: fl.top, lh: lh, nLines: Math.round(nr.height / lh), cTop: cr.top, cBottom: cr.bottom, cRight: cr.right, nRight: nr.right, cLeft: cr.left }; }).filter(function (x) { return x; });
+S.panel.close(); await S.load(true);
+return { rows: rows };
+'@)
+                        if ($o.err) { throw $o.err }
+                        $rows = @($o.rows); if ($rows.Count -lt 2) { throw "$($sz[0]): $($rows.Count) rows with a chip" }
+                        $right = [double]$rows[0].cRight
+                        foreach ($r in $rows) {
+                            if ([Math]::Abs([double]$r.cRight - $right) -gt 0.5) { throw "$($sz[0]): '$($r.name)' has its chip's right edge at $($r.cRight), the first row's at $right" }
+                            if ([double]$r.cTop -lt [double]$r.nTop - 0.5 -or [double]$r.cTop -ge [double]$r.nTop + [double]$r.lh) { throw "$($sz[0]): '$($r.name)': the chip's top $($r.cTop) is not within the name's first line ($($r.nTop) to $([double]$r.nTop + [double]$r.lh))" }
+                            if ([double]$r.nRight -gt [double]$r.cLeft + 0.5) { throw "$($sz[0]): '$($r.name)' runs under its chip" }
+                        }
+                        $long = @($rows | Where-Object { $_.name -like '*long name*' })[0]; if (-not $long -or [int]$long.nLines -lt 2) { throw "$($sz[0]): the long name is on $(if ($long) { $long.nLines } else { 'no' }) line(s): it did not wrap in its column" }
+                        $seen += "$($sz[0]): $($rows.Count) rows, chips' right edge $([Math]::Round($right, 1)), the long name on $($long.nLines) lines"
+                    }
+                } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
+                [void]$wsNotes.Add("item 4, the Check desk's rows: $($seen -join '; ')")
+            }
             Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
                 $mk = @'
 (function (list) { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;

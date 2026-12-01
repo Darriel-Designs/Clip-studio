@@ -511,7 +511,7 @@
       }
       function drawCheck(b) {
         var key = 'check|' + b.Key, open = !!st.open[key], wrap = el('div', 'st-item' + (open ? ' open' : ''));
-        var h = el('button', { cls: 'st-itembtn', attrs: { 'aria-expanded': open ? 'true' : 'false' } }); h.type = 'button';
+        var h = el('button', { cls: 'st-itembtn st-ckbtn', attrs: { 'aria-expanded': open ? 'true' : 'false' } }); h.type = 'button';      // st-ckbtn: the chip on the name's line (item 4, page.css)
         h.appendChild(el('span', 'name', plain(b.Title))); var c = el('span', 'chips'); b.Chips.forEach(function (t) { c.appendChild(pchip(t)); }); h.appendChild(c); h.appendChild(caret(open));
         h.addEventListener('click', function () { toggleKey(key); drawDesk(st.data.Desk); });
         wrap.appendChild(h);
