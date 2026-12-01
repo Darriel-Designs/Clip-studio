@@ -79,6 +79,9 @@
         post: { press: [[1740, 792], [2500, 792], [2612, 1282], [1772, 1282]], plainDim: 0.52, light: [[[1740, 792], [2500, 792], [2612, 1282], [1772, 1282]]] }
       };
       var POOL = [[0, 0.55], [0.55, 0.22], [1, 0]];      // the red pool's stops (offset, opacity): a soft light on the floor at the tile's front, no hard edge
+      // The soft edge of a lit or red section's PROPS on the wall behind them (part 0b, 11-30): the dim ramps off over 'reach' picture px outside each traced prop line
+      // in 'steps' even steps, drawn in the one mask as plain strokes of the line, widest first. The tile's own outline (its edges touch the seams) is never softened.
+      var EDGE = { reach: 30, steps: 15 };
       var NS = 'http://www.w3.org/2000/svg';
       function sv(tag, attrs, parent) { var e = document.createElementNS(NS, tag); Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, String(attrs[k])); }); if (parent) { parent.appendChild(e); } return e; }
       function clearKids(n) { while (n.firstChild) { n.removeChild(n.firstChild); } }
@@ -121,9 +124,17 @@
         var level = emptyLevel();
         list.forEach(function (s) {
           var o = OUT[s.Key]; if (!o || (s.Look !== 'red' && s.Look !== 'lit')) { return; }
-          var d = pathOf(o.light);
+          var d = pathOf(o.light), props = pathOf(o.light.slice(1));
+          // the props' soft edge: stroke m (of n, widest first, width 2 x reach x (n + 1 - m) / n) is black at 1 / (n + 2 - m), so where m strokes overlap the mask
+          // is 1 - m / (n + 1): an even ramp from the full dim down to none at the traced line; the fill over them keeps the inside whole
+          if (props) { for (var m = 1; m <= EDGE.steps; m++) { sv('path', { d: props, fill: 'none', stroke: 'black', 'stroke-width': (2 * EDGE.reach * (EDGE.steps + 1 - m) / EDGE.steps).toFixed(2), 'stroke-opacity': (1 / (EDGE.steps + 2 - m)).toFixed(4), 'stroke-linejoin': 'round', 'data-edge': s.Key }, dimMask); } }
           sv('path', { d: d, fill: 'black', 'data-key': s.Key, 'data-look': s.Look }, dimMask);
-          if (s.Look === 'lit') { sv('path', { d: d, fill: 'white', 'fill-opacity': Math.min(1, o.plainDim / level).toFixed(4), 'data-key': s.Key, 'data-look': 'lit' }, dimMask); }
+          if (s.Look === 'lit') {
+            // a plain-lit section's own level, over the tile, the props and their ramp at once (one group, so where they overlap it is laid once): the ramp ends at it
+            var g = sv('g', { opacity: Math.min(1, o.plainDim / level).toFixed(4), 'data-key': s.Key, 'data-look': 'lit' }, dimMask);
+            sv('path', { d: d, fill: 'white' }, g);
+            if (props) { sv('path', { d: props, fill: 'none', stroke: 'white', 'stroke-width': 2 * EDGE.reach, 'stroke-linejoin': 'round', 'data-edge': s.Key }, g); }
+          }
         });
         sv('rect', { 'class': 'st-dim', x: 0, y: 0, width: FLOOR.w, height: FLOOR.h, mask: 'url(#st-dimmask)' }, dimLayer);
       }
@@ -732,7 +743,7 @@
         st.sig = ''; watch(); return p;
       };
       this._leave = function () { clearTimeout(st.poll); };
-      window.ClipStudioStages = { state: st, load: load, openDesk: openDesk, loadClip: loadClip, shortWords: shortWords, drawScene: drawScene, floor: { file: FLOOR, fit: FIT, outlines: OUT, place: function () { return place; }, emptyLevel: emptyLevel },
+      window.ClipStudioStages = { state: st, load: load, openDesk: openDesk, loadClip: loadClip, shortWords: shortWords, drawScene: drawScene, floor: { file: FLOOR, fit: FIT, outlines: OUT, edge: EDGE, place: function () { return place; }, emptyLevel: emptyLevel },
         panel: { open: function (k) { openPanel(k); }, close: function () { closePanel(false); }, state: function () { return { open: !panel.hidden, key: pan.key, mode: pan.mode }; }, rows: stationRows } };
     },
     enter: function (params) { return this._enter(params); },

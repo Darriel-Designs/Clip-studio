@@ -472,7 +472,9 @@ else {
             $flJs = @'
 var F = window.ClipStudioStages.floor, sc = document.getElementById('st-scene'), r = sc.getBoundingClientRect(), fl = document.getElementById('st-floor').getBoundingClientRect();
 var img = sc.querySelectorAll('image'), pr = Array.prototype.map.call(sc.querySelectorAll('polygon.st-press'), function (p) { var b = p.getBoundingClientRect(); return { key: p.getAttribute('data-key'), fill: p.getAttribute('fill'), tab: p.getAttribute('tabindex'), role: p.getAttribute('role'), name: p.getAttribute('aria-label') || '', w: b.width, h: b.height }; });
-var mask = Array.prototype.map.call(document.querySelectorAll('#st-dimmask path'), function (p) { return p.getAttribute('data-key') + ':' + p.getAttribute('fill') + ':' + (p.getAttribute('fill-opacity') || '1'); });
+var mask = Array.prototype.map.call(document.querySelectorAll('#st-dimmask [data-look]'), function (p) { var g = p.tagName === 'g'; return p.getAttribute('data-key') + ':' + (g ? 'white' : p.getAttribute('fill')) + ':' + (g ? p.getAttribute('opacity') : (p.getAttribute('fill-opacity') || '1')); });
+var edges = Array.prototype.map.call(document.querySelectorAll('#st-dimmask [data-edge]'), function (p) { var k = p.getAttribute('data-edge'), o = F.outlines[k], tile = 'M' + o.light[0].map(function (q) { return q[0] + ' ' + q[1]; }).join('L') + 'Z'; return { key: k, inGroup: p.parentNode.tagName === 'g', stroke: p.getAttribute('stroke'), w: +p.getAttribute('stroke-width'), a: +(p.getAttribute('stroke-opacity') || 1), fill: p.getAttribute('fill'), join: p.getAttribute('stroke-linejoin'), tile: p.getAttribute('d').indexOf(tile) >= 0, props: o.light.length - 1 }; });
+var tileStroked = Array.prototype.filter.call(document.querySelectorAll('#st-dimmask [data-look]'), function (p) { return p.getAttribute('stroke') || (p.tagName === 'g' && p.firstChild && p.firstChild.getAttribute('stroke')); }).length;
 var dims = document.querySelectorAll('#st-scene rect.st-dim'), dim = dims[0];
 var chips = Array.prototype.map.call(document.querySelectorAll('#st-floor .st-num'), function (c) { return c.getAttribute('data-key') + '=' + c.textContent + (c.classList.contains('red') ? ' red' : ''); });
 var reds = Array.prototype.map.call(document.querySelectorAll('#st-scene .st-redline'), function (p) { return p.getAttribute('data-key'); });
@@ -480,7 +482,7 @@ var pools = Array.prototype.map.call(document.querySelectorAll('#st-scene .st-po
 return { view: sc.getAttribute('viewBox'), images: img.length, href: img.length ? img[0].getAttribute('href') : '', svgs: document.querySelectorAll('#page-stages svg#st-scene').length, masks: sc.querySelectorAll('mask').length,
   box: [r.left, r.top, r.width, r.height], floor: [fl.left, fl.top, fl.width, fl.height], vw: document.getElementById('win').getBoundingClientRect().right, vh: document.getElementById('win').getBoundingClientRect().bottom, fit: F.fit, k: F.place().k, level: F.emptyLevel(),
   plain: Object.keys(F.outlines).map(function (k) { return k + ':' + F.outlines[k].plainDim; }), presses: pr, mask: mask, dims: dims.length, dimMask: dim ? dim.getAttribute('mask') : '', dimEvents: dim ? getComputedStyle(dim).pointerEvents : '',
-  dimFill: dim ? getComputedStyle(dim).fill + '|' + getComputedStyle(dim).fillOpacity : '', chips: chips, reds: reds, pools: pools, title: document.getElementById('st-floortitle').textContent };
+  dimFill: dim ? getComputedStyle(dim).fill + '|' + getComputedStyle(dim).fillOpacity : '', edges: edges, tileStroked: tileStroked, edge: F.edge, chips: chips, reds: reds, pools: pools, title: document.getElementById('st-floortitle').textContent };
 '@
             function Get-StFloor { return (Invoke-WebJsBody $ep $flJs) }
             # what the floor must show for a Stations list (the page derives nothing: Look and Number are the engine's)
@@ -491,6 +493,20 @@ return { view: sc.getAttribute('viewBox'), images: img.length, href: img.length 
                 Test-WsSame (@($o.chips) -join ' ') (@($stations | Where-Object { $_.Key -ne 'understand' -and $null -ne $_.Number -and $_.Look -in 'red', 'lit' } | ForEach-Object { "$($_.Key)=$($_.Number)$(if ($_.Look -eq 'red') { ' red' })" }) -join ' ') "$what : the number chips are the Stations' Numbers"
                 Test-WsSame (@($o.reds) -join ',') (@($stations | Where-Object { $_.Look -eq 'red' } | ForEach-Object { $_.Key }) -join ',') "$what : a red edge on each red station"
                 Test-WsSame (@($o.pools) -join ',') (@($stations | Where-Object { $_.Look -eq 'red' } | ForEach-Object { "$($_.Key):url(#st-clip-$($_.Key))" }) -join ',') "$what : a red pool on each red station, clipped to its tile"
+                # part 0b (passed by AMBER 12-01 3:15 am): the props of a lit or red section (light[1..]) carry the soft edge in the mask, the tile (light[0]) never: EDGE.steps black
+                # strokes widest first, each at 1 / (n + 2 - m) so they stack to an even ramp, and for a lit section one white stroke of the widest width inside its level's group
+                $n = [int]$o.edge.steps; $reach = [double]$o.edge.reach
+                foreach ($s in @($stations | Where-Object { $_.Look -in 'red', 'lit' })) {
+                    $mine = @($o.edges | Where-Object { $_.key -eq $s.Key })
+                    if (-not $mine.Count) { if ($s.Key -notin 'sound', 'post') { throw "$what : no soft edge on $($s.Key)'s props" }; continue }
+                    $blk = @($mine | Where-Object { -not $_.inGroup }); $wht = @($mine | Where-Object { $_.inGroup })
+                    Test-WsSame $blk.Count $n "$what : $($s.Key)'s ramp strokes"
+                    for ($m = 1; $m -le $n; $m++) { $x = $blk[$m - 1]; if ($x.stroke -ne 'black' -or $x.fill -ne 'none' -or $x.join -ne 'round' -or [Math]::Abs($x.w - 2 * $reach * ($n + 1 - $m) / $n) -gt 0.01 -or [Math]::Abs($x.a - 1 / ($n + 2 - $m)) -gt 0.0001) { throw "$what : $($s.Key)'s stroke $m is $($x.stroke) $($x.w) at $($x.a)" } }
+                    Test-WsSame $wht.Count $(if ($s.Look -eq 'lit') { 1 } else { 0 }) "$what : $($s.Key)'s level stroke"
+                    if (@($mine | Where-Object { $_.tile }).Count) { throw "$what : a stroke of $($s.Key) draws its tile" }
+                }
+                if (@($o.edges | Where-Object { $k = $_.key; -not @($stations | Where-Object { $_.Key -eq $k -and $_.Look -in 'red', 'lit' }).Count }).Count) { throw "$what : a soft edge on a dark section" }
+                Test-WsSame $o.tileStroked 0 "$what : the fills (tile and props) carry no stroke"
             }
             Check 'the studio floor: ONE svg (viewBox 0 0 2688 1520) with the picture inside it as an <image> at its versioned address, served; one dim rect through one mask; 7 presses (fill transparent, focusable, role button, named), the front row last; the floor fills the page beside the strip and under the header' {
                 $o = Get-StFloor
@@ -583,6 +599,60 @@ return { glass: out, frost: document.getElementById('page-stages').classList.con
                     }
                     Test-WsSame @((Get-StFloor).chips).Count 0 'no chip for a red with no number'
                 } finally { [void](Invoke-StJs 'window.ClipStudioStages.load(true).then(function(){return true;})') }
+            }
+            # part 0b, MEASURED (AMBER 12-01 3:15 am: no step from the fade above 4 levels): the method of the measure that passed it (edge_measure.py, studio-s2\measure-after2):
+            # on the made-up s1x day (Cut lit, Look red), two shots, the dim drawn and the dim hidden; along each line that crosses a traced prop line from the wall side (the
+            # same lines, in picture px), walked in page px until it enters a prop, the dim's effect is the undimmed shot minus the dimmed one; its largest change from one pixel to
+            # the next, in any channel, is the step. Pixels are read with System.Drawing where the host has it (Windows); elsewhere this is skipped.
+            $edgeDraw = $true; try { Add-Type -AssemblyName System.Drawing -ErrorAction Stop } catch { $edgeDraw = $false }
+            if (-not $edgeDraw) { Skip 'the soft edge measured (no System.Drawing on this host to read the shots)' }
+            else {
+                Check 'the props'' soft edge, measured at 1448 x 860 and 1500 x 950 on s1x (Cut lit, Look red): no step of the dim along a line crossing a traced prop line is above 4 levels' {
+                    $s1xDay = '[{"Key":"understand","Name":"Understand","Look":"dark","Number":null},{"Key":"story","Name":"Story","Look":"dark","Number":null},{"Key":"cut","Name":"Cut","Look":"lit","Number":2},{"Key":"look","Name":"Look","Look":"red","Number":3},{"Key":"sound","Name":"Sound","Look":"dark","Number":null},{"Key":"check","Name":"Check","Look":"dark","Number":null},{"Key":"post","Name":"Post","Look":"lit","Number":1}]'
+                    $lines = @{
+                        cut = @(@('cut-top-1450', 1450, 150, 1450, 300), @('cut-top-1520', 1520, 150, 1520, 300), @('cut-top-1700', 1700, 150, 1700, 300), @('cut-top-1760', 1760, 150, 1760, 300), @('cut-left-330', 1300, 330, 1420, 330), @('cut-left-400', 1300, 400, 1420, 400), @('cut-right-330', 1910, 330, 1790, 330), @('cut-right-400', 1910, 400, 1790, 400), @('cut-corner', 1330, 200, 1420, 290))
+                        look = @(@('easel-top-2155', 2155, 80, 2155, 220), @('easel-left-300', 1930, 300, 2040, 300), @('easel-left-400', 1930, 400, 2040, 400), @('easel-shoulder', 2060, 180, 2120, 260), @('ring-top', 2344, 130, 2344, 260), @('ring-right', 2520, 308, 2390, 308), @('ring-upright', 2470, 190, 2380, 280), @('ring-left', 2260, 268, 2295, 290), @('stand-right', 2420, 410, 2350, 410), @('easel-right-380', 2310, 380, 2250, 380))
+                    }
+                    function Test-StInside([double]$x, [double]$y, $poly) { $c = $false; $j = $poly.Count - 1; for ($i = 0; $i -lt $poly.Count; $i++) { $xi = [double]$poly[$i][0]; $yi = [double]$poly[$i][1]; $xj = [double]$poly[$j][0]; $yj = [double]$poly[$j][1]; if ((($yi -gt $y) -ne ($yj -gt $y)) -and ($x -lt ($xj - $xi) * ($y - $yi) / ($yj - $yi) + $xi)) { $c = -not $c }; $j = $i }; return $c }
+                    function Get-StShot { $r = Invoke-WebCdp $ep 'Page.captureScreenshot' @{ format = 'png' } 60000; $ms = New-Object IO.MemoryStream (, [Convert]::FromBase64String([string]$r.data)); return (New-Object Drawing.Bitmap $ms) }
+                    $worst = 0; $seen = @()
+                    try {
+                        [void](Invoke-StJs "(function(){window.ClipStudioStages.drawScene($s1xDay);return true;})()")
+                        foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                            [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false })
+                            [void](Wait-WebJs $ep "innerWidth === $($sz[0]) && innerHeight === $($sz[1])" 5000); Start-Sleep -Milliseconds 400
+                            $pl = Invoke-WebJsBody $ep 'var p = window.ClipStudioStages.floor.place(), r = document.getElementById("st-scene").getBoundingClientRect(); Array.prototype.forEach.call(document.querySelectorAll("#st-floortitle, #st-floor .st-chips, #st-goldchip"), function (n) { n.style.visibility = "hidden"; }); return { k: p.k, x: r.left, y: r.top, out: window.ClipStudioStages.floor.outlines };'
+                            Start-Sleep -Milliseconds 250; $dimmed = Get-StShot
+                            [void](Invoke-StJs '(function(){document.querySelector("#st-scene rect.st-dim").style.display="none";return true;})()'); Start-Sleep -Milliseconds 250; $plain = Get-StShot
+                            [void](Invoke-StJs '(function(){document.querySelector("#st-scene rect.st-dim").style.display="";Array.prototype.forEach.call(document.querySelectorAll("#st-floortitle, #st-floor .st-chips, #st-goldchip"),function(n){n.style.visibility="";});return true;})()')
+                            try {
+                                $k = [double]$pl.k; $ox = [double]$pl.x; $oy = [double]$pl.y
+                                foreach ($sec in 'cut', 'look') {
+                                    $props = @($pl.out.$sec.light | Select-Object -Skip 1)
+                                    foreach ($ln in $lines[$sec]) {
+                                        $a0 = $ox + $ln[1] * $k; $b0 = $oy + $ln[2] * $k; $a1 = $ox + $ln[3] * $k; $b1 = $oy + $ln[4] * $k
+                                        $n = [int][Math]::Floor([Math]::Max([Math]::Abs($a1 - $a0), [Math]::Abs($b1 - $b0))); $ptsL = New-Object Collections.ArrayList
+                                        for ($i = 0; $i -le $n; $i++) {
+                                            $x = [int][Math]::Round($a0 + ($a1 - $a0) * $i / $n); $y = [int][Math]::Round($b0 + ($b1 - $b0) * $i / $n)
+                                            $picX = ($x - $ox) / $k; $picY = ($y - $oy) / $k
+                                            if (@($props | Where-Object { Test-StInside $picX $picY $_ }).Count) { break }
+                                            if (-not $ptsL.Count -or $ptsL[$ptsL.Count - 1][0] -ne $x -or $ptsL[$ptsL.Count - 1][1] -ne $y) { [void]$ptsL.Add(@($x, $y)) }
+                                        }
+                                        $step = 0; $prev = $null
+                                        foreach ($q in $ptsL) {
+                                            $u = $plain.GetPixel($q[0], $q[1]); $v = $dimmed.GetPixel($q[0], $q[1]); $d = @(($u.R - $v.R), ($u.G - $v.G), ($u.B - $v.B))
+                                            if ($prev) { for ($c = 0; $c -lt 3; $c++) { $step = [Math]::Max($step, [Math]::Abs($d[$c] - $prev[$c])) } }; $prev = $d
+                                        }
+                                        if ($ptsL.Count -lt 10) { throw "at $($sz -join ' x '): the line $($ln[0]) has only $($ptsL.Count) pixels on the wall" }
+                                        $worst = [Math]::Max($worst, $step); $seen += "$($sz[0]) $($ln[0]) $step"
+                                    }
+                                }
+                            } finally { $dimmed.Dispose(); $plain.Dispose() }
+                        }
+                    } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); Start-Sleep -Milliseconds 300; [void](Invoke-StJs 'window.ClipStudioStages.load(true).then(function(){return true;})') }
+                    [void]$wsNotes.Add("soft edge measured, s1x, the dim's largest step per line: $($seen -join ', '); worst $worst")
+                    if ($worst -gt 4) { throw "a step of $worst levels in the fade: $(@($seen | Where-Object { [int]($_ -split ' ')[-1] -gt 4 }) -join ', ')" }
+                }
             }
             # ---------- slice 2 (12-01): a section pressed opens its panel; 'About this stage' its desk; the title its menu ----------
             # what the panel and the title's menu show now, every box in page px
