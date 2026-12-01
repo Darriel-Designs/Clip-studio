@@ -42,6 +42,7 @@
 /* the panel (s2): glass at the floor's left under the title; its list (or the desk) scrolls inside it, and it never leaves the window */
 #page-stages .st-panel { position: absolute; left: 26px; top: 140px; width: 340px; max-height: calc(100% - 162px); padding: 20px; border-radius: 12px; display: flex; flex-direction: column; }
 #page-stages.st-frost .st-panel.st-glass { background: var(--glass-tint-panel); }
+#page-stages.st-frost .st-panel.st-glass.desk, #page-stages.st-frost .st-panel.st-glass.card { background: var(--glass-tint-deep); }      /* the desk and the card: darker, so every word holds its floor */
 #page-stages .st-panhead { flex: none; padding-bottom: 14px; border-bottom: 1px solid var(--hair); }
 #page-stages .st-panlabel { font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--sub); }
 #page-stages .st-pantitle { margin: 6px 0 0 0; font-size: 24px; font-weight: 700; line-height: 28px; color: var(--text); }
