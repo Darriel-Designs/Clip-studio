@@ -1240,6 +1240,48 @@ return { t: el.textContent.trim(), inView: r.top >= b.top - 0.5 && r.bottom <= b
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
                 [void]$wsNotes.Add("item 6, pictures: $($seen -join '; ')")
             }
+            # ---------- (F) a block row's reason under its name (AMBER 12-01 12:33 pm) ----------
+            # page.js drawBlock draws a clip's row in Sound's and Post's desks (Stages-Model.ps1 Get-StDesk, its default case) and at the foot of the Designer's (Desks-Model.ps1
+            # Get-StDesignerBody): the reason (the row's .v) goes under the name at the row's full width. Words unchanged: the row's words are the engine's Line.
+            Check '(F): in the Post, Sound and Designer desks each clip row''s reason starts under its name, at least as wide as the row''s text width, nothing cut, its words the engine''s (1448 x 860 and 1500 x 950)' {
+                $seen = @()
+                try {
+                    foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                        [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
+                        foreach ($k in 'post', 'sound', 'look') {
+                            $o = Invoke-WebJsBody $ep (@'
+var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages, k = '__K__';
+S.panel.close(); await w(100); document.querySelector('#st-scene .st-press[data-key=' + k + ']').dispatchEvent(new MouseEvent('click', { bubbles: true })); await w(200); document.getElementById('st-about').click();
+for (var i = 0; i < 80 && !(S.state.data.Desk && S.state.data.Desk.Stage === k && document.getElementById('st-panel').contains(document.getElementById('st-desk'))); i++) { await w(100); } await w(500);
+var lines = S.state.data.Desk.Body.filter(function (b) { return b.T === 'block'; }).map(function (b) { return String(b.Line || '').replace(/Hook cut/g, 'Opening cut'); });      // the page's plain() (page.js), as every desk word
+var rows = Array.prototype.map.call(document.querySelectorAll('#st-pandesk .st-blkbtn'), function (b) {
+  var n = b.querySelector('.name'), v = b.querySelector('.v'), cs = getComputedStyle(b), nr = n.getBoundingClientRect(), vr = v.getBoundingClientRect(), tw = b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  return { name: n.textContent, v: v.textContent, nBottom: nr.bottom, vTop: vr.top, vw: vr.width, tw: tw, cut: v.scrollWidth > v.clientWidth + 1 || n.scrollWidth > n.clientWidth + 1 || b.scrollWidth > b.clientWidth + 1 || getComputedStyle(v).textOverflow === 'ellipsis' };
+});
+return { lines: lines, rows: rows };
+'@.Replace('__K__', $k))
+                            $rows = @($o.rows); $lines = @($o.lines)
+                            Test-WsSame $rows.Count $lines.Count "$($sz[0]) $k : block rows drawn against the desk's block items"
+                            if ($k -eq 'post' -and $rows.Count -lt 1) { throw "$($sz[0]) post: no block row to measure" }
+                            for ($i = 0; $i -lt $rows.Count; $i++) {
+                                $r = $rows[$i]
+                                if (([string]$r.v).Trim() -cne ([string]$lines[$i]).Trim()) { throw "$($sz[0]) $k : row $i's words '$($r.v)' are not the engine's '$($lines[$i])'" }
+                                if (-not ([string]$r.v).Trim()) { continue }
+                                if ([double]$r.vTop -lt [double]$r.nBottom - 0.5) { throw "$($sz[0]) $k : '$($r.name)': its reason starts at $($r.vTop), above the name's bottom $($r.nBottom)" }
+                                if ([double]$r.vw -lt [double]$r.tw - 0.5) { throw "$($sz[0]) $k : '$($r.name)': its reason is $($r.vw) px wide, the row's text width $($r.tw)" }
+                                if ($r.cut) { throw "$($sz[0]) $k : '$($r.name)' is cut" }
+                            }
+                            if ($k -eq 'post' -and $sz[0] -eq 1448) {
+                                [void](Invoke-StJs 'var D = document.getElementById("st-pandesk"), bs = D.querySelectorAll(".st-blkbtn"); if (bs.length) { var r = bs[0].getBoundingClientRect(), b = D.getBoundingClientRect(); D.scrollTop += Math.round(r.top - b.top - 40); } true'); Wait-StMs 300
+                                Save-StShot 'itemF-post-desk-foot-rows-1448x860-real-freshrecs.png'
+                            }
+                            $seen += "$($sz[0]) $k : $($rows.Count) row(s)$(if ($rows.Count) { ", text width $([Math]::Round([double]$rows[0].tw, 1)), reason width $([Math]::Round([double]$rows[0].vw, 1))" })"
+                            [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 200
+                        }
+                    }
+                } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
+                [void]$wsNotes.Add("(F) block rows, the reason under the name: $($seen -join '; ')")
+            }
             Check 'the panel never leaves the window and its long list scrolls inside it (1448 x 860 and 1500 x 950, menu folded and open, a made-up day of 24 at Look; its desk too); on s1x-like and s1y-like made-up days each station''s panel rows equal its Count; every control in the panel, its desk and the menu is 44 px' {
                 $mk = @'
 (function (list) { var S = window.ClipStudioStages, d = JSON.parse(JSON.stringify(S.state.data)), base = d.Rows.filter(function (r) { return r.Kind === 'clip'; }), rows = [], n = 0;

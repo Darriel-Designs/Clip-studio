@@ -497,7 +497,7 @@
       }
       function drawBlock(b) {
         var key = 'block|' + b.Key, open = !!st.open[key], wrap = el('div', 'st-item' + (open ? ' open' : ''));
-        var h = el('button', { cls: 'st-itembtn', attrs: { 'aria-expanded': open ? 'true' : 'false' } }); h.type = 'button';
+        var h = el('button', { cls: 'st-itembtn st-blkbtn', attrs: { 'aria-expanded': open ? 'true' : 'false' } }); h.type = 'button';      // st-blkbtn: the reason under the name (F, page.css)
         h.appendChild(el('span', 'dot ' + stateCls(b.State))); h.appendChild(el('span', 'name', plain(b.Title))); h.appendChild(whole(el('span', 'v'), b.Line)); h.appendChild(caret(open));
         h.addEventListener('click', function () { toggleKey(key); drawDesk(st.data.Desk); });
         wrap.appendChild(h);

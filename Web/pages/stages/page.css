@@ -238,3 +238,9 @@
 #page-stages .st-pandesk .st-itembtn.st-ckbtn { flex-wrap: nowrap; }
 #page-stages .st-ckbtn .name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 #page-stages .st-ckbtn .chips { flex: none; }
+/* a clip's row in a desk's block list (page.js drawBlock: Sound's and Post's desks, and the foot of the Designer's): the name on the first line, its reason UNDER it at
+   the row's full width (AMBER 12-01 12:33 pm, F), never a narrow column beside the name */
+#page-stages .st-pandesk .st-blkbtn { row-gap: 2px; }
+#page-stages .st-pandesk .st-blkbtn .name { order: 1; flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+#page-stages .st-pandesk .st-blkbtn .st-caret { order: 2; flex: none; }
+#page-stages .st-pandesk .st-blkbtn .v { order: 3; flex: 0 0 100%; }
