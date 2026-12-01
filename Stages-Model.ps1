@@ -207,23 +207,52 @@ function Get-StMain($d, $readyWatch) {
 # ---------- the clips list ----------
 # FROM Clip-Stages.ps1:506-574 (the waiting moments, the clips, the held-back moments), with AUDIT 7 (names), 13 (no chevrons: the page draws a caret on the
 # open row only) and 3 (the states in grey).
+# E2 (11-30): each row also says the one stage it stands at (Stage, one of the seven) and whether it needs him there (NeedsYou). A waiting moment and a
+# held-back moment stand at story; a clip at Get-StClipStation's stage.
 function Get-StRows($d) {
     $rows = @()
     foreach ($w in @($d.Waiting)) {
         $rows += [ordered]@{ Kind = 'wait'; Key = "wait:$($w.Rank)"; Name = (Get-StWaitTitle $w); Where = $(if ($w.HeldByYou) { 'Held back by you' } else { 'Waiting for you, at the Story writer' })
-            Tip = "$(Format-StLen $w.Length), picked and not cut yet. $(if ($w.HeldByYou) { 'It will not be cut.' } else { 'It is cut when you say so.' })" }
+            Tip = "$(Format-StLen $w.Length), picked and not cut yet. $(if ($w.HeldByYou) { 'It will not be cut.' } else { 'It is cut when you say so.' })"; Stage = 'story'; NeedsYou = (-not $w.HeldByYou) }
     }
     foreach ($cl in @($d.Clips)) {
         $w = Get-StWhere $cl; $ck = Get-StChecksLine $cl; $f = Get-StFile $cl
         $rows += [ordered]@{ Kind = 'clip'; Key = [string]$cl.Clip; Name = (Get-StClipName $cl); NoHeadline = (-not $cl.Title); Sub = (Get-StSubLine $cl); Where = $w.Head; WhereTip = $w.Sub; Checks = $ck.Text
-            Still = $(if ($f) { Get-StRelPath $f.FullName } else { '' }); Detail = (Get-StRowDetail $cl $w) }
+            Still = $(if ($f) { Get-StRelPath $f.FullName } else { '' }); Detail = (Get-StRowDetail $cl $w); Stage = (Get-StClipStation $cl); NeedsYou = [bool]$w.Needs }
     }
     foreach ($h in @($d.Held)) {
         $keptYou = [bool]($h.PSObject.Properties['keep'] -and $h.keep)
         $rows += [ordered]@{ Kind = 'held'; Key = "held:$([string]$h.at)"; Name = (Get-StHeldTitle $h); Where = $(if ($keptYou) { 'Kept by you: to be cut' } else { "Held back by $(if ((Get-StageWho ([string]$h.decidedBy) -Choice) -eq 'you') { 'you' } else { 'the Story writer' })" })
-            Tip = (W "$([string]$h.why) Not made into a clip, nominated by $([string]$h.nominatedBy).") }
+            Tip = (W "$([string]$h.why) Not made into a clip, nominated by $([string]$h.nominatedBy)."); Stage = 'story'; NeedsYou = $false }
     }
     return @($rows)
+}
+# E2: the one stage a clip stands at. The engine's own (Stages.ps1 Get-ClipStageRecord: the first stage not done or not used, else post; the desk's stage while
+# it waits at a desk), except that a clip whose Post is done (saved to post) or needs you (ready to watch) stands at post: otherwise a ready-to-watch clip
+# whose Sound has no level on record would stand at sound. A clip waiting at a desk has Post held, so the desk's stage stands.
+function Get-StClipStation($cl) {
+    if ([string]$cl.Stages.post.state -in 'done', 'needs you') { return 'post' }
+    return [string]$cl.Stage
+}
+# E2: the seven stations, in Get-StageList's order, from the rows (one place per clip, one count): Count = the clips standing there that are not yet saved to
+# post, and the waiting moments he has not held back (a held-back moment, waiting or kept by the Story writer, is in no count); Needs = those of them that need
+# him. State: not-used | needs-you | waiting | done | empty (no 'working': nothing here reads the running jobs). Look and Number (AMBER 11-30): red with the
+# Needs, else lit with the Count, else dark with no number; Understand never carries a number (lit while the recording is not understood yet, else dark).
+function Get-StStations($d, $rows) {
+    $saved = @{}; foreach ($cl in @($d.Clips)) { if ([string]$cl.Stages.post.state -eq 'done') { $saved[[string]$cl.Clip] = $true } }
+    $in = @($rows | Where-Object { ($_.Kind -eq 'clip' -and -not $saved.ContainsKey([string]$_.Key)) -or ($_.Kind -eq 'wait' -and $_.NeedsYou) })
+    $out = @()
+    foreach ($s in @(Get-StageList)) {
+        $id = [string]$s.id; $rail = [string]$d.Rail.$id.state
+        $here = @($in | Where-Object { $_.Stage -eq $id }); $count = $here.Count; $need = @($here | Where-Object { $_.NeedsYou }).Count
+        $state = $(if ($rail -eq 'not used') { 'not-used' } elseif ($need) { 'needs-you' } elseif ($count) { 'waiting' } elseif ($rail -eq 'done') { 'done' } else { 'empty' })
+        $look = 'dark'; $num = $null
+        if ($id -eq 'understand') { if ($rail -notin 'done', 'not used') { $look = 'lit' } }
+        elseif ($need) { $look = 'red'; $num = $need }
+        elseif ($count) { $look = 'lit'; $num = $count }
+        $out += [ordered]@{ Key = $id; Name = (Get-StageTitle $id); Count = $count; Needs = $need; State = $state; Look = $look; Number = $num }
+    }
+    return @($out)
 }
 
 # FROM Seat-Desk.ps1:82-88 (which clip a per-clip desk shows: the asked one, else the first)
@@ -313,13 +342,14 @@ function Get-StPage([string]$RecName, [string]$Stage, [string]$DeskClip) {
     $act = @($needs | Where-Object { $_.Kind -ne 'ready' }).Count
     # FROM Clip-Stages.ps1:572-573 (the clips' heading, and the empty line)
     $head = "$(if ($d.IsWaiting) { "$(@($d.Waiting).Count) to cut, " })$(if ($d.IsWaiting) { Get-StagePlural $d.Clips.Count 'earlier clip' } else { Get-StagePlural $d.Clips.Count 'clip' })$(if (@($d.Held).Count) { ", $(@($d.Held).Count) held back" })"
+    $rows = @(Get-StRows $d)
     return [ordered]@{
         Empty = $false; Count = $r.All.Count; Index = $r.Index
         Recs = @($r.All | ForEach-Object { Split-Path $_ -Leaf })
         Rec = [ordered]@{ Name = $name; Title = $whenText; Crumb = $(if ($r.Index -eq 0) { 'Stages: your newest recording' } else { 'Stages: an earlier recording' }); Sub = $subShort; SubTip = $subFull; Folder = $d.Dir; IsWaiting = [bool]$d.IsWaiting; HasRecording = [bool]$d.RecordingFile }
         Main = (Get-StMain $d $rw)
         Rail = @(Get-StRail $d $rp); Stage = $want
-        ClipsHead = $head; Rows = @(Get-StRows $d)
+        ClipsHead = $head; Rows = $rows; Stations = @(Get-StStations $d $rows)
         ClipsEmpty = 'No clips from this recording yet.'; ClipsEmptyTip = 'Nothing was kept at Story. The reasons are under Story, below.'
         Needs = [ordered]@{ Count = $needs.Count; Act = $act; Items = @($needs); None = 'Nothing is waiting for you on this recording.' }
         ReadyToWatch = $rw.Count; ReadyToPost = $rp

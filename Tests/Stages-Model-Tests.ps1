@@ -85,6 +85,60 @@ try {
         $post = @($p.Rail | Where-Object { $_.Id -eq 'post' })[0]; Test-SmtSame $post.Head '1 ready to watch' 'the page''s Post head'; if ($post.Sub -notmatch '\b0 ready to post') { throw "the Post sub says '$($post.Sub)'" }
         Test-SmtSame @($p.Needs.Items | Where-Object { $_.Kind -eq 'ready' })[0].Short '1 clip ready to watch' 'the ready item'
     }
+    # E2 (11-30): the one stage each clip stands at, and the seven stations. Read off the made-up folder: every clip has its understanding (Understand done), was
+    # picked by the rules (Story done) and cut as one stretch (Cut done); none has a level on record (the check's id is 'level', Sound looks for 'loudness', so
+    # Sound is not done yet). 01 has a headline and passed: Post needs you (ready to watch), so it stands at post, not at sound. 02 has no headline: Look needs you.
+    # 03 has no headline and failed: Look AND Check need you, and it stands at look alone.
+    Check 'E2: each row''s Stage and NeedsYou on the made-up folder (01 at post, ready to watch, not red; 02 and 03 at look, needing you; 03 is stopped at Look and Check and stands at look once)' {
+        $p = Get-StPage '' '' ''
+        $want = [ordered]@{ '2031-01-02 03-04-05 highlight 01 at 0-01-40' = 'post|False'; '2031-01-02 03-04-05 highlight 02 at 0-02-10' = 'look|True'; '2031-01-02 03-04-05 highlight 03 at 0-03-20' = 'look|True' }
+        Test-SmtSame @($p.Rows).Count 3 'rows'
+        foreach ($k in $want.Keys) { $row = @($p.Rows | Where-Object { $_.Key -ceq $k })[0]; Test-SmtSame "$($row.Stage)|$($row.NeedsYou)" $want[$k] "Stage|NeedsYou of $k" }
+        $c3 = Get-StClip $smtRa '2031-01-02 03-04-05 highlight 03 at 0-03-20'; Test-SmtSame "$($c3.Stages.look.state)|$($c3.Stages.check.state)" 'needs you|needs you' 'clip 03 is stopped at two stages'
+        Test-SmtSame @($smtRa.Needs | Where-Object { $_.Kind -eq 'stopped' -and [string]$_.Clip -ceq [string]$c3.Clip }).Count 2 'two needs entries for clip 03'
+        Test-SmtSame $p.Needs.Act 3 'the needs list''s Act (02 at Look, 03 at Look and Check)'
+        Test-SmtSame ((@($p.Stations) | ForEach-Object { $_.Needs } | Measure-Object -Sum).Sum) 2 'the stations'' Needs: each clip once'
+        $c1 = Get-StClip $smtRa '2031-01-02 03-04-05 highlight 01 at 0-01-40'; Test-SmtSame "$($c1.Stage)|$($c1.Stages.post.state)" 'sound|needs you' 'clip 01: the engine''s stage, and its Post'
+    }
+    Check 'E2: seven stations in Get-StageList''s order, each Key, Name, Count, Needs, State, Look and Number (look red 2; post lit 1; the rest dark with no number; Understand done, dark, never a number)' {
+        $p = Get-StPage '' '' ''; $sl = @(Get-StageList)
+        Test-SmtSame @($p.Stations).Count 7 'seven'
+        $want = [ordered]@{ understand = '0|0|done|dark|'; story = '0|0|done|dark|'; cut = '0|0|done|dark|'; look = '2|2|needs-you|red|2'; sound = '0|0|empty|dark|'; check = '0|0|empty|dark|'; post = '1|0|waiting|lit|1' }
+        for ($i = 0; $i -lt 7; $i++) {
+            $s = @($p.Stations)[$i]; $id = [string]$sl[$i].id
+            Test-SmtSame $s.Key $id "station $i Key"; Test-SmtSame $s.Name (Get-StageTitle $id) "Name of $id"
+            Test-SmtSame "$($s.Count)|$($s.Needs)|$($s.State)|$($s.Look)|$($s.Number)" $want[$id] "Count|Needs|State|Look|Number of $id"
+            if ($s.Look -eq 'dark' -and $null -ne $s.Number) { throw "$id is dark with a number" }
+            Test-SmtSame (@($s.Keys) -join ',') 'Key,Name,Count,Needs,State,Look,Number' "fields of $id"
+        }
+        if ($null -ne @($p.Stations)[0].Number) { throw 'Understand carries a number' }
+        $sum = (@($p.Stations) | ForEach-Object { $_.Count } | Measure-Object -Sum).Sum; Test-SmtSame $sum @($p.Rows | Where-Object { $_.Kind -eq 'clip' }).Count 'the Counts add up to the clip rows (none saved, no wait rows)'
+        $j = $p | ConvertTo-Json -Depth 14 | ConvertFrom-Json; if ($null -ne $j.Stations[0].Number) { throw 'Understand has a number in the JSON' }; Test-SmtSame $j.Stations[3].Number 2 'look''s number in the JSON'
+    }
+    Check 'E2: on a made-up folder with a run waiting after Story: a waiting moment (story, needs you), one he held back (story, no count), a held-back moment (story, no count), a clip saved to post (post, no count), one waiting at the Designer''s desk (look, red) and one he changed at that desk (look, plain): one place per clip, the Counts add up' {
+        $b1 = New-SmtClip '2031-01-02 03-04-05 highlight 01 at 0-01-40' 'Saved one' 'passed'; $b1 | Add-Member -NotePropertyName status -NotePropertyValue 'saved'
+        $b2 = New-SmtClip '2031-01-02 03-04-05 highlight 02 at 0-02-10' 'At the desk' 'passed'; $b2 | Add-Member -NotePropertyName seatWait -NotePropertyValue ([pscustomobject]@{ seat = 'designer'; at = '2031-01-02T05:00:00' })
+        $b3 = New-SmtClip '2031-01-02 03-04-05 highlight 03 at 0-03-20' 'Changed by him' 'passed'; $b3 | Add-Member -NotePropertyName seatDirty -NotePropertyValue ([pscustomobject]@{ seat = 'designer'; at = '2031-01-02T05:00:00' })
+        $smtB = New-SmtDir 'b' @($b1, $b2, $b3)
+        $story = [pscustomobject]@{ momentBy = 'the rules'; highlights = @([pscustomobject]@{ StartSec = 60; Length = 30; Source = 'rules' }, [pscustomobject]@{ StartSec = 200; Length = 25; Source = 'rules'; hold = [pscustomobject]@{ by = 'you'; at = '2031-01-02T05:00:00' } })
+            held = @([pscustomobject]@{ at = '0:04:00'; clock = '4:00'; kind = 'during'; why = 'Too short.'; nominatedBy = 'loudness'; decidedBy = 'the rules' }); notes = @() }
+        [IO.File]::WriteAllText((Join-Path $smtB.Dir 'story.json'), ($story | ConvertTo-Json -Depth 9), $smtUtf8)
+        $db = Get-RecordingStages $smtB.Dir
+        Test-SmtSame "$($db.IsWaiting)|$(@($db.Waiting).Count)|$(@($db.Held).Count)" 'True|2|1' 'the folder as made'
+        $rows = @(Get-StRows $db); $st = @(Get-StStations $db $rows)
+        $want = [ordered]@{ 'wait:1' = 'story|True'; 'wait:2' = 'story|False'; '2031-01-02 03-04-05 highlight 01 at 0-01-40' = 'post|False'; '2031-01-02 03-04-05 highlight 02 at 0-02-10' = 'look|True'; '2031-01-02 03-04-05 highlight 03 at 0-03-20' = 'look|False'; 'held:0:04:00' = 'story|False' }
+        Test-SmtSame (@($rows | ForEach-Object { $_.Key }) -join '|') (@($want.Keys) -join '|') 'row keys'
+        foreach ($k in $want.Keys) { $row = @($rows | Where-Object { $_.Key -ceq $k })[0]; Test-SmtSame "$($row.Stage)|$($row.NeedsYou)" $want[$k] "Stage|NeedsYou of $k" }
+        $by = @{}; foreach ($s in $st) { $by[$s.Key] = "$($s.Count)|$($s.Needs)|$($s.Look)|$($s.Number)" }
+        Test-SmtSame $by.story '1|1|red|1' 'story: the one waiting moment he has not held back'
+        Test-SmtSame $by.look '2|1|red|1' 'look: the desk wait is red, the changed clip a plain count'
+        Test-SmtSame $by.post '0|0|dark|' 'post: the saved clip is in no count'
+        Test-SmtSame (@($st | ForEach-Object { $_.Key }) -join ',') 'understand,story,cut,look,sound,check,post' 'the order'
+        $sum = ($st | ForEach-Object { $_.Count } | Measure-Object -Sum).Sum
+        $clipsIn = @($db.Clips | Where-Object { [string]$_.Stages.post.state -ne 'done' }).Count; $waitIn = @($db.Waiting | Where-Object { -not $_.HeldByYou }).Count
+        Test-SmtSame $sum ($clipsIn + $waitIn) 'the Counts add up to the clips not saved and the waiting moments not held back'
+        Test-SmtSame $sum 3 'three in all'
+    }
     Check 'AUDIT 7 at the source: a stopped clip with no headline is named by its song and time in the engine''s own Needs text, never "Clip 3"' {
         $n = @($smtRa.Needs | Where-Object { $_.Kind -eq 'stopped' -and $_.Stage -eq 'check' })[0]; if (-not $n) { throw 'no stopped clip in the Needs list' }
         if ($n.Text -match '"Clip \d+"') { throw $n.Text }

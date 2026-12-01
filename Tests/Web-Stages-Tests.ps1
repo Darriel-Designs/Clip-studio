@@ -174,6 +174,33 @@ else {
                 Test-WsSame $row.Where ([string]$c.Now.Head).Replace('Ready for you, at Post', 'Ready to watch, at Post') 'Where (Get-CrewNow)'
             }
         }
+        Check 'E2: every row carries a Stage that is one of the seven keys (a clip: post when its Post is done or needs you, else the engine''s stage; a waiting or held-back moment: story) and NeedsYou; the answer carries seven Stations in order, whose Counts add up to the clips not saved to post and the waiting moments not held back' {
+            $keys = @(Get-StageList | ForEach-Object { [string]$_.id })
+            foreach ($row in @($j.Rows)) {
+                if ($keys -notcontains [string]$row.Stage) { throw "row $($row.Key) stands at '$($row.Stage)'" }
+                if ($null -eq $row.NeedsYou -or $row.NeedsYou -isnot [bool]) { throw "row $($row.Key) has no NeedsYou" }
+                if ($row.Kind -ne 'clip') { Test-WsSame $row.Stage 'story' "Stage of $($row.Key)" }
+                if ($row.Kind -eq 'held') { Test-WsSame $row.NeedsYou $false "NeedsYou of $($row.Key)" }
+            }
+            foreach ($c in $ref.Clips) {
+                $row = @($j.Rows | Where-Object { $_.Key -ceq [string]$c.Clip })[0]
+                Test-WsSame $row.Stage $(if ([string]$c.Stages.post.state -in 'done', 'needs you') { 'post' } else { [string]$c.Stage }) "Stage of $($c.Clip)"
+                Test-WsSame $row.NeedsYou $(if ($c.Now) { [string]$c.Now.Kind -in 'bad', 'wait' } else { [string]$c.Stages.([string]$c.Stage).state -eq 'needs you' -and [string]$c.Stage -ne 'post' }) "NeedsYou of $($c.Clip)"
+            }
+            foreach ($w in @($ref.Waiting)) { $row = @($j.Rows | Where-Object { $_.Key -ceq "wait:$($w.Rank)" })[0]; Test-WsSame $row.NeedsYou (-not $w.HeldByYou) "NeedsYou of wait:$($w.Rank)" }
+            Test-WsSame @($j.Stations).Count 7 'seven stations'
+            Test-WsSame (@($j.Stations | ForEach-Object { $_.Key }) -join ',') ($keys -join ',') 'their order'
+            $sum = 0; foreach ($s in @($j.Stations)) {
+                $sum += [int]$s.Count
+                if ([int]$s.Needs -gt [int]$s.Count) { throw "$($s.Key): Needs $($s.Needs) over Count $($s.Count)" }
+                $look = $(if ($s.Key -eq 'understand') { $(if ([string]$ref.Rail.understand.state -notin 'done', 'not used') { 'lit' } else { 'dark' }) } elseif ([int]$s.Needs) { 'red' } elseif ([int]$s.Count) { 'lit' } else { 'dark' })
+                Test-WsSame $s.Look $look "Look of $($s.Key)"
+                Test-WsSame $s.Number $(if ($look -eq 'red') { $s.Needs } elseif ($look -eq 'lit' -and $s.Key -ne 'understand') { $s.Count } else { $null }) "Number of $($s.Key)"
+            }
+            $clipsIn = @($ref.Clips | Where-Object { [string]$_.Stages.post.state -ne 'done' }).Count; $waitIn = @($ref.Waiting | Where-Object { -not $_.HeldByYou }).Count
+            Test-WsSame $sum ($clipsIn + $waitIn) 'the Counts add up'
+            [void]$wsNotes.Add("E2 stations on $refName : $((@($j.Stations | ForEach-Object { "$($_.Key) $($_.Count)/$($_.Needs) $($_.Look)" })) -join ', ')")
+        }
         Check 'the rail: seven jobs in Get-StageList''s order, each state, head and sub the engine''s (Check''s "nobody has listened" is "measured only": ruling 14), each seat''s name from Seats.ps1' {
             $sl = @(Get-StageList); Test-WsSame @($j.Rail).Count 7 'seven'
             for ($i = 0; $i -lt 7; $i++) {
