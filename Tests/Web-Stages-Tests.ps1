@@ -1138,7 +1138,11 @@ for (var i = 0; i < 80 && !(S.state.data.Desk && S.state.data.Desk.Stage === 'ch
 var items = S.state.data.Desk.Body.filter(function (b) { return b.T === 'check'; }); if (items.length < 2) { return { err: 'the Check desk has ' + items.length + ' clip rows' }; }
 items[0].Title = 'Let Me Love U Better, at 11:10, a long name that has to wrap in its own column'; items[1].Title = 'Short';
 var b0 = document.querySelector('#st-pandesk .st-itembtn'); b0.click(); await w(100); document.querySelector('#st-pandesk .st-itembtn').click(); await w(300);
-var rows = Array.prototype.map.call(document.querySelectorAll('#st-pandesk .st-itembtn'), function (b) { var n = b.querySelector('.name'), c = b.querySelector('.chips .ui-chip'); if (!n || !c) { return null; } var nr = n.getBoundingClientRect(), cr = c.getBoundingClientRect(), rg = document.createRange(); rg.setStart(n.firstChild, 0); rg.setEnd(n.firstChild, 1); var fl = rg.getBoundingClientRect(), lh = fl.bottom - fl.top; return { name: n.textContent, nTop: fl.top, lh: lh, nLines: Math.round(nr.height / lh), cTop: cr.top, cBottom: cr.bottom, cRight: cr.right, nRight: nr.right, cLeft: cr.left }; }).filter(function (x) { return x; });
+var rows = Array.prototype.map.call(document.querySelectorAll('#st-pandesk .st-itembtn'), function (b) {
+  // the row's chips, in order; the last is the checks chip ('14 of 14 passed': Stages-Model's check item, its Chips' last): its right edge is the row's chip edge
+  var n = b.querySelector('.name'), cs = Array.prototype.slice.call(b.querySelectorAll('.chips .ui-chip')); if (!n || !cs.length) { return null; }
+  var nr = n.getBoundingClientRect(), first = cs[0].getBoundingClientRect(), last = cs[cs.length - 1].getBoundingClientRect(), rg = document.createRange(); rg.setStart(n.firstChild, 0); rg.setEnd(n.firstChild, 1); var fl = rg.getBoundingClientRect(), lh = fl.bottom - fl.top;
+  return { name: n.textContent, chips: cs.map(function (c) { return c.textContent; }).join(' + '), nTop: fl.top, lh: lh, nLines: Math.round(nr.height / lh), cTop: Math.min.apply(null, cs.map(function (c) { return c.getBoundingClientRect().top; })), cTopMax: Math.max.apply(null, cs.map(function (c) { return c.getBoundingClientRect().top; })), cRight: last.right, nRight: nr.right, cLeft: first.left }; }).filter(function (x) { return x; });
 S.panel.close(); await S.load(true);
 return { rows: rows };
 '@)
@@ -1146,12 +1150,12 @@ return { rows: rows };
                         $rows = @($o.rows); if ($rows.Count -lt 2) { throw "$($sz[0]): $($rows.Count) rows with a chip" }
                         $right = [double]$rows[0].cRight
                         foreach ($r in $rows) {
-                            if ([Math]::Abs([double]$r.cRight - $right) -gt 0.5) { throw "$($sz[0]): '$($r.name)' has its chip's right edge at $($r.cRight), the first row's at $right" }
-                            if ([double]$r.cTop -lt [double]$r.nTop - 0.5 -or [double]$r.cTop -ge [double]$r.nTop + [double]$r.lh) { throw "$($sz[0]): '$($r.name)': the chip's top $($r.cTop) is not within the name's first line ($($r.nTop) to $([double]$r.nTop + [double]$r.lh))" }
+                            if ([Math]::Abs([double]$r.cRight - $right) -gt 0.5) { throw "$($sz[0]): '$($r.name)' ($($r.chips)) has its checks chip's right edge at $($r.cRight), the first row's at $right" }
+                            if ([double]$r.cTop -lt [double]$r.nTop - 0.5 -or [double]$r.cTopMax -ge [double]$r.nTop + [double]$r.lh) { throw "$($sz[0]): '$($r.name)': its chips' tops ($($r.cTop) to $($r.cTopMax)) are not all within the name's first line ($($r.nTop) to $([double]$r.nTop + [double]$r.lh))" }
                             if ([double]$r.nRight -gt [double]$r.cLeft + 0.5) { throw "$($sz[0]): '$($r.name)' runs under its chip" }
                         }
                         $long = @($rows | Where-Object { $_.name -like '*long name*' })[0]; if (-not $long -or [int]$long.nLines -lt 2) { throw "$($sz[0]): the long name is on $(if ($long) { $long.nLines } else { 'no' }) line(s): it did not wrap in its column" }
-                        $seen += "$($sz[0]): $($rows.Count) rows, chips' right edge $([Math]::Round($right, 1)), the long name on $($long.nLines) lines"
+                        $seen += "$($sz[0]): $($rows.Count) rows, the checks chips' right edge $([Math]::Round($right, 1)), the long name on $($long.nLines) lines; chips per row: $(@($rows | ForEach-Object { "'$($_.name.Substring(0, [Math]::Min(24, $_.name.Length)))' $($_.chips)" }) -join '; ')"
                     }
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
                 [void]$wsNotes.Add("item 4, the Check desk's rows: $($seen -join '; ')")
