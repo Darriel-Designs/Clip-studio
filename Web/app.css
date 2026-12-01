@@ -127,6 +127,13 @@ section.page[data-fluid="beside"] { box-sizing: border-box; padding-left: var(--
 #content.fill:has(> #host > #page-stages:not([hidden])) { right: 0; }
 #content.fill:has(> #host > #page-stages:not([hidden])) > #header { margin-right: 26px; }
 #content.fill:has(> #host > #page-stages:not([hidden])) #tool-note { right: 26px; }      /* the header's words and the tool line keep their old right edge */
+/* over the floor the header shows the mark alone (AMBER 11-30): the wordmark and the status line hidden, not removed, as for the open menu above; the page sets
+   .st-atfloor on its root while the floor is the screen, and drops it once today's page is scrolled under the header */
+#content:has(> #host > #page-stages.st-atfloor:not([hidden])) > #header .brand { visibility: hidden; }
+/* and the missing-tool line, while the floor is the screen, sits on the mark's row where those words were (AMBER 12:05 am, 12-01): beside the mark (beside the open panel when
+   the menu is open, the mark being hidden then), in its own words and colour, one line or two inside the mark's 40 px, so the title and the floor never move for it */
+#content:has(> #host > #page-stages.st-atfloor:not([hidden])) #tool-note { top: -56px; min-height: 40px; padding-bottom: 0; display: flex; align-items: center; }
+#win:not(.menu-open) #content:has(> #host > #page-stages.st-atfloor:not([hidden])) #tool-note { left: 54px; }
 #engine-note { margin: 0 0 0 auto; font-family: var(--font); font-size: 16px; line-height: 20px; color: var(--bad); }
 @media (prefers-reduced-motion: reduce) { #side-menu, #menu-mark.moving, #content, section.page[data-fluid="beside"], #first-screen, #content.fill #tool-note { transition-duration: 1ms; } }
 

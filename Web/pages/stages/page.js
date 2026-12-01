@@ -85,7 +85,7 @@
       function pts(p) { return p.map(function (q) { return q[0] + ',' + q[1]; }).join(' '); }
       function pathOf(polys) { return polys.map(function (p) { return 'M' + p.map(function (q) { return q[0] + ' ' + q[1]; }).join('L') + 'Z'; }).join(''); }
       var floor = el('div', { id: 'st-floor', cls: 'st-floor' });
-      var scene = sv('svg', { id: 'st-scene', viewBox: '0 0 ' + FLOOR.w + ' ' + FLOOR.h, preserveAspectRatio: 'none', role: 'group', 'aria-label': 'The seven jobs' });
+      var scene = sv('svg', { id: 'st-scene', viewBox: '0 0 ' + FLOOR.w + ' ' + FLOOR.h, preserveAspectRatio: 'none', role: 'group', 'aria-label': 'Stages of this recording, seven sections' });
       var defs = sv('defs', {}, scene);
       var pool = sv('radialGradient', { id: 'st-pool' }, defs); POOL.forEach(function (s) { sv('stop', { 'class': 'st-poolstop', offset: s[0], 'stop-opacity': s[1] }, pool); });
       // The dim's mask is a LUMINANCE mask (the SVG default mask-type): white lets the dim through whole, black not at all, a grey g lets g of it through.
@@ -157,19 +157,23 @@
       // The scene from a Stations list: the svg is built once and only its contents change, so a change seen by the 3 s watch never flashes.
       function drawScene(list) {
         stations = (list || []).filter(function (s) { return s && OUT[s.Key]; });
-        drawDim(stations); drawReds(stations); drawChips(stations); nameStations(stations); placeFloor();
+        drawDim(stations); drawReds(stations); drawChips(stations); nameStations(stations); placeFloor(); markFloor();
       }
       function pressStation(k) { openDesk(k, ''); }      // slice 1: today's desk for that stage, below the floor (slices 2 and 3 replace it)
-      if (window.ResizeObserver) { new ResizeObserver(function () { placeFloor(); }).observe(floor); } else { window.addEventListener('resize', placeFloor); }
+      if (window.ResizeObserver) { new ResizeObserver(function () { placeFloor(); markFloor(); }).observe(floor); } else { window.addEventListener('resize', function () { placeFloor(); markFloor(); }); }
 
       // ---------- the structure ----------
       var recView = el('div', { id: 'st-rec' }), clipView = el('div', { id: 'st-clip' }); clipView.hidden = true;
       var empty = ui.emptyLine(''); empty.id = 'st-empty'; empty.hidden = true;
       // today's page, under the floor: a band the header's height stays at the top while it scrolls (the header's mark and words lie over it, as they lay over the window before)
-      var below = el('div', { id: 'st-below', cls: 'st-below' }); below.appendChild(el('div', { cls: 'st-band', attrs: { 'aria-hidden': 'true' } }));
+      var below = el('div', { id: 'st-below', cls: 'st-below' }), band = el('div', { cls: 'st-band', attrs: { 'aria-hidden': 'true' } }); below.appendChild(band);
       below.appendChild(empty); below.appendChild(recView); below.appendChild(clipView);
       root.appendChild(floor); root.appendChild(below);
       function contentTop() { return floor.hidden ? 0 : floor.offsetHeight; }      // where today's page begins: under the floor's one window height
+      // While the floor is the screen the header shows the mark alone (AMBER 11-30): the page's ONE class, st-atfloor, says so, and app.css hides the wordmark and the
+      // status line by it (hidden, not removed, as for the open menu). Scrolled to today's page (the floor no longer under the header), they show as before.
+      function markFloor() { root.classList.toggle('st-atfloor', !floor.hidden && root.scrollTop < floor.offsetHeight - band.offsetHeight); }
+      root.addEventListener('scroll', markFloor);
 
       // the header: crumb, title, short line; on the right the recording picker, the folder, the one gold button
       var head = el('div', 'st-head');
@@ -219,7 +223,7 @@
           st.data = d; drawRec(d); if (keepScroll) { root.scrollTop = top; }
           if (st.view === 'clip' && st.clip) { return loadClip(st.clip.Clip, true); }
           return d;
-        }, function (e) { empty.textContent = 'The page could not read the stages: ' + String(e.message || e); empty.hidden = false; floor.hidden = true; });
+        }, function (e) { empty.textContent = 'The page could not read the stages: ' + String(e.message || e); empty.hidden = false; floor.hidden = true; markFloor(); });
       }
       function loadClip(base, keepScroll) {
         var top = root.scrollTop;
@@ -233,7 +237,7 @@
       // ---------- the recording ----------
       function drawFolder() { var d = st.data; folderLine.textContent = d && d.Rec ? d.Rec.Folder : ''; folderLine.hidden = !st.folder; folderB.setAttribute('aria-expanded', st.folder ? 'true' : 'false'); }
       function drawRec(d) {
-        if (d.Empty) { empty.textContent = d.EmptyLine; ui.tip(empty, d.EmptyTip); empty.hidden = false; recView.hidden = true; clipView.hidden = true; floor.hidden = true; return; }
+        if (d.Empty) { empty.textContent = d.EmptyLine; ui.tip(empty, d.EmptyTip); empty.hidden = false; recView.hidden = true; clipView.hidden = true; floor.hidden = true; markFloor(); return; }
         empty.hidden = true; if (st.view === 'rec') { recView.hidden = false; clipView.hidden = true; }
         st.rec = d.Rec.Name; st.stage = d.Stage;
         floor.hidden = false; floorTitle.textContent = d.Rec.Title; drawScene(d.Stations);

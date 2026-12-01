@@ -59,7 +59,7 @@ function Invoke-WsRaw([int]$Port, [string]$Path, [hashtable]$Headers = @{}, [str
     return [pscustomobject]@{ Status = $status; Headers = $hd; Body = $body; Text = [Text.Encoding]::UTF8.GetString($body) }
 }
 # Starts the server under this same PowerShell with its own temp settings, seen file, log and seats file. -Recs picks the recordings folder; -StandIn the job stand-in.
-function Start-WsServer([string[]]$More = @(), [string]$Recs = $wsRecs, [switch]$StandIn) {      # always under -TestHooks: the seats file is a -Seam
+function Start-WsServer([string[]]$More = @(), [string]$Recs = $wsRecs, [switch]$StandIn, [switch]$NoTools) {      # always under -TestHooks: the seats file is a -Seam
     $exe = (Get-Process -Id $PID).Path
     $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12)
     $set = Join-Path $wsTmp "settings-$tag.json"; [IO.File]::WriteAllText($set, '{}')
@@ -71,6 +71,19 @@ function Start-WsServer([string[]]$More = @(), [string]$Recs = $wsRecs, [switch]
     if ($StandIn) {
         $psi.EnvironmentVariables['CLIPSTUDIO_WEB_STAGES_RECORD'] = $record; $psi.EnvironmentVariables['CLIPSTUDIO_WEB_STAGES_STANDIN_SECONDS'] = '2'
         foreach ($one in 'Find-Highlights.ps1', 'Seat-Run.ps1') { $seam += ";StandIn=$one>Tests/Web-Stages-Standin.ps1" }
+    }
+    # -NoTools: a server that sends a Missing line, so the shell draws its tool line: Tests\Web-Menu-Fit-Tests.ps1's pretend Mac (the per-test seam Platform=mac, a PATH with no
+    # ffmpeg, its own temp, cache, work and trash folders, the file-actions stand-in), so nothing of the app's own is touched and no window can open
+    if ($NoTools) {
+        $seam += ';Platform=mac'
+        $d = Join-Path $wsTmp "notools-$tag"; foreach ($sub in 'temp', 'home', 'cache', 'jobs', 'work', 'feedback', 'trash') { [void](New-Item -ItemType Directory -Force (Join-Path $d $sub)) }
+        $sys = [string]$env:SystemRoot; if (-not $sys) { $sys = 'C:\Windows' }
+        $ev = $psi.EnvironmentVariables
+        foreach ($k in 'CLIPSTUDIO_RECORDINGS', 'CLIP_PLATFORM', 'CLIP_PLATFORM_TEST', 'ANTHROPIC_API_KEY', 'CLIP_SEATS_FILE') { if ($ev.ContainsKey($k)) { $ev.Remove($k) } }
+        $ev['PATH'] = "$sys\System32;$sys;$sys\System32\WindowsPowerShell\v1.0"
+        $ev['TEMP'] = Join-Path $d 'temp'; $ev['TMP'] = Join-Path $d 'temp'; $ev['TMPDIR'] = Join-Path $d 'temp'; $ev['HOME'] = Join-Path $d 'home'
+        $ev['CLIP_CACHE_DIR'] = Join-Path $d 'cache'; $ev['CLIP_JOBS_DIR'] = Join-Path $d 'jobs'; $ev['CLIP_WORK_DIR'] = Join-Path $d 'work'; $ev['CLIP_FEEDBACK_DIR'] = Join-Path $d 'feedback'
+        $ev['CLIP_TRASH_DIR'] = Join-Path $d 'trash'; $ev['CLIP_FILEOPS_STUB'] = Join-Path $d 'fileops.log'; $ev['CLIP_CLAUDE_EXE'] = Join-Path $d 'no-claude-here.exe'
     }
     $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wsServer, '-PrintUrl', '-Recordings', $Recs, '-Instance', "test-$tag", '-SettingsFile', $set, '-SeenFile', $seen, '-LogFile', $log, '-TestHooks', '-Seam', $seam) + $More
     $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
@@ -514,15 +527,24 @@ while (w.nextNode()) { var t = w.currentNode.textContent.trim(); if (!t) { conti
   var rg = document.createRange(); rg.selectNodeContents(w.currentNode); var r = rg.getBoundingClientRect(); if (!r.width || !r.height || r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) { continue; }
   var hid = false; for (var a = pe; a; a = a.parentElement) { if (a.hidden || getComputedStyle(a).display === 'none') { hid = true; break; } } if (!hid) { out.push(t); } }
 var g = document.getElementById('st-goldchip').getBoundingClientRect(), m = document.getElementById('st-main').getBoundingClientRect();
-return { words: out, chip: [g.left, g.top, g.width, g.height], main: [m.left, m.top, m.width, m.height], vw: wr.right, vh: wr.bottom, iw: vw, ih: vh, status: document.getElementById('status-line').textContent, below: document.getElementById('st-below').getBoundingClientRect().top };
+var vis = function (sel) { var e = document.querySelector(sel); return e ? getComputedStyle(e).visibility : 'none'; };
+return { words: out, chip: [g.left, g.top, g.width, g.height], main: [m.left, m.top, m.width, m.height], vw: wr.right, vh: wr.bottom, iw: vw, ih: vh, status: document.getElementById('status-line').textContent, below: document.getElementById('st-below').getBoundingClientRect().top,
+  brand: vis('#header .brand'), wordmark: vis('#header .wordmark'), statusVis: vis('#status-line'), logo: vis('#header .logo'), atFloor: document.getElementById('page-stages').classList.contains('st-atfloor'), scene: document.getElementById('st-scene').getAttribute('aria-label') };
 '@
                 $jf = Get-WsJson $wp '/api/stages'
-                $allowed = @($jf.Rec.Title, [string]$jf.Main.Text, 'CLIP STUDIO', [string]$o.status) + @($jf.Stations | Where-Object { $null -ne $_.Number -and $_.Key -ne 'understand' } | ForEach-Object { [string]$_.Number })
-                $extra = @($o.words | Where-Object { $allowed -notcontains $_ }); if ($extra.Count) { throw "words at rest that are not the title, a number, the gold words or the shell's: $($extra -join ' | ')" }
+                # part 0 of slice 2 (AMBER 11-30): over the floor the header shows the mark alone, so the wordmark's words and the status line are no longer allowed at rest
+                $allowed = @($jf.Rec.Title, [string]$jf.Main.Text) + @($jf.Stations | Where-Object { $null -ne $_.Number -and $_.Key -ne 'understand' } | ForEach-Object { [string]$_.Number })
+                $extra = @($o.words | Where-Object { $allowed -notcontains $_ }); if ($extra.Count) { throw "words at rest that are not the title, a number or the gold words: $($extra -join ' | ')" }
+                if (-not $o.atFloor -or $o.brand -ne 'hidden' -or $o.wordmark -ne 'hidden' -or $o.statusVis -ne 'hidden' -or $o.logo -ne 'visible') { throw "over the floor the header is not the mark alone: at-floor $($o.atFloor), brand $($o.brand), wordmark $($o.wordmark), status $($o.statusVis), mark $($o.logo)" }
+                Test-WsSame $o.scene 'Stages of this recording, seven sections' 'the scene''s accessible name'
                 [void]$wsNotes.Add("words at rest: $(@($o.words) -join ' | ')")
                 if ([Math]::Abs($o.chip[0] + $o.chip[2] - ($o.vw - 1 - 26)) -gt 2 -or [Math]::Abs($o.chip[1] + $o.chip[3] - ($o.vh - 1 - 22)) -gt 2) { throw "the gold chip is at $($o.chip -join ', ')" }
                 if ($o.main[3] -lt 44) { throw "the gold button is $($o.main[3]) px tall" }
                 if ($o.below -lt [Math]::Min($o.vh, $o.ih) - 2) { throw "today's page begins at $($o.below), above the fold" }
+                # scrolled to today's page the wordmark and the status line show as before, and back over the floor they hide again; this server finds its tools: no tool line
+                $b = Invoke-WebJsBody $ep 'var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var p = document.getElementById("page-stages"), v = function () { return getComputedStyle(document.querySelector("#header .brand")).visibility; }; p.scrollTop = document.getElementById("st-floor").offsetHeight; await w(200); var below = v(), cls = p.classList.contains("st-atfloor"); p.scrollTop = 0; await w(200); return { below: below, cls: cls, back: v(), tool: !!document.getElementById("tool-note") };'
+                if ($b.below -ne 'visible' -or $b.cls) { throw "scrolled to today's page the header's words are $($b.below) (at-floor $($b.cls))" }
+                Test-WsSame $b.back 'hidden' 'the header''s words back over the floor'; Test-WsSame $b.tool $false 'a tool line on a server that found its tools'
             }
             Check 'glass: the number chips and the gold button''s chip are frosted (blur and saturate), tinted, with a hairline and a top highlight, rounded; no ancestor carries opacity, a filter, a mask, a clip-path, a blend or a transform' {
                 $o = Invoke-WebJsBody $ep @'
@@ -719,6 +741,82 @@ return { rowCount: n, rows: rows.join(' ## '), clip: clip, title: title, clipSho
             }
         } catch { $script:fail++; Write-Output "  FAIL  no Hook cut left in what Stages draws: the check could not be set up  ->  $($_.Exception.Message)" }
         finally { if ($eh) { Stop-WebEdge $eh }; if ($wh) { Stop-WsServer $wh } }
+        # ---------- the title's one place and the missing-tool line beside the mark (AMBER 12:03 to 12:08 am, 12-01) ----------
+        # Two servers on the scratch recording, each in a browser of its own: one finds its tools (no line), one sends Missing (-NoTools: the line is drawn). At 1448 x 860 and
+        # 1500 x 950, menu folded and open: the title's text box is the same with and without the line (the title never moves); it is at least $stTitleClear px from every prop and
+        # tile outline (OUT light regions, scaled to the page) at 1448 x 860 (at 1500 x 950 the figure is said, and only a touch fails); the line sits beside the mark on the mark's
+        # row, in the shell's words and colour, no box round it, touching no outline and not the title.
+        $stTitleClear = 24
+        $wt = $null; $et = $null; $wn = $null; $en = $null
+        try {
+            $wt = Start-WsServer -Recs $scr -NoTools; $wn = Start-WsServer -Recs $scr
+            $et = Start-WebEdge "$($wt.Url)&page=stages&menu=folded" -TmpDir $wsTmp; $en = Start-WebEdge "$($wn.Url)&page=stages&menu=folded" -TmpDir $wsTmp
+            $topJs = @'
+var t0 = Date.now(); while (Date.now() - t0 < 30000 && !(document.documentElement.getAttribute('data-ready') === '1' && document.querySelectorAll('#st-dimmask path').length && window.ClipStudioStages && window.ClipStudio && ClipStudio.menu.open === __OPEN__ && innerWidth === __W__ && innerHeight === __H__)) { await new Promise(function (r) { setTimeout(r, 100); }); }
+await new Promise(function (r) { setTimeout(r, 700); });
+var F = window.ClipStudioStages.floor, p = F.place(), sc = document.getElementById('st-scene').getBoundingClientRect(), tt = document.getElementById('st-floortitle');
+var tr = document.createRange(); tr.selectNodeContents(tt); var tb = tr.getBoundingClientRect(), lg = document.querySelector('#header .logo').getBoundingClientRect();
+function inside(x, y, poly) { var c = false; for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) { var xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) { c = !c; } } return c; }
+var polys = []; Object.keys(F.outlines).forEach(function (k) { F.outlines[k].light.forEach(function (pl, i) { polys.push({ n: k + (i ? ' prop ' + i : ' tile'), pg: pl.map(function (q) { return [sc.left + q[0] * p.k, sc.top + q[1] * p.k]; }) }); }); });
+// the distance from a box to the nearest outline (0 when they overlap): every outline edge walked at 0.25 px, and the box's own points tested inside each outline
+function clear(b) {
+  var best = 1e9, who = '';
+  polys.forEach(function (o) {
+    for (var y = b.top; y <= b.bottom; y += 2) { for (var x = b.left; x <= b.right; x += 2) { if (inside(x, y, o.pg)) { best = 0; who = o.n; return; } } }
+    for (var i = 0; i < o.pg.length; i++) { var a = o.pg[i], c = o.pg[(i + 1) % o.pg.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]), n = Math.max(1, Math.ceil(L * 4));
+      for (var s = 0; s <= n; s++) { var x = a[0] + (c[0] - a[0]) * s / n, y = a[1] + (c[1] - a[1]) * s / n, dx = Math.max(b.left - x, 0, x - b.right), dy = Math.max(b.top - y, 0, y - b.bottom), d = Math.hypot(dx, dy); if (d < best) { best = d; who = o.n; } } }
+  });
+  return { d: best, who: who };
+}
+var tc = clear(tb), n = document.getElementById('tool-note'), out = { open: ClipStudio.menu.open, title: [tb.left, tb.top, tb.right, tb.bottom], titleClear: tc.d, titleNear: tc.who, underMark: tb.top - lg.bottom, logo: getComputedStyle(document.querySelector('#header .logo')).visibility, there: !!n, missing: String((ClipStudio.shell && ClipStudio.shell.facts && ClipStudio.shell.facts.Missing) || '') };
+if (n) {
+  var r = n.getBoundingClientRect(), s = getComputedStyle(n), wr = document.createRange(); wr.selectNodeContents(n); var wb = wr.getBoundingClientRect(), nc = clear(r);
+  out.text = n.textContent; out.box = [r.left, r.top, r.right, r.bottom]; out.words = [wb.left, wb.top, wb.right, wb.bottom]; out.noteClear = nc.d; out.noteNear = nc.who; out.lines = Math.round(wb.height / parseFloat(s.lineHeight));
+  out.logoBox = [lg.left, lg.top, lg.right, lg.bottom]; out.color = s.color; out.border = s.borderTopWidth + ' ' + s.borderBottomWidth + ' ' + s.borderLeftWidth; out.back = s.backgroundColor; out.outline = s.outlineStyle; out.shadow = s.boxShadow; out.vis = s.visibility;
+}
+return out;
+'@
+            function Get-StTop($e, $u, [int]$W, [int]$H, [string]$Menu) {
+                [void](Invoke-WebCdp $e 'Emulation.setDeviceMetricsOverride' @{ width = $W; height = $H; deviceScaleFactor = 1; mobile = $false })
+                [void](Invoke-WebCdp $e 'Page.navigate' @{ url = "$u&page=stages&menu=$Menu" })
+                return (Invoke-WebJsBody $e $topJs.Replace('__OPEN__', $(if ($Menu -eq 'open') { 'true' } else { 'false' })).Replace('__W__', [string]$W).Replace('__H__', [string]$H) 60000)
+            }
+            $tops = @()
+            foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                foreach ($mn in 'folded', 'open') {
+                    $with = Get-StTop $et $wt.Url $sz[0] $sz[1] $mn; if ($env:CLIPSTUDIO_WEB_STAGES_SHOTS) { Save-WebShot $et (Join-Path $env:CLIPSTUDIO_WEB_STAGES_SHOTS "toolline-$($sz[0])x$($sz[1])-menu-$mn.png") }
+                    $without = Get-StTop $en $wn.Url $sz[0] $sz[1] $mn; if ($env:CLIPSTUDIO_WEB_STAGES_SHOTS) { Save-WebShot $en (Join-Path $env:CLIPSTUDIO_WEB_STAGES_SHOTS "notool-$($sz[0])x$($sz[1])-menu-$mn.png") }
+                    $tops += [pscustomobject]@{ At = "$($sz[0])x$($sz[1]), menu $mn"; Small = ($sz[0] -eq 1448); With = $with; Without = $without }
+                }
+            }
+            foreach ($x in $tops) { [void]$wsNotes.Add("title at $($x.At): box $(($x.Without.title | ForEach-Object { [Math]::Round([double]$_, 1) }) -join ','), $([Math]::Round([double]$x.Without.titleClear, 1)) px from the nearest outline ($($x.Without.titleNear)), $([Math]::Round([double]$x.Without.underMark, 1)) px under the mark; tool line $(if ($x.With.there) { "box $(($x.With.box | ForEach-Object { [Math]::Round([double]$_, 1) }) -join ','), words $(($x.With.words | ForEach-Object { [Math]::Round([double]$_, 1) }) -join ','), $($x.With.lines) line(s), $([Math]::Round([double]$x.With.noteClear, 1)) px from the nearest outline ($($x.With.noteNear))" } else { 'not drawn' })") }
+            Check "the title has ONE place: its text box is the same with and without the missing-tool line, at 1448 x 860 and 1500 x 950, menu folded and open; at 1448 x 860 it is at least $stTitleClear px from every outline, at 1500 x 950 it touches none" {
+                foreach ($x in $tops) {
+                    $a = @($x.With.title | ForEach-Object { [Math]::Round([double]$_, 2) }) -join ','; $b = @($x.Without.title | ForEach-Object { [Math]::Round([double]$_, 2) }) -join ','
+                    if ($a -ne $b) { throw "$($x.At): the title is at $a with the line, $b without" }
+                    if ($x.Without.there) { throw "$($x.At): a tool line on the server that found its tools" }
+                    if ($x.Small -and [double]$x.Without.titleClear -lt $stTitleClear) { throw "$($x.At): the title is $([Math]::Round([double]$x.Without.titleClear, 1)) px from $($x.Without.titleNear), under $stTitleClear" }
+                    if ([double]$x.Without.titleClear -le 0) { throw "$($x.At): the title touches $($x.Without.titleNear)" }
+                }
+            }
+            if (-not [string]$tops[0].With.missing) { Skip 'the tool line beside the mark: this server found its tools and sent no Missing line, so no tool line is drawn to judge' }
+            else {
+                Check 'the missing-tool line over the floor sits beside the mark on the mark''s row (beside the open panel when the menu is open), at 1448 x 860 and 1500 x 950: the shell''s words in the text colour, no box round it, touching no outline and not the title' {
+                    foreach ($x in $tops) {
+                        $o = $x.With; $at = $x.At
+                        if (-not $o.there) { throw "$at : no tool line, though the server sent '$($o.missing)'" }
+                        if ([string]$o.text -notmatch '^Missing tool: ' -or $o.vis -ne 'visible') { throw "$at : the tool line reads '$($o.text)', $($o.vis)" }
+                        if ([double]$o.noteClear -le 0) { throw "$at : the tool line's box $(($o.box | ForEach-Object { [int]$_ }) -join ',') touches $($o.noteNear)" }
+                        if ([double]$o.box[3] -gt [double]$o.title[1]) { throw "$at : the tool line's box ends at $($o.box[3]), under the title's top $($o.title[1])" }
+                        if ([double]$o.words[1] -lt [double]$o.logoBox[1] - 0.5 -or [double]$o.words[3] -gt [double]$o.logoBox[3] + 0.5) { throw "$at : the line's words ($($o.words[1]) to $($o.words[3])) are not on the mark's row ($($o.logoBox[1]) to $($o.logoBox[3]))" }
+                        if ($o.logo -eq 'visible' -and [double]$o.words[0] -lt [double]$o.logoBox[2]) { throw "$at : the line's words start at $($o.words[0]), over the mark (its right edge $($o.logoBox[2]))" }
+                        if ($o.border -ne '0px 0px 0px' -or $o.back -ne 'rgba(0, 0, 0, 0)' -or $o.outline -ne 'none' -or $o.shadow -ne 'none') { throw "$at : a box round the tool line: border $($o.border), fill $($o.back), outline $($o.outline), shadow $($o.shadow)" }
+                        if ($o.color -ne 'rgb(242, 241, 236)') { throw "$at : the tool line is $($o.color), not the text colour" }
+                    }
+                }
+            }
+        } catch { $script:fail++; Write-Output "  FAIL  the title's place and the tool line: the check could not be set up  ->  $($_.Exception.Message)" }
+        finally { if ($et) { Stop-WebEdge $et }; if ($en) { Stop-WebEdge $en }; if ($wt) { Stop-WsServer $wt }; if ($wn) { Stop-WsServer $wn } }
     }
     $env:CLIPSTUDIO_RECORDINGS = $wsWasRecs; $env:CLIP_SEATS_FILE = $wsWasSeats
 }
