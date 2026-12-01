@@ -1153,6 +1153,8 @@ return out;
                 Test-WsSame @($o.rows)[0] "In `"$A`": $tail`nHeadline: could not be checked" 'the row''s Reason, unchanged'
             }
             # ---------- the desk's check rows: the chip on the name's line (AMBER 12-01 8:46 am, item 4 (B)) ----------
+            # (B), AMBER 12-01 1:51 pm: the right edge is the panel's text edge, where the head's count ('5 clips', .st-wrote .note, the 'What it wrote' line's right end) ends;
+            # with that width back a name as long as the real data's longest ('Let Me Love U Better, at 11:10') is one line in a row with one chip, as every real row has
             Check 'item 4: in the Check desk''s clip list every row''s chip sits on the name''s first line at the right edge (the same right edge in every row); a long name wraps in its own column (1448 x 860 and 1500 x 950, a long and a short name)' {
                 $seen = @()
                 try {
@@ -1165,14 +1167,18 @@ for (var i = 0; i < 80 && !(S.state.data.Desk && S.state.data.Desk.Stage === 'ch
 await S.load(true);      // the page's own newest read: an older one still on its way (About this stage's) is then dropped by the page (st.seq), so the names set below stay drawn
 var items = S.state.data.Desk.Body.filter(function (b) { return b.T === 'check'; }); if (items.length < 2) { return { err: 'the Check desk has ' + items.length + ' clip rows' }; }
 items[0].Title = 'Let Me Love U Better, at 11:10, a long name that has to wrap in its own column'; items[1].Title = 'Short';
+var real = items.filter(function (x, i) { return i > 1 && x.Chips.length === 1; })[0]; if (!real) { return { err: 'the Check desk has no third row with one chip for the real-length name' }; } real.Title = 'Let Me Love U Better, at 11:10';
 var b0 = document.querySelector('#st-pandesk .st-itembtn'); b0.click(); await w(100); document.querySelector('#st-pandesk .st-itembtn').click(); await w(300);
 var rows = Array.prototype.map.call(document.querySelectorAll('#st-pandesk .st-itembtn'), function (b) {
   // the row's chips, in order; the last is the checks chip ('14 of 14 passed': Stages-Model's check item, its Chips' last): its right edge is the row's chip edge
   var n = b.querySelector('.name'), cs = Array.prototype.slice.call(b.querySelectorAll('.chips .ui-chip')); if (!n || !cs.length) { return null; }
   var nr = n.getBoundingClientRect(), first = cs[0].getBoundingClientRect(), last = cs[cs.length - 1].getBoundingClientRect(), rg = document.createRange(); rg.setStart(n.firstChild, 0); rg.setEnd(n.firstChild, 1); var fl = rg.getBoundingClientRect(), lh = fl.bottom - fl.top;
-  return { name: n.textContent, chips: cs.map(function (c) { return c.textContent; }).join(' + '), nTop: fl.top, lh: lh, nLines: Math.round(nr.height / lh), cTop: Math.min.apply(null, cs.map(function (c) { return c.getBoundingClientRect().top; })), cTopMax: Math.max.apply(null, cs.map(function (c) { return c.getBoundingClientRect().top; })), cRight: last.right, nRight: nr.right, cLeft: first.left }; }).filter(function (x) { return x; });
+  var br = b.getBoundingClientRect(), cr = b.querySelector('.st-caret'), kr = cr ? cr.getBoundingClientRect() : null, D = document.getElementById('st-pandesk'), dr = D.getBoundingClientRect();
+  return { name: n.textContent, chips: cs.map(function (c) { return c.textContent; }).join(' + '), nChips: cs.length, nTop: fl.top, lh: lh, nLines: Math.round(nr.height / lh), cTop: Math.min.apply(null, cs.map(function (c) { return c.getBoundingClientRect().top; })), cTopMax: Math.max.apply(null, cs.map(function (c) { return c.getBoundingClientRect().top; })), cBottom: Math.max.apply(null, cs.map(function (c) { return c.getBoundingClientRect().bottom; })), cRight: last.right, nRight: nr.right, cLeft: first.left,
+    nCut: n.scrollWidth > n.clientWidth + 1 || nr.bottom > br.bottom + 0.5 || nr.left < br.left - 0.5, bRight: br.right, bBottom: br.bottom, clipRight: dr.left + D.clientLeft + D.clientWidth, kTop: kr ? kr.top : null, kRight: kr ? kr.right : null, kBottom: kr ? kr.bottom : null }; }).filter(function (x) { return x; });
+var note = document.querySelector('#st-pandesk .st-wrote .note'), edge = note ? { t: note.textContent, right: note.getBoundingClientRect().right } : null;
 S.panel.close(); await S.load(true);
-return { rows: rows };
+return { rows: rows, edge: edge };
 '@)
                         if ($o.err) { throw $o.err }
                         $rows = @($o.rows); if ($rows.Count -lt 2) { throw "$($sz[0]): $($rows.Count) rows with a chip" }
@@ -1181,9 +1187,18 @@ return { rows: rows };
                             if ([Math]::Abs([double]$r.cRight - $right) -gt 0.5) { throw "$($sz[0]): '$($r.name)' ($($r.chips)) has its checks chip's right edge at $($r.cRight), the first row's at $right" }
                             if ([double]$r.cTop -lt [double]$r.nTop - 0.5 -or [double]$r.cTopMax -ge [double]$r.nTop + [double]$r.lh) { throw "$($sz[0]): '$($r.name)': its chips' tops ($($r.cTop) to $($r.cTopMax)) are not all within the name's first line ($($r.nTop) to $([double]$r.nTop + [double]$r.lh))" }
                             if ([double]$r.nRight -gt [double]$r.cLeft + 0.5) { throw "$($sz[0]): '$($r.name)' runs under its chip" }
+                            # (B): the chip's right edge is the panel's text edge (the head's count's right end) within 1 px; nothing cut: the chip inside its row and the list's
+                            # clip, the name whole inside its row; the caret (shown on hover and on the open row) is drawn clear of the chips and inside the row
+                            if (-not $o.edge) { throw "$($sz[0]): the desk has no 'What it wrote' count to measure the text edge by" }
+                            if ([Math]::Abs([double]$r.cRight - [double]$o.edge.right) -gt 1) { throw "$($sz[0]): '$($r.name)' has its checks chip's right edge at $($r.cRight), the panel's text edge ('$($o.edge.t)' ends) at $($o.edge.right)" }
+                            if ([double]$r.cRight -gt [double]$r.bRight + 0.5 -or [double]$r.cRight -gt [double]$r.clipRight + 0.5) { throw "$($sz[0]): '$($r.name)': its chip (right $($r.cRight)) is cut: the row ends at $($r.bRight), the list's clip at $($r.clipRight)" }
+                            if ([bool]$r.nCut) { throw "$($sz[0]): '$($r.name)': the name is cut" }
+                            if ($null -eq $r.kTop -or [double]$r.kTop -lt [double]$r.cBottom - 0.5 -or [double]$r.kRight -gt [double]$r.bRight + 0.5 -or [double]$r.kBottom -gt [double]$r.bBottom + 0.5) { throw "$($sz[0]): '$($r.name)': the caret (top $($r.kTop), right $($r.kRight), bottom $($r.kBottom)) is not clear under the chips (bottom $($r.cBottom)) inside the row (right $($r.bRight), bottom $($r.bBottom))" }
                         }
                         $long = @($rows | Where-Object { $_.name -like '*long name*' })[0]; if (-not $long -or [int]$long.nLines -lt 2) { throw "$($sz[0]): the long name is on $(if ($long) { $long.nLines } else { 'no' }) line(s): it did not wrap in its column" }
-                        $seen += "$($sz[0]): $($rows.Count) rows, the checks chips' right edge $([Math]::Round($right, 1)), the long name on $($long.nLines) lines; chips per row: $(@($rows | ForEach-Object { "'$($_.name.Substring(0, [Math]::Min(24, $_.name.Length)))' $($_.chips)" }) -join '; ')"
+                        $realLen = @($rows | Where-Object { $_.name -ceq 'Let Me Love U Better, at 11:10' -and [int]$_.nChips -eq 1 }); if (-not $realLen.Count) { throw "$($sz[0]): no one-chip row carries the real-length name" }
+                        foreach ($r in $realLen) { if ([int]$r.nLines -ne 1) { throw "$($sz[0]): '$($r.name)' (the real data's longest name, one chip) is on $($r.nLines) lines" } }
+                        $seen += "$($sz[0]): $($rows.Count) rows, the checks chips' right edge $([Math]::Round($right, 1)), the text edge ('$($o.edge.t)') $([Math]::Round([double]$o.edge.right, 1)), the long name on $($long.nLines) lines, the real-length name on $(@($realLen)[0].nLines); lines per row: $(@($rows | ForEach-Object { "'$($_.name.Substring(0, [Math]::Min(24, $_.name.Length)))' $($_.chips) $($_.nLines)" }) -join '; ')"
                     }
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
                 [void]$wsNotes.Add("item 4, the Check desk's rows: $($seen -join '; ')")

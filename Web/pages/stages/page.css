@@ -235,9 +235,13 @@
 #page-stages .st-itembtn .v { overflow-wrap: anywhere; }
 #page-stages .st-itembtn { align-items: flex-start; }
 /* a clip's row in the Check desk (item 4): its chip on the name's first line at the right edge in every row; a long name wraps in its own column, never pushing it down */
-#page-stages .st-pandesk .st-itembtn.st-ckbtn { flex-wrap: nowrap; }
+#page-stages .st-pandesk .st-itembtn.st-ckbtn { flex-wrap: nowrap; position: relative; padding-right: 0; }
 #page-stages .st-ckbtn .name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 #page-stages .st-ckbtn .chips { flex: none; }
+/* the right edge is the panel's text edge, where the head's '5 clips' ends (AMBER 12-01 1:51 pm, B): the 32 px it stopped short were the chip's own 6 px margin (ui.css .ui-chip),
+   the 10 px gap and 12 px of the caret, hidden at rest but kept in the line, and the row's 4 px right padding. The caret is drawn under the chip's right end, out of the line */
+#page-stages .st-ckbtn .chips .ui-chip:last-child { margin-right: 0; }
+#page-stages .st-ckbtn .st-caret { position: absolute; right: 0; bottom: 4px; }
 /* a clip's row in a desk's block list (page.js drawBlock: Sound's and Post's desks, and the foot of the Designer's): the name on the first line, its reason UNDER it at
    the row's full width (AMBER 12-01 12:33 pm, F), never a narrow column beside the name */
 #page-stages .st-pandesk .st-blkbtn { row-gap: 2px; }
