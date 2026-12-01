@@ -445,8 +445,127 @@ else {
                 [void]$wsNotes.Add("page: $($o.rows) rows, $($o.needs) needs items, desk '$($o.desk)'; gold: $(@($o.gold) -join ', '); red marks: $(@($o.red) -join ', ')")
                 if ($o.rows -lt 1 -or $o.needs -lt 1) { throw "rows $($o.rows), needs $($o.needs)" }
                 if (@($o.gold).Count -lt 1 -or @($o.gold | Where-Object { $_ -notmatch 'st-main|words' }).Count) { throw "gold on: $(@($o.gold) -join ', ')" }
-                $kinds = @($o.red | ForEach-Object { if ($_ -match 'node|mark') { 'node' } elseif ($_ -match 'st-needsn') { 'count' } else { $_ } } | Select-Object -Unique)
-                if (@($kinds | Where-Object { $_ -notin 'node', 'count' }).Count) { throw "red on: $($kinds -join ', ')" }
+                # slice 1 (AMBER 11-30): a section that needs him shows ONE red number on the floor (.st-num.red); its red edge and pool are SVG, not counted here
+                $kinds = @($o.red | ForEach-Object { if ($_ -match 'node|mark') { 'node' } elseif ($_ -match 'st-needsn') { 'count' } elseif ($_ -match '^st-num st-glass red>') { 'number' } else { $_ } } | Select-Object -Unique)
+                if (@($kinds | Where-Object { $_ -notin 'node', 'count', 'number' }).Count) { throw "red on: $($kinds -join ', ')" }
+            }
+            # ---------- the studio floor (slice 1, 11-30): the first screen ----------
+            $flJs = @'
+var F = window.ClipStudioStages.floor, sc = document.getElementById('st-scene'), r = sc.getBoundingClientRect(), fl = document.getElementById('st-floor').getBoundingClientRect();
+var img = sc.querySelectorAll('image'), pr = Array.prototype.map.call(sc.querySelectorAll('polygon.st-press'), function (p) { var b = p.getBoundingClientRect(); return { key: p.getAttribute('data-key'), fill: p.getAttribute('fill'), tab: p.getAttribute('tabindex'), role: p.getAttribute('role'), name: p.getAttribute('aria-label') || '', w: b.width, h: b.height }; });
+var mask = Array.prototype.map.call(document.querySelectorAll('#st-dimmask path'), function (p) { return p.getAttribute('data-key') + ':' + p.getAttribute('fill') + ':' + (p.getAttribute('fill-opacity') || '1'); });
+var dims = document.querySelectorAll('#st-scene rect.st-dim'), dim = dims[0];
+var chips = Array.prototype.map.call(document.querySelectorAll('#st-floor .st-num'), function (c) { return c.getAttribute('data-key') + '=' + c.textContent + (c.classList.contains('red') ? ' red' : ''); });
+var reds = Array.prototype.map.call(document.querySelectorAll('#st-scene .st-redline'), function (p) { return p.getAttribute('data-key'); });
+var pools = Array.prototype.map.call(document.querySelectorAll('#st-scene .st-pool'), function (p) { return p.getAttribute('data-key') + ':' + p.getAttribute('clip-path'); });
+return { view: sc.getAttribute('viewBox'), images: img.length, href: img.length ? img[0].getAttribute('href') : '', svgs: document.querySelectorAll('#page-stages svg#st-scene').length, masks: sc.querySelectorAll('mask').length,
+  box: [r.left, r.top, r.width, r.height], floor: [fl.left, fl.top, fl.width, fl.height], vw: document.getElementById('win').getBoundingClientRect().right, vh: document.getElementById('win').getBoundingClientRect().bottom, fit: F.fit, k: F.place().k, level: F.emptyLevel(),
+  plain: Object.keys(F.outlines).map(function (k) { return k + ':' + F.outlines[k].plainDim; }), presses: pr, mask: mask, dims: dims.length, dimMask: dim ? dim.getAttribute('mask') : '', dimEvents: dim ? getComputedStyle(dim).pointerEvents : '',
+  dimFill: dim ? getComputedStyle(dim).fill + '|' + getComputedStyle(dim).fillOpacity : '', chips: chips, reds: reds, pools: pools, title: document.getElementById('st-floortitle').textContent };
+'@
+            function Get-StFloor { return (Invoke-WebJsBody $ep $flJs) }
+            # what the floor must show for a Stations list (the page derives nothing: Look and Number are the engine's)
+            function Test-StFloor($o, $stations, [string]$what) {
+                $pdOf = @{}; foreach ($x in @($o.plain)) { $pdOf[($x -split ':')[0]] = [double]($x -split ':')[1] }
+                $want = @($stations | Where-Object { $_.Look -in 'red', 'lit' } | ForEach-Object { "$($_.Key):black:1"; if ($_.Look -eq 'lit') { "$($_.Key):white:" + ([Math]::Min([double]1, $pdOf[[string]$_.Key] / [double]$o.level)).ToString('0.0000', [Globalization.CultureInfo]::InvariantCulture) } })
+                Test-WsSame (@($o.mask) -join ' ') ($want -join ' ') "$what : the dim mask holds the lit and red stations' light regions (lit at its plainDim)"
+                Test-WsSame (@($o.chips) -join ' ') (@($stations | Where-Object { $_.Key -ne 'understand' -and $null -ne $_.Number -and $_.Look -in 'red', 'lit' } | ForEach-Object { "$($_.Key)=$($_.Number)$(if ($_.Look -eq 'red') { ' red' })" }) -join ' ') "$what : the number chips are the Stations' Numbers"
+                Test-WsSame (@($o.reds) -join ',') (@($stations | Where-Object { $_.Look -eq 'red' } | ForEach-Object { $_.Key }) -join ',') "$what : a red edge on each red station"
+                Test-WsSame (@($o.pools) -join ',') (@($stations | Where-Object { $_.Look -eq 'red' } | ForEach-Object { "$($_.Key):url(#st-clip-$($_.Key))" }) -join ',') "$what : a red pool on each red station, clipped to its tile"
+            }
+            Check 'the studio floor: ONE svg (viewBox 0 0 2688 1520) with the picture inside it as an <image> at its versioned address, served; one dim rect through one mask; 7 presses (fill transparent, focusable, role button, named), the front row last; the floor fills the page beside the strip and under the header' {
+                $o = Get-StFloor
+                Test-WsSame $o.svgs 1 'one scene svg'; Test-WsSame $o.view '0 0 2688 1520' 'viewBox'; Test-WsSame $o.images 1 'one picture inside it'; Test-WsSame $o.href '/static/img/studio-floor-gold.jpg?v=1' 'its address'
+                $pic = Invoke-WsRaw $wp.Port $o.href @{ 'X-Clip-Token' = $wp.Token }; if ($pic.Status -ne 200 -or ($pic.Headers['content-type'] -join '') -ne 'image/jpeg') { throw "the picture answered $($pic.Status)" }
+                Test-WsSame $pic.Body.Length ([IO.File]::ReadAllBytes((Join-Path $root 'Web\img\studio-floor-gold.jpg'))).Length 'the picture''s bytes'
+                Test-WsSame $o.masks 1 'one mask'; Test-WsSame $o.dims 1 'one dim rect'; Test-WsSame $o.dimMask 'url(#st-dimmask)' 'the dim goes through the mask'; Test-WsSame $o.dimEvents 'none' 'the dim takes no press'
+                Test-WsSame $o.dimFill 'rgb(0, 0, 0)|0.6' 'the dim: black at the empty level (theme variables)'
+                Test-WsSame (@($o.presses | ForEach-Object { $_.key }) -join ',') 'understand,story,cut,look,sound,check,post' 'the presses, back row then front row'
+                $jf = Get-WsJson $wp '/api/stages'
+                foreach ($p in @($o.presses)) {
+                    Test-WsSame "$($p.fill)|$($p.tab)|$($p.role)" 'transparent|0|button' "press $($p.key)"
+                    $s = @($jf.Stations | Where-Object { $_.Key -eq $p.key })[0]; $rw = @($jf.Rail | Where-Object { $_.Id -eq $p.key })[0]
+                    Test-WsSame $p.name "$($s.Name): $($rw.Word)" "the name of press $($p.key) (its name and its state in the rail's words)"
+                    if ([Math]::Min($p.w, $p.h) -lt 44) { throw "press $($p.key) is $([int]$p.w) x $([int]$p.h)" }
+                }
+                foreach ($x in @($o.plain)) { if ([double]($x -split ':')[1] -gt [double]$o.level) { throw "a plainDim over the empty level: $x" } }
+                if ([Math]::Abs($o.floor[0] - 57) -gt 1 -or [Math]::Abs($o.floor[1] - 1) -gt 1 -or [Math]::Abs($o.floor[0] + $o.floor[2] - ($o.vw - 1)) -gt 1 -or [Math]::Abs($o.floor[1] + $o.floor[3] - ($o.vh - 1)) -gt 1) { throw "the floor is at $($o.floor -join ', ') in $($o.vw) x $($o.vh)" }
+                Test-WsSame $o.title $jf.Rec.Title 'the title on the floor'
+                Test-StFloor $o @($jf.Stations) 'this recording'
+            }
+            Check 'the picture is drawn undistorted (svg box 2688:1520 within 1 px) and the floor fits whole, at 1448 x 860 and 1500 x 950' {
+                try {
+                    foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                        [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false })
+                        [void](Wait-WebJs $ep "innerWidth === $($sz[0]) && innerHeight === $($sz[1])" 5000); Start-Sleep -Milliseconds 300
+                        $o = Get-StFloor
+                        if ([Math]::Abs($o.box[2] * 1520 / 2688 - $o.box[3]) -gt 1) { throw "at $($sz -join ' x '): the svg box is $($o.box[2]) x $($o.box[3])" }
+                        $fx0 = $o.box[0] + $o.fit[0] * $o.k; $fy0 = $o.box[1] + $o.fit[1] * $o.k; $fx1 = $o.box[0] + $o.fit[2] * $o.k; $fy1 = $o.box[1] + $o.fit[3] * $o.k
+                        if ($fx0 -lt $o.floor[0] - 1 -or $fy0 -lt $o.floor[1] - 1 -or $fx1 -gt $o.floor[0] + $o.floor[2] + 1 -or $fy1 -gt $o.floor[1] + $o.floor[3] + 1) { throw "at $($sz -join ' x '): the floor $fx0,$fy0 - $fx1,$fy1 is not inside $($o.floor -join ', ')" }
+                        [void]$wsNotes.Add("floor at $($sz -join ' x '): svg $([Math]::Round($o.box[0],1)),$([Math]::Round($o.box[1],1)) $([Math]::Round($o.box[2],1)) x $([Math]::Round($o.box[3],1)), k $([Math]::Round($o.k,4))")
+                    }
+                } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); Start-Sleep -Milliseconds 300 }
+            }
+            Check 'the first screen at rest holds only the floor, the title, the numbers and the gold button''s words (and the shell''s own header words); the gold button sits at its foot right on a glass chip; nothing of today''s page is above the fold' {
+                [void](Invoke-StJs 'document.getElementById("page-stages").scrollTop=0;true'); Start-Sleep -Milliseconds 200
+                $o = Invoke-WebJsBody $ep @'
+var vw = innerWidth, vh = innerHeight, wr = document.getElementById('win').getBoundingClientRect(), out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+while (w.nextNode()) { var t = w.currentNode.textContent.trim(); if (!t) { continue; } var pe = w.currentNode.parentElement; if (getComputedStyle(pe).visibility !== 'visible') { continue; }
+  var rg = document.createRange(); rg.selectNodeContents(w.currentNode); var r = rg.getBoundingClientRect(); if (!r.width || !r.height || r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) { continue; }
+  var hid = false; for (var a = pe; a; a = a.parentElement) { if (a.hidden || getComputedStyle(a).display === 'none') { hid = true; break; } } if (!hid) { out.push(t); } }
+var g = document.getElementById('st-goldchip').getBoundingClientRect(), m = document.getElementById('st-main').getBoundingClientRect();
+return { words: out, chip: [g.left, g.top, g.width, g.height], main: [m.left, m.top, m.width, m.height], vw: wr.right, vh: wr.bottom, iw: vw, ih: vh, status: document.getElementById('status-line').textContent, below: document.getElementById('st-below').getBoundingClientRect().top };
+'@
+                $jf = Get-WsJson $wp '/api/stages'
+                $allowed = @($jf.Rec.Title, [string]$jf.Main.Text, 'CLIP STUDIO', [string]$o.status) + @($jf.Stations | Where-Object { $null -ne $_.Number -and $_.Key -ne 'understand' } | ForEach-Object { [string]$_.Number })
+                $extra = @($o.words | Where-Object { $allowed -notcontains $_ }); if ($extra.Count) { throw "words at rest that are not the title, a number, the gold words or the shell's: $($extra -join ' | ')" }
+                [void]$wsNotes.Add("words at rest: $(@($o.words) -join ' | ')")
+                if ([Math]::Abs($o.chip[0] + $o.chip[2] - ($o.vw - 1 - 26)) -gt 2 -or [Math]::Abs($o.chip[1] + $o.chip[3] - ($o.vh - 1 - 22)) -gt 2) { throw "the gold chip is at $($o.chip -join ', ')" }
+                if ($o.main[3] -lt 44) { throw "the gold button is $($o.main[3]) px tall" }
+                if ($o.below -lt [Math]::Min($o.vh, $o.ih) - 2) { throw "today's page begins at $($o.below), above the fold" }
+            }
+            Check 'glass: the number chips and the gold button''s chip are frosted (blur and saturate), tinted, with a hairline and a top highlight, rounded; no ancestor carries opacity, a filter, a mask, a clip-path, a blend or a transform' {
+                $o = Invoke-WebJsBody $ep @'
+var out = [];
+Array.prototype.forEach.call(document.querySelectorAll('#st-floor .st-num, #st-goldchip'), function (g) {
+  var s = getComputedStyle(g), bf = s.backdropFilter || s.webkitBackdropFilter || '', bad = [];
+  for (var a = g.parentElement; a; a = a.parentElement) { var c = getComputedStyle(a); if (parseFloat(c.opacity) < 1 || c.filter !== 'none' || (c.maskImage && c.maskImage !== 'none') || (c.webkitMaskImage && c.webkitMaskImage !== 'none') || c.clipPath !== 'none' || c.mixBlendMode !== 'normal' || c.transform !== 'none') { bad.push(a.id || a.className || a.tagName); } }
+  out.push({ id: g.id || g.getAttribute('data-key'), bf: bf, edge: s.borderTopWidth + ' ' + s.borderTopStyle, hi: s.boxShadow, radius: s.borderTopLeftRadius, back: s.backgroundColor, bad: bad });
+});
+return { glass: out, frost: document.getElementById('page-stages').classList.contains('st-frost') };
+'@
+                if (-not @($o.glass).Count) { throw 'no glass on the floor' }
+                foreach ($g in @($o.glass)) {
+                    if ($o.frost -and ($g.bf -notmatch 'blur\(18px\)' -or $g.bf -notmatch 'saturate')) { throw "$($g.id): backdrop '$($g.bf)'" }
+                    if ($g.edge -ne '1px solid' -or $g.hi -notmatch 'inset' -or $g.radius -eq '0px' -or $g.back -notmatch '^rgba\(') { throw "$($g.id): edge '$($g.edge)', highlight '$($g.hi)', radius $($g.radius), tint $($g.back)" }
+                    if (@($g.bad).Count) { throw "$($g.id): an ancestor carries an effect: $(@($g.bad) -join ', ')" }
+                }
+                [void]$wsNotes.Add("glass: frost $($o.frost); $(@($o.glass | ForEach-Object { "$($_.id) $($_.back)" }) -join '; ')")
+            }
+            Check 'the drawing function on made-up days: s1x (Cut lit 2, Look red 3, Post lit 1), s1y (six lit, nothing red), and a Gold section red with no number (Story waiting, all held back): mask, numbers, red edges and pools follow the Stations, and a red with no number has no chip' {
+                $days = [ordered]@{
+                    s1x = '[{"Key":"understand","Name":"Understand","Look":"dark","Number":null},{"Key":"story","Name":"Story","Look":"dark","Number":null},{"Key":"cut","Name":"Cut","Look":"lit","Number":2},{"Key":"look","Name":"Look","Look":"red","Number":3},{"Key":"sound","Name":"Sound","Look":"dark","Number":null},{"Key":"check","Name":"Check","Look":"dark","Number":null},{"Key":"post","Name":"Post","Look":"lit","Number":1}]'
+                    s1y = '[{"Key":"understand","Name":"Understand","Look":"dark","Number":null},{"Key":"story","Name":"Story","Look":"lit","Number":1},{"Key":"cut","Name":"Cut","Look":"lit","Number":2},{"Key":"look","Name":"Look","Look":"lit","Number":1},{"Key":"sound","Name":"Sound","Look":"lit","Number":1},{"Key":"check","Name":"Check","Look":"lit","Number":3},{"Key":"post","Name":"Post","Look":"lit","Number":2}]'
+                    rednone = '[{"Key":"understand","Name":"Understand","Look":"dark","Number":null},{"Key":"story","Name":"Story","Look":"red","Number":null,"Gold":true},{"Key":"cut","Name":"Cut","Look":"dark","Number":null},{"Key":"look","Name":"Look","Look":"dark","Number":null},{"Key":"sound","Name":"Sound","Look":"dark","Number":null},{"Key":"check","Name":"Check","Look":"dark","Number":null},{"Key":"post","Name":"Post","Look":"dark","Number":null}]'
+                }
+                try {
+                    foreach ($k in $days.Keys) {
+                        [void](Invoke-StJs "(function(){window.ClipStudioStages.drawScene($($days[$k]));return true;})()")
+                        $arr = $days[$k] | ConvertFrom-Json; Test-StFloor (Get-StFloor) @($arr | ForEach-Object { $_ }) $k
+                    }
+                    Test-WsSame @((Get-StFloor).chips).Count 0 'no chip for a red with no number'
+                } finally { [void](Invoke-StJs 'window.ClipStudioStages.load(true).then(function(){return true;})') }
+            }
+            Check 'a press on a section opens that stage''s desk in today''s page below the floor (a click, Enter and Space), and a focused section shows a ring in the focus colour' {
+                $o = Invoke-WebJsBody $ep 'var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }; var p = document.getElementById("page-stages"); p.scrollTop = 0; var b = document.querySelector("#st-scene .st-press[data-key=cut]"); b.dispatchEvent(new MouseEvent("click", { bubbles: true })); for (var i = 0; i < 60 && document.getElementById("st-desktitle").textContent !== "Editor"; i++) { await w(100); } await w(300); return { desk: document.getElementById("st-desktitle").textContent, top: p.scrollTop, floor: document.getElementById("st-floor").offsetHeight };'
+                Test-WsSame $o.desk 'Editor' 'the desk after pressing Cut'; if ($o.top -lt $o.floor) { throw "the page did not scroll to the desk ($($o.top) of $($o.floor))" }
+                [void](Invoke-StJs 'document.getElementById("page-stages").scrollTop=0;document.querySelector("#st-scene .st-press[data-key=check]").focus();true'); Send-StKey 'Enter'
+                if (-not (Wait-WebJs $ep 'document.getElementById("st-desktitle").textContent === "Check"' 8000)) { throw 'Enter on the Check section did not open its desk' }
+                [void](Invoke-StJs 'document.getElementById("page-stages").scrollTop=0;document.querySelector("#st-scene .st-press[data-key=sound]").focus();true'); Send-StKey 'Space'
+                if (-not (Wait-WebJs $ep 'document.getElementById("st-desktitle").textContent === "Sound"' 8000)) { throw 'Space on the Sound section did not open its desk' }
+                [void](Invoke-StJs 'document.getElementById("page-stages").scrollTop=0;document.activeElement.blur();true'); Send-StKey 'Tab' -Shift
+                $f = Invoke-WebJsBody $ep 'var x = document.querySelector("#st-scene .st-press[data-key=look]"); x.focus(); var s = getComputedStyle(x), f = getComputedStyle(document.documentElement).getPropertyValue("--focus"); return { stroke: s.stroke, width: s.strokeWidth, focus: f.trim(), active: document.activeElement === x };'
+                if (-not $f.active -or $f.stroke -eq 'none' -or $f.width -eq '0px') { throw "no ring on a focused section: stroke $($f.stroke) $($f.width)" }
             }
             Check 'the clip rows: the name is the route''s, the Checks cell reads "N of M passed" (the engine''s line without the word checks), a row with no picture shows no box, and no no-break space is on the page' {
                 $j6 = Get-WsJson $wp '/api/stages'
@@ -527,7 +646,8 @@ else {
                 if (@($small).Count) { throw "under 44 px: $(@($small) -join '; ')" }
             }
             Check 'the inventory of the page''s controls (every button, field, switch, tab and radio with its words), on the recording with each desk and how it works open, and on a clip' {
-                $js = 'function inv(){return Array.prototype.filter.call(document.querySelectorAll("#page-stages button, #page-stages input, #page-stages textarea, #page-stages [role=switch], #page-stages [role=tab], #page-stages [role=radio]"),function(e){return e.offsetParent;}).map(function(e){return (e.getAttribute("role")||e.tagName.toLowerCase())+": "+(e.getAttribute("aria-label")||e.textContent.trim()||e.placeholder||"").slice(0,60);});}'
+                # slice 1: the seven sections on the floor are presses too (svg polygons, role button: an svg shape has no offsetParent, so a drawn box is what shows it is there)
+                $js = 'function inv(){return Array.prototype.filter.call(document.querySelectorAll("#page-stages button, #page-stages input, #page-stages textarea, #page-stages [role=switch], #page-stages [role=tab], #page-stages [role=radio], #page-stages [role=button]"),function(e){return e.offsetParent||(e.ownerSVGElement&&e.getBoundingClientRect().width>0);}).map(function(e){return (e.getAttribute("role")||e.tagName.toLowerCase())+": "+(e.getAttribute("aria-label")||e.textContent.trim()||e.placeholder||"").slice(0,60);});}'
                 $all = @()
                 foreach ($s in 'understand', 'story', 'cut', 'look', 'sound', 'check', 'post') {
                     $all += ((Invoke-StJs "(async function(){$js;await window.ClipStudioStages.openDesk('$s','');var h=document.querySelector('#st-how > button');if(h.getAttribute('aria-expanded')!=='true'){h.click();}Array.prototype.forEach.call(document.querySelectorAll('#st-deskbody .st-itembtn[aria-expanded=false]'),function(b,i){if(i===0){b.click();}});Array.prototype.forEach.call(document.querySelectorAll('#st-rows .st-rowbtn[aria-expanded=false]'),function(b,i){if(i===0){b.click();}});return JSON.stringify(inv());})()") | ConvertFrom-Json) | ForEach-Object { "$s | $_" }
@@ -536,7 +656,8 @@ else {
                 $out = Join-Path $wsTmp "inventory-$($PSVersionTable.PSVersion.Major).txt"; [IO.File]::WriteAllLines($out, [string[]]@($all | Select-Object -Unique))
                 if ($env:CLIPSTUDIO_WEB_STAGES_INVENTORY) { Copy-Item -LiteralPath $out -Destination $env:CLIPSTUDIO_WEB_STAGES_INVENTORY -Force }
                 [void]$wsNotes.Add("inventory: $(@($all | Select-Object -Unique).Count) controls listed")
-                foreach ($w in 'tab: 4, Look', 'radio: Automatic', 'button: Save the headline', 'button: Up', 'button: Down', 'button: Hold it back', 'button: Open it', 'button: Move the times', 'button: Put it back', 'button: Start 1 s earlier', 'button: Take it out', 'Take out from', 'radio: The person on the left of the camera', 'how it works', 'button: Change the plan', 'A new rule for this job', 'button: Add it as a rule for this job', 'What the next job must keep', 'button: Save your note', 'clip | button: Send back to', 'clip | textarea: Your note', 'clip | switch: Make this a rule', 'clip | button: Pass it anyway', 'clip | button: All clips', 'button: Open its folder', 'button: Open clip', 'button: See every check') {
+                foreach ($w in 'tab: 4, Look', 'radio: Automatic', 'button: Save the headline', 'button: Up', 'button: Down', 'button: Hold it back', 'button: Open it', 'button: Move the times', 'button: Put it back', 'button: Start 1 s earlier', 'button: Take it out', 'Take out from', 'radio: The person on the left of the camera', 'how it works', 'button: Change the plan', 'A new rule for this job', 'button: Add it as a rule for this job', 'What the next job must keep', 'button: Save your note', 'clip | button: Send back to', 'clip | textarea: Your note', 'clip | switch: Make this a rule', 'clip | button: Pass it anyway', 'clip | button: All clips', 'button: Open its folder', 'button: Open clip', 'button: See every check',
+                    'button: Understand: ', 'button: Story: ', 'button: Cut: ', 'button: Look: ', 'button: Sound: ', 'button: Check: ', 'button: Post: ') {
                     if (-not @($all | Where-Object { $_ -like "*$w*" }).Count) { throw "not on the page: $w" }
                 }
             }

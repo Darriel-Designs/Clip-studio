@@ -120,6 +120,13 @@ button { font: inherit; color: inherit; }
 section.page[data-fluid="beside"] { box-sizing: border-box; padding-left: var(--menu-beside, 0px); transition: padding-left var(--menu-fold) var(--ease); }
 /* beside an open menu the menu's own wordmark is the only one */
 #win.menu-open #header .logo, #win.menu-open #header .brand { visibility: hidden; }      /* hidden, not removed: the page does not move when the menu opens */
+/* The studio floor (the Stages page, slice 1, 11-30): the page lays its floor from the strip to the window's edges, top to bottom (pages/stages/page.css), so the header and the
+   missing-tool line are lifted one layer above it, and the column reaches the window's right edge (so the page lies inside it and nothing scrolls sideways), while Stages is
+   the page shown. No other page is touched: the rules hold only while #page-stages is shown. */
+#content:has(> #host > #page-stages:not([hidden])) > #header, #content:has(> #host > #page-stages:not([hidden])) #tool-note { z-index: 1; }
+#content.fill:has(> #host > #page-stages:not([hidden])) { right: 0; }
+#content.fill:has(> #host > #page-stages:not([hidden])) > #header { margin-right: 26px; }
+#content.fill:has(> #host > #page-stages:not([hidden])) #tool-note { right: 26px; }      /* the header's words and the tool line keep their old right edge */
 #engine-note { margin: 0 0 0 auto; font-family: var(--font); font-size: 16px; line-height: 20px; color: var(--bad); }
 @media (prefers-reduced-motion: reduce) { #side-menu, #menu-mark.moving, #content, section.page[data-fluid="beside"], #first-screen, #content.fill #tool-note { transition-duration: 1ms; } }
 

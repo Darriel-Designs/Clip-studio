@@ -51,10 +51,125 @@
       function help(cls, t, tip) { return say(el('p', 'st-line' + (cls ? ' ' + cls : '')), t, tip); }
       function label(t) { return el('h3', 'st-label', t); }
 
+      // ---------- the studio floor (slice 1, 11-30): the first screen, one window high ----------
+      // The rendered studio fills the page beside the strip; the sections that hold clips are left bright, an empty one dimmed, and where clips need him a red edge, a red
+      // pool and one red number. Everything drawn comes from the answer's Stations (Stages-Model.ps1 Get-StStations: Key, Name, Count, Needs, State, Look, Number, Gold).
+      // Today's page (the rail, the lists, the desk, the clip view, the picker, Open its folder) follows below it, whole: a press on a section opens that stage's desk there.
+      // ONE picture: its address, its version and its size are named here and nowhere else. Change the picture -> change FLOOR.v (the window keeps a picture by its address).
+      var FLOOR = { file: 'studio-floor-gold.jpg', v: '1', w: 2688, h: 1520 };
+      FLOOR.src = '/static/img/' + FLOOR.file + '?v=' + FLOOR.v;
+      var FIT = [40, 150, 2650, 1390];      // the floor and its props, in picture pixels: scaled evenly to the largest that fits the room, centred (the mock's 'the floor is the page')
+      // Each section's two outlines, in picture pixels (outlines-gold-1.json, final for slice 1), keyed by the engine's stage keys (the json's Understand ... Post):
+      // press = the tile (what a press hits); light = the tile and the props standing on it (what is not dimmed when the section is lit). plainDim = the black over a
+      // plain-lit section's light region (1 - 55 / its undimmed mean, measured at 1448). The dim per look is ONE table: red 0, lit its plainDim, dark the empty level.
+      var OUT = {
+        understand: { press: [[262, 446], [822, 446], [796, 772], [196, 772]], plainDim: 0.12,
+          light: [[[262, 446], [822, 446], [796, 772], [196, 772]], [[300, 446], [298, 322], [372, 238], [448, 228], [494, 296], [446, 352], [402, 352], [402, 446]], [[452, 446], [458, 346], [612, 336], [622, 382], [740, 378], [748, 446]]] },
+        story: { press: [[842, 446], [1322, 446], [1326, 772], [812, 772]], plainDim: 0.18,
+          light: [[[842, 446], [1322, 446], [1326, 772], [812, 772]], [[872, 446], [876, 244], [1250, 198], [1272, 212], [1272, 446]]] },
+        cut: { press: [[1346, 446], [1880, 446], [1932, 772], [1344, 772]], plainDim: 0.22,
+          light: [[[1346, 446], [1880, 446], [1932, 772], [1344, 772]], [[1392, 446], [1395, 282], [1408, 264], [1600, 258], [1612, 272], [1802, 264], [1818, 282], [1818, 446]]] },
+        look: { press: [[1910, 442], [2430, 442], [2490, 772], [1946, 772]], plainDim: 0.32,
+          light: [[[1910, 442], [2430, 442], [2490, 772], [1946, 772]], [[2006, 446], [2014, 286], [2094, 258], [2098, 244], [2126, 240], [2130, 182], [2180, 182], [2184, 242], [2205, 246], [2208, 264], [2262, 292], [2262, 446]],
+            [[2410, 308], [2408, 325], [2401, 341], [2391, 355], [2377, 365], [2361, 372], [2344, 374], [2327, 372], [2311, 365], [2297, 355], [2287, 341], [2280, 325], [2278, 308], [2280, 291], [2287, 275], [2297, 261], [2311, 251], [2327, 244], [2344, 242], [2361, 244], [2377, 251], [2391, 261], [2401, 275], [2408, 291]],
+            [[2328, 372], [2358, 372], [2358, 446], [2328, 446]]] },
+        sound: { press: [[190, 792], [1008, 792], [992, 1282], [70, 1282]], plainDim: 0.02, light: [[[190, 792], [1008, 792], [992, 1282], [70, 1282]]] },
+        check: { press: [[1030, 792], [1720, 792], [1750, 1282], [1002, 1282]], plainDim: 0.08,
+          light: [[[1030, 792], [1720, 792], [1750, 1282], [1002, 1282]], [[1160, 794], [1176, 762], [1566, 762], [1584, 794]]] },
+        post: { press: [[1740, 792], [2500, 792], [2612, 1282], [1772, 1282]], plainDim: 0.52, light: [[[1740, 792], [2500, 792], [2612, 1282], [1772, 1282]]] }
+      };
+      var POOL = [[0, 0.55], [0.55, 0.22], [1, 0]];      // the red pool's stops (offset, opacity): a soft light on the floor at the tile's front, no hard edge
+      var NS = 'http://www.w3.org/2000/svg';
+      function sv(tag, attrs, parent) { var e = document.createElementNS(NS, tag); Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, String(attrs[k])); }); if (parent) { parent.appendChild(e); } return e; }
+      function clearKids(n) { while (n.firstChild) { n.removeChild(n.firstChild); } }
+      function pts(p) { return p.map(function (q) { return q[0] + ',' + q[1]; }).join(' '); }
+      function pathOf(polys) { return polys.map(function (p) { return 'M' + p.map(function (q) { return q[0] + ' ' + q[1]; }).join('L') + 'Z'; }).join(''); }
+      var floor = el('div', { id: 'st-floor', cls: 'st-floor' });
+      var scene = sv('svg', { id: 'st-scene', viewBox: '0 0 ' + FLOOR.w + ' ' + FLOOR.h, preserveAspectRatio: 'none', role: 'group', 'aria-label': 'The seven jobs' });
+      var defs = sv('defs', {}, scene);
+      var pool = sv('radialGradient', { id: 'st-pool' }, defs); POOL.forEach(function (s) { sv('stop', { 'class': 'st-poolstop', offset: s[0], 'stop-opacity': s[1] }, pool); });
+      // The dim's mask is a LUMINANCE mask (the SVG default mask-type): white lets the dim through whole, black not at all, a grey g lets g of it through.
+      var dimMask = sv('mask', { id: 'st-dimmask', maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: FLOOR.w, height: FLOOR.h }, defs);
+      var pic = sv('image', { x: 0, y: 0, width: FLOOR.w, height: FLOOR.h, preserveAspectRatio: 'none' }, scene);
+      pic.setAttribute('href', FLOOR.src);      // plain href (SVG 2: Safari 12 and later, every Edge): no xlink namespace
+      var dimLayer = sv('g', { 'class': 'st-dimlayer' }, scene);      // what drawDim draws: today the one masked rect; a fall-back would put its polygons here
+      var reds = sv('g', { 'class': 'st-reds' }, scene);
+      var presses = sv('g', { 'class': 'st-presses' }, scene), pressOf = {};
+      Object.keys(OUT).forEach(function (k) { sv('clipPath', { id: 'st-clip-' + k }, defs).appendChild(sv('polygon', { points: pts(OUT[k].press) })); });
+      // one press per section, back row first, so the front row (Sound, Check, Post) is drawn over it; fill 'transparent' (a fill of 'none' is not hit)
+      Object.keys(OUT).forEach(function (k) {
+        var p = sv('polygon', { 'class': 'st-press', points: pts(OUT[k].press), fill: 'transparent', tabindex: 0, role: 'button', 'data-key': k }, presses); pressOf[k] = p;
+        p.addEventListener('click', function () { pressStation(k); });
+        p.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); pressStation(k); } });
+      });
+      floor.appendChild(scene);
+      var floorTitle = el('p', { id: 'st-floortitle', cls: 'st-floortitle' }); floor.appendChild(floorTitle);
+      var chips = el('div', { cls: 'st-chips', attrs: { 'aria-hidden': 'true' } }); floor.appendChild(chips);      // the numbers: the presses already say them
+      var place = { k: 0, ox: 0, oy: 0 }, stations = [];
+      if (window.CSS && CSS.supports && (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)'))) { root.classList.add('st-frost'); }      // else the glass is a plain dark panel
+      function emptyLevel() { var v = parseFloat(getComputedStyle(root).getPropertyValue('--studio-dim-level')); return v > 0 ? v : 0.6; }
+      // THE DIM, in ONE function (so a no-mask fall-back, the same levels drawn as plain see-through polygons, can replace it): one black rect at the empty level through
+      // the one mask. In the mask: white everywhere; a 'red' section's light region black (not dimmed); a 'lit' one black, then white at plainDim / the empty level over it
+      // (a grey: that section's own dim); a 'dark' one untouched (dimmed whole). Back row first. Every plainDim is under the empty level (highest Post 0.52 of 0.60).
+      function drawDim(list) {
+        clearKids(dimMask); clearKids(dimLayer);
+        sv('rect', { x: 0, y: 0, width: FLOOR.w, height: FLOOR.h, fill: 'white' }, dimMask);
+        var level = emptyLevel();
+        list.forEach(function (s) {
+          var o = OUT[s.Key]; if (!o || (s.Look !== 'red' && s.Look !== 'lit')) { return; }
+          var d = pathOf(o.light);
+          sv('path', { d: d, fill: 'black', 'data-key': s.Key, 'data-look': s.Look }, dimMask);
+          if (s.Look === 'lit') { sv('path', { d: d, fill: 'white', 'fill-opacity': Math.min(1, o.plainDim / level).toFixed(4), 'data-key': s.Key, 'data-look': 'lit' }, dimMask); }
+        });
+        sv('rect', { 'class': 'st-dim', x: 0, y: 0, width: FLOOR.w, height: FLOOR.h, mask: 'url(#st-dimmask)' }, dimLayer);
+      }
+      // needs him: a 2 px red line on the tile's two sides and its front edge (not its back edge, so it never crosses the props), and a soft red pool on the floor at the
+      // tile's front, clipped to the tile (the clip is on the pool alone)
+      function drawReds(list) {
+        clearKids(reds);
+        list.forEach(function (s) {
+          var o = OUT[s.Key]; if (!o || s.Look !== 'red') { return; }
+          var t = o.press, h = t[3][1] - t[0][1];
+          sv('ellipse', { 'class': 'st-pool', cx: (t[2][0] + t[3][0]) / 2, cy: (t[2][1] + t[3][1]) / 2 - h * 0.16, rx: (t[2][0] - t[3][0]) * 0.5, ry: h * 0.3, fill: 'url(#st-pool)', opacity: 0.8, 'clip-path': 'url(#st-clip-' + s.Key + ')', 'data-key': s.Key }, reds);
+          sv('polyline', { 'class': 'st-redline', points: pts([t[0], t[3], t[2], t[1]]), 'data-key': s.Key }, reds);
+        });
+      }
+      function drawChips(list) {
+        ui.clear(chips);
+        list.forEach(function (s) {
+          if (!OUT[s.Key] || s.Key === 'understand' || s.Number === null || s.Number === undefined || (s.Look !== 'red' && s.Look !== 'lit')) { return; }
+          var c = el('div', { cls: 'st-num st-glass' + (s.Look === 'red' ? ' red' : ''), attrs: { 'data-key': s.Key } }); c.appendChild(el('span', null, String(s.Number))); chips.appendChild(c);
+        });
+      }
+      // the press's name: the stage's name and its state, in the rail's own words
+      function nameStations(list) {
+        var rail = (st.data && st.data.Rail) || [];
+        list.forEach(function (s) { var p = pressOf[s.Key]; if (!p) { return; } var r = rail.filter(function (x) { return x.Id === s.Key; })[0]; p.setAttribute('aria-label', s.Name + (r && r.Word ? ': ' + r.Word : '')); });
+      }
+      // Place the picture: scaled evenly to the largest size at which the floor (FIT) fits the room, centred; the svg keeps the picture's proportions exactly.
+      function placeFloor() {
+        var bw = floor.clientWidth, bh = floor.clientHeight; if (!bw || !bh) { return; }
+        var fw = FIT[2] - FIT[0], fh = FIT[3] - FIT[1], k = Math.min(bw / fw, bh / fh);
+        place = { k: k, ox: (bw - fw * k) / 2 - FIT[0] * k, oy: (bh - fh * k) / 2 - FIT[1] * k };
+        scene.style.left = place.ox + 'px'; scene.style.top = place.oy + 'px'; scene.style.width = (FLOOR.w * k) + 'px'; scene.style.height = (FLOOR.h * k) + 'px';
+        Array.prototype.forEach.call(chips.children, function (c) { var f = OUT[c.getAttribute('data-key')].press[3]; c.style.left = Math.round(place.ox + f[0] * k + 6) + 'px'; c.style.top = Math.round(place.oy + f[1] * k - 50) + 'px'; });      // inside the tile, at its front-left corner
+      }
+      // The scene from a Stations list: the svg is built once and only its contents change, so a change seen by the 3 s watch never flashes.
+      function drawScene(list) {
+        stations = (list || []).filter(function (s) { return s && OUT[s.Key]; });
+        drawDim(stations); drawReds(stations); drawChips(stations); nameStations(stations); placeFloor();
+      }
+      function pressStation(k) { openDesk(k, ''); }      // slice 1: today's desk for that stage, below the floor (slices 2 and 3 replace it)
+      if (window.ResizeObserver) { new ResizeObserver(function () { placeFloor(); }).observe(floor); } else { window.addEventListener('resize', placeFloor); }
+
       // ---------- the structure ----------
       var recView = el('div', { id: 'st-rec' }), clipView = el('div', { id: 'st-clip' }); clipView.hidden = true;
       var empty = ui.emptyLine(''); empty.id = 'st-empty'; empty.hidden = true;
-      root.appendChild(empty); root.appendChild(recView); root.appendChild(clipView);
+      // today's page, under the floor: a band the header's height stays at the top while it scrolls (the header's mark and words lie over it, as they lay over the window before)
+      var below = el('div', { id: 'st-below', cls: 'st-below' }); below.appendChild(el('div', { cls: 'st-band', attrs: { 'aria-hidden': 'true' } }));
+      below.appendChild(empty); below.appendChild(recView); below.appendChild(clipView);
+      root.appendChild(floor); root.appendChild(below);
+      function contentTop() { return floor.hidden ? 0 : floor.offsetHeight; }      // where today's page begins: under the floor's one window height
 
       // the header: crumb, title, short line; on the right the recording picker, the folder, the one gold button
       var head = el('div', 'st-head');
@@ -68,7 +183,9 @@
       picker.appendChild(newer); picker.appendChild(recCount); picker.appendChild(older);
       var folderB = ui.button('Open its folder', { tip: 'Shows where this recording\'s clips are kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { st.folder = !st.folder; drawFolder(); } }); folderB.id = 'st-folder';
       var mainB = ui.mainButton('', { onClick: function () { doMain(); } }); mainB.id = 'st-main'; mainB.classList.add('st-main');
-      headR.appendChild(picker); headR.appendChild(folderB); headR.appendChild(mainB);
+      // the one gold button stands at the floor's foot right on a glass chip (page.css); it stays here in the reading order, after Open its folder
+      var goldChip = el('div', { id: 'st-goldchip', cls: 'st-goldchip st-glass' }); goldChip.appendChild(mainB);
+      headR.appendChild(picker); headR.appendChild(folderB); headR.appendChild(goldChip);
       head.appendChild(headL); head.appendChild(headR); recView.appendChild(head);
       var folderLine = el('p', { id: 'st-folderline', cls: 'st-line st-mono' }); folderLine.hidden = true; recView.appendChild(folderLine);
       var status = ui.statusLine(); status.root.id = 'st-status'; recView.appendChild(status.root);
@@ -102,23 +219,24 @@
           st.data = d; drawRec(d); if (keepScroll) { root.scrollTop = top; }
           if (st.view === 'clip' && st.clip) { return loadClip(st.clip.Clip, true); }
           return d;
-        }, function (e) { empty.textContent = 'The page could not read the stages: ' + String(e.message || e); empty.hidden = false; });
+        }, function (e) { empty.textContent = 'The page could not read the stages: ' + String(e.message || e); empty.hidden = false; floor.hidden = true; });
       }
       function loadClip(base, keepScroll) {
         var top = root.scrollTop;
-        return api.fetchJson('/api/stages/clip?' + q({ rec: st.rec, clip: base })).then(function (c) { st.clip = c; st.view = 'clip'; drawClip(c); if (keepScroll) { root.scrollTop = top; } else { root.scrollTop = 0; } return c; },
+        return api.fetchJson('/api/stages/clip?' + q({ rec: st.rec, clip: base })).then(function (c) { st.clip = c; st.view = 'clip'; drawClip(c); if (keepScroll) { root.scrollTop = top; } else { root.scrollTop = contentTop(); } return c; },
           function (e) { api.toast('Not opened: ' + String(e.message || e), { kind: 'bad' }); });
       }
       function pickRec(step) { var d = st.data; if (!d || !d.Recs) { return; } var i = d.Index + step; if (i < 0 || i >= d.Recs.length) { return; } st.rec = d.Recs[i]; st.stage = ''; st.desk = ''; st.open = {}; st.said = null; load(false); }
-      function showRec() { st.view = 'rec'; st.clip = null; clipView.hidden = true; recView.hidden = !(st.data && !st.data.Empty); root.scrollTop = 0; }
+      function showRec() { st.view = 'rec'; st.clip = null; clipView.hidden = true; recView.hidden = !(st.data && !st.data.Empty); root.scrollTop = contentTop(); }
       function openDesk(stage, clip) { st.stage = stage; if (clip !== undefined) { st.desk = clip || ''; } st.said = null; showRec(); return load(true).then(function () { var e = $('st-desk'); if (e && e.scrollIntoView) { e.scrollIntoView({ block: 'start' }); } }); }
 
       // ---------- the recording ----------
       function drawFolder() { var d = st.data; folderLine.textContent = d && d.Rec ? d.Rec.Folder : ''; folderLine.hidden = !st.folder; folderB.setAttribute('aria-expanded', st.folder ? 'true' : 'false'); }
       function drawRec(d) {
-        if (d.Empty) { empty.textContent = d.EmptyLine; ui.tip(empty, d.EmptyTip); empty.hidden = false; recView.hidden = true; clipView.hidden = true; return; }
+        if (d.Empty) { empty.textContent = d.EmptyLine; ui.tip(empty, d.EmptyTip); empty.hidden = false; recView.hidden = true; clipView.hidden = true; floor.hidden = true; return; }
         empty.hidden = true; if (st.view === 'rec') { recView.hidden = false; clipView.hidden = true; }
         st.rec = d.Rec.Name; st.stage = d.Stage;
+        floor.hidden = false; floorTitle.textContent = d.Rec.Title; drawScene(d.Stations);
         crumb.textContent = d.Rec.Crumb; title.textContent = d.Rec.Title; say(sub, d.Rec.Sub, d.Rec.SubTip);
         picker.hidden = !(d.Count > 1); recCount.textContent = 'Recording ' + (d.Index + 1) + ' of ' + d.Count; newer.disabled = d.Index <= 0; older.disabled = d.Index >= d.Count - 1;
         drawFolder();
@@ -515,7 +633,7 @@
         st.sig = ''; watch(); return p;
       };
       this._leave = function () { clearTimeout(st.poll); };
-      window.ClipStudioStages = { state: st, load: load, openDesk: openDesk, loadClip: loadClip, shortWords: shortWords };
+      window.ClipStudioStages = { state: st, load: load, openDesk: openDesk, loadClip: loadClip, shortWords: shortWords, drawScene: drawScene, floor: { file: FLOOR, fit: FIT, outlines: OUT, place: function () { return place; }, emptyLevel: emptyLevel } };
     },
     enter: function (params) { return this._enter(params); },
     leave: function () { if (this._leave) { this._leave(); } },

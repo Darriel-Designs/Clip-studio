@@ -352,7 +352,8 @@ $mwHook = @'
     }
     return out;
   };
-  mw.press = function (i) { var n = document.querySelector('[data-mw="' + i + '"]'); if (!n) { return false; } n.click(); return true; };
+  // an svg shape (the Stages floor's sections, role button) has no click(): it is pressed with the same click event a hand's press sends
+  mw.press = function (i) { var n = document.querySelector('[data-mw="' + i + '"]'); if (!n) { return false; } if (typeof n.click === 'function') { n.click(); } else { n.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); } return true; };
   mw.toasts = function () { var b = document.getElementById('ui-toasts'); return b ? b.textContent : ''; };
   mw.text = function () { var t = []; var h = document.getElementById('host'); return h ? h.innerText : document.body.innerText; };
 })();
