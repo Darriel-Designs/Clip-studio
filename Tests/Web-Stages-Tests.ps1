@@ -1057,31 +1057,43 @@ return 1;
                     Test-WsSame $c.active 'st-main' 'focus on the gold button after the line went'
                     [void]$wsNotes.Add("item 2, a failed job: '$($a.t)' in $($a.color), $([Math]::Round([double]$a.h, 1)) px tall, $($a.lines) line(s); stayed through a floor press, went at Enter on it")
                 }
-                # (D) AMBER 12-01 12:33 pm: the error line pays in size as the panel head's red line does (page.css .st-panstate.red): its size, line height and weight,
-                # read from that rule itself; its own face (the status line's) kept
-                Check '(D): the error line beside the gold chip is drawn as the panel head''s red line (15 px, medium), its own face, at 1448 x 860 and 1500 x 950: one line or wrapped (never cut), 44 px tall, left of the chip' {
-                    $ref = Invoke-WebJsBody $ep 'var out = null; Array.prototype.forEach.call(document.styleSheets, function (sh) { var rs; try { rs = sh.cssRules; } catch (e) { return; } Array.prototype.forEach.call(rs || [], function (r) { if (r.selectorText === "#page-stages .st-panstate.red") { out = { fs: r.style.fontSize, lh: r.style.lineHeight, fw: r.style.fontWeight }; } }); }); return out;'
-                    if (-not $ref) { throw 'the panel head''s red rule (#page-stages .st-panstate.red) was not found in the page''s style sheets' }
-                    Test-WsSame "$($ref.fs)|$($ref.lh)|$($ref.fw)" '15px|19px|500' 'the panel head''s red rule (page.css)'
+                # (D) AMBER 12-01 12:33 pm, (D2) AMBER 12-01 1:53 pm: his red in the condensed face is the card's red line (.st-cardv.red): 17 on 20, normal weight, read
+                # from a card as drawn at each size; its own face (the status line's) kept. His red in the mono face, the panel head's (.st-panstate.red), stays 15 px medium
+                Check '(D2): the error line beside the gold chip is drawn as the card''s red line (17 on 20, normal), its own face, at 1448 x 860 and 1500 x 950: one line (never cut), 44 px tall, left of the chip; the panel head''s red line stays 15 px medium' {
+                    $pst = Invoke-WebJsBody $ep 'var out = null; Array.prototype.forEach.call(document.styleSheets, function (sh) { var rs; try { rs = sh.cssRules; } catch (e) { return; } Array.prototype.forEach.call(rs || [], function (r) { if (r.selectorText === "#page-stages .st-panstate.red") { out = { fs: r.style.fontSize, lh: r.style.lineHeight, fw: r.style.fontWeight }; } }); }); return out;'
+                    if (-not $pst) { throw 'the panel head''s red rule (#page-stages .st-panstate.red) was not found in the page''s style sheets' }
+                    Test-WsSame "$($pst.fs)|$($pst.lh)|$($pst.fw)" '15px|19px|500' 'the panel head''s red rule (page.css), unchanged'
                     $seen = @()
                     try {
                         foreach ($sz in @(@(1448, 860), @(1500, 950))) {
                             [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
+                            # the card's red line as drawn: the first counted clip whose card shows its Where in red
+                            $ref = Invoke-WebJsBody $ep (@'
+var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages, out = null;
+var rows = S.state.data.Rows.filter(function (x) { return x.Kind === 'clip' && x.Counted; });
+for (var i = 0; i < rows.length && !out; i++) {
+  S.panel.close(); await w(50); S.panel.open(rows[i].Stage); S.panel.card(rows[i].Key); await w(150);
+  var v = document.querySelector('#st-panel .st-cardv.red'); if (v && v.getBoundingClientRect().height > 0) { var c = getComputedStyle(v); out = { fs: c.fontSize, lh: c.lineHeight, fw: c.fontWeight }; }
+}
+S.panel.close(); return out;
+'@)
+                            if (-not $ref) { throw "$($sz[0]): no clip's card drew its red line (.st-cardv.red) to measure the error line by" }
+                            Test-WsSame "$($ref.fs)|$($ref.lh)|$($ref.fw)" '17px|20px|400' "$($sz[0]): the card's red line as drawn"
                             Reset-StFloor
                             [void](Invoke-StJs 'window.__stJob.fail = true; true')
                             try { Start-StJob 'handon'; Wait-StJobEnd } finally { [void](Invoke-StJs 'window.__stJob.fail = false; true') }
                             $a = Get-StJob
                             if (-not $a.shown -or -not $a.bad -or -not $a.press) { throw "$($sz[0]): the error line: shown $($a.shown), red $($a.bad), a button $($a.press): '$($a.t)'" }
-                            Test-WsSame "$($a.fs)|$($a.lh)|$($a.fw)" "$($ref.fs)|$($ref.lh)|$($ref.fw)" "$($sz[0]): the error line's size, line height and weight (the panel head's red rule)"
+                            Test-WsSame "$($a.fs)|$($a.lh)|$($a.fw)" "$($ref.fs)|$($ref.lh)|$($ref.fw)" "$($sz[0]): the error line's size, line height and weight (the card's red line, as drawn)"
                             Test-WsSame $a.ff $a.ffLine "$($sz[0]): the error line's face (the status line's own)"
                             if ([double]$a.h -lt 43.5) { throw "$($sz[0]): the error line is $($a.h) px tall" }
-                            if (-not $a.left -or $a.cut -or [int]$a.lines -lt 1) { throw "$($sz[0]): the error line: left of the chip $($a.left), cut $($a.cut), $($a.lines) line(s)" }
-                            Save-StShot "itemD-job-error-$($sz[0])x$($sz[1])-testpage-failed.png"
+                            if (-not $a.left -or $a.cut -or [int]$a.lines -ne 1) { throw "$($sz[0]): the error line: left of the chip $($a.left), cut $($a.cut), $($a.lines) line(s)" }
+                            Save-StShot "D2-error-line-$($sz[0])x$($sz[1])-testpage-failed.png"
                             $seen += "$($sz[0]): $($a.fs)/$($a.lh) weight $($a.fw), $([Math]::Round([double]$a.h, 1)) px tall, $($a.lines) line(s), $([Math]::Round([double]$a.w, 1)) px wide"
                             [void](Invoke-StJs 'document.querySelector("#st-status button").click(); true'); Wait-StMs 200
                         }
                     } finally { [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = 1448; height = 860; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep 'innerWidth === 1448' 5000); Wait-StMs 300 }
-                    [void]$wsNotes.Add("(D) the error line as the panel head's red rule ($($ref.fs)/$($ref.lh) weight $($ref.fw)): $($seen -join '; ')")
+                    [void]$wsNotes.Add("(D2) the error line as the card's red line as drawn ($($ref.fs)/$($ref.lh) weight $($ref.fw)); the panel head's red rule $($pst.fs)/$($pst.lh) weight $($pst.fw), unchanged: $($seen -join '; ')")
                 }
                 Check 'item 2: could not start (rest, refused by the route): the engine''s words in his red, stay through a press on the bare floor and on a section; go at a real press on the line, at Space on it, and when the job is started again' {
                     Reset-StFloor; $bare = Get-StBare

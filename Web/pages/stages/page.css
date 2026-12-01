@@ -32,7 +32,7 @@
 #page-stages .st-goldchip { padding: 8px; border-radius: 14px; }
 #page-stages .st-goldrow .st-jobline { max-width: 600px; padding: 12px 16px; border-radius: 14px; color: var(--text); overflow-wrap: anywhere; }      /* one line unless it is longer: then it wraps, never cut (item 2) */
 #page-stages .st-goldrow .st-jobline.bad { padding: 0; color: var(--bad); }      /* an error line, or could not start: his red, the line itself the button (item 2) */
-#page-stages .st-jobpress { display: block; min-height: 44px; padding: 12px 16px; border: 0; border-radius: 14px; background: transparent; color: var(--bad); font-family: inherit; font-size: 15px; line-height: 19px; font-weight: 500; text-align: left; cursor: pointer; }      /* his red pays in size as the panel head's red line does (.st-panstate.red): 15 px, medium, its own face */
+#page-stages .st-jobpress { display: block; min-height: 44px; padding: 12px 16px; border: 0; border-radius: 14px; background: transparent; color: var(--bad); font-family: inherit; font-size: 17px; line-height: 20px; font-weight: 400; text-align: left; cursor: pointer; }      /* his red in the condensed face is 17 on 20, normal weight, as the card's red line (.st-cardv.red); his red in the mono face (the panel head, .st-panstate.red) stays 15 px medium (AMBER 12-01 1:53 pm) */
 #page-stages .st-jobpress:focus-visible { outline-offset: -2px; }
 #page-stages.st-frost .st-goldrow .st-jobline.st-glass { background: var(--glass-tint-deep); }
 #page-stages.st-frost .st-goldchip.st-glass { background: var(--glass-tint-strong); }
