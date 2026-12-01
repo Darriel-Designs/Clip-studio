@@ -117,7 +117,7 @@
 #page-stages .st-groups .g2 { padding-left: 4px; }
 
 /* ---------- the clips and what needs you: two columns, one hairline between ---------- */
-#page-stages .st-mid { display: grid; grid-template-columns: 1fr 344px; border-bottom: 1px solid var(--hair); }
+#page-stages .st-mid { display: grid; grid-template-columns: minmax(0, 1fr); border-bottom: 1px solid var(--hair); }      /* the Needs-you list alone since slice 3 */
 #page-stages .st-clips { padding: 12px 16px 8px 0; border-right: 1px solid var(--hair); min-width: 0; }
 #page-stages .st-clipshead, #page-stages .st-rowbtn { display: grid; grid-template-columns: 30px minmax(0, 1fr) 230px 160px 18px; align-items: center; column-gap: 10px; }
 #page-stages .st-clipshead { font-family: var(--font-label, var(--font)); font-size: 13px; color: var(--sub); padding: 0 8px 8px 8px; border-bottom: 1px solid var(--hair); }
@@ -149,7 +149,7 @@
 #page-stages .st-pair .word { color: var(--sub); }
 #page-stages .st-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
-#page-stages .st-needs { padding: 12px 0 8px 16px; min-width: 0; }
+#page-stages .st-needs { padding: 12px 0 8px 0; min-width: 0; }
 #page-stages .st-needshead { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 6px 0; font-size: 19px; font-weight: 500; color: var(--text); }
 #page-stages .st-needsn { font-family: var(--font-mono); font-size: 14px; color: var(--sub); }
 #page-stages .st-needsn.act { color: var(--bad); }      /* the second red mark: the real "needs you" count */

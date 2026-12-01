@@ -54,7 +54,7 @@
       // ---------- the studio floor (slice 1, 11-30): the first screen, one window high ----------
       // The rendered studio fills the page beside the strip; the sections that hold clips are left bright, an empty one dimmed, and where clips need him a red edge, a red
       // pool and one red number. Everything drawn comes from the answer's Stations (Stages-Model.ps1 Get-StStations: Key, Name, Count, Needs, State, Look, Number, Gold).
-      // Today's page (the rail, the lists, the desk, the clip view, the picker, Open its folder) follows below it, whole: a press on a section opens that stage's desk there.
+      // Below it stays only what is said nowhere else (slice 3, 12-01: the crumb, the short line, the count, the job's status line, the rail, the Needs-you list).
       // ONE picture: its address, its version and its size are named here and nowhere else. Change the picture -> change FLOOR.v (the window keeps a picture by its address).
       var FLOOR = { file: 'studio-floor-gold.jpg', v: '1', w: 2688, h: 1520 };
       FLOOR.src = '/static/img/' + FLOOR.file + '?v=' + FLOOR.v;
@@ -193,44 +193,40 @@
       function markFloor() { root.classList.toggle('st-atfloor', !floor.hidden && root.scrollTop < floor.offsetHeight - band.offsetHeight); }
       root.addEventListener('scroll', markFloor);
 
-      // the header: crumb, title, short line; on the right the recording picker, the folder, the one gold button
+      // the header: crumb, title, short line; on the right the recording's count. Slice 3 (12-01): what is reachable on the floor left this part of the page: Newer and
+      // Older (the title's menu), Open its folder and its line (the title's menu), the gold button (on the floor), the clips list (each section's panel, a clip's card,
+      // the Story desk, the Library), the desk (About this stage, in the panel). What stays here is what is said nowhere else: the crumb, the short line, the count, the
+      // job's status line, the rail and the Needs-you list (FORGE's spec part 3: kept until AMBER rules).
       var head = el('div', 'st-head');
       var headL = el('div', 'st-head-l'); var crumb = el('p', { id: 'st-crumb', cls: 'st-crumb' }); var title = el('h1', { id: 'st-title', cls: 'st-title' }); var sub = el('p', { id: 'st-sub', cls: 'st-sub' });
       headL.appendChild(crumb); headL.appendChild(title); headL.appendChild(sub);
       var headR = el('div', 'st-head-r');
       var picker = el('div', 'st-picker');
-      var newer = ui.button('Newer', { tip: 'A newer recording', onClick: function () { pickRec(-1); } }); newer.id = 'st-newer';
       var recCount = el('span', { id: 'st-reccount', cls: 'st-count' });
-      var older = ui.button('Older', { tip: 'An older recording', onClick: function () { pickRec(1); } }); older.id = 'st-older';
-      picker.appendChild(newer); picker.appendChild(recCount); picker.appendChild(older);
-      var folderB = ui.button('Open its folder', { tip: 'Shows where this recording\'s clips are kept. A page cannot open a folder window: the path is shown under the title.', onClick: function () { st.folder = !st.folder; drawFolder(); } }); folderB.id = 'st-folder';
+      picker.appendChild(recCount);
       var mainB = ui.mainButton('', { onClick: function () { doMain(); } }); mainB.id = 'st-main'; mainB.classList.add('st-main');
-      // the one gold button stands at the floor's foot right on a glass chip (page.css); it stays here in the reading order, after Open its folder
-      var goldChip = el('div', { id: 'st-goldchip', cls: 'st-goldchip st-glass' }); goldChip.appendChild(mainB);
-      headR.appendChild(picker); headR.appendChild(folderB); headR.appendChild(goldChip);
+      // the one gold button stands at the floor's foot right on a glass chip (page.css), in the floor itself: after the title, the panel and the title's menu in the reading order
+      var goldChip = el('div', { id: 'st-goldchip', cls: 'st-goldchip st-glass' }); goldChip.appendChild(mainB); floor.appendChild(goldChip);
+      headR.appendChild(picker);
       head.appendChild(headL); head.appendChild(headR); recView.appendChild(head);
-      var folderLine = el('p', { id: 'st-folderline', cls: 'st-line st-mono' }); folderLine.hidden = true; recView.appendChild(folderLine);
       var status = ui.statusLine(); status.root.id = 'st-status'; recView.appendChild(status.root);
 
       // the rail: the seven jobs
       var railWrap = el('div', 'st-railwrap');
       var groups = el('div', 'st-groups'); groups.appendChild(el('span', 'g1', 'The whole recording')); groups.appendChild(el('span', 'g2', 'Each clip, on its own')); railWrap.appendChild(groups);
-      var rail = ui.stageRail({ label: 'The seven jobs', onPick: function (v) { closePanel(false); openDesk(v, ''); } }); rail.root.id = 'st-rail'; railWrap.appendChild(rail.root);
+      var rail = ui.stageRail({ label: 'The seven jobs', onPick: function (v) { closePanel(false); openDesk(v, ''); } }); rail.root.id = 'st-rail'; railWrap.appendChild(rail.root);      // a job: its desk, in its section's panel on the floor
       recView.appendChild(railWrap);
 
-      // the clips and what needs you: two columns, one hairline between
+      // what needs you (the clips list left in slice 3: each clip is in its section's panel)
       var mid = el('div', 'st-mid');
-      var clipsCol = el('section', { cls: 'st-clips', attrs: { 'aria-label': 'Clips' } });
-      var clipsHead = el('div', 'st-clipshead'); clipsHead.appendChild(el('span', { id: 'st-clipscount', cls: 'c1' })); clipsHead.appendChild(el('span', 'c2', 'Where it is now')); clipsHead.appendChild(el('span', 'c3', 'Checks'));
-      clipsCol.appendChild(clipsHead);
-      var rows = el('div', { id: 'st-rows', cls: 'st-rows' }); clipsCol.appendChild(rows);
       var needsCol = el('section', { cls: 'st-needs', attrs: { 'aria-label': 'Needs you' } });
       var nh = el('h2', 'st-needshead'); nh.appendChild(document.createTextNode('Needs you')); nh.appendChild(el('span', { id: 'st-needsn', cls: 'st-needsn' })); needsCol.appendChild(nh);
       var needs = el('div', { id: 'st-needslist' }); needsCol.appendChild(needs);
-      mid.appendChild(clipsCol); mid.appendChild(needsCol); recView.appendChild(mid);
+      mid.appendChild(needsCol); recView.appendChild(mid);
 
-      // the chosen job's desk
-      var desk = el('section', { id: 'st-desk', cls: 'st-desk', attrs: { 'aria-label': 'The chosen job' } }); recView.appendChild(desk);
+      // the chosen job's desk: shown only in a section's panel (About this stage); out of it, it is in no place on the page
+      var desk = el('section', { id: 'st-desk', cls: 'st-desk', attrs: { 'aria-label': 'The chosen job' } });
+      function deskOut() { if (desk.parentNode) { desk.parentNode.removeChild(desk); } }
 
       // ---------- slice 2 (12-01): a section pressed opens its panel; the title opens its menu ----------
       // THE PANEL: glass at the floor's left under the title (s2: 26 px in and 140 px down in the floor, 340 wide, the same at 1448 and 1500). Its head is the stage as
@@ -308,7 +304,7 @@
       }
       function openPanel(k) {
         closeMenu(false);
-        if (!panel.hidden && pan.mode === 'desk') { recView.appendChild(desk); }
+        if (!panel.hidden && pan.mode === 'desk') { deskOut(); }
         pan.key = k; pan.mode = 'list'; pan.clip = ''; panel.hidden = false; root.classList.add('st-panelopen');
         drawPanel(); drawReds(stations);
         var first = panel.querySelector('#st-panlist button, #st-about'); if (first) { first.focus(); }
@@ -316,7 +312,7 @@
       function closePanel(focusBack) {
         if (panel.hidden) { return; }
         var k = pan.key;
-        if (pan.mode === 'desk') { recView.appendChild(desk); }      // today's desk goes back to its own place below the floor, whole
+        if (pan.mode === 'desk') { deskOut(); }      // the desk leaves the page with the panel (slice 3: it has no place below the floor)
         panel.hidden = true; pan.mode = 'list'; pan.key = ''; pan.clip = ''; root.classList.remove('st-panelopen'); drawReds(stations);
         if (focusBack && pressOf[k]) { pressOf[k].focus(); }
       }
@@ -327,12 +323,12 @@
       }
       function panToList(focus) {
         var was = pan.mode, clip = pan.clip;
-        if (was === 'desk') { recView.appendChild(desk); }
+        if (was === 'desk') { deskOut(); }
         pan.mode = 'list'; pan.clip = ''; drawPanel();
         if (focus) { var r = was === 'card' ? panList.querySelector('.st-panrow[data-key="' + cssKey(clip) + '"]') : null; (r || aboutB).focus(); }      // back to the row the card came from
       }
       function panToCard(key) {
-        if (pan.mode === 'desk') { recView.appendChild(desk); }
+        if (pan.mode === 'desk') { deskOut(); }
         pan.mode = 'card'; pan.clip = key; drawPanel(); panCard.scrollTop = 0; panBack.focus();
       }
       // the floor's way to one clip's card: the section its row stands at, its panel, the card (the gold 'See what needs you', Do 'clip'); a clip in no section's panel
@@ -343,8 +339,8 @@
         openPanel(row.Stage); panToCard(key);
       }
 
-      // THE TITLE'S MENU (s5): a small glass menu under the title: Newer, Older, Open its folder. Newer and Older are today's (pickRec, disabled exactly when today's
-      // buttons are); Open its folder does what today's does (the path, in today's words: the folder itself) and shows the path in the menu under it.
+      // THE TITLE'S MENU (s5): a small glass menu under the title: Newer, Older, Open its folder. Newer and Older are today's (pickRec, disabled exactly when the old
+      // buttons were: the newest and the oldest recording); Open its folder does what today's does (the path, in today's words: the folder itself) and shows the path in the menu under it.
       var titleMenu = el('div', { id: 'st-titlemenu', cls: 'st-titlemenu st-glass', attrs: { role: 'group', 'aria-label': 'The recording' } }); titleMenu.hidden = true;
       function menuItem(t, tip, fn) { var b = el('button', { cls: 'st-mi', text: t }); b.type = 'button'; ui.tip(b, tip); b.addEventListener('click', fn); titleMenu.appendChild(b); return b; }
       var newerM = menuItem('Newer', 'A newer recording', function () { closeMenu(true); pickRec(-1); }); newerM.id = 'st-mnewer';
@@ -355,11 +351,11 @@
       function openMenu() { closePanel(false); titleMenu.hidden = false; floorTitle.setAttribute('aria-expanded', 'true'); var f = titleMenu.querySelector('button:not([disabled])'); if (f) { f.focus(); } }
       function closeMenu(focusBack) { if (titleMenu.hidden) { return; } titleMenu.hidden = true; floorTitle.setAttribute('aria-expanded', 'false'); if (focusBack) { floorTitle.focus(); } }
       floorTitle.addEventListener('click', function () { if (titleMenu.hidden) { openMenu(); } else { closeMenu(true); } });
-      // a press on the bare floor (outside any section, the panel, the title and its menu) closes what is open
+      // a press on the bare floor (outside any section, the panel, the title and its menu, the gold button's chip) closes what is open
       floor.addEventListener('click', function (e) {
         var t = e.target;
         if (!t.isConnected) { return; }      // a press whose own control was redrawn under it (a row opening its card) is inside the panel, never on the bare floor
-        if (panel.contains(t) || titleMenu.contains(t) || floorTitle.contains(t) || (t.classList && t.classList.contains('st-press'))) { return; }
+        if (panel.contains(t) || titleMenu.contains(t) || floorTitle.contains(t) || goldChip.contains(t) || (t.classList && t.classList.contains('st-press'))) { return; }
         closeMenu(false); closePanel(false);
       });
 
@@ -392,25 +388,29 @@
         return load(true).then(function () { if (k && OUT[k] && st.view === 'rec') { openPanel(k); var r = panList.querySelector('.st-panrow[data-key="' + cssKey(key) + '"]'); if (r) { r.focus(); } } });
       }
       function openDesk(stage, clip) {
-        // while today's desk is in the panel, a desk's own act (a Desk on an action) changes the desk there, without scrolling
-        if (!panel.hidden && pan.mode === 'desk') { st.stage = stage; if (clip !== undefined) { st.desk = clip || ''; } st.said = null; if (OUT[stage]) { pan.key = stage; } return load(true).then(function () { drawPanel(); drawReds(stations); }); }
-        st.stage = stage; if (clip !== undefined) { st.desk = clip || ''; } st.said = null; showRec(); return load(true).then(function () { var e = $('st-desk'); if (e && e.scrollIntoView) { e.scrollIntoView({ block: 'start' }); } }); }
+        // while today's desk is in the panel, a desk's own act (a Desk on an action) changes the desk there, without scrolling; from anywhere else (the rail, a Needs-you
+        // button) the floor comes back to the top with that stage's panel open on its desk (slice 3: the desk has no other place)
+        var there = !panel.hidden && pan.mode === 'desk';
+        st.stage = stage; if (clip !== undefined) { st.desk = clip || ''; } st.said = null;
+        if (there) { if (OUT[stage]) { pan.key = stage; } }
+        else { if (st.view === 'clip') { showRec(); } root.scrollTop = 0; if (OUT[stage]) { openPanel(stage); pan.mode = 'desk'; panDesk.appendChild(desk); drawPanel(); panDesk.scrollTop = 0; panBack.focus(); } }
+        return load(true).then(function () { drawPanel(); drawReds(stations); });
+      }
 
       // ---------- the recording ----------
-      function drawFolder() { var d = st.data; folderLine.textContent = d && d.Rec ? d.Rec.Folder : ''; folderLine.hidden = !st.folder; folderB.setAttribute('aria-expanded', st.folder ? 'true' : 'false');
-        folderPath.textContent = folderLine.textContent; folderPath.hidden = !st.folder; folderM.setAttribute('aria-expanded', st.folder ? 'true' : 'false'); }
+      function drawFolder() { var d = st.data; folderPath.textContent = d && d.Rec ? d.Rec.Folder : ''; folderPath.hidden = !st.folder; folderM.setAttribute('aria-expanded', st.folder ? 'true' : 'false'); }
       function drawRec(d) {
         if (d.Empty) { empty.textContent = d.EmptyLine; ui.tip(empty, d.EmptyTip); empty.hidden = false; recView.hidden = true; clipView.hidden = true; floor.hidden = true; closePanel(false); closeMenu(false); markFloor(); return; }
         empty.hidden = true; if (st.view === 'rec') { recView.hidden = false; clipView.hidden = true; }
         st.rec = d.Rec.Name; st.stage = d.Stage;
         floor.hidden = st.view === 'clip'; titleWords.textContent = d.Rec.Title; drawScene(d.Stations);      // the clip view is a screen of its own: no floor behind it
         crumb.textContent = d.Rec.Crumb; title.textContent = d.Rec.Title; say(sub, d.Rec.Sub, d.Rec.SubTip);
-        picker.hidden = !(d.Count > 1); recCount.textContent = 'Recording ' + (d.Index + 1) + ' of ' + d.Count; newer.disabled = d.Index <= 0; older.disabled = d.Index >= d.Count - 1;
-        newerM.disabled = newer.disabled; olderM.disabled = older.disabled;      // the title's menu: disabled exactly when today's buttons are
+        picker.hidden = !(d.Count > 1); recCount.textContent = 'Recording ' + (d.Index + 1) + ' of ' + d.Count;
+        newerM.disabled = d.Index <= 0; olderM.disabled = d.Index >= d.Count - 1;      // the title's menu: disabled exactly when the old Newer and Older were
         drawFolder();
         var busy = jobRunning('main');
         mainB.setText(busy ? 'Handing on...' : d.Main.Text); mainB.disabled = busy; ui.tip(mainB, d.Main.Tip);
-        drawRail(d); drawRows(d); drawNeeds(d); drawDesk(d.Desk); drawPanel();
+        drawRail(d); drawNeeds(d); drawDesk(d.Desk); drawPanel();
       }
       function stateCls(s) { return 'is-' + String(s || 'not').replace(/\s+/g, '-'); }
       function drawRail(d) {
@@ -424,44 +424,7 @@
       }
       function caret(open) { var c = el('span', { cls: 'st-caret' + (open ? ' open' : ''), attrs: { 'aria-hidden': 'true' } }); c.appendChild(api.icon('chevron', 2)); return c; }
       function toggleKey(k) { st.open[k] = !st.open[k]; }
-      function drawRows(d) {
-        ui.clear(rows);
-        $('st-clipscount').textContent = d.ClipsHead;
-        if (!d.Rows.length) { rows.appendChild(ui.emptyLine(d.ClipsEmpty, d.ClipsEmptyTip)); return; }
-        d.Rows.forEach(function (r) {
-          var wrap = el('div', 'st-row ' + r.Kind + (st.open['row|' + r.Key] ? ' open' : ''));
-          var b = el('button', { cls: 'st-rowbtn', attrs: { 'aria-expanded': r.Kind === 'clip' ? (st.open['row|' + r.Key] ? 'true' : 'false') : null } }); b.type = 'button';
-          if (r.Kind !== 'clip') { b.removeAttribute('aria-expanded'); }
-          var thumb = el('span', 'thumb' + (r.Still ? '' : ' empty')); if (r.Still) { var im = el('img', { attrs: { alt: '' } }); im.loading = 'lazy'; im.src = '/media/still?path=' + encodeURIComponent(r.Still) + '&at=1'; thumb.appendChild(im); } b.appendChild(thumb);
-          var nm = el('span', 'name'); nm.appendChild(keepEnd(el('span', 'n1'), plain(r.Name))); b.appendChild(nm);
-          b.appendChild(keepEnd(el('span', 'where'), plain(r.Where).trim()));
-          b.appendChild(keepEnd(el('span', 'checks'), shortChecks(r.Checks)));
-          b.appendChild(caret(!!st.open['row|' + r.Key]));
-          if (r.Kind === 'clip') {
-            ui.tip(b, plain(r.Sub) + '. Press to open or close it.');
-            b.addEventListener('click', function () { toggleKey('row|' + r.Key); drawRows(st.data); var again = rows.querySelector('[data-key="' + cssKey(r.Key) + '"] .st-rowbtn'); if (again) { again.focus(); } });
-          } else {
-            ui.tip(b, (r.Tip ? plain(r.Tip) + ' ' : '') + 'Press to see the Story writer\'s desk.');
-            b.addEventListener('click', function () { closePanel(false); openDesk('story'); });
-          }
-          wrap.setAttribute('data-key', r.Key);
-          wrap.appendChild(b);
-          if (r.Kind === 'clip' && st.open['row|' + r.Key]) { wrap.appendChild(rowDetail(r)); }
-          rows.appendChild(wrap);
-        });
-      }
       function cssKey(k) { return String(k).replace(/["\\]/g, '\\$&'); }
-      function rowDetail(r) {
-        var dt = r.Detail, box = el('div', 'st-rowbody');
-        if (dt.Sub) { box.appendChild(line('', dt.Sub)); }
-        dt.Stages.forEach(function (s) { var g = el('div', 'st-pair ' + stateCls(s.State)); g.appendChild(el('span', 'k', s.Seat)); g.appendChild(whole(el('span', 'v'), s.Line)); box.appendChild(g); });
-        dt.Versions.forEach(function (v) { var g = el('div', 'st-pair'); g.appendChild(el('span', 'k', plain(v.Label))); g.appendChild(whole(el('span', 'v'), v.Said)); box.appendChild(g); });
-        var acts = el('div', 'st-acts');
-        acts.appendChild(ui.button('Open clip', { tip: 'See how it was made, and send it back with a note or pass it anyway.', onClick: function () { loadClip(r.Key); } }));
-        if (dt.HasChecks) { acts.appendChild(ui.button('See every check', { tip: 'Opens this clip\'s checks, with what each one measured.', onClick: function () { st.open['check|check|' + r.Key] = true; openDesk('check'); } })); }
-        box.appendChild(acts);
-        return box;
-      }
       function drawNeeds(d) {
         ui.clear(needs);
         var n = $('st-needsn'); n.textContent = d.Needs.Count ? '[' + d.Needs.Count + ']' : ''; n.classList.toggle('act', d.Needs.Act > 0);
