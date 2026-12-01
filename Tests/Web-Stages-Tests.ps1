@@ -193,10 +193,15 @@ else {
             $sum = 0; foreach ($s in @($j.Stations)) {
                 $sum += [int]$s.Count
                 if ([int]$s.Needs -gt [int]$s.Count) { throw "$($s.Key): Needs $($s.Needs) over Count $($s.Count)" }
-                $look = $(if ($s.Key -eq 'understand') { $(if ([string]$ref.Rail.understand.state -notin 'done', 'not used') { 'lit' } else { 'dark' }) } elseif ([int]$s.Needs) { 'red' } elseif ([int]$s.Count) { 'lit' } else { 'dark' })
+                $look = $(if ($s.Key -eq 'understand') { $(if ([string]$ref.Rail.understand.state -notin 'done', 'not used') { 'lit' } else { 'dark' }) } elseif ([int]$s.Needs -or $s.Gold) { 'red' } elseif ([int]$s.Count) { 'lit' } else { 'dark' })
                 Test-WsSame $s.Look $look "Look of $($s.Key)"
-                Test-WsSame $s.Number $(if ($look -eq 'red') { $s.Needs } elseif ($look -eq 'lit' -and $s.Key -ne 'understand') { $s.Count } else { $null }) "Number of $($s.Key)"
+                Test-WsSame $s.Number $(if ($look -eq 'red' -and [int]$s.Needs) { $s.Needs } elseif ($look -eq 'lit' -and $s.Key -ne 'understand') { $s.Count } else { $null }) "Number of $($s.Key)"
+                if ($s.Gold -isnot [bool]) { throw "$($s.Key) has no Gold" }
             }
+            # E2b: the floor points where the gold button points: at most one station is Gold, and exactly one when the gold action hands on (rest, handon)
+            $golds = @($j.Stations | Where-Object { $_.Gold }).Count
+            if ($golds -gt 1) { throw "$golds stations are Gold" }
+            if ([string]$j.Main.Do -in 'rest', 'handon') { Test-WsSame $golds 1 "Gold stations for Do $($j.Main.Do)" } else { Test-WsSame $golds 0 "Gold stations for Do $($j.Main.Do)" }
             $clipsIn = @($ref.Clips | Where-Object { [string]$_.Stages.post.state -ne 'done' }).Count; $waitIn = @($ref.Waiting | Where-Object { -not $_.HeldByYou }).Count
             Test-WsSame $sum ($clipsIn + $waitIn) 'the Counts add up'
             [void]$wsNotes.Add("E2 stations on $refName : $((@($j.Stations | ForEach-Object { "$($_.Key) $($_.Count)/$($_.Needs) $($_.Look)" })) -join ', ')")
@@ -330,6 +335,7 @@ else {
             $r = Post '/api/stages/cut' @{ rec = $refName; clip = $c1n; act = 'delete' }; if ($r.Status -ne 400) { throw "an unknown change answered $($r.Status)" }
             $r = Post '/api/stages/cut' @{ rec = $refName; clip = $c1n; act = 'putBack'; index = 0 }; if ($r.Status -ne 400) { throw "index 0 answered $($r.Status)" }
             $j3 = Get-WsJson $wv '/api/stages'; Test-WsSame $j3.Main.Do 'handon' 'the main button is Hand on once a clip is changed (as today)'
+            Test-WsSame (@($j3.Stations | Where-Object { $_.Gold } | ForEach-Object { "$($_.Key) $($_.Look)" }) -join ',') 'cut red' 'E2b: the changed clip''s desk (cut) is the one Gold station, red'
         }
         Check 'who is on top (top): Set-CrewTop writes reactionTop into the server''s settings.json; anything but left or right is 400' {
             $r = Post '/api/stages/top' @{ rec = $refName; top = 'right' }; if ($r.Status -ne 200) { throw "answered $($r.Status): $($r.Text)" }

@@ -238,7 +238,19 @@ function Get-StClipStation($cl) {
 # post, and the waiting moments he has not held back (a held-back moment, waiting or kept by the Story writer, is in no count); Needs = those of them that need
 # him. State: not-used | needs-you | waiting | done | empty (no 'working': nothing here reads the running jobs). Look and Number (AMBER 11-30): red with the
 # Needs, else lit with the Count, else dark with no number; Understand never carries a number (lit while the recording is not understood yet, else dark).
+# E2b (AMBER 11-30 9:55 pm): the floor points where the gold button points. Get-StGoldStation is the station whose desk the gold button hands on from, read in
+# Get-StMain's own order: waiting after Story (Do 'rest') -> story; a run stopped at a seat of his (Do 'handon') -> that seat's stage (Seats.ps1:33,236); only
+# clips he changed at a desk (Do 'handon', no seat) -> cut, where the engine files them and its desk button opens (Stages.ps1:675, Stages-Model.ps1:187).
+# Any other gold action (clip, made, review, home) belongs to no station. That station is Gold, and red even with nothing counted there: then with no number.
+function Get-StGoldStation($d) {
+    $cw = $d.CrewWait
+    if ($d.IsWaiting) { return 'story' }
+    if ($cw.Seat) { return (Get-CrewStageOfSeat ([string]$cw.Seat)) }
+    if (@($cw.Dirty).Count) { return 'cut' }
+    return ''
+}
 function Get-StStations($d, $rows) {
+    $gold = Get-StGoldStation $d
     $saved = @{}; foreach ($cl in @($d.Clips)) { if ([string]$cl.Stages.post.state -eq 'done') { $saved[[string]$cl.Clip] = $true } }
     $in = @($rows | Where-Object { ($_.Kind -eq 'clip' -and -not $saved.ContainsKey([string]$_.Key)) -or ($_.Kind -eq 'wait' -and $_.NeedsYou) })
     $out = @()
@@ -250,7 +262,9 @@ function Get-StStations($d, $rows) {
         if ($id -eq 'understand') { if ($rail -notin 'done', 'not used') { $look = 'lit' } }
         elseif ($need) { $look = 'red'; $num = $need }
         elseif ($count) { $look = 'lit'; $num = $count }
-        $out += [ordered]@{ Key = $id; Name = (Get-StageTitle $id); Count = $count; Needs = $need; State = $state; Look = $look; Number = $num }
+        $isGold = ($id -eq $gold -and $id -ne 'understand')
+        if ($isGold -and $look -ne 'red') { $look = 'red'; $num = $(if ($need -gt 0) { $need } else { $null }); $state = 'needs-you' }
+        $out += [ordered]@{ Key = $id; Name = (Get-StageTitle $id); Count = $count; Needs = $need; State = $state; Look = $look; Number = $num; Gold = [bool]$isGold }
     }
     return @($out)
 }

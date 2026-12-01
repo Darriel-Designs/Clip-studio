@@ -109,7 +109,8 @@ try {
             Test-SmtSame $s.Key $id "station $i Key"; Test-SmtSame $s.Name (Get-StageTitle $id) "Name of $id"
             Test-SmtSame "$($s.Count)|$($s.Needs)|$($s.State)|$($s.Look)|$($s.Number)" $want[$id] "Count|Needs|State|Look|Number of $id"
             if ($s.Look -eq 'dark' -and $null -ne $s.Number) { throw "$id is dark with a number" }
-            Test-SmtSame (@($s.Keys) -join ',') 'Key,Name,Count,Needs,State,Look,Number' "fields of $id"
+            Test-SmtSame (@($s.Keys) -join ',') 'Key,Name,Count,Needs,State,Look,Number,Gold' "fields of $id"
+            Test-SmtSame $s.Gold $false "Gold of $id (the gold action opens a clip: it belongs to no station)"
         }
         if ($null -ne @($p.Stations)[0].Number) { throw 'Understand carries a number' }
         $sum = (@($p.Stations) | ForEach-Object { $_.Count } | Measure-Object -Sum).Sum; Test-SmtSame $sum @($p.Rows | Where-Object { $_.Kind -eq 'clip' }).Count 'the Counts add up to the clip rows (none saved, no wait rows)'
@@ -134,10 +135,45 @@ try {
         Test-SmtSame $by.look '2|1|red|1' 'look: the desk wait is red, the changed clip a plain count'
         Test-SmtSame $by.post '0|0|dark|' 'post: the saved clip is in no count'
         Test-SmtSame (@($st | ForEach-Object { $_.Key }) -join ',') 'understand,story,cut,look,sound,check,post' 'the order'
+        Test-SmtSame (Get-StMain $db @($db.ReadyToWatch)).Do 'rest' 'E2b: the gold action hands on after Story'
+        Test-SmtSame (@($st | Where-Object { $_.Gold } | ForEach-Object { $_.Key }) -join ',') 'story' 'E2b: story alone is Gold, red with its number'
         $sum = ($st | ForEach-Object { $_.Count } | Measure-Object -Sum).Sum
         $clipsIn = @($db.Clips | Where-Object { [string]$_.Stages.post.state -ne 'done' }).Count; $waitIn = @($db.Waiting | Where-Object { -not $_.HeldByYou }).Count
         Test-SmtSame $sum ($clipsIn + $waitIn) 'the Counts add up to the clips not saved and the waiting moments not held back'
         Test-SmtSame $sum 3 'three in all'
+    }
+    # E2b (AMBER 11-30 9:55 pm): the floor points where the gold button points. Made-up folders, one per gold action.
+    function Get-SmtGold([string]$Name, $Clips, $Story) {
+        $x = New-SmtDir $Name $Clips; if ($Story) { [IO.File]::WriteAllText((Join-Path $x.Dir 'story.json'), ($Story | ConvertTo-Json -Depth 9), $smtUtf8) }
+        $dd = Get-RecordingStages $x.Dir; $st = @(Get-StStations $dd @(Get-StRows $dd))
+        return [pscustomobject]@{ Do = [string](Get-StMain $dd @($dd.ReadyToWatch)).Do; Gold = (@($st | Where-Object { $_.Gold } | ForEach-Object { $_.Key }) -join ','); By = $st; Keys = (@($st | ForEach-Object { @($_.Keys) -join ',' }) | Select-Object -Unique) }
+    }
+    function Get-SmtLook($g, [string]$k) { $s = @($g.By | Where-Object { $_.Key -eq $k })[0]; return "$($s.Count)|$($s.Needs)|$($s.State)|$($s.Look)|$($s.Number)|$($s.Gold)" }
+    Check 'E2b: waiting after Story with every waiting moment held back by him: story is red with NO number (never a 0), Gold; no other station Gold' {
+        $story = [pscustomobject]@{ momentBy = 'the rules'; highlights = @([pscustomobject]@{ StartSec = 60; Length = 30; Source = 'rules'; hold = [pscustomobject]@{ by = 'you'; at = '2031-01-02T05:00:00' } }); held = @(); notes = @() }
+        $g = Get-SmtGold 'g-held' @() $story
+        Test-SmtSame $g.Do 'rest' 'the gold action'; Test-SmtSame $g.Gold 'story' 'Gold'
+        Test-SmtSame (Get-SmtLook $g 'story') '0|0|needs-you|red||True' 'story'
+        if ($null -ne @($g.By | Where-Object { $_.Key -eq 'story' })[0].Number) { throw 'story carries a number' }
+    }
+    Check 'E2b: a run stopped at the Designer''s desk (Do handon): look is Gold and red with its own number; clips he changed at a desk and nothing waiting (Do handon): cut is Gold, red, no number' {
+        $c = New-SmtClip '2031-01-02 03-04-05 highlight 01 at 0-01-40' 'At the desk' 'passed'; $c | Add-Member -NotePropertyName seatWait -NotePropertyValue ([pscustomobject]@{ seat = 'designer'; at = '2031-01-02T05:00:00' })
+        $g = Get-SmtGold 'g-seat' @($c) $null
+        Test-SmtSame $g.Do 'handon' 'the gold action at the desk'; Test-SmtSame $g.Gold 'look' 'Gold at the desk'; Test-SmtSame (Get-SmtLook $g 'look') '1|1|needs-you|red|1|True' 'look at the desk'
+        $c2 = New-SmtClip '2031-01-02 03-04-05 highlight 01 at 0-01-40' 'Changed by him' 'passed'; $c2 | Add-Member -NotePropertyName seatDirty -NotePropertyValue ([pscustomobject]@{ seat = 'editor'; at = '2031-01-02T05:00:00' })
+        $g2 = Get-SmtGold 'g-dirty' @($c2) $null
+        Test-SmtSame $g2.Do 'handon' 'the gold action for a changed clip'; Test-SmtSame $g2.Gold 'cut' 'Gold for a changed clip'
+        $cut = Get-SmtLook $g2 'cut'; if ($cut -notmatch '^\d+\|0\|needs-you\|red\|\|True$') { throw "cut: $cut" }
+    }
+    Check 'E2b: a gold action that belongs to no station (made, review, home): no station is Gold, and nothing is made red for it' {
+        $g = Get-SmtGold 'g-made' @((New-SmtClip '2031-01-02 03-04-05 highlight 01 at 0-01-40' 'A written headline' 'passed')) $null
+        Test-SmtSame $g.Do 'made' 'watch in the library'; Test-SmtSame $g.Gold '' 'Gold (made)'; if (@($g.By | Where-Object { $_.Look -eq 'red' }).Count) { throw 'a red station' }
+        $c = New-SmtClip '2031-01-02 03-04-05 highlight 01 at 0-01-40' 'Saved one' 'passed'; $c | Add-Member -NotePropertyName status -NotePropertyValue 'saved'
+        $g = Get-SmtGold 'g-review' @($c) $null
+        Test-SmtSame $g.Do 'review' 'open found clips'; Test-SmtSame $g.Gold '' 'Gold (review)'; if (@($g.By | Where-Object { $_.Look -eq 'red' }).Count) { throw 'a red station' }
+        $g = Get-SmtGold 'g-home' @() $null
+        Test-SmtSame $g.Do 'home' 'go to recordings'; Test-SmtSame $g.Gold '' 'Gold (home)'; if (@($g.By | Where-Object { $_.Look -eq 'red' }).Count) { throw 'a red station' }
+        Test-SmtSame $g.Keys 'Key,Name,Count,Needs,State,Look,Number,Gold' 'the fields'
     }
     Check 'AUDIT 7 at the source: a stopped clip with no headline is named by its song and time in the engine''s own Needs text, never "Clip 3"' {
         $n = @($smtRa.Needs | Where-Object { $_.Kind -eq 'stopped' -and $_.Stage -eq 'check' })[0]; if (-not $n) { throw 'no stopped clip in the Needs list' }
