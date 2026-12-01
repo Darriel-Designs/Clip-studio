@@ -1276,6 +1276,51 @@ return { x: x, y: y, at: at ? at.tagName + '.' + at.className : 'nothing' };
                 } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
                 [void]$wsNotes.Add("(B3) the Check row's fold arrow: $($seen -join '; ')")
             }
+            # (C) the check lines of an open Check row (page.js drawCheck, .st-ck; the Check desk is the only desk that draws them: Desks-Model.ps1 T = 'check'). Measured
+            # before on the fresh recordings at 1448 x 860: the grid gave the value's auto column 234 px and the name's column 0 px, so the name stood one word to a line over
+            # the value; the same at b6f111a; on the page before the panel (921909c) the desk was 1320 px wide and the name's column 848 px.
+            Check '(C): every check line of an open Check row reads in the panel: no two of its text boxes overlap, the name''s column is 120 px or more (or the name is one line), the state mark beside the name, nothing cut, the list scrolls inside the panel (1448 x 860 and 1500 x 950, every row opened)' {
+                $seen = @()
+                try {
+                    foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                        [void](Invoke-WebCdp $ep 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $ep "innerWidth === $($sz[0])" 5000); Wait-StMs 300
+                        $o = Invoke-WebJsBody $ep (@'
+var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, S = window.ClipStudioStages;
+S.panel.close(); await w(100); document.querySelector('#st-scene .st-press[data-key=check]').dispatchEvent(new MouseEvent('click', { bubbles: true })); await w(200); document.getElementById('st-about').click();
+for (var i = 0; i < 80 && !(S.state.data.Desk && S.state.data.Desk.Stage === 'check' && document.querySelector('#st-pandesk .st-ckbtn')); i++) { await w(100); } await w(300);
+function tr(el) { var out = [], wk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); while (wk.nextNode()) { var n = wk.currentNode; if (!n.textContent.trim()) { continue; } var rg = document.createRange(); rg.selectNodeContents(n); Array.prototype.forEach.call(rg.getClientRects(), function (q) { if (q.width && q.height) { out.push(q); } }); } return out; }
+function hit(a, b) { return a.some(function (p) { return b.some(function (q) { return p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5; }); }); }
+var n0 = document.querySelectorAll('#st-pandesk .st-ckbtn').length, out = { rows: n0, lines: [], bad: [], minCol: null, scrolls: [], panelOk: true };
+for (var j = 0; j < n0; j++) {
+  var b = document.querySelectorAll('#st-pandesk .st-ckbtn')[j]; if (b.getAttribute('aria-expanded') !== 'true') { b.click(); await w(250); }
+  b = document.querySelectorAll('#st-pandesk .st-ckbtn')[j];
+  var D = document.getElementById('st-pandesk'), P = document.getElementById('st-panel'), pr = P.getBoundingClientRect(), edge = D.getBoundingClientRect().left + D.clientLeft + D.clientWidth;
+  out.scrolls.push(D.scrollHeight > D.clientHeight && getComputedStyle(D).overflowY === 'auto'); if (pr.bottom > innerHeight + 0.5 || pr.top < -0.5) { out.panelOk = false; }
+  Array.prototype.forEach.call(b.parentElement.querySelectorAll('.st-ck'), function (l) {
+    var m = l.querySelector('.mark'), n = l.querySelector('.name'), v = l.querySelector('.val'), nt = tr(n), vt = tr(v), mr = m.getBoundingClientRect(), nr = n.getBoundingClientRect(), vr = v.getBoundingClientRect(), lr = l.getBoundingClientRect();
+    var rg = document.createRange(); rg.setStart(n.firstChild, 0); rg.setEnd(n.firstChild, 1); var fl = rg.getBoundingClientRect(), lines = Math.round(nr.height / (fl.bottom - fl.top));
+    var x = { row: j, name: n.textContent, val: v.textContent, col: Math.round(nr.width * 10) / 10, lines: lines, overlap: hit(nt, vt), markOnText: hit([mr], nt.concat(vt)), markBeside: mr.right <= nr.left + 0.5 && (mr.top + mr.bottom) / 2 >= fl.top - 0.5 && (mr.top + mr.bottom) / 2 <= fl.bottom + 0.5,
+      cut: n.scrollWidth > n.clientWidth + 1 || v.scrollWidth > v.clientWidth + 1 || lr.right > edge + 0.5 || nt.concat(vt).some(function (q) { return q.right > edge + 0.5 || q.left < lr.left - 0.5; }), valUnder: vr.top >= nr.bottom - 0.5 };
+    out.lines.push(x); if (out.minCol === null || x.col < out.minCol) { out.minCol = x.col; }
+    if (x.overlap || x.markOnText || !x.markBeside || x.cut || (x.col < 120 && x.lines > 1)) { out.bad.push(x); }
+  });
+}
+D = document.getElementById('st-pandesk'); var first = D.querySelector('.st-ck'); if (first) { var r = first.getBoundingClientRect(), c = D.getBoundingClientRect(); D.scrollTop += Math.round(r.top - c.top - 60); await w(300); }
+if (document.activeElement) { document.activeElement.blur(); }
+return out;
+'@)
+                        if ([int]$o.rows -lt 1) { throw "$($sz[0]): the Check desk has no row to open" }
+                        $lines = @($o.lines); if (-not $lines.Count) { throw "$($sz[0]): the open rows drew no check line" }
+                        foreach ($x in @($o.bad)) { throw "$($sz[0]): row $($x.row), '$($x.name)' / '$($x.val)': overlap $($x.overlap), the mark on words $($x.markOnText), the mark beside the name $($x.markBeside), cut $($x.cut), the name's column $($x.col) px on $($x.lines) line(s)" }
+                        if (@($o.scrolls | Where-Object { -not $_ }).Count) { throw "$($sz[0]): with the rows open the list does not scroll inside the panel ($(@($o.scrolls) -join ', '))" }
+                        if (-not $o.panelOk) { throw "$($sz[0]): with the rows open the panel leaves the window" }
+                        Save-StShot "C-open-row-checks-after-$($sz[0])x$($sz[1])-testpage.png"
+                        $seen += "$($sz[0]): $($o.rows) rows opened, $($lines.Count) check lines, the name's column $([Math]::Round([double]$o.minCol, 1)) px at its narrowest, the value under the name in $(@($lines | Where-Object { $_.valUnder }).Count) of them, the longest name on $((@($lines | ForEach-Object { [int]$_.lines }) | Measure-Object -Maximum).Maximum) line(s)"
+                        [void](Invoke-StJs 'Array.prototype.forEach.call(document.querySelectorAll("#st-pandesk .st-ckbtn"), function (b) { if (b.getAttribute("aria-expanded") === "true") { b.click(); } }); true'); Wait-StMs 300
+                    }
+                } finally { [void](Invoke-WebCdp $ep 'Emulation.clearDeviceMetricsOverride' @{}); [void](Invoke-StJs 'window.ClipStudioStages.panel.close(); true'); Wait-StMs 300 }
+                [void]$wsNotes.Add("(C) the open Check rows' check lines: $($seen -join '; ')")
+            }
             # ---------- 'Recording N of M' in the title's menu with two recordings (AMBER 12-01 8:46 am, item 5 (C)) ----------
             # page.js drawRec: menuCount says 'Recording ' + (Index + 1) + ' of ' + Count and is hidden unless Count > 1 (the header's own rule). The test recording is one, so
             # the slice 3b ruling 1 check proves the one-recording case; here the page is given a made-up answer of two recordings (the page's own /api/stages answer, with

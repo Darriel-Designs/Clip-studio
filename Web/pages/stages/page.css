@@ -97,6 +97,13 @@
 #page-stages .st-pandesk .st-howcols .col { padding: 0; }
 #page-stages .st-pandesk .st-howcols .col + .col { border-left: 0; border-top: 1px solid var(--hair); }
 #page-stages .st-pandesk .st-takeout .ui-field { width: 140px; }
+/* a check's line in an open Check row (page.js drawCheck, .st-ck): on today's wide page its name and its measured value sit side by side (16px, 1fr, auto); in the panel the
+   value's auto column took the whole width (234 px at 1448 x 860), the name's 1fr column got 0 px, and the name's words, one to a line, lay over the value (C). In the panel
+   the value goes UNDER the name at the line's full width, as (F) did for reasons; the state mark stays beside the name */
+#page-stages .st-pandesk .st-ck { grid-template-columns: 16px minmax(0, 1fr); row-gap: 2px; padding: 6px 0; }
+#page-stages .st-pandesk .st-ck .name { grid-column: 2; grid-row: 1; min-width: 0; overflow-wrap: anywhere; }
+#page-stages .st-pandesk .st-ck .mark { grid-column: 1; grid-row: 1; }
+#page-stages .st-pandesk .st-ck .val { grid-column: 2; grid-row: 2; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 #page-stages p { margin: 0; }
 #page-stages .ui-chip { font-size: 12px; line-height: 16px; }      /* mono is never under 12 px */
 #page-stages .st-line { font-size: 14px; line-height: 19px; color: var(--sub); margin: 4px 0 0 0; }
