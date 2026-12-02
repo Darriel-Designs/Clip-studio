@@ -197,7 +197,13 @@
       }
       // slice 2: a press on a section opens its panel (a press on the open one closes it, on another switches)
       function pressStation(k) { floorPressed(); if (!panel.hidden && pan.key === k) { closePanel(true); } else { openPanel(k); } }
-      if (window.ResizeObserver) { new ResizeObserver(function () { placeFloor(); requestAnimationFrame(markFloor); }).observe(floor); } else { window.addEventListener('resize', function () { placeFloor(); markFloor(); }); }      // markFloor a frame later, never inside the observer's own callback (it resizes the shell's tool line, which app.js observes)
+      // The floor's size watcher changes nothing in the frame it is told about: a box a ResizeObserver callback resizes, no deeper than the box it was told about, is the
+      // browser's 'ResizeObserver loop' error (MacWalk 12-01; measured: markFloor in the callback resized the shell's tool line, which app.js observes, on every arrival).
+      // The callback only asks for ONE next frame (one pending at a time), and that frame places the floor and marks it. The first paint is placed at once, not by the
+      // watcher: drawScene places it, and so does entering the page (the floor's size is known there, before the frame is drawn).
+      var placing = 0;
+      function placeNextFrame() { if (placing) { return; } placing = requestAnimationFrame(function () { placing = 0; placeFloor(); markFloor(); }); }
+      if (window.ResizeObserver) { new ResizeObserver(placeNextFrame).observe(floor); } else { window.addEventListener('resize', function () { placeFloor(); markFloor(); }); }
 
       // ---------- the structure ----------
       // Slice 3b (AMBER 12-01 5:56 am, rulings 5, 6 and 8): the floor is the whole page. Nothing is below it any more: the crumb and 'Nothing is waiting...' are dropped;
@@ -767,6 +773,7 @@
         var want = params.clip ? String(params.clip) : '', isPath = PATH.test(want);
         if (params.rec) { st.rec = String(params.rec); st.stage = ''; st.desk = ''; }
         if (params.rec || want) { st.view = 'rec'; st.clip = null; clipView.hidden = true; }
+        placeFloor();      // the page is shown: the floor placed for its size now, before the first frame is drawn (the size watcher places it a frame after it is told)
         var p = load(false);
         if (isPath && !params.rec) {
           p = p.then(function (d) { var r = d && d.Recs ? recOfFile(want, d.Recs) : ''; if (r && d.Rec && r !== d.Rec.Name) { st.rec = r; st.stage = ''; st.desk = ''; return load(false); } return d; });

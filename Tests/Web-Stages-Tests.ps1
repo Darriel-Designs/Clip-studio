@@ -2204,6 +2204,54 @@ return out;
                     }
                 }
             }
+            # ---------- (G): the floor's size watcher changes nothing in the frame it is told about ----------
+            # MacWalk's bare-Mac pass (12-01) raised 'ResizeObserver loop completed with undelivered notifications' arriving on Stages from Home, Post and Review by the
+            # strip's Stages button, the missing-tool line drawn. The same here, on this pretend Mac (-NoTools: the line is drawn): a window 'error' listener is put in the page
+            # before any script of it, and is first shown to catch a real loop (a box whose own watcher resizes it); then at 1448 x 860 and 1500 x 950, menu folded and open,
+            # Stages is reached three times from each of Home, Post and Review, and the window is resized to the other size and back twice with Stages shown. No such error.
+            Check 'the floor''s size watcher: arriving on Stages from Home, Post and Review (the strip''s Stages button) and resizing the window between 1448 x 860 and 1500 x 950, menu folded and open, the missing-tool line drawn, raises no ResizeObserver loop error (the listener is first shown to catch one)' {
+                $roHook = '(function () { if (window.__stRo) { return; } var a = window.__stRo = []; window.addEventListener("error", function (e) { if (/ResizeObserver/.test(String(e.message || ""))) { a.push(String(e.message) + " (on " + ((window.ClipStudio && ClipStudio.menu) ? ClipStudio.menu.page : "?") + ")"); } }, true); })();'
+                $roLoopJs = 'var d = document.createElement("div"); d.style.cssText = "position:absolute;left:0;top:0;width:10px;height:10px"; document.body.appendChild(d); var n = 0, o = new ResizeObserver(function () { if (n++ < 3) { d.style.width = (10 + n) + "px"; } }); o.observe(d); await new Promise(function (r) { setTimeout(r, 400); }); o.disconnect(); d.parentNode.removeChild(d); return window.__stRo.splice(0);'
+                $roArriveJs = @'
+var w = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); }, out = [], froms = ['home', 'post', 'review'];
+for (var round = 0; round < 3; round++) {
+  for (var i = 0; i < froms.length; i++) {
+    if (ClipStudio.menu.page !== froms[i]) { await ClipStudio.showPage(froms[i]); }
+    await w(400);
+    document.querySelector('#menu-strip button[data-strip="stages"]').click();
+    var t0 = Date.now(), ps = function () { return document.getElementById('page-stages'); };
+    while (Date.now() - t0 < 15000 && !(ClipStudio.menu.page === 'stages' && ps() && !ps().hidden && document.querySelectorAll('#st-dimmask path').length)) { await w(50); }
+    await w(400); out.push(froms[i] + '>' + ClipStudio.menu.page);
+  }
+}
+return out;
+'@
+                $hid = [string](Invoke-WebCdp $et 'Page.addScriptToEvaluateOnNewDocument' @{ source = $roHook }).identifier
+                try {
+                    $proved = @(); $raised = @(); $arrived = 0; $resized = 0
+                    foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                        $other = $(if ($sz[0] -eq 1448) { @(1500, 950) } else { @(1448, 860) })
+                        foreach ($mn in 'folded', 'open') {
+                            $at = "$($sz[0]) x $($sz[1]), menu $mn"
+                            [void](Invoke-WebCdp $et 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false })
+                            [void](Invoke-WebCdp $et 'Page.navigate' @{ url = "$($wt.Url)&page=home&menu=$mn" }); Wait-WebReady $et 'home' 40
+                            if (-not [bool](Invoke-WebJs $et '!!window.__stRo')) { throw "$at : the error listener is not in the page" }
+                            if (-not $proved.Count) { $proved = @(Invoke-WebJsBody $et $roLoopJs); if (-not $proved.Count) { throw 'the listener did not catch a real ResizeObserver loop (a box whose own watcher resizes it): the check could see nothing' } }
+                            $went = @(Invoke-WebJsBody $et $roArriveJs 180000)
+                            $bad = @($went | Where-Object { $_ -notmatch '>stages$' }); if ($went.Count -ne 9 -or $bad.Count) { throw "$at : Stages was not reached every time: $($went -join ', ')" }; $arrived += $went.Count
+                            for ($j = 0; $j -lt 2; $j++) {
+                                foreach ($s2 in @($other, $sz)) { [void](Invoke-WebCdp $et 'Emulation.setDeviceMetricsOverride' @{ width = $s2[0]; height = $s2[1]; deviceScaleFactor = 1; mobile = $false }); [void](Wait-WebJs $et "innerWidth === $($s2[0]) && innerHeight === $($s2[1])" 5000); Start-Sleep -Milliseconds 400; $resized++ }
+                            }
+                            $raised += @(Invoke-WebJsBody $et 'return window.__stRo.splice(0);') | ForEach-Object { "$at : $_" }
+                        }
+                    }
+                    [void]$wsNotes.Add("(G) the floor's size watcher: the listener caught a made loop ('$($proved[0])'); arriving on Stages $arrived times and $resized resizes raised $($raised.Count) ResizeObserver error(s)")
+                    if ($raised.Count) { throw "raised: $($raised -join ' || ')" }
+                } finally {
+                    try { [void](Invoke-WebCdp $et 'Page.removeScriptToEvaluateOnNewDocument' @{ identifier = $hid }) } catch { }
+                    try { [void](Invoke-WebCdp $et 'Emulation.clearDeviceMetricsOverride' @{}) } catch { }
+                }
+            }
         } catch { $script:fail++; Write-Output "  FAIL  the title's place and the tool line: the check could not be set up  ->  $($_.Exception.Message)" }
         finally { if ($et) { Stop-WebEdge $et }; if ($en) { Stop-WebEdge $en }; if ($wt) { Stop-WsServer $wt }; if ($wn) { Stop-WsServer $wn } }
     }
