@@ -197,13 +197,15 @@
       }
       // slice 2: a press on a section opens its panel (a press on the open one closes it, on another switches)
       function pressStation(k) { floorPressed(); if (!panel.hidden && pan.key === k) { closePanel(true); } else { openPanel(k); } }
-      // The floor's size watcher changes nothing in the frame it is told about: a box a ResizeObserver callback resizes, no deeper than the box it was told about, is the
-      // browser's 'ResizeObserver loop' error (MacWalk 12-01; measured: markFloor in the callback resized the shell's tool line, which app.js observes, on every arrival).
-      // The callback only asks for ONE next frame (one pending at a time), and that frame places the floor and marks it. The first paint is placed at once, not by the
-      // watcher: drawScene places it, and so does entering the page (the floor's size is known there, before the frame is drawn).
-      var placing = 0;
-      function placeNextFrame() { if (placing) { return; } placing = requestAnimationFrame(function () { placing = 0; placeFloor(); markFloor(); }); }
-      if (window.ResizeObserver) { new ResizeObserver(placeNextFrame).observe(floor); } else { window.addEventListener('resize', function () { placeFloor(); markFloor(); }); }
+      // The floor's size watcher places the picture in the frame it is told about and marks the floor a frame later (AMBER 12-02 2:21 am: place in the same frame,
+      // mark a frame later). Placed a frame late, the picture was painted at the old size for a frame during a resize (up to 8 px off at 12 px a frame, 30 at 40).
+      // placeFloor only writes boxes inside the floor (the picture, its grounds, the number chips: all absolute, the floor clips them), so it resizes no box at the
+      // floor's depth or above. markFloor toggles st-atfloor, which resizes the shell's tool line (app.js observes it): run in the callback, that is the browser's
+      // 'ResizeObserver loop' error (MacWalk 12-01, measured on every arrival), so it waits for ONE next frame (one pending at a time). The first paint is placed at
+      // once, not by the watcher: drawScene places it, and so does entering the page (the floor's size is known there, before the frame is drawn).
+      var marking = 0;
+      function markNextFrame() { if (marking) { return; } marking = requestAnimationFrame(function () { marking = 0; markFloor(); }); }
+      if (window.ResizeObserver) { new ResizeObserver(function () { placeFloor(); markNextFrame(); }).observe(floor); } else { window.addEventListener('resize', function () { placeFloor(); markFloor(); }); }
 
       // ---------- the structure ----------
       // Slice 3b (AMBER 12-01 5:56 am, rulings 5, 6 and 8): the floor is the whole page. Nothing is below it any more: the crumb and 'Nothing is waiting...' are dropped;

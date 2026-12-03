@@ -2252,6 +2252,61 @@ return out;
                     try { [void](Invoke-WebCdp $et 'Emulation.clearDeviceMetricsOverride' @{}) } catch { }
                 }
             }
+            # ---------- (H): the floor is placed in the frame its size changes ----------
+            # AMBER 12-02 2:21 am: during a resize the picture was painted a frame late, at the old size (up to 8 px off at 12 px a frame). The page's floor watcher
+            # places the picture in its own callback. Measured in the page: a ResizeObserver of this check's own on the floor, made AFTER the page's (so its callback
+            # runs after the page's in the same delivery, before that frame is painted), reads the picture's box and the number chips against where the floor's client
+            # box puts them (the floor's fit, scaled evenly and centred). At 1448 x 860 and 1500 x 950, menu folded and open, the window is stepped to the other size and
+            # back, and 12 px wider and back: every delivery 1 px or less off, a delivery seen for every step, and no ResizeObserver error in the page.
+            Check 'the floor is placed in the frame its size changes: after a window size step (to the other size and back, 12 px and back) the picture and its number chips are where the new floor box puts them in the very delivery that tells of it (1 px or less), at 1448 x 860 and 1500 x 950, menu folded and open, with no ResizeObserver error' {
+                $hSetJs = @'
+if (window.__stH) { window.__stH.o.disconnect(); }
+var S = window.ClipStudioStages.floor, FIT = S.fit, FW = S.file.w, FH = S.file.h, fl = document.getElementById('st-floor'), sc = document.getElementById('st-scene');
+var H = window.__stH = { recs: [], errs: [] };
+window.addEventListener('error', function (e) { if (/ResizeObserver/.test(String(e.message || ''))) { H.errs.push(String(e.message)); } }, true);
+H.o = new ResizeObserver(function () {
+  var bw = fl.clientWidth, bh = fl.clientHeight; if (!bw || !bh) { return; }
+  var fw = FIT[2] - FIT[0], fh = FIT[3] - FIT[1], k = Math.min(bw / fw, bh / fh), ox = (bw - fw * k) / 2 - FIT[0] * k, oy = (bh - fh * k) / 2 - FIT[1] * k;
+  var fr = fl.getBoundingClientRect(), sr = sc.getBoundingClientRect(), x0 = fr.left + fl.clientLeft, y0 = fr.top + fl.clientTop;
+  var g = Math.max(Math.abs(sr.left - x0 - ox), Math.abs(sr.top - y0 - oy), Math.abs(sr.right - x0 - (ox + FW * k)), Math.abs(sr.bottom - y0 - (oy + FH * k))), cg = 0, n = 0;
+  Array.prototype.forEach.call(document.querySelectorAll('#st-floor .st-chips .st-num'), function (c) { var f = S.outlines[c.getAttribute('data-key')].press[3], r = c.getBoundingClientRect(); n++;
+    cg = Math.max(cg, Math.abs(r.left - x0 - (ox + f[0] * k + 6)), Math.abs(r.top - y0 - (oy + f[1] * k - 50))); });
+  H.recs.push({ bw: bw, bh: bh, gap: Math.round(g * 100) / 100, chipGap: Math.round(cg * 100) / 100, chips: n });
+});
+H.o.observe(fl);
+return 'set';
+'@
+                $hMax = 1.0; $hSeen = 0; $hWorst = 0.0; $hWorstChip = 0.0; $hChips = 0; $bad = @()
+                try {
+                    foreach ($sz in @(@(1448, 860), @(1500, 950))) {
+                        $other = $(if ($sz[0] -eq 1448) { @(1500, 950) } else { @(1448, 860) })
+                        foreach ($mn in 'folded', 'open') {
+                            $at = "$($sz[0]) x $($sz[1]), menu $mn"
+                            [void](Invoke-WebCdp $et 'Emulation.setDeviceMetricsOverride' @{ width = $sz[0]; height = $sz[1]; deviceScaleFactor = 1; mobile = $false })
+                            [void](Invoke-WebCdp $et 'Page.navigate' @{ url = "$($wt.Url)&page=stages&menu=$mn" }); Wait-WebReady $et 'stages' 40
+                            if (-not (Wait-WebJs $et "document.querySelectorAll('#st-dimmask path').length > 0 && !!document.getElementById('st-scene').style.width" 20000)) { throw "$at : the floor was not drawn" }
+                            Start-Sleep -Milliseconds 400
+                            [void](Invoke-WebJsBody $et $hSetJs); Start-Sleep -Milliseconds 300
+                            foreach ($s2 in @($other, $sz, @(($sz[0] + 12), $sz[1]), $sz)) {
+                                [void](Invoke-WebJs $et 'window.__stH.recs.length = 0; 1')
+                                [void](Invoke-WebCdp $et 'Emulation.setDeviceMetricsOverride' @{ width = $s2[0]; height = $s2[1]; deviceScaleFactor = 1; mobile = $false })
+                                [void](Wait-WebJs $et "innerWidth === $($s2[0]) && innerHeight === $($s2[1])" 5000); Start-Sleep -Milliseconds 400
+                                $h = Invoke-WebJsBody $et 'var f = document.getElementById("st-floor"); return { recs: window.__stH.recs.slice(0), errs: window.__stH.errs.slice(0), bw: f.clientWidth, bh: f.clientHeight };'
+                                $step = "$at, to $($s2[0]) x $($s2[1])"
+                                if (-not @($h.recs | Where-Object { $_.bw -eq $h.bw -and $_.bh -eq $h.bh }).Count) { $bad += "$step : no delivery told of the floor's new box $($h.bw) x $($h.bh)"; continue }
+                                foreach ($r in @($h.recs)) {
+                                    $hSeen++; if ([double]$r.gap -gt $hWorst) { $hWorst = [double]$r.gap }; if ([double]$r.chipGap -gt $hWorstChip) { $hWorstChip = [double]$r.chipGap }; $hChips = [Math]::Max($hChips, [int]$r.chips)
+                                    if ([double]$r.gap -gt $hMax -or [double]$r.chipGap -gt $hMax) { $bad += "$step : in the delivery for floor $($r.bw) x $($r.bh) the picture is $($r.gap) px and a chip $($r.chipGap) px from their place" }
+                                }
+                                if (@($h.errs).Count) { $bad += "$step : $(@($h.errs) -join ' || ')" }
+                            }
+                        }
+                    }
+                } finally { try { [void](Invoke-WebCdp $et 'Emulation.clearDeviceMetricsOverride' @{}) } catch { } }
+                [void]$wsNotes.Add("(H) the floor placed in the frame its size changes: $hSeen deliveries read over 16 steps; largest picture gap $hWorst px, largest chip gap $hWorstChip px ($hChips chip(s) drawn); $($bad.Count) fault(s)")
+                if (-not $hChips) { throw 'no number chip was drawn, so the chips were not judged' }
+                if ($bad.Count) { throw ($bad -join ' || ') }
+            }
         } catch { $script:fail++; Write-Output "  FAIL  the title's place and the tool line: the check could not be set up  ->  $($_.Exception.Message)" }
         finally { if ($et) { Stop-WebEdge $et }; if ($en) { Stop-WebEdge $en }; if ($wt) { Stop-WsServer $wt }; if ($wn) { Stop-WsServer $wn } }
     }
